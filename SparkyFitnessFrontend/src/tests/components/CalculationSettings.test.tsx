@@ -105,6 +105,10 @@ jest.mock('@/hooks/useInvalidateKeys', () => ({
   useDiaryInvalidation: () => jest.fn(),
   useDailyProgressInvalidation: () => jest.fn(),
 }));
+let mockIsChild = false;
+jest.mock('@/hooks/Account/useAccount', () => ({
+  useChildAccounts: () => ({ data: { isChild: mockIsChild } }),
+}));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'test-user' } }),
 }));
@@ -641,6 +645,15 @@ it('offers the split only while macros follow exercise (#1955)', async () => {
       })
     )
   );
+});
+
+it('locks the calorie safety floor for a child account', () => {
+  mockIsChild = true;
+  render(<CalculationSettings />);
+  expect(
+    screen.getByText('Child accounts always keep the standard safety floor.')
+  ).toBeInTheDocument();
+  mockIsChild = false;
 });
 
 describe('exercise split status', () => {

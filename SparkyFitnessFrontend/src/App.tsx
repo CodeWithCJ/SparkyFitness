@@ -36,6 +36,7 @@ import MfaRequirementGate from '@/components/MfaRequirementGate';
 import { useInviteAcrossSignIn } from '@/hooks/Challenges/useInviteAcrossSignIn';
 import OidcCallback from '@/components/OidcCallback';
 import { FeatureRoute } from '@/components/FeatureRoute';
+import { SeasonalLayer } from '@/components/seasonal/SeasonalLayer';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
   useCurrentVersionQuery,
@@ -52,6 +53,9 @@ import { useTranslation } from 'react-i18next';
 const Auth = lazyWithChunkRecovery(() => import('@/pages/Auth/Auth'));
 const OAuthConsent = lazyWithChunkRecovery(
   () => import('@/pages/Auth/OAuthConsent')
+);
+const AcceptInvite = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/AcceptInvite')
 );
 const ForgotPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ForgotPassword')
@@ -74,6 +78,7 @@ const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
+const Social = lazyWithChunkRecovery(() => import('./pages/Social/Social'));
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
 );
@@ -129,6 +134,9 @@ const OuraCallback = lazyWithChunkRecovery(
 );
 const HuaweiCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/HuaweiCallback')
+);
+const DexcomCallback = lazyWithChunkRecovery(
+  () => import('@/pages/Integrations/DexcomCallback')
 );
 const GoogleHealthCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/GoogleHealthCallback')
@@ -241,6 +249,7 @@ const Root = () => {
               <ActiveUserProvider>
                 <WaterContainerProvider>
                   <LanguageHandler />
+                  <SeasonalLayer />
                   <AppSetup
                     setLatestRelease={setLatestRelease}
                     setShowNewReleaseDialog={setShowNewReleaseDialog}
@@ -387,6 +396,11 @@ const router = createBrowserRouter([
         ErrorBoundary: RootErrorBoundary,
       },
       {
+        path: '/invite/:token',
+        Component: AcceptInvite,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
         path: '/verify-email',
         Component: VerifyEmail,
         ErrorBoundary: RootErrorBoundary,
@@ -415,6 +429,11 @@ const router = createBrowserRouter([
       {
         path: '/huawei/callback',
         Component: HuaweiCallback,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
+        path: '/dexcom/callback',
+        Component: DexcomCallback,
         ErrorBoundary: RootErrorBoundary,
       },
       {
@@ -525,6 +544,51 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="immunizations">
                 <Immunizations />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/people',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/notifications',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/u/:handle',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/post/:postId',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

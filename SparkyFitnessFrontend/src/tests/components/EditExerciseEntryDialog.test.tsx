@@ -309,7 +309,7 @@ describe('EditExerciseEntryDialog untouched fields', () => {
   it('sends the input for a field the user changed', async () => {
     renderDialog(syncedEntry());
 
-    fireEvent.change(screen.getByDisplayValue('5.2'), {
+    fireEvent.change(screen.getByDisplayValue('5.23'), {
       target: { value: '6' },
     });
     const { data } = await saveEntry();
@@ -366,7 +366,7 @@ describe('EditExerciseEntryDialog untouched fields', () => {
     mockDistanceUnit = 'miles';
     renderDialog(syncedEntry());
 
-    fireEvent.change(screen.getByDisplayValue('3.3'), {
+    fireEvent.change(screen.getByDisplayValue('3.25'), {
       target: { value: '4' },
     });
     const { data } = await saveEntry();

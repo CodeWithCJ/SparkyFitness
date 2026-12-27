@@ -8,6 +8,7 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 
 | Button | What it does |
 | --- | --- |
+| **Select** | Shows checkboxes beside diary entries. In the mobile app, press and hold a row to start selecting |
 | <img src="/icons/utensils.svg" width="20" height="20" alt="Fork and knife"> | Opens the food search for this meal. Its tooltip is **Add Food to**, and the dialog is titled **Add Food to Breakfast** |
 | <img src="/icons/clock.svg" width="20" height="20" alt="Clock"> | Sets the time of the entries. Shown only when the meal has an entry |
 | <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | **Copy meal to date** copies this meal to a date and meal type you choose |
@@ -18,6 +19,20 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 The title shows `from 07:30` when the meal has a start time, then the calories against the meal's target.
 
 The fork and knife opens the food search for that meal. Both steps, and every option in them, are on the [Adding Food](/features/diary/adding-food) page.
+
+## Copy, move or delete selected entries
+
+**Select** the rows you want. A logged meal counts as one row and includes all its ingredients.
+
+| Action | What it does |
+| --- | --- |
+| **Copy** | Adds the checked rows to the date and meal you choose. The originals stay in place |
+| **Now** | Sets the date to today and the eaten time to the current time. Check the suggested meal before pressing **Copy** |
+| **Move** | Changes the date or meal and keeps the original eaten times |
+| **Delete** | Shows the number of rows before you confirm. To undo a mistaken copy, select the new rows on the destination day |
+| **Cancel** | Leaves selection mode without changing the diary |
+
+Each successful copy clears the selection. To log more of yesterday’s breakfast later, select another set of rows and use **Now** again.
 
 ## Set the time for the meal
 
@@ -55,7 +70,7 @@ If the reply goes missing, try copying the same meal again in the same app sessi
 | **Retry original copy** | Retries the full selection with its original time setting. If it already saved, you see the previous result without adding food again |
 | **Start new copy** | Copies your current selection. This can add another serving |
 
-After a page reload or an app restart, check the diary before copying again. If you see **Older server detected**, **Continue** uses the older copy method. Some meals may save even if others fail. Check every destination before trying again.
+After a page reload or an app restart, check the diary before copying again. If you see **Server update required**, nothing was sent. Whole meals need server v1.14.1 or later. Selected rows need a server that supports copying individual entries.
 
 ## One entry
 
@@ -93,6 +108,8 @@ A portion works by servings or by the finished cooked weight. A dish of **2,400 
 You can change the amounts or swap a food for the next cooking session. Past diary entries keep the nutrition they were saved with, and your local changes never rewrite the source recipe.
 
 ### Keeping a meal as a recipe
+
+**Recipe book** is on by default. You can turn it off under **Settings → Features → Nutrition** separately on the website and in the mobile app. You can still edit, log, plan and share saved meals, import Mealie ingredients and use your shopping list. Turn it back on to see your recipe details again.
 
 Any saved meal can also be a recipe. In the meal editor (web) or the meal form (mobile), the optional **Recipe** section adds:
 

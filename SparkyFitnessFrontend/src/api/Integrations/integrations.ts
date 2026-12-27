@@ -31,6 +31,16 @@ export const linkHuaweiAccount = async (
     body: data,
   });
 };
+export const linkDexcomAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/dexcom/callback', {
+    method: 'POST',
+    body: data,
+    // DexcomCallback shows its own error, and none at all for a repeated callback.
+    suppressErrorToast: true,
+  });
+};
 export const linkWithingsAccount = async (
   data: IntegrationPayload
 ): Promise<void> => {
@@ -203,6 +213,20 @@ export const loginGarmin = async (
   return apiCall('/integrations/garmin/login', {
     method: 'POST',
     body: JSON.stringify(payload),
+  });
+};
+
+/**
+ * Connects Garmin with a Personal API key (Garmin Connect, Settings, Personal
+ * API Token). The server checks the key with Garmin before saving it, and it
+ * replaces a sign-in connection.
+ */
+export const connectGarminPersonalApi = async (
+  apiKey: string
+): Promise<GarminLoginResponse> => {
+  return apiCall('/integrations/garmin/personal/connect', {
+    method: 'POST',
+    body: JSON.stringify({ api_key: apiKey }),
   });
 };
 

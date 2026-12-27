@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import {
+  NotSearchable,
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
-import { LayoutAnimation, ScrollView, Text, View } from 'react-native';
+import { LayoutAnimation, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 
@@ -89,17 +94,19 @@ const NumberField: React.FC<NumberFieldProps> = ({
   <View className="mt-3">
     <Text className="text-text-secondary text-sm mb-1">{label}</Text>
     <View className="flex-row items-center">
-      <FormInput
-        className="flex-1"
-        keyboardType="decimal-pad"
-        value={value}
-        placeholder={placeholder}
-        accessibilityLabel={label}
-        onChangeText={(text) => {
-          if (text !== '' && !DECIMAL_INPUT_REGEX.test(text)) return;
-          onChange(text);
-        }}
-      />
+      <NotSearchable reason="the calibration form">
+        <FormInput
+          className="flex-1"
+          keyboardType="decimal-pad"
+          value={value}
+          placeholder={placeholder}
+          accessibilityLabel={label}
+          onChangeText={(text) => {
+            if (text !== '' && !DECIMAL_INPUT_REGEX.test(text)) return;
+            onChange(text);
+          }}
+        />
+      </NotSearchable>
       {suffix ? (
         <Text className="text-text-secondary text-base ml-3">{suffix}</Text>
       ) : null}
@@ -597,46 +604,52 @@ const TreadmillSettingsScreen: React.FC<Props> = () => {
           defaultValue: 'Compared with what you really ran, it shows',
         })}
       </Text>
-      <SegmentedControl<Reading>
-        segments={[
-          {
-            key: 'right',
-            label: t('treadmillSettings.readsRight', {
-              defaultValue: 'About right',
-            }),
-          },
-          {
-            key: 'long',
-            label: t('treadmillSettings.readsLong', { defaultValue: 'More' }),
-          },
-          {
-            key: 'short',
-            label: t('treadmillSettings.readsShort', { defaultValue: 'Less' }),
-          },
-        ]}
-        activeKey={reading}
-        onSelect={chooseReading}
-      />
+      <NotSearchable reason="the calibration form">
+        <SegmentedControl<Reading>
+          segments={[
+            {
+              key: 'right',
+              label: t('treadmillSettings.readsRight', {
+                defaultValue: 'About right',
+              }),
+            },
+            {
+              key: 'long',
+              label: t('treadmillSettings.readsLong', { defaultValue: 'More' }),
+            },
+            {
+              key: 'short',
+              label: t('treadmillSettings.readsShort', {
+                defaultValue: 'Less',
+              }),
+            },
+          ]}
+          activeKey={reading}
+          onSelect={chooseReading}
+        />
+      </NotSearchable>
       {reading !== 'right' ? (
         <>
           <View className="flex-row items-center mt-3">
             <Text className="text-text-secondary text-base mr-3">
               {t('treadmillSettings.percentBy', { defaultValue: 'By' })}
             </Text>
-            <FormInput
-              className="flex-1"
-              keyboardType="decimal-pad"
-              value={percentText}
-              placeholder="0"
-              accessibilityLabel={t('treadmillSettings.percentA11y', {
-                defaultValue: 'Percent the treadmill is off',
-              })}
-              onChangeText={(text) => {
-                if (text !== '' && !DECIMAL_INPUT_REGEX.test(text)) return;
-                setPercentText(text);
-                commitPercent(reading, text);
-              }}
-            />
+            <NotSearchable reason="the calibration form">
+              <FormInput
+                className="flex-1"
+                keyboardType="decimal-pad"
+                value={percentText}
+                placeholder="0"
+                accessibilityLabel={t('treadmillSettings.percentA11y', {
+                  defaultValue: 'Percent the treadmill is off',
+                })}
+                onChangeText={(text) => {
+                  if (text !== '' && !DECIMAL_INPUT_REGEX.test(text)) return;
+                  setPercentText(text);
+                  commitPercent(reading, text);
+                }}
+              />
+            </NotSearchable>
             <Text className="text-text-secondary text-base ml-3">%</Text>
           </View>
           {preview.applied ? (
@@ -669,20 +682,24 @@ const TreadmillSettingsScreen: React.FC<Props> = () => {
                 'Walk or run on the treadmill, then enter the steps from Health or your watch and what the treadmill showed. Your steps times your stride give the real distance.',
             })}
           </Text>
-          <SegmentedControl<StepActivity>
-            segments={ACTIVITIES.map((key) => ({
-              key,
-              label:
-                key === 'walk'
-                  ? t('recordActivity.activity.walk', { defaultValue: 'Walk' })
-                  : t('recordActivity.activity.run', { defaultValue: 'Run' }),
-            }))}
-            activeKey={checkActivity}
-            onSelect={(next) => {
-              setCheckActivity(next);
-              setTreadmillResult(null);
-            }}
-          />
+          <NotSearchable reason="the calibration form">
+            <SegmentedControl<StepActivity>
+              segments={ACTIVITIES.map((key) => ({
+                key,
+                label:
+                  key === 'walk'
+                    ? t('recordActivity.activity.walk', {
+                        defaultValue: 'Walk',
+                      })
+                    : t('recordActivity.activity.run', { defaultValue: 'Run' }),
+              }))}
+              activeKey={checkActivity}
+              onSelect={(next) => {
+                setCheckActivity(next);
+                setTreadmillResult(null);
+              }}
+            />
+          </NotSearchable>
           <NumberField
             label={t('treadmillSettings.calSteps', {
               defaultValue: 'Steps taken',
@@ -752,7 +769,7 @@ const TreadmillSettingsScreen: React.FC<Props> = () => {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           padding: 16,
@@ -762,100 +779,108 @@ const TreadmillSettingsScreen: React.FC<Props> = () => {
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
-        <SettingsRowGroup
-          title={t('treadmillSettings.strideSection', {
-            defaultValue: 'Your stride',
-          })}
-          subtitle={t('treadmillSettings.strideSectionHint', {
-            defaultValue:
-              'How far one step takes you. Indoors there is no GPS, so the app turns your steps into distance with it.',
-          })}
-        >
-          {ACTIVITIES.map((activity) => {
-            const info = profile?.[activity];
-            return (
-              <View key={activity} testID={`stride-${activity}`}>
-                <SettingsRow
-                  title={activityName(activity)}
-                  subtitle={info ? strideSummary(info) : undefined}
-                  onPress={() => toggle(activity)}
-                  rightAccessory={chevron(activity)}
-                />
-                {open === activity && info ? stridePanel(activity, info) : null}
-              </View>
-            );
-          })}
-        </SettingsRowGroup>
-
-        <SettingsRowGroup
-          title={t('treadmillSettings.treadmillSection', {
-            defaultValue: 'Is your treadmill accurate?',
-          })}
-          subtitle={t('treadmillSettings.treadmillSectionHint', {
-            defaultValue:
-              'For a treadmill whose own screen is off. Fixes the distances you type in from it, on the phone or the watch. Kept on this phone.',
-          })}
-        >
-          <View testID="treadmill">
-            <SettingsRow
-              title={t('treadmillSettings.treadmillRow', {
-                defaultValue: 'Treadmill display',
-              })}
-              subtitle={treadmillSummary}
-              subtitleNumberOfLines={0}
-              onPress={() => toggle('treadmill')}
-              rightAccessory={chevron('treadmill')}
-            />
-            {open === 'treadmill' ? treadmillPanel : null}
-          </View>
-        </SettingsRowGroup>
-
-        <View testID="watch-scale">
+        <SettingsTarget id="treadmillStride">
           <SettingsRowGroup
-            title={t('treadmillSettings.watchScale', {
-              defaultValue: 'Watch’s own estimate',
+            title={t('treadmillSettings.strideSection', {
+              defaultValue: 'Your stride',
             })}
-            subtitle={t('treadmillSettings.watchScaleHint', {
+            subtitle={t('treadmillSettings.strideSectionHint', {
               defaultValue:
-                'Used when you keep the watch’s distance instead of typing the treadmill’s. The watch guesses from your arm swing, and each time you do type the treadmill’s number it learns how far off it was. This is automatic.',
+                'How far one step takes you. Indoors there is no GPS, so the app turns your steps into distance with it.',
             })}
           >
             {ACTIVITIES.map((activity) => {
-              const info = watchScale?.[activity] ?? null;
+              const info = profile?.[activity];
               return (
-                <View key={activity} testID={`watch-scale-${activity}`}>
+                <View key={activity} testID={`stride-${activity}`}>
                   <SettingsRow
-                    title={
-                      activity === 'walk'
-                        ? t('treadmillSettings.watchScaleWalk', {
-                            defaultValue: 'Walks',
-                          })
-                        : t('treadmillSettings.watchScaleRun', {
-                            defaultValue: 'Runs',
-                          })
-                    }
-                    subtitle={watchScaleStatus(info)}
-                    subtitleNumberOfLines={0}
-                    rightAccessory={
-                      info ? (
-                        <Button
-                          variant="link"
-                          style={LINK_STYLE}
-                          onPress={() => void resetWatchIndoorScale(activity)}
-                        >
-                          {t('treadmillSettings.reset', {
-                            defaultValue: 'Reset',
-                          })}
-                        </Button>
-                      ) : null
-                    }
+                    title={activityName(activity)}
+                    subtitle={info ? strideSummary(info) : undefined}
+                    onPress={() => toggle(activity)}
+                    rightAccessory={chevron(activity)}
                   />
+                  {open === activity && info
+                    ? stridePanel(activity, info)
+                    : null}
                 </View>
               );
             })}
           </SettingsRowGroup>
+        </SettingsTarget>
+
+        <SettingsTarget id="treadmillDisplay">
+          <SettingsRowGroup
+            title={t('treadmillSettings.treadmillSection', {
+              defaultValue: 'Is your treadmill accurate?',
+            })}
+            subtitle={t('treadmillSettings.treadmillSectionHint', {
+              defaultValue:
+                'For a treadmill whose own screen is off. Fixes the distances you type in from it, on the phone or the watch. Kept on this phone.',
+            })}
+          >
+            <View testID="treadmill">
+              <SettingsRow
+                title={t('treadmillSettings.treadmillRow', {
+                  defaultValue: 'Treadmill display',
+                })}
+                subtitle={treadmillSummary}
+                subtitleNumberOfLines={0}
+                onPress={() => toggle('treadmill')}
+                rightAccessory={chevron('treadmill')}
+              />
+              {open === 'treadmill' ? treadmillPanel : null}
+            </View>
+          </SettingsRowGroup>
+        </SettingsTarget>
+
+        <View testID="watch-scale">
+          <SettingsTarget id="treadmillWatchEstimate">
+            <SettingsRowGroup
+              title={t('treadmillSettings.watchScale', {
+                defaultValue: 'Watch’s own estimate',
+              })}
+              subtitle={t('treadmillSettings.watchScaleHint', {
+                defaultValue:
+                  'Used when you keep the watch’s distance instead of typing the treadmill’s. The watch guesses from your arm swing, and each time you do type the treadmill’s number it learns how far off it was. This is automatic.',
+              })}
+            >
+              {ACTIVITIES.map((activity) => {
+                const info = watchScale?.[activity] ?? null;
+                return (
+                  <View key={activity} testID={`watch-scale-${activity}`}>
+                    <SettingsRow
+                      title={
+                        activity === 'walk'
+                          ? t('treadmillSettings.watchScaleWalk', {
+                              defaultValue: 'Walks',
+                            })
+                          : t('treadmillSettings.watchScaleRun', {
+                              defaultValue: 'Runs',
+                            })
+                      }
+                      subtitle={watchScaleStatus(info)}
+                      subtitleNumberOfLines={0}
+                      rightAccessory={
+                        info ? (
+                          <Button
+                            variant="link"
+                            style={LINK_STYLE}
+                            onPress={() => void resetWatchIndoorScale(activity)}
+                          >
+                            {t('treadmillSettings.reset', {
+                              defaultValue: 'Reset',
+                            })}
+                          </Button>
+                        ) : null
+                      }
+                    />
+                  </View>
+                );
+              })}
+            </SettingsRowGroup>
+          </SettingsTarget>
         </View>
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

@@ -16,6 +16,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: pr-review-activity-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 jobs:
   relay:
     name: Note review activity

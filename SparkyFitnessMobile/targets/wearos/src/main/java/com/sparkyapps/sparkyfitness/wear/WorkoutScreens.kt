@@ -659,6 +659,8 @@ private fun ActiveWorkoutView(
   val steps by workoutStore.steps.collectAsState()
   val stepIndex by workoutStore.stepIndex.collectAsState()
   val draftReps by workoutStore.draftReps.collectAsState()
+  val suggestedReps by workoutStore.suggestedRepsFlow.collectAsState()
+  val countingSetId by workoutStore.countingSetIdFlow.collectAsState()
   val draftWeight by workoutStore.draftWeight.collectAsState()
   val draftDuration by workoutStore.draftDurationSeconds.collectAsState()
   val draftDistanceKm by workoutStore.draftDistanceKm.collectAsState()
@@ -987,7 +989,14 @@ private fun ActiveWorkoutView(
             horizontalAlignment = Alignment.CenterHorizontally
           ) {
             Text("$draftReps", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text(stringResource(R.string.workout_reps_label), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val counted = suggestedReps.containsKey(step.setId) && workoutStore.isRepsSuggested(step.setId)
+            Text(stringResource(
+              when {
+                counted -> R.string.workout_about_reps_label
+                workoutStore.isCountingReps(countingSetId, step.setId) -> R.string.workout_counting_label
+                else -> R.string.workout_reps_label
+              }
+            ), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
 
           if (!step.bodyweight || step.weighted) {

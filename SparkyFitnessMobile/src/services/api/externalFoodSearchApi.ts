@@ -857,6 +857,9 @@ export async function estimateFoodPhoto(
       ...(input.scaleContext.cameraDistanceCm !== undefined
         ? { cameraDistanceCm: input.scaleContext.cameraDistanceCm }
         : {}),
+      ...(input.scaleContext.tiltDegrees !== undefined
+        ? { tiltDegrees: input.scaleContext.tiltDegrees }
+        : {}),
       ...(input.scaleContext.imageNumber !== undefined
         ? { imageNumber: input.scaleContext.imageNumber }
         : {}),

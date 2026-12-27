@@ -9,6 +9,7 @@ import { apiCall, HttpApiError } from '@/api/api';
 import { DataProvider } from '@/types/settings';
 import {
   ExternalProviderTypes,
+  isGarminProviderType,
   type CorosSyncResult,
   type GarminManualSyncResponse,
 } from '@workspace/shared';
@@ -80,15 +81,18 @@ export const createExternalProvider = async (
         'openfoodfacts',
         'coros_mcp',
         'zeppbridge',
+        'dexcom',
       ].includes(payload.provider_type)
         ? payload.base_url || null
         : null,
       sync_frequency: [
         'withings',
         'garmin',
+        'garmin_personal',
         'fitbit',
         'oura',
         'huawei',
+        'dexcom',
         'googlehealth',
         'strava',
         'polar',
@@ -345,6 +349,57 @@ export const handleManualSyncHuawei = async (
     await postManualSync('huawei', undefined, { startDate, endDate, mock });
   } catch (error: unknown) {
     console.error('Error initiating manual Huawei sync:', error);
+    throw error;
+  }
+};
+
+export const handleConnectDexcom = async () => {
+  try {
+    const redirectUri = `${window.location.origin}/dexcom/callback`;
+    const response = await apiCall(
+      `/integrations/dexcom/authorize?redirect_uri=${encodeURIComponent(redirectUri)}`,
+      {
+        method: 'GET',
+      }
+    );
+    if (response && response.authUrl) {
+      window.location.href = response.authUrl;
+    } else {
+      throw new Error('Failed to get Dexcom authorization URL.');
+    }
+  } catch (error: unknown) {
+    console.error('Error connecting to Dexcom:', error);
+    throw error;
+  }
+};
+
+export const handleDisconnectDexcom = async () => {
+  if (
+    !confirm(
+      'Are you sure you want to disconnect from Dexcom? This will revoke access and delete all associated tokens.'
+    )
+  )
+    return;
+
+  try {
+    await apiCall(`/integrations/dexcom/disconnect`, {
+      method: 'POST',
+    });
+  } catch (error: unknown) {
+    console.error('Error disconnecting from Dexcom:', error);
+    throw error;
+  }
+};
+
+export const handleManualSyncDexcom = async (
+  startDate?: string,
+  endDate?: string,
+  mock?: SyncMockOptions
+) => {
+  try {
+    await postManualSync('dexcom', undefined, { startDate, endDate, mock });
+  } catch (error: unknown) {
+    console.error('Error initiating manual Dexcom sync:', error);
     throw error;
   }
 };
@@ -634,6 +689,10 @@ export interface GarminStatusResponse {
   tokenExpiresAt: string;
   /** Whether the Garmin microservice answered; only sent while linked. */
   serviceReachable?: boolean;
+  /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
+  providerType?: string;
+  /** Garmin refused the stored Personal API key; a new one is needed. */
+  keyRefused?: boolean;
 }
 
 export const fetchGarminStatus = async (): Promise<GarminStatusResponse> => {
@@ -664,6 +723,10 @@ const fetchOuraStatus = async (): Promise<OAuthStatusResponse> => {
 
 const fetchHuaweiStatus = async (): Promise<OAuthStatusResponse> => {
   return apiCall('/integrations/huawei/status');
+};
+
+const fetchDexcomStatus = async (): Promise<OAuthStatusResponse> => {
+  return apiCall('/integrations/dexcom/status');
 };
 
 const fetchPolarStatus = async (
@@ -799,14 +862,21 @@ export const getEnrichedProviders = async (): Promise<
 
       try {
         switch (provider.provider_type) {
-          case 'garmin': {
+          case 'garmin':
+          case 'garmin_personal': {
             const status = await fetchGarminStatus();
             enriched.garmin_connect_status = status.isLinked
               ? 'linked'
               : 'disconnected';
             enriched.garmin_last_status_check = status.lastSyncAt ?? null;
             enriched.garmin_service_reachable = status.serviceReachable ?? null;
-            enriched.garmin_token_expires = status.tokenExpiresAt;
+            // A key connection trades its key for a new token by itself, so
+            // the token's expiry is nothing the person has to act on.
+            enriched.garmin_token_expires =
+              provider.provider_type === 'garmin_personal'
+                ? null
+                : status.tokenExpiresAt;
+            enriched.garmin_key_refused = status.keyRefused ?? false;
             enriched.has_token = status.isLinked;
             break;
           }
@@ -839,6 +909,14 @@ export const getEnrichedProviders = async (): Promise<
               const status = await fetchHuaweiStatus();
               enriched.huawei_last_sync_at = status.lastSyncAt;
               enriched.huawei_token_expires = status.tokenExpiresAt;
+            }
+            break;
+          }
+          case 'dexcom': {
+            if (provider.has_token) {
+              const status = await fetchDexcomStatus();
+              enriched.dexcom_last_sync_at = status.lastSyncAt;
+              enriched.dexcom_token_expires = status.tokenExpiresAt;
             }
             break;
           }
@@ -908,7 +986,7 @@ export const getEnrichedProviders = async (): Promise<
           provider.provider_name,
           error
         );
-        if (provider.provider_type === 'garmin') {
+        if (isGarminProviderType(provider.provider_type)) {
           enriched.garmin_connect_status = 'disconnected';
           enriched.garmin_last_status_check = null;
           enriched.garmin_service_reachable = null;

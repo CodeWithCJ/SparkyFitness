@@ -3,13 +3,17 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import {
   Apple,
+  BookOpen,
   Gauge,
   HeartPulse,
   ListChecks,
+  Snowflake,
+  UsersRound,
   Sparkles,
   Timer,
   ToggleRight,
   type LucideIcon,
+  Video,
 } from 'lucide-react';
 import {
   FEATURE_GROUPS,
@@ -339,6 +343,51 @@ function AiCoachesFeatureRow() {
   );
 }
 
+function RecipeBookFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="recipeBook"
+      icon={BookOpen}
+      label={choiceFeatureLabel(t, 'recipeBook')}
+      description={t(
+        'settings.features.recipeBook.description',
+        'Show recipe details, filters, cooking instructions and imports from a link, text or photo. Saved meals stay available when this is off.'
+      )}
+    />
+  );
+}
+
+function SeasonalFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="seasonal"
+      icon={Snowflake}
+      label={choiceFeatureLabel(t, 'seasonal')}
+      description={t(
+        'settings.features.seasonal.description',
+        'Snow around Christmas, fireworks around New Year, and your Year in Review on the Diary around them.'
+      )}
+    />
+  );
+}
+
+function SocialFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="social"
+      icon={UsersRound}
+      label={choiceFeatureLabel(t, 'social')}
+      description={t(
+        'settings.features.social.description',
+        'A feed where you share posts, meals and workouts with followers, family or everyone on this server. Turning it off hides it; your posts stay.'
+      )}
+    />
+  );
+}
+
 function NutriScoreFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -349,6 +398,21 @@ function NutriScoreFeatureRow() {
       description={t(
         'settings.features.nutriScore.description',
         'Show the Nutri-Score grade (A to E) on foods. It is a European label, so it is off by default.'
+      )}
+    />
+  );
+}
+
+function RepCountingFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="repCounting"
+      icon={Video}
+      label={choiceFeatureLabel(t, 'repCounting')}
+      description={t(
+        'settings.features.repCounting.description',
+        'Teach your own movement from a video, for the app to count reps with. Beta.'
       )}
     />
   );
@@ -379,12 +443,20 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MindfulnessFeatureRow />;
     case 'aiCoaches':
       return <AiCoachesFeatureRow />;
+    case 'recipeBook':
+      return <RecipeBookFeatureRow />;
     case 'recipesTab':
       // App-only for now (`platforms: ['mobile']`), so the website never
       // offers it; an empty row keeps this switch total.
       return <></>;
     case 'nutriScore':
       return <NutriScoreFeatureRow />;
+    case 'repCounting':
+      return <RepCountingFeatureRow />;
+    case 'seasonal':
+      return <SeasonalFeatureRow />;
+    case 'social':
+      return <SocialFeatureRow />;
   }
 }
 

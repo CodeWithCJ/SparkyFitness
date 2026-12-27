@@ -409,7 +409,7 @@ export function CoachList({ coaches }: { coaches: CoachView[] }) {
   const builtins = coaches.filter((coach) => coach.kind === 'builtin');
   const customs = coaches.filter((coach) => coach.kind === 'custom');
   return (
-    <section className="space-y-3">
+    <section id="coach-list" className="space-y-3">
       <h3 className="text-sm font-semibold">
         {t('coaches.list.title', 'Your coaches')}
       </h3>

@@ -316,6 +316,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'time_cap_seconds',
         'wod_score',
         'location',
+        'synced_entry_id',
         'create_if_missing',
         'confirmed',
         'entry_id',

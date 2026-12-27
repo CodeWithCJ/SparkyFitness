@@ -406,3 +406,94 @@ describe('ReportsTables raw data series', () => {
     expect(screen.queryByText('not a series')).not.toBeInTheDocument();
   });
 });
+
+describe('ReportsTables measured rest (#2840)', () => {
+  const benchSets = [
+    {
+      id: 'bench-1',
+      set_number: 1,
+      set_type: 'normal',
+      reps: 5,
+      weight: 60,
+      rest_time: 90,
+      completed_at: '2026-05-15T10:00:00.000Z',
+      started_at: null,
+    },
+    {
+      id: 'bench-2',
+      set_number: 2,
+      set_type: 'normal',
+      reps: 5,
+      weight: 60,
+      rest_time: 90,
+      completed_at: '2026-05-15T10:03:00.000Z',
+      started_at: '2026-05-15T10:02:10.000Z',
+    },
+  ];
+  // The session also carries the squat that followed the last bench set.
+  const session = {
+    sets: [
+      { completed_at: '2026-05-15T12:00:00+02:00', started_at: null },
+      {
+        completed_at: '2026-05-15T12:03:00+02:00',
+        started_at: '2026-05-15T12:02:10+02:00',
+      },
+      {
+        completed_at: '2026-05-15T12:06:00+02:00',
+        started_at: '2026-05-15T12:05:00+02:00',
+      },
+    ],
+  };
+  const entry = (overrides: object = {}) =>
+    ({
+      id: 'entry-bench',
+      entry_date: '2026-05-15',
+      duration_minutes: 10,
+      calories_burned: 50,
+      exercises: { id: 'exercise-bench', name: 'Bench Press' },
+      sets: benchSets,
+      session,
+      ...overrides,
+    }) as unknown as DailyExerciseEntry;
+
+  const renderRests = (exerciseEntry: DailyExerciseEntry) => {
+    renderTable([exerciseEntry], 'exercise');
+    const headers = screen.getAllByRole('columnheader');
+    const column = (name: string) =>
+      headers.findIndex((header) => header.textContent === name);
+    const planned = column('Rest (s)');
+    const actual = column('Actual rest (s)');
+    const entryRow = screen.getByText('Bench Press').closest('tr')!;
+    fireEvent.click(within(entryRow).getByRole('button'));
+    const rows = screen.getAllByRole('row').slice(1);
+    return rows.map((row) => {
+      const cells = within(row).getAllByRole('cell');
+      return [cells[planned]?.textContent, cells[actual]?.textContent];
+    });
+  };
+
+  it('shows the measured rest next to the planned one, across exercises', () => {
+    expect(renderRests(entry())).toEqual([
+      ['180', '250'],
+      ['90', '130'],
+      ['90', '120'],
+    ]);
+  });
+
+  it('measures within the entry when it belongs to no workout', () => {
+    expect(renderRests(entry({ session: null }))).toEqual([
+      ['180', '130'],
+      ['90', '130'],
+      ['90', '-'],
+    ]);
+  });
+
+  it('shows a dash and keeps the planned rest when no start was recorded', () => {
+    const sets = benchSets.map(({ started_at: _start, ...set }) => set);
+    expect(renderRests(entry({ sets, session: { sets } }))).toEqual([
+      ['180', '-'],
+      ['90', '-'],
+      ['90', '-'],
+    ]);
+  });
+});

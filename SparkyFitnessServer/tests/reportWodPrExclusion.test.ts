@@ -244,4 +244,38 @@ describe('reportService: interval/WOD format strength PR exclusion', () => {
     expect(report.prData['Dips'].oneRM).toBeCloseTo(100 * (1 + 8 / 30));
     expect(report.prProgressionData['Dips'][0].maxWeight).toBe(100);
   });
+
+  it('records a null 1RM, not 0, when the first record is a set over 12 reps', async () => {
+    vi.mocked(reportRepository.getExerciseEntries).mockResolvedValue([
+      {
+        id: 'entry-long',
+        entry_date: '2026-09-10',
+        exercise_name: 'Leg Press',
+        workout_format: 'standard',
+        sets: [{ set_number: 1, weight: 100, reps: 20 }],
+      },
+      {
+        id: 'entry-heavy',
+        entry_date: '2026-09-15',
+        exercise_name: 'Leg Press',
+        workout_format: 'standard',
+        sets: [{ set_number: 1, weight: 120, reps: 5 }],
+      },
+    ]);
+
+    const report = await reportService.getExerciseDashboardData(
+      TEST_USER_ID,
+      TEST_USER_ID,
+      '2026-09-01',
+      '2026-09-30',
+      null,
+      null,
+      null
+    );
+
+    const progression = report.prProgressionData['Leg Press'];
+    expect(progression[0].oneRM).toBeNull();
+    expect(progression[0].maxWeight).toBe(100);
+    expect(progression[1].oneRM).toBeCloseTo(120 * (1 + 5 / 30));
+  });
 });

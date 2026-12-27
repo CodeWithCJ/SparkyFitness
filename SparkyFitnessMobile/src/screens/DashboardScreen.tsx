@@ -31,6 +31,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../hooks/useHideTabBarOnScroll';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -42,6 +46,8 @@ import ActionSheet, {
 import CalorieRingCard from '../components/CalorieRingCard';
 import CycleCard from '../components/CycleCard';
 import DateNavigator from '../components/DateNavigator';
+import HideableHeader from '../components/HideableHeader';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
 import FamilyDashboardView from '../components/FamilyDashboardView';
 import ExerciseProgressCard from '../components/ExerciseProgressCard';
 import FastingCard from '../components/FastingCard';
@@ -73,6 +79,7 @@ import LabResultsCard from '../components/labs/LabResultsCard';
 import OralCareCard from '../components/oralCare/OralCareCard';
 import { oralCareQueryKeyRoot } from '../hooks/useOralCare';
 import RoutinesCard from '../components/RoutinesCard';
+import YearInReviewCard from '../components/YearInReviewCard';
 import { routinesQueryKeyRoot, useRoutinesForDay } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
@@ -85,6 +92,7 @@ import StatusView from '../components/StatusView';
 import { ServerStatusView } from '../components/ServerGate';
 import { useVersionWarning } from '../hooks/useVersionWarning';
 import VersionWarningBanner from '../components/VersionWarningBanner';
+import AccountNoticeCard from '../components/AccountNoticeCard';
 import OfflineBanner from '../components/OfflineBanner';
 import type { DailySummary } from '../types/dailySummary';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
@@ -123,6 +131,7 @@ import {
   customReportDataQueryKeyRoot,
   externalProvidersQueryKey,
   familyUsersQueryKey,
+  accountRequestsQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -573,6 +582,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const [chartPage, setChartPage] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
   );
@@ -721,6 +731,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       queryClient.invalidateQueries({ queryKey: waterContainersQueryKey }),
       // Sharing can be granted on the website: rediscover family members.
       queryClient.invalidateQueries({ queryKey: familyUsersQueryKey }),
+      // A reset warning or a request can arrive while the dashboard is open.
+      queryClient.invalidateQueries({ queryKey: accountRequestsQueryKey }),
       // Pinned custom charts read saved reports and their data, which can change on the web.
       queryClient.invalidateQueries({ queryKey: customReportsQueryKey }),
       queryClient.invalidateQueries({ queryKey: customReportDataQueryKeyRoot }),
@@ -830,6 +842,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        onScroll={onTabBarScroll}
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={false}
@@ -866,6 +880,13 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   };
 
   // Render content based on state
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: true,
+    view: `${selectedDate}|${connectionStatus}`,
+  });
+  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+
   const renderContent = () => {
     // The server is away but the phone holds the day: show what it can.
     // Without a saved summary there are no totals: only the water card shows.
@@ -950,7 +971,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               }}
             />
           </View>
+          <AccountNoticeCard />
           {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+          <YearInReviewCard />
         </ScrollView>
       );
     }
@@ -977,6 +1000,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           paddingBottom: 80 + activeWorkoutBarPadding,
         }}
         showsVerticalScrollIndicator={false}
+        onScroll={onTabBarScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior={usesNativeTabs ? 'automatic' : 'never'}
         automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
@@ -988,7 +1012,9 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         }
       >
+        <AccountNoticeCard />
         {versionNotice && <VersionWarningBanner warning={versionNotice} />}
+        <YearInReviewCard />
         {renderDashboardCardColumns(
           orderedDashboardCards.map((cardKey) => {
             switch (cardKey) {
@@ -1485,23 +1511,26 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
       {!isConnectionLoading && (isConnected || isOffline) ? (
-        <DateNavigator
-          title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
-          selectedDate={selectedDate}
-          onPreviousDay={goToPreviousDay}
-          onNextDay={goToNextDay}
-          onToday={goToToday}
-          onDatePress={openCalendar}
-          action={
-            hasFamilyUsers
-              ? {
-                  icon: 'people',
-                  accessibilityLabel: familyToggleLabel,
-                  onPress: toggleFamilyDashboard,
-                }
-              : undefined
-          }
-        />
+        <HideableHeader>
+          <DateNavigator
+            skipTopInset
+            title={t('navigation.dashboard', { defaultValue: 'Dashboard' })}
+            selectedDate={selectedDate}
+            onPreviousDay={goToPreviousDay}
+            onNextDay={goToNextDay}
+            onToday={goToToday}
+            onDatePress={openCalendar}
+            action={
+              hasFamilyUsers
+                ? {
+                    icon: 'people',
+                    accessibilityLabel: familyToggleLabel,
+                    onPress: toggleFamilyDashboard,
+                  }
+                : undefined
+            }
+          />
+        </HideableHeader>
       ) : null}
       {renderedContent}
       <ActionSheet

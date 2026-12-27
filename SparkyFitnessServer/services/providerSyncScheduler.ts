@@ -6,6 +6,7 @@ import { getGarminSyncPhaseErrors } from './garminSyncResult.js';
 import fitbitService from './fitbitService.js';
 import ouraService from './ouraService.js';
 import huaweiService from './huaweiService.js';
+import dexcomService from './dexcomService.js';
 import polarService from './polarService.js';
 import corosService from './corosService.js';
 import stravaService from './stravaService.js';
@@ -16,6 +17,7 @@ import liftosaurService from '../integrations/liftosaur/liftosaurService.js';
 import intervalsService from '../integrations/intervals/intervalsService.js';
 import zeppBridgeService from '../integrations/zeppbridge/zeppBridgeService.js';
 import { log } from '../config/logging.js';
+import { GARMIN_PROVIDER_TYPES } from '@workspace/shared';
 import { startProviderSync } from './providerSyncClaim.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import {
@@ -105,7 +107,7 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
   },
   {
     name: 'Garmin',
-    types: ['garmin'],
+    types: [...GARMIN_PROVIDER_TYPES],
     sync: async (p) => {
       const result = await garminService.syncGarminData(p.user_id, 'scheduled');
       const failedPhases = getGarminSyncPhaseErrors(result);
@@ -154,6 +156,16 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         result.failedRequiredFetches,
         result.workoutsFailed
       );
+    },
+  },
+  {
+    // Each run re-reads from two days before the last successful sync (30 days
+    // on the first one), so readings Dexcom delivers late are picked up. The
+    // service moves last_sync_at itself, only while the link it read is current.
+    name: 'Dexcom',
+    types: ['dexcom'],
+    sync: async (p) => {
+      await dexcomService.syncDexcomData(p.user_id, 'scheduled');
     },
   },
   {

@@ -65,6 +65,12 @@ import {
   SafeLabResultAdd,
   SafeLabResultDetail,
   SafeLabResults,
+  SafeSocial,
+  SafeSocialPost,
+  SafeSocialComposer,
+  SafeSocialProfile,
+  SafeSocialPeople,
+  SafeSocialNotifications,
   SafeChallenges,
   SafeChallengeDetail,
   SafeChallengeJoin,
@@ -154,6 +160,9 @@ import {
   SafeBikeDetail,
   SafeBikeComponentForm,
   SafePlateInventory,
+  SafeRepCamera,
+  SafeMovementGuide,
+  SafeMovementReview,
   SafeMachines,
   SafeMachineForm,
   SafeAiSettings,
@@ -190,6 +199,7 @@ import {
   SafeExerciseStatistics,
   SafeDailyScoresDetail,
   SafeReports,
+  SafeYearInReview,
   SafeNutritionReport,
   SafeSleepAnalytics,
   SafeMoodReport,
@@ -265,6 +275,7 @@ import RoutineReminderReconciler from './src/components/RoutineReminderReconcile
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
 import TrackerWidgetSync from './src/components/TrackerWidgetSync';
 import MfaRequirementGate from './src/components/MfaRequirementGate';
+import SeasonalLayer from './src/components/seasonal/SeasonalLayer';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
@@ -490,6 +501,7 @@ function AppContent() {
     handleRecordActivity,
     handleAskSparky,
     handleAddJournal,
+    handleOpenSocial,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
@@ -914,6 +926,36 @@ function AppContent() {
             })}
           />
           <Stack.Screen
+            name="Social"
+            component={SafeSocial}
+            options={createStackScreenOptions(t('social.title', { defaultValue: 'Social' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPost"
+            component={SafeSocialPost}
+            options={createStackScreenOptions(t('social.comments', { defaultValue: 'Comments' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialComposer"
+            component={SafeSocialComposer}
+            options={createStackScreenOptions(t('social.composer.title', { defaultValue: 'New post' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialProfile"
+            component={SafeSocialProfile}
+            options={createStackScreenOptions(t('social.yourProfile', { defaultValue: 'Your profile' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPeople"
+            component={SafeSocialPeople}
+            options={createStackScreenOptions(t('social.people', { defaultValue: 'People' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialNotifications"
+            component={SafeSocialNotifications}
+            options={createStackScreenOptions(t('social.notifications', { defaultValue: 'Notifications' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="Challenges"
             component={SafeChallenges}
             options={createStackScreenOptions(t('challenges.title', { defaultValue: 'Challenges' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -1237,6 +1279,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.customReports', { defaultValue: 'Custom charts' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="YearInReview"
+            component={SafeYearInReview}
+            options={createStackScreenOptions(t('screens.yearInReview', { defaultValue: 'Year in Review' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="CustomReportEdit"
             component={SafeCustomReportEdit}
             options={createStackScreenOptions(t('customReports.edit.editTitle', { defaultValue: 'Edit report' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -1541,6 +1588,21 @@ function AppContent() {
             name="BikeComponentForm"
             component={SafeBikeComponentForm}
             options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RepCamera"
+            component={SafeRepCamera}
+            options={createStackScreenOptions(t('repCounting.camera.title', { defaultValue: 'Count reps' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementGuide"
+            component={SafeMovementGuide}
+            options={createStackScreenOptions(t('repCounting.guide.title', { defaultValue: 'Movement guide' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementReview"
+            component={SafeMovementReview}
+            options={createStackScreenOptions(t('repCounting.review.title', { defaultValue: 'Review movement' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="PlateInventory"
@@ -1862,6 +1924,7 @@ function AppContent() {
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
           onAddJournal={handleAddJournal}
+          onOpenSocial={handleOpenSocial}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
           cycleLabel={cycleSheetLabel}
@@ -1905,6 +1968,7 @@ function AppContent() {
         />
         </HorizontalInsetsFrame>
         <ActiveWorkoutBar />
+        <SeasonalLayer />
         <ActiveWorkoutKeepAwake />
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />

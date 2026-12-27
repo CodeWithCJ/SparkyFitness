@@ -5,6 +5,7 @@ import { optionalDateSchema, withDayNote } from './common.js';
 export const COMPARE_TOOL_ACTIONS = [
   'compare',
   'since',
+  'since_medication',
   'list_metrics',
 ] as const;
 
@@ -39,6 +40,15 @@ const sinceSchema = z
   })
   .strict();
 
+const sinceMedicationSchema = z
+  .object({
+    action: z.literal('since_medication'),
+    medication: z.string().trim().min(1).max(200),
+    b: metricKey,
+    habit_start_date: optionalDateSchema,
+  })
+  .strict();
+
 const listMetricsSchema = z
   .object({
     action: z.literal('list_metrics'),
@@ -54,12 +64,14 @@ export const COMPARE_TOOL_FIELDS: Readonly<
 > = {
   compare: Object.keys(compareSchema.shape),
   since: Object.keys(sinceSchema.shape),
+  since_medication: Object.keys(sinceMedicationSchema.shape),
   list_metrics: Object.keys(listMetricsSchema.shape),
 };
 
 export const compareToolSchema = z.discriminatedUnion('action', [
   compareSchema,
   sinceSchema,
+  sinceMedicationSchema,
   listMetricsSchema,
 ]);
 
@@ -72,14 +84,20 @@ export const compareToolInput = z.object({
     .enum(COMPARE_TOOL_ACTIONS)
     .optional()
     .describe(
-      'compare: does A go with B. since: has B changed since the habit A started. list_metrics: the metric keys with their units.'
+      'compare: does A go with B. since: has B changed since the habit A started. since_medication: has B changed since a medication started, changed dose or stopped. list_metrics: the metric keys with their units.'
     ),
   a: metricKey
     .optional()
     .describe('compare: the first thing. since: the habit.'),
   b: metricKey
     .optional()
-    .describe('compare: the second thing. since: the outcome.'),
+    .describe(
+      'compare: the second thing. since and since_medication: the outcome.'
+    ),
+  medication: z
+    .string()
+    .optional()
+    .describe("since_medication: the medication's name or ID."),
   by: z
     .enum(['day', 'week'])
     .optional()
@@ -102,7 +120,7 @@ export const compareToolInput = z.object({
   ),
   habit_start_date: optionalDateSchema.describe(
     withDayNote(
-      'since: the day the habit started (YYYY-MM-DD). Omit it to use the suggested start.'
+      'since: the day the habit started (YYYY-MM-DD). Omit it to use the suggested start. since_medication: the day to compare around. Omit it to use the day the medication started, or its latest change.'
     )
   ),
 });

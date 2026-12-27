@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import {
+  GARMIN_PERSONAL_API_KEY_URL,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
+  isGarminProviderType,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -40,6 +43,7 @@ import {
   useConnectGoogleHealthMutation,
   useConnectOuraMutation,
   useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectStravaMutation,
   useConnectWithingsMutation,
@@ -48,6 +52,7 @@ import {
   useDisconnectGoogleHealthMutation,
   useDisconnectOuraMutation,
   useDisconnectHuaweiMutation,
+  useDisconnectDexcomMutation,
   useDisconnectPolarMutation,
   useDisconnectStravaMutation,
   useDisconnectWithingsMutation,
@@ -57,6 +62,7 @@ import {
   useManualSyncGoogleHealthMutation,
   useManualSyncOuraMutation,
   useManualSyncHuaweiMutation,
+  useManualSyncDexcomMutation,
   useManualSyncPolarMutation,
   useManualSyncStravaMutation,
   useSyncHevyMutation,
@@ -109,6 +115,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'HUAWEI Developers Console',
     url: 'https://developer.huawei.com/consumer/en/console',
   },
+  dexcom: {
+    label: 'Dexcom Developer Portal',
+    url: 'https://developer.dexcom.com',
+  },
   withings: {
     label: 'Withings Developer Dashboard',
     url: 'https://developer.withings.com/dashboard/',
@@ -120,6 +130,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
   garmin: {
     label: 'Garmin Connect',
     url: 'https://connect.garmin.com/',
+  },
+  garmin_personal: {
+    label: 'Garmin Connect Personal API Token',
+    url: GARMIN_PERSONAL_API_KEY_URL,
   },
   nutritionix: {
     label: 'Nutritionix Console',
@@ -199,6 +213,8 @@ export const ProviderCard = ({
     useConnectOuraMutation();
   const { mutate: handleConnectHuawei, isPending: isConnectHuaweiPending } =
     useConnectHuaweiMutation();
+  const { mutate: handleConnectDexcom, isPending: isConnectDexcomPending } =
+    useConnectDexcomMutation();
   const {
     mutate: handleConnectGoogleHealth,
     isPending: isConnectGoogleHealthPending,
@@ -222,6 +238,10 @@ export const ProviderCard = ({
     mutate: handleDisconnectHuawei,
     isPending: isDisconnectHuaweiPending,
   } = useDisconnectHuaweiMutation();
+  const {
+    mutate: handleDisconnectDexcom,
+    isPending: isDisconnectDexcomPending,
+  } = useDisconnectDexcomMutation();
   const {
     mutate: handleDisconnectGoogleHealth,
     isPending: isDisconnectGoogleHealthPending,
@@ -251,6 +271,8 @@ export const ProviderCard = ({
     useManualSyncOuraMutation();
   const { mutate: handleManualSyncHuawei, isPending: isSyncHuaweiPending } =
     useManualSyncHuaweiMutation();
+  const { mutate: handleManualSyncDexcom, isPending: isSyncDexcomPending } =
+    useManualSyncDexcomMutation();
   const { mutate: handleManualSyncGarmin, isPending: isSyncGarminPending } =
     useManualSyncGarminMutation();
   const { mutate: handleManualSyncPolar, isPending: isSyncPolarPending } =
@@ -325,6 +347,9 @@ export const ProviderCard = ({
       case 'huawei':
         handleManualSyncHuawei({ startDate, endDate, ...mock });
         break;
+      case 'dexcom':
+        handleManualSyncDexcom({ startDate, endDate, ...mock });
+        break;
       case 'polar':
         handleManualSyncPolar({
           providerId: provider.id,
@@ -337,6 +362,7 @@ export const ProviderCard = ({
         handleManualSyncStrava({ startDate, endDate, ...mock });
         break;
       case 'garmin':
+      case 'garmin_personal':
         handleManualSyncGarmin({ startDate, endDate, ...mock });
         break;
       case 'googlehealth':
@@ -394,6 +420,7 @@ export const ProviderCard = ({
     isConnectFitbitPending ||
     isConnectOuraPending ||
     isConnectHuaweiPending ||
+    isConnectDexcomPending ||
     isConnectGoogleHealthPending ||
     isConnectPolarPending ||
     isConnectStravaPending ||
@@ -402,6 +429,7 @@ export const ProviderCard = ({
     isDisconnectFitbitPending ||
     isDisconnectOuraPending ||
     isDisconnectHuaweiPending ||
+    isDisconnectDexcomPending ||
     isDisconnectGoogleHealthPending ||
     isDisconnectGarminPending ||
     isDisconnectPolarPending ||
@@ -412,6 +440,7 @@ export const ProviderCard = ({
     isSyncFitbitPending ||
     isSyncOuraPending ||
     isSyncHuaweiPending ||
+    isSyncDexcomPending ||
     isSyncGarminPending ||
     isSyncGoogleHealthPending ||
     isSyncPolarPending ||
@@ -546,6 +575,15 @@ export const ProviderCard = ({
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
+      case 'dexcom':
+        return {
+          connect: () => handleConnectDexcom(),
+          disconnect: () => handleDisconnectDexcom(),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.dexcom_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
       case 'googlehealth':
         return {
           connect: () => handleConnectGoogleHealth(),
@@ -583,6 +621,7 @@ export const ProviderCard = ({
           hasToken: isLinked && provider.is_active,
         };
       case 'garmin':
+      case 'garmin_personal':
         return {
           connect: null,
           disconnect: () => handleDisconnectGarmin(),
@@ -635,7 +674,7 @@ export const ProviderCard = ({
   const config = getProviderConfig();
   // The Garmin status check reports null when the account has never synced.
   const garminNeverSynced =
-    provider.provider_type === 'garmin' &&
+    isGarminProviderType(provider.provider_type) &&
     provider.garmin_last_status_check === null;
 
   return (
@@ -1244,7 +1283,17 @@ export const ProviderCard = ({
             </div>
           )}
 
-        {provider.provider_type === 'garmin' &&
+        {provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+          provider.garmin_key_refused && (
+            <p className="text-xs text-destructive mt-2">
+              {t(
+                'settings.providerCard.garminPersonalApiKeyRefused',
+                'Garmin no longer accepts this Personal API key. Disconnect, create a new key in Garmin Connect and add Garmin again.'
+              )}
+            </p>
+          )}
+
+        {isGarminProviderType(provider.provider_type) &&
           provider.garmin_service_reachable === false && (
             <p className="text-sm text-destructive">
               {t(
@@ -1385,10 +1434,12 @@ export const ProviderCard = ({
         'fitbit',
         'oura',
         'huawei',
+        'dexcom',
         'googlehealth',
         'withings',
         'polar',
         'garmin',
+        'garmin_personal',
         'hevy',
         'liftosaur',
         'strava',

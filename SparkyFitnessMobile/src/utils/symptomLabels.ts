@@ -1,8 +1,13 @@
 import type { TFunction } from 'i18next';
-import type {
-  SymptomDefinitionCategory,
-  SymptomScaleType,
+import {
+  BUILT_IN_SYMPTOM_DEFINITIONS,
+  type SymptomDefinitionCategory,
+  type SymptomScaleType,
 } from '@workspace/shared';
+
+const builtInSymptomLabelsByName = new Map(
+  BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => [d.name, d.displayName])
+);
 
 /**
  * Display labels for the built-in symptom chips (locations, qualities, triggers,
@@ -291,6 +296,34 @@ export function translateBuiltInSymptomLabel(
   return Object.prototype.hasOwnProperty.call(labels, label)
     ? labels[label]
     : label;
+}
+
+export function isBuiltInSymptom(name: string): boolean {
+  return builtInSymptomLabelsByName.has(name);
+}
+
+export function getSymptomNameLabel(
+  labels: Record<string, string>,
+  name: string,
+  displayName: string
+): string {
+  return builtInSymptomLabelsByName.get(name) === displayName
+    ? translateBuiltInSymptomLabel(labels, displayName)
+    : displayName;
+}
+
+/** Sort a picker by its visible labels, keeping pinned items first. */
+export function sortBySymptomLabel<T>(
+  items: readonly T[],
+  labelFor: (item: T) => string,
+  locale: string,
+  isPinned: (item: T) => boolean = () => false
+): T[] {
+  return [...items].sort(
+    (a, b) =>
+      Number(isPinned(b)) - Number(isPinned(a)) ||
+      labelFor(a).localeCompare(labelFor(b), locale, { sensitivity: 'base' })
+  );
 }
 
 /** Display name of a symptom category; the stored value stays the key. */

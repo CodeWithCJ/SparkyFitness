@@ -271,6 +271,32 @@ export const mealWidgetKey = (mealTypeId: string) =>
 
 export const isMealWidgetKey = (key: string) => key.startsWith(MEAL_KEY_PREFIX);
 
+const CUSTOM_REPORT_KEY_PREFIX = 'custom-report:';
+
+export const customReportWidgetKey = (reportId: string) =>
+  `${CUSTOM_REPORT_KEY_PREFIX}${reportId}`;
+
+export const isCustomReportWidgetKey = (key: string) =>
+  key.startsWith(CUSTOM_REPORT_KEY_PREFIX);
+
+/** The layouts with a full-width tile for each custom report below everything else. */
+export function withCustomReportTiles(
+  layouts: DashboardLayouts,
+  reportKeys: string[]
+): DashboardLayouts {
+  const out = {} as DashboardLayouts;
+  for (const bp of Object.keys(layouts) as Breakpoint[]) {
+    let y = layouts[bp].reduce((max, it) => Math.max(max, it.y + it.h), 0);
+    out[bp] = [...layouts[bp]];
+    for (const i of reportKeys) {
+      const minW = Math.min(4, GRID_COLS[bp]);
+      out[bp].push({ i, x: 0, y, w: GRID_COLS[bp], h: 11, minW, minH: 7 });
+      y += 11;
+    }
+  }
+  return out;
+}
+
 /**
  * Build the ordered list of widget keys for the current user state:
  * fixed top widgets, then one per visible meal type, then exercise.

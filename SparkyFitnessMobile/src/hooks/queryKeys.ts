@@ -1,5 +1,6 @@
 import type {
   CompareParams,
+  CompareSinceMedicationParams,
   CompareSinceParams,
 } from '../services/api/compareApi';
 
@@ -39,6 +40,8 @@ export const dailySummaryRangeQueryKey = (startDate: string, endDate: string) =>
   [...dailySummaryRangeRootQueryKey, startDate, endDate] as const;
 
 export const familyUsersQueryKey = ['familyDiaryUsers'] as const;
+export const accountRequestsQueryKey = ['accountRequests'] as const;
+export const childAccountsQueryKey = ['childAccounts'] as const;
 export const familyCopySourceRootQueryKey = ['familyCopySource'] as const;
 export const familyCopySourceQueryKey = (date: string) =>
   [...familyCopySourceRootQueryKey, date] as const;
@@ -621,6 +624,9 @@ export const medicationEntriesQueryKey = (opts?: {
   toDate?: string;
   medicationId?: string;
 }) => ['medications', 'entries', opts ?? {}] as const;
+/** One medication's whole dose history, read from the server for chart marks. */
+export const medicationDoseHistoryQueryKey = (medicationId: string) =>
+  ['medications', 'entries', 'history', medicationId] as const;
 /** Prefix matching every per-filter entries query, for wide reconciliation. */
 export const medicationEntriesRootQueryKey = [
   'medications',
@@ -686,6 +692,19 @@ export const compareQueryKey = (p: CompareParams) =>
 export const compareSinceQueryKey = (p: CompareSinceParams) =>
   ['compare', 'since', p.a, p.b, p.habitStart, p.line] as const;
 
+/** The same around a day a medication started, changed dose or stopped. */
+export const compareSinceMedicationQueryKey = (
+  p: CompareSinceMedicationParams
+) =>
+  [
+    'compare',
+    'sinceMedication',
+    p.medicationId,
+    p.b,
+    p.habitStart,
+    p.line,
+  ] as const;
+
 export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
 export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
@@ -711,3 +730,6 @@ export const powerCurveQueryKey = (today: string, days: number) =>
 
 /** The person's shopping list. */
 export const shoppingListQueryKey = ['shoppingList'] as const;
+
+export const yearInReviewQueryKey = (year: number) =>
+  ['yearInReview', year] as const;

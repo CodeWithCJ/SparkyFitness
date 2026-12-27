@@ -18,6 +18,7 @@ import ExternalProviderList from './ExternalProviderList';
 import GarminConnectSettings from './GarminConnectSettings';
 import { OpenFoodFactsContributionSettingsCard } from './OpenFoodFactsContributionSettingsCard';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import MeasurementSourcePriorityCard from './MeasurementSourcePriorityCard';
 import { useExternalProviders } from '@/hooks/Settings/useExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -53,6 +54,8 @@ export interface ExternalDataProvider {
   /** false when the Garmin microservice did not answer the status check. */
   garmin_service_reachable?: boolean | null;
   garmin_token_expires?: string | null;
+  /** Garmin refused the stored Personal API key; a new one is needed. */
+  garmin_key_refused?: boolean;
   withings_last_sync_at?: string | null;
   withings_token_expires?: string | null;
   fitbit_last_sync_at?: string | null;
@@ -61,6 +64,8 @@ export interface ExternalDataProvider {
   oura_token_expires?: string | null;
   huawei_last_sync_at?: string | null;
   huawei_token_expires?: string | null;
+  dexcom_last_sync_at?: string | null;
+  dexcom_token_expires?: string | null;
   polar_last_sync_at?: string | null;
   polar_token_expires?: string | null;
   coros_last_sync_at?: string | null;
@@ -288,6 +293,8 @@ const ExternalProviderSettings = () => {
             <ExternalProviderList showAddForm={showAddForm} />
           </CardContent>
         </Card>
+
+        <MeasurementSourcePriorityCard />
       </div>
     </>
   );

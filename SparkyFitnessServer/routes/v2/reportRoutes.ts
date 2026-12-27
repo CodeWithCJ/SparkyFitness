@@ -7,12 +7,17 @@ import hydrationNutritionRangeService from '../../services/hydrationNutritionRan
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import compareService from '../../services/compareService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
+import yearInReviewService from '../../services/yearInReviewService.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   CompareModeError,
   compareQuerySchema,
+  compareSinceMedicationQuerySchema,
   compareSinceQuerySchema,
   isDayString,
+  yearInReviewQuerySchema,
   type CompareResponse,
+  type CompareSinceMedicationResponse,
   type CompareSinceResponse,
   type WorkoutDaysResponse,
 } from '@workspace/shared';
@@ -227,10 +232,9 @@ router.get('/workout-days', getWorkoutDaysHandler);
  *     parameters:
  *       - in: query
  *         name: a
- *         required: true
  *         schema:
  *           type: string
- *         description: First metric key.
+ *         description: First metric key. Required except in sinceMedication mode.
  *       - in: query
  *         name: b
  *         required: true
@@ -241,9 +245,15 @@ router.get('/workout-days', getWorkoutDaysHandler);
  *         name: mode
  *         schema:
  *           type: string
- *           enum: [day, week, since]
+ *           enum: [day, week, since, sinceMedication]
  *           default: day
- *         description: "`since` compares the outcome before and since a habit started (A is the habit, B the outcome)."
+ *         description: "`since` compares the outcome before and since a habit started (A is the habit, B the outcome). `sinceMedication` compares it around a day the medication in `medicationId` started, changed dose or stopped."
+ *       - in: query
+ *         name: medicationId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         description: sinceMedication mode only, required. One of your own medications.
  *       - in: query
  *         name: timing
  *         schema:
@@ -268,7 +278,7 @@ router.get('/workout-days', getWorkoutDaysHandler);
  *         schema:
  *           type: string
  *           format: date
- *         description: Since mode only, optional. The day the habit started (YYYY-MM-DD); must be before today and at most 730 days ago. When absent the server suggests one.
+ *         description: Since mode only, optional. The day the habit started (YYYY-MM-DD); must be before today and at most 730 days ago. When absent the server suggests one. In sinceMedication mode, the day to compare around.
  *       - in: query
  *         name: line
  *         schema:
@@ -276,7 +286,7 @@ router.get('/workout-days', getWorkoutDaysHandler);
  *         description: Since mode only, optional. The line for "share of days at or above", in the outcome's own scale. Defaults to a sensible line for the outcome.
  *     responses:
  *       200:
- *         description: The comparison result, or a not-enough-data answer. `through` (YYYY-MM-DD) is the last day included; today, or the current week in week mode, is left out until it is over. In since mode the answer has `mode` 'since', the habit and outcome raw values over the before and since stretches, and the result - suggested start, before and since stretches, the difference with its 95% range and p, typical range, share at or above the line, regularity, and an already-changing warning.
+ *         description: The comparison result, or a not-enough-data answer. `through` (YYYY-MM-DD) is the last day included; today, or the current week in week mode, is left out until it is over. In since mode the answer has `mode` 'since', the habit and outcome raw values over the before and since stretches, and the result - suggested start, before and since stretches, the difference with its 95% range and p, typical range, share at or above the line, regularity, and an already-changing warning. In sinceMedication mode it has `mode` 'sinceMedication', the medication with the days it started, changed or stopped, the outcome and the same result.
  *       400:
  *         description: Validation error (unknown metric, same metric twice, span over 180 days or 366 in week mode, metric not offered weekly; in since mode, a metric not offered in since mode (weight trend), habitStart not before today or more than 730 days ago).
  *       403:
@@ -296,6 +306,25 @@ const getCompareHandler: RequestHandler = async (req, res, next) => {
       const sinceBody: CompareSinceResponse =
         await compareService.getCompareSince(req.userId, sinceResult.data);
       res.status(200).json(sinceBody);
+      return;
+    }
+    if (req.query.mode === 'sinceMedication') {
+      const medicationResult = compareSinceMedicationQuerySchema.safeParse(
+        req.query
+      );
+      if (!medicationResult.success) {
+        res.status(400).json({
+          error: 'Validation error',
+          details: medicationResult.error.flatten().fieldErrors,
+        });
+        return;
+      }
+      const medicationBody: CompareSinceMedicationResponse =
+        await compareService.getCompareSinceMedication(
+          req.userId,
+          medicationResult.data
+        );
+      res.status(200).json(medicationBody);
       return;
     }
     const queryResult = compareQuerySchema.safeParse(req.query);
@@ -323,5 +352,66 @@ const getCompareHandler: RequestHandler = async (req, res, next) => {
 };
 
 router.get('/compare', requireSelfActor, getCompareHandler);
+
+const yearInReviewRateLimiter = createUserRateLimiter(30, 60_000);
+
+/**
+ * @swagger
+ * /v2/reports/year-in-review:
+ *   get:
+ *     summary: Get one year's Year in Review totals
+ *     description: Workouts, longest training streak, top exercises, days with food logged, total steps and average sleep for a calendar year. A section with nothing logged is null. Only available for your own account.
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: year
+ *         required: true
+ *         schema:
+ *           type: integer
+ *           minimum: 2000
+ *           maximum: 2100
+ *     responses:
+ *       200:
+ *         description: The year's totals.
+ *       400:
+ *         description: Missing or invalid year.
+ *       403:
+ *         description: Called on behalf of another account.
+ *       429:
+ *         description: Too many requests.
+ */
+const getYearInReviewHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const retryAfter = yearInReviewRateLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+      return;
+    }
+    const query = yearInReviewQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({
+        error: 'Validation error',
+        details: query.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    res
+      .status(200)
+      .json(
+        await yearInReviewService.getYearInReview(req.userId, query.data.year)
+      );
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+// codeql[js/missing-rate-limiting] yearInReviewRateLimiter above is this repo's
+// in-house limiter, which CodeQL does not recognize.
+router.get('/year-in-review', requireSelfActor, getYearInReviewHandler);
 
 export default router;

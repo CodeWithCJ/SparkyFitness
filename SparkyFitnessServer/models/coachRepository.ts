@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { WEIGHT_SOURCE_SQL } from './measurementSourceRepository.js';
 import { DAILY_MOOD_VALUE_SQL } from './moodRepository.js';
 import { MAIN_SLEEP_ORDER_SQL } from './sleepRepository.js';
 import {
@@ -109,7 +110,7 @@ async function getWeightSeries(userId: string, days: number, today: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT weight, entry_date
+      `SELECT weight, entry_date, ${WEIGHT_SOURCE_SQL}
        FROM check_in_measurements
        WHERE user_id = $1 AND weight IS NOT NULL AND entry_date > ($3::date - $2::int) AND entry_date <= $3::date
        ORDER BY entry_date ASC`,
@@ -236,7 +237,7 @@ async function get30DayWeightSeries(userId: string, endDate: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT weight, entry_date
+      `SELECT weight, entry_date, ${WEIGHT_SOURCE_SQL}
        FROM check_in_measurements
        WHERE user_id = $1 AND weight IS NOT NULL AND entry_date > ($2::date - INTERVAL '30 days') AND entry_date <= $2::date
        ORDER BY entry_date ASC`,

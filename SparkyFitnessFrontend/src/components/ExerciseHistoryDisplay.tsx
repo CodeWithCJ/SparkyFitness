@@ -1,3 +1,9 @@
+import {
+  exerciseDistanceFromKm,
+  exerciseDistanceDecimals,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
+} from '@workspace/shared';
 import type React from 'react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,8 +22,7 @@ const formatHistorySet = (
   set: ExerciseEntrySetResponse,
   weightUnit: string,
   toDisplayWeight: (kg: number) => number,
-  distanceUnit: string,
-  toDisplayDistance: (km: number) => number
+  distanceUnit: ExerciseDistanceUnit
 ): string | null => {
   const parts: string[] = [];
   const weight =
@@ -31,7 +36,11 @@ const formatHistorySet = (
 
   if (set.duration != null) parts.push(`${set.duration}s`);
   if (set.distance != null)
-    parts.push(`${toDisplayDistance(set.distance).toFixed(2)}${distanceUnit}`);
+    parts.push(
+      `${exerciseDistanceFromKm(set.distance, distanceUnit).toFixed(
+        exerciseDistanceDecimals(distanceUnit)
+      )}${distanceUnit}`
+    );
 
   return parts.length > 0 ? parts.join(' · ') : null;
 };
@@ -41,8 +50,7 @@ const ExerciseHistoryDisplay: React.FC<ExerciseHistoryDisplayProps> = ({
   limit = 3,
 }) => {
   const { t } = useTranslation();
-  const { weightUnit, convertWeight, distanceUnit, convertDistance } =
-    usePreferences();
+  const { weightUnit, convertWeight, distanceUnit } = usePreferences();
   const [isMinimized, setIsMinimized] = useState(true);
   const { data: history, isLoading: loading } = useExerciseHistory(
     exerciseId,
@@ -106,8 +114,7 @@ const ExerciseHistoryDisplay: React.FC<ExerciseHistoryDisplayProps> = ({
                       set,
                       weightUnit,
                       (kg) => convertWeight(kg, 'kg', weightUnit),
-                      distanceUnit,
-                      (km) => convertDistance(km, 'km', distanceUnit)
+                      ownDistanceUnit(entry.exercise_snapshot) ?? distanceUnit
                     );
                     if (!label) return null;
                     return (

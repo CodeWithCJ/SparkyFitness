@@ -3,19 +3,20 @@ import { useTranslation } from 'react-i18next';
 import { View, Text, ActivityIndicator, Pressable } from 'react-native';
 import type { TFunction } from 'i18next';
 import { useCSSVariable } from 'uniwind';
-import type {
-  ExerciseEntryResponse,
-  ExerciseEntrySetResponse,
-  ExerciseModality,
-  ExerciseSessionResponse,
-  ExerciseSetStats,
-  EnergyUnit,
-} from '@workspace/shared';
 import {
+  entryCaloriesCounted,
+  type ExerciseEntryResponse,
+  type ExerciseEntrySetResponse,
+  type ExerciseModality,
+  type ExerciseSessionResponse,
+  type ExerciseSetStats,
+  type EnergyUnit,
   isBodyweightModality,
   isCardioModality,
   isWeightDistanceModality,
   isWeightDurationModality,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import { useExerciseHistory } from '../hooks/useExerciseHistory';
@@ -135,7 +136,7 @@ const SetRow: React.FC<{
   setLabel: string;
   shaded: boolean;
   weightUnit: 'kg' | 'lbs';
-  distanceUnit: 'km' | 'miles';
+  distanceUnit: ExerciseDistanceUnit;
   modality?: ExerciseModality;
   bestSet?: ExerciseSetStats | null;
 }> = ({
@@ -210,10 +211,7 @@ const formatEntrySummary = (
     (sum, e) => sum + (e.duration_minutes ?? 0),
     0
   );
-  const calories = entries.reduce(
-    (sum, e) => sum + (e.calories_burned ?? 0),
-    0
-  );
+  const calories = entries.reduce((sum, e) => sum + entryCaloriesCounted(e), 0);
   const parts: string[] = [];
   if (duration > 0) parts.push(`${Math.round(duration)} min`);
   if (calories > 0)
@@ -301,7 +299,9 @@ const SessionCard: React.FC<{
         setLabel={label}
         shaded={index % 2 === 1}
         weightUnit={weightUnit}
-        distanceUnit={distanceUnit}
+        distanceUnit={
+          ownDistanceUnit(entries[0]?.exercise_snapshot) ?? distanceUnit
+        }
         modality={modality}
         bestSet={bestSet}
       />

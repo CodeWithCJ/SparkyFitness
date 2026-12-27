@@ -5,8 +5,8 @@ import {
   buildCustomReportRows,
   customReportDailyToCsv,
   customReportToCsv,
+  customReportCategoriesUsed,
   customReportMetricsUsed,
-  customReportUnitLabel,
   daysBetween,
   EXPENDITURE_RANGE_MAX_DAYS,
   type CustomReportResponse,
@@ -22,7 +22,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { customReportUnitsById } from './customReportLabels';
 import { useCustomReportData } from '@/hooks/Reports/useCustomReports';
+import { useCustomReportMedicationMarks } from '@/hooks/Reports/useCustomReportMedicationMarks';
 import { CustomReportChart } from './CustomReportChart';
 import { CustomReportSummary } from './CustomReportSummary';
 import { seriesColor } from './customReportPalette';
@@ -55,6 +57,10 @@ export function CustomReportView({
     () => customReportMetricsUsed(config),
     [config]
   );
+  const categories = React.useMemo(
+    () => customReportCategoriesUsed(config),
+    [config]
+  );
 
   const rangeTooLong =
     daysBetween(startDate, endDate) + 1 > EXPENDITURE_RANGE_MAX_DAYS;
@@ -62,7 +68,14 @@ export function CustomReportView({
     metrics,
     startDate,
     endDate,
-    !rangeTooLong
+    !rangeTooLong,
+    categories
+  );
+
+  const medicationMarks = useCustomReportMedicationMarks(
+    config,
+    startDate,
+    endDate
   );
 
   const units = React.useMemo(
@@ -78,28 +91,15 @@ export function CustomReportView({
         ? buildCustomReportRows(config, data.metrics, {
             firstDayOfWeek,
             units,
+            categories: data.categories,
           })
         : [],
     [data, config, firstDayOfWeek, units]
   );
-  const unitById = React.useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const series of config.series) {
-      if (series.source.kind !== 'metric') {
-        out[series.id] = '';
-        continue;
-      }
-      const unit = customReportUnitLabel(
-        series.source.metric,
-        units,
-        config.bucket
-      );
-      // The one unit that is a word rather than a symbol, so it is translated here.
-      out[series.id] =
-        unit === 'days' ? t('reports.custom.daysUnit', 'days') : unit;
-    }
-    return out;
-  }, [config.series, config.bucket, units, t]);
+  const unitById = React.useMemo(
+    () => customReportUnitsById(config, units, data?.categories, t),
+    [config, units, data, t]
+  );
 
   const bucketText = {
     day: t('reports.custom.bucket.day', 'Day'),
@@ -119,7 +119,20 @@ export function CustomReportView({
     data &&
     downloadTextFile(
       `${stem}-daily.csv`,
-      customReportDailyToCsv(metrics, data.metrics, units)
+      customReportDailyToCsv(
+        metrics,
+        data.metrics,
+        units,
+        categories.flatMap((id) => {
+          const category = data.categories?.[id];
+          const series = config.series.find(
+            (s) => s.source.kind === 'category' && s.source.categoryId === id
+          );
+          return category && series
+            ? [{ ...category, label: series.label }]
+            : [];
+        })
+      )
     );
 
   return (
@@ -222,6 +235,7 @@ export function CustomReportView({
               config={config}
               rows={rows}
               unitById={unitById}
+              medicationMarks={medicationMarks}
             />
             <CustomReportSummary
               config={config}

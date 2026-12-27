@@ -47,10 +47,13 @@ import {
   toHourMinute,
   convertMetricServingForPreference,
   isCookedWeightUnit,
+  canAddFoodUnit,
+  quantityInExistingUnit,
   toDisplayCarbs,
   type AiConfidence,
   type ConfidenceTone,
 } from '@workspace/shared';
+import { useAuth } from '@/hooks/useAuth';
 import { formatQuantityServingLabel } from '@/utils/foodServing';
 import {
   getAiConfidenceLabel,
@@ -255,6 +258,14 @@ const FoodUnitSelector = ({
 
   const queryClient = useQueryClient();
   const createFoodVariantMutation = useCreateFoodVariantMutation();
+  const { user } = useAuth();
+  // Saving a new unit edits the food, which only its owner may do.
+  const canSaveUnit = canAddFoodUnit({
+    saved: !food?.id?.startsWith('temp-'),
+    ownerId: food?.user_id,
+    viewerId: user?.id,
+    actingOnBehalf: !!user?.activeUserId && user.activeUserId !== user.id,
+  });
   const quantityInputRef = useRef<HTMLInputElement>(null);
   // A failed reload lists the primary unit only; the unit still selected has to
   // stay in the list, or the selector shows no label for what Add submits.
@@ -743,6 +754,24 @@ const FoodUnitSelector = ({
         return;
       }
       setConversionError('');
+      const factor = autoConversionFactor ?? conversionFactor;
+      if (!canSaveUnit && conversionBaseVariant && typeof factor === 'number') {
+        onSelect(
+          food,
+          quantityInExistingUnit(submitQuantity, factor),
+          conversionBaseVariant.serving_unit,
+          conversionBaseVariant,
+          entryTime || null,
+          showMealTypeSelect ? mealType : null,
+          entryNotes.trim() || null,
+          cookedQuantity === null
+            ? null
+            : quantityInExistingUnit(cookedQuantity, factor)
+        );
+        onOpenChange(false);
+        setQuantity(1);
+        return;
+      }
       try {
         const savedVariant = await createFoodVariantMutation.mutateAsync({
           foodId: food.id,
@@ -1253,6 +1282,22 @@ const FoodUnitSelector = ({
                       }}
                     />
                   </div>
+                  {!canSaveUnit &&
+                    conversionBaseVariant &&
+                    typeof (autoConversionFactor ?? conversionFactor) ===
+                      'number' && (
+                      <p className="text-sm text-muted-foreground">
+                        {t('foodUnit.loggedAs', {
+                          amount: quantityInExistingUnit(
+                            quantity ?? 0,
+                            Number(autoConversionFactor ?? conversionFactor)
+                          ),
+                          unit: conversionBaseVariant.serving_unit,
+                          defaultValue:
+                            "This will be logged as {{amount}} {{unit}}. Only the food's owner can add a unit to it.",
+                        })}
+                      </p>
+                    )}
                   {conversionError && (
                     <p className="text-sm text-destructive">
                       {conversionError}

@@ -7,13 +7,17 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
       _key: string,
-      options?: string | ({ defaultValue?: string } & Record<string, unknown>)
-    ) =>
-      typeof options === 'string' || options == null
-        ? options
-        : (options.defaultValue ?? '').replace(/\{\{(\w+)\}\}/g, (_m, k) =>
-            String(options[k])
-          ),
+      options?: string | ({ defaultValue?: string } & Record<string, unknown>),
+      values?: Record<string, unknown>
+    ) => {
+      if (options == null) return options;
+      const text =
+        typeof options === 'string' ? options : (options.defaultValue ?? '');
+      const params = typeof options === 'string' ? values : options;
+      return text.replace(/\{\{(\w+)\}\}/g, (match, k) =>
+        params && k in params ? String(params[k]) : match
+      );
+    },
   }),
 }));
 
@@ -66,15 +70,15 @@ const renderItem = (ex: SortableExerciseItemData, onSetChange = jest.fn()) => {
 
 const durationInput = () =>
   screen
-    .getByText(/Duration \(min\)/)
+    .getByText(/Duration \(m:ss\)/)
     .closest('div')!
     .querySelector('input') as HTMLInputElement;
 
 describe('SortableExerciseItem cardio duration boundary', () => {
-  it('displays per-set duration seconds as minutes', () => {
+  it('displays per-set duration seconds as m:ss', () => {
     renderItem(createCardioExercise(300));
 
-    expect(durationInput()).toHaveValue(5);
+    expect(durationInput()).toHaveValue('5:00');
   });
 
   it('stores an entered minute value as seconds on set 0', () => {
@@ -106,7 +110,44 @@ describe('SortableExerciseItem cardio duration boundary', () => {
       })
     );
 
-    expect(durationInput()).toHaveValue(10);
+    expect(durationInput()).toHaveValue('10:00');
+  });
+});
+
+describe('SortableExerciseItem cardio distance (#4344, #4307)', () => {
+  const distanceInput = (label: RegExp) =>
+    screen
+      .getByText(label)
+      .closest('div')!
+      .querySelector('input') as HTMLInputElement;
+
+  it('shows and stores a target distance in km', () => {
+    const { onSetChange } = renderItem(
+      createExercise({
+        category: 'cardio',
+        sets: [{ set_number: 1, duration: 600, distance: 5 }],
+      })
+    );
+
+    const input = distanceInput(/Distance \(km\)/);
+    expect(input).toHaveValue(5);
+    fireEvent.change(input, { target: { value: '7.5' } });
+    expect(onSetChange).toHaveBeenLastCalledWith(0, 0, 'distance', 7.5);
+  });
+
+  it("types in the exercise's own unit and stores km", () => {
+    const { onSetChange } = renderItem(
+      createExercise({
+        category: 'cardio',
+        distance_unit: 'm',
+        sets: [{ set_number: 1, duration: 600, distance: 2 }],
+      })
+    );
+
+    const input = distanceInput(/Distance \(m\)/);
+    expect(input).toHaveValue(2000);
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(onSetChange).toHaveBeenLastCalledWith(0, 0, 'distance', 0.5);
   });
 });
 

@@ -13,15 +13,18 @@ import { Switch } from '@/components/ui/switch';
 import { Plus, Save, X } from 'lucide-react';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
+import { DEXCOM_DEFAULT_REGION } from './DexcomRegionField';
 import {
   useConnectFitbitMutation,
   useConnectOuraMutation,
   useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectCorosMutation,
   useConnectStravaMutation,
   useConnectWithingsMutation,
   useLoginGarminMutation,
+  useConnectGarminPersonalApiMutation,
   useSyncHevyMutation,
   useSyncLiftosaurMutation,
   useSyncIntervalsMutation,
@@ -38,7 +41,10 @@ import {
   isProviderTypeOffered,
   validateProvider,
 } from '@/utils/settings';
-import { MCP_SERVER_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  MCP_SERVER_PROVIDER_TYPE,
+} from '@workspace/shared';
 import { ProviderSpecificFields } from './ProviderSpecificFields';
 import { ProviderSyncFrequencyFields } from './ProviderSyncFrequencyFields';
 import { useToast } from '@/hooks/use-toast';
@@ -73,6 +79,10 @@ const AddExternalProviderForm = ({
     useSyncZeppBridgeMutation();
   const { mutateAsync: loginGarmin, isPending: isLoggingInGarmin } =
     useLoginGarminMutation();
+  const {
+    mutateAsync: connectGarminPersonalApi,
+    isPending: isConnectingGarminPersonalApi,
+  } = useConnectGarminPersonalApiMutation();
   const { mutateAsync: createExternalProvider, isPending: isCreatingProvider } =
     useCreateExternalProviderMutation();
   const { mutateAsync: createGlobalProvider, isPending: isCreatingGlobal } =
@@ -84,6 +94,8 @@ const AddExternalProviderForm = ({
     useConnectOuraMutation();
   const { mutateAsync: handleConnectHuawei, isPending: isConnectingHuawei } =
     useConnectHuaweiMutation();
+  const { mutateAsync: handleConnectDexcom, isPending: isConnectingDexcom } =
+    useConnectDexcomMutation();
   const { mutateAsync: handleConnectPolar, isPending: isConnectingPolar } =
     useConnectPolarMutation();
   const { mutateAsync: handleConnectCoros, isPending: isConnectingCoros } =
@@ -101,11 +113,13 @@ const AddExternalProviderForm = ({
     isSyncingIntervals ||
     isSyncingZeppBridge ||
     isLoggingInGarmin ||
+    isConnectingGarminPersonalApi ||
     isCreatingProvider ||
     isCreatingGlobal ||
     isConnectingFitbit ||
     isConnectingOura ||
     isConnectingHuawei ||
+    isConnectingDexcom ||
     isConnectingPolar ||
     isConnectingCoros ||
     isConnectingStrava ||
@@ -134,6 +148,7 @@ const AddExternalProviderForm = ({
     fitbit: () => handleConnectFitbit(),
     oura: () => handleConnectOura(),
     huawei: () => handleConnectHuawei(),
+    dexcom: () => handleConnectDexcom(),
     polar: (id) => handleConnectPolar(id),
     coros_mcp: (id) => handleConnectCoros(id),
     strava: () => handleConnectStrava(),
@@ -196,6 +211,17 @@ const AddExternalProviderForm = ({
           throw new Error(garminData?.error || 'Garmin login failed.');
         }
 
+        createdProvider = garminData.provider as CreatedProvider;
+      } else if (newProvider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
+        // The server checks the key with Garmin before it saves anything.
+        const garminData = await connectGarminPersonalApi(
+          (newProvider.app_key || '').trim()
+        );
+        if (garminData?.status !== 'success' || !garminData.provider) {
+          throw new Error(
+            garminData?.error || 'Garmin did not accept the key.'
+          );
+        }
         createdProvider = garminData.provider as CreatedProvider;
       } else {
         const appId =
@@ -396,7 +422,9 @@ const AddExternalProviderForm = ({
                     base_url:
                       value === 'coros_mcp'
                         ? 'https://mcpus.coros.com/mcp'
-                        : '',
+                        : value === 'dexcom'
+                          ? DEXCOM_DEFAULT_REGION
+                          : '',
                     garmin_connect_status: 'disconnected',
                     garmin_last_status_check: '',
                     garmin_token_expires: '',
@@ -462,21 +490,24 @@ const AddExternalProviderForm = ({
               }
             />
           )}
-          <div className="flex items-center space-x-2">
-            <Switch
-              id="new_is_active"
-              checked={newProvider.is_active}
-              onCheckedChange={(checked) =>
-                setNewProvider((prev) => ({ ...prev, is_active: checked }))
-              }
-            />
-            <Label htmlFor="new_is_active">
-              {t(
-                'settings.addExternalProviderForm.activateThisProvider',
-                'Activate this provider'
-              )}
-            </Label>
-          </div>
+          {/* Connecting a Personal API key always activates the provider. */}
+          {newProvider.provider_type !== GARMIN_PERSONAL_PROVIDER_TYPE && (
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="new_is_active"
+                checked={newProvider.is_active}
+                onCheckedChange={(checked) =>
+                  setNewProvider((prev) => ({ ...prev, is_active: checked }))
+                }
+              />
+              <Label htmlFor="new_is_active">
+                {t(
+                  'settings.addExternalProviderForm.activateThisProvider',
+                  'Activate this provider'
+                )}
+              </Label>
+            </div>
+          )}
 
           {/* Public sharing switch removed */}
 

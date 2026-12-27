@@ -52,6 +52,8 @@ declare class SideBarMetricsModuleType extends NativeModule<SideBarMetricsEvents
    * next header update makes of it. Call just before updating the header items.
    */
   crossfadeHeaderColumn(durationSeconds: number): void;
+  /** Show the header, then hide it on swipes down the page if `enabled`. */
+  setHidesBarsOnSwipe(enabled: boolean): void;
   /** Start / stop the native per-frame watch behind `onOcclusionChange`. */
   startWatching(): void;
   stopWatching(): void;
@@ -78,6 +80,15 @@ export function crossfadeHeaderColumn(durationSeconds = 0.3): void {
     SideBarMetricsModule?.crossfadeHeaderColumn(durationSeconds);
   } catch {
     // Cosmetic only.
+  }
+}
+
+/** Let the native header hide on swipe (no-op without the module). */
+export function setHidesBarsOnSwipe(enabled: boolean): void {
+  try {
+    SideBarMetricsModule?.setHidesBarsOnSwipe(enabled);
+  } catch {
+    // The header just stays.
   }
 }
 

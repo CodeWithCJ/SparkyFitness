@@ -28,6 +28,7 @@ import { MedicationMarkLines } from '@/components/MedicationMarkLines';
 import type { MedicationMark } from '@/utils/medicationMarks';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
+import { readingSourceName } from '@/utils/readingSourceMarkers';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
   ageFromDateOfBirth,
@@ -1074,7 +1075,19 @@ export function useMeasurementChartWidgets({
                         tickFormatter={metric.axisTickFormat}
                       />
                       <Tooltip
-                        labelFormatter={(value) => formatDateForChart(value)}
+                        labelFormatter={(value, payload) => {
+                          const date = formatDateForChart(value);
+                          const source = readingSourceName(
+                            payload?.[0]?.payload?.sources?.[metric.dataKey]
+                          );
+                          return source
+                            ? `${date} · ${t(
+                                'reports.sourceMarkers.tooltip',
+                                'Source: {{source}}',
+                                { source }
+                              )}`
+                            : date;
+                        }}
                         formatter={(
                           _value: unknown,
                           name: unknown,
