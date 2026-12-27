@@ -31,11 +31,7 @@ export function medicationSinceMarks(
   today: string
 ): CompareMedicationMark[] {
   const oldest = addDays(today, -SINCE_START_MAX_DAYS_AGO);
-  return marksOf(
-    marks,
-    medicationId,
-    (date) => date >= oldest && date < today
-  );
+  return marksOf(marks, medicationId, (date) => date >= oldest && date < today);
 }
 
 /**

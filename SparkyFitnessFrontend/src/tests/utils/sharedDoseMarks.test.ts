@@ -79,9 +79,9 @@ describe('tablet strength', () => {
   });
 
   it('keeps the strength known while the tablet count stays', () => {
-    expect(
-      read([dose('2026-01-01', 1, 10), dose('2026-02-01', 1)])
-    ).toEqual(['2026-01-01 start 10 mg']);
+    expect(read([dose('2026-01-01', 1, 10), dose('2026-02-01', 1)])).toEqual([
+      '2026-01-01 start 10 mg',
+    ]);
   });
 
   it('orders two doses of a day whose times are dates', () => {
