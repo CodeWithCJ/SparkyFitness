@@ -96,12 +96,14 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
   });
 
   it('keeps the strength of the day it was logged, for logged and synced doses', async () => {
+    // A dose taken after the medication's last edit; the edit is the setup above.
+    const now = new Date();
     const synced: SyncedMedicationEntryInput = {
       medication_id: medicationId,
       status: 'taken',
-      taken_at: '2026-01-02T08:00:00Z',
+      taken_at: now.toISOString(),
       scheduled_for: null,
-      entry_date: '2026-01-02',
+      entry_date: now.toISOString().slice(0, 10),
       med_name_snapshot: 'Test tablet',
       dose_amount_snapshot: 1,
       dose_amount_from_provider: true,
@@ -138,6 +140,26 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
     expect(await strengthOf(logged.id)).toEqual({ value: 10, unit: 'mg' });
     expect(await strengthOf(first.id)).toEqual({ value: 10, unit: 'mg' });
     expect(await strengthOf(later.id)).toEqual({ value: 20, unit: 'mg' });
+  });
+
+  it('gives a synced dose older than the last edit no strength, rather than the current one', async () => {
+    const old = await medicationEntryRepository.upsertSyncedEntry(userId, {
+      medication_id: medicationId,
+      status: 'taken',
+      taken_at: '2026-01-02T08:00:00Z',
+      scheduled_for: null,
+      entry_date: '2026-01-02',
+      med_name_snapshot: 'Test tablet',
+      dose_amount_snapshot: 1,
+      dose_amount_from_provider: true,
+      dose_unit_snapshot: 'tablet',
+      dose_unit_from_provider: false,
+      nutrients_snapshot: null,
+      notes: null,
+      source: SYNCED_MEDICATION_SOURCE,
+      source_id: randomUUID(),
+    });
+    expect(await strengthOf(old.id)).toEqual({ value: null, unit: null });
   });
 
   it('leaves an unknown strength unknown when a logged dose joins an imported one', async () => {
