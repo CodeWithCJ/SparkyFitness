@@ -123,13 +123,28 @@ This process is for situations where the SparkyFitness application or its Docker
         # Create database
         docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
         ```
-        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead, which leaves the database empty for the load:
+        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead, which leaves the database empty for the load. That also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list them; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
+
+        ```bash
+        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c "
+          SELECT 'database ' || d.datname FROM pg_database d, aclexplode(d.datacl) a
+           WHERE a.grantee = to_regrole(current_user) AND d.datdba <> to_regrole(current_user)
+             AND pg_has_role(current_user, a.grantor, 'USAGE')
+          UNION ALL
+          SELECT 'tablespace ' || t.spcname FROM pg_tablespace t, aclexplode(t.spcacl) a
+           WHERE a.grantee = to_regrole(current_user) AND t.spcowner <> to_regrole(current_user)
+             AND pg_has_role(current_user, a.grantor, 'USAGE')
+          UNION ALL
+          SELECT 'setting ' || p.parname FROM pg_parameter_acl p, aclexplode(p.paracl) a
+           WHERE a.grantee = to_regrole(current_user)
+             AND pg_has_role(current_user, a.grantor, 'USAGE')"
+        ```
+
+        If it lists anything, stop here and ask your database administrator to restore the backup or to grant those privileges again afterwards. If it lists nothing, clear the database:
 
         ```bash
         docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
         ```
-
-        This also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay); the restore in place refuses to run when there are such grants, so check with your database administrator first if you are unsure.
 
         *Note: If your `sparkyfitness-db` container is not running, you might need to start it temporarily or adjust `DB_HOST` to `localhost` if PostgreSQL is directly accessible on the host.*
 
@@ -147,6 +162,7 @@ This process is for situations where the SparkyFitness application or its Docker
 
     gunzip -c ${DB_DUMP_FILE} | docker run --rm -i -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME}
     ```
+
 
 7.  **Restore Uploads Directory:**
     Extract the `uploads` tar archive into the `SparkyFitnessServer`'s `uploads` volume.
