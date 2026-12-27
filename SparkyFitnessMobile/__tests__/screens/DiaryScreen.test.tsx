@@ -602,9 +602,16 @@ describe('DiaryScreen selection on iOS', () => {
 
   test('renders selection in the screen header when native tabs are off', () => {
     mockUseNativeIOSTabsActive.mockReturnValue(false);
+    const types = {
+      mealTypes: [{ id: 'breakfast', name: 'Breakfast', is_visible: true }],
+    };
+    (useMealTypes as jest.Mock).mockReturnValueOnce(types);
     const view = renderScreen();
 
-    fireEvent(view.getByTestId('food-select-oats'), 'longPress');
+    const pressedRow = view.getByTestId('food-select-oats');
+    (useMealTypes as jest.Mock).mockReturnValueOnce(types);
+    fireEvent(pressedRow, 'longPress');
+    expect(view.getByTestId('food-select-oats') === pressedRow).toBe(true);
     expect(view.getByText('1 selected')).toBeTruthy();
     expect(view.queryByTestId('date-navigator')).toBeNull();
     fireEvent.press(view.getByLabelText('copyMeal.copy'));

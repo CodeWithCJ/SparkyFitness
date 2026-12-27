@@ -780,11 +780,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         offline || diarySelection.isSelecting ? undefined : openMealTypeDetail,
       getRowSelection: offline ? undefined : diarySelection.rowSelection,
     };
-    if (!mealTypes.length || diarySelection.isSelecting)
-      return <FoodSummary {...foodProps} />;
+    if (!mealTypes.length) return <FoodSummary {...foodProps} />;
+    // Keep the pressed row mounted through the long-press release. Replacing
+    // its parent here can swallow the first tap in selection mode on Android.
     return (
       <DiaryMealSections
         key={selectedDate}
+        selecting={diarySelection.isSelecting}
         onEditPreference={() => setEditingCopy(true)}
         {...foodProps}
         date={selectedDate}

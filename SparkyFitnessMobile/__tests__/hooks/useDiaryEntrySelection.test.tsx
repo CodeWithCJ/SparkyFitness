@@ -101,14 +101,15 @@ function renderSelection(entries = all) {
   });
   client.setQueryData(serverConfigsQueryKey, { activeConfig: displayedServer });
   const rendered = renderHook(
-    () =>
+    (selectedDate: string) =>
       useDiaryEntrySelection({
-        date,
+        date: selectedDate,
         entries,
         enabled: true,
         destinationSheetRef,
       }),
     {
+      initialProps: date,
       wrapper: ({ children }: PropsWithChildren) => (
         <QueryClientProvider client={client}>{children}</QueryClientProvider>
       ),
@@ -120,6 +121,26 @@ function renderSelection(entries = all) {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
+});
+
+it('dismisses only an open destination sheet when changing days or cancelling', () => {
+  const { result, rerender, sheet } = renderSelection();
+  rerender(targetDate);
+  act(() => result.current.cancelSelection());
+  rerender(date);
+  expect(sheet.dismiss).not.toHaveBeenCalled();
+
+  act(() => result.current.rowSelection(oats)?.onToggle?.());
+  act(() => result.current.openCopy());
+  expect(sheet.present).toHaveBeenCalledTimes(1);
+  rerender(targetDate);
+  expect(sheet.dismiss).toHaveBeenCalledTimes(1);
+  expect(result.current.isSelecting).toBe(false);
+
+  act(() => result.current.openMove(all));
+  act(() => result.current.destination.onDismiss());
+  act(() => result.current.cancelSelection());
+  expect(sheet.dismiss).toHaveBeenCalledTimes(1);
 });
 
 it('moves only the selected entries and refreshes the selection on success', async () => {

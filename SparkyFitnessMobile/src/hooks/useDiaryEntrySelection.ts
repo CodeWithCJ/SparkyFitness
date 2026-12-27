@@ -114,10 +114,15 @@ export function useDiaryEntrySelection({
     setDestination(null);
   }
   const busy = useRef(false);
-  useEffect(() => {
-    const sheet = destinationSheetRef.current;
-    return () => sheet?.dismiss();
-  }, [scope, destinationSheetRef]);
+  // Dismissing an unopened bottom sheet can leave it stuck in "dismissing"
+  // when the diary changes days before the first Copy or Move.
+  const presentedSheet = useRef<CopyMealSheetRef | null>(null);
+  const closeSheet = useCallback(() => {
+    const sheet = presentedSheet.current;
+    presentedSheet.current = null;
+    sheet?.dismiss();
+  }, []);
+  useEffect(() => closeSheet, [scope, closeSheet]);
   const activeKeys =
     enabled && selection?.scope === scope ? selection.keys : null;
   const pickedEntries =
@@ -133,30 +138,27 @@ export function useDiaryEntrySelection({
       )
     : [];
 
-  const dismissDestination = useCallback(() => setDestination(null), []);
+  const dismissDestination = useCallback(() => {
+    presentedSheet.current = null;
+    setDestination(null);
+  }, []);
   const cancelSelection = useCallback(() => {
     setSelection(null);
-    destinationSheetRef.current?.dismiss();
-    dismissDestination();
-  }, [dismissDestination, destinationSheetRef]);
+    closeSheet();
+    setDestination(null);
+  }, [closeSheet]);
 
   useEffect(() => {
     if (!activeKeys && !pickedEntries) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
       if (!busy.current && !isCopying) {
-        if (pickedEntries) destinationSheetRef.current?.dismiss();
+        if (pickedEntries) closeSheet();
         else cancelSelection();
       }
       return true;
     });
     return () => listener.remove();
-  }, [
-    activeKeys,
-    pickedEntries,
-    cancelSelection,
-    destinationSheetRef,
-    isCopying,
-  ]);
+  }, [activeKeys, pickedEntries, cancelSelection, closeSheet, isCopying]);
 
   const rowSelection = (entry: FoodEntry): FoodRowSelection | undefined => {
     if (!enabled || (!selectable(entry) && !activeKeys)) return;
@@ -331,8 +333,11 @@ export function useDiaryEntrySelection({
     )
       ? (first.meal_type_id ?? null)
       : null;
+    const sheet = destinationSheetRef.current;
+    if (!sheet) return;
     setDestination({ scope, kind, entries: items });
-    destinationSheetRef.current?.present(date, sharedMealType, first.meal_type);
+    presentedSheet.current = sheet;
+    sheet.present(date, sharedMealType, first.meal_type);
   };
 
   const confirmDelete = () => {
