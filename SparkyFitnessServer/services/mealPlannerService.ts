@@ -273,10 +273,9 @@ export async function addPlannerLines(
   // Read back a few at a time so one request cannot fill the database pool.
   const entries: MealPlannerEntry[] = [];
   for (let i = 0; i < ids.length; i += READ_BACK_BATCH) {
+    const batch = ids.slice(i, i + READ_BACK_BATCH);
     entries.push(
-      ...(await Promise.all(
-        ids.slice(i, i + READ_BACK_BATCH).map((id) => entryById(userId, id, actorId))
-      ))
+      ...(await Promise.all(batch.map((id) => entryById(userId, id, actorId))))
     );
   }
   return entries;
