@@ -132,14 +132,9 @@ export async function loadPlannedTraining(
   const todayOutside =
     compareDays(today, entryStart) < 0 || compareDays(today, entryEnd) > 0;
 
-  const [
-    windowRows,
-    todayRows,
-    templates,
-    program,
-    zones,
-    loggedAssignments,
-  ] = await Promise.all([
+  const { getPlanAssignmentsLoggedOn } = reportRepository;
+  const loggedPromise = getPlanAssignmentsLoggedOn(targetUserId, today);
+  const [windowRows, todayRows, templates, program, zones] = await Promise.all([
     reportRepository.getCalendarEntries(targetUserId, entryStart, entryEnd),
     todayOutside
       ? reportRepository.getCalendarEntries(targetUserId, today, today)
@@ -151,8 +146,8 @@ export async function loadPlannedTraining(
     ),
     getRunProgram(targetUserId, authenticatedUserId),
     heartRateZoneService.resolveZonesForUser(targetUserId),
-    reportRepository.getPlanAssignmentsLoggedOn(targetUserId, today),
   ]);
+  const loggedAssignments = await loggedPromise;
 
   // Which diary entry each finished program workout was done as, and on
   // which local day.
