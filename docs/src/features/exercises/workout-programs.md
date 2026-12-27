@@ -22,7 +22,7 @@ Narrow the list with the filters at the top:
   - **Garage gym:** adds a barbell and a squat rack.
   - **Gym:** adds machines and cables.
 - **Level:** beginner or intermediate.
-- **Goal:** build muscle or gain strength.
+- **Goal:** build muscle, gain strength or strength for running.
 - **Days a week:** how often you want to train.
 
 Select **Show sessions** on a program to see every session, with each exercise's sets and reps. Exercises show as plain names from the free exercise database until you add the program, then they appear in your library with their images.
@@ -41,17 +41,46 @@ Select **Show sessions** on a program to see every session, with each exercise's
 | Full body, 3 days | Beginner | Build muscle | 3 | At home |
 | Upper / lower, 4 days | Beginner | Build muscle | 4 | At home |
 | Push / pull / legs, 3 days | Beginner | Build muscle | 3 | At home |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | Gym |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | Garage gym |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | At home |
+
+## Strength for runners
+
+Two short sessions a week (about 35 minutes) to go beside a [run program](/features/exercises/training-programs). It is for running faster at the same effort, not for building muscle. The home version needs dumbbells and a bench or step.
+
+![Adding Strength for runners, with the suggested days and the dates of each part](/screenshots/exercises/cards/runner-strength-add.png)
+
+| On the add dialog | What it does |
+| :--- | :--- |
+| **Training days** | Two days are picked from your run program: after a hard run or on an easy day, never on the long run or the day before it. If only one fits, one is picked. Change them if you like. |
+| **I am new to lifting** | On, there are no jumps for the first three weeks. Off, they start in week 1. |
+| **How it runs** | The dates of each part, worked out from your race day. |
+
+The program is added as one plan for each part, so it changes by itself on those dates:
+
+- **First weeks:** three weeks of easy sets of 8 to learn the lifts.
+- **Full program:** heavy for few reps, stopping with about 2 reps left, with 2 to 3 minutes of rest on the first two lifts and a few quick jumps. Jumps never have a weight.
+- **Before the race:** in the last weeks, one session a week with half the sets. There is none in race week.
+
+The race day is the one in your running goals, or your run program's goal date. If it is less than three weeks away, the program starts after the race.
+
+::: info
+The dates are set when you add the program. If you set or move a race later, change the dates of the plans or add the program again. It also ends before the race, so add it again when you start training for the next one.
+:::
 
 ## Find my program
 
 Not sure which program to pick? Choose **Find my program** on the programs page (or on the Exercises page, on web) and answer six questions:
 
-- **Goal:** build muscle or gain strength.
+- **Goal:** build muscle, gain strength or strength for running.
 - **Training experience:** beginner (up to a year) or intermediate.
-- **Days a week:** 3 to 6.
+- **Days a week:** 3 to 6, or 2 for running.
 - **Workout length:** 40, 60 or 80 minutes.
 - **Where I train:** at home, a garage gym or a gym.
 - **Muscle to focus on:** a balanced program, or core, chest, arms, shoulders or legs.
+
+For running, workout length and muscle focus are not asked, because the sessions stay as they are.
 
 You get the three closest programs, best first, with a note when one differs from what you asked for, for example "Closest match: 4 days a week". There is no program for every combination, so the closest one may have a different number of days, goal or level.
 

@@ -23,6 +23,7 @@ import RunProgramRealignCard, {
 } from '../components/recording/RunProgramRealignCard';
 import RunProgramGuide from '../components/recording/RunProgramGuide';
 import SeasonPlanEntryCard from '../components/recording/SeasonPlanEntryCard';
+import RunnerStrengthHint from '../components/recording/RunnerStrengthHint';
 import Button from '../components/ui/Button';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -409,6 +410,13 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
           />
         ) : null}
         {seasonEntry}
+        {active && status.program.activity === 'run' ? (
+          <RunnerStrengthHint
+            onOpen={() =>
+              navigation.navigate('WorkoutSplits', { goal: 'running' })
+            }
+          />
+        ) : null}
         {active ? goalTiles : null}
         <RunProgramCalendar
           status={status}
