@@ -134,17 +134,28 @@ describe('useCheckInLogic derived indices', () => {
     mockPregnancyOverview = undefined;
   });
 
-  it('saves a custom value without writing any standard measurements', async () => {
-    mockDay = { weight: 80, body_fat_percentage: 21.17 };
+  it.each([
+    { scenario: 'an empty day', day: undefined },
+    {
+      scenario: 'a day with standard measurements',
+      day: { weight: 80, body_fat_percentage: 21.17 },
+    },
+  ])('saves only the custom measurement on $scenario', async ({ day }) => {
+    mockDay = day;
     const { result } = renderHook(() => useCheckInLogic('u1'));
     act(() => result.current.setCustomValues({ grip: '42' }));
     await act(async () => {
       await result.current.handleSubmit({ preventDefault: jest.fn() });
     });
-    expect(mockSaveCustom).toHaveBeenCalledWith(
-      expect.objectContaining({ category_id: 'grip', value: '42' })
-    );
     expect(mockSaveDay).not.toHaveBeenCalled();
+    expect(mockSaveCustom).toHaveBeenCalledTimes(1);
+    expect(mockSaveCustom).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category_id: 'grip',
+        entry_date: '2026-05-15',
+        value: '42',
+      })
+    );
   });
 
   it('does not resubmit a saved edit over a later scale reading', async () => {
