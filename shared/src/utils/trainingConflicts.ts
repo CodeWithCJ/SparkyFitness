@@ -150,12 +150,10 @@ export function conflictRange(
     LEGS_BEFORE_HARD_RUN_DAYS,
     DEMANDING_DAYS_IN_A_ROW - 1
   );
+  const firstWeek = weekStartOf(addDays(start, -reach), firstDayOfWeek);
   return {
     // Two days more than the week, for the days a streak looks back over.
-    start: addDays(
-      weekStartOf(addDays(start, -reach), firstDayOfWeek),
-      -reach
-    ),
+    start: addDays(firstWeek, -reach),
     end: addDays(weekStartOf(addDays(end, reach), firstDayOfWeek), 6),
   };
 }
@@ -280,14 +278,14 @@ export function detectTrainingConflicts(
       itemIds: ids(span.flatMap(demandingOn)),
     });
   };
+  const weekOf = (d: string) => weekStartOf(d, firstDayOfWeek);
   let run: string[] = [];
   for (const day of streakDays) {
     const previous = run.at(-1);
     const continues =
       previous !== undefined &&
       daysBetween(previous, day) === 1 &&
-      weekStartOf(previous, firstDayOfWeek) ===
-        weekStartOf(day, firstDayOfWeek);
+      weekOf(previous) === weekOf(day);
     if (previous !== undefined && !continues) {
       reportStreak(run);
       run = [];
