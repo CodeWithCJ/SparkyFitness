@@ -58,12 +58,25 @@ describe('renderScannedPages', () => {
   });
 
   it('refuses more scanned pages than one request takes', async () => {
-    const pages = Array.from({ length: MAX_SCANNED_PAGES + 1 }, () => ({
-      jpeg: scan,
-    }));
-    expect(await renderScannedPages(buildPdf(pages))).toEqual({
-      kind: 'too_many',
-      hasVisibleText: false,
+    const pages = (page: PdfPageSpec) =>
+      Array.from({ length: MAX_SCANNED_PAGES + 1 }, () => page);
+    // One digital page does not make up for the scans without text.
+    expect(
+      await renderScannedPages(
+        buildPdf([{ text: 'Tdap 2026-05-04' }, ...pages({ jpeg: scan })])
+      )
+    ).toEqual({ kind: 'too_many', isTextComplete: false });
+    expect(
+      await renderScannedPages(
+        buildPdf(pages({ jpeg: scan, text: 'Tdap 2026-05-04' }))
+      )
+    ).toEqual({ kind: 'too_many', isTextComplete: true });
+  });
+
+  it('fails on an image over the size limit instead of sending a blank page', async () => {
+    const huge = { ...scan, width: 8000, height: 8000 };
+    expect(await renderScannedPages(buildPdf([{ jpeg: huge }]))).toEqual({
+      kind: 'failed',
     });
   });
 

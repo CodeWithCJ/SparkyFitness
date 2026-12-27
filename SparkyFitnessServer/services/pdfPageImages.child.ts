@@ -25,10 +25,19 @@ type Pdf = Awaited<ReturnType<typeof getDocumentProxy>>;
 // The long edge the dispatcher caps images at, so no page is resized twice.
 const PAGE_LONG_EDGE_PX = 2048;
 const JPEG_QUALITY = 0.85;
-// The same 50 megapixels a photo may have. pdf.js leaves a larger image out.
+// The same 50 megapixels a photo may have.
 const MAX_EMBEDDED_IMAGE_PIXELS = 50_000_000;
 // Above a logo or a letterhead, below a card pasted into a page.
 const MIN_SCAN_COVERAGE = 0.3;
+
+// pdf.js leaves a larger image out and only warns, also with `stopAtErrors`,
+// so the page would go along blank. The warning is the one sign of it.
+let hasOmittedImage = false;
+console.warn = (message: unknown) => {
+  if (String(message).includes('Image exceeded maximum allowed size')) {
+    hasOmittedImage = true;
+  }
+};
 
 const visibleTextLength = (page: PageInspection): number =>
   page.textLength - page.invisibleTextLength;
@@ -73,13 +82,18 @@ async function render({
   const pages: PageInspection[] = [];
   for (let number = 1; number <= pdf.numPages; number += 1) {
     pages.push(await inspectPage(pdf, number));
+    if (hasOmittedImage) return { kind: 'failed' };
   }
   const hasVisibleText = pages.some((page) => visibleTextLength(page) > 0);
   const scanned = pages.flatMap((page, index) =>
     isScannedPage(page, hasVisibleText) ? [index + 1] : []
   );
+  // Whether the text alone still covers the scanned pages too.
+  const isTextComplete = scanned.every(
+    (pageNumber) => visibleTextLength(pages[pageNumber - 1]!) > 0
+  );
   if (scanned.length > maxScannedPages) {
-    return { kind: 'too_many', hasVisibleText };
+    return { kind: 'too_many', isTextComplete };
   }
 
   const images: Extract<PdfPageImagesResult, { kind: 'images' }>['images'] = [];
@@ -99,7 +113,7 @@ async function render({
     const base64 = Buffer.from(jpeg).toString('base64');
     total += base64.length;
     if (total > maxTotalBase64Chars) {
-      return { kind: 'too_many', hasVisibleText };
+      return { kind: 'too_many', isTextComplete };
     }
     images.push({ pageNumber, base64, mimeType: 'image/jpeg' });
   }

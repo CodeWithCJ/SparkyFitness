@@ -21,8 +21,11 @@ export interface PdfPageImage {
 
 export type PdfPageImagesResult =
   | { kind: 'images'; images: PdfPageImage[]; totalPages: number }
-  /** `hasVisibleText`: the document also holds real, not just OCR, text. */
-  | { kind: 'too_many'; hasVisibleText: boolean }
+  /**
+   * More pages or image data than one request takes. `isTextComplete`: every
+   * page left out also has real text, not just an OCR layer.
+   */
+  | { kind: 'too_many'; isTextComplete: boolean }
   | { kind: 'failed' };
 
 export interface RenderLimits {

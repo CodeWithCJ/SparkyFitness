@@ -172,10 +172,10 @@ describe('extractDocumentJson with scanned pages', () => {
     expect(requests()).toHaveLength(1);
   });
 
-  it('refuses too many scanned pages, unless the document has real text', async () => {
+  it('refuses too many scanned pages, unless every page has real text', async () => {
     vi.mocked(renderScannedPages).mockResolvedValueOnce({
       kind: 'too_many',
-      hasVisibleText: false,
+      isTextComplete: false,
     });
     expect(await scan(withText)).toMatchObject({
       success: false,
@@ -184,7 +184,7 @@ describe('extractDocumentJson with scanned pages', () => {
 
     vi.mocked(renderScannedPages).mockResolvedValueOnce({
       kind: 'too_many',
-      hasVisibleText: true,
+      isTextComplete: true,
     });
     answer(ok);
     expect(await scan(withText)).toMatchObject({ success: true });

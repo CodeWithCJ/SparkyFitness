@@ -391,12 +391,12 @@ export async function extractDocumentJson({
       : null;
     if (
       pages?.kind === 'too_many' &&
-      !(pages.hasVisibleText && textOnlyPrompt)
+      !(pages.isTextComplete && textOnlyPrompt)
     ) {
       return {
         success: false,
         category: 'document_too_large',
-        error: `This PDF has too many scanned pages to read at once (up to ${MAX_SCANNED_PAGES}). Send just the pages with ${items}.`,
+        error: `This PDF has too many or too large scanned pages to read at once (up to ${MAX_SCANNED_PAGES} pages). Send just the pages with ${items}.`,
       };
     }
     if (pages?.kind === 'images' && pages.images.length > 0) {
