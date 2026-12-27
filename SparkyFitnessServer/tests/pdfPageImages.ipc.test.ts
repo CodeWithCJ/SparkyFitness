@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type FakeChild = EventEmitter & {
   pid: undefined;
@@ -33,6 +33,10 @@ const result = {
 };
 
 describe('renderScannedPages over IPC', () => {
+  beforeEach(() => {
+    children.length = 0;
+  });
+
   it('keeps a result that arrives after the child has exited', async () => {
     const rendering = renderScannedPages('JVBERi0=');
     await vi.waitFor(() => expect(children).toHaveLength(1));
@@ -47,8 +51,8 @@ describe('renderScannedPages over IPC', () => {
 
   it('fails when the channel closes without a result', async () => {
     const rendering = renderScannedPages('JVBERi0=');
-    await vi.waitFor(() => expect(children).toHaveLength(2));
-    const child = children[1]!;
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    const child = children[0]!;
     child.emit('exit', 1, null);
     child.emit('disconnect');
     expect(await rendering).toEqual({ kind: 'failed' });
