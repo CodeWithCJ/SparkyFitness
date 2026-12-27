@@ -27,8 +27,9 @@
  * The gate below does a real, short-timeout connection probe (not just an env
  * check), so it SKIPS cleanly when the database is missing OR not running — a
  * contributor without a DB, or a stopped local Postgres —
- * instead of failing to connect. Set SKIP_RLS_MATRIX=1 to force-skip even when
- * a database is up.
+ * instead of failing to connect. With REQUIRE_TEST_DB=1 (CI) a failed
+ * connection fails the run instead. Set SKIP_RLS_MATRIX=1 to force-skip even
+ * when a database is up.
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -74,7 +75,7 @@ import {
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
-// than erroring when no DB is reachable.
+// than erroring when no DB is reachable, unless REQUIRE_TEST_DB=1 (CI).
 async function rlsTestDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
   if (
@@ -95,7 +96,8 @@ async function rlsTestDbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
