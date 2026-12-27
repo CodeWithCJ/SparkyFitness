@@ -31,6 +31,8 @@ import {
   waterIntakeRangeRootQueryKey,
 } from './queryKeys';
 import { serverOnScreen } from './serverOnScreen';
+import { useMealCopy } from './useMealCopy';
+import { useOfferJumpToCopiedDay } from './useOfferJumpToCopiedDay';
 import { invalidateMealUsageCaches } from './useMeals';
 
 function selectable(entry: FoodEntry) {
@@ -52,6 +54,16 @@ function uniqueRows(entries: readonly FoodEntry[]) {
   return new Map(entries.map((entry) => [selectionKey(entry), entry]));
 }
 
+function entryIds(rows: Iterable<FoodEntry>) {
+  const foodEntryIds: string[] = [];
+  const loggedMealIds: string[] = [];
+  for (const entry of rows) {
+    if (entry.food_entry_meal_id) loggedMealIds.push(entry.food_entry_meal_id);
+    else foodEntryIds.push(entry.id);
+  }
+  return { foodEntryIds, loggedMealIds };
+}
+
 type Action =
   | {
       kind: 'move';
@@ -66,13 +78,13 @@ export function useDiaryEntrySelection({
   date,
   entries,
   enabled,
-  moveSheetRef,
+  destinationSheetRef,
   timeSheetRef,
 }: {
   date: string;
   entries: readonly FoodEntry[];
   enabled: boolean;
-  moveSheetRef: RefObject<CopyMealSheetRef | null>;
+  destinationSheetRef: RefObject<CopyMealSheetRef | null>;
   timeSheetRef?: RefObject<TimeSheetRef | null>;
 }) {
   const queryClient = useQueryClient();
@@ -86,26 +98,36 @@ export function useDiaryEntrySelection({
     scope: string;
     keys: Set<string>;
   } | null>(null);
-  const [moveSelection, setMoveSelection] = useState<{
+  const [destination, setDestination] = useState<{
+    kind: 'copy' | 'move';
     scope: string;
     entries: readonly FoodEntry[];
   } | null>(null);
-  const [isPending, setIsPending] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
+  const { copy, isPending: isCopying } = useMealCopy();
+  const offerJump = useOfferJumpToCopiedDay();
+  const isPending = isUpdating || isCopying;
   const [previousScope, setPreviousScope] = useState(scope);
   if (previousScope !== scope) {
     setPreviousScope(scope);
     setSelection(null);
-    setMoveSelection(null);
+    setDestination(null);
   }
   const busy = useRef(false);
-  useEffect(() => {
-    const sheet = moveSheetRef.current;
-    return () => sheet?.dismiss();
-  }, [scope, moveSheetRef]);
+  // Dismissing an unopened bottom sheet can leave it stuck in "dismissing"
+  // when the diary changes days before the first Copy or Move.
+  const presentedSheet = useRef<CopyMealSheetRef | null>(null);
+  const closeSheet = useCallback(() => {
+    const sheet = presentedSheet.current;
+    presentedSheet.current = null;
+    sheet?.dismiss();
+  }, []);
+  useEffect(() => closeSheet, [scope, closeSheet]);
   const activeKeys =
     enabled && selection?.scope === scope ? selection.keys : null;
-  const moveEntries =
-    enabled && moveSelection?.scope === scope ? moveSelection.entries : null;
+  const pickedEntries =
+    enabled && destination?.scope === scope ? destination.entries : null;
+  // A logged meal counts once, even when the summary returns its individual foods.
   const selectedEntries = activeKeys
     ? Array.from(
         uniqueRows(
@@ -116,24 +138,27 @@ export function useDiaryEntrySelection({
       )
     : [];
 
-  const dismissMove = useCallback(() => setMoveSelection(null), []);
+  const dismissDestination = useCallback(() => {
+    presentedSheet.current = null;
+    setDestination(null);
+  }, []);
   const cancelSelection = useCallback(() => {
     setSelection(null);
-    moveSheetRef.current?.dismiss();
-    dismissMove();
-  }, [dismissMove, moveSheetRef]);
+    closeSheet();
+    setDestination(null);
+  }, [closeSheet]);
 
   useEffect(() => {
-    if (!activeKeys && !moveEntries) return;
+    if (!activeKeys && !pickedEntries) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!busy.current) {
-        if (moveEntries) moveSheetRef.current?.dismiss();
+      if (!busy.current && !isCopying) {
+        if (pickedEntries) closeSheet();
         else cancelSelection();
       }
       return true;
     });
     return () => listener.remove();
-  }, [activeKeys, moveEntries, cancelSelection, moveSheetRef]);
+  }, [activeKeys, pickedEntries, cancelSelection, closeSheet, isCopying]);
 
   const rowSelection = (entry: FoodEntry): FoodRowSelection | undefined => {
     if (!enabled || (!selectable(entry) && !activeKeys)) return;
@@ -159,15 +184,9 @@ export function useDiaryEntrySelection({
   const run = async (action: Action) => {
     if (busy.current || generation !== accountGeneration()) return;
     busy.current = true;
-    setIsPending(true);
+    setIsUpdating(true);
     const uniqueEntries = uniqueRows(action.entries);
-    const foodEntryIds: string[] = [];
-    const loggedMealIds: string[] = [];
-    for (const entry of uniqueEntries.values()) {
-      if (entry.food_entry_meal_id)
-        loggedMealIds.push(entry.food_entry_meal_id);
-      else foodEntryIds.push(entry.id);
-    }
+    const { foodEntryIds, loggedMealIds } = entryIds(uniqueEntries.values());
     const failed = new Set<string>();
     try {
       const serverConfig = serverOnScreen(queryClient);
@@ -298,11 +317,14 @@ export function useDiaryEntrySelection({
         if (loggedMealIds.length) invalidateMealUsageCaches(queryClient);
       }
       busy.current = false;
-      setIsPending(false);
+      setIsUpdating(false);
     }
   };
 
-  const openMove = (items: readonly FoodEntry[] = selectedEntries) => {
+  const openDestination = (
+    kind: 'move' | 'copy',
+    items: readonly FoodEntry[]
+  ) => {
     if (!enabled || isPending || items.length === 0 || !items.every(selectable))
       return;
     const first = items[0];
@@ -311,8 +333,11 @@ export function useDiaryEntrySelection({
     )
       ? (first.meal_type_id ?? null)
       : null;
-    setMoveSelection({ scope, entries: items });
-    moveSheetRef.current?.present(date, sharedMealType, first.meal_type);
+    const sheet = destinationSheetRef.current;
+    if (!sheet) return;
+    setDestination({ scope, kind, entries: items });
+    presentedSheet.current = sheet;
+    sheet.present(date, sharedMealType, first.meal_type);
   };
 
   const confirmDelete = () => {
@@ -350,31 +375,65 @@ export function useDiaryEntrySelection({
     cancelSelection,
     confirmDelete,
     canMoveMeal: enabled && entries.length > 0 && entries.every(selectable),
-    openMove,
+    openMove: (items: readonly FoodEntry[] = selectedEntries) =>
+      openDestination('move', items),
+    openCopy: () => openDestination('copy', selectedEntries),
     openSetTime,
     applyTime: (time: string | null) => {
       if (selectedEntries.length) {
         void run({ kind: 'time', entries: selectedEntries, time });
       }
     },
-    move: {
-      onConfirm: (targetDate: string, mealTypeId: string) => {
-        if (moveEntries?.length) {
+    destination: {
+      kind: destination?.kind ?? 'move',
+      count: pickedEntries?.length ?? 0,
+      onConfirm: (
+        targetDate: string,
+        mealTypeId: string,
+        useCurrentTime = false
+      ) => {
+        if (
+          !pickedEntries?.length ||
+          isPending ||
+          generation !== accountGeneration()
+        )
+          return;
+        if (destination?.kind === 'copy') {
+          copy(
+            {
+              kind: 'entries',
+              sourceDate: date,
+              ...entryIds(pickedEntries),
+              targetDate,
+              targetMealTypeId: mealTypeId,
+              useCurrentTime,
+            },
+            {
+              onSuccess: (request) => {
+                cancelSelection();
+                if (request.kind === 'entries')
+                  offerJump(request.sourceDate, request.targetDate);
+              },
+            }
+          );
+        } else {
           void run({
             kind: 'move',
-            entries: moveEntries,
+            entries: pickedEntries,
             date: targetDate,
             mealTypeId,
           });
         }
       },
-      onDismiss: dismissMove,
+      onDismiss: dismissDestination,
       isDestinationDisabled: (targetDate: string, mealTypeId: string) =>
-        !moveEntries ||
-        moveEntries.every(
-          (entry) =>
-            entry.entry_date === targetDate && entry.meal_type_id === mealTypeId
-        ),
+        !pickedEntries ||
+        (destination?.kind === 'move' &&
+          pickedEntries.every(
+            (entry) =>
+              entry.entry_date === targetDate &&
+              entry.meal_type_id === mealTypeId
+          )),
     },
   };
 }

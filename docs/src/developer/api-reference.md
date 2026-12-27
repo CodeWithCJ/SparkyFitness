@@ -77,6 +77,24 @@ For a yesterday copy, set `sourceDate` to the calendar day before the destinatio
 
 To use the current time, set `useCurrentTime` to `true` with a single destination. Optionally provide an IANA time zone in `copyTimezone`.
 
+#### Copy selected diary rows
+
+Check that `GET /api/v2/meal-copies/capabilities` returns `entries: true` before offering individual rows. Select at least one standalone food entry or logged meal from the source date. A logged meal is copied with all its ingredients and counts as one row. An unavailable row or a meal ingredient submitted on its own returns `409` and nothing is copied.
+
+```json
+{
+  "client_id": "e4097390-1198-4df2-b186-e84eb4eab67e",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "entries",
+  "sourceDate": "2026-10-01",
+  "foodEntryIds": ["8bc8ed0f-ba33-403b-9c93-a129ce9a3643"],
+  "loggedMealIds": ["74a615dc-28c8-4a95-892d-dfe7bb88b01c"],
+  "targetDate": "2026-10-02",
+  "targetMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "useCurrentTime": true
+}
+```
+
 #### Copy a day
 
 ```json
@@ -89,7 +107,7 @@ To use the current time, set `useCurrentTime` to `true` with a single destinatio
 }
 ```
 
-The server commits the whole selection together. A new copy returns `201` with counts of destination meals, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
+The server commits the whole selection together. A new copy returns `201` with counts of selected rows for `entries` or destination meals for `meal` and `day`, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
 
 ### Goals API migration
 
