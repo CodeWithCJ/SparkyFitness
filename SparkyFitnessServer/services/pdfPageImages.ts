@@ -45,7 +45,6 @@ const DEFAULT_LIMITS: RenderLimits = {
 const MEMORY_CHECK_MS = 100;
 // How many PDFs are rendered at once; the others wait for their turn.
 const MAX_CONCURRENT = 2;
-const LINUX_PAGE_BYTES = 4096;
 
 const CHILD_PATH = fileURLToPath(
   new URL('./pdfPageImages.child.ts', import.meta.url)
@@ -70,8 +69,9 @@ async function withSlot<T>(work: () => Promise<T>): Promise<T> {
 /** Memory a process holds. Null off Linux, where only the time limit applies. */
 async function residentBytes(pid: number): Promise<number | null> {
   try {
-    const statm = await readFile(`/proc/${pid}/statm`, 'utf8');
-    return Number(statm.split(' ')[1]) * LINUX_PAGE_BYTES;
+    const status = await readFile(`/proc/${pid}/status`, 'utf8');
+    const kb = /^VmRSS:\s+(\d+) kB$/m.exec(status);
+    return kb ? Number(kb[1]) * 1024 : null;
   } catch {
     return null;
   }
