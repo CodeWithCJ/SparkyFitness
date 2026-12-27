@@ -663,6 +663,7 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
       {isLoading || isError ? (
         <View>
           {sleepNeedCard}
+          {bedtimeCard}
           <StatusView
             loading={isLoading}
             icon="sleep-bedtime"

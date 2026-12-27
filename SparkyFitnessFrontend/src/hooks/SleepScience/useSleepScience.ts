@@ -36,6 +36,8 @@ export const useBedtimeQuery = (targetUserId?: string) => {
     queryFn: () => getBedtime(targetUserId),
     // The bedtime in settings is part of the answer and can just have changed.
     staleTime: 0,
+    // A report left open past midnight still shows "tonight".
+    refetchInterval: 15 * 60 * 1000,
   });
 };
 

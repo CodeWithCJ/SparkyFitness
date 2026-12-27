@@ -34,6 +34,7 @@ const BedtimeReminderSettings: React.FC = () => {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
   const timeSheetRef = useRef<TimeSheetRef>(null);
+  const latestSave = useRef(0);
   const enabled = useAppPreferencesStore((s) => s.bedtimeReminderEnabled);
   const lead = useAppPreferencesStore((s) => s.bedtimeReminderLeadMinutes);
   const source = useAppPreferencesStore((s) => s.bedtimeReminderSource);
@@ -59,17 +60,23 @@ const BedtimeReminderSettings: React.FC = () => {
   };
 
   const saveTargetBedtime = async (time: string) => {
+    const save = ++latestSave.current;
     try {
       // The account the save belongs to, taken before the request goes out.
       const generation = accountGeneration();
       const serverConfigId = await getActiveServerConfigId().catch(() => null);
       if (accountGeneration() !== generation) return;
       const saved = await updatePreferences({ target_bedtime: time });
-      if (accountGeneration() !== generation) return;
+      // An older answer must not replace a newer save's.
+      if (accountGeneration() !== generation || save !== latestSave.current) {
+        return;
+      }
       // The server's answer is the source of truth: keep it rather than
       // refetching, which offline could bring back an older snapshot.
       await queryClient.cancelQueries({ queryKey: preferencesQueryKey });
-      if (accountGeneration() !== generation) return;
+      if (accountGeneration() !== generation || save !== latestSave.current) {
+        return;
+      }
       queryClient.setQueryData(preferencesQueryKey, saved);
       if (saved) await rememberPreferences(saved, serverConfigId, generation);
       await queryClient.invalidateQueries({ queryKey: bedtimeQueryKey });

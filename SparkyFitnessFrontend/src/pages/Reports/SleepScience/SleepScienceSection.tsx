@@ -123,6 +123,14 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
         </Card>
       )}
 
+      {/* Tonight's bedtime does not depend on the report's data */}
+      {bedtime && (
+        <BedtimeCard
+          data={bedtime}
+          canChangeSetting={!targetUserId && !isActingOnBehalf}
+        />
+      )}
+
       {/* No Data State */}
       {!isLoading && !hasData && (
         <Card>
@@ -144,15 +152,6 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
       {/* Main Content Grid */}
       {hasData && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {bedtime && (
-            <div className="md:col-span-2">
-              <BedtimeCard
-                data={bedtime}
-                canChangeSetting={!targetUserId && !isActingOnBehalf}
-              />
-            </div>
-          )}
-
           {/* Sleep Debt Ring */}
           {sleepDebt && (
             <Card>
