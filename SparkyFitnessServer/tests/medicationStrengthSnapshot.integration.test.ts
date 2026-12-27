@@ -166,7 +166,7 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
     await setStrength(30, 'mg');
     const taken = new Date(Date.now() + 1000);
     await db.query(
-      `UPDATE medications SET strength_changed_at = $2 WHERE id = $1`,
+      'UPDATE medications SET strength_changed_at = $2 WHERE id = $1',
       [medicationId, new Date(taken.getTime() - 60_000)]
     );
     // Metadata writes such as a sync of the same medication move updated_at only.
