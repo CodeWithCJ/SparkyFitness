@@ -37,7 +37,7 @@ import {
 } from '../services/labReportPicker';
 import { useToday } from '../hooks/useDeviceClock';
 import { accountGeneration } from '../offline/accountGeneration';
-import { formatDateLabel } from '../utils/dateUtils';
+import { formatCalendarDay } from '../utils/dayLabel';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type Props = RootStackScreenProps<'ImmunizationImport'>;
@@ -47,9 +47,8 @@ const INPUT_CLASS =
 
 /** Reads a vaccine record with the user's AI and saves the vaccines they keep. */
 const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const usesNativeHeader = useNativeIOSHeadersActive();
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const scan = useScanImmunizations();
   const importRecords = useImportImmunizations();
 
@@ -271,7 +270,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
               })}
             </Text>
             {scan.data?.text_only && (
-              <Text className="text-sm text-warning">
+              <Text className="text-sm text-text-warning">
                 {t('immunizations.import.textOnly', {
                   defaultValue:
                     'Only the text of this PDF could be read. Vaccines shown in its images may be missing.',
@@ -340,7 +339,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                       >
                         <Text className="text-sm text-text-primary">
                           {row.date
-                            ? formatDateLabel(row.date, t, dateLocale)
+                            ? formatCalendarDay(row.date)
                             : t('immunizations.notSet', {
                                 defaultValue: 'Not set',
                               })}
@@ -352,7 +351,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                         </Text>
                       )}
                       {isStillRecorded(row) && (
-                        <Text className="text-xs text-warning">
+                        <Text className="text-xs text-text-warning">
                           {t('immunizations.import.alreadyRecorded', {
                             defaultValue: 'Already recorded',
                           })}
@@ -361,7 +360,7 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                       {reasons.map((reason) => (
                         <Text
                           key={String(reason)}
-                          className="text-xs text-warning"
+                          className="text-xs text-text-warning"
                         >
                           {reason}
                         </Text>

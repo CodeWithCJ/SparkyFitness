@@ -256,6 +256,8 @@ describe('ImmunizationImportScreen', () => {
         .UNSAFE_getByType('CalendarSheet' as never)
         .props.onSelectDate('2025-10-07')
     );
+    // The year is shown: a misread one is what the review has to reveal.
+    expect(screen.getByText('Oct 7, 2025')).toBeTruthy();
     fireEvent.press(screen.getByText('Save 1 immunization'));
     await waitFor(() => expect(importAsync).toHaveBeenCalled());
     expect(importAsync.mock.calls[0][0].records[0]).toMatchObject({
