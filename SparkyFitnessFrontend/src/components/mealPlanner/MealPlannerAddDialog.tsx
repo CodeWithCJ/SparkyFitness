@@ -1,7 +1,10 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MEAL_PLANNER_LIMITS } from '@workspace/shared';
+import {
+  MEAL_PLANNER_LIMITS,
+  type CreateMealPlannerEntryBody,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -62,6 +65,18 @@ export const MealPlannerAddDialog: React.FC<MealPlannerAddDialogProps> = ({
 
   const done = { onSuccess: onClose };
   const ready = !!mealTypeId;
+  // The amount selector closes itself as soon as it hands over its choice. The
+  // choice is kept until the write succeeds, so a failed write loses nothing.
+  const submitting = useRef(false);
+  const submit = (body: CreateMealPlannerEntryBody) => {
+    submitting.current = true;
+    add.mutate(body, {
+      onSuccess: onClose,
+      onSettled: () => {
+        submitting.current = false;
+      },
+    });
+  };
 
   return (
     <>
@@ -202,22 +217,19 @@ export const MealPlannerAddDialog: React.FC<MealPlannerAddDialogProps> = ({
           meal={meal}
           open
           onOpenChange={(open) => {
-            if (!open) setMeal(null);
+            if (!open && !submitting.current) setMeal(null);
           }}
           confirmLabel={t('mealPlanner.addToPlan', 'Add to plan')}
           onSelect={(picked, quantity, unit) => {
             if (!picked.id) return;
-            add.mutate(
-              {
-                kind: 'meal',
-                plan_date: day,
-                meal_type_id: mealTypeId,
-                meal_id: picked.id,
-                quantity,
-                unit,
-              },
-              done
-            );
+            submit({
+              kind: 'meal',
+              plan_date: day,
+              meal_type_id: mealTypeId,
+              meal_id: picked.id,
+              quantity,
+              unit,
+            });
           }}
         />
       ) : null}
@@ -226,7 +238,7 @@ export const MealPlannerAddDialog: React.FC<MealPlannerAddDialogProps> = ({
           food={food}
           open
           onOpenChange={(open) => {
-            if (!open) setFood(null);
+            if (!open && !submitting.current) setFood(null);
           }}
           onSelect={(
             picked: Food,
@@ -235,18 +247,15 @@ export const MealPlannerAddDialog: React.FC<MealPlannerAddDialogProps> = ({
             variant: FoodVariant
           ) => {
             if (!picked.id || !variant.id) return;
-            add.mutate(
-              {
-                kind: 'food',
-                plan_date: day,
-                meal_type_id: mealTypeId,
-                food_id: picked.id,
-                variant_id: variant.id,
-                quantity,
-                unit,
-              },
-              done
-            );
+            submit({
+              kind: 'food',
+              plan_date: day,
+              meal_type_id: mealTypeId,
+              food_id: picked.id,
+              variant_id: variant.id,
+              quantity,
+              unit,
+            });
           }}
         />
       ) : null}

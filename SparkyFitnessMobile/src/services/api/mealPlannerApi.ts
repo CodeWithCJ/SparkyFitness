@@ -1,4 +1,6 @@
 import { apiFetch } from './apiClient';
+import { saveShoppingList } from './shoppingListApi';
+import { accountGeneration } from '../../offline/accountGeneration';
 import type {
   CopyMealPlannerBody,
   CreateMealPlannerEntryBody,
@@ -70,11 +72,17 @@ export const fillMealPlanner = (body: FillMealPlannerBody) =>
     body,
   });
 
-export const shopForMealPlanner = (start: string, end: string) =>
-  apiFetch<ShoppingListResponse>({
+export const shopForMealPlanner = async (start: string, end: string) => {
+  const askedUnder = accountGeneration();
+  const list = await apiFetch<ShoppingListResponse>({
     endpoint: `${ROOT}/shopping-list`,
     serviceName: SERVICE,
     operation: 'add planned meals to shopping list',
     method: 'POST',
     body: { start, end },
   });
+  // Kept on the phone like the other shopping list writes, so going offline
+  // before the next read does not bring back the older list.
+  await saveShoppingList(askedUnder, list);
+  return list;
+};

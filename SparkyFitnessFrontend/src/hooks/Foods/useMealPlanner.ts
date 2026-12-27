@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
+import { useEffect, useRef } from 'react';
 import { HttpApiError } from '@/api/api';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import * as plannerApi from '@/api/Foods/mealPlannerService';
 import { useFoodEntryInvalidation } from '@/hooks/useInvalidateKeys';
 import { shoppingListKey } from '@/hooks/Foods/useShoppingList';
@@ -60,9 +62,20 @@ export const useMealPlanner = (start: string, end: string, enabled: boolean) =>
 
 export function useMealPlannerMutations() {
   const queryClient = useQueryClient();
+  const { activeUserId } = useActiveUser();
+  const accountRef = useRef(activeUserId);
+  useEffect(() => {
+    accountRef.current = activeUserId;
+  }, [activeUserId]);
   const invalidateDiary = useFoodEntryInvalidation();
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: mealPlannerKeys.all });
+  // Logging can write some diary entries and still fail, so the diary is
+  // refreshed when the request settles, not only when it succeeds.
+  const refreshAfterLog = () => {
+    refresh();
+    invalidateDiary();
+  };
 
   const add = useMutation({
     mutationFn: (body: CreateMealPlannerEntryBody) =>
@@ -88,8 +101,7 @@ export function useMealPlannerMutations() {
   });
   const log = useMutation({
     mutationFn: (id: string) => plannerApi.logMealPlannerEntry(id),
-    onSuccess: invalidateDiary,
-    onSettled: refresh,
+    onSettled: refreshAfterLog,
     meta: {
       ...errorMeta,
       successMessage: i18n.t('mealPlanner.logged', 'Logged to your diary'),
@@ -97,8 +109,7 @@ export function useMealPlannerMutations() {
   });
   const logDay = useMutation({
     mutationFn: (date: string) => plannerApi.logMealPlannerDay(date),
-    onSuccess: invalidateDiary,
-    onSettled: refresh,
+    onSettled: refreshAfterLog,
     meta: {
       ...errorMeta,
       successMessage: (data: unknown) =>
@@ -121,7 +132,13 @@ export function useMealPlannerMutations() {
   const shop = useMutation({
     mutationFn: ({ start, end }: { start: string; end: string }) =>
       plannerApi.shopForMealPlanner(start, end),
-    onSuccess: (list) => queryClient.setQueryData(shoppingListKey, list),
+    // A request that settles after an account switch must not fill the next
+    // account's list with the previous account's.
+    onSuccess: (list) => {
+      if (accountRef.current === activeUserId) {
+        queryClient.setQueryData(shoppingListKey, list);
+      }
+    },
     meta: {
       ...errorMeta,
       successMessage: i18n.t(

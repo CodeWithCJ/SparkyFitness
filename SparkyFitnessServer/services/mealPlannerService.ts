@@ -84,10 +84,26 @@ function mealTotals(meal: MealRow): PlannedNutrition {
   return totals;
 }
 
-/** The share of the whole meal a planned amount is (one serving when none). */
-function mealShare(meal: MealRow, quantity: number | null): number {
+/**
+ * The share of the whole meal a planned amount is (one serving when none). An
+ * amount in "serving" is that many of the meal's servings, as the diary
+ * records it; any other unit is an amount in the meal's own serving size.
+ */
+function mealShare(
+  meal: MealRow,
+  quantity: number | null,
+  unit?: string | null
+): number {
   const servingSize = num(meal.serving_size) > 0 ? num(meal.serving_size) : 1;
   const servings = num(meal.total_servings) > 0 ? num(meal.total_servings) : 1;
+  const mealUnit = String(meal.serving_unit ?? '').toLowerCase();
+  if (
+    quantity !== null &&
+    String(unit ?? '').toLowerCase() === 'serving' &&
+    mealUnit !== 'serving'
+  ) {
+    return quantity / servings;
+  }
   const amount = quantity ?? servingSize;
   return amount / (servingSize * servings);
 }
@@ -125,7 +141,7 @@ async function toEntry(
     if (meal) {
       nutrition = scaleNutrition(
         mealTotals(meal),
-        mealShare(meal, row.quantity)
+        mealShare(meal, row.quantity, row.unit)
       );
     }
   } else if (row.kind === 'food' && row.variant_id && row.quantity !== null) {
@@ -308,14 +324,20 @@ export async function logPlannerLine(
     });
     const loggedId = logged?.id ? String(logged.id) : null;
     if (!loggedId) throw new Error('The meal was not logged.');
-    if (
-      !(await markPlannerRowLogged(
+    let marked = false;
+    try {
+      marked = await markPlannerRowLogged(
         userId,
         id,
         { foodEntryMealId: loggedId },
         actorId
-      ))
-    ) {
+      );
+    } catch (error) {
+      // The diary entry is not left without its planner link.
+      await foodEntryService.deleteFoodEntryMeal(userId, loggedId);
+      throw error;
+    }
+    if (!marked) {
       await foodEntryService.deleteFoodEntryMeal(userId, loggedId);
       throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
     }
@@ -343,14 +365,19 @@ export async function logPlannerLine(
     );
     const loggedId = entry?.id ? String(entry.id) : null;
     if (!loggedId) throw new Error('The food was not logged.');
-    if (
-      !(await markPlannerRowLogged(
+    let marked = false;
+    try {
+      marked = await markPlannerRowLogged(
         userId,
         id,
         { foodEntryId: loggedId },
         actorId
-      ))
-    ) {
+      );
+    } catch (error) {
+      await foodEntryService.deleteFoodEntry(userId, loggedId);
+      throw error;
+    }
+    if (!marked) {
       await foodEntryService.deleteFoodEntry(userId, loggedId);
       throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
     }
@@ -453,7 +480,10 @@ export async function shopForPlannerRange(
       const servings =
         num(meal.total_servings) > 0 ? num(meal.total_servings) : 1;
       items.push(
-        ...shoppingItemsForMeal(meal, mealShare(meal, row.quantity) * servings)
+        ...shoppingItemsForMeal(
+          meal,
+          mealShare(meal, row.quantity, row.unit) * servings
+        )
       );
     } else if (row.kind === 'food' && row.name) {
       items.push({

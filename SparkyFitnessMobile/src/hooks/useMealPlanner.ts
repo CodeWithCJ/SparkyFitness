@@ -17,6 +17,7 @@ import {
   shopForMealPlanner,
 } from '../services/api/mealPlannerApi';
 import { ApiError } from '../services/api/errors';
+import { accountGeneration } from '../offline/accountGeneration';
 import { invalidateFoodCache } from './invalidateFoodCache';
 import {
   mealPlannerQueryKey,
@@ -100,8 +101,7 @@ export function useMealPlannerMutations() {
   });
   const log = useMutation({
     mutationFn: (id: string) => logMealPlannerEntry(id),
-    onSuccess: (entry) => {
-      invalidateFoodCache(queryClient, entry.plan_date);
+    onSuccess: () => {
       Toast.show({
         type: 'success',
         text1: t('mealPlanner.logged', {
@@ -110,12 +110,23 @@ export function useMealPlannerMutations() {
       });
     },
     onError: showError,
-    onSettled: refresh,
+    // A log can write the diary entry and still fail afterwards, so the diary
+    // is refreshed when the request settles, not only on success.
+    onSettled: (entry, _error, id) => {
+      refresh();
+      // On a failure the answer has no date, so the planned line gives it.
+      const planned = queryClient
+        .getQueriesData<{ entries?: { id: string; plan_date: string }[] }>({
+          queryKey: mealPlannerQueryKeyRoot,
+        })
+        .flatMap(([, data]) => data?.entries ?? [])
+        .find((line) => line.id === id);
+      invalidateFoodCache(queryClient, entry?.plan_date ?? planned?.plan_date);
+    },
   });
   const logDay = useMutation({
     mutationFn: (date: string) => logMealPlannerDay(date),
-    onSuccess: (result, date) => {
-      invalidateFoodCache(queryClient, date);
+    onSuccess: (result) => {
       Toast.show({
         type: 'success',
         text1: t('mealPlanner.loggedDay', {
@@ -125,7 +136,10 @@ export function useMealPlannerMutations() {
       });
     },
     onError: showError,
-    onSettled: refresh,
+    onSettled: (_result, _error, date) => {
+      refresh();
+      invalidateFoodCache(queryClient, date);
+    },
   });
   const copy = useMutation({
     mutationFn: (body: CopyMealPlannerBody) => copyMealPlanner(body),
@@ -140,8 +154,13 @@ export function useMealPlannerMutations() {
   const shop = useMutation({
     mutationFn: ({ start, end }: { start: string; end: string }) =>
       shopForMealPlanner(start, end),
-    onSuccess: (list) => {
-      queryClient.setQueryData(shoppingListQueryKey, list);
+    // The account is noted when the request starts: an answer that arrives
+    // after an account switch must not fill the next account's list.
+    onMutate: () => ({ generation: accountGeneration() }),
+    onSuccess: (list, _variables, context) => {
+      if (context?.generation === accountGeneration()) {
+        queryClient.setQueryData(shoppingListQueryKey, list);
+      }
       Toast.show({
         type: 'success',
         text1: t('shoppingList.addedRecipe', {

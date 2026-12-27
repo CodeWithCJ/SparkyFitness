@@ -609,6 +609,8 @@ async function getMealPlanEntries(
         mp.variant_id, 
         mp.quantity, 
         mp.unit,
+        mp.logged_food_entry_id,
+        mp.logged_food_entry_meal_id,
         mp.plan_date,  
         mt.name AS meal_type, 
         mp.meal_type_id,

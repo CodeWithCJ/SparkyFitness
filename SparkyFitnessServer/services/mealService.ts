@@ -934,6 +934,15 @@ async function logDayMealPlanToDiary(
     );
     const createdFoodEntries = [];
     for (const entry of mealPlanEntries) {
+      // A dated planner note has nothing to log, and a line the planner has
+      // already logged would be logged twice.
+      if (
+        (!entry.meal_id && !entry.food_id) ||
+        entry.logged_food_entry_id ||
+        entry.logged_food_entry_meal_id
+      ) {
+        continue;
+      }
       const newEntries = await logMealPlanEntryToDiary(
         userId,
         entry.id,
