@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react-native';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { usePlateSetup } from '../../src/hooks/usePlateInventory';
 import { fetchExerciseEquipmentLinks } from '../../src/services/api/exerciseEquipmentLinkApi';
 import { fetchGymMachines } from '../../src/services/api/gymMachinesApi';
@@ -34,8 +34,18 @@ jest.mock('../../src/hooks/useWorkoutPresetMutations', () => ({
 
 const MACHINE = '22222222-2222-4222-8222-222222222222';
 
-const renderSetup = (exerciseId: string | null) =>
-  renderHook(() => usePlateSetup('kg', null, exerciseId), {
+const PRESET_MACHINE = {
+  name: 'Leg press',
+  plate_loaded: true,
+  base_weight_kg: 50,
+  weight_horns: 2,
+};
+
+const renderSetup = (
+  exerciseId: string | null,
+  presetMachine: typeof PRESET_MACHINE | null = null
+) =>
+  renderHook(() => usePlateSetup('kg', presetMachine, exerciseId), {
     wrapper: createQueryWrapper(createTestQueryClient()),
   });
 
@@ -70,6 +80,27 @@ describe('usePlateSetup', () => {
     jest.mocked(fetchGymMachines).mockRejectedValue(new Error('offline'));
     const { result } = renderSetup('ex-1');
     await waitFor(() => expect(result.current.equipmentFailed).toBe(true));
+  });
+
+  it("keeps the preset's plate-loaded machine while the links load or fail", async () => {
+    let rejectLinks!: (error: Error) => void;
+    jest.mocked(fetchExerciseEquipmentLinks).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        rejectLinks = reject;
+      }) as never
+    );
+    jest.mocked(fetchGymMachines).mockRejectedValue(new Error('offline'));
+    const { result } = renderSetup('ex-1', PRESET_MACHINE);
+    expect(result.current.machine).toEqual(PRESET_MACHINE);
+    expect(result.current.equipmentLoading).toBe(false);
+    // Let both failed reads settle before checking.
+    await act(async () => {
+      rejectLinks(new Error('offline'));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(fetchGymMachines).toHaveBeenCalled();
+    expect(result.current.equipmentFailed).toBe(false);
+    expect(result.current.machine).toEqual(PRESET_MACHINE);
   });
 
   it('never reports a failure without an exercise', async () => {

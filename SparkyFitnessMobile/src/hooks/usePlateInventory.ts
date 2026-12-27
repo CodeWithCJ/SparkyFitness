@@ -123,6 +123,8 @@ export function useUsesPlates(
  * `equipmentLoading` is true while the exercise's link, or the machine it
  * names, is still being read for the first time, and `equipmentFailed` when
  * that first read failed, so what to load is unknown until a read succeeds.
+ * Neither is set when the preset's plate-loaded machine decides, since the
+ * link and the machine list do not change what is loaded then.
  */
 export function usePlateSetup(
   weightUnit: PlateUnit,
@@ -142,11 +144,12 @@ export function usePlateSetup(
   } = useExerciseEquipmentLinks();
   const link = exerciseId ? (links.get(exerciseId) ?? null) : null;
   const machine = plateMachineFor(presetMachine, link, machines);
+  const needsLookup = exerciseId != null && !presetMachine?.plate_loaded;
   const equipmentLoading =
-    exerciseId != null &&
+    needsLookup &&
     (linksLoading || (link?.gym_machine_id != null && machinesLoading));
   const equipmentFailed =
-    exerciseId != null &&
+    needsLookup &&
     (linksFailed || (link?.gym_machine_id != null && machinesFailed));
   return {
     ...plateInventory,
