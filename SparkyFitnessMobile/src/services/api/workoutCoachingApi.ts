@@ -1,4 +1,5 @@
 import type {
+  MuscleRecoveryResponse,
   UpdateWorkoutSessionFeedbackRequest,
   WorkoutCoachingSettings,
   WorkoutCoachingSettingsUpdate,
@@ -108,3 +109,11 @@ export const fetchWorkoutCoachingSignals = async (
     operation: 'fetch coaching signals',
   });
 };
+
+/** How recovered each muscle is right now, from the last week of training. */
+export const fetchMuscleRecovery = async (): Promise<MuscleRecoveryResponse> =>
+  apiFetch<MuscleRecoveryResponse>({
+    endpoint: '/api/v2/workout-coaching/recovery',
+    serviceName: 'Workout Coaching API',
+    operation: 'fetch muscle recovery',
+  });

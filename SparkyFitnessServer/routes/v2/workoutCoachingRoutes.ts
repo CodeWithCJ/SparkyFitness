@@ -1,6 +1,7 @@
 import express, { RequestHandler, Response } from 'express';
 import { z } from 'zod';
 import {
+  muscleRecoveryResponseSchema,
   updateWorkoutSessionFeedbackRequestSchema,
   workoutCoachingSettingsUpdateSchema,
   workoutCoachingSignalsQuerySchema,
@@ -19,6 +20,7 @@ import {
   updateWorkoutSessionFeedback,
 } from '../../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../../services/adaptiveWorkoutService.js';
+import { getMuscleRecovery } from '../../services/muscleRecoveryService.js';
 
 const router = express.Router();
 
@@ -315,5 +317,40 @@ const getSignalsHandler: RequestHandler = async (req, res, next) => {
 };
 
 router.get('/signals', checkPermissionMiddleware('diary'), getSignalsHandler);
+
+/**
+ * @swagger
+ * /v2/workout-coaching/recovery:
+ *   get:
+ *     summary: How recovered each muscle is
+ *     tags: [Exercise & Workouts]
+ *     description: |
+ *       An estimate from the last 7 days of lifting and running. Every known muscle is `fresh`, `recovering` or
+ *       `tired`, with the last day it was worked and what most of the tiredness comes from (`lifting` or
+ *       `running`, null when fresh). `unknown_exercises` names exercises done in that time whose muscles are not
+ *       recognised, so they are not counted. Workouts a plan only prefilled are ignored.
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: '{ muscles: [{ muscle, label, last_trained_date, cause }], unknown_exercises: [string] }'
+ *       401:
+ *         description: Unauthenticated.
+ *       403:
+ *         description: No diary permission for this user.
+ */
+const getRecoveryHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const recovery = await getMuscleRecovery(
+      req.userId,
+      req.authenticatedUserId
+    );
+    res.status(200).json(muscleRecoveryResponseSchema.parse(recovery));
+  } catch (error) {
+    next(error);
+  }
+};
+
+router.get('/recovery', checkPermissionMiddleware('diary'), getRecoveryHandler);
 
 export default router;

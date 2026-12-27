@@ -32,6 +32,18 @@
   fill: #e11d48;
 }
 
+.muscle-heatmap path.recovery-fresh {
+  fill: #22c55e;
+}
+
+.muscle-heatmap path.recovery-recovering {
+  fill: #eab308;
+}
+
+.muscle-heatmap path.recovery-tired {
+  fill: #e11d48;
+}
+
 .muscle-heatmap path.is-selected {
   stroke: #f8fafc;
   stroke-width: 1.75;

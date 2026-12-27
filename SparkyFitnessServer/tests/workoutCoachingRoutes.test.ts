@@ -12,6 +12,7 @@ import {
   updateWorkoutSessionFeedback,
 } from '../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
+import { getMuscleRecovery } from '../services/muscleRecoveryService.js';
 import workoutCoachingRoutes from '../routes/v2/workoutCoachingRoutes.js';
 
 vi.mock('../services/workoutCoachingService.js', () => {
@@ -29,8 +30,20 @@ vi.mock('../services/workoutCoachingService.js', () => {
 vi.mock('../services/adaptiveWorkoutService.js', () => ({
   getWorkoutCoachingSignals: vi.fn(),
 }));
+vi.mock('../services/muscleRecoveryService.js', () => ({
+  getMuscleRecovery: vi.fn(),
+}));
+const deniedPermissions = new Set<string>();
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
-  default: () => (_req: Request, _res: Response, next: NextFunction) => next(),
+  default:
+    (permission: string) =>
+    (_req: Request, res: Response, next: NextFunction) => {
+      if (deniedPermissions.has(permission)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      next();
+    },
 }));
 const actor = { userId: 'owner-1', authenticatedUserId: 'owner-1' };
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -64,6 +77,7 @@ const feedback = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  deniedPermissions.clear();
   actor.userId = 'owner-1';
   actor.authenticatedUserId = 'owner-1';
   vi.mocked(getWorkoutSessionFeedback).mockResolvedValue(
@@ -256,5 +270,35 @@ describe('signals', () => {
     const res = await request(app).get(path);
     expect(res.status).toBe(400);
     expect(getWorkoutCoachingSignals).not.toHaveBeenCalled();
+  });
+});
+
+describe('muscle recovery', () => {
+  const recovery = {
+    muscles: [
+      {
+        muscle: 'quadriceps' as const,
+        label: 'tired' as const,
+        last_trained_date: '2026-12-20',
+        cause: 'running' as const,
+      },
+    ],
+    unknown_exercises: ['Sled thing'],
+  };
+
+  it('returns the labels for the active user', async () => {
+    actor.authenticatedUserId = 'delegate-1';
+    vi.mocked(getMuscleRecovery).mockResolvedValue(recovery);
+    const res = await request(app).get('/v2/workout-coaching/recovery');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(recovery);
+    expect(getMuscleRecovery).toHaveBeenCalledWith('owner-1', 'delegate-1');
+  });
+
+  it('needs the diary permission', async () => {
+    deniedPermissions.add('diary');
+    const res = await request(app).get('/v2/workout-coaching/recovery');
+    expect(res.status).toBe(403);
+    expect(getMuscleRecovery).not.toHaveBeenCalled();
   });
 });

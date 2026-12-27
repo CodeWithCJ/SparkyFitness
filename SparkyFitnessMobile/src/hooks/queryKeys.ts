@@ -500,6 +500,8 @@ export const strengthVolumeRootQueryKey = ['strengthVolume'] as const;
 export const strengthVolumeQueryKey = (today: string) =>
   [...strengthVolumeRootQueryKey, today] as const;
 
+export const muscleRecoveryQueryKey = ['muscleRecovery'] as const;
+
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 
 export const dailyScoresRootQueryKey = ['dailyScores'] as const;

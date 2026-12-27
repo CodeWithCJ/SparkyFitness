@@ -7375,6 +7375,15 @@
   "muscleGroupRecovery": {
     "title": "Muscle Group Recovery",
     "noRecoveryData": "No muscle group recovery data available.",
+    "subtitle": "An estimate for right now from the last 7 days of lifting and running",
+    "fresh": "Fresh",
+    "recovering": "Recovering",
+    "tired": "Tired",
+    "unknown": "Unknown",
+    "fromLifting": "From lifting",
+    "fromRunning": "From running",
+    "notCounted": "Not counted",
+    "notCountedHint": "These exercises have no known muscle. Set their muscles in the exercise library to count them.",
     "today": "Today",
     "yesterday": "Yesterday",
     "daysAgo": "{{count}} days ago"

@@ -1,8 +1,10 @@
 import { apiCall } from '@/api/api';
 import {
+  muscleRecoveryResponseSchema,
   workoutCoachingSettingsSchema,
   workoutCoachingSignalsResponseSchema,
   workoutSessionFeedbackResponseSchema,
+  type MuscleRecoveryResponse,
   type UpdateWorkoutSessionFeedbackRequest,
   type WorkoutCoachingSettings,
   type WorkoutCoachingSettingsUpdate,
@@ -57,5 +59,15 @@ export const getWorkoutCoachingSignals = async (
     await apiCall('/v2/workout-coaching/signals', {
       method: 'GET',
       params: { exerciseIds: exerciseIds.join(',') },
+    })
+  );
+
+/** How recovered each muscle is right now, from the last week of training. */
+export const getMuscleRecovery = async (): Promise<MuscleRecoveryResponse> =>
+  muscleRecoveryResponseSchema.parse(
+    // The recovery card still lists the last trained days when this fails.
+    await apiCall('/v2/workout-coaching/recovery', {
+      method: 'GET',
+      suppressErrorToast: true,
     })
   );

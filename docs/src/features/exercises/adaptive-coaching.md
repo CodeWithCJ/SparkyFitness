@@ -7,6 +7,7 @@ SparkyFitness helps during and after a workout, not only when you plan it. It do
 - **Smart alternatives** when you need to swap an exercise (busy machine, missing equipment, an injury).
 - **How did it feel?** feedback after a workout: **Too easy**, the middle choice or **Too hard**, plus pain or discomfort.
 - **Adaptive suggestions** that use that feedback for the next session, and always say why.
+- **Muscle recovery**: which muscles are fresh, recovering or tired today, from your lifting and running.
 - **Variation hints** when an accessory exercise shows up in almost every workout.
 - **Plan weight changes** in the AI assistant: proposed changes to the planned weights of your workout plan, each with its reason, applied only when you agree.
 - **Run review** in the AI assistant: a read of your recent running (runs per week, weekly distance, pace against the period before, training load and recovery), explained in plain language.
@@ -100,6 +101,37 @@ Adaptive suggestions are **on by default**. Until you give feedback, the only th
 | **Mobile** | Settings → Workout Settings → **Adaptive suggestions** |
 
 It's one account setting, so turning it off on one device turns it off everywhere. With it off, suggestions behave exactly as they did before feedback existed.
+
+---
+
+## Muscle recovery
+
+![The Muscle Group Recovery card: a front and back body figure in three colours, then a list of muscles](/screenshots/reports/cards/muscle-recovery.png)
+
+The recovery card shows how rested each muscle is right now. It looks at your last **7 days** of lifting and running, and every session counts for less as the hours pass. Leg muscles recover more slowly than the rest.
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | Reports → Exercise Progress → **Muscle Group Recovery** |
+| **Mobile** | Exercise Statistics → Strength → **Muscle Recovery** |
+
+| On the card | What it shows |
+| :--- | :--- |
+| Body figure | Each muscle in the colour of its label. Tap a muscle to see its name and label, and tap again to clear it. |
+| **Fresh** | Little or nothing left from recent sessions |
+| **Recovering** | Still some way to go |
+| **Tired** | Worked hard and recently |
+| **From lifting** / **From running** | What tired the muscle most |
+| **Today**, **Yesterday**, **2 days ago** | When you last trained it |
+| **Not counted** | Exercises with no known muscle. Set their muscles in the exercise library to count them. |
+
+- Only working sets count, not warm-ups. A set logged at RPE 9 or higher counts for more, and one at RPE 7 or lower for less. A muscle the exercise trains second counts for half.
+- Runs count towards your quads, hamstrings, glutes and calves, more for longer and harder ones. Other cardio is not counted.
+- Planned workouts you have not done yet are not counted.
+
+::: tip An estimate, not a rule
+The labels are a rough guide from what you logged. They don't know how you slept or how sore you feel, and they change nothing in your workouts.
+:::
 
 ---
 

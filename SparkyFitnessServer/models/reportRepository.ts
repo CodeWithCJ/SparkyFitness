@@ -933,7 +933,7 @@ async function getMealNutritionTotals(userId: string, date: string) {
  * (seconds, per set) when it has none. One definition for the load report and
  * the training calendar.
  */
-const ENTRY_DURATION_SQL = `COALESCE(
+export const ENTRY_DURATION_SQL = `COALESCE(
   NULLIF(ee.duration_minutes, 0),
   (SELECT SUM(COALESCE(s.duration, 0)) / 60.0
    FROM exercise_entry_sets s

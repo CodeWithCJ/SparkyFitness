@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CANONICAL_MUSCLES } from '../../constants/exerciseTaxonomy.ts';
 import {
   WORKOUT_FEEDBACK_PAIN_NOTE_MAX_LENGTH,
   workoutFeedbackDifficultySchema,
@@ -210,4 +211,36 @@ export const workoutCoachingSignalsResponseSchema = z
   .strict();
 export type WorkoutCoachingSignalsResponse = z.infer<
   typeof workoutCoachingSignalsResponseSchema
+>;
+
+// --- Muscle recovery ---
+
+export const muscleRecoveryLabelSchema = z.enum([
+  'fresh',
+  'recovering',
+  'tired',
+]);
+export type MuscleRecoveryLabel = z.infer<typeof muscleRecoveryLabelSchema>;
+
+export const muscleRecoveryCauseSchema = z.enum(['lifting', 'running']);
+export type MuscleRecoveryCause = z.infer<typeof muscleRecoveryCauseSchema>;
+
+/** `GET /v2/workout-coaching/recovery`. Rules: `utils/muscleRecovery.ts`. */
+export const muscleRecoveryResponseSchema = z.object({
+  /** Every known muscle; one with no recent work is fresh. */
+  muscles: z.array(
+    z.object({
+      muscle: z.enum(CANONICAL_MUSCLES),
+      label: muscleRecoveryLabelSchema,
+      /** Last day it was worked in the lookback window, YYYY-MM-DD. */
+      last_trained_date: z.string().nullable(),
+      /** What most of the remaining tiredness comes from; null when fresh. */
+      cause: muscleRecoveryCauseSchema.nullable(),
+    })
+  ),
+  /** Exercises done in the window whose muscles are not recognised. */
+  unknown_exercises: z.array(z.string()),
+});
+export type MuscleRecoveryResponse = z.infer<
+  typeof muscleRecoveryResponseSchema
 >;

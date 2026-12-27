@@ -3,6 +3,7 @@ import { addDays, type TrainingConsistencyModality } from '@workspace/shared';
 import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
+import { getMuscleRecovery } from '@/api/Exercises/workoutCoaching';
 import { getAdaptiveTdeeRange } from '@/api/Reports/adaptiveTdeeRangeService';
 import {
   getExerciseDashboardData,
@@ -273,6 +274,14 @@ export const useStrengthVolume = (userId?: string | null) => {
     },
   });
 };
+
+/** Today's recovery labels, whatever dates the report shows. */
+export const useMuscleRecovery = (userId?: string | null) =>
+  useQuery({
+    queryKey: reportKeys.muscleRecovery(userId ?? undefined),
+    queryFn: getMuscleRecovery,
+    enabled: !!userId,
+  });
 
 export const useAlcoholWeekReport = (
   date: string,
