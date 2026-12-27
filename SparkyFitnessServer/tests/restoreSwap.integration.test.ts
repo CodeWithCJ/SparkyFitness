@@ -929,8 +929,10 @@ exec "${realPsql}" "$@" < "${input}"
       const savedPath = process.env.PATH;
       process.env.PATH = `${bin}:${savedPath}`;
       let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+      let restoring:
+        ReturnType<typeof backupService.performRestore> | undefined;
       try {
-        const restoring = backupService.performRestore(
+        restoring = backupService.performRestore(
           restoredArchive('in-place-lock-lost.tar.gz')
         );
         while (!fs.existsSync(input)) {
@@ -947,6 +949,10 @@ exec "${realPsql}" "$@" < "${input}"
         fs.writeFileSync(go, '');
         result = await restoring;
       } finally {
+        // Releases the wrapper and settles the restore also when a step
+        // above failed, so neither outlives the test.
+        fs.writeFileSync(go, '');
+        await restoring?.catch(() => {});
         process.env.PATH = savedPath;
       }
 
