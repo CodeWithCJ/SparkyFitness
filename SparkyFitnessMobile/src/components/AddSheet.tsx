@@ -345,7 +345,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
           return;
         }
 
-        if (toIndex >= 0) {
+        if (toIndex >= 0 && !pendingPresentRef.current) {
           markOpen();
         }
       },

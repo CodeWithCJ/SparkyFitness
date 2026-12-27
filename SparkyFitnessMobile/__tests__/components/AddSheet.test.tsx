@@ -1,5 +1,5 @@
 import React from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Dimensions, Platform } from 'react-native';
 import { render, fireEvent, act } from '@testing-library/react-native';
 import AddSheet, { type AddSheetRef } from '../../src/components/AddSheet';
 import {
@@ -456,6 +456,79 @@ describe('AddSheet', () => {
     act(() => mockBottomSheetControls.onDismiss?.());
 
     expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
+  });
+
+  describe('rotation while open (#4438)', () => {
+    const portrait = { width: 400, height: 800, scale: 2, fontScale: 1 };
+    const landscape = { width: 800, height: 400, scale: 2, fontScale: 1 };
+    const setWindow = (size: typeof portrait) =>
+      act(() => {
+        Dimensions.set({ window: size, screen: size });
+      });
+
+    beforeEach(() => setWindow(portrait));
+    afterEach(() => setWindow(portrait));
+
+    function openAndRotate() {
+      const view = renderAddSheet();
+      act(() => view.ref.current?.present());
+      act(() => mockBottomSheetControls.onAnimate?.(-1, 0));
+      expect(mockBottomSheetControls.openCount).toBe(1);
+      setWindow(landscape);
+      return view;
+    }
+
+    it('dismisses and presents again on the same menu', () => {
+      __resetAppPreferencesStoreForTests();
+      useAppPreferencesStore.setState({
+        addMenuCards: ['food', 'mood', 'measurements', 'scanFood'],
+      });
+      const { ref, getByText } = renderAddSheet({ onAddMood: jest.fn() });
+      act(() => ref.current?.present());
+      act(() => mockBottomSheetControls.onAnimate?.(-1, 0));
+      fireEvent.press(getByText('Exercise'));
+      setWindow(landscape);
+
+      expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(mockBottomSheetControls.openCount).toBe(1);
+      expect(getByText('Workout')).toBeTruthy();
+      __resetAppPreferencesStoreForTests();
+    });
+
+    it('presents again after the close finishes', () => {
+      openAndRotate();
+
+      expect(mockBottomSheetControls.dismiss).toHaveBeenCalledTimes(1);
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(mockBottomSheetControls.openCount).toBe(2);
+    });
+
+    it('stays closed when Done is pressed during the reopen', () => {
+      const onDismissWithoutAction = jest.fn();
+      const view = renderAddSheet({ onDismissWithoutAction });
+      act(() => view.ref.current?.present());
+      act(() => mockBottomSheetControls.onAnimate?.(-1, 0));
+      setWindow(landscape);
+      fireEvent.press(view.getByText('Done'));
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(mockBottomSheetControls.openCount).toBe(1);
+      expect(onDismissWithoutAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not cancelled by a late onAnimate or onChange for the old open', () => {
+      openAndRotate();
+
+      act(() => mockBottomSheetControls.onChange?.(0));
+      act(() => mockBottomSheetControls.onAnimate?.(-1, 0));
+      act(() => mockBottomSheetControls.onAnimate?.(0, -1));
+      act(() => mockBottomSheetControls.onDismiss?.());
+
+      expect(mockBottomSheetControls.openCount).toBe(2);
+    });
   });
 
   describe('guided check-in row', () => {
