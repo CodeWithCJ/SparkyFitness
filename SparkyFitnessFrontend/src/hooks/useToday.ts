@@ -11,7 +11,14 @@ export function useToday(timezone: string): string {
   }));
 
   useEffect(() => {
-    const refresh = () => setStored({ timezone, day: todayInZone(timezone) });
+    const refresh = () => {
+      const day = todayInZone(timezone);
+      setStored((prev) =>
+        prev.timezone === timezone && prev.day === day
+          ? prev
+          : { timezone, day }
+      );
+    };
     refresh();
     const timer = setInterval(refresh, CHECK_MS);
     return () => clearInterval(timer);
