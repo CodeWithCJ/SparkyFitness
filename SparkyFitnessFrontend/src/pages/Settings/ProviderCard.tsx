@@ -6,6 +6,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { GarminWeightPush } from './GarminWeightPush';
+import { GarminWaterPush } from './GarminWaterPush';
 import {
   Tooltip,
   TooltipContent,
@@ -38,6 +39,8 @@ import {
   useConnectFitbitMutation,
   useConnectGoogleHealthMutation,
   useConnectOuraMutation,
+  useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectStravaMutation,
   useConnectWithingsMutation,
@@ -45,6 +48,8 @@ import {
   useDisconnectGarminMutation,
   useDisconnectGoogleHealthMutation,
   useDisconnectOuraMutation,
+  useDisconnectHuaweiMutation,
+  useDisconnectDexcomMutation,
   useDisconnectPolarMutation,
   useDisconnectStravaMutation,
   useDisconnectWithingsMutation,
@@ -53,6 +58,8 @@ import {
   useManualSyncGarminMutation,
   useManualSyncGoogleHealthMutation,
   useManualSyncOuraMutation,
+  useManualSyncHuaweiMutation,
+  useManualSyncDexcomMutation,
   useManualSyncPolarMutation,
   useManualSyncStravaMutation,
   useSyncHevyMutation,
@@ -80,6 +87,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { ExternalDataProvider } from './ExternalProviderSettings';
 
 import { useTranslation } from 'react-i18next';
+import { KEY_PROVIDER_PORTALS } from './providerKeyPortals';
 interface ProviderCardProps {
   provider: ExternalDataProvider;
   isLoading: boolean;
@@ -99,6 +107,14 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
   oura: {
     label: 'Oura Developer Portal',
     url: 'https://developer.ouraring.com/applications',
+  },
+  huawei: {
+    label: 'HUAWEI Developers Console',
+    url: 'https://developer.huawei.com/consumer/en/console',
+  },
+  dexcom: {
+    label: 'Dexcom Developer Portal',
+    url: 'https://developer.dexcom.com',
   },
   withings: {
     label: 'Withings Developer Dashboard',
@@ -132,6 +148,7 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Open Food Facts Portal',
     url: 'https://world.openfoodfacts.org/',
   },
+  ...KEY_PROVIDER_PORTALS,
   coros_mcp: {
     label: 'COROS Training Hub',
     url: 'https://t.coros.com',
@@ -143,6 +160,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
   livsmedelsverket: {
     label: 'Swedish Food Agency (Livsmedelsverket) Open Data',
     url: 'https://www.livsmedelsverket.se/en/about-us/open-data/food-composition-data/',
+  },
+  bls: {
+    label: 'Max Rubner-Institut BLS website',
+    url: 'https://blsdb.de',
   },
 };
 
@@ -183,6 +204,10 @@ export const ProviderCard = ({
     useConnectFitbitMutation();
   const { mutate: handleConnectOura, isPending: isConnectOuraPending } =
     useConnectOuraMutation();
+  const { mutate: handleConnectHuawei, isPending: isConnectHuaweiPending } =
+    useConnectHuaweiMutation();
+  const { mutate: handleConnectDexcom, isPending: isConnectDexcomPending } =
+    useConnectDexcomMutation();
   const {
     mutate: handleConnectGoogleHealth,
     isPending: isConnectGoogleHealthPending,
@@ -202,6 +227,14 @@ export const ProviderCard = ({
   } = useDisconnectFitbitMutation();
   const { mutate: handleDisconnectOura, isPending: isDisconnectOuraPending } =
     useDisconnectOuraMutation();
+  const {
+    mutate: handleDisconnectHuawei,
+    isPending: isDisconnectHuaweiPending,
+  } = useDisconnectHuaweiMutation();
+  const {
+    mutate: handleDisconnectDexcom,
+    isPending: isDisconnectDexcomPending,
+  } = useDisconnectDexcomMutation();
   const {
     mutate: handleDisconnectGoogleHealth,
     isPending: isDisconnectGoogleHealthPending,
@@ -229,6 +262,10 @@ export const ProviderCard = ({
     useManualSyncFitbitMutation();
   const { mutate: handleManualSyncOura, isPending: isSyncOuraPending } =
     useManualSyncOuraMutation();
+  const { mutate: handleManualSyncHuawei, isPending: isSyncHuaweiPending } =
+    useManualSyncHuaweiMutation();
+  const { mutate: handleManualSyncDexcom, isPending: isSyncDexcomPending } =
+    useManualSyncDexcomMutation();
   const { mutate: handleManualSyncGarmin, isPending: isSyncGarminPending } =
     useManualSyncGarminMutation();
   const { mutate: handleManualSyncPolar, isPending: isSyncPolarPending } =
@@ -300,6 +337,12 @@ export const ProviderCard = ({
       case 'oura':
         handleManualSyncOura({ startDate, endDate, ...mock });
         break;
+      case 'huawei':
+        handleManualSyncHuawei({ startDate, endDate, ...mock });
+        break;
+      case 'dexcom':
+        handleManualSyncDexcom({ startDate, endDate, ...mock });
+        break;
       case 'polar':
         handleManualSyncPolar({
           providerId: provider.id,
@@ -368,6 +411,8 @@ export const ProviderCard = ({
     globalDeletePending ||
     isConnectFitbitPending ||
     isConnectOuraPending ||
+    isConnectHuaweiPending ||
+    isConnectDexcomPending ||
     isConnectGoogleHealthPending ||
     isConnectPolarPending ||
     isConnectStravaPending ||
@@ -375,6 +420,8 @@ export const ProviderCard = ({
     isConnectCorosPending ||
     isDisconnectFitbitPending ||
     isDisconnectOuraPending ||
+    isDisconnectHuaweiPending ||
+    isDisconnectDexcomPending ||
     isDisconnectGoogleHealthPending ||
     isDisconnectGarminPending ||
     isDisconnectPolarPending ||
@@ -384,6 +431,8 @@ export const ProviderCard = ({
     isSyncWithingsPending ||
     isSyncFitbitPending ||
     isSyncOuraPending ||
+    isSyncHuaweiPending ||
+    isSyncDexcomPending ||
     isSyncGarminPending ||
     isSyncGoogleHealthPending ||
     isSyncPolarPending ||
@@ -506,6 +555,24 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectOura(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.oura_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'huawei':
+        return {
+          connect: () => handleConnectHuawei(),
+          disconnect: () => handleDisconnectHuawei(),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.huawei_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'dexcom':
+        return {
+          connect: () => handleConnectDexcom(),
+          disconnect: () => handleDisconnectDexcom(),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.dexcom_last_sync_at,
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
@@ -885,16 +952,16 @@ export const ProviderCard = ({
         {provider.provider_type === 'swissfood' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman"
+              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman2"
               defaults={
-                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>'
+                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <site>Swiss Food Composition Database</site>'
               }
               components={{
                 strong: <strong />,
                 strong2: <strong />,
                 strong3: <strong />,
                 strong4: <strong />,
-                link: (
+                site: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -1040,7 +1107,7 @@ export const ProviderCard = ({
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
                 i18nKey="settings.bls.providerCardLicence"
-                defaults="Contains information published by the Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>"
+                defaults="Bundeslebensmittelschlüssel (BLS), published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>."
                 components={{
                   1: (
                     <a
@@ -1052,14 +1119,6 @@ export const ProviderCard = ({
                   ),
                   3: <strong />,
                   5: <strong />,
-                  7: (
-                    <a
-                      href="https://blsdb.de"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary hover:underline font-medium ml-1"
-                    />
-                  ),
                 }}
               />
             </p>
@@ -1115,12 +1174,12 @@ export const ProviderCard = ({
         {provider.provider_type === 'free-exercise-db' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom2"
+              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom3"
               defaults={
-                'Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
+                'Fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -1136,12 +1195,12 @@ export const ProviderCard = ({
         {provider.provider_type === 'wger' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.theWgerProviderIsPublic2"
+              i18nKey="settings.providerCard.theWgerProviderIsPublic3"
               defaults={
-                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
+                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://wger.de/"
                     target="_blank"
@@ -1163,13 +1222,13 @@ export const ProviderCard = ({
           return (
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
-                i18nKey="settings.providerCard.forMoreDetailsOrTo2"
+                i18nKey="settings.providerCard.forMoreDetailsOrTo3"
                 defaults={
-                  'For more details or to manage your integration, visit the <link>{{label}}</link>.'
+                  'For more details or to manage your integration, visit the <site>{{label}}</site>.'
                 }
                 values={{ label: portalLabel }}
                 components={{
-                  link: (
+                  site: (
                     <a
                       href={portalUrl}
                       target="_blank"
@@ -1227,6 +1286,10 @@ export const ProviderCard = ({
 
         {provider.provider_type === 'garmin' && (
           <GarminWeightPush providerId={provider.id} />
+        )}
+
+        {provider.provider_type === 'garmin' && (
+          <GarminWaterPush providerId={provider.id} />
         )}
 
         {provider.provider_type === 'intervals' && (
@@ -1351,6 +1414,8 @@ export const ProviderCard = ({
       {[
         'fitbit',
         'oura',
+        'huawei',
+        'dexcom',
         'googlehealth',
         'withings',
         'polar',

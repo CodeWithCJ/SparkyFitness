@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { RecoveryCodeForm } from '@/pages/Auth/RecoveryCodeForm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -23,6 +24,7 @@ const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
+  const [useCode, setUseCode] = useState(false);
   const { mutateAsync: requestPasswordReset } =
     useRequestPasswordResetMutation();
 
@@ -69,8 +71,22 @@ const ForgotPassword = () => {
             )}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
+        <CardContent className="space-y-4">
+          <Button
+            type="button"
+            variant="link"
+            className="w-full"
+            onClick={() => setUseCode((value) => !value)}
+          >
+            {useCode
+              ? t('account.recovery.useEmail', 'Email me a link instead')
+              : t('account.recovery.haveCode', 'I have a recovery code')}
+          </Button>
+          {useCode && <RecoveryCodeForm />}
+          <form
+            onSubmit={handleSubmit}
+            className={useCode ? 'hidden' : 'space-y-4'}
+          >
             <div className="space-y-2">
               <Label htmlFor="email">
                 {t('auth.forgotPasswordPage.email', 'Email')}
@@ -98,12 +114,12 @@ const ForgotPassword = () => {
                 {message}
               </p>
             )}
-            <div className="text-center text-sm">
-              <a href="/" className="font-medium text-primary hover:underline">
-                {t('auth.forgotPasswordPage.backToSignIn', 'Back to Sign In')}
-              </a>
-            </div>
           </form>
+          <div className="text-center text-sm">
+            <a href="/" className="font-medium text-primary hover:underline">
+              {t('auth.forgotPasswordPage.backToSignIn', 'Back to Sign In')}
+            </a>
+          </div>
         </CardContent>
       </Card>
     </div>

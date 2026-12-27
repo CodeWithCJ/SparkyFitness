@@ -33,11 +33,13 @@ export const HEALTH_METRIC_SAMPLES_RESERVED_SOURCES = [
   'intervals',
   'intervals.icu',
   'zeppbridge',
+  'huawei',
   'SparkyFitness Watch',
   'HealthKit',
   'apple_health',
   'Health Connect',
   'Google Health',
+  'Dexcom',
 ] as const;
 
 const sourceKey = (source: string) =>

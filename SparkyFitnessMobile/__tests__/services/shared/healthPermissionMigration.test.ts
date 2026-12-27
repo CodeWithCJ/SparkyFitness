@@ -32,7 +32,7 @@ describe('migrateEnabledMetricPermissionsIfNeeded', () => {
   });
 
   test('skips migration when the stored version is current', async () => {
-    loadHealthPreference.mockResolvedValue(5);
+    loadHealthPreference.mockResolvedValue(6);
 
     const result = await migrateEnabledMetricPermissionsIfNeeded({
       healthMetricStates: { isExerciseSessionSyncEnabled: true },
@@ -64,7 +64,7 @@ describe('migrateEnabledMetricPermissionsIfNeeded', () => {
     expect(requestHealthPermissions).not.toHaveBeenCalled();
     expect(saveHealthPreference).toHaveBeenCalledWith(
       'healthPermissionsVersion',
-      5
+      6
     );
   });
 
@@ -90,7 +90,7 @@ describe('migrateEnabledMetricPermissionsIfNeeded', () => {
     );
     expect(saveHealthPreference).toHaveBeenCalledWith(
       'healthPermissionsVersion',
-      5
+      6
     );
   });
 
@@ -170,12 +170,225 @@ describe('writeback directions in the refresh pass', () => {
 
     await migrateEnabledMetricPermissionsIfNeeded({
       ...baseArgs,
-      loadHealthPreference: jest.fn().mockResolvedValue(4),
+      loadHealthPreference: jest.fn().mockResolvedValue(5),
       saveHealthPreference: jest.fn().mockResolvedValue(undefined),
       requestHealthPermissions,
       extraPermissions: [{ accessType: 'write', recordType: 'Hydration' }],
     });
 
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it('requests optionalPermissions and still stamps the version when only optional permissions are declined', async () => {
+    const requestHealthPermissions = jest.fn();
+    const requestGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue([
+        { accessType: 'read', recordType: 'ExerciseSession' },
+      ]);
+    const saveHealthPreference = jest.fn().mockResolvedValue(undefined);
+
+    const result = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+      metrics: [
+        {
+          stateKey: 'isExerciseSessionSyncEnabled',
+          permissions: [{ accessType: 'read', recordType: 'ExerciseSession' }],
+          optionalPermissions: [
+            { accessType: 'read', recordType: 'BasalMetabolicRate' },
+            { accessType: 'read', recordType: 'ElevationGained' },
+            { accessType: 'read', recordType: 'FloorsClimbed' },
+          ],
+        },
+      ],
+      loadHealthPreference: jest.fn().mockResolvedValue(5),
+      saveHealthPreference,
+      requestHealthPermissions,
+      requestGrantedHealthPermissions,
+      logTag: '[Test]',
+    });
+
+    expect(result).toBe(true);
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledWith([
+      { accessType: 'read', recordType: 'ExerciseSession' },
+      { accessType: 'read', recordType: 'BasalMetabolicRate' },
+      { accessType: 'read', recordType: 'ElevationGained' },
+      { accessType: 'read', recordType: 'FloorsClimbed' },
+    ]);
+    expect(saveHealthPreference).toHaveBeenCalledWith(
+      'healthPermissionsVersion',
+      6
+    );
+  });
+});
+
+describe('v5 -> v6 workout enrichment permission migration', () => {
+  const exerciseCorePermissions = [
+    { accessType: 'read' as const, recordType: 'ExerciseSession' },
+    { accessType: 'read' as const, recordType: 'ActiveCaloriesBurned' },
+    { accessType: 'read' as const, recordType: 'TotalCaloriesBurned' },
+  ];
+  const exerciseOptionalPermissions = [
+    { accessType: 'read' as const, recordType: 'BasalMetabolicRate' },
+    { accessType: 'read' as const, recordType: 'ElevationGained' },
+    { accessType: 'read' as const, recordType: 'FloorsClimbed' },
+  ];
+  const metrics = [
+    {
+      stateKey: 'isExerciseSessionSyncEnabled',
+      permissions: exerciseCorePermissions,
+      optionalPermissions: exerciseOptionalPermissions,
+    },
+    {
+      stateKey: 'isStepsSyncEnabled',
+      permissions: [{ accessType: 'read' as const, recordType: 'Steps' }],
+    },
+  ];
+
+  it('offers optional enrichment grants once to a v5 exerciseSession install and does not re-prompt if declined', async () => {
+    let storedVersion: number | null = 5;
+    const loadHealthPreference = jest.fn(
+      async <T>() => storedVersion as T | null
+    );
+    const saveHealthPreference = jest.fn(
+      async (_key: string, value: unknown) => {
+        storedVersion = value as number;
+      }
+    );
+    const getGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue(exerciseCorePermissions);
+    const requestHealthPermissions = jest.fn();
+    // User declines BasalMetabolicRate, ElevationGained, and FloorsClimbed
+    // while keeping core ExerciseSession permissions granted.
+    const requestGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue(exerciseCorePermissions);
+
+    const firstResult = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      getGrantedHealthPermissions,
+      requestHealthPermissions,
+      requestGrantedHealthPermissions,
+      logTag: '[HealthConnectService]',
+    });
+
+    expect(firstResult).toBe(true);
+    expect(getGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledWith([
+      ...exerciseCorePermissions,
+      ...exerciseOptionalPermissions,
+    ]);
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    expect(saveHealthPreference).toHaveBeenCalledWith(
+      'healthPermissionsVersion',
+      6
+    );
+    expect(storedVersion).toBe(6);
+
+    // Subsequent SyncScreen open must not query or re-prompt.
+    const secondResult = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      getGrantedHealthPermissions,
+      requestHealthPermissions,
+      requestGrantedHealthPermissions,
+      logTag: '[HealthConnectService]',
+    });
+
+    expect(secondResult).toBe(true);
+    expect(getGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(saveHealthPreference).toHaveBeenCalledTimes(1);
+  });
+
+  it('silently advances a v5 install without exerciseSession enabled when its enabled grants are already present', async () => {
+    const loadHealthPreference = jest.fn().mockResolvedValue(5);
+    const saveHealthPreference = jest.fn().mockResolvedValue(undefined);
+    const getGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue([{ accessType: 'read', recordType: 'Steps' }]);
+    const requestHealthPermissions = jest.fn();
+    const requestGrantedHealthPermissions = jest.fn();
+
+    const result = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: {
+        isExerciseSessionSyncEnabled: false,
+        isStepsSyncEnabled: true,
+      },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      getGrantedHealthPermissions,
+      requestHealthPermissions,
+      requestGrantedHealthPermissions,
+      logTag: '[HealthConnectService]',
+    });
+
+    expect(result).toBe(true);
+    expect(getGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(requestGrantedHealthPermissions).not.toHaveBeenCalled();
+    expect(requestHealthPermissions).not.toHaveBeenCalled();
+    expect(saveHealthPreference).toHaveBeenCalledWith(
+      'healthPermissionsVersion',
+      6
+    );
+  });
+
+  it('does not advance to v6 when a required exerciseSession grant is missing after prompting', async () => {
+    const loadHealthPreference = jest.fn().mockResolvedValue(5);
+    const saveHealthPreference = jest.fn().mockResolvedValue(undefined);
+    const getGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue(exerciseCorePermissions);
+    const requestGrantedHealthPermissions = jest
+      .fn()
+      .mockResolvedValue([exerciseCorePermissions[0]]);
+
+    const result = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isExerciseSessionSyncEnabled: true },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      getGrantedHealthPermissions,
+      requestHealthPermissions: jest.fn(),
+      requestGrantedHealthPermissions,
+      logTag: '[HealthConnectService]',
+    });
+
+    expect(result).toBe(false);
+    expect(requestGrantedHealthPermissions).toHaveBeenCalledTimes(1);
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  });
+
+  it('retries later without prompting when checking existing grants fails', async () => {
+    const loadHealthPreference = jest.fn().mockResolvedValue(5);
+    const saveHealthPreference = jest.fn().mockResolvedValue(undefined);
+    const getGrantedHealthPermissions = jest
+      .fn()
+      .mockRejectedValue(new Error('Health Connect unavailable'));
+    const requestGrantedHealthPermissions = jest.fn();
+
+    const result = await migrateEnabledMetricPermissionsIfNeeded({
+      healthMetricStates: { isStepsSyncEnabled: true },
+      metrics,
+      loadHealthPreference,
+      saveHealthPreference,
+      getGrantedHealthPermissions,
+      requestHealthPermissions: jest.fn(),
+      requestGrantedHealthPermissions,
+      logTag: '[HealthConnectService]',
+    });
+
+    expect(result).toBe(false);
+    expect(requestGrantedHealthPermissions).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
   });
 });

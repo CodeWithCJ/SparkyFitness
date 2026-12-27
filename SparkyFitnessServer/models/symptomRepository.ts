@@ -4,6 +4,7 @@ import {
   SYMPTOM_TREATMENTS_MAX,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type {
   CreateCustomSymptomBody,
   SymptomTreatmentInput,
@@ -88,6 +89,8 @@ export interface SymptomEntryWithDetails extends SymptomEntryRow {
 
 /** Everything the service resolves before an entry is written. */
 export interface SymptomEntryWrite {
+  /** Replay key from the mobile offline queue, set only on create. */
+  client_id?: string;
   medication_id?: string | null;
   symptom_id?: string | null;
   symptom_name_snapshot?: string;
@@ -137,7 +140,9 @@ const DEFINITION_COLS = `id, user_id, name, display_name, scale_type, unit, is_g
 const ENTRY_COLS = `id, user_id, medication_id, symptom_id, symptom_name_snapshot, severity, severity_label,
   logged_at, entry_date, started_at, ended_at, body_location, body_locations, qualities, associated_symptoms,
   triggers, phases, impact, peak_severity, severity_timeline, impact_timeline, context_text, bristol_type, source,
-  custom_fields, created_at, updated_at`;
+  custom_fields, created_at, updated_at, client_id`;
+
+const CLIENT_ID_INDEX = 'idx_symptom_entries_user_client_id';
 
 const TREATMENT_COLS = `id, user_id, symptom_entry_id, kind, medication_id, medication_entry_id, name_snapshot,
   dose_snapshot, taken_at, effectiveness, notes, created_at`;
@@ -395,6 +400,8 @@ function entryColumns(data: SymptomEntryWrite): ColumnValue[] {
     ['bristol_type', data.bristol_type],
     ['source', data.source],
     ['custom_fields', data.custom_fields ?? undefined, 'jsonb'],
+    // Only a create carries it; the update body has no such field.
+    ['client_id', data.client_id],
   ];
 }
 
@@ -465,6 +472,26 @@ async function getSymptomEntry(
   }
 }
 
+/** The entry an earlier request with the same client id created, if any. */
+async function findSymptomEntryByClientId(
+  userId: string,
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
+): Promise<SymptomEntryWithDetails | null> {
+  const client = held ?? (await getClient(userId));
+  try {
+    const result = await client.query(
+      `SELECT ${ENTRY_COLS} FROM symptom_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    const row = result.rows[0] as SymptomEntryRow | undefined;
+    return row ? (await withDetails(client, [row]))[0]! : null;
+  } finally {
+    if (!held) client.release();
+  }
+}
+
 async function createSymptomEntry(
   userId: string,
   data: SymptomEntryWrite,
@@ -494,6 +521,15 @@ async function createSymptomEntry(
       return (await withDetails(client, [row]))[0]!;
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
+      // Two copies of one replayed request raced: the other committed first.
+      if (data.client_id && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
+        const winner = await findSymptomEntryByClientId(
+          userId,
+          data.client_id,
+          client
+        );
+        if (winner) return winner;
+      }
       throw error;
     }
   } finally {
@@ -930,6 +966,7 @@ async function listSymptomFreeDays(
 }
 
 const symptomRepository = {
+  findSymptomEntryByClientId,
   createCustomSymptom,
   updateCustomSymptom,
   listCustomSymptoms,

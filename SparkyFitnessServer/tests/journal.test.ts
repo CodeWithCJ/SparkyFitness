@@ -116,6 +116,9 @@ function installQueryHandler() {
     if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') {
       return { rows: [], rowCount: 0 };
     }
+    if (text.includes('pg_advisory_xact_lock')) {
+      return { rows: [], rowCount: 0 };
+    }
     if (text.includes('INSERT INTO journal_entries')) {
       if (insertEntryError) throw insertEntryError;
       const p = (query.mock.calls.at(-1)?.[1] ?? []) as unknown[];
@@ -237,6 +240,25 @@ afterEach(() => {
 });
 
 describe('journal repository and service', () => {
+  it('serializes journal photo uploads with sample-data cleanup', async () => {
+    await uploadJournalPhoto(
+      'user-1',
+      'user-1',
+      'png',
+      Buffer.from('photo'),
+      1,
+      1,
+      null
+    );
+    const lockCall = query.mock.calls.find(([sql]) =>
+      String(sql).includes('pg_advisory_xact_lock')
+    );
+    expect(lockCall?.[0]).toBe('SELECT pg_advisory_xact_lock(hashtext($1))');
+    expect(lockCall?.[1]).toEqual(['sparkyfitness:sample:user-1']);
+    expect(sqlCalls()).toContain('BEGIN');
+    expect(sqlCalls()).toContain('COMMIT');
+  });
+
   it('creates an entry with all fields and maps the row to the API shape', async () => {
     const entry = await createJournalEntry('user-1', 'auth-1', {
       entry_date: '2026-12-15',
@@ -250,6 +272,7 @@ describe('journal repository and service', () => {
     });
     expect(entry).toEqual({
       id: ENTRY_ID,
+      client_id: null,
       entry_date: '2026-12-15',
       entry_time: '08:30',
       category: 'general',
@@ -273,6 +296,7 @@ describe('journal repository and service', () => {
       'Felt strong today',
       ['Calm'],
       true,
+      null,
     ]);
     expect(sqlCalls()).toContain('COMMIT');
     expect(vi.mocked(getClient)).toHaveBeenCalledWith('user-1', 'auth-1');
@@ -866,6 +890,7 @@ describe('journal routes', () => {
     expect(res.body.entries).toEqual([
       {
         id: ENTRY_ID,
+        client_id: null,
         entry_date: '2026-12-15',
         entry_time: '08:30',
         category: 'general',
@@ -1081,6 +1106,7 @@ describe('journal routes', () => {
       '',
       [],
       false,
+      null,
     ]);
 
     const blank = await request(app)

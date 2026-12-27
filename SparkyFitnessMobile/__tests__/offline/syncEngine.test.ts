@@ -527,4 +527,14 @@ describe('offline sync engine', () => {
     expect(sendResultFromError(new TypeError('Network')).outcome).toBe('retry');
     expect(sendResultFromError(new ApiError('x', 422)).outcome).toBe('failed');
   });
+
+  it('keeps a write waiting while the account must set up two-step sign-in', () => {
+    const refused = new ApiError(
+      'x',
+      403,
+      JSON.stringify({ code: 'MFA_ENROLLMENT_REQUIRED' })
+    );
+    expect(sendResultFromError(refused).outcome).toBe('retry');
+    expect(sendResultFromError(new ApiError('x', 403)).outcome).toBe('failed');
+  });
 });

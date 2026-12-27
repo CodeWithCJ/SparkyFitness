@@ -26,6 +26,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from 'react-i18next';
 import { UserChatPreferences } from '@/components/ai/UserChatPreferences';
+import { ChatWriteModeSettings } from '@/components/ai/ChatWriteModeSettings';
 import { GlobalOverrideBanner } from '@/components/ai/GlobalOverrideBanner';
 import { ServiceForm } from '@/components/ai/ServiceForm';
 import { VoiceInputSettings } from '@/components/ai/VoiceInputSettings';
@@ -621,6 +622,7 @@ const AIServiceSettings = () => {
 
   return (
     <div className="space-y-6">
+      <ChatWriteModeSettings />
       <ChatMcpServerSettings />
       <UserChatPreferences
         key={preferencesData?.auto_clear_history ?? 'inital'}

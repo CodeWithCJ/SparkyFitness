@@ -211,3 +211,59 @@ describe('parseLiftohistory', () => {
     expect(result.errors).toEqual([]);
   });
 });
+
+describe('parseLiftohistory set limits', () => {
+  const workoutWith = (exerciseLine: string) =>
+    [
+      '2026-03-01 10:00:00 +00:00 / exercises: {',
+      `  ${exerciseLine}`,
+      '  Leg Press / 3x10 200lb',
+      '}',
+    ].join('\n');
+
+  it('reports a token with more than 100 sets and keeps the rest', () => {
+    const result = parseLiftohistory(
+      workoutWith('Squat, Barbell / 100000x5 185lb, 3x5 185lb')
+    );
+    expect(
+      result.errors.some((e) => /more than 100 sets/.test(e.message))
+    ).toBe(true);
+    const squat = result.workouts[0]!.exercises[0]!;
+    expect(squat.completedSets).toHaveLength(3);
+    expect(result.workouts[0]!.exercises).toHaveLength(2);
+  });
+
+  it('accepts a token of exactly 100 sets', () => {
+    const result = parseLiftohistory(
+      workoutWith('Squat, Barbell / 100x5 185lb')
+    );
+    expect(result.errors).toEqual([]);
+    expect(result.workouts[0]!.exercises[0]!.completedSets).toHaveLength(100);
+  });
+
+  it('stops an exercise at the most sets an entry can save', () => {
+    const result = parseLiftohistory(
+      workoutWith('Squat, Barbell / 100x5 185lb, 100x5 185lb, 5x5 185lb')
+    );
+    expect(result.workouts[0]!.exercises[0]!.completedSets).toHaveLength(200);
+    expect(
+      result.errors.filter((e) => /at most 200 sets/.test(e.message))
+    ).toHaveLength(1);
+  });
+});
+
+describe('parseLiftohistory target sets', () => {
+  it('does not take target sets from the budget of the sets performed', () => {
+    const text = [
+      '2026-03-01 10:00:00 +00:00 / exercises: {',
+      '  Squat, Barbell / 100x5 185lb / warmup: 1x5 95lb / target: 100x5 185lb 120s',
+      '}',
+    ].join('\n');
+    const result = parseLiftohistory(text);
+    const squat = result.workouts[0]!.exercises[0]!;
+    expect(squat.completedSets).toHaveLength(100);
+    expect(squat.warmupSets).toHaveLength(1);
+    expect(squat.targetSets).toHaveLength(100);
+    expect(result.errors).toEqual([]);
+  });
+});

@@ -94,6 +94,7 @@ SparkyFitness terintegrasi dengan platform eksternal, perangkat wearable, dan ba
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (belum diuji)
 - **Amazfit / Zepp** (eksperimental, melalui ZeppBridge)
 
 ### Latihan & Pelacakan Aktivitas

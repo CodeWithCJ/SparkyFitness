@@ -31,15 +31,26 @@ export async function findFoodsByExactName(
 // wildcards). Returns the raw catalog row including default_variant.
 export async function findFoodByExactName(userId: string, name: string) {
   const matches = await findFoodsByExactName(userId, name);
-  // In a family member's account the search also returns the signed-in
-  // person's own foods; one of the account owner's wins a tie by name.
-  if (actorUserIdFor(userId) !== userId) {
-    const owned = matches.find(
-      (r: { user_id?: string | null }) => r.user_id === userId
-    );
-    if (owned) return owned;
-  }
-  return matches[0];
+  return matches.find(preferredIn(userId)) ?? matches[0];
+}
+
+// In a family member's account a search also returns the signed-in person's own
+// rows; one of the account owner's wins a tie by name.
+function preferredIn(userId: string) {
+  const delegated = actorUserIdFor(userId) !== userId;
+  return (row: { user_id?: unknown }) => !delegated || row.user_id === userId;
+}
+
+// The row with this name, ignoring case, by the same rule.
+export function pickByName<T extends { name?: unknown; user_id?: unknown }>(
+  rows: readonly T[],
+  name: string,
+  userId: string
+): T | undefined {
+  const matches = rows.filter(
+    (r) => String(r.name).toLowerCase() === name.toLowerCase()
+  );
+  return matches.find(preferredIn(userId)) ?? matches[0];
 }
 
 const nameWords = (name: string) =>

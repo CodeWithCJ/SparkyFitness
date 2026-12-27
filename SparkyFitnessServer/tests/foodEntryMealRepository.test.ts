@@ -188,9 +188,16 @@ describe('foodEntryMealRepository.updateFoodEntryMeal', () => {
   // guarded, so a partial update that omitted the key wrote NULL and silently
   // unlinked the entry from its template.
   it('preserves meal_template_id when the key is omitted', async () => {
-    await updateFoodEntryMeal(MEAL_ENTRY_ID, { name: 'Renamed' }, ACTOR_ID);
+    await updateFoodEntryMeal(
+      MEAL_ENTRY_ID,
+      { name: 'Renamed' },
+      'user-1',
+      ACTOR_ID
+    );
 
     const params = updateParams();
+    // Only the account being worked in; the actor is who edited it.
+    expect(params[16]).toBe('user-1');
     // $16 is the key-presence flag; false leaves the stored link alone.
     expect(params[15]).toBe(false);
   });
@@ -199,6 +206,7 @@ describe('foodEntryMealRepository.updateFoodEntryMeal', () => {
     await updateFoodEntryMeal(
       MEAL_ENTRY_ID,
       { meal_template_id: null },
+      ACTOR_ID,
       ACTOR_ID
     );
 
@@ -211,6 +219,7 @@ describe('foodEntryMealRepository.updateFoodEntryMeal', () => {
     await updateFoodEntryMeal(
       MEAL_ENTRY_ID,
       { meal_template_id: 'template-1' },
+      ACTOR_ID,
       ACTOR_ID
     );
 

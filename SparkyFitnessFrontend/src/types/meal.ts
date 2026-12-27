@@ -1,3 +1,4 @@
+import type { RecipeStep } from '@workspace/shared';
 import type { Food } from './food';
 
 export interface Meal {
@@ -13,6 +14,12 @@ export interface Meal {
   total_servings?: number;
   /** Image paths for this meal, same convention as `Food.images`. */
   images?: string[];
+  /** Recipe detail (the recipe book); empty on a plain meal. */
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods?: MealFood[];
   // ISO timestamp of when the current user starred this meal. Present only on
   // items returned by the favorites endpoint; used to order the Favorites list.
@@ -23,6 +30,8 @@ export type MealComponentType = 'food' | 'meal';
 
 export interface MealFood {
   id?: string;
+  /** Existing diary component, or null for an ingredient added during editing. */
+  food_entry_id?: string | null;
   // 'food' (default) or 'meal' when this ingredient links a reusable sub-meal.
   item_type?: MealComponentType;
   food_id?: string;
@@ -73,6 +82,11 @@ export interface MealPayload {
   serving_unit?: string;
   total_servings?: number;
   images?: string[];
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods: MealFoodPayload[];
 }
 
@@ -146,6 +160,7 @@ export interface FoodEntryMeal {
   user_id: string;
   meal_template_id?: string;
   meal_type: string;
+  meal_type_id?: string | null;
   entry_date: string;
   entry_time?: string | null;
   name: string;

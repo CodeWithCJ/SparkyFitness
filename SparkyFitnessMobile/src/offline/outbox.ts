@@ -106,13 +106,33 @@ export interface OutboxEnqueue {
 export async function enqueueOutbox(
   db: OfflineDb,
   item: OutboxEnqueue,
-  now: number = Date.now()
-): Promise<string> {
+  now?: number,
+  /**
+   * Combines the waiting row's payload with the new one instead of replacing
+   * it, inside the same transaction, so two quick saves cannot lose a field.
+   */
+  merge?: (waiting: unknown, next: unknown) => unknown
+): Promise<string>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number | undefined,
+  merge: ((waiting: unknown, next: unknown) => unknown) | undefined,
+  /** Only join a row that is already waiting; null when there is none. */
+  onlyIfWaiting: true
+): Promise<string | null>;
+export async function enqueueOutbox(
+  db: OfflineDb,
+  item: OutboxEnqueue,
+  now: number = Date.now(),
+  merge?: (waiting: unknown, next: unknown) => unknown,
+  onlyIfWaiting?: boolean
+): Promise<string | null> {
   return db.transaction(async (tx) => {
     // Only this account's own waiting row is replaced: the queue is keyed by
     // server, so another account's row under the same key is left alone.
-    const existing = await tx.first<{ id: string }>(
-      `SELECT id FROM outbox
+    const existing = await tx.first<{ id: string; payload: string }>(
+      `SELECT id, payload FROM outbox
        WHERE server_config_id = ? AND entity_id = ? AND kind = ?
          AND user_id IS ?
          AND status IN (${UNCONFIRMED_SQL})
@@ -128,7 +148,11 @@ export async function enqueueOutbox(
              updated_at = ?
          WHERE id = ?`,
         [
-          JSON.stringify(item.payload),
+          JSON.stringify(
+            merge
+              ? merge(parseJson(existing.payload), item.payload)
+              : item.payload
+          ),
           item.payloadVersion,
           item.entryDate ?? null,
           item.userId,
@@ -139,6 +163,7 @@ export async function enqueueOutbox(
       );
       return existing.id;
     }
+    if (onlyIfWaiting) return null;
     await tx.run(
       `INSERT INTO outbox
          (id, server_config_id, user_id, kind, entity_id, depends_on,

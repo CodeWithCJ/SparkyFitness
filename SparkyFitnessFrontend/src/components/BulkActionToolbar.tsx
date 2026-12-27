@@ -2,13 +2,16 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Trash2, X } from 'lucide-react';
+import { RefreshCw, Trash2, X } from 'lucide-react';
 
 interface BulkActionToolbarProps {
   selectedCount: number;
   totalCount: number;
   onDelete: () => void;
   onClear: () => void;
+  /** Shows a "Sync from source" action when provided. */
+  onSync?: () => void;
+  syncDisabled?: boolean;
   onSelectAll: (checked: boolean) => void;
   allSelected: boolean;
 }
@@ -18,6 +21,8 @@ const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
   totalCount,
   onDelete,
   onClear,
+  onSync,
+  syncDisabled = false,
   onSelectAll,
   allSelected,
 }) => {
@@ -63,6 +68,18 @@ const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
           <X className="h-4 w-4 mr-1.5" />
           {t('common.cancel', 'Cancel')}
         </Button>
+        {onSync && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onSync}
+            disabled={syncDisabled}
+            className="rounded-xl shadow-sm px-4"
+          >
+            <RefreshCw className="h-4 w-4 mr-1.5" />
+            {t('foodSourceSync.syncFromSource', 'Sync from source')}
+          </Button>
+        )}
         <Button
           variant="destructive"
           size="sm"

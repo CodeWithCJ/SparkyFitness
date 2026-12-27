@@ -36,6 +36,7 @@ describe('buildActivityStreams', () => {
       durationSeconds: 0,
       startTime: null,
       ranges: {},
+      rawDistanceSpan: null,
     });
   });
 

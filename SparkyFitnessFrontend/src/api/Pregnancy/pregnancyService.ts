@@ -47,8 +47,15 @@ export interface PregnancyOverview {
   vitals?: PregnancyVitals | null;
 }
 
-export const getOverview = (date?: string): Promise<PregnancyOverview> =>
-  apiCall('/v2/pregnancy/overview', { method: 'GET', params: { date } });
+export const getOverview = (
+  date?: string,
+  options?: { suppressErrorToast?: boolean }
+): Promise<PregnancyOverview> =>
+  apiCall('/v2/pregnancy/overview', {
+    method: 'GET',
+    params: { date },
+    ...options,
+  });
 
 export const createPregnancy = (
   body: Partial<SharedPregnancy>

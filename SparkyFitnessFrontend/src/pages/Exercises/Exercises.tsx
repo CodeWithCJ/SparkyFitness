@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, lazy, Suspense } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,6 +25,7 @@ import {
   Lock,
   Users,
   MoreHorizontal,
+  Video,
   Search,
   Filter,
 } from 'lucide-react';
@@ -53,6 +54,8 @@ import {
 } from '@/hooks/Exercises/useExercises';
 import { useEditExerciseForm } from '@/hooks/Exercises/useEditExerciseForm';
 import EditExerciseDialog from './EditExerciseDialog';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useDeleteExercise } from '@/hooks/Exercises/useDeleteExercise';
 import { useExerciseFilters } from '@/hooks/Exercises/useExerciseFilter';
 import {
@@ -76,6 +79,11 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { getEnergyUnitString } from '@/utils/nutritionCalculations';
 import { useIsMobile } from '@/hooks/use-mobile';
 import type { Exercise as ExerciseInterface } from '@/types/exercises';
+
+// three.js and the body tracker load only when a guide is opened.
+const MovementGuideDialog = lazy(
+  () => import('./MovementGuide/MovementGuideDialog')
+);
 
 // The row thumbnail needs its own error state, so it is a component rather than
 // inline JSX in the column's cell renderer. Mirrors the search list item: show
@@ -120,6 +128,14 @@ const ExerciseRowThumbnail = ({
 const ExerciseDatabaseManager = () => {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const { isEnabled } = useWebFeatures();
+  const { isActingOnBehalf } = useActiveUser();
+  // Guides describe the owner's body, so no one acting for them sees this.
+  const canUseMovementGuides = !isActingOnBehalf && isEnabled('repCounting');
+  const [guideExercise, setGuideExercise] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const { energyUnit, convertEnergy } = usePreferences();
   const isMobile = useIsMobile();
 
@@ -389,6 +405,19 @@ const ExerciseDatabaseManager = () => {
                   <Copy className="mr-2 h-4 w-4" />
                   {t('exercise.databaseManager.duplicateExercise', 'Duplicate')}
                 </DropdownMenuItem>
+                {canUseMovementGuides && (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setGuideExercise({
+                        id: exercise.id,
+                        name: exercise.name,
+                      })
+                    }
+                  >
+                    <Video className="mr-2 h-4 w-4" />
+                    {t('repCounting.guide.title', 'Movement guide')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   disabled={!isOwned}
                   onClick={() =>
@@ -439,6 +468,7 @@ const ExerciseDatabaseManager = () => {
       editForm,
       handleDeleteRequest,
       updateExerciseShareStatus,
+      canUseMovementGuides,
     ]
   );
 
@@ -725,6 +755,15 @@ const ExerciseDatabaseManager = () => {
       )}
 
       <EditExerciseDialog form={editForm} />
+      {guideExercise && canUseMovementGuides && (
+        <Suspense fallback={null}>
+          <MovementGuideDialog
+            exerciseId={guideExercise.id}
+            exerciseName={guideExercise.name}
+            onClose={() => setGuideExercise(null)}
+          />
+        </Suspense>
+      )}
 
       {showSyncConfirmation && (
         <ConfirmationDialog

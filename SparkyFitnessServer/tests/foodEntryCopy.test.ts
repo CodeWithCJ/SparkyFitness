@@ -1,21 +1,12 @@
-import { createMockDbClient } from './helpers/mockDbClient.js';
-import { getClient } from '../db/poolManager.js';
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import {
-  copyAllFoodEntries,
-  copyFoodEntries,
   copyFoodEntriesFromUser,
-  copyFoodEntriesFromYesterday,
   copyFoodEntriesToUser,
 } from '../services/foodEntryService.js';
 import familyAccessRepository from '../models/familyAccessRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
 
-vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
-vi.mock('../utils/timezoneLoader.js', () => ({
-  loadUserTimezone: async () => 'America/Los_Angeles',
-}));
 vi.mock('../models/familyAccessRepository');
 vi.mock('../models/foodRepository');
 vi.mock('../models/foodEntryMealRepository');
@@ -325,13 +316,7 @@ describe('foodEntryService symmetrical cross-user copy tests', () => {
   });
 });
 
-const client = createMockDbClient([]);
-
-describe('copy flows resolve custom meal types by name (shared service contract)', () => {
-  const CUSTOM_MEAL_TYPE_ID = 'custom-second-breakfast-id';
-  const CUSTOM_LUNCH_ID = 'custom-lunch-id';
-  const SYSTEM_LUNCH_ID = 'system-lunch-id';
-
+describe('family copy meal type selection', () => {
   // Source entry fixture: no food_entry_meal_id, so the copy path goes
   // straight to the per-entry duplicate check and bulk create.
   const mockEntry = {
@@ -367,400 +352,40 @@ describe('copy flows resolve custom meal types by name (shared service contract)
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getClient).mockResolvedValue(client);
     vi.mocked(foodRepository.getFoodEntryByDetails).mockResolvedValue(
       undefined
     );
   });
 
   it.each([
-    ['2026-06-09', true, '20:45:00', undefined],
-    ['2026-06-09', false, '07:30:00', undefined],
-    ['2026-06-10', true, '20:45:00', undefined],
-    ['2026-06-08', true, '20:45:00', undefined],
-    ['2026-06-10', true, '12:45:00', 'Asia/Tokyo'],
-    ['2026-06-09', true, '12:45:00', 'Asia/Tokyo'],
-    ['2026-06-09', true, '20:45:00', 'invalid'],
-  ] as const)(
-    'copies to %s with useCurrentTime=%s and expected time %s in %s',
-    async (day, enabled, expected, zone) => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      try {
-        vi.setSystemTime(new Date('2026-06-10T03:45:21Z'));
-        vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-          { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
-        ]);
-        vi.mocked(
-          foodRepository.getFoodEntriesByDateAndMealType
-        ).mockResolvedValue(
-          ['a', 'b'].map((food_id) => ({
-            ...mockEntry,
-            food_id,
-            entry_time: '07:30:00',
-          }))
-        );
-        vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([]);
-        await copyFoodEntriesFromYesterday(
-          'user-1',
-          'user-1',
-          'Lunch',
-          day,
-          enabled,
-          zone
-        );
-        expect(
-          vi.mocked(foodRepository.bulkCreateFoodEntries).mock.calls[0]?.[0]
-        ).toEqual([
-          expect.objectContaining({ entry_date: day, entry_time: expected }),
-          expect.objectContaining({ entry_date: day, entry_time: expected }),
-        ]);
-      } finally {
-        vi.useRealTimers();
-      }
-    }
-  );
-
-  it('copyFoodEntries resolves a custom type by its name and queries by canonical id', async () => {
+    ['custom-id', 'custom-id'],
+    ['Lunch', 'custom-id'],
+    ['lunch', 'system-id'],
+    ['LUNCH', 'system-id'],
+  ])('resolves %s to %s in the source diary', async (selector, expected) => {
+    vi.mocked(familyAccessRepository.checkCopyPermissions).mockResolvedValue(
+      true
+    );
     vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_MEAL_TYPE_ID, name: 'Second breakfast', user_id: 'user-1' },
+      { id: 'custom-id', name: 'Lunch', user_id: MEMBER_B },
+      { id: 'system-id', name: 'lunch', user_id: null },
     ]);
     vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
+      []
     );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1', user_id: 'user-1', food_id: 'food-abc' },
-    ]);
-
-    const result = await copyFoodEntries(
-      'user-1',
-      'user-1',
+    await copyFoodEntriesFromUser(
+      ACTOR_A,
+      ACTOR_A,
+      MEMBER_B,
       '2026-06-09',
-      'Second breakfast',
-      '2026-06-10',
-      'Second breakfast'
-    );
-
-    expect(result).toEqual([
-      { id: 'entry-copied-1', user_id: 'user-1', food_id: 'food-abc' },
-    ]);
-    // The source query uses the canonical id, not the raw name.
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      CUSTOM_MEAL_TYPE_ID
-    );
-    // The duplicate check receives the canonical target id.
-    expect(foodRepository.getFoodEntryByDetails).toHaveBeenCalledWith(
-      'user-1',
-      'food-abc',
-      CUSTOM_MEAL_TYPE_ID,
-      '2026-06-10',
-      'variant-xyz',
-      null,
-      client
-    );
-    expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ meal_type_id: CUSTOM_MEAL_TYPE_ID }),
-      ]),
-      'user-1',
-      { client }
-    );
-  });
-
-  it('copyFoodEntriesFromYesterday resolves a custom type by its name and queries by id', async () => {
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_MEAL_TYPE_ID, name: 'Second breakfast', user_id: 'user-1' },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    const result = await copyFoodEntriesFromYesterday(
-      'user-1',
-      'user-1',
-      'Second breakfast',
-      '2026-06-10'
-    );
-
-    expect(result).toHaveLength(1);
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      CUSTOM_MEAL_TYPE_ID
-    );
-  });
-
-  it('copyAllFoodEntries copies a day that contains a custom meal type', async () => {
-    vi.mocked(foodRepository.getFoodEntriesByDate).mockResolvedValue([
-      {
-        ...mockEntry,
-        meal_type: 'Second breakfast',
-        meal_type_id: CUSTOM_MEAL_TYPE_ID,
-      },
-      {
-        ...mockEntry,
-        id: 'entry-2',
-        food_id: 'food-def',
-        meal_type: 'Lunch',
-        meal_type_id: SYSTEM_LUNCH_ID,
-      },
-    ]);
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_MEAL_TYPE_ID, name: 'Second breakfast', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    const result = await copyAllFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      '2026-06-10'
-    );
-
-    expect(result.length).toBeGreaterThan(0);
-    // Both used slots are queried by their canonical ids.
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      CUSTOM_MEAL_TYPE_ID
-    );
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      SYSTEM_LUNCH_ID
-    );
-  });
-
-  it('copyFoodEntries prefers an exact id over a same-named system type', async () => {
-    // A custom type shares its name with a system default; passing the custom
-    // UUID must resolve to the custom type, not the system one.
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'Lunch',
-      '2026-06-10',
-      CUSTOM_LUNCH_ID
-    );
-
-    expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ meal_type_id: CUSTOM_LUNCH_ID }),
-      ]),
-      'user-1',
-      { client }
-    );
-  });
-
-  // A plain name that collides between a custom type (sorts first) and the
-  // system default must deterministically resolve to the system default,
-  // regardless of sort_order, when the spellings are identical.
-  it('copyFoodEntries resolves a same-spelled colliding name to the system type', async () => {
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'Lunch',
-      '2026-06-10',
-      'Lunch'
-    );
-
-    // Both source query and duplicate check use the system id.
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      SYSTEM_LUNCH_ID
-    );
-    expect(foodRepository.getFoodEntryByDetails).toHaveBeenCalledWith(
-      'user-1',
-      'food-abc',
-      SYSTEM_LUNCH_ID,
-      '2026-06-10',
-      'variant-xyz',
-      null,
-      client
-    );
-    expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ meal_type_id: SYSTEM_LUNCH_ID }),
-      ]),
-      'user-1',
-      { client }
-    );
-  });
-
-  // System defaults are stored lowercase while a custom type may be created
-  // with a different casing ("Lunch"). An exact-case name match must win, so
-  // web/mobile sending the selected label "Lunch" resolves to the custom
-  // type, not the system "lunch".
-  it('copyFoodEntries resolves an exact-case name to the custom type over a lowercase system default', async () => {
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'Lunch',
-      '2026-06-10',
-      'Lunch'
-    );
-
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      CUSTOM_LUNCH_ID
-    );
-    expect(foodRepository.getFoodEntryByDetails).toHaveBeenCalledWith(
-      'user-1',
-      'food-abc',
-      CUSTOM_LUNCH_ID,
-      '2026-06-10',
-      'variant-xyz',
-      null,
-      client
-    );
-  });
-
-  // The lowercase system spelling resolves to the system type.
-  it('copyFoodEntries resolves the lowercase system name to the system type', async () => {
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'lunch',
+      selector,
       '2026-06-10',
       'lunch'
     );
-
     expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
+      MEMBER_B,
       '2026-06-09',
-      SYSTEM_LUNCH_ID
-    );
-  });
-
-  // With no exact-case match, the case-insensitive fallback deterministically
-  // prefers the system default.
-  it('copyFoodEntries falls back to the system type for a differently-cased name', async () => {
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyFoodEntries(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'LUNCH',
-      '2026-06-10',
-      'LUNCH'
-    );
-
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      SYSTEM_LUNCH_ID
-    );
-  });
-
-  // Two distinct types that share a name must be copied as two separate
-  // slots, never merged into one.
-  it('copyAllFoodEntries keeps same-named types with different ids separate', async () => {
-    vi.mocked(foodRepository.getFoodEntriesByDate).mockResolvedValue([
-      {
-        ...mockEntry,
-        meal_type: 'Lunch',
-        meal_type_id: SYSTEM_LUNCH_ID,
-      },
-      {
-        ...mockEntry,
-        id: 'entry-2',
-        food_id: 'food-def',
-        meal_type: 'Lunch',
-        meal_type_id: CUSTOM_LUNCH_ID,
-      },
-    ]);
-    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValue([
-      { id: CUSTOM_LUNCH_ID, name: 'Lunch', user_id: 'user-1' },
-      { id: SYSTEM_LUNCH_ID, name: 'Lunch', user_id: null },
-    ]);
-    vi.mocked(foodRepository.getFoodEntriesByDateAndMealType).mockResolvedValue(
-      [mockEntry]
-    );
-    vi.mocked(foodRepository.bulkCreateFoodEntries).mockResolvedValue([
-      { id: 'entry-copied-1' },
-    ]);
-
-    await copyAllFoodEntries('user-1', 'user-1', '2026-06-09', '2026-06-10');
-
-    // Two separate copy passes, one per canonical id.
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      SYSTEM_LUNCH_ID
-    );
-    expect(foodRepository.getFoodEntriesByDateAndMealType).toHaveBeenCalledWith(
-      'user-1',
-      '2026-06-09',
-      CUSTOM_LUNCH_ID
+      expected
     );
   });
 

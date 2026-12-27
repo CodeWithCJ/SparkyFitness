@@ -43,6 +43,7 @@ describe('logged meal repository transaction connection', () => {
       'meal-1',
       { name: 'Edited meal' },
       'user-1',
+      'user-1',
       client
     );
     await deleteFoodEntryComponentsByFoodEntryMealId(

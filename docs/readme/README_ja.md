@@ -94,6 +94,7 @@ SparkyFitness は、健康・栄養・フィットネスの分野で、外部プ
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health**（未検証）
 - **Amazfit / Zepp**（実験的、ZeppBridge 経由）
 
 ### ワークアウト・アクティビティ記録

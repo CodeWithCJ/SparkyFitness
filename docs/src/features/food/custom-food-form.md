@@ -17,6 +17,7 @@ Open it with **Custom Food** in the add-food dialog, or with **Add New Food** on
 | **Food Name** | Required. How the food is listed and searched |
 | **Brand** | Optional. Shown beside the name |
 | **Barcode** | Optional. **Scan** reads one; product barcodes are 8 to 14 digits; store labels such as Amazon codes can have 4 to 48 letters and digits, stored in capitals. A food with a label code cannot be offered to Open Food Facts |
+| **Refresh from source** (web) / **Sync from source** (app) | Shown when you edit a food that has a provider source. Asks first, with an option to also update past diary entries, then syncs this one food right away by the same rules as [Sync from Source](/features/food/sync-from-source) and shows how many servings were updated and added. Unsaved changes in the form are discarded; the app closes the screen afterwards |
 | **Quick Add (don't save to my food list for future use)** | Logs the food once, without keeping it in your library |
 | **Unit Variants** | **Serving Size**, **Unit Type**, **Default** and **Auto-Scale**, then the nutrition for that amount |
 | **Nutrition per 100 g** | **Calories (kcal)**, **Protein (g)**, **Carbohydrates (g)**, **Fat (g)**, then fiber, sugars, sodium and the rest |

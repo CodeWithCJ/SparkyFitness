@@ -85,16 +85,27 @@ export const useRecentStandardMeasurements = (
   });
 };
 
-export const useLatestCheckInMeasurements = (date: string) => {
+/**
+ * `silent` is for a page that can do without these values, such as Reports: a
+ * failed read shows no toast.
+ */
+export const useLatestCheckInMeasurements = (
+  date: string,
+  { enabled = true, silent = false } = {}
+) => {
   return useQuery({
     queryKey: checkInKeys.latestCheckIn(date),
-    queryFn: () => loadLatestCheckInMeasurements(date),
-    meta: {
-      errorMessage: i18n.t(
-        'checkIn.failedToLoadExistingCheckIn',
-        'Failed to load existing check-in data.'
-      ),
-    },
+    queryFn: () =>
+      loadLatestCheckInMeasurements(date, { suppressErrorToast: silent }),
+    enabled,
+    meta: silent
+      ? undefined
+      : {
+          errorMessage: i18n.t(
+            'checkIn.failedToLoadExistingCheckIn',
+            'Failed to load existing check-in data.'
+          ),
+        },
   });
 };
 

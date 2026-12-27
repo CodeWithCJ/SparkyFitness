@@ -107,6 +107,17 @@ describe('workoutPlayback utils', () => {
     ).toBe(true);
   });
 
+  it('caps the sets built for an EMOM preset with a huge time cap', () => {
+    const preset = {
+      ...createPresetFixture(),
+      workout_format: 'emom',
+      time_cap_seconds: 2_000_000_000,
+    } as unknown as WorkoutPreset;
+    const draft = createWorkoutPlaybackDraftFromPreset(preset, '2026-04-27');
+
+    expect(draft.exercises[0]?.sets).toHaveLength(200);
+  });
+
   it('ignores a stray "[" or quote stored as a preset exercise image', () => {
     const base = createPresetFixture();
     const preset = {

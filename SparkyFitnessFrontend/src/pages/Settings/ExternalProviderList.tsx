@@ -248,6 +248,7 @@ const ExternalProviderList = ({
         editData.provider_type === 'free-exercise-db' ||
         editData.provider_type === 'openfoodfacts' ||
         editData.provider_type === 'coros_mcp' ||
+        editData.provider_type === 'dexcom' ||
         editData.provider_type === MCP_SERVER_PROVIDER_TYPE
           ? editData.base_url || null
           : null,
@@ -271,6 +272,22 @@ const ExternalProviderList = ({
         editData.provider_type === 'oura' ? editData.oura_last_sync_at : null,
       oura_token_expires:
         editData.provider_type === 'oura' ? editData.oura_token_expires : null,
+      huawei_last_sync_at:
+        editData.provider_type === 'huawei'
+          ? editData.huawei_last_sync_at
+          : null,
+      huawei_token_expires:
+        editData.provider_type === 'huawei'
+          ? editData.huawei_token_expires
+          : null,
+      dexcom_last_sync_at:
+        editData.provider_type === 'dexcom'
+          ? editData.dexcom_last_sync_at
+          : null,
+      dexcom_token_expires:
+        editData.provider_type === 'dexcom'
+          ? editData.dexcom_token_expires
+          : null,
       polar_last_sync_at:
         editData.provider_type === 'polar' ? editData.polar_last_sync_at : null,
       polar_token_expires:
@@ -298,6 +315,8 @@ const ExternalProviderList = ({
         editData.provider_type === 'garmin' ||
         editData.provider_type === 'fitbit' ||
         editData.provider_type === 'oura' ||
+        editData.provider_type === 'huawei' ||
+        editData.provider_type === 'dexcom' ||
         editData.provider_type === 'googlehealth' ||
         editData.provider_type === 'hevy' ||
         editData.provider_type === 'liftosaur' ||
@@ -424,6 +443,10 @@ const ExternalProviderList = ({
       fitbit_token_expires: provider.fitbit_token_expires || '',
       oura_last_sync_at: provider.oura_last_sync_at || '',
       oura_token_expires: provider.oura_token_expires || '',
+      huawei_last_sync_at: provider.huawei_last_sync_at || '',
+      huawei_token_expires: provider.huawei_token_expires || '',
+      dexcom_last_sync_at: provider.dexcom_last_sync_at || '',
+      dexcom_token_expires: provider.dexcom_token_expires || '',
       polar_last_sync_at: provider.polar_last_sync_at || '',
       polar_token_expires: provider.polar_token_expires || '',
       coros_last_sync_at: provider.coros_last_sync_at || '',

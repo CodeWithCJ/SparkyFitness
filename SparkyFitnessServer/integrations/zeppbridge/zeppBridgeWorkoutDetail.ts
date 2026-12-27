@@ -6,7 +6,10 @@
  * (which works out time in zone from the person's own heart rate settings).
  * All three replace by entry, so applying a workout twice stores it once.
  */
-import type { AttachExerciseEntryGpsTrackRequest } from '@workspace/shared';
+import {
+  MAX_WORKOUT_TRACK_POINTS,
+  type AttachExerciseEntryGpsTrackRequest,
+} from '@workspace/shared';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import { getGpsPointsForExerciseEntry } from '../../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../../services/exerciseEntryService.js';
@@ -22,7 +25,6 @@ type TrackPoint = AttachExerciseEntryGpsTrackRequest['points'][number];
 
 /** A sample counts for a route point when it is this close in time. */
 const MAX_SAMPLE_GAP_MS = 5_000;
-const MAX_TRACK_POINTS = 50_000;
 const MIN_BPM = 30;
 const MAX_BPM = 250;
 
@@ -112,7 +114,10 @@ export function buildWorkoutTrack(
   }).sort((a, b) => a.ms - b.ms);
 
   // Thin an over-long route evenly rather than failing the workout.
-  const stride = Math.max(1, Math.ceil(route.length / MAX_TRACK_POINTS));
+  const stride = Math.max(
+    1,
+    Math.ceil(route.length / MAX_WORKOUT_TRACK_POINTS)
+  );
   let next = 0;
   const points: TrackPoint[] = [];
   for (let i = 0; i < route.length; i += stride) {

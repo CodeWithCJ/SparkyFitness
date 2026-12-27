@@ -3530,7 +3530,6 @@
     "foodAddedToMealSuccess": "Yemeğinize {{foodName}} eklendi.",
     "failedToAddFoodToMeal": "{{foodName}} öğüne eklenemedi.",
     "failedToRefreshFoodFromSource": "Besin verileri kaynaktan yenilenemedi.",
-    "foodRefreshedFromSource": "Besin verileri kaynaktan yenilendi. Uygulamak için inceleyip kaydedin.",
     "system": "Sistem",
     "private": "Özel",
     "family": "Aile",

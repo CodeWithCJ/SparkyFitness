@@ -30,7 +30,7 @@ try {
 // is constructed at auth.ts module scope, and it caches a mismatch for the
 // lifetime of the process -- it is only invalidated by Better Auth's own
 // migration runner, never by the raw SQL migrations this repo uses. When
-// migrations ran later (from inside SparkyFitnessServer.ts) that check read the
+// migrations ran later (from inside the server module) that check read the
 // pre-migration schema on the first boot after an upgrade, so every /api/auth
 // request failed until the container was restarted. See issues #2469 / #2470.
 //
@@ -49,9 +49,17 @@ try {
 
 console.log('Starting server...');
 try {
-  await import('./SparkyFitnessServer.js');
+  const { startServer } = await import('./startServer.js');
+  await startServer();
 } catch (error) {
-  console.error('Failed to start the server module:', error);
+  console.error('Failed to start server:', error);
+  try {
+    const { endPool } = await import('./db/poolManager.js');
+    await endPool();
+  } catch (cleanupError) {
+    console.error('Failed to close database pools:', cleanupError);
+  }
+  // An open pool or timer can keep a failed container alive indefinitely.
   // eslint-disable-next-line n/no-process-exit
   process.exit(1);
 }

@@ -11,6 +11,13 @@ import {
 } from './racePaceZones.ts';
 import type { PaceBand } from './paceTargets.ts';
 import { daysBetween } from './timezone.ts';
+import {
+  farthestInDuration,
+  fastestEffort,
+  GPS_EFFORT_OPTIONS,
+  type BestEffortOptions,
+  type EffortSample,
+} from './bestEfforts.ts';
 
 /**
  * Running fitness tests and the training paces they give. A test is one hard,
@@ -349,4 +356,77 @@ export function programIdForFiveK(fiveKSeconds: number): string {
   if (fiveKSeconds >= 35 * 60) return 'fiveToTenK';
   if (fiveKSeconds >= 26 * 60) return 'faster5k';
   return 'faster10k';
+}
+
+/** A test read out of a run that was recorded as an ordinary run (a synced watch run). */
+export interface FitnessTestFromRun {
+  measurement: FitnessTestMeasurement;
+  /** Where the test sits inside the run, in seconds from its first sample. */
+  startSeconds: number;
+  endSeconds: number;
+}
+
+/**
+ * Reads a test out of a whole run's distance-against-time samples, for a run
+ * that was not started as a test (a Garmin or other synced run). A warm-up and
+ * a cool-down are usually part of it, so the test is the best stretch of the
+ * run: the fastest 5 km, the farthest 12 minutes, or the farthest 30 minutes
+ * with the distance at its 10-minute mark. A stretch never spans a pause,
+ * signal loss or GPS jump. Null when the run holds no such stretch; the result
+ * still has to pass `evaluateFitnessTest`.
+ */
+export function measureFitnessTestFromRun(
+  type: FitnessTestType,
+  samples: readonly EffortSample[],
+  options: BestEffortOptions = GPS_EFFORT_OPTIONS
+): FitnessTestFromRun | null {
+  if (type === '5k') {
+    const effort = fastestEffort(samples, FIVE_K_METERS, options);
+    if (!effort) return null;
+    return {
+      measurement: {
+        type,
+        distanceMeters: FIVE_K_METERS,
+        durationSeconds: Math.round(effort.seconds),
+      },
+      startSeconds: effort.startSeconds,
+      endSeconds: effort.endSeconds,
+    };
+  }
+  const duration = type === 'cooper' ? COOPER_SECONDS : THIRTY_MINUTE_SECONDS;
+  const window = farthestInDuration(samples, duration, options);
+  if (!window || !(window.meters > 0)) return null;
+  const measurement: FitnessTestMeasurement = {
+    type,
+    distanceMeters: Math.round(window.meters),
+    durationSeconds: duration,
+  };
+  if (type === '30min') {
+    const split = Math.round(window.metersAfter(THIRTY_MINUTE_SPLIT_SECONDS));
+    if (!(split > 0) || split >= measurement.distanceMeters) return null;
+    measurement.splitDistanceMeters = split;
+  }
+  return {
+    measurement,
+    startSeconds: window.startSeconds,
+    endSeconds: window.endSeconds,
+  };
+}
+
+/** Each test a run can count as, with the outcome it would give. */
+export interface FitnessTestCandidate extends FitnessTestFromRun {
+  outcome: FitnessTestOutcome;
+}
+
+/** Every test type the run holds a believable result for, in `FITNESS_TEST_TYPES` order. */
+export function fitnessTestCandidatesFromRun(
+  samples: readonly EffortSample[],
+  options: BestEffortOptions = GPS_EFFORT_OPTIONS
+): FitnessTestCandidate[] {
+  return FITNESS_TEST_TYPES.flatMap((type) => {
+    const read = measureFitnessTestFromRun(type, samples, options);
+    if (!read) return [];
+    const outcome = evaluateFitnessTest(read.measurement);
+    return outcome ? [{ ...read, outcome }] : [];
+  });
 }

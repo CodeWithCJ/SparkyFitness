@@ -17,6 +17,7 @@ import {
   bumpAccountGeneration,
 } from '../../src/offline/accountGeneration';
 import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
+import { catalogText } from '../helpers/catalogText';
 
 const mockFetchUnread = jest.fn();
 const mockFetchChoices = jest.fn();
@@ -299,6 +300,46 @@ describe('coachNotificationText', () => {
         })
       ).body
     ).toBe('Message 1');
+  });
+
+  it('interpolates weekly review notifications from average_intake_percent_of_target', () => {
+    const text = coachNotificationText(
+      message(1, {
+        builtin_key: 'weekly_review',
+        template_key: 'coaches.templates.weekly_review.weekly',
+        template_params: {
+          days_logged: 6,
+          average_intake_percent_of_target: 150,
+        },
+      })
+    );
+    expect(text.body).toBe(
+      'Your week: your weighted average intake was about 150% of your calorie target over 6 logged days.'
+    );
+  });
+
+  it('formats decimal notification parameters with the active app locale', async () => {
+    await i18n.changeLanguage('pl');
+    try {
+      const text = coachNotificationText(
+        message(1, {
+          builtin_key: 'recovery',
+          template_key: 'coaches.templates.recovery.protein_after_strength',
+          template_params: {
+            protein_pct_of_goal: 61,
+            hours_since_strength: 1.5,
+          },
+        })
+      );
+      expect(text.body).toBe(
+        catalogText('pl', 'coaches.templates.recovery.protein_after_strength', {
+          protein_pct_of_goal: '61',
+          hours_since_strength: '1,5',
+        })
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('falls back to the written text for a template this app does not know', () => {

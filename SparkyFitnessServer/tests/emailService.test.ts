@@ -530,4 +530,52 @@ describe('emailService', () => {
       );
     });
   });
+
+  describe('secrets are kept out of logs', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('does not log reset or magic link URLs when a mail server is set', async () => {
+      const spies = (['log', 'info', 'warn', 'debug', 'error'] as const).map(
+        (m) => vi.spyOn(console, m).mockImplementation(() => {})
+      );
+      setTransporter({
+        options: {
+          host: 'smtp.example.com',
+          port: 587,
+          secure: false,
+          auth: { user: 'u', pass: 'p' },
+        },
+        sendMail: vi.fn().mockResolvedValue({ messageId: '1' }),
+      } as unknown as Transporter);
+      await sendPasswordResetEmail(
+        'user@example.com',
+        'https://example.com/reset?token=SECRETTOKEN'
+      );
+      await sendMagicLinkEmail(
+        'user@example.com',
+        'https://example.com/magic?token=SECRETTOKEN'
+      );
+      const logged = spies
+        .flatMap((s) => s.mock.calls)
+        .map((c) => c.map(String).join(' '))
+        .join('\n');
+      expect(logged).not.toContain('SECRETTOKEN');
+    });
+
+    it('still prints the email when no mail server is configured', async () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      resetTransporter({});
+      await sendPasswordResetEmail(
+        'user@example.com',
+        'https://example.com/reset?token=SECRETTOKEN'
+      );
+      expect(
+        logSpy.mock.calls.some((c) =>
+          c.map(String).join(' ').includes('SECRETTOKEN')
+        )
+      ).toBe(true);
+    });
+  });
 });

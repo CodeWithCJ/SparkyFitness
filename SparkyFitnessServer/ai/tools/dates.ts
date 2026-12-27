@@ -3,6 +3,7 @@ import {
   todayInZone,
   utcToLocalDateTimeInput,
 } from '@workspace/shared';
+import { ERRORS } from './errors.js';
 
 // Matches an ISO timestamp so "2026-07-10T18:00:00Z" (or a lowercase "t")
 // can be trimmed to its day.
@@ -106,4 +107,31 @@ export function withLocalDateTime<T extends { at: string }>(
   const { at, ...rest } = item;
   const [date, time] = utcToLocalDateTimeInput(at, tz).split('T');
   return { ...rest, date: date ?? '', time: time ?? '' };
+}
+
+/**
+ * Moves a day sent under another name (`date`, or the day of another action)
+ * to entry_date, so the call does not fall back to today. A given entry_date
+ * wins and the other names are dropped. Without one, names that hold different
+ * days return an error, and the call must then not run.
+ */
+export function moveDayToEntryDate(
+  rawArgs: unknown,
+  names: readonly string[]
+): string | null {
+  if (!rawArgs || typeof rawArgs !== 'object') return null;
+  const args = rawArgs as Record<string, unknown>;
+  const isGiven = (name: string) =>
+    typeof args[name] === 'string' && args[name].trim() !== '';
+  const given = names.filter(isGiven);
+  if (!isGiven('entry_date') && given.length > 0) {
+    if (new Set(given.map((name) => args[name])).size > 1) {
+      return ERRORS.VALIDATION(
+        `${given.join(' and ')} hold different days. Send the one day this is for as entry_date.`
+      );
+    }
+    args.entry_date = args[given[0]];
+  }
+  for (const name of names) delete args[name];
+  return null;
 }

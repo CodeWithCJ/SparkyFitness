@@ -24,6 +24,9 @@ const mockTakePicture = jest.fn<
   [CameraPictureOptions?]
 >();
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: () => true,

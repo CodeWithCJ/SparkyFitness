@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 /**
@@ -33,12 +34,17 @@ async function createMealType(data: any, userId: any) {
  * This includes System Defaults (user_id is NULL) AND User Custom types.
  * Ordered by sort_order.
  */
-async function getAllMealTypes(userId: string, authenticatedUserId?: string) {
+async function getAllMealTypes(
+  userId: string,
+  authenticatedUserId?: string,
+  providedClient?: PoolClient
+) {
   log('debug', `getAllMealTypes in mealType.js for userId: ${userId}`);
-  const client = await getClient(userId, authenticatedUserId);
+  const client =
+    providedClient ?? (await getClient(userId, authenticatedUserId));
   try {
     const result = await client.query(
-      `SELECT 
+      `SELECT
          mt.id,
          mt.name,
          mt.sort_order,
@@ -56,7 +62,7 @@ async function getAllMealTypes(userId: string, authenticatedUserId?: string) {
     );
     return result.rows;
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 /**

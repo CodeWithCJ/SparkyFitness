@@ -1,10 +1,12 @@
 import nodemailer from 'nodemailer';
+import { ACCOUNT_INVITE_DAYS } from '@workspace/shared';
 import type { Transporter } from 'nodemailer';
 import type SMTPTransport from 'nodemailer/lib/smtp-transport/index.js';
 import { log } from '../config/logging.js';
 import {
   DEFAULT_EMAIL_LANGUAGE,
   getEmailTemplate,
+  type EmailTemplate,
 } from './emailTranslations.js';
 
 // Lifetimes the mails tell the user about, the values the texts named before
@@ -130,10 +132,7 @@ async function sendPasswordResetEmail(
     resetUrl,
     expiresInHours: String(PASSWORD_RESET_EXPIRES_IN_HOURS),
   });
-  log(
-    'info',
-    `Attempting to send password reset email to ${toEmail} with URL: ${resetUrl}`
-  );
+  log('info', `Attempting to send password reset email to ${toEmail}`);
   log('debug', `Email Transporter Config: ${getTransporterDebugInfo()}`);
 
   if (!isTransporterConfigured()) {
@@ -266,10 +265,7 @@ async function sendMagicLinkEmail(
     magicLinkUrl,
     expiresInMinutes: String(MAGIC_LINK_EXPIRES_IN_MINUTES),
   });
-  log(
-    'info',
-    `Attempting to send magic link email to ${toEmail} with URL: ${magicLinkUrl}`
-  );
+  log('info', `Attempting to send magic link email to ${toEmail}`);
   log('debug', `Email Transporter Config: ${getTransporterDebugInfo()}`);
 
   if (!isTransporterConfigured()) {
@@ -362,6 +358,53 @@ async function sendVerificationEmail(
     log('error', `Failed to send verification email to ${toEmail}: ${message}`);
     return false;
   }
+}
+
+async function sendAccountMail(
+  toEmail: string,
+  template: EmailTemplate
+): Promise<void> {
+  if (!isTransporterConfigured()) {
+    throw new Error('Email is not set up on this server.');
+  }
+  await transporter.sendMail({
+    from: process.env.SPARKY_FITNESS_EMAIL_FROM || 'noreply@sparkyfitness.com',
+    to: toEmail,
+    subject: template.subject,
+    html: template.bodyHtml,
+    text: template.bodyText,
+  });
+}
+
+export async function sendAccountInviteEmail(
+  toEmail: string,
+  inviteUrl: string,
+  language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<void> {
+  await sendAccountMail(
+    toEmail,
+    getEmailTemplate('accountInvite', language, {
+      actionUrl: inviteUrl,
+      expiresInDays: String(ACCOUNT_INVITE_DAYS),
+    })
+  );
+}
+
+export async function sendRecoveryStartedEmail(
+  toEmail: string,
+  contactEmail: string,
+  availableDate: string,
+  settingsUrl: string,
+  language: string = DEFAULT_EMAIL_LANGUAGE
+): Promise<void> {
+  await sendAccountMail(
+    toEmail,
+    getEmailTemplate('recoveryStarted', language, {
+      actionUrl: settingsUrl,
+      contactEmail,
+      availableDate,
+    })
+  );
 }
 
 export { sendPasswordResetEmail };

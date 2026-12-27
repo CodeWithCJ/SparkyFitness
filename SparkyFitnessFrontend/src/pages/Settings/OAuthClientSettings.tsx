@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import { Cable, Loader2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -53,7 +54,11 @@ export function OAuthClientSettings() {
   };
 
   return (
-    <AccordionItem value="oauth-clients" className="border rounded-lg mb-4">
+    <AccordionItem
+      value="oauth-clients"
+      id={settingsSectionElementId('oauth-clients')}
+      className="border rounded-lg mb-4 scroll-mt-4"
+    >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"
         description={t(

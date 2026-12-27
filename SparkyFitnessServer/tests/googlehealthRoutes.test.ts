@@ -2,6 +2,7 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
 import express from 'express';
+import { OAuthStateError } from '../utils/oauthState.js';
 import googleHealthRoutes from '../routes/googleHealthRoutes.js';
 
 // Toggle used by the mocked permission middleware so a test can assert the 403
@@ -176,7 +177,7 @@ describe('POST /api/integrations/googlehealth/callback', () => {
 
     const res = await request(app)
       .post('/api/integrations/googlehealth/callback')
-      .send({ code: 'auth-code-abc' });
+      .send({ code: 'auth-code-abc', state: 'state-abc' });
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toHaveProperty(
@@ -186,10 +187,24 @@ describe('POST /api/integrations/googlehealth/callback', () => {
     expect(
       googleHealthIntegrationService.exchangeCodeForTokens
     ).toHaveBeenCalledWith(
-      'test-user-id',
+      'state-abc',
       'auth-code-abc',
-      expect.stringContaining('/googlehealth/callback')
+      expect.stringContaining('/googlehealth/callback'),
+      'test-user-id'
     );
+  });
+
+  it('answers one 400 when the state is refused', async () => {
+    vi.mocked(
+      googleHealthIntegrationService.exchangeCodeForTokens
+    ).mockRejectedValueOnce(new OAuthStateError('expired', 'old'));
+    const res = await request(app)
+      .post('/api/integrations/googlehealth/callback')
+      .send({ code: 'auth-code-abc', state: 'old' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toEqual({
+      error: 'Invalid or expired authorization state.',
+    });
   });
 
   it('returns 500 when token exchange fails', async () => {
@@ -241,6 +256,18 @@ describe('POST /api/integrations/googlehealth/callback', () => {
       .send({ code: 'auth-code-abc' });
 
     expect(res.statusCode).toBe(500);
+  });
+});
+
+describe('POST /api/integrations/googlehealth/sync date range', () => {
+  it('refuses a range over 365 days before claiming the account', async () => {
+    vi.mocked(startProviderSync).mockClear();
+    const res = await request(app)
+      .post('/api/integrations/googlehealth/sync')
+      .send({ startDate: '2020-01-01', endDate: '2024-01-01' });
+    expect(res.statusCode).toBe(400);
+    expect(res.body.error).toMatch(/cannot exceed 365 days/);
+    expect(startProviderSync).not.toHaveBeenCalled();
   });
 });
 

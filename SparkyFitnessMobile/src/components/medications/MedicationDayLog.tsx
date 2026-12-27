@@ -1,4 +1,5 @@
 import React from 'react';
+import WaitingMark from '../WaitingMark';
 import { useTranslation } from 'react-i18next';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -152,6 +153,7 @@ const MedicationDayLog: React.FC<MedicationDayLogProps> = ({
                       {detail}
                     </Text>
                   )}
+                  <WaitingMark entry={entry} />
                 </View>
                 <TouchableOpacity
                   onPress={() => onEdit(entry)}

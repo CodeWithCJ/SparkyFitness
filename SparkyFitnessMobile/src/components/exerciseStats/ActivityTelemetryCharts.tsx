@@ -225,6 +225,11 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       defaultValue: '{{value}} W',
       value: formatLocalizedNumber(Math.round(watts)),
     });
+  const minimum = (value: string) =>
+    t('exerciseStatistics.cardio.minimum', {
+      defaultValue: 'Min {{value}}',
+      value,
+    });
   const average = (value: string) =>
     t('exerciseStatistics.cardio.average', {
       defaultValue: 'Avg {{value}}',
@@ -353,6 +358,7 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
       summary: [
         ...(heartRate
           ? [
+              minimum(bpmText(t, heartRate.min)),
               average(bpmText(t, heartRate.average)),
               peak(bpmText(t, heartRate.max)),
             ]
@@ -620,9 +626,9 @@ const ActivityTelemetryCharts: React.FC<ActivityTelemetryChartsProps> = ({
                 testID={`activity-chart-summary-${metric}`}
               >
                 <View className="flex-row flex-wrap">
-                  {descriptor.summary.map((text) => (
+                  {descriptor.summary.map((text, i) => (
                     <Text
-                      key={text}
+                      key={`${i}-${text}`}
                       className="text-text-secondary text-sm mr-4"
                     >
                       {text}

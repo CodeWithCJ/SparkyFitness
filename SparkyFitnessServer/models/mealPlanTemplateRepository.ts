@@ -1,7 +1,16 @@
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import { deleteFoodEntriesByTemplateIdWithClient } from './foodTemplate.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
+
+function planNotAllowedError() {
+  return Object.assign(new Error('Not allowed to change this meal plan.'), {
+    code: '42501',
+    statusCode: 403,
+  });
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function createMealPlanTemplate(planData: any) {
   const client = await getClient(planData.user_id); // User-specific operation
@@ -180,15 +189,23 @@ async function getMealPlanTemplateAssignments(templateId: any, userId: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function updateMealPlanTemplate(planId: any, planData: any) {
+/**
+ * Saves a plan and removes the diary entries its old version made from `today`
+ * on, or neither.
+ */
+async function updateMealPlanTemplate(
+  planId: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  planData: any,
+  today: string
+) {
   const client = await getClient(planData.user_id); // User-specific operation
   try {
     await client.query('BEGIN');
-    await client.query(
+    const updated = await client.query(
       `UPDATE meal_plan_templates SET
                 plan_name = $1, description = $2, start_date = $3, end_date = $4, is_active = $5, updated_at = now()
-             WHERE id = $6 RETURNING *`,
+             WHERE id = $6 AND user_id = $7 RETURNING *`,
       [
         planData.plan_name ?? '',
         planData.description ?? '',
@@ -196,7 +213,17 @@ async function updateMealPlanTemplate(planId: any, planData: any) {
         planData.end_date,
         planData.is_active ?? false,
         planId,
+        planData.user_id,
       ]
+    );
+    // Row-level security lets a family member change the assignments but not the
+    // plan, so stop before replacing them.
+    if (updated.rowCount === 0) throw planNotAllowedError();
+    await deleteFoodEntriesByTemplateIdWithClient(
+      client,
+      planId,
+      planData.user_id,
+      today
     );
     await client.query(
       'DELETE FROM meal_plan_template_assignments WHERE template_id = $1',
@@ -302,23 +329,50 @@ async function updateMealPlanTemplate(planId: any, planData: any) {
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteMealPlanTemplate(planId: any, userId: any) {
+/**
+ * Deletes a plan and the diary entries it made from `today` on, or neither: a
+ * family member may change the owner's diary but not their plans, and the
+ * diary must not lose entries to a plan that stays.
+ */
+async function deleteMealPlanTemplate(
+  planId: string,
+  userId: string,
+  today: string
+) {
   const client = await getClient(userId); // User-specific operation
   try {
+    await client.query('BEGIN');
+    // Locked first, as an update does, so the two can't deadlock. Only the
+    // owner can lock it.
+    const locked = await client.query(
+      'SELECT 1 FROM meal_plan_templates WHERE id = $1 AND user_id = $2 FOR UPDATE',
+      [planId, userId]
+    );
+    if (locked.rows.length === 0) {
+      const visible = await client.query(
+        'SELECT 1 FROM meal_plan_templates WHERE id = $1 AND user_id = $2',
+        [planId, userId]
+      );
+      if (visible.rows.length > 0) throw planNotAllowedError();
+      await client.query('ROLLBACK');
+      return undefined;
+    }
+    await deleteFoodEntriesByTemplateIdWithClient(
+      client,
+      planId,
+      userId,
+      today
+    );
     // The assignments table will be cascade deleted due to the foreign key constraint
     const result = await client.query(
-      'DELETE FROM meal_plan_templates WHERE id = $1 RETURNING *',
-      [planId]
+      'DELETE FROM meal_plan_templates WHERE id = $1 AND user_id = $2 RETURNING *',
+      [planId, userId]
     );
+    await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
-    log(
-      'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Error deleting meal plan template ${planId}: ${error.message}`,
-      error
-    );
+    await client.query('ROLLBACK').catch(() => {});
+    log('error', `Error deleting meal plan template ${planId}:`, error);
     throw error;
   } finally {
     client.release();

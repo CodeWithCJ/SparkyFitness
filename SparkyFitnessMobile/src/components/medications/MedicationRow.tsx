@@ -2,12 +2,14 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
-import type { Medication } from '@workspace/shared';
+import { getStockStatus, type Medication } from '@workspace/shared';
 import { countNutrients } from '../../utils/supplements';
 import { localizedDescribeSchedules } from '../../utils/medicationScheduleLocalization';
 import { formatLocalizedDoseWithTotal } from '../../utils/medicationLocalization';
 import { useAppLocale } from '../../localization';
 import Icon from '../Icon';
+import StockBadge from './StockBadge';
+import { useDeviceTimezone, useToday } from '../../hooks/useDeviceClock';
 
 interface MedicationRowProps {
   medication: Medication;
@@ -21,6 +23,15 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const appLocale = useAppLocale();
+  const today = useToday();
+  const timezone = useDeviceTimezone();
+  const stockLevel = getStockStatus(medication, today, timezone)?.level ?? 'ok';
+  const stockLabel =
+    stockLevel === 'out'
+      ? t('medications.stock.out', { defaultValue: 'Out of stock' })
+      : stockLevel === 'low'
+        ? t('medications.stock.low', { defaultValue: 'Low stock' })
+        : null;
   const [iconDecorative] = useCSSVariable(['--color-icon-decorative']) as [
     string,
   ];
@@ -45,7 +56,7 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
     .join(' · ');
   // The visible badge is part of what the row says, so a screen reader hears
   // the source too.
-  const accessibleSummary = [summary, sourceLabel]
+  const accessibleSummary = [summary, sourceLabel, stockLabel]
     .filter((part) => part != null && part !== '')
     .join(' · ');
 
@@ -69,6 +80,7 @@ const MedicationRow: React.FC<MedicationRowProps> = ({
           >
             {medication.name}
           </Text>
+          <StockBadge level={stockLevel} />
           {medication.source_id && (
             <View className="rounded-full border border-border px-1.5 py-0.5">
               <Text className="text-[10px] text-text-muted">{sourceLabel}</Text>

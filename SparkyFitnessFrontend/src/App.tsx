@@ -32,9 +32,11 @@ import {
   useOutletContext,
 } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/hooks/useAuth';
+import MfaRequirementGate from '@/components/MfaRequirementGate';
 import { useInviteAcrossSignIn } from '@/hooks/Challenges/useInviteAcrossSignIn';
 import OidcCallback from '@/components/OidcCallback';
 import { FeatureRoute } from '@/components/FeatureRoute';
+import { SeasonalLayer } from '@/components/seasonal/SeasonalLayer';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import {
   useCurrentVersionQuery,
@@ -51,6 +53,9 @@ import { useTranslation } from 'react-i18next';
 const Auth = lazyWithChunkRecovery(() => import('@/pages/Auth/Auth'));
 const OAuthConsent = lazyWithChunkRecovery(
   () => import('@/pages/Auth/OAuthConsent')
+);
+const AcceptInvite = lazyWithChunkRecovery(
+  () => import('@/pages/Auth/AcceptInvite')
 );
 const ForgotPassword = lazyWithChunkRecovery(
   () => import('@/pages/Auth/ForgotPassword')
@@ -73,6 +78,7 @@ const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
+const Social = lazyWithChunkRecovery(() => import('./pages/Social/Social'));
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
 );
@@ -128,6 +134,12 @@ const FitbitCallback = lazyWithChunkRecovery(
 );
 const OuraCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/OuraCallback')
+);
+const HuaweiCallback = lazyWithChunkRecovery(
+  () => import('@/pages/Integrations/HuaweiCallback')
+);
+const DexcomCallback = lazyWithChunkRecovery(
+  () => import('@/pages/Integrations/DexcomCallback')
 );
 const GoogleHealthCallback = lazyWithChunkRecovery(
   () => import('@/pages/Integrations/GoogleHealthCallback')
@@ -233,109 +245,113 @@ const Root = () => {
 
   return (
     <AuthProvider>
-      <TooltipProvider>
-        <PreferencesProvider>
-          <ThemeProvider>
-            <ActiveUserProvider>
-              <WaterContainerProvider>
-                <LanguageHandler />
-                <AppSetup
-                  setLatestRelease={setLatestRelease}
-                  setShowNewReleaseDialog={setShowNewReleaseDialog}
-                  setAnnouncement={setAnnouncement}
-                  setShowAnnouncementDialog={setShowAnnouncementDialog}
-                />
-                <Suspense
-                  fallback={
-                    <div className="min-h-screen flex items-center justify-center">
-                      {t('app.loadingSite', 'Loading Site...')}
-                    </div>
-                  }
-                >
-                  <Outlet
-                    context={{
-                      setShowAboutDialog,
-                      setShowNewReleaseDialog: handleShowNewReleaseDialog,
-                    }}
+      <MfaRequirementGate>
+        <TooltipProvider>
+          <PreferencesProvider>
+            <ThemeProvider>
+              <ActiveUserProvider>
+                <WaterContainerProvider>
+                  <LanguageHandler />
+                  <SeasonalLayer />
+                  <AppSetup
+                    setLatestRelease={setLatestRelease}
+                    setShowNewReleaseDialog={setShowNewReleaseDialog}
+                    setAnnouncement={setAnnouncement}
+                    setShowAnnouncementDialog={setShowAnnouncementDialog}
                   />
-                </Suspense>
-                <ErrorBoundary
-                  fallback={<ComponentFallback />}
-                  onError={(error, { componentStack }) => {
-                    logError(
-                      getUserLoggingLevel(),
-                      'DraggableChatbotButton failed:',
-                      error,
-                      componentStack
-                    );
-                  }}
-                >
-                  <DraggableChatbotButton />
-                </ErrorBoundary>
-                <ErrorBoundary
-                  fallback={<ComponentFallback />}
-                  onError={(error, { componentStack }) => {
-                    logError(
-                      getUserLoggingLevel(),
-                      'DraggableChatbotButton failed:',
-                      error,
-                      componentStack
-                    );
-                  }}
-                >
-                  <AboutDialog
-                    isOpen={showAboutDialog}
-                    onClose={() => setShowAboutDialog(false)}
-                    version={appVersion?.version ?? ''}
-                  />
-                </ErrorBoundary>
-                <ErrorBoundary
-                  fallback={<ComponentFallback />}
-                  onError={(error, { componentStack }) => {
-                    logError(
-                      getUserLoggingLevel(),
-                      'DraggableChatbotButton failed:',
-                      error,
-                      componentStack
-                    );
-                  }}
-                >
-                  <NewReleaseDialog
-                    key={
-                      showNewReleaseDialog
-                        ? latestRelease?.version || 'open'
-                        : 'closed'
+                  <Suspense
+                    fallback={
+                      <div className="min-h-screen flex items-center justify-center">
+                        {t('app.loadingSite', 'Loading Site...')}
+                      </div>
                     }
-                    isOpen={showNewReleaseDialog}
-                    onClose={() => setShowNewReleaseDialog(false)}
-                    releaseInfo={latestRelease}
-                    onDismissForVersion={handleDismissRelease}
-                  />
-                </ErrorBoundary>
-                <ErrorBoundary
-                  fallback={<ComponentFallback />}
-                  onError={(error, { componentStack }) => {
-                    logError(
-                      getUserLoggingLevel(),
-                      'AnnouncementDialog failed:',
-                      error,
-                      componentStack
-                    );
-                  }}
-                >
-                  <AnnouncementDialog
-                    isOpen={showAnnouncementDialog}
-                    onClose={() => setShowAnnouncementDialog(false)}
-                    announcement={announcement}
-                    onDismiss={handleDismissAnnouncement}
-                  />
-                </ErrorBoundary>
-                <Toaster />
-              </WaterContainerProvider>
-            </ActiveUserProvider>
-          </ThemeProvider>
-        </PreferencesProvider>
-      </TooltipProvider>
+                  >
+                    <Outlet
+                      context={{
+                        setShowAboutDialog,
+                        setShowNewReleaseDialog: handleShowNewReleaseDialog,
+                      }}
+                    />
+                  </Suspense>
+                  <ErrorBoundary
+                    fallback={<ComponentFallback />}
+                    onError={(error, { componentStack }) => {
+                      logError(
+                        getUserLoggingLevel(),
+                        'DraggableChatbotButton failed:',
+                        error,
+                        componentStack
+                      );
+                    }}
+                  >
+                    <DraggableChatbotButton />
+                  </ErrorBoundary>
+                  <ErrorBoundary
+                    fallback={<ComponentFallback />}
+                    onError={(error, { componentStack }) => {
+                      logError(
+                        getUserLoggingLevel(),
+                        'DraggableChatbotButton failed:',
+                        error,
+                        componentStack
+                      );
+                    }}
+                  >
+                    <AboutDialog
+                      isOpen={showAboutDialog}
+                      onClose={() => setShowAboutDialog(false)}
+                      version={appVersion?.version ?? ''}
+                    />
+                  </ErrorBoundary>
+                  <ErrorBoundary
+                    fallback={<ComponentFallback />}
+                    onError={(error, { componentStack }) => {
+                      logError(
+                        getUserLoggingLevel(),
+                        'DraggableChatbotButton failed:',
+                        error,
+                        componentStack
+                      );
+                    }}
+                  >
+                    <NewReleaseDialog
+                      key={
+                        showNewReleaseDialog
+                          ? latestRelease?.version || 'open'
+                          : 'closed'
+                      }
+                      isOpen={showNewReleaseDialog}
+                      onClose={() => setShowNewReleaseDialog(false)}
+                      releaseInfo={latestRelease}
+                      onDismissForVersion={handleDismissRelease}
+                    />
+                  </ErrorBoundary>
+                  <ErrorBoundary
+                    fallback={<ComponentFallback />}
+                    onError={(error, { componentStack }) => {
+                      logError(
+                        getUserLoggingLevel(),
+                        'AnnouncementDialog failed:',
+                        error,
+                        componentStack
+                      );
+                    }}
+                  >
+                    <AnnouncementDialog
+                      isOpen={showAnnouncementDialog}
+                      onClose={() => setShowAnnouncementDialog(false)}
+                      announcement={announcement}
+                      onDismiss={handleDismissAnnouncement}
+                    />
+                  </ErrorBoundary>
+                </WaterContainerProvider>
+              </ActiveUserProvider>
+            </ThemeProvider>
+          </PreferencesProvider>
+        </TooltipProvider>
+      </MfaRequirementGate>
+      {/* Outside the gate, so the setup page can show its errors too. */}
+      <Toaster />
     </AuthProvider>
   );
 };
@@ -383,6 +399,11 @@ const router = createBrowserRouter([
         ErrorBoundary: RootErrorBoundary,
       },
       {
+        path: '/invite/:token',
+        Component: AcceptInvite,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
         path: '/verify-email',
         Component: VerifyEmail,
         ErrorBoundary: RootErrorBoundary,
@@ -406,6 +427,16 @@ const router = createBrowserRouter([
       {
         path: '/oura/callback',
         Component: OuraCallback,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
+        path: '/huawei/callback',
+        Component: HuaweiCallback,
+        ErrorBoundary: RootErrorBoundary,
+      },
+      {
+        path: '/dexcom/callback',
+        Component: DexcomCallback,
         ErrorBoundary: RootErrorBoundary,
       },
       {
@@ -525,6 +556,51 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="immunizations">
                 <Immunizations />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/people',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/notifications',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/u/:handle',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/post/:postId',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

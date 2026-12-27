@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
+import { featureOnState } from '../utils/featureOnState';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Alert } from 'react-native';
@@ -8,6 +9,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
   CreatePresetSessionRequest,
+  FeatureChoicesResponse,
   GetPlateInventoryResponse,
   PresetSessionExerciseRequest,
   PresetSessionResponse,
@@ -18,6 +20,7 @@ import { fetchPlateInventory } from '../services/api/plateInventoryApi';
 import { fetchPreferences } from '../services/api/preferencesApi';
 import { ApiError } from '../services/api/errors';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
+import { accountGeneration } from '../offline/accountGeneration';
 import { isServerKnownUnreachable } from '../offline/connection';
 import { buildOfflineStartSession } from '../offline/startOffline';
 import type {
@@ -31,6 +34,7 @@ import {
   plateInventoryQueryKey,
   preferencesQueryKey,
   serverConnectionQueryKey,
+  featureChoicesQueryKey,
 } from './queryKeys';
 import { queryClient } from './queryClient';
 import {
@@ -63,13 +67,14 @@ import {
   ensureNotificationPermission,
   maybePromptForExactAlarmPermission,
 } from '../services/notifications';
-import { getActiveServerConfig } from '../services/storage';
+import { getActiveServerConfig, type ServerConfig } from '../services/storage';
 import { getTodayDate } from '../utils/dateUtils';
 import { watchDemoFields } from '../utils/watchExerciseImages';
 import {
   expandTimedFormatSets,
   inventoryConfigFrom,
   isBodyweightModality,
+  watchCanCount,
   withWarmupScaling as withSharedWarmupScaling,
   workoutWeightUnit,
 } from '@workspace/shared';
@@ -92,12 +97,16 @@ import type { RootStackParamList } from '../types/navigation';
  * once without it; the server then assigns the id as it always did.
  */
 async function createSessionForStart(
-  body: CreatePresetSessionRequest
+  body: CreatePresetSessionRequest,
+  serverConfig?: ServerConfig
 ): Promise<PresetSessionResponse> {
   // A server that answers slowly or not at all should not keep the person
   // waiting: past this the workout starts on the phone instead, and a create
   // that arrives late is harmless because it carries the same session id.
-  const options = { timeoutMs: START_CREATE_TIMEOUT_MS };
+  const options = {
+    timeoutMs: START_CREATE_TIMEOUT_MS,
+    ...(serverConfig ? { serverConfig } : {}),
+  };
   try {
     return await createWorkout(body, options);
   } catch (error) {
@@ -105,6 +114,13 @@ async function createSessionForStart(
     const { id: _clientId, ...withoutId } = body;
     return createWorkout(withoutId, options);
   }
+}
+
+/** Identifies the active live run so a start that awaited I/O cannot
+ * overwrite another run that became live meanwhile. */
+function liveRunIdentity(): string {
+  const state = useActiveWorkoutStore.getState();
+  return `${state.sessionId ?? ''}|${String(activeWorkoutRunKey(state) ?? '')}`;
 }
 
 /** How long a live start waits for the server before starting offline. */
@@ -256,6 +272,23 @@ function watchPlateFields(equipment: readonly string[] | null | undefined) {
   };
 }
 
+/** Read from the cache, as this builds plans outside React. Off by default. */
+function isRepCountingOn(): boolean {
+  const response = queryClient.getQueryData<FeatureChoicesResponse | null>(
+    featureChoicesQueryKey
+  );
+  return featureOnState('repCounting', response) === 'on';
+}
+
+/** True when a watch within reach will suggest this exercise's reps. */
+export function watchWillCount(exerciseName: string): boolean {
+  return (
+    isRepCountingOn() &&
+    watchCanCount(exerciseName) &&
+    WatchConnectivity?.isReachable?.() === true
+  );
+}
+
 /**
  * Builds the plan a paired Apple Watch's Workout tab is armed with, from the
  * session and derived state `startWorkout` just committed to the store —
@@ -283,6 +316,7 @@ export function buildWatchWorkoutStartPayload(
     safeTimeCapSeconds != null && finitePhaseEnds.length > 0
       ? Math.max(...finitePhaseEnds)
       : null;
+  const repCounting = isRepCountingOn();
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
     for (const entryId of run.entryIds) {
@@ -317,6 +351,10 @@ export function buildWatchWorkoutStartPayload(
       ...(exercise.exercise_snapshot?.load_convention === 'per_side' ||
       exercise.sets.some((set) => set.side)
         ? { perSide: true }
+        : {}),
+      // The wrist offers a count only for moves where the arm does the work.
+      ...(repCounting && watchCanCount(exercise.exercise_snapshot?.name ?? '')
+        ? { countReps: true }
         : {}),
       sets: exercise.sets.map((set, setIndex) => {
         const setId = String(set.id);
@@ -1132,6 +1170,26 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       inFlightRef.current = true;
       liveWorkoutStartInFlight = true;
       setIsStarting(true);
+      const startAccount = accountGeneration();
+      const authorizedRun = liveRunIdentity();
+      const assertStartStillValid = () => {
+        if (accountGeneration() !== startAccount) {
+          throw new Error('Account changed while starting workout');
+        }
+        if (liveRunIdentity() !== authorizedRun) {
+          Toast.show({
+            type: 'error',
+            text1: t('liveWorkout.inProgressTitle', {
+              defaultValue: 'Workout in progress',
+            }),
+            text2: t('liveWorkout.inProgressMessage', {
+              defaultValue:
+                'You already have a workout in progress. Starting another clears it here. Any sets already saved stay in your diary.',
+            }),
+          });
+          throw new Error('Another live workout started');
+        }
+      };
       // Read alongside the create, and awaited before the live configs are
       // built from them (warm-up bar floor and step, #3835).
       const plateInventoryLoad = loadPlateInventoryForStart();
@@ -1141,11 +1199,22 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       try {
         // Resolved before the create so a storage failure can't strand an
         // already-created session. Preset ids collide across servers, so the
-        // link is only meaningful scoped to the active config.
-        const sourceServerConfigId =
-          sourcePresetId != null
-            ? (await getActiveServerConfig())?.id
-            : undefined;
+        // link is only meaningful scoped to the active config. A null or
+        // unreadable binding is refused while this start is still retryable.
+        const serverConfig = await getActiveServerConfig().catch(() => null);
+        if (serverConfig == null) {
+          Toast.show({
+            type: 'error',
+            text1: t('exerciseMutations.errors.saveWorkout', {
+              defaultValue: 'Failed to save workout',
+            }),
+            text2: t('common.tryAgain', {
+              defaultValue: 'Please try again.',
+            }),
+          });
+          throw new Error('Active server configuration unavailable');
+        }
+        assertStartStillValid();
         const resolvedExercises = expandTimedFormatSets(
           exercises,
           workoutFormat,
@@ -1180,12 +1249,13 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
         };
         let session: PresetSessionResponse | null = null;
         let pendingCreate: PendingSessionCreate | undefined;
+        let startedOffline = false;
         const serverReachable =
           queryClient.getQueryData(serverConnectionQueryKey) === true &&
           !isServerKnownUnreachable();
         if (serverReachable) {
           try {
-            session = await createSessionForStart(createBody);
+            session = await createSessionForStart(createBody, serverConfig);
             invalidateExerciseCache(queryClient, entryDate);
           } catch (error) {
             if (!serverMayBeDown(error)) {
@@ -1230,6 +1300,12 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             workoutPresetId: sourcePresetId ?? null,
             workoutPlanAssignmentId: workoutPlanAssignmentId ?? null,
           };
+          startedOffline = true;
+        }
+        const storedPlates = await plateInventoryLoad;
+        const startWeightUnit = await weightUnitLoad;
+        assertStartStillValid();
+        if (startedOffline) {
           Toast.show({
             type: 'info',
             text1: t('offline.startedTitle', {
@@ -1241,8 +1317,6 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             }),
           });
         }
-        const storedPlates = await plateInventoryLoad;
-        const startWeightUnit = await weightUnitLoad;
         // Chained so the exact-alarm prompt never stacks on top of the OS
         // notification-permission dialog.
         void ensureNotificationPermission().then(() =>
@@ -1259,7 +1333,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
             startWeightUnit
           ),
           sourcePresetId,
-          sourceServerConfigId,
+          sourceServerConfigId: serverConfig.id,
           workoutFormat,
           timeCapSeconds,
         });
@@ -1295,7 +1369,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       // server at all does.
       if (
         !queryClient.getQueryData(serverConnectionQueryKey) &&
-        (await getActiveServerConfig()) == null
+        (await getActiveServerConfig().catch(() => null)) == null
       ) {
         Alert.alert(
           t('liveWorkout.noServerTitle', {

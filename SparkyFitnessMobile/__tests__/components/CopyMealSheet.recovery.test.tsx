@@ -21,11 +21,10 @@ jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: async () => null,
   getSavedActiveServerConfigId: jest.fn(),
 }));
-jest.mock('../../src/hooks/useMealTypes', () => ({
-  useMealTypes: () => ({
-    mealTypes: [{ id: 'breakfast-id', name: 'Breakfast', user_id: null }],
-  }),
-}));
+jest.mock('../../src/hooks/useMealTypes', () => {
+  const mealTypes = [{ id: 'breakfast-id', name: 'Breakfast', user_id: null }];
+  return { useMealTypes: () => ({ mealTypes, allMealTypes: mealTypes }) };
+});
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { first_day_of_week: 0 } }),
 }));

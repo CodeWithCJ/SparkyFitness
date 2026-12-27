@@ -1,10 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { Fragment, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { ExerciseSessionResponse } from '@workspace/shared';
+import {
+  mergeLinkedSessions,
+  type ExerciseSessionResponse,
+  type LinkedWorkout,
+} from '@workspace/shared';
 import Icon from './Icon';
 import SwipeableExerciseRow from './SwipeableExerciseRow';
+import LinkedWorkoutBar from './LinkedWorkoutBar';
 import type { GetImageSource } from '../hooks/useExerciseImageSource';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
 import type {
@@ -20,7 +25,11 @@ import {
 interface ExerciseSummaryProps {
   exerciseEntries: ExerciseSessionResponse[];
   entryDate: string;
-  onPressWorkout?: (session: ExerciseSessionResponse) => void;
+  /** `recording` is the linked copy that supplies the route, when that is not the one shown. */
+  onPressWorkout?: (
+    session: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
+  ) => void;
   onAddExercise?: () => void;
   /** A card shown with the workout-plan banners, e.g. today's training program. */
   programBanner?: React.ReactNode;
@@ -292,6 +301,38 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
     );
   }
 
+  // The copy whose route is shown, with the heart rate of the copy chosen for
+  // it when that is the other one.
+  const recordingOf = (
+    merged: ExerciseSessionResponse,
+    { suppliedBy }: LinkedWorkout
+  ): ExerciseSessionResponse =>
+    suppliedBy.heart_rate !== suppliedBy.route &&
+    suppliedBy.route.type === 'individual' &&
+    merged.type === 'individual'
+      ? {
+          ...suppliedBy.route,
+          avg_heart_rate: merged.avg_heart_rate,
+          hr_source: merged.hr_source,
+        }
+      : suppliedBy.route;
+
+  const renderRow = (
+    shown: ExerciseSessionResponse,
+    stored: ExerciseSessionResponse,
+    recording?: ExerciseSessionResponse
+  ) => (
+    <SwipeableExerciseRow
+      session={shown}
+      entryDate={entryDate}
+      onPress={() => onPressWorkout?.(stored, recording)}
+      getImageSource={getImageSource}
+      weightUnit={weightUnit}
+      distanceUnit={distanceUnit}
+      waitingToUpload={waitingSessionIds?.has(shown.id) ?? false}
+    />
+  );
+
   return (
     <View>
       {planBanners}
@@ -302,18 +343,39 @@ const ExerciseSummary: React.FC<ExerciseSummaryProps> = ({
             {t('exerciseSummary.title', { defaultValue: 'Exercise' })}
           </Text>
         </View>
-        {exerciseEntries.map((session, index) => (
-          <SwipeableExerciseRow
-            key={session.id || index}
-            session={session}
-            entryDate={entryDate}
-            onPress={() => onPressWorkout?.(session)}
-            getImageSource={getImageSource}
-            weightUnit={weightUnit}
-            distanceUnit={distanceUnit}
-            waitingToUpload={waitingSessionIds?.has(session.id) ?? false}
-          />
-        ))}
+        {mergeLinkedSessions(exerciseEntries).map(
+          ({ session, linked }, index) => {
+            // A linked workout is drawn merged but opens as stored, so
+            // editing never copies the other side's values onto it.
+            const row = renderRow(
+              // A single entry's row reads calories_burned: show what the
+              // link counts. The stored copy is what opens.
+              linked && session.type === 'individual'
+                ? { ...session, calories_burned: linked.countedCalories }
+                : session,
+              linked?.suppliedBy.exercises ?? session,
+              linked && linked.suppliedBy.route !== linked.suppliedBy.exercises
+                ? recordingOf(session, linked)
+                : undefined
+            );
+            return (
+              <Fragment key={session.id || index}>
+                {linked ? (
+                  <LinkedWorkoutBar
+                    linked={linked}
+                    entryDate={entryDate}
+                    distanceUnit={distanceUnit}
+                    onOpenSource={(source) => onPressWorkout?.(source)}
+                  >
+                    {row}
+                  </LinkedWorkoutBar>
+                ) : (
+                  row
+                )}
+              </Fragment>
+            );
+          }
+        )}
       </View>
     </View>
   );

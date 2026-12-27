@@ -97,6 +97,17 @@ describe('iOS WidgetKit Swift contract', () => {
     });
   });
 
+  describe('fasting Live Activity', () => {
+    it('reads the start time the app writes into the activity', () => {
+      const state = fs.readFileSync(
+        path.join(__dirname, '../../src/services/fastingLiveActivity.ios.ts'),
+        'utf8'
+      );
+      expect(state).toContain('startMs: number;');
+      expect(readSwift('ShortcutIntents.swift')).toContain('values["startMs"]');
+    });
+  });
+
   describe('number formatting', () => {
     it('formats numbers through a locale-aware helper, not a hardcoded locale', () => {
       const shared = readSwift('SharedHelpers.swift');

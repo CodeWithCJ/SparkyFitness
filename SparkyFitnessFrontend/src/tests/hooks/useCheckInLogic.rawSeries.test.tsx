@@ -109,6 +109,9 @@ jest.mock('@/hooks/use-toast', () => ({ toast: jest.fn() }));
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'u1', activeUserId: 'u1' } }),
 }));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ activeUserId: 'u1', isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     hiddenCustomCategories: new Set<string>(),
@@ -123,6 +126,12 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     bodyFatAlgorithm: 'us_navy',
     timezone: 'UTC',
   }),
+}));
+jest.mock('@/hooks/Settings/useProfile', () => ({
+  useProfileQuery: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/usePregnancy', () => ({
+  usePregnancyOverview: () => ({ data: undefined }),
 }));
 jest.mock('@/api/CheckIn/checkInService', () => ({
   getMostRecentMeasurement: jest.fn(),

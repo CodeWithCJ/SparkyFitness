@@ -10,7 +10,10 @@ import { useAuth } from '@/hooks/useAuth';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { toast } from '@/hooks/use-toast';
-import { useUpdateFoodEntriesSnapshotMutation } from '@/hooks/Foods/useFoods';
+import {
+  foodViewOptions,
+  useUpdateFoodEntriesSnapshotMutation,
+} from '@/hooks/Foods/useFoods';
 import type {
   FoodCreateProgress,
   ManagedFoodPortion,
@@ -183,52 +186,6 @@ function scaleVariantNutrition(
   }
 
   return scaledVariant;
-}
-
-/**
- * Keep every variant consistent after the default variant was replaced from a
- * data source: re-derive each non-default variant from the new default using
- * the same unit-conversion rules the form uses for manual edits
- * (getConversionFactor + scaleVariantNutrition). Variants whose unit is not
- * compatible with the refreshed default's unit (e.g. g vs tbsp) are left
- * untouched — the form treats those as manual-conversion cases too.
- */
-function rescaleVariantsFromRefreshedDefault(
-  variants: FormFoodVariantWithEquivalents[],
-  refreshedDefault: FormFoodVariant
-): FormFoodVariantWithEquivalents[] {
-  const baseSize = toPositiveNumber(refreshedDefault.serving_size);
-  if (baseSize === null) return variants;
-  return variants.map((variant) => {
-    if (variant.is_default) return variant;
-    const factor = getConversionFactor(
-      String(refreshedDefault.serving_unit ?? ''),
-      String(variant.serving_unit ?? '')
-    );
-    const size = toPositiveNumber(variant.serving_size);
-    if (factor === null || size === null) return variant;
-    const scaled = scaleVariantNutrition(
-      refreshedDefault,
-      (size / baseSize) * factor
-    );
-    return {
-      ...variant,
-      ...scaled,
-      // Keep this variant's identity, serving data, and provenance intact —
-      // `scaled` is derived from the refreshed default and would otherwise
-      // clobber these with the default's values.
-      id: variant.id,
-      is_default: variant.is_default,
-      equivalents: variant.equivalents,
-      is_locked: variant.is_locked,
-      serving_size: variant.serving_size,
-      serving_unit: variant.serving_unit,
-      source: variant.source,
-      ai_confidence: variant.ai_confidence,
-      provider_nutrients: variant.provider_nutrients,
-      provider_nutrient_units: variant.provider_nutrient_units,
-    };
-  });
 }
 
 function buildExactVariantSnapshot(
@@ -769,79 +726,91 @@ export function useCustomFoodForm({
 
   const foodId = food?.id;
   const foodDefaultVariantId = food?.default_variant?.id;
-  const loadExistingVariants = useCallback((): Promise<void> => {
-    if (!foodId || !isUUID(foodId)) return Promise.resolve();
+  // `reload` is for servings the server just saved: they are read fresh,
+  // not from the cache, and a failed read must not swap in a blank serving
+  // that a later save would write over the saved ones, so the error goes to
+  // the caller and the form is kept.
+  const loadExistingVariants = useCallback(
+    (options: { reload?: boolean } = {}): Promise<void> => {
+      if (!foodId || !isUUID(foodId)) return Promise.resolve();
 
-    return queryClient
-      .fetchQuery(foodVariantsOptions(foodId))
-      .then((data) => {
-        let loaded: FormFoodVariant[];
+      return queryClient
+        .fetchQuery(
+          options.reload
+            ? { ...foodVariantsOptions(foodId), staleTime: 0 }
+            : foodVariantsOptions(foodId)
+        )
+        .then((data) => {
+          let loaded: FormFoodVariant[];
 
-        if (data && data.length > 0) {
-          let defaultVariant =
-            data.find((v) => v.is_default) ??
-            (foodDefaultVariantId
-              ? data.find((v) => v.id === foodDefaultVariantId)
-              : undefined) ??
-            data[0];
+          if (data && data.length > 0) {
+            let defaultVariant =
+              data.find((v) => v.is_default) ??
+              (foodDefaultVariantId
+                ? data.find((v) => v.id === foodDefaultVariantId)
+                : undefined) ??
+              data[0];
 
-          if (defaultVariant) {
-            defaultVariant = { ...defaultVariant, is_default: true };
+            if (defaultVariant) {
+              defaultVariant = { ...defaultVariant, is_default: true };
+              loaded = [
+                foodVariantToFormVariant({
+                  ...defaultVariant,
+                  is_locked: autoScaleOnlineImports,
+                }),
+                ...data
+                  .filter((v) => v.id !== defaultVariant?.id)
+                  .map((v) =>
+                    foodVariantToFormVariant({
+                      ...v,
+                      is_locked: autoScaleOnlineImports,
+                    })
+                  ),
+              ];
+            } else {
+              loaded = data.map((v) =>
+                foodVariantToFormVariant({
+                  ...v,
+                  is_locked: autoScaleOnlineImports,
+                })
+              );
+            }
+          } else {
             loaded = [
-              foodVariantToFormVariant({
-                ...defaultVariant,
+              createDefaultFormVariant(customNutrients, {
                 is_locked: autoScaleOnlineImports,
               }),
-              ...data
-                .filter((v) => v.id !== defaultVariant?.id)
-                .map((v) =>
-                  foodVariantToFormVariant({
-                    ...v,
-                    is_locked: autoScaleOnlineImports,
-                  })
-                ),
             ];
-          } else {
-            loaded = data.map((v) =>
-              foodVariantToFormVariant({
-                ...v,
-                is_locked: autoScaleOnlineImports,
-              })
-            );
           }
-        } else {
-          loaded = [
-            createDefaultFormVariant(customNutrients, {
-              is_locked: autoScaleOnlineImports,
-            }),
-          ];
-        }
 
-        const grouped = groupEquivalentVariants(loaded);
-        initializeVariantState(grouped, {
-          autoScaleIntent: autoScaleOnlineImports,
-          hasTrustedBase: true,
+          const grouped = groupEquivalentVariants(loaded);
+          initializeVariantState(grouped, {
+            autoScaleIntent: autoScaleOnlineImports,
+            hasTrustedBase: true,
+          });
+        })
+        .catch((err: unknown) => {
+          if (options.reload) throw err;
+          console.error('Error loading variants:', err);
+          const fallback = createDefaultFormVariant(customNutrients, {
+            is_locked: autoScaleOnlineImports,
+          });
+          const grouped = groupEquivalentVariants([fallback]);
+          initializeVariantState(grouped, {
+            autoScaleIntent: autoScaleOnlineImports,
+            hasTrustedBase: true,
+          });
         });
-      })
-      .catch((err: unknown) => {
-        console.error('Error loading variants:', err);
-        const fallback = createDefaultFormVariant(customNutrients, {
-          is_locked: autoScaleOnlineImports,
-        });
-        const grouped = groupEquivalentVariants([fallback]);
-        initializeVariantState(grouped, {
-          autoScaleIntent: autoScaleOnlineImports,
-          hasTrustedBase: true,
-        });
-      });
-  }, [
-    autoScaleOnlineImports,
-    customNutrients,
-    foodDefaultVariantId,
-    foodId,
-    initializeVariantState,
-    queryClient,
-  ]);
+    },
+    [
+      autoScaleOnlineImports,
+      customNutrients,
+      foodDefaultVariantId,
+      foodId,
+      initializeVariantState,
+      queryClient,
+    ]
+  );
 
   // Name, brand, barcode and notes belong to the form's identity (the food or
   // the provider result being edited), not to the nutrient list. They are
@@ -1576,103 +1545,31 @@ export function useCustomFoodForm({
   };
 
   /**
-   * Applies freshly fetched source data to the open form in place: the food's
-   * name/brand and the default variant's serving and nutrition. Nothing is
-   * persisted until the user saves; saving then routes through the normal
-   * post-save sync prompt so logged diary entries can optionally be updated.
-   *
-   * Non-default variants are scaled snapshots of the default (the app creates
-   * them via unit conversion / serving-size edits), so the refresh re-derives
-   * them from the refreshed default to keep every variant consistent.
+   * Reloads the open form from the server after "Sync from source" saved the
+   * food: its servings, its photos (a sync can fill them) and its Nutri-Score
+   * inputs. Name, brand, barcode and notes are left as they are, since a sync
+   * never changes them.
    */
-  const applyProviderRefresh = useCallback(
-    (refreshed: Food) => {
+  const reloadFromServer = useCallback(async () => {
+    if (!foodId || !isUUID(foodId)) return;
+    const fresh = await queryClient.fetchQuery({
+      ...foodViewOptions(foodId),
+      staleTime: 0,
+    });
+    // Servings first: if they cannot be loaded, nothing else in the form
+    // changes either.
+    await loadExistingVariants({ reload: true });
+    if (fresh) {
       setFormData((prev) => ({
         ...prev,
-        name: refreshed.name || prev.name,
-        brand: refreshed.brand || prev.brand,
         nutri_score_category:
-          refreshed.nutri_score_category ?? prev.nutri_score_category,
+          fresh.nutri_score_category ?? prev.nutri_score_category,
+        fruit_veg_legume_percent:
+          fresh.fruit_veg_legume_percent ?? prev.fruit_veg_legume_percent,
       }));
-
-      const incoming = refreshed.default_variant;
-      if (!incoming) return;
-
-      const incomingForm = foodVariantToFormVariant(incoming);
-      const patch: Partial<GroupedFormFoodVariant> = {
-        serving_size: incoming.serving_size,
-        serving_unit: incoming.serving_unit,
-      };
-      // Mirror a fresh import: overwrite every source field, including the
-      // ones the source does not provide. foodVariantToFormVariant maps 0
-      // (the server's "not provided" marker) to undefined, so assigning
-      // unconditionally also clears values that predate this refresh —
-      // previously those kept their stale values because the undefined
-      // check below would have skipped them.
-      for (const nutrient of nutrientFields) {
-        patch[nutrient] = incomingForm[nutrient];
-      }
-      patch.glycemic_index = sanitizeGlycemicIndexFrontend(
-        incoming.glycemic_index
-      );
-
-      let defaultIndex = -1;
-      const nextVariants = variants.map((variant, index) => {
-        if (!variant.is_default) return variant;
-        defaultIndex = index;
-        return {
-          ...variant,
-          ...patch,
-          // Refreshed values replace any AI estimate on this variant.
-          ...(variant.source === 'ai_estimate'
-            ? { source: 'imported' as const, ai_confidence: null }
-            : {}),
-        };
-      });
-      if (defaultIndex === -1) return;
-
-      const merged = nextVariants[defaultIndex];
-      if (!merged) return;
-      // Re-derive non-default variants from the refreshed default so every
-      // variant stays consistent — the app is the scaling authority.
-      const rescaledVariants = rescaleVariantsFromRefreshedDefault(
-        nextVariants,
-        merged
-      );
-      setVariants(rescaledVariants);
-      setOriginalVariants((orig) =>
-        orig.map((o, i) => {
-          const target = rescaledVariants[i];
-          if (!target) return o;
-          return i === defaultIndex ? { ...o, ...merged } : { ...o, ...target };
-        })
-      );
-      setLoadedVariants((loaded) =>
-        loaded.map((l, i) => {
-          if (!l) return l;
-          const target = rescaledVariants[i];
-          if (!target) return l;
-          return i === defaultIndex ? { ...l, ...merged } : { ...l, ...target };
-        })
-      );
-      // Update the serving-size scaling bases so post-refresh serving-size
-      // edits scale from the refreshed values.
-      setServingSizeScalingBaseVariants((prev) =>
-        prev.map((b, i) => {
-          const target = rescaledVariants[i];
-          if (!target) return b;
-          return i === defaultIndex ? deepClone(merged) : deepClone(target);
-        })
-      );
-      // Refreshed values are no longer an AI estimate, so drop its unit badge.
-      setVariantMeta((meta) =>
-        meta.map((m, i) =>
-          i === defaultIndex ? { ...m, aiEstimatedUnit: null } : m
-        )
-      );
-    },
-    [variants]
-  );
+      setImageItems(toSavedImages(fresh.images));
+    }
+  }, [foodId, loadExistingVariants, queryClient]);
 
   const validateBeforeSave = useCallback(() => {
     const newVariantErrors = variants.map((v) =>
@@ -1890,6 +1787,9 @@ export function useCustomFoodForm({
     const isProviderImport =
       !food?.id && !!food?.provider_type && !!food?.provider_external_id;
     if (barcode && !isProviderImport) {
+      // The save counts as running during this lookup, so nothing else (such
+      // as a sync from source) starts against the values it already holds.
+      setLoading(true);
       try {
         const lookup = await queryClient.fetchQuery(
           searchBarcodeV2Options(
@@ -1910,6 +1810,8 @@ export function useCustomFoodForm({
         }
       } catch (err) {
         console.error('Barcode conflict check failed:', err);
+      } finally {
+        setLoading(false);
       }
     }
 
@@ -1973,7 +1875,7 @@ export function useCustomFoodForm({
     aiEstimatedUnits,
     platform,
     updateField,
-    applyProviderRefresh,
+    reloadFromServer,
     addVariant,
     addNamedPortion,
     applyTypedUnit,

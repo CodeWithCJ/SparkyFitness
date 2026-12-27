@@ -2,7 +2,11 @@ import foodRepository from '../models/foodRepository.js';
 import preferenceService from './preferenceService.js';
 import externalProviderService from './externalProviderService.js';
 import { log } from '../config/logging.js';
-import { FOOD_IMPORT_MAX_ROWS, isGtinBarcode } from '@workspace/shared';
+import {
+  FOOD_IMPORT_MAX_ROWS,
+  isGtinBarcode,
+  type FoodPhotoLookupResponse,
+} from '@workspace/shared';
 import { signedInUserIdOr } from '../db/poolManager.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import { describeError } from '../utils/errors.js';
@@ -253,6 +257,7 @@ type OffServing = Record<string, unknown> & {
 };
 
 interface VerifiedOffFood {
+  image_url?: string | null;
   provider_nutriscore_grade?: string | null;
   fruit_veg_legume_percent?: number | null;
   nutri_score_category?: string | null;
@@ -448,6 +453,79 @@ async function withTrustedProvenance(
       ? (verified.provider_nutriscore_grade ?? null)
       : null;
   return food;
+}
+
+// Pictures offered from Open Food Facts must be on its own image hosts.
+function isOpenFoodFactsImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'openfoodfacts.org' ||
+        url.hostname.endsWith('.openfoodfacts.org'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Looks up a picture on Open Food Facts for one of the person's own foods
+ * that has none (#3287), by its Open Food Facts id or else its barcode.
+ * Nothing is saved: the app offers the picture and, when it is accepted,
+ * sets it as the food's photo through the ordinary update, which copies it
+ * into the server's storage. Asks the official Open Food Facts host, and only
+ * while the signed-in person has an Open Food Facts source switched on.
+ */
+async function findOpenFoodFactsPhoto(
+  authenticatedUserId: string,
+  foodId: string
+): Promise<FoodPhotoLookupResponse> {
+  const foodOwnerId = await foodRepository.getFoodOwnerId(
+    foodId,
+    authenticatedUserId
+  );
+  if (!foodOwnerId) {
+    throw new Error('Food not found.');
+  }
+  if (foodOwnerId !== authenticatedUserId) {
+    throw new Error(
+      'Forbidden: You do not have permission to update this food.'
+    );
+  }
+  const food = await foodRepository.getFoodById(foodId, foodOwnerId);
+  if (!food) {
+    throw new Error('Food not found.');
+  }
+  const storedImages = toImageArray(food.images).filter((image) => {
+    const trimmed = image.trim();
+    return trimmed !== '' && trimmed !== '[]';
+  });
+  if (storedImages.length > 0) {
+    return { status: 'has_photo', image_url: null };
+  }
+  const offId =
+    food.provider_type === 'openfoodfacts' && food.provider_external_id
+      ? String(food.provider_external_id)
+      : null;
+  const barcode = food.barcode ? String(food.barcode).trim() : '';
+  const code = offId ?? (isGtinBarcode(barcode) ? barcode : null);
+  if (!code) {
+    return { status: 'no_barcode', image_url: null };
+  }
+  const verification = await fetchVerifiedOffFood(
+    signedInUserIdOr(authenticatedUserId),
+    code
+  );
+  if (verification.status === 'unavailable') {
+    return { status: 'unavailable', image_url: null };
+  }
+  const imageUrl =
+    verification.status === 'verified' ? verification.food.image_url : null;
+  return isOpenFoodFactsImageUrl(imageUrl)
+    ? { status: 'found', image_url: imageUrl }
+    : { status: 'not_found', image_url: null };
 }
 
 // The first argument owns the new food. The Open Food Facts check uses the
@@ -1288,12 +1366,28 @@ async function getFoodsNeedingReview(authenticatedUserId: string) {
   }
 }
 
+export interface PreloadedSnapshotSource {
+  food: FoodInput;
+  variants: FoodVariantInput[];
+  revision?: {
+    foodUpdatedAt: string;
+    variantUpdatedAt: Record<string, string>;
+  };
+}
+
+interface ExpectedSnapshotSourceRevision {
+  foodUpdatedAt: string;
+  variantUpdatedAt: string;
+}
+
 async function updateSnapshotForVariant(
   authenticatedUserId: string,
   food: FoodInput,
   variant: FoodVariantInput,
-  syncImages: boolean
-) {
+  syncImages: boolean,
+  onCommitted: (committedEntries: number) => void,
+  expectedSource?: ExpectedSnapshotSourceRevision
+): Promise<{ superseded: boolean }> {
   const newSnapshotData = {
     food_name: food.name,
     brand_name: food.brand,
@@ -1328,14 +1422,28 @@ async function updateSnapshotForVariant(
     allergens: variant.allergens ?? null,
     traces: variant.traces ?? null,
   };
-  const { replacedEntryImages, syncedEntryIds } =
-    await foodRepository.updateFoodEntriesSnapshot(
-      authenticatedUserId,
-      String(food.id),
-      String(variant.id),
-      newSnapshotData,
-      syncImages
-    );
+  const { replacedEntryImages, syncedEntryIds, rowCount, superseded } =
+    expectedSource
+      ? await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages,
+          expectedSource
+        )
+      : await foodRepository.updateFoodEntriesSnapshot(
+          authenticatedUserId,
+          String(food.id),
+          String(variant.id),
+          newSnapshotData,
+          syncImages
+        );
+  // The owner saved a newer revision after bulk sync prepared this snapshot.
+  // Leave their diary entries and ignore flag alone; the job reports it.
+  if (superseded) return { superseded: true };
+  const committedEntries = rowCount ?? 0;
+  onCommitted(committedEntries);
   // Diary-set photos the sync just overwrote are now referenced by nothing.
   // removeOrphanedImages re-checks each path against the diary before
   // unlinking, so a copy still in use elsewhere is left alone.
@@ -1358,6 +1466,7 @@ async function updateSnapshotForVariant(
     authenticatedUserId,
     String(variant.id)
   );
+  return { superseded: false };
 }
 /**
  * `syncImages` distinguishes the two "update past entries" choices: `true`
@@ -1365,56 +1474,131 @@ async function updateSnapshotForVariant(
  * the user set on individual diary entries), `false` rewrites nutrition only
  * and leaves every entry's photo exactly as it is.
  */
-async function updateFoodEntriesSnapshot(
+export class FoodEntriesSnapshotUpdateError extends Error {
+  readonly updatedEntries: number;
+  readonly code?: string;
+  readonly constraint?: string;
+
+  constructor(cause: unknown, updatedEntries: number) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'FoodEntriesSnapshotUpdateError';
+    this.updatedEntries = updatedEntries;
+    const fields =
+      typeof cause === 'object' && cause !== null
+        ? (cause as { code?: unknown; constraint?: unknown })
+        : {};
+    if (typeof fields.code === 'string') this.code = fields.code;
+    if (typeof fields.constraint === 'string') {
+      this.constraint = fields.constraint;
+    }
+  }
+}
+
+async function updateFoodEntriesSnapshotWithCount(
   authenticatedUserId: string,
   foodId: string,
   variantId: string,
-  syncImages: boolean = true
+  syncImages: boolean = true,
+  preloaded?: PreloadedSnapshotSource
 ) {
+  let updatedEntries = 0;
+  let superseded = false;
   try {
-    const food = await foodRepository.getFoodById(foodId, authenticatedUserId);
+    // Callers that just committed a refresh can pass the exact food/variant
+    // revision they wrote, instead of re-reading food and variants separately
+    // and risking a mixed snapshot from two owner edits.
+    const food = preloaded
+      ? preloaded.food
+      : await foodRepository.getFoodById(foodId, authenticatedUserId);
     if (!food) {
       throw new Error('Food not found.');
     }
     if (variantId) {
       // Single variant path
-      const variant = await foodRepository.getFoodVariantById(
-        variantId,
-        authenticatedUserId
-      );
+      const variant = preloaded
+        ? preloaded.variants.find(
+            (candidate) => String(candidate.id) === variantId
+          )
+        : await foodRepository.getFoodVariantById(
+            variantId,
+            authenticatedUserId
+          );
       if (!variant) {
         throw new Error('Food variant not found.');
       }
-      await updateSnapshotForVariant(
+      const variantResult = await updateSnapshotForVariant(
         authenticatedUserId,
         food,
         variant,
-        syncImages
+        syncImages,
+        (committedEntries) => {
+          updatedEntries += committedEntries;
+        },
+        preloaded?.revision
+          ? {
+              foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+              variantUpdatedAt:
+                preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+            }
+          : undefined
       );
+      superseded = variantResult.superseded;
     } else {
       // All variants path
-      const variants = await foodRepository.getFoodVariantsByFoodId(
-        foodId,
-        authenticatedUserId
-      );
+      const variants = preloaded
+        ? preloaded.variants
+        : await foodRepository.getFoodVariantsByFoodId(
+            foodId,
+            authenticatedUserId
+          );
       for (const variant of variants) {
-        await updateSnapshotForVariant(
+        const variantResult = await updateSnapshotForVariant(
           authenticatedUserId,
           food,
           variant,
-          syncImages
+          syncImages,
+          (committedEntries) => {
+            updatedEntries += committedEntries;
+          },
+          preloaded?.revision
+            ? {
+                foodUpdatedAt: preloaded.revision.foodUpdatedAt,
+                variantUpdatedAt:
+                  preloaded.revision.variantUpdatedAt[String(variant.id)] ?? '',
+              }
+            : undefined
         );
+        superseded = variantResult.superseded || superseded;
       }
     }
-    return { message: 'Food entries updated successfully.' };
+    return {
+      message: 'Food entries updated successfully.',
+      updatedEntries,
+      superseded,
+    };
   } catch (error) {
     log(
       'error',
       `Error updating food entries snapshot for user ${authenticatedUserId}, food ${foodId}, variant ${variantId}:`,
       error
     );
-    throw error;
+    throw new FoodEntriesSnapshotUpdateError(error, updatedEntries);
   }
+}
+
+async function updateFoodEntriesSnapshot(
+  authenticatedUserId: string,
+  foodId: string,
+  variantId: string,
+  syncImages: boolean = true
+): Promise<{ message: string }> {
+  const { message } = await updateFoodEntriesSnapshotWithCount(
+    authenticatedUserId,
+    foodId,
+    variantId,
+    syncImages
+  );
+  return { message };
 }
 // `userId` is the active (possibly switched) data context — used to search the
 // local food library and load preferences. `credentialUserId` is the real
@@ -1885,13 +2069,15 @@ export { bulkCreateFoodVariants };
 export { getFoodDeletionImpact };
 export { importFoodsInBulk };
 export { getFoodsNeedingReview };
-export { updateFoodEntriesSnapshot };
+export { updateFoodEntriesSnapshot, updateFoodEntriesSnapshotWithCount };
 export { lookupBarcode };
 export { mapOpenFoodFactsProduct };
 export { mapFatSecretFood };
 export { mapUsdaBarcodeProduct };
+export { findOpenFoodFactsPhoto };
 export default {
   searchFoods,
+  findOpenFoodFactsPhoto,
   addFoodFavorite,
   removeFoodFavorite,
   createFood,
@@ -1910,6 +2096,7 @@ export default {
   importFoodsInBulk,
   getFoodsNeedingReview,
   updateFoodEntriesSnapshot,
+  updateFoodEntriesSnapshotWithCount,
   lookupBarcode,
   mapOpenFoodFactsProduct,
   mapFatSecretFood,

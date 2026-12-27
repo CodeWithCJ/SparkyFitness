@@ -17,6 +17,19 @@ import BottomSheetPicker from '../components/BottomSheetPicker';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
 import MarkdownNotesField from '../components/MarkdownNotesField';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
+import RecipeDetailsFields, {
+  type MobileRecipeDraft,
+} from '../components/recipes/RecipeDetailsFields';
+import {
+  emptyRecipeDraft,
+  recipeDraftFromMeal,
+  recipeDraftToFields,
+  type RecipeDraft,
+  type RecipeDraftError,
+  type ImportedRecipeIngredient,
+} from '@workspace/shared';
 import { usableFoodImages } from '../utils/foodImages';
 import StatusView from '../components/StatusView';
 import { FooterSaveBar } from '../components/FormScreenChrome';
@@ -36,6 +49,13 @@ import {
   type PickerImage,
 } from '../utils/pickerImages';
 import { consumePendingMealIngredientSelection } from '../services/mealBuilderSelection';
+import { formatLocalizedNumber } from '../localization';
+import ImportedIngredientsList from '../components/recipes/ImportedIngredientsList';
+import AddIngredientSheet, {
+  type AddIngredientSheetRef,
+} from '../components/recipes/AddIngredientSheet';
+import MealNutritionCard from '../components/recipes/MealNutritionCard';
+import StepperInput from '../components/StepperInput';
 import {
   mealIngredientDraftToFoodInfo,
   mealToFoodInfo,
@@ -66,7 +86,10 @@ import {
   toFiniteNumber,
 } from '../utils/numericInput';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import { useScreenHeader } from '../hooks/useScreenHeader';
+import {
+  useScreenHeader,
+  type ScreenHeaderConfig,
+} from '../hooks/useScreenHeader';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import type { TranslateFn } from '../localization/translateFn';
@@ -100,30 +123,6 @@ interface MealTotals {
   fiber: number;
 }
 
-interface MacroStatProps {
-  color: string;
-  value: string;
-  label: string;
-}
-
-const MacroStat: React.FC<MacroStatProps> = ({ color, value, label }) => (
-  <View className="flex-1 flex-row items-start gap-1.5">
-    <View
-      style={{
-        width: 10,
-        height: 10,
-        borderRadius: 5,
-        backgroundColor: color,
-        marginTop: 6,
-      }}
-    />
-    <Text className="flex-1 text-text-primary text-base">
-      {value}
-      {label}
-    </Text>
-  </View>
-);
-
 function toMealTotals(ingredients: MealIngredientDraft[]): MealTotals {
   return ingredients.reduce<MealTotals>(
     (totals, ingredient) => {
@@ -147,7 +146,14 @@ const mealIngredientToPayload = ({
   ...ingredient
 }: MealIngredientDraft): MealFoodPayload => ingredient;
 
+// Mount only the active header so the off notice replaces the native Save
+// action and the editor can restore it when the import resumes.
+function MealFormHeader(config: ScreenHeaderConfig) {
+  return useScreenHeader(config);
+}
+
 const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
@@ -167,29 +173,54 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   const editMealId = isEditMode ? route.params.mealId : undefined;
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
-  const [accentColor, textMuted, proteinColor, carbsColor, fatColor] =
-    useCSSVariable([
-      '--color-accent-primary',
-      '--color-text-muted',
-      '--color-macro-protein',
-      '--color-macro-carbs',
-      '--color-macro-fat',
-    ]) as [string, string, string, string, string];
+  const [accentColor, textMuted] = useCSSVariable([
+    '--color-accent-primary',
+    '--color-text-muted',
+  ]) as [string, string];
 
-  const [mealName, setMealName] = useState('');
-  const [description, setDescription] = useState('');
+  // A recipe read from a link, text or photo fills a new meal once, at mount.
+  const importedRecipe = isEditMode ? undefined : route.params?.importedRecipe;
+  const importedServings = importedRecipe?.servings
+    ? String(importedRecipe.servings)
+    : '1';
+  const [mealName, setMealName] = useState(() => importedRecipe?.name ?? '');
+  const [description, setDescription] = useState(
+    () => importedRecipe?.description ?? ''
+  );
   const [notes, setNotes] = useState('');
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
+    importedRecipe
+      ? recipeDraftFromMeal({
+          prep_minutes: importedRecipe.prepMinutes,
+          cook_minutes: importedRecipe.cookMinutes,
+          source_url: importedRecipe.sourceUrl,
+          tags: importedRecipe.tags,
+          recipe_steps: importedRecipe.steps,
+        })
+      : emptyRecipeDraft()
+  );
+  const [recipeDraft, setRecipeDraft] =
+    useState<MobileRecipeDraft>(initialRecipe);
+  // The imported lines not yet matched to a food, and the one being matched
+  // while food search is open (a ref, so setting it never re-runs the focus
+  // effect before the search screen has opened).
+  const [ingredientsToMatch, setIngredientsToMatch] = useState<
+    ImportedRecipeIngredient[]
+  >(() => importedRecipe?.ingredients ?? []);
+  const matchingLine = useRef<ImportedRecipeIngredient | null>(null);
   // serving_size = quantity of ONE serving in serving_unit (e.g. 250 for 250 ml,
   // or 1 when unit is 'serving'). total_servings = yield count.
   const [servingSizeText, setServingSizeText] = useState('1');
   const [servingUnit, setServingUnit] = useState('serving');
-  const [totalServingsText, setTotalServingsText] = useState('1');
+  const [totalServingsText, setTotalServingsText] = useState(importedServings);
   // For non-serving units we ask the user for the BATCH amount and derive
   // total_servings = totalAmount / servingSize on save.
-  const [totalAmountText, setTotalAmountText] = useState('1');
+  const [totalAmountText, setTotalAmountText] = useState(importedServings);
   const [ingredients, setIngredients] = useState<MealIngredientDraft[]>([]);
   const ingredientsRevisionRef = useRef(0);
-  const [pickerImages, setPickerImages] = useState<PickerImage[]>([]);
+  const [pickerImages, setPickerImages] = useState<PickerImage[]>(() =>
+    importedRecipe?.imageUrl ? toSavedImages([importedRecipe.imageUrl]) : []
+  );
   const [initializedMealId, setInitializedMealId] = useState<string | null>(
     null
   );
@@ -215,6 +246,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     setMealName(editMeal.name);
     setDescription(editMeal.description ?? '');
     setNotes(editMeal.notes ?? '');
+    const savedRecipe = recipeDraftFromMeal(editMeal);
+    setInitialRecipe(savedRecipe);
+    setRecipeDraft(savedRecipe);
     const loadedServingSize = editMeal.serving_size ?? 1;
     const loadedTotalServings = editMeal.total_servings ?? 1;
     setServingSizeText(String(loadedServingSize));
@@ -233,7 +267,16 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
   useFocusEffect(
     useCallback(() => {
       const selection = consumePendingMealIngredientSelection();
+      // Back from matching an imported line: a food added for it settles
+      // the line; coming back without one leaves the line to match.
+      const matchedLine = matchingLine.current;
+      matchingLine.current = null;
       if (!selection) return;
+      if (matchedLine && selection.ingredientIndex == null) {
+        setIngredientsToMatch((lines) =>
+          lines.filter((line) => line !== matchedLine)
+        );
+      }
 
       ingredientsRevisionRef.current += 1;
       setIngredients((currentIngredients) => {
@@ -255,12 +298,6 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   const totals = useMemo(() => toMealTotals(ingredients), [ingredients]);
   const totalServingsCount = parseDecimalInput(totalServingsText) ?? 0;
-  const showPerServing = totalServingsCount > 1;
-  const proteinLabel = ` g ${t('nutrition.proteinAmount', { defaultValue: 'protein' })}`;
-  const carbsLabel = showNetCarbs
-    ? ` g ${t('nutrition.netCarbsAmount', { defaultValue: 'net carbs' })}`
-    : ` g ${t('nutrition.carbsAmount', { defaultValue: 'carbs' })}`;
-  const fatLabel = ` g ${t('nutrition.fatAmount', { defaultValue: 'fat' })}`;
 
   const updateServingSize = (value: string) => {
     if (DECIMAL_INPUT_REGEX.test(value)) {
@@ -312,11 +349,67 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     );
   };
 
+  const addIngredientSheet = useRef<AddIngredientSheetRef>(null);
+
   const openIngredientPicker = () => {
+    matchingLine.current = null;
+    addIngredientSheet.current?.present();
+  };
+
+  const matchImportedLine = (index: number) => {
+    const line = ingredientsToMatch[index];
+    if (!line) return;
+    matchingLine.current = line;
+    addIngredientSheet.current?.present({ query: line.name, line });
+  };
+
+  // A food chosen in the sheet: added at once, settling the line it was for.
+  const addFromSheet = (ingredient: MealIngredientDraft) => {
+    const matchedLine = matchingLine.current;
+    matchingLine.current = null;
+    if (matchedLine) {
+      setIngredientsToMatch((lines) =>
+        lines.filter((line) => line !== matchedLine)
+      );
+    }
+    setIngredients((current) => [...current, ingredient]);
+  };
+
+  // Full food search (online sources, meals, new foods) and the scanner hand
+  // their food back through the focus effect, which settles the line too.
+  const openFullFoodSearch = (query: string) => {
     navigation.push('FoodSearch', {
       pickerMode: 'meal-builder',
       subMeals: { excludeMealId: editMealId },
+      ...(query ? { initialQuery: query } : {}),
     });
+  };
+
+  const openScanner = () => {
+    navigation.push('FoodScan', { pickerMode: 'meal-builder', returnDepth: 1 });
+  };
+
+  const stepTotalServings = (delta: number) => {
+    const current = parseDecimalInput(totalServingsText);
+    const base = current != null && Number.isFinite(current) ? current : 1;
+    setTotalServingsText(String(Math.max(1, Math.round(base) + delta)));
+  };
+
+  const formUntouched =
+    !isEditMode &&
+    !importedRecipe &&
+    mealName.trim() === '' &&
+    description.trim() === '' &&
+    notes.trim() === '' &&
+    ingredients.length === 0 &&
+    pickerImages.length === 0 &&
+    servingSizeText === '1' &&
+    servingUnit === 'serving' &&
+    totalServingsText === importedServings &&
+    JSON.stringify(recipeDraft) === JSON.stringify(emptyRecipeDraft());
+
+  const skipImportedLine = (index: number) => {
+    setIngredientsToMatch((lines) => lines.filter((_, i) => i !== index));
   };
 
   const editIngredient = (
@@ -533,6 +626,48 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
       return;
     }
 
+    const recipeErrorText = (error: RecipeDraftError): string => {
+      switch (error) {
+        case 'prepMinutes':
+          return t('recipes.errors.prepMinutes', {
+            defaultValue:
+              'Prep time must be a whole number of minutes, up to a week.',
+          });
+        case 'cookMinutes':
+          return t('recipes.errors.cookMinutes', {
+            defaultValue:
+              'Cook time must be a whole number of minutes, up to a week.',
+          });
+        case 'sourceUrl':
+          return t('recipes.errors.sourceUrl', {
+            defaultValue:
+              'The source link must start with http:// or https://.',
+          });
+        case 'timer':
+          return t('recipes.errors.timer', {
+            defaultValue:
+              'A step timer must be a number of minutes, up to a day.',
+          });
+        case 'steps':
+          return t('recipes.errors.steps', {
+            defaultValue:
+              'One of the recipe steps is too long, or there are too many steps.',
+          });
+      }
+    };
+    // Omitted fields keep the saved recipe intact when editing a meal.
+    const recipe = showRecipeBook ? recipeDraftToFields(recipeDraft) : null;
+    if (recipe && !recipe.ok) {
+      Toast.show({
+        type: 'error',
+        text1: t('recipes.errors.title', {
+          defaultValue: 'Check the recipe',
+        }),
+        text2: recipeErrorText(recipe.error),
+      });
+      return;
+    }
+
     try {
       const payload = {
         name: trimmedMealName,
@@ -541,6 +676,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         serving_size: parsedServingSize,
         serving_unit: servingUnit,
         total_servings: parsedTotalServings,
+        ...recipe?.fields,
         foods: ingredients.map(mealIngredientToPayload),
       };
 
@@ -573,28 +709,50 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   const isSaving = isPending || isUpdatePending;
 
-  const header = useScreenHeader({
-    topInset: 'android-only',
-    title: isEditMode
-      ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
-      : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' }),
-    left: {
-      kind: 'dismiss',
-      onPress: () => navigation.goBack(),
-      disabled: isSaving,
-      identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
-    },
-    right: {
-      kind: 'primary',
-      label: t('common.save', { defaultValue: 'Save' }),
-      busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
-      busy: isSaving,
-      disabled: isSaving,
-      placement: 'native-only',
-      onPress: () => void handleSaveMeal(),
-      identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
-    },
-  });
+  // Keep this draft and its focus handler alive while the picker is on top.
+  // A selection returning after a preference refresh belongs to this meal.
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
+    return (
+      <RecipeBookOffView
+        modal
+        paused
+        onDiscardChanges={
+          importedRecipe ? undefined : () => setRecipeDraft(initialRecipe)
+        }
+      />
+    );
+  }
+
+  const header = (
+    <MealFormHeader
+      topInset="android-only"
+      title={
+        isEditMode
+          ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
+          : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' })
+      }
+      left={{
+        kind: 'dismiss',
+        onPress: () => navigation.goBack(),
+        disabled: isSaving,
+        identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
+      }}
+      right={{
+        kind: 'primary',
+        label: t('common.save', { defaultValue: 'Save' }),
+        busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
+        busy: isSaving,
+        disabled: isSaving,
+        placement: 'native-only',
+        onPress: () => void handleSaveMeal(),
+        identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
+      }}
+    />
+  );
 
   if (isEditMode && isEditMealLoading && !editMeal) {
     return (
@@ -689,12 +847,24 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
                     })}{' '}
                     *
                   </Text>
-                  <FormInput
+                  <StepperInput
                     placeholder="1"
                     value={totalServingsText}
                     onChangeText={updateTotalServings}
+                    onDecrement={() => stepTotalServings(-1)}
+                    onIncrement={() => stepTotalServings(1)}
                     keyboardType="decimal-pad"
-                    returnKeyType="done"
+                    accessibilityLabels={{
+                      decrement: t('mealBuilder.fewerServings', {
+                        defaultValue: 'Fewer servings',
+                      }),
+                      input: t('mealBuilder.totalServings', {
+                        defaultValue: 'Total Servings',
+                      }),
+                      increment: t('mealBuilder.moreServings', {
+                        defaultValue: 'More servings',
+                      }),
+                    }}
                   />
                 </>
               ) : (
@@ -785,10 +955,54 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           )}
         </View>
 
+        {ingredients.length > 0 ? (
+          <MealNutritionCard
+            totals={
+              showNetCarbs
+                ? {
+                    ...totals,
+                    carbs: toDisplayCarbs(
+                      totals.carbs,
+                      totals.fiber,
+                      'excluding_fiber'
+                    ),
+                  }
+                : totals
+            }
+            servings={totalServingsCount}
+          />
+        ) : null}
+
         <View className="bg-surface rounded-xl p-4 gap-3 shadow-sm">
-          <Text className="text-text-primary text-lg font-semibold">
-            {t('mealBuilder.foodsInMeal', { defaultValue: 'Foods in Meal' })}
-          </Text>
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2">
+              <Text className="text-text-primary text-lg font-semibold">
+                {t('mealBuilder.ingredientsTitle', {
+                  defaultValue: 'Ingredients',
+                })}
+              </Text>
+              {ingredients.length > 0 ? (
+                <View className="rounded-full bg-raised px-2 py-0.5">
+                  <Text className="text-xs font-semibold text-text-secondary">
+                    {formatLocalizedNumber(ingredients.length)}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Button
+              variant="ghost"
+              onPress={openIngredientPicker}
+              className="min-h-11 flex-row items-center gap-1.5 px-2"
+              accessibilityLabel={t('mealBuilder.addFood', {
+                defaultValue: 'Add Food',
+              })}
+            >
+              <Icon name="add" size={16} color={accentColor} />
+              <Text className="text-accent-primary text-sm font-semibold">
+                {t('mealBuilder.addFood', { defaultValue: 'Add Food' })}
+              </Text>
+            </Button>
+          </View>
 
           {ingredients.length > 0 ? (
             <View>
@@ -944,120 +1158,51 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
             </View>
           ) : null}
 
-          <View className="items-center pt-1">
-            <Button
-              variant="ghost"
-              onPress={openIngredientPicker}
-              className="min-h-11 flex-row items-center gap-1.5 rounded-xl px-3 py-2"
-              accessibilityLabel={t('mealBuilder.addFood', {
-                defaultValue: 'Add Food',
-              })}
-            >
-              <Icon name="add" size={16} color={accentColor} />
-              <Text className="text-accent-primary text-sm font-semibold">
-                {t('mealBuilder.addFood', { defaultValue: 'Add Food' })}
-              </Text>
-            </Button>
-          </View>
+          <ImportedIngredientsList
+            ingredients={ingredientsToMatch}
+            onMatch={matchImportedLine}
+            onSkip={skipImportedLine}
+          />
 
-          {ingredients.length > 0 ? (
-            <View className="bg-raised rounded-lg p-4 gap-4">
-              <View className="gap-2">
-                <View className="flex-row items-center justify-between">
-                  <Text className="text-text-secondary text-base font-medium">
-                    {t('mealBuilder.mealTotal', { defaultValue: 'Meal total' })}
-                  </Text>
-                  <Text className="text-text-primary text-base font-semibold text-right">
-                    {formatCaloriesDisplay(
-                      energyFromKcal(totals.calories, energyUnit)
-                    )}{' '}
-                    {energyUnitLabel(energyUnit, t)}
-                  </Text>
-                </View>
-                <View className="flex-row items-start gap-2 mt-1">
-                  <MacroStat
-                    color={proteinColor}
-                    value={formatMacroDisplay(totals.protein)}
-                    label={proteinLabel}
-                  />
-                  <MacroStat
-                    color={carbsColor}
-                    value={formatMacroDisplay(
-                      showNetCarbs
-                        ? toDisplayCarbs(
-                            totals.carbs,
-                            totals.fiber,
-                            'excluding_fiber'
-                          )
-                        : totals.carbs
-                    )}
-                    label={carbsLabel}
-                  />
-                  <MacroStat
-                    color={fatColor}
-                    value={formatMacroDisplay(totals.fat)}
-                    label={fatLabel}
-                  />
-                </View>
-              </View>
-              {showPerServing ? (
-                <View className="gap-2">
-                  <View className="flex-row items-center justify-between">
-                    <Text className="text-text-secondary text-base font-medium">
-                      {t('mealBuilder.perServing', {
-                        defaultValue: 'Per serving',
-                      })}
-                    </Text>
-                    <Text className="text-text-primary text-base font-semibold text-right">
-                      {formatCaloriesDisplay(
-                        energyFromKcal(
-                          totals.calories / totalServingsCount,
-                          energyUnit
-                        )
-                      )}{' '}
-                      {energyUnitLabel(energyUnit, t)}
-                    </Text>
-                  </View>
-                  <View className="flex-row items-start gap-2 mt-1">
-                    <MacroStat
-                      color={proteinColor}
-                      value={formatMacroDisplay(
-                        totals.protein / totalServingsCount
-                      )}
-                      label={proteinLabel}
-                    />
-                    <MacroStat
-                      color={carbsColor}
-                      value={formatMacroDisplay(
-                        (showNetCarbs
-                          ? toDisplayCarbs(
-                              totals.carbs,
-                              totals.fiber,
-                              'excluding_fiber'
-                            )
-                          : totals.carbs) / totalServingsCount
-                      )}
-                      label={carbsLabel}
-                    />
-                    <MacroStat
-                      color={fatColor}
-                      value={formatMacroDisplay(
-                        totals.fat / totalServingsCount
-                      )}
-                      label={fatLabel}
-                    />
-                  </View>
-                </View>
-              ) : null}
-            </View>
+          {ingredients.length === 0 ? (
+            <Text className="text-sm text-text-secondary">
+              {t('mealBuilder.noIngredients', {
+                defaultValue:
+                  'Add the foods that go into this meal. Its nutrition is worked out from them.',
+              })}
+            </Text>
           ) : null}
 
-          {/*
-            Last, after the ingredients and nutrition totals: those are what
-            this screen is for, and a full recipe above them would push them
-            off-screen.
-          */}
-          <View className="mt-4">
+          {showRecipeBook && formUntouched ? (
+            <Button
+              variant="secondary"
+              onPress={() => navigation.replace('RecipeSourceImport')}
+              className="flex-row items-center justify-center gap-2"
+            >
+              <Icon name="link" size={16} color={accentColor} />
+              <Text className="text-accent-primary text-sm font-semibold">
+                {t('mealBuilder.importRecipe', {
+                  defaultValue: 'Import a recipe from a link, text or photo',
+                })}
+              </Text>
+            </Button>
+          ) : null}
+        </View>
+
+        {/*
+          Last, after the ingredients and nutrition totals: those are what
+          this screen is for, and a full recipe above them would push them
+          off-screen.
+        */}
+        <View className="bg-surface rounded-xl p-4 shadow-sm">
+          {showRecipeBook && (
+            <RecipeDetailsFields
+              value={recipeDraft}
+              onChange={setRecipeDraft}
+            />
+          )}
+
+          <View className={showRecipeBook ? 'mt-4' : undefined}>
             <MarkdownNotesField
               images={usableFoodImages(editMeal?.images)}
               value={notes}
@@ -1072,6 +1217,16 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           </View>
         </View>
       </ScrollView>
+
+      <AddIngredientSheet
+        ref={addIngredientSheet}
+        onAdd={addFromSheet}
+        onMoreSources={openFullFoodSearch}
+        onScan={openScanner}
+        onClose={() => {
+          matchingLine.current = null;
+        }}
+      />
 
       {!usesNativeHeader && (
         /* Sticky footer */

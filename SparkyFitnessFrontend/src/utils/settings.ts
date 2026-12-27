@@ -18,6 +18,7 @@ export const providerRequirements: Record<string, string[]> = {
   googlehealth: ['app_id', 'app_key'],
   garmin: ['app_id', 'app_key'],
   polar: ['app_id', 'app_key'],
+  huawei: ['app_id', 'app_key'],
   strava: ['app_id', 'app_key'],
   usda: ['app_key'],
   hevy: ['app_key'],

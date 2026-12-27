@@ -41,6 +41,18 @@ vi.mock('../models/workoutPresetRepository.js', () => ({
 vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
   getWorkoutPlanTemplateById: vi.fn(),
 }));
+vi.mock('../ai/checkinOverrides.js', () => ({
+  findReplacedCheckinValues: vi.fn(),
+}));
+vi.mock('../services/goalService.js', () => ({
+  default: { getUserGoals: vi.fn() },
+}));
+vi.mock('../models/goalRepository.js', () => ({
+  default: { getGoalTimeline: vi.fn() },
+}));
+vi.mock('../services/preferenceService.js', () => ({
+  default: { getUserPreferences: vi.fn() },
+}));
 beforeEach(() => vi.resetAllMocks());
 it('describes a food entry from its saved snapshot, never model text', async () => {
   vi.mocked(foodRepository.getFoodEntryById).mockResolvedValue({
@@ -102,7 +114,7 @@ it('summarises an update_food_variant that rewrites diary entries', async () => 
       { action: 'update_food_variant', food_id: 'food', calories: 1 },
       'owner'
     )
-  ).toBeUndefined();
+  ).toEqual({ text: 'Change Skyr', kind: 'change' });
 });
 it('describes medication entries under the same user context', async () => {
   vi.mocked(getEntryById).mockResolvedValue({

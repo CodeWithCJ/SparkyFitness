@@ -4,6 +4,10 @@ import express from 'express';
 import { z } from 'zod';
 import globalSettingsRepository from '../models/globalSettingsRepository.js';
 import { log } from '../config/logging.js';
+import {
+  TURN_ON_MFA_REQUIREMENT_REFUSED,
+  refusesTurningOnMfaRequirement,
+} from '../utils/mfaRequirement.js';
 import { isAdmin, authenticate } from '../middleware/authMiddleware.js';
 import {
   getOpenFoodFactsAdminSyncStatus,
@@ -16,6 +20,7 @@ const globalSettingsUpdateSchema = z
     mcp_oauth_allowed_redirect_uris: z
       .array(mcpOAuthAllowedRedirectUriSchema)
       .optional(),
+    is_mfa_mandatory: z.boolean().nullish(),
   })
   .passthrough();
 
@@ -77,6 +82,8 @@ router.get('/', isAdmin, async (req, res) => {
  *     responses:
  *       200:
  *         description: Settings updated successfully.
+ *       409:
+ *         description: is_mfa_mandatory turned on by an admin who has not set up two-step sign-in (code MFA_REQUIRED_FOR_ADMIN).
  */
 router.put('/', isAdmin, async (req, res) => {
   try {
@@ -86,6 +93,15 @@ router.put('/', isAdmin, async (req, res) => {
         message: 'Invalid global settings',
         errors: parsed.error.issues.map((issue) => issue.message),
       });
+    }
+
+    if (
+      await refusesTurningOnMfaRequirement(
+        { ...req.user, id: req.authenticatedUserId },
+        parsed.data.is_mfa_mandatory
+      )
+    ) {
+      return res.status(409).json(TURN_ON_MFA_REQUIREMENT_REFUSED);
     }
 
     const newSettings = await saveGlobalSettingsWithOpenFoodFactsSync(

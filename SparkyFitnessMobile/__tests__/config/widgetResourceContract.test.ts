@@ -179,12 +179,13 @@ describe('Android widget localization contract', () => {
       }
     });
 
-    it('discovers every shipped locale and the source widget resource directory', () => {
+    it('discovers the source directory and only shipped locale directories', () => {
       // The source locale must always have a widget resource directory.
       expect(WIDGET_LOCALE_DIRS.has(SOURCE_LOCALE)).toBe(true);
-      // Every shipped locale must have a corresponding Android widget resource directory.
-      for (const locale of Object.keys(SHIPPED_LOCALES)) {
-        expect(WIDGET_LOCALE_DIRS.has(locale)).toBe(true);
+      // A newly registered locale has no directory until the translation sync
+      // brings it, but a directory must never exist for an unshipped locale.
+      for (const locale of WIDGET_LOCALE_DIRS.keys()) {
+        expect(Object.keys(SHIPPED_LOCALES)).toContain(locale);
       }
     });
 
@@ -389,11 +390,14 @@ describe('Android widget localization contract', () => {
       // water widget's buttons, worker and receiver take the same lock.
       expect(
         moduleSrc.match(/moduleScope\.launch\(snapshotWrites\)/g)
-      ).toHaveLength(4);
+      ).toHaveLength(5);
       expect(
         moduleSrc.match(/WidgetSnapshotLock\.mutex\.withLock \{/g)
-      ).toHaveLength(4);
+      ).toHaveLength(5);
       expect(moduleSrc).not.toMatch(/= Mutex\(\)/);
+      // The fasting and medication data, names included, goes too.
+      expect(moduleSrc).toMatch(/\+ clearTrackerWidgets\(ctx\)/);
+      expect(moduleSrc).toMatch(/TrackerWidgetStore\.clear\(ctx\)/);
 
       // A live Glance session reads the stored copy at composition instead of
       // one captured at its start, which would bring a cleared snapshot back.

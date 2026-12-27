@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { getLocalizedMealLabel } from '../constants/meals';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
@@ -188,10 +189,13 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
           selection.ingredientIndex >= 0 &&
           selection.ingredientIndex < next.length
         ) {
-          next[selection.ingredientIndex] = ingredient;
+          next[selection.ingredientIndex] = {
+            ...ingredient,
+            food_entry_id: current[selection.ingredientIndex]?.food_entry_id,
+          };
           return next;
         }
-        next.push(ingredient);
+        next.push({ ...ingredient, food_entry_id: null });
         return next;
       });
       setFoodsTouched(true);
@@ -798,6 +802,11 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
             </Button>
           </View>
         </View>
+
+        {/* The post is built from what is saved, not from unsaved edits. */}
+        {meal && !dirty ? (
+          <ShareToSocialRow kind="meal" id={meal.id} label={meal.name} />
+        ) : null}
 
         {/* Delete meal */}
         <Button

@@ -8,6 +8,7 @@ import {
 } from '@workspace/shared';
 import { fetchWeatherConditions } from '../services/api/weatherApi';
 import { addLog } from '../services/LogService';
+import { getLastKnownPosition } from '../services/location/deviceLocation';
 import { weatherConditionsQueryKey } from './queryKeys';
 import { useRefetchOnForeground } from './useRefetchOnForeground';
 
@@ -31,10 +32,8 @@ async function readLastKnownPlace(): Promise<Place | null | undefined> {
   try {
     const permission = await Location.getForegroundPermissionsAsync();
     if (!permission.granted) return null;
-    const last = await Location.getLastKnownPositionAsync();
-    return last
-      ? { lat: last.coords.latitude, lon: last.coords.longitude }
-      : null;
+    const last = await getLastKnownPosition();
+    return last ? { lat: last.latitude, lon: last.longitude } : null;
   } catch (error) {
     addLog(`[Heat] Could not read the last known place: ${error}`, 'DEBUG');
     return undefined;

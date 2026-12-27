@@ -42,7 +42,23 @@ function wrapDatabase(database: SQLite.SQLiteDatabase): OfflineDb {
     });
     return result as Awaited<ReturnType<typeof task>>;
   };
-  return wrapRunner(database, transaction);
+  // SQLite takes one writer at a time, and a transaction opens a connection of
+  // its own, so a second write fails with "database is locked". Writes take
+  // turns. Inside a transaction, use its `tx`: the outer handle would wait for
+  // the transaction to end.
+  let tail: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(write: () => Promise<T>): Promise<T> => {
+    const run = tail.then(write, write);
+    tail = run.catch(() => {});
+    return run;
+  };
+  const direct = wrapRunner(database, transaction);
+  return {
+    ...direct,
+    exec: (sql) => inTurn(() => direct.exec(sql)),
+    run: (sql, params) => inTurn(() => direct.run(sql, params)),
+    transaction: (task) => inTurn(() => transaction(task)),
+  };
 }
 
 let opening: Promise<OfflineDb> | null = null;

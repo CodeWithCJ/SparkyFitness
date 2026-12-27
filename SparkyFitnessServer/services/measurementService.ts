@@ -1,6 +1,7 @@
 import { log } from '../config/logging.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
-import { getClient } from '../db/poolManager.js';
+import { withTransaction } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
   type CreateCustomCategoryData,
@@ -8,7 +9,10 @@ import measurementRepository, {
 } from '../models/measurementRepository.js';
 import habitRepository from '../models/habitRepository.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
-import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import {
+  loadUserTimezone,
+  loadUserTimezoneWithClient,
+} from '../utils/timezoneLoader.js';
 import {
   dayToUtcRange,
   pickMealTypeForTime,
@@ -579,6 +583,15 @@ async function processHealthData(
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
   }
+  // The workouts were replaced above; link again those that came back.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await restoreRememberedCalorieLinks(userId);
+  }
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather
   // than thrown. `errors` and `skipped` are always present (possibly empty).
@@ -1142,54 +1155,44 @@ async function logWaterIntakeAmount(
       }
     }
 
-    // The itemized log entry and the aggregate it feeds are written in one
-    // transaction, so a replayed clientId can never read totals from a commit
-    // whose aggregate update didn't happen. The aggregate update is a
-    // from-source-of-truth SUM (recomputeWaterAggregate), not an incremental
-    // add, so it stays correct however many times a retried transaction
-    // repeats it.
-    const client = await getClient(authenticatedUserId, actingUserId);
+    // Keep the ledger and its daily aggregate atomic. A losing insert must
+    // finish rollback and release before the independent totals lookup.
+    let replay = false;
     try {
-      await client.query('BEGIN');
-      await measurementRepository.insertWaterIntakeLog(
-        authenticatedUserId,
-        actingUserId,
-        entryDate,
-        waterMl,
-        null,
-        null,
-        source,
-        null,
-        null,
-        null,
-        client,
-        clientId
+      await withTransaction(
+        { targetUserId: authenticatedUserId, actorUserId: actingUserId },
+        async (client) => {
+          await measurementRepository.insertWaterIntakeLog(
+            authenticatedUserId,
+            actingUserId,
+            entryDate,
+            waterMl,
+            null,
+            null,
+            source,
+            null,
+            null,
+            null,
+            client,
+            clientId
+          );
+          await measurementRepository.recomputeWaterAggregate(
+            client,
+            authenticatedUserId,
+            actingUserId,
+            entryDate,
+            source
+          );
+        }
       );
-      await measurementRepository.recomputeWaterAggregate(
-        client,
-        authenticatedUserId,
-        actingUserId,
-        entryDate,
-        source
-      );
-      await client.query('COMMIT');
-    } catch (txError) {
-      await client.query('ROLLBACK');
-      // A copy of this same request committed first (insert and aggregate
-      // landed together, so there is nothing left to repair).
+    } catch (error) {
       if (
-        clientId &&
-        isUniqueViolationOn(txError, WATER_ENTRY_CLIENT_ID_INDEX)
+        !clientId ||
+        !isUniqueViolationOn(error, WATER_ENTRY_CLIENT_ID_INDEX)
       ) {
-        return await hydrationTotalsService.resolveWaterTotalsForDate(
-          authenticatedUserId,
-          actingUserId,
-          entryDate
-        );
+        throw error;
       }
-      throw txError;
-    } finally {
-      client.release();
+      replay = true;
     }
 
     // Return the latest totals through the same owner the GET uses, matching
@@ -1199,7 +1202,7 @@ async function logWaterIntakeAmount(
       actingUserId,
       entryDate
     );
-    if (isUserInitiatedWebhookSource(source)) {
+    if (!replay && isUserInitiatedWebhookSource(source)) {
       emitWebhookEvent(
         authenticatedUserId,
         'water.logged',
@@ -1341,7 +1344,8 @@ async function upsertCheckInMeasurements(
       authenticatedUserId,
       actingUserId,
       entryDate,
-      measurements
+      measurements,
+      'manual'
     );
     if (result && isUserInitiatedWebhookSource(measurements?.source)) {
       emitWebhookEvent(
@@ -1446,7 +1450,8 @@ async function updateCheckInMeasurements(
         authenticatedUserId,
         actingUserId,
         entryDate,
-        updateData
+        updateData,
+        'manual'
       );
     if (!updatedMeasurement) {
       log(
@@ -2636,45 +2641,46 @@ async function updateWaterIntakeLogTime(
     throw new Error('Water intake log entry not found or access denied');
   }
 
-  const client = await getClient(authenticatedUserId);
   try {
-    await client.query('BEGIN');
-
-    const updated = await measurementRepository.updateWaterIntakeLogTime(
-      logId,
-      authenticatedUserId,
-      loggedAt,
-      client
-    );
-    if (!updated) {
-      throw new Error('Water intake log entry not found');
-    }
-
-    if (updated.food_entry_id) {
-      const tz = await loadUserTimezone(authenticatedUserId);
-      const { hour, minute } = instantHourMinute(loggedAt, tz);
-      const entryTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-      const foodUpdated = await foodRepository.updateFoodEntryTime(
-        updated.food_entry_id,
-        authenticatedUserId,
-        entryTime,
-        client
-      );
-      if (!foodUpdated) {
-        throw new Error(
-          `Linked food entry ${updated.food_entry_id} not found or update failed`
+    return await withTransaction(
+      { targetUserId: authenticatedUserId },
+      async (client) => {
+        const updated = await measurementRepository.updateWaterIntakeLogTime(
+          logId,
+          authenticatedUserId,
+          loggedAt,
+          client
         );
-      }
-    }
+        if (!updated) {
+          throw new Error('Water intake log entry not found');
+        }
 
-    await client.query('COMMIT');
-    return updated;
+        if (updated.food_entry_id) {
+          const tz = await loadUserTimezoneWithClient(
+            client,
+            authenticatedUserId
+          );
+          const { hour, minute } = instantHourMinute(loggedAt, tz);
+          const entryTime = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+          const foodUpdated = await foodRepository.updateFoodEntryTime(
+            updated.food_entry_id,
+            authenticatedUserId,
+            entryTime,
+            client
+          );
+          if (!foodUpdated) {
+            throw new Error(
+              `Linked food entry ${updated.food_entry_id} not found or update failed`
+            );
+          }
+        }
+
+        return updated;
+      }
+    );
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
     log('error', `Error updating water intake log time for ${logId}:`, err);
     throw err;
-  } finally {
-    client.release();
   }
 }
 

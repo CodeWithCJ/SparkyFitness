@@ -647,4 +647,14 @@ describe('Clinical Record Parser Service', () => {
       expect(pkg.immunizations).toHaveLength(1);
     });
   });
+
+  it('stops parsing once the elements of one import are used up', () => {
+    const xml = `<ClinicalDocument>${'<a/>'.repeat(20)}</ClinicalDocument>`;
+    const budget = { remaining: 30 };
+    expect(() => extractCcdaXml(xml, undefined, budget)).not.toThrow();
+    expect(budget.remaining).toBeLessThan(30);
+    expect(() => extractCcdaXml(xml, undefined, budget)).toThrow(
+      /exceeds maximum element count/
+    );
+  });
 });

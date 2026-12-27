@@ -1,9 +1,44 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
+import { z } from 'zod';
+import {
+  deleteShare,
+  requestShare,
+  updateShare,
+} from '../../services/familyShareService.js';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
 import authService from '../../services/authService.js';
 import { log } from '../../config/logging.js';
 const router = express.Router();
+const shareRateLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+
+/** Accepts the spaced permission names older clients sent. */
+const permissionsSchema = z
+  .record(z.string(), z.boolean())
+  .transform((value) =>
+    Object.fromEntries(
+      Object.entries(value).map(([key, on]) => [key.replace(/ /g, '_'), on])
+    )
+  );
+const createShareSchema = z.object({
+  owner_user_id: z.uuid().optional(),
+  family_email: z.string().trim().toLowerCase().pipe(z.email()),
+  access_permissions: permissionsSchema,
+  access_end_date: z.string().nullable().optional(),
+});
+const updateShareSchema = z.object({
+  access_permissions: permissionsSchema.optional(),
+  access_end_date: z.string().nullable().optional(),
+  is_active: z.boolean().optional(),
+});
 /**
  * @swagger
  * /identity/users/accessible-users:
@@ -231,43 +266,30 @@ router.get('/family-access', authenticate, async (req, res, next) => {
  */
 router.post(
   '/family-access',
+  shareRateLimit,
   authenticate,
   demoGuard,
-  async (req, res, next) => {
-    const entryData = req.body;
-    // Normalize access_permissions keys (replace spaces with underscores)
-    if (entryData.access_permissions) {
-      const normalizedPermissions = {};
-      for (const [key, value] of Object.entries(entryData.access_permissions)) {
-        // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
-        normalizedPermissions[key.replace(/ /g, '_')] = value;
-      }
-      entryData.access_permissions = normalizedPermissions;
+  async (req, res) => {
+    const input = createShareSchema.safeParse(req.body);
+    if (!input.success) {
+      return res
+        .status(400)
+        .json({ error: 'Family Email and Access Permissions are required.' });
     }
-    if (
-      !entryData.family_user_id ||
-      !entryData.family_email ||
-      !entryData.access_permissions
-    ) {
-      return res.status(400).json({
-        error:
-          'Family User ID, Family Email, and Access Permissions are required.',
-      });
+    if (req.viaApiKey) {
+      return res
+        .status(403)
+        .json({ error: 'This action cannot be done with an API key.' });
     }
-    try {
-      const newEntry = await authService.createFamilyAccessEntry(
-        req.authenticatedUserId || req.userId,
-        entryData
-      );
-      res.status(201).json(newEntry);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      next(error);
-    }
+    const actor = req.authenticatedUserId || req.userId;
+    const { owner_user_id, family_email, ...rest } = input.data;
+    // Status and the other person's id are never taken from the request.
+    const entry = await requestShare(actor, owner_user_id ?? actor, {
+      email: family_email,
+      access_permissions: rest.access_permissions,
+      access_end_date: rest.access_end_date || null,
+    });
+    res.status(201).json(entry);
   }
 );
 /**
@@ -321,48 +343,21 @@ router.post(
  */
 router.put(
   '/family-access/:id',
+  shareRateLimit,
   authenticate,
   demoGuard,
-  async (req, res, next) => {
-    const { id } = req.params;
-    const updateData = req.body;
-    // Normalize access_permissions keys (replace spaces with underscores)
-    if (updateData.access_permissions) {
-      const normalizedPermissions = {};
-      for (const [key, value] of Object.entries(
-        updateData.access_permissions
-      )) {
-        // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
-        normalizedPermissions[key.replace(/ /g, '_')] = value;
-      }
-      updateData.access_permissions = normalizedPermissions;
+  async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    const update = updateShareSchema.safeParse(req.body);
+    if (!id.success || !update.success) {
+      return res.status(400).json({ error: 'Invalid family access update.' });
     }
-    if (!id) {
-      return res.status(400).json({ error: 'Family Access ID is required.' });
-    }
-    try {
-      const updatedEntry = await authService.updateFamilyAccessEntry(
-        req.authenticatedUserId || req.userId,
-        id,
-        updateData
-      );
-      res.status(200).json(updatedEntry);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      if (
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error.message ===
-        'Family access entry not found or not authorized to update.'
-      ) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(404).json({ error: error.message });
-      }
-      next(error);
-    }
+    const entry = await updateShare(
+      req.authenticatedUserId || req.userId,
+      id.data,
+      update.data
+    );
+    res.status(200).json(entry);
   }
 );
 /**
@@ -398,37 +393,18 @@ router.put(
  */
 router.delete(
   '/family-access/:id',
+  shareRateLimit,
   authenticate,
   demoGuard,
-  async (req, res, next) => {
-    const { id } = req.params;
-    if (!id) {
+  async (req, res) => {
+    const id = z.uuid().safeParse(req.params.id);
+    if (!id.success) {
       return res.status(400).json({ error: 'Family Access ID is required.' });
     }
-    try {
-      await authService.deleteFamilyAccessEntry(
-        req.authenticatedUserId || req.userId,
-        id
-      );
-      res
-        .status(200)
-        .json({ message: 'Family access entry deleted successfully.' });
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      if (
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error.message ===
-        'Family access entry not found or not authorized to delete.'
-      ) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(404).json({ error: error.message });
-      }
-      next(error);
-    }
+    await deleteShare(req.authenticatedUserId || req.userId, id.data);
+    res
+      .status(200)
+      .json({ message: 'Family access entry deleted successfully.' });
   }
 );
 export default router;

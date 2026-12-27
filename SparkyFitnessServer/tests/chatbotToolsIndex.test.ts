@@ -38,13 +38,13 @@ const EXPECTED_TOOLS = [
   'sparky_estimate_meal_description',
   'sparky_generate_coaching_plan',
   'sparky_get_30_day_trends',
+  'sparky_get_activity_samples',
   'sparky_get_barcode',
   'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
   'sparky_get_contextual_nudge',
   'sparky_get_daily_exercise_totals',
   'sparky_get_daily_report',
-  'sparky_get_dashboard',
   'sparky_get_day_status',
   'sparky_get_exercise_details',
   'sparky_get_exercise_diary',
@@ -59,13 +59,9 @@ const EXPECTED_TOOLS = [
   'sparky_get_integrations',
   'sparky_get_logging_streak',
   'sparky_get_nutrition_summary',
-  'sparky_get_recent_exercise_entries',
-  'sparky_get_recent_food_entries',
   'sparky_get_report',
   'sparky_get_sleep_science',
   'sparky_get_synced_data',
-  'sparky_list_exercises',
-  'sparky_list_foods',
   'sparky_log_food_photo',
   'sparky_manage_allergens',
   'sparky_manage_checkin',
@@ -101,6 +97,7 @@ const EXPECTED_TOOLS = [
 // photos, sleep science, etc.) since those now live inside those categories.
 const EXPECTED_CORE_TOOLS = [
   'sparky_food_assistant_state',
+  'sparky_get_activity_samples',
   'sparky_get_barcode',
   'sparky_get_blood_alcohol',
   'sparky_get_caffeine_kinetics',
@@ -116,11 +113,7 @@ const EXPECTED_CORE_TOOLS = [
   'sparky_get_food_usage',
   'sparky_get_goal_snapshot',
   'sparky_get_nutrition_summary',
-  'sparky_get_recent_exercise_entries',
-  'sparky_get_recent_food_entries',
   'sparky_get_sleep_science',
-  'sparky_list_exercises',
-  'sparky_list_foods',
   'sparky_manage_allergens',
   'sparky_manage_checkin',
   'sparky_manage_custom_nutrients',
@@ -557,13 +550,17 @@ describe('buildChatToolSurface', () => {
     }
   });
 
-  it('indexes every composed tool name under exactly one category', () => {
+  // The day status is food's, and also what is left of the reports category's
+  // dashboard (#4138), so choosing either one still offers it.
+  it('indexes every composed tool name under one category, the day status under two', () => {
     const { toolNamesByCategory } = buildChatToolSurface('surface-user', 'UTC');
     const indexed = Object.values(toolNamesByCategory).flat();
-    // Every domain tool (i.e. every tool except the escalation tool) is
-    // indexed exactly once.
-    expect(indexed.sort()).toEqual(EXPECTED_TOOLS.slice().sort());
-    expect(new Set(indexed).size).toBe(indexed.length);
+    // Every domain tool, i.e. every tool except the escalation tool.
+    expect(indexed.sort()).toEqual(
+      [...EXPECTED_TOOLS, 'sparky_get_day_status'].sort()
+    );
+    expect(toolNamesByCategory.food).toContain('sparky_get_day_status');
+    expect(toolNamesByCategory.reports).toContain('sparky_get_day_status');
   });
 
   it('memoizes per user/tz and returns a fresh surface for a different key', () => {

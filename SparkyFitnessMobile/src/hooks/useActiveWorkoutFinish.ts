@@ -1,3 +1,4 @@
+import { sendWorkoutEvent } from '../services/api/workoutEventsApi';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Keyboard, Platform } from 'react-native';
@@ -6,17 +7,22 @@ import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import type { PresetSessionResponse } from '@workspace/shared';
 import type { WorkoutDurationSheetRef } from '../components/WorkoutDurationSheet';
-import type {
-  ActiveWorkoutRunKey,
-  CompletedSetMap,
-} from '../stores/activeWorkoutStore';
 import {
   activeWorkoutRunKey,
+  type ActiveWorkoutRunKey,
+  type ActiveWorkoutState,
+  type CompletedSetMap,
   useActiveWorkoutStore,
 } from '../stores/activeWorkoutStore';
 import { ApiError } from '../services/api/errors';
 import { getWorkout, updateWorkout } from '../services/api/exerciseApi';
 import { checkServerConnection } from '../services/api/healthDataApi';
+import {
+  getAllServerConfigs,
+  getActiveServerConfig,
+  getActiveServerConfigId,
+  type ServerConfig,
+} from '../services/storage';
 import { queueActiveWorkoutForUpload } from '../offline/workoutHandOver';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
 import { normalizeDate } from '../utils/dateUtils';
@@ -36,6 +42,53 @@ interface UseActiveWorkoutFinishArgs {
   }) => Promise<boolean>;
   durationSheetRef: React.RefObject<WorkoutDurationSheetRef | null>;
   safeGoBack: () => void;
+}
+
+const finishingWorkoutRuns = new Set<string>();
+const emittedWorkoutCompletionRuns = new Set<string>();
+const COMPLETION_RUN_MEMORY = 50;
+
+function workoutFinishRunKey(
+  state: Pick<ActiveWorkoutState, 'sessionId' | 'runId' | 'startedAt'>
+): string {
+  return `${state.sessionId ?? ''}|${String(activeWorkoutRunKey(state) ?? '')}`;
+}
+
+function rememberWorkoutCompletionRun(key: string): void {
+  emittedWorkoutCompletionRuns.add(key);
+  if (emittedWorkoutCompletionRuns.size <= COMPLETION_RUN_MEMORY) return;
+  const oldest = emittedWorkoutCompletionRuns.values().next().value;
+  if (oldest !== undefined) emittedWorkoutCompletionRuns.delete(oldest);
+}
+
+export function __resetActiveWorkoutFinishForTests(): void {
+  finishingWorkoutRuns.clear();
+  emittedWorkoutCompletionRuns.clear();
+}
+
+/** Resolves the server config a finished workout belongs to, without falling
+ * back to another active server when its own config is missing or unreadable. */
+async function resolveWorkoutServerConfig(
+  sourceServerConfigId: string | null
+): Promise<{ resolved: boolean; config?: ServerConfig }> {
+  if (sourceServerConfigId == null) return { resolved: true };
+  try {
+    const active = await getActiveServerConfig();
+    if (active?.id === sourceServerConfigId) {
+      return { resolved: true, config: active };
+    }
+  } catch {
+    // Fall through and try the saved config list.
+  }
+  try {
+    const configs = await getAllServerConfigs();
+    const match = configs.find((config) => config.id === sourceServerConfigId);
+    return match != null
+      ? { resolved: true, config: match }
+      : { resolved: false };
+  } catch {
+    return { resolved: false };
+  }
 }
 
 export function useActiveWorkoutFinish({
@@ -97,25 +150,46 @@ export function useActiveWorkoutFinish({
      * the queue resends it, recognises the phone's own earlier save, and
      * otherwise asks which copy to keep in Settings > Offline.
      */
-    async function finishOffline(keepOnPhone = false): Promise<boolean> {
+    async function finishOffline(
+      keepOnPhone = false,
+      expectedRunKey?: string
+    ): Promise<boolean> {
+      const finishedWorkout = useActiveWorkoutStore.getState();
+      const finishedRunKey =
+        expectedRunKey ?? workoutFinishRunKey(finishedWorkout);
+      const liveRunIsFinished = (): boolean =>
+        workoutFinishRunKey(useActiveWorkoutStore.getState()) ===
+        finishedRunKey;
+      if (!liveRunIsFinished()) return true;
       // A workout the server has never accepted (started offline, or refused
       // by a server too old for it) is always kept by queueing it: retrying
       // here could not succeed, and Discard would lose the whole workout.
-      const neverReachedServer =
-        useActiveWorkoutStore.getState().pendingCreate != null;
-      if (
-        !keepOnPhone &&
-        !neverReachedServer &&
-        (await checkServerConnection())
-      ) {
-        return false;
+      const neverReachedServer = finishedWorkout.pendingCreate != null;
+      if (!keepOnPhone && !neverReachedServer) {
+        try {
+          if (await checkServerConnection()) return !liveRunIsFinished();
+        } catch {
+          return !liveRunIsFinished();
+        }
       }
+      if (!liveRunIsFinished()) return true;
+      if (
+        finishedWorkout.sourceServerConfigId != null &&
+        (await getActiveServerConfigId().catch(() => null)) !==
+          finishedWorkout.sourceServerConfigId
+      ) {
+        return !liveRunIsFinished();
+      }
+      if (!liveRunIsFinished()) return true;
+      const finishedAtMs = Date.now();
       const queued = await queueActiveWorkoutForUpload({
-        finishedAt: new Date().toISOString(),
+        finishedAt: new Date(finishedAtMs).toISOString(),
       });
-      if (queued == null) return false;
+      if (queued == null) return !liveRunIsFinished();
+      if (!liveRunIsFinished()) return true;
       const celebration = buildWorkoutCelebration(
-        useActiveWorkoutStore.getState()
+        finishedWorkout,
+        finishedAtMs
       );
       useActiveWorkoutStore.getState().clearWorkout();
       Toast.show({
@@ -140,8 +214,8 @@ export function useActiveWorkoutFinish({
       return true;
     }
 
-    async function keepOnPhone(): Promise<void> {
-      if (await finishOffline(true)) return;
+    async function keepOnPhone(runKey?: string): Promise<void> {
+      if (await finishOffline(true, runKey)) return;
       Toast.show({
         type: 'error',
         text1: t('workout.saveError', {
@@ -151,9 +225,41 @@ export function useActiveWorkoutFinish({
     }
 
     async function attempt(save = flush): Promise<void> {
+      const runKey = workoutFinishRunKey(useActiveWorkoutStore.getState());
+      if (finishingWorkoutRuns.has(runKey)) return;
+      finishingWorkoutRuns.add(runKey);
+      try {
+        await finishAttempt(save, runKey);
+      } finally {
+        finishingWorkoutRuns.delete(runKey);
+      }
+    }
+
+    async function finishAttempt(
+      save: () => Promise<boolean>,
+      runKey: string
+    ): Promise<void> {
       const ok = await save();
+      // Another run may have replaced this workout while the flush was
+      // pending; never queue, stamp, emit or clear that replacement.
+      if (workoutFinishRunKey(useActiveWorkoutStore.getState()) !== runKey) {
+        Toast.show({
+          type: 'error',
+          text1: t('workout.finishReplacedTitle', {
+            defaultValue: 'Earlier workout not finished',
+          }),
+          text2: t('workout.finishReplacedMessage', {
+            defaultValue:
+              'Another workout started before this one could be finished.',
+          }),
+        });
+        return;
+      }
       if (!ok) {
-        if (await finishOffline()) return;
+        if (await finishOffline(false, runKey)) return;
+        if (workoutFinishRunKey(useActiveWorkoutStore.getState()) !== runKey) {
+          return;
+        }
         if (wasLastFailureConflict?.()) {
           const conflictState = useActiveWorkoutStore.getState();
           const conflictSessionId = conflictState.sessionId;
@@ -189,7 +295,7 @@ export function useActiveWorkoutFinish({
                 text: t('workout.keepOnPhone', {
                   defaultValue: 'Keep on this phone',
                 }),
-                onPress: () => void keepOnPhone(),
+                onPress: () => void keepOnPhone(runKey),
               },
               {
                 text: t('common.discardChanges', {
@@ -227,7 +333,7 @@ export function useActiveWorkoutFinish({
               text: t('workout.keepOnPhone', {
                 defaultValue: 'Keep on this phone',
               }),
-              onPress: () => void keepOnPhone(),
+              onPress: () => void keepOnPhone(runKey),
             },
             {
               text: t('common.discardChanges', {
@@ -259,17 +365,33 @@ export function useActiveWorkoutFinish({
       // newer session that another device resumed or edited in between: the
       // server refuses with 409, the revision is refreshed once, and a stamp
       // that still fails falls back to the retry alert below.
-      const sessionId = useActiveWorkoutStore.getState().sessionId;
+      const finishedWorkout = useActiveWorkoutStore.getState();
+      const { sessionId } = finishedWorkout;
+      const finishedRunKey = workoutFinishRunKey(finishedWorkout);
+      const liveRunIsFinished = (): boolean =>
+        workoutFinishRunKey(useActiveWorkoutStore.getState()) ===
+        finishedRunKey;
+      const finishedAtMs = Date.now();
+      const finishedAt = new Date(finishedAtMs).toISOString();
       if (sessionId != null) {
+        const { resolved: serverConfigResolved, config: finishedServerConfig } =
+          await resolveWorkoutServerConfig(
+            finishedWorkout.sourceServerConfigId
+          );
         const stampFinished = async (): Promise<boolean> => {
-          let revision = useActiveWorkoutStore.getState().session?.revision;
+          if (!serverConfigResolved) return false;
+          let revision = finishedWorkout.session?.revision;
           // A session restored from storage can lack the revision, and a
           // clean flush never fetches it: fetch the server's current one
           // first so this stamp is guarded too. Refuse rather than stamp
           // unguarded.
           if (revision == null) {
             try {
-              revision = (await getWorkout(sessionId)).revision;
+              revision = (
+                finishedServerConfig
+                  ? await getWorkout(sessionId, finishedServerConfig)
+                  : await getWorkout(sessionId)
+              ).revision;
             } catch {
               return false;
             }
@@ -277,10 +399,21 @@ export function useActiveWorkoutFinish({
           }
           for (let stampAttempt = 0; stampAttempt < 2; stampAttempt += 1) {
             try {
-              await updateWorkout(sessionId, {
-                finished_at: new Date().toISOString(),
-                revision,
-              });
+              if (finishedServerConfig) {
+                await updateWorkout(
+                  sessionId,
+                  {
+                    finished_at: finishedAt,
+                    revision,
+                  },
+                  finishedServerConfig
+                );
+              } else {
+                await updateWorkout(sessionId, {
+                  finished_at: finishedAt,
+                  revision,
+                });
+              }
               return true;
             } catch (error) {
               if (
@@ -292,7 +425,11 @@ export function useActiveWorkoutFinish({
                 // save: adopt the server's current revision and retry once
                 // instead of presenting the stale revision again.
                 try {
-                  revision = (await getWorkout(sessionId)).revision;
+                  revision = (
+                    finishedServerConfig
+                      ? await getWorkout(sessionId, finishedServerConfig)
+                      : await getWorkout(sessionId)
+                  ).revision;
                   // A session without a revision cannot be guarded:
                   // refuse instead of stamping unguarded.
                   if (revision == null) return false;
@@ -309,12 +446,16 @@ export function useActiveWorkoutFinish({
         // Capture the entry date before the async stamp: the store must
         // not be re-read afterwards, when the session may have been
         // swapped mid-stamp.
-        const entryDate = useActiveWorkoutStore.getState().session?.entry_date;
+        const entryDate = finishedWorkout.session?.entry_date;
         const stamped = await stampFinished();
         if (!stamped) {
+          // A replaced run must not be queued, cleared or asked about; this
+          // finish belongs to the run that started before the stamp.
+          if (!liveRunIsFinished()) return;
           // The sets reached the server but the connection went before the
           // finish did: queue the finish instead of asking for a retry.
-          if (await finishOffline()) return;
+          if (await finishOffline(false, finishedRunKey)) return;
+          if (!liveRunIsFinished()) return;
           Alert.alert(
             t('workout.finishStampFailedTitle', {
               defaultValue: 'Could not mark the workout as finished',
@@ -343,10 +484,20 @@ export function useActiveWorkoutFinish({
           invalidateExerciseCache(queryClient, normalizeDate(entryDate));
         }
       }
+      if (
+        sessionId != null &&
+        !emittedWorkoutCompletionRuns.has(finishedRunKey)
+      ) {
+        rememberWorkoutCompletionRun(finishedRunKey);
+        sendWorkoutEvent(finishedWorkout, 'workout.completed', finishedAtMs);
+      }
+      if (!liveRunIsFinished()) return;
+      const activeWorkout = useActiveWorkoutStore.getState();
       const celebration = buildWorkoutCelebration(
-        useActiveWorkoutStore.getState()
+        finishedWorkout,
+        finishedAtMs
       );
-      useActiveWorkoutStore.getState().clearWorkout();
+      activeWorkout.clearWorkout();
       if (celebration != null) {
         navigation.replace('WorkoutComplete', {
           ...celebration,

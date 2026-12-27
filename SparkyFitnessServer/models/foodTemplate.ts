@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -41,56 +42,47 @@ async function deleteFoodEntriesByMealPlanId(mealPlanId: any, userId: any) {
   }
 }
 
-async function deleteFoodEntriesByTemplateId(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  templateId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  today: any
+async function deleteFoodEntriesByTemplateIdWithClient(
+  client: PoolClient,
+  templateId: string,
+  userId: string,
+  today: string
 ) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const params = [templateId, userId, today];
-    // Only delete from today onwards
-    const query =
-      'DELETE FROM food_entries WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3';
-    // 1. Identify food_entry_meals to delete (orphaned by this operation)
-    const entryMealsQuery = `
+  const params = [templateId, userId, today];
+  // Only delete from today onwards
+  const query =
+    'DELETE FROM food_entries WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3';
+  // 1. Identify food_entry_meals to delete (orphaned by this operation)
+  const entryMealsQuery = `
       SELECT DISTINCT food_entry_meal_id
       FROM food_entries
       WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3 AND food_entry_meal_id IS NOT NULL
     `;
-    const entryMealsResult = await client.query(entryMealsQuery, params);
-
-    const entryMealIds = entryMealsResult.rows.map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => r.food_entry_meal_id
+  const entryMealsResult = await client.query<{ food_entry_meal_id: string }>(
+    entryMealsQuery,
+    params
+  );
+  const entryMealIds = entryMealsResult.rows.map((r) => r.food_entry_meal_id);
+  // 2. Delete the food entries
+  const result = await client.query(query, params);
+  // 3. Delete the orphaned food_entry_meals. What is left in them was moved to a
+  // past day or added by hand, so it is detached first and stays in the diary.
+  if (entryMealIds.length > 0) {
+    await client.query(
+      `UPDATE food_entries SET food_entry_meal_id = NULL
+        WHERE food_entry_meal_id = ANY($1::uuid[])`,
+      [entryMealIds]
     );
-    // 2. Delete the food entries
-    const result = await client.query(query, params);
-    // 3. Delete the orphaned food_entry_meals
-    if (entryMealIds.length > 0) {
-      await client.query(
-        'DELETE FROM food_entry_meals WHERE id = ANY($1::uuid[])',
-        [entryMealIds]
-      );
-      log(
-        'info',
-        `Deleted ${entryMealIds.length} orphaned food_entry_meals for template ${templateId}`
-      );
-    }
-    return result.rowCount;
-  } catch (error) {
+    await client.query(
+      'DELETE FROM food_entry_meals WHERE id = ANY($1::uuid[])',
+      [entryMealIds]
+    );
     log(
-      'error',
-      `Error deleting food entries for template ${templateId}:`,
-      error
+      'info',
+      `Deleted ${entryMealIds.length} orphaned food_entry_meals for template ${templateId}`
     );
-    throw error;
-  } finally {
-    client.release();
   }
+  return result.rowCount;
 }
 
 async function createFoodEntriesFromTemplate(
@@ -476,10 +468,9 @@ async function createFoodEntriesFromTemplate(
   }
 }
 export { deleteFoodEntriesByMealPlanId };
-export { deleteFoodEntriesByTemplateId };
+export { deleteFoodEntriesByTemplateIdWithClient };
 export { createFoodEntriesFromTemplate };
 export default {
   deleteFoodEntriesByMealPlanId,
-  deleteFoodEntriesByTemplateId,
   createFoodEntriesFromTemplate,
 };

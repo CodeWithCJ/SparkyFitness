@@ -5,7 +5,13 @@ import uvicorn
 from dotenv import load_dotenv  # Import load_dotenv
 from routes import router as garmin_router
 
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(
+    level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO)
+)
+# Keep HTTP client and Garmin library loggers quiet: their request lines can
+# carry login tickets, even when this service runs at DEBUG.
+for _noisy in ("urllib3", "requests", "garminconnect", "garth", "httpx", "httpcore"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 load_dotenv()

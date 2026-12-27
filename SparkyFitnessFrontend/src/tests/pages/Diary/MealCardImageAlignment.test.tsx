@@ -89,6 +89,7 @@ const mealCard = (entries: FoodEntry[], client: QueryClient) => {
   const props: ComponentProps<typeof MealCard> = {
     meal: {
       name: 'Breakfast',
+      typeId: 'breakfast-id',
       type: 'breakfast',
       entries,
       selectedDate: '2026-11-17',

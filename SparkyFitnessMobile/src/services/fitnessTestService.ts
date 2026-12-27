@@ -2,13 +2,19 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
   CreateFitnessTestBody,
+  CreateFitnessTestFromActivityBody,
   FitnessTestResponse,
 } from '@workspace/shared';
 import { queryClient } from '../hooks/queryClient';
-import { fitnessTestsQueryKey } from '../hooks/queryKeys';
+import {
+  fitnessTestCandidatesQueryKey,
+  fitnessTestsQueryKey,
+} from '../hooks/queryKeys';
 import {
   createFitnessTest,
+  createFitnessTestFromActivity,
   deleteFitnessTest,
+  fetchFitnessTestCandidatesForActivity,
   fetchFitnessTests,
 } from './api/fitnessTestApi';
 import type { ServerConfig } from './storage';
@@ -55,4 +61,28 @@ export async function saveFitnessTest(
 export async function removeFitnessTest(id: string): Promise<void> {
   await deleteFitnessTest(id);
   await queryClient.invalidateQueries({ queryKey: fitnessTestsQueryKey });
+}
+
+/**
+ * The tests a recorded run can count as (a synced Garmin run: its fastest
+ * 5 km, farthest 12 or 30 minutes), measured on the server from its track.
+ */
+export function useFitnessTestCandidates(
+  exerciseEntryId: string,
+  enabled = true
+) {
+  return useQuery({
+    queryKey: fitnessTestCandidatesQueryKey(exerciseEntryId),
+    queryFn: () => fetchFitnessTestCandidatesForActivity(exerciseEntryId),
+    enabled,
+  });
+}
+
+/** Saves a recorded run as a test and refreshes the tests and the run's candidates. */
+export async function saveFitnessTestFromActivity(
+  body: CreateFitnessTestFromActivityBody
+): Promise<FitnessTestResponse> {
+  const saved = await createFitnessTestFromActivity(body);
+  await queryClient.invalidateQueries({ queryKey: fitnessTestsQueryKey });
+  return saved;
 }

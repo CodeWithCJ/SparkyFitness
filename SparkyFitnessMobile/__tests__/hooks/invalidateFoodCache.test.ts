@@ -38,6 +38,21 @@ describe('invalidateFoodCache', () => {
     }
   );
 
+  test('refreshes both intake and food status after a diary edit', () => {
+    const intake = ['nutritionTrends', '2026-12-01', '2026-12-07'];
+    const status = [
+      'nutritionTrends',
+      'completeness',
+      '2026-12-01',
+      '2026-12-07',
+    ];
+    queryClient.setQueryData(intake, []);
+    queryClient.setQueryData(status, { days: [] });
+    invalidateFoodCache(queryClient, '2026-12-02');
+    expect(queryClient.getQueryState(intake)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(status)?.isInvalidated).toBe(true);
+  });
+
   test('invalidates day-specific queries and foods when entryDate is supplied', () => {
     const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
     const testDate = '2026-09-18';

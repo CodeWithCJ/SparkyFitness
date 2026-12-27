@@ -93,6 +93,10 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: () => false,
 }));
 
+let mockIsChild = false;
+jest.mock('../../src/hooks/useIsChildAccount', () => ({
+  useIsChildAccount: () => mockIsChild,
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
@@ -886,5 +890,21 @@ describe('CalorieSettingsScreen', () => {
       await i18n.changeLanguage('en');
     });
     expect(screen.getByText('Safety Floor')).toBeTruthy();
+  });
+});
+
+describe('child account', () => {
+  afterEach(() => {
+    mockIsChild = false;
+  });
+
+  it('locks the calorie safety floor', () => {
+    mockIsChild = true;
+    const screen = render(
+      <CalorieSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(
+      screen.getByText('Child accounts always keep the standard safety floor.')
+    ).toBeTruthy();
   });
 });

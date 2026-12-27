@@ -2590,16 +2590,33 @@ describe('openFoodFactsService', () => {
       expect(household!.fat).toBe(metric!.fat);
     });
 
-    it('does not add a household variant when auto-scale keeps the 100 g basis', () => {
-      // With auto-scale off the metric variant is 100 g, not the 28 g that
-      // "2 cookies" weigh, so reusing its values would log 100 g as 2 cookies.
+    it('keeps 100 g as the default and scales the servings when auto-scale is off', () => {
+      // Reusing the 100 g values would log 100 g as "2 cookies", so the label
+      // serving is calculated at its own 28 g.
       const result = mapOpenFoodFactsProduct(milanoProduct, {
         autoScale: false,
       });
 
+      expect(result.default_variant).toMatchObject({
+        serving_size: 100,
+        calories: 500,
+        is_default: true,
+      });
+      expect(result.variants).toMatchObject([
+        { serving_size: 100, serving_unit: 'g', calories: 500 },
+        { serving_size: 28, serving_unit: 'g', calories: 140 },
+        { serving_size: 2, serving_unit: 'cookies', calories: 140 },
+      ]);
+      expect(result.variants!.filter((v) => v.is_default)).toHaveLength(1);
+    });
+
+    it('adds no serving with auto-scale off when the stated weight disagrees', () => {
+      const result = mapOpenFoodFactsProduct(
+        { ...milanoProduct, serving_quantity: 30 },
+        { autoScale: false }
+      );
+
       expect(result.variants).toBeUndefined();
-      expect(result.default_variant.serving_size).toBe(100);
-      expect(result.default_variant.calories).toBe(500);
     });
 
     it('reads a serving_quantity sent as text', () => {

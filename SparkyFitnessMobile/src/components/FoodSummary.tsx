@@ -27,6 +27,7 @@ interface FoodSummaryProps {
   renderMealActions?: (group: MealGroup) => React.ReactNode;
   foodEntries: FoodEntry[];
   mealTypes: MealType[];
+  allMealTypes?: MealType[];
   goals?: DailyGoals;
   calorieGoal?: number;
   onAddFood?: () => void;
@@ -244,6 +245,7 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   onAddToMeal,
   foodEntries,
   mealTypes,
+  allMealTypes,
   goals,
   calorieGoal,
   onAddFood,
@@ -254,7 +256,8 @@ const FoodSummary: React.FC<FoodSummaryProps> = ({
   const groups = groupFoodEntriesByMealType(
     foodEntries,
     mealTypes,
-    Boolean(renderMealActions)
+    Boolean(renderMealActions),
+    allMealTypes
   );
   if (groups.length === 0) {
     return <EmptyState onAddFood={onAddFood} />;

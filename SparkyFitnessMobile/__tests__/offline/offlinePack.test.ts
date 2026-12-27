@@ -28,6 +28,8 @@ import type { OfflineDb } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
 import { getTodayDate } from '../../src/utils/dateUtils';
 
+import { WELLNESS_PACK_KEY } from '../../src/offline/wellnessReads';
+
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfigId: jest.fn(async () => 's1'),
@@ -230,6 +232,10 @@ describe('offline pack', () => {
     // The food part refreshed in full too (the fake server has no food routes).
     await putCacheRows(db, 's1', CACHE_COLLECTIONS.pack, [
       { key: FOOD_PACK_COMPLETED_KEY, payload: { completedAt: Date.now() } },
+      {
+        key: WELLNESS_PACK_KEY,
+        payload: { completedAt: Date.now(), complete: true },
+      },
     ]);
     mockApiFetch.mockClear();
 

@@ -464,9 +464,7 @@ describe('blsBulkImportService', () => {
     expect(finalUpsertSql).not.toContain('is_active');
     const upsertValues = finalUpsert[1] as unknown[];
     expect(upsertValues[0]).toBe('bls');
-    expect(upsertValues[1]).toBe(
-      'German Federal Food Code (Bundeslebensmittelschlüssel)'
-    );
+    expect(upsertValues[1]).toBe('German Nutrient Database (BLS)');
     expect(upsertValues[2]).toBe('4.0 (2025)');
     expect(upsertValues[3]).toEqual(['de', 'en']);
     const dictionary = JSON.parse(upsertValues[4] as string);
@@ -696,7 +694,7 @@ describe('blsBulkImportService', () => {
     // A previous release is live.
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -751,7 +749,7 @@ describe('blsBulkImportService', () => {
   it('stages a same-version re-import without touching the live rows until the final switch', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -796,7 +794,7 @@ describe('blsBulkImportService', () => {
   it('reports replaced rows as updated and new rows as added on a same-version re-import', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -844,7 +842,7 @@ describe('blsBulkImportService', () => {
   it('leaves no live-release food the new file no longer contains on a same-version re-import', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -880,7 +878,7 @@ describe('blsBulkImportService', () => {
     // orphan rows of the target release) behind.
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: null,
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1042,7 +1040,7 @@ describe('blsBulkImportService', () => {
   it('deactivates the seeded provider row when the catalog is deleted', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1068,7 +1066,7 @@ describe('blsBulkImportService', () => {
   it('deletes the catalog and deactivates the provider in one transaction', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1094,7 +1092,7 @@ describe('blsBulkImportService', () => {
   it('rolls the delete back when the provider cannot be deactivated', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1121,7 +1119,7 @@ describe('blsBulkImportService', () => {
   it('refuses a delete that names another release than the live one', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1155,7 +1153,7 @@ describe('blsBulkImportService', () => {
   it('deletes a catalog that has no live release without a release id', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: null,
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1341,7 +1339,7 @@ describe('blsBulkImportService', () => {
     // A previous release is live.
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1387,7 +1385,7 @@ describe('blsBulkImportService', () => {
     // card off, and a re-import must not switch it back on.
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1432,7 +1430,7 @@ describe('blsBulkImportService', () => {
     // restores it, active, in the release transaction.
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1525,7 +1523,7 @@ describe('blsBulkImportService', () => {
     expect(insert).toBeDefined();
     expect(insert![1]).toEqual([
       'user-1',
-      'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      'German Nutrient Database (BLS)',
       'bls',
     ]);
     // Inside the release transaction, so a first import never reports
@@ -1654,7 +1652,7 @@ describe('blsBulkImportService', () => {
     vi.mocked(readBulkImport).mockResolvedValueOnce(null);
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1677,7 +1675,7 @@ describe('blsBulkImportService', () => {
       version: '4.0 (2025)',
       foodCount: 42,
       importedAt: '2026-12-19T10:00:00.000Z',
-      displayName: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      displayName: 'German Nutrient Database (BLS)',
     });
     expect(status.import).toMatchObject({ status: 'idle' });
 
@@ -1690,7 +1688,7 @@ describe('blsBulkImportService', () => {
   it('deletes the catalog via the system client under the shared catalog lock', async () => {
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},
@@ -1727,7 +1725,7 @@ describe('blsBulkImportService', () => {
     lockGranted = false;
     existingSourceRow = {
       source_key: 'bls',
-      display_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+      display_name: 'German Nutrient Database (BLS)',
       version: '4.0 (2025)',
       languages: ['de', 'en'],
       nutrient_dictionary: {},

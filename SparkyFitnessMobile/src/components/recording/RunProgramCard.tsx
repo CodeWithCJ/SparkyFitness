@@ -16,7 +16,7 @@ import CalendarSheet, { type CalendarSheetRef } from '../CalendarSheet';
 import ZoneCheckNote from './ZoneCheckNote';
 import type { ProgramScheduleChange } from '../../services/runProgramService';
 import { toLocalDateString } from '../../utils/dateUtils';
-import { formatDayLabel } from '../../utils/dayLabel';
+import { formatDayLabelWithOtherYear } from '../../utils/dayLabel';
 import {
   workoutFocus,
   workoutFocusLabel,
@@ -565,7 +565,8 @@ const RunProgramCard: React.FC<Props> = ({
   const goalToday = accountToday ?? today;
   const hasStart = !!schedule.startDay;
   const futureStart = hasStart && (schedule.startDay as string) > today;
-  const dayLabel = (day: string): string => formatDayLabel(day);
+  const dayLabel = (day: string): string =>
+    formatDayLabelWithOtherYear(day, today);
   const fraction = status.total > 0 ? status.done / status.total : 0;
   const left = status.total - status.done;
   const workout = status.workout;

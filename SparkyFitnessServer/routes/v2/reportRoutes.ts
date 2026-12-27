@@ -7,11 +7,14 @@ import hydrationNutritionRangeService from '../../services/hydrationNutritionRan
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import compareService from '../../services/compareService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
+import yearInReviewService from '../../services/yearInReviewService.js';
+import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   CompareModeError,
   compareQuerySchema,
   compareSinceQuerySchema,
   isDayString,
+  yearInReviewQuerySchema,
   type CompareResponse,
   type CompareSinceResponse,
   type WorkoutDaysResponse,
@@ -323,5 +326,66 @@ const getCompareHandler: RequestHandler = async (req, res, next) => {
 };
 
 router.get('/compare', requireSelfActor, getCompareHandler);
+
+const yearInReviewRateLimiter = createUserRateLimiter(30, 60_000);
+
+/**
+ * @swagger
+ * /v2/reports/year-in-review:
+ *   get:
+ *     summary: Get one year's Year in Review totals
+ *     description: Workouts, longest training streak, top exercises, days with food logged, total steps and average sleep for a calendar year. A section with nothing logged is null. Only available for your own account.
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: year
+ *         required: true
+ *         schema:
+ *           type: integer
+ *           minimum: 2000
+ *           maximum: 2100
+ *     responses:
+ *       200:
+ *         description: The year's totals.
+ *       400:
+ *         description: Missing or invalid year.
+ *       403:
+ *         description: Called on behalf of another account.
+ *       429:
+ *         description: Too many requests.
+ */
+const getYearInReviewHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const retryAfter = yearInReviewRateLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+      return;
+    }
+    const query = yearInReviewQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      res.status(400).json({
+        error: 'Validation error',
+        details: query.error.flatten().fieldErrors,
+      });
+      return;
+    }
+    res
+      .status(200)
+      .json(
+        await yearInReviewService.getYearInReview(req.userId, query.data.year)
+      );
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+// codeql[js/missing-rate-limiting] yearInReviewRateLimiter above is this repo's
+// in-house limiter, which CodeQL does not recognize.
+router.get('/year-in-review', requireSelfActor, getYearInReviewHandler);
 
 export default router;

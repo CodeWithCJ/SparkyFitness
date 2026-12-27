@@ -20,7 +20,7 @@ function getDefaultModel(serviceType?: string | null): string {
     case 'groq':
       return 'llama-3.3-70b-versatile';
     case 'openrouter':
-      return 'google/gemini-2.5-flash';
+      return 'google/gemini-3.5-flash-lite';
     case 'xai':
       return 'grok-4.3';
     case 'perplexity':
@@ -51,7 +51,7 @@ function getDefaultVisionModel(serviceType?: string | null): string {
     case 'groq':
       return 'meta-llama/llama-4-scout-17b-16e-instruct';
     case 'openrouter':
-      return 'google/gemini-2.5-flash';
+      return 'google/gemini-3.5-flash-lite';
     case 'xai':
       return 'grok-4.3';
     case 'perplexity':

@@ -350,6 +350,8 @@ export const manageSymptomsInput = z.object({
     .string()
     .optional()
     .describe(withDayNote('Date for the log or metric (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: z.string().optional().describe(withDayNote('Same as entry_date')),
   started_at: flatDateTime()
     .optional()
     .describe('ISO timestamp when symptom/episode started'),

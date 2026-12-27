@@ -10,6 +10,7 @@ export interface User {
   last_login_at: string;
   mfa_totp_enabled: boolean;
   mfa_email_enabled: boolean;
+  is_child?: boolean;
 }
 
 export interface UserProfile {
@@ -33,8 +34,11 @@ export const userManagementService = {
     });
   },
 
-  deleteUser: async (userId: string): Promise<void> => {
-    await api.delete(`/admin/users/${userId}`);
+  deleteUser: async (
+    userId: string,
+    currentPassword: string
+  ): Promise<void> => {
+    await api.delete(`/admin/users/${userId}`, { body: { currentPassword } });
   },
 
   resetUserPassword: async (userId: string): Promise<void> => {
@@ -50,19 +54,28 @@ export const userManagementService = {
 
   updateUserRole: async (
     userId: string,
-    role: 'user' | 'admin'
+    role: 'user' | 'admin',
+    currentPassword: string
   ): Promise<void> => {
-    await api.put(`/admin/users/${userId}/role`, { body: { role } });
+    await api.put(`/admin/users/${userId}/role`, {
+      body: { role, currentPassword },
+    });
   },
 
-  resetUserMfa: async (userId: string): Promise<void> => {
-    await api.post(`/admin/users/${userId}/mfa/reset`);
+  resetUserMfa: async (
+    userId: string,
+    currentPassword: string
+  ): Promise<void> => {
+    await api.post(`/admin/users/${userId}/mfa/reset`, {
+      body: { currentPassword },
+    });
   },
 
   // Resets the account's sample records: it clears the account's food, water,
-  // workout, sleep, weight, medication, cycle and fasting records first, then
-  // writes a fresh three-week set. The account, its login and its settings
-  // stay, except cycle setup and display choices, which go back to defaults.
+  // workout, sleep, weight, medication, cycle, fasting, lab, immunization,
+  // symptom, mood, oral care, journal and chat records first, then writes a
+  // fresh 120-day set. The account and its login stay; cycle setup, goal
+  // settings and display choices go back to their defaults.
   seedSampleData: async (
     userId: string
   ): Promise<{ days: number; foodEntries: number }> => {

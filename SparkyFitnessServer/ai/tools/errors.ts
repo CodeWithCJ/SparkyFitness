@@ -113,6 +113,13 @@ export const ERRORS = {
       "This only works in the user's own account, not in a family member's."
     ),
 
+  NOT_A_FAMILY_MEMBER: () =>
+    toolError(
+      'FORBIDDEN',
+      "The user doesn't have access to that account. Nothing was read or changed.",
+      "Do NOT retry, and do NOT do it in the user's own account instead."
+    ),
+
   NOT_ALLOWED: () =>
     toolError(
       'FORBIDDEN',

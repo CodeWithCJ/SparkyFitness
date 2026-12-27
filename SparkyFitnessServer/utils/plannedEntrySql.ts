@@ -48,3 +48,29 @@ export function plannedSessionJsonSql(
               WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
                 AND pe_e.user_id = ${ownerAlias}.user_id), '[]'::json))`;
 }
+
+/**
+ * Matches a workout preset entry whose session is still unfinished, mirroring
+ * `deriveWorkoutSessionStatus`.
+ */
+export function unfinishedPresetSessionSql(
+  presetAlias: string,
+  userExpr: string
+): string {
+  return `(${presetAlias}.finished_at IS NULL AND (
+    lower(btrim(coalesce(${presetAlias}.source, ''))) IN ('sparky', 'workout plan')
+    OR EXISTS (
+      SELECT 1 FROM exercise_entries pe_e
+      WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
+        AND pe_e.user_id = ${userExpr}
+        AND pe_e.workout_plan_assignment_id IS NOT NULL
+    )
+    OR EXISTS (
+      SELECT 1 FROM exercise_entry_sets pe_s
+      JOIN exercise_entries pe_e ON pe_e.id = pe_s.exercise_entry_id
+      WHERE pe_e.exercise_preset_entry_id = ${presetAlias}.id
+        AND pe_e.user_id = ${userExpr}
+        AND pe_s.completed_at IS NOT NULL
+    )
+  ))`;
+}

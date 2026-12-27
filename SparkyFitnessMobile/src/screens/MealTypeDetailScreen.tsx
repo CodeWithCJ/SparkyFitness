@@ -25,6 +25,8 @@ import ServerGate from '../components/ServerGate';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useDailySummary, useServerConnection, useMealTypes } from '../hooks';
 import { useCopyFoodEntries } from '../hooks/useCopyFoodEntries';
+import { useOfferJumpToCopiedDay } from '../hooks/useOfferJumpToCopiedDay';
+import { subscribeAccountChanged } from '../offline/events';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { formatDateLabel } from '../utils/dateUtils';
@@ -70,7 +72,7 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
 
-  const { mealTypes } = useMealTypes();
+  const { mealTypes, allMealTypes } = useMealTypes();
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -103,9 +105,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         summary?.foodEntries ?? [],
         mealTypeId,
         mealTypeName,
-        mealTypes
+        allMealTypes
       ),
-    [summary?.foodEntries, mealTypeId, mealTypeName, mealTypes]
+    [summary?.foodEntries, mealTypeId, mealTypeName, allMealTypes]
   );
   const moveSheetRef = useRef<CopyMealSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({
@@ -138,19 +140,31 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     [isSystemMealType, summary, mealTypeName]
   );
 
+  const offerJumpToCopiedDay = useOfferJumpToCopiedDay();
+  useEffect(() => {
+    // Reauthentication can leave this screen mounted. Dismiss the old
+    // selection now, before a late response could close a new copy sheet.
+    return subscribeAccountChanged(() => copySheetRef.current?.dismiss());
+  }, []);
+
   const {
     copyMeal,
     copyMealToDays,
     isPending: isCopying,
   } = useCopyFoodEntries({
-    onSuccess: () => copySheetRef.current?.dismiss(),
+    onSuccess: (payload) => {
+      copySheetRef.current?.dismiss();
+      offerJumpToCopiedDay(payload.sourceDate, payload.targetDate);
+    },
     onManySuccess: () => copySheetRef.current?.dismiss(),
   });
   // "other" is a synthetic bucket that aggregates every non-standard meal type,
   // so it has no single real meal type to copy from (the server would match
   // nothing). Only offer copy for concrete meal types.
   const canCopy =
-    isConnected && entries.length > 0 && mealTypeName.toLowerCase() !== 'other';
+    isConnected &&
+    entries.length > 0 &&
+    (!!mealTypeId || mealTypeName.toLowerCase() !== 'other');
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

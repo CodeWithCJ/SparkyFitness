@@ -10,6 +10,8 @@ import {
 } from '../../utils/glp1';
 import { glp1CheckInMetricLabel } from '../../utils/medicationLocalization';
 import { addLog } from '../../services/LogService';
+import { toastIfKeptOnPhone } from '../../offline/savedOnPhoneToast';
+import { queuedCount } from '../../offline/wellnessQueue';
 
 const SCORES = Array.from({ length: 11 }, (_, i) => i);
 
@@ -34,9 +36,11 @@ const Glp1CheckInCard: React.FC<Glp1CheckInCardProps> = ({ date }) => {
 
   const handleSave = () => {
     const values = { ...loadedValues, ...edits };
+    const queuedBefore = queuedCount();
     save.mutate(values, {
       onSuccess: () => {
         setEdits({});
+        if (toastIfKeptOnPhone(queuedBefore, t)) return;
         Toast.show({
           type: 'success',
           text1: t('medications.glp1.checkIn.saved', {

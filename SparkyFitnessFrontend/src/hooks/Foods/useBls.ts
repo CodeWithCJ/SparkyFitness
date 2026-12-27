@@ -122,7 +122,7 @@ export function useBlsBulkImportMutation() {
         title: t('hooks.useBls.blsImport', 'BLS Import'),
         description: t(
           'hooks.useBls.importStartedSuccessfully',
-          'Import started successfully.'
+          'Import is running in the background. Wait for it to show as completed.'
         ),
       });
       queryClient.invalidateQueries({ queryKey: blsKeys.status });

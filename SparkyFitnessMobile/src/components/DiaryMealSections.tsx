@@ -45,7 +45,9 @@ export default function DiaryMealSections({
   const copying = useRef(false);
   const sourceGroups = groupFoodEntriesByMealType(
     source.data ?? [],
-    props.mealTypes
+    props.mealTypes,
+    false,
+    props.allMealTypes
   );
   const copyMeal = (id: string, enabled: boolean) => {
     if (copying.current) return;

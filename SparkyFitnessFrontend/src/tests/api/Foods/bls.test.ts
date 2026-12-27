@@ -48,22 +48,6 @@ describe('triggerBlsBulkImport', () => {
     });
   });
 
-  it('sends the url field when provided', async () => {
-    jest.mocked(apiCall).mockResolvedValue({ isRunning: true });
-
-    await triggerBlsBulkImport({
-      url: 'https://example.com/bls.zip',
-    });
-
-    expect(apiCall).toHaveBeenCalledWith('/foods/bls/bulk-import', {
-      method: 'POST',
-      body: {
-        language: 'de',
-        url: 'https://example.com/bls.zip',
-      },
-    });
-  });
-
   it('appends ?wait=true when wait is set', async () => {
     jest.mocked(apiCall).mockResolvedValue({ isRunning: false });
 
@@ -97,23 +81,6 @@ describe('triggerBlsBulkImport', () => {
     expect(body).toBeInstanceOf(FormData);
     expect(body.get('file')).toBe(file);
     expect(body.get('url')).toBeNull();
-  });
-
-  it('includes the url field in the FormData when both file and url are given', async () => {
-    let capturedOptions: { body?: unknown } | undefined;
-    jest.mocked(apiCall).mockImplementation(async (_endpoint, options) => {
-      capturedOptions = options;
-      return { isRunning: true };
-    });
-    const file = new File(['zip-bytes'], 'bls.zip', {
-      type: 'application/zip',
-    });
-
-    await triggerBlsBulkImport({ file, url: 'https://example.com/bls.zip' });
-
-    const body = capturedOptions?.body as FormData;
-    expect(body.get('file')).toBe(file);
-    expect(body.get('url')).toBe('https://example.com/bls.zip');
   });
 });
 

@@ -177,7 +177,7 @@ export default function TreatmentsSection({
             disabled={!newTreatmentName.trim()}
             className={`px-3 py-2 rounded-lg items-center justify-center ${
               newTreatmentName.trim()
-                ? 'bg-accent-primary'
+                ? 'bg-accent-fill'
                 : 'bg-raised opacity-50'
             }`}
           >

@@ -17,6 +17,7 @@ export const CORS_ALLOWED_HEADERS = [
   'mcp-protocol-version',
   'mcp-session-id',
   'last-event-id',
+  'x-on-behalf-of-user-id',
 ];
 /**
  * Check if a host is a private network address

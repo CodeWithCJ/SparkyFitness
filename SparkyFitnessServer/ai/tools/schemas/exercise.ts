@@ -101,36 +101,6 @@ const exerciseSetSchema = z
   })
   .strict();
 
-const searchExercisesSchema = z
-  .object({
-    action: z.literal('search_exercises'),
-    searchTerm: z
-      .string()
-      .min(1)
-      .max(200)
-      .describe('Name or part of exercise name'),
-    muscleGroup: z
-      .string()
-      .optional()
-      .describe(
-        "Muscle group filter (canonical: 'abdominals', 'biceps', 'chest', 'quadriceps', etc.)"
-      ),
-    equipment: z
-      .preprocess(
-        splitNameList,
-        z.union([
-          z.string().trim().min(1).max(100),
-          z.array(z.string().trim().min(1).max(100)).max(20),
-        ])
-      )
-      .optional()
-      .describe(
-        "Equipment filter (canonical: 'barbell', 'dumbbell', 'cable', 'machine', 'body only', etc.)"
-      ),
-    ...paginationSchema.shape,
-  })
-  .strict();
-
 // The published input takes an equipment list for create_exercise and
 // update_exercise; suggest_alternatives takes the same field as one
 // comma-separated string of what the user has. An empty list means the user
@@ -439,13 +409,6 @@ const logExerciseSchema = z
       ])
       .nullish()
       .describe('Set details as array or JSON string'),
-  })
-  .strict();
-
-const listExerciseDiarySchema = z
-  .object({
-    action: z.literal('list_exercise_diary'),
-    entry_date: dateSchema,
   })
   .strict();
 
@@ -882,6 +845,7 @@ const logWorkoutSchema = z
       .describe('Name of the session; defaults to "Workout"'),
     notes: z.string().max(2000).optional().describe('Note for the session'),
     location: workoutLocationSchema,
+    synced_entry_id: uuidSchema.optional(),
     create_if_missing: flagSchema
       .optional()
       .default(false)
@@ -954,19 +918,6 @@ const deleteExerciseEntrySchema = z
   .object({
     action: z.literal('delete_exercise_entry'),
     entry_id: uuidSchema.describe('UUID of the exercise entry to delete'),
-  })
-  .strict();
-
-const getExerciseDetailsSchema = z
-  .object({
-    action: z.literal('get_exercise_details'),
-    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
-    exercise_name: z
-      .string()
-      .min(1)
-      .max(200)
-      .optional()
-      .describe('Name of the exercise (alternative to ID)'),
   })
   .strict();
 
@@ -1117,26 +1068,6 @@ const deleteWorkoutPresetSchema = z
   })
   .strict();
 
-const getExerciseProgressSchema = z
-  .object({
-    action: z.literal('get_exercise_progress'),
-    exercise_id: uuidSchema.optional().describe('UUID of the exercise'),
-    exercise_name: z
-      .string()
-      .min(1)
-      .max(200)
-      .optional()
-      .describe('Name of the exercise (alternative to ID)'),
-    start_date: dateSchema
-      .optional()
-      .describe(withDayNote('Start date for progress tracking')),
-    end_date: dateSchema
-      .optional()
-      .describe(withDayNote('End date for progress tracking')),
-    ...paginationSchema.shape,
-  })
-  .strict();
-
 const suggestAlternativesSchema = z
   .object({
     action: z.literal('suggest_alternatives'),
@@ -1173,7 +1104,7 @@ const rateWorkoutSchema = z
   .object({
     action: z.literal('rate_workout'),
     entry_id: uuidSchema.describe(
-      'Exercise diary entry UUID (from list_exercise_diary); identifies the workout session it belongs to'
+      'Exercise diary entry UUID (from sparky_get_exercise_diary); identifies the workout session it belongs to'
     ),
     scope: z
       .enum(['session', 'exercise'])
@@ -1230,24 +1161,20 @@ const getWorkoutCoachingSchema = z
   .strict();
 
 export const manageExerciseSchema = z.discriminatedUnion('action', [
-  searchExercisesSchema,
   createExerciseSchema,
   updateExerciseSchema,
   mergeExercisesSchema,
   logExerciseSchema,
-  listExerciseDiarySchema,
   getWorkoutPresetsSchema,
   getWorkoutPresetSchema,
   logWorkoutPresetSchema,
   logWorkoutSchema,
   updateExerciseEntrySchema,
   deleteExerciseEntrySchema,
-  getExerciseDetailsSchema,
   duplicateExerciseSchema,
   createWorkoutPresetSchema,
   updateWorkoutPresetSchema,
   deleteWorkoutPresetSchema,
-  getExerciseProgressSchema,
   suggestAlternativesSchema,
   rateWorkoutSchema,
   getWorkoutCoachingSchema,
@@ -1266,24 +1193,20 @@ const flatSetMetric = z.union([z.number(), z.string(), z.boolean()]).nullish();
 export const manageExerciseInput = z.object({
   action: z
     .enum([
-      'search_exercises',
       'create_exercise',
       'update_exercise',
       'merge_exercises',
       'log_exercise',
-      'list_exercise_diary',
       'get_workout_presets',
       'get_workout_preset',
       'log_workout_preset',
       'log_workout',
       'update_exercise_entry',
       'delete_exercise_entry',
-      'get_exercise_details',
       'duplicate_exercise',
       'create_workout_preset',
       'update_workout_preset',
       'delete_workout_preset',
-      'get_exercise_progress',
       'suggest_alternatives',
       'rate_workout',
       'get_workout_coaching',
@@ -1393,7 +1316,7 @@ export const manageExerciseInput = z.object({
     .min(1)
     .max(200)
     .optional()
-    .describe('Search term — required for search_exercises'),
+    .describe('Search term — required for search_free_exercise_db'),
   muscleGroup: z
     .string()
     .optional()
@@ -1405,7 +1328,7 @@ export const manageExerciseInput = z.object({
     ])
     .optional()
     .describe(
-      "Equipment filter (e.g., 'Dumbbell', 'None') for search_exercises; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
+      "Equipment filter (e.g., 'Dumbbell', 'None') for search_free_exercise_db; comma-separated equipment the user has for suggest_alternatives; the exercise's equipment list for create_exercise / update_exercise (e.g. [\"barbell\"])"
     ),
   primary_muscles: z
     .union([z.array(z.string()), z.string()])
@@ -1540,6 +1463,8 @@ export const manageExerciseInput = z.object({
   entry_date: dateSchema
     .optional()
     .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   entry_time: optionalEntryTimeSchema,
   duration_minutes: z.coerce
     .number()
@@ -1668,6 +1593,11 @@ export const manageExerciseInput = z.object({
     .max(WORKOUT_LOCATION_MAX_LENGTH)
     .optional()
     .describe('Gym / location name — for log_workout_preset / log_workout'),
+  synced_entry_id: uuidSchema
+    .optional()
+    .describe(
+      'For log_workout: entry_id of a synced (watch or app) workout these exercises belong to; they are saved on its day and linked to it'
+    ),
   create_if_missing: flagSchema
     .optional()
     .describe(
@@ -1686,10 +1616,12 @@ export const manageExerciseInput = z.object({
       'Exercise diary entry UUID — for update_exercise_entry / delete_exercise_entry / rate_workout'
     ),
   // progress range
+  // No action reads a range. A single date sent here by mistake is taken as
+  // entry_date, so logging does not silently fall back to today.
   start_date: dateSchema
     .optional()
-    .describe(withDayNote('Start date for progress tracking')),
+    .describe(withDayNote('Not used, give entry_date')),
   end_date: dateSchema
     .optional()
-    .describe(withDayNote('End date for progress tracking')),
+    .describe(withDayNote('Not used, give entry_date')),
 });

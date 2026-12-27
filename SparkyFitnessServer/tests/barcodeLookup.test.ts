@@ -26,6 +26,7 @@ function stripProviderNutrients<T>(food: any): T {
     if (!v) return;
     delete v.provider_nutrients;
     delete v.provider_nutrient_units;
+    delete v.provider_nutrient_standard;
   };
   strip(food?.default_variant);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -486,6 +487,8 @@ describe('mapUsdaBarcodeProduct', () => {
       provider_external_id: '2345678',
       provider_type: 'usda',
       is_custom: false,
+      has_core_nutrition: true,
+      has_calories: true,
       default_variant: {
         serving_size: 37,
         serving_unit: 'g',

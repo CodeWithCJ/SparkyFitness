@@ -4,6 +4,7 @@ import { HttpsProxyAgent } from 'https-proxy-agent';
 import { getProxyForUrl } from 'proxy-from-env';
 import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici';
 import { log } from '../config/logging.js';
+import { isGuardedAgent } from './guardedAgents.js';
 
 interface ProxyAgentPair {
   http: HttpProxyAgent<string>;
@@ -59,6 +60,12 @@ function configureOutboundProxy() {
   // getProxyForUrl returns '' for NO_PROXY matches, leaving those direct.
   axios.defaults.proxy = false;
   axios.interceptors.request.use((config) => {
+    // A request that brings agents resolving through an outbound URL guard
+    // keeps them and connects directly: the proxy would resolve the name
+    // itself, so the guard would no longer see it.
+    if (isGuardedAgent(config.httpAgent) || isGuardedAgent(config.httpsAgent)) {
+      return config;
+    }
     const requestProxy = getProxyForUrl(axios.getUri(config));
     if (requestProxy) {
       const agents = agentsFor(requestProxy);

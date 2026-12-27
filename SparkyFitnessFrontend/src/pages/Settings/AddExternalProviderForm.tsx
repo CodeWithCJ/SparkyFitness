@@ -13,9 +13,12 @@ import { Switch } from '@/components/ui/switch';
 import { Plus, Save, X } from 'lucide-react';
 import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { useAuth } from '@/hooks/useAuth';
+import { DEXCOM_DEFAULT_REGION } from './DexcomRegionField';
 import {
   useConnectFitbitMutation,
   useConnectOuraMutation,
+  useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectCorosMutation,
   useConnectStravaMutation,
@@ -81,6 +84,10 @@ const AddExternalProviderForm = ({
     useConnectFitbitMutation();
   const { mutateAsync: handleConnectOura, isPending: isConnectingOura } =
     useConnectOuraMutation();
+  const { mutateAsync: handleConnectHuawei, isPending: isConnectingHuawei } =
+    useConnectHuaweiMutation();
+  const { mutateAsync: handleConnectDexcom, isPending: isConnectingDexcom } =
+    useConnectDexcomMutation();
   const { mutateAsync: handleConnectPolar, isPending: isConnectingPolar } =
     useConnectPolarMutation();
   const { mutateAsync: handleConnectCoros, isPending: isConnectingCoros } =
@@ -102,6 +109,8 @@ const AddExternalProviderForm = ({
     isCreatingGlobal ||
     isConnectingFitbit ||
     isConnectingOura ||
+    isConnectingHuawei ||
+    isConnectingDexcom ||
     isConnectingPolar ||
     isConnectingCoros ||
     isConnectingStrava ||
@@ -129,6 +138,8 @@ const AddExternalProviderForm = ({
     withings: () => handleConnectWithings(),
     fitbit: () => handleConnectFitbit(),
     oura: () => handleConnectOura(),
+    huawei: () => handleConnectHuawei(),
+    dexcom: () => handleConnectDexcom(),
     polar: (id) => handleConnectPolar(id),
     coros_mcp: (id) => handleConnectCoros(id),
     strava: () => handleConnectStrava(),
@@ -391,7 +402,9 @@ const AddExternalProviderForm = ({
                     base_url:
                       value === 'coros_mcp'
                         ? 'https://mcpus.coros.com/mcp'
-                        : '',
+                        : value === 'dexcom'
+                          ? DEXCOM_DEFAULT_REGION
+                          : '',
                     garmin_connect_status: 'disconnected',
                     garmin_last_status_check: '',
                     garmin_token_expires: '',
@@ -426,15 +439,25 @@ const AddExternalProviderForm = ({
             setProvider={setNewProvider}
             fullSyncOnConnect={fullSyncOnConnect}
             setFullSyncOnConnect={setFullSyncOnConnect}
-            onCopy={(text) => {
-              navigator.clipboard.writeText(text);
-              toast({
-                title: t('common.copied', 'Copied!'),
-                description: t(
-                  'settings.addExternalProviderForm.urlCopiedToClipboard',
-                  'URL copied to clipboard.'
-                ),
-              });
+            onCopy={async (text) => {
+              try {
+                await navigator.clipboard.writeText(text);
+                toast({
+                  title: t('common.copied', 'Copied!'),
+                  description: t(
+                    'settings.addExternalProviderForm.urlCopiedToClipboard',
+                    'URL copied to clipboard.'
+                  ),
+                });
+              } catch {
+                toast({
+                  title: t(
+                    'settings.editProviderForm.copyFailed',
+                    'Copy Failed'
+                  ),
+                  variant: 'destructive',
+                });
+              }
             }}
           />
           {!isAdminMode && newProvider.provider_type === 'hevy' && (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  normalizePortionUnit,
   resolveFoodPortion,
   validateNutritionReference,
   nutrientNumber,
@@ -170,4 +171,15 @@ it('keeps a literal serving count when nutrition covers a multi-serving referenc
         reference
       ).calories
     ).toBe(200);
+});
+
+describe('normalizePortionUnit', () => {
+  it('folds an alias to the standard spelling', () => {
+    expect(normalizePortionUnit(' OUNCES ')).toBe('oz');
+  });
+
+  it('leaves a unit that names an Object property as a string', () => {
+    expect(normalizePortionUnit('constructor')).toBe('constructor');
+    expect(normalizePortionUnit('toString')).toBe('tostring');
+  });
 });

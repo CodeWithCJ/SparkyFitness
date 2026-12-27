@@ -123,7 +123,7 @@ Integrate with centralized identity providers such as Authentik, Keycloak, Authe
 - **`SPARKY_FITNESS_OIDC_ISSUER_URL`**: Base URL of your IdP (e.g., `https://auth.example.com/application/o/sparky/`).
 - **`SPARKY_FITNESS_OIDC_CLIENT_ID`**: OAuth2 Client ID created in your IdP.
 - **`SPARKY_FITNESS_OIDC_CLIENT_SECRET`**: OAuth2 Client Secret. (Can also be supplied via **`SPARKY_FITNESS_OIDC_CLIENT_SECRET_FILE`**).
-- **`SPARKY_FITNESS_OIDC_ADMIN_GROUP`**: Group or role claim that automatically elevates the user to Admin (e.g., `Admin`).
+- **`SPARKY_FITNESS_OIDC_ADMIN_GROUP`**: Group or role claim that automatically elevates the user to Admin (e.g., `Admin`). Only this provider's own groups count for it, so pick a group whose members you control in your IdP.
 - **`SPARKY_FITNESS_OIDC_SCOPE`**: Scopes to request (defaults to `openid email profile`).
 
 #### Advanced OIDC (rarely needed)
@@ -188,6 +188,8 @@ Route outgoing backend requests (such as OpenFoodFacts, Strava, or AI providers)
 - **`HTTPS_PROXY`**: Proxy URL for outbound HTTPS requests.
 - **`NO_PROXY`**: Comma-separated list of hostnames to bypass proxy (e.g., `localhost,127.0.0.1,sparkyfitness-garmin`).
 
+Weather and routing providers kept under the public-only network policy connect directly rather than through the proxy, so the server can keep checking which address they reach. Providers that are allowed to use private networks (an admin's own, or with private-network access turned on) still go through the proxy.
+
 ### Module 11: 🧪 Public Demo Mode `[Backend]`
 
 Runs an isolated demo account seeded with sample data that resets every 24 hours at midnight UTC. Leave this off for a normal instance.
@@ -195,6 +197,8 @@ Runs an isolated demo account seeded with sample data that resets every 24 hours
 - **`SPARKY_FITNESS_DEMO_MODE`**: Set to `true` to enable an isolated demo user seeded with rich sample data that automatically resets every 24 hours at midnight UTC.
 - **`SPARKY_FITNESS_DEMO_EMAIL`**: Email for the demo user. Defaults to `demo@sparkyfitness.com`.
 - **`SPARKY_FITNESS_DEMO_PASSWORD`**: Password for the demo user. If unset, a secure temporary password is generated on startup.
+
+The demo account and its family members are never admins, and the first real sign-up on a fresh install becomes the admin even when demo mode created the demo account first. If the demo account was the only admin of an older install, the next demo seed makes it a normal user; set `SPARKY_FITNESS_ADMIN_EMAIL` to the address that should be the admin.
 
 ### Module 12: 🛡️ Admin Policy Toggles `[Backend]`
 

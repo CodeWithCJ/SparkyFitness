@@ -35,6 +35,7 @@ import Button from '../components/ui/Button';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { addLog } from '../services/LogService';
+import { getCurrentPosition } from '../services/location/deviceLocation';
 import {
   generateRouteOptions,
   saveGeneratedRoute,
@@ -114,11 +115,11 @@ const RouteGenerateScreen: React.FC<Props> = ({ navigation }) => {
     void (async () => {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) return;
-      const position = await Location.getCurrentPositionAsync({});
-      if (pickedStart.current) return;
+      const position = await getCurrentPosition();
+      if (pickedStart.current || !position) return;
       const here = {
-        lat: position.coords.latitude,
-        lon: position.coords.longitude,
+        lat: position.latitude,
+        lon: position.longitude,
       };
       setStart(here);
       mapRef.current?.centerOn({ lat: here.lat, lon: here.lon }, 0.03);

@@ -1,8 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
-import { searchUsdaFoods } from '../integrations/usda/usdaService.js';
+import {
+  attachUsdaPortions,
+  mapUsdaBarcodeProduct,
+  searchUsdaFoods,
+  type UsdaFood,
+} from '../integrations/usda/usdaService.js';
+import { detailCache } from '../integrations/foodProviders/detailCache.js';
 
 describe('searchUsdaFoods', () => {
   const realFetch = globalThis.fetch;
@@ -92,5 +98,103 @@ describe('searchUsdaFoods', () => {
     await expect(
       searchUsdaFoods('chicken breast', 'test-api-key')
     ).rejects.toThrow('USDA API error: <html>400 Bad Request</html>');
+  });
+});
+
+describe('USDA search servings', () => {
+  const realFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    detailCache.clear();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const jsonResponse = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status });
+
+  const food = (fdcId: number, extra: Partial<UsdaFood> = {}): UsdaFood => ({
+    fdcId,
+    description: 'Orange juice',
+    dataType: 'SR Legacy',
+    foodNutrients: [{ nutrientId: 1008, value: 100 }],
+    ...extra,
+  });
+
+  it('maps search foodMeasures in rank order and drops the placeholder', () => {
+    const mapped = mapUsdaBarcodeProduct(
+      food(1, {
+        dataType: 'Survey (FNDDS)',
+        foodMeasures: [
+          {
+            disseminationText: 'Quantity not specified',
+            gramWeight: 248,
+            rank: 3,
+          },
+          {
+            disseminationText: '1 juice box/pouch (6.75 fl oz)',
+            gramWeight: 209,
+            rank: 2,
+          },
+          {
+            disseminationText: '1 fun size box (4.23 fl oz)',
+            gramWeight: 131,
+            rank: 1,
+          },
+        ],
+      })
+    );
+
+    expect(mapped.variants).toMatchObject([
+      { serving_size: 100, serving_unit: 'g', calories: 100 },
+      { serving_size: 1, serving_unit: 'fun size box' },
+      { serving_size: 1, serving_unit: 'juice box/pouch' },
+    ]);
+    expect(mapped.variants[1].calories).toBe(131);
+    expect(mapped.variants).toHaveLength(3);
+  });
+
+  it('asks in bulk, 20 ids a time, only for foods without servings, and caches', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      const { fdcIds } = JSON.parse(init.body as string);
+      return jsonResponse(
+        fdcIds.map((fdcId: number) => ({
+          fdcId,
+          foodPortions: [{ gramWeight: 127, amount: 1, modifier: 'jar' }],
+        }))
+      );
+    });
+    globalThis.fetch = fetchMock;
+    const foods = () => [
+      ...Array.from({ length: 25 }, (_, i) => food(i + 1)),
+      food(99, { foodMeasures: [{ gramWeight: 10 }] }),
+      food(100, { dataType: 'Branded' }),
+    ];
+
+    const first = foods();
+    await attachUsdaPortions(first, 'key');
+    await attachUsdaPortions(foods(), 'key');
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.map(
+        ([, init]) => JSON.parse(init.body as string).fdcIds.length
+      )
+    ).toEqual([20, 5]);
+    expect(first[0].foodPortions).toHaveLength(1);
+    expect(first[25].foodPortions).toBeUndefined();
+  });
+
+  it.each([
+    ['an error status', () => Promise.resolve(jsonResponse({}, 429))],
+    ['a failed request', () => Promise.reject(new Error('timed out'))],
+  ])('leaves the results as they were on %s', async (_name, answer) => {
+    globalThis.fetch = vi.fn().mockImplementation(answer);
+    const foods = [food(1)];
+
+    await expect(attachUsdaPortions(foods, 'key')).resolves.toBeUndefined();
+    expect(foods[0].foodPortions).toBeUndefined();
   });
 });

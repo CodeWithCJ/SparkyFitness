@@ -30,6 +30,18 @@ If it does not work, the test never starts. Then check the GPS: wait for the fix
 
 The rest of this section is for outdoor tests; [treadmill tests](#on-a-treadmill) are below. The result is read at the test's own mark whatever you did afterwards: the time you reached 5 km, the distance at exactly 12 minutes, or the distance at 10 and 30 minutes. Jogging on to cool down does not change it. If you stop before the mark, the run is saved as an ordinary run, the screen says so, and your paces stay as they were. Pauses do not count towards a test's time.
 
+## Using a run you already did
+
+A hard run you did not start as a test, such as one synced from Garmin, can count as one. Open the run (from the diary or Exercise Statistics) and look for the **Use as a fitness test** card.
+
+| Item | What it does |
+| --- | --- |
+| **Use as a fitness test** card | Shown on a run with a stored route or distance track that is not a test yet. It lists each test the run holds a believable result for. |
+| Test row | The test, its result, and where it sits in the run ("From 10:00 to 35:00 into the run") with the threshold pace it gives. |
+| **Save as my fitness test** | Saves the run as that test. The run keeps its own date, so your training paces change, as for a guided test, only when it becomes your latest test; a newer test stays first and keeps setting them. The result screen opens. |
+
+The best stretch of the run counts: the fastest 5 km, the farthest 12 minutes, or the farthest 30 minutes (with the distance at its 10-minute mark). The best stretch is chosen, so a warm-up or cool-down is left out only when it falls outside that stretch. No stretch runs across a pause or a GPS dropout. A run with no GPS route (a treadmill run) is saved as a treadmill test with no incline correction. The card is gone once the run counts as a test; the **Fitness test** card shows the result instead.
+
 ## With an Apple Watch
 
 Choose **Watch GPS** (outdoors) or **Watch** (treadmill) to record a test on your wrist. Tapping **Start the test** opens the watch app and starts a run there, with the test as its one step, so your phone can stay behind.

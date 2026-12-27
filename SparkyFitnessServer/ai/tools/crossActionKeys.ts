@@ -1,5 +1,6 @@
 import type { ZodError } from 'zod';
 import { addDays, todayInZone } from '@workspace/shared';
+import { moveDayToEntryDate } from './dates.js';
 import { formatZodError } from './errors.js';
 
 // Helpers for multi-action tools that publish one flat input schema (every
@@ -37,6 +38,27 @@ export function acceptedActionKeys(
     }
   }
   return null;
+}
+
+// The fields an action takes its day or time from, entry_date aside.
+const TIME_KEY = /(^|_)(date|time|at)$|^(from|to)$/;
+
+/**
+ * Settles `date`, which the manage tools publish as another name for
+ * entry_date, for the action of the call. An action with entry_date gets it
+ * there. An action that goes by other days or times keeps it, so its strict
+ * schema refuses the call instead of using now or a default range. For any
+ * other action (a delete by id, a list) the day means nothing and is dropped.
+ */
+export function settleDate(rawArgs: unknown, union: ActionUnion): void {
+  if (!rawArgs || typeof rawArgs !== 'object') return;
+  const args = rawArgs as Args;
+  const accepted = acceptedActionKeys(union, args.action);
+  if (!accepted || accepted.includes('entry_date')) {
+    moveDayToEntryDate(args, ['date']);
+  } else if (!args.date || !accepted.some((key) => TIME_KEY.test(key))) {
+    delete args.date;
+  }
 }
 
 /**

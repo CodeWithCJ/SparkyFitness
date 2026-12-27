@@ -83,11 +83,14 @@ describe('diary entries follow the local copy of a provider picture', () => {
     expect(foodUpdate).toBeGreaterThan(lock);
     expect(commit).toBeGreaterThan(entryUpdate);
     const [sql, params] = m.query.mock.calls[entryUpdate];
-    expect(sql).toContain('food_id = $2 AND images = $3::jsonb');
+    expect(sql).toContain(
+      'food_id = $2 AND images = $3::jsonb AND user_id = $4'
+    );
     expect(params).toEqual([
       JSON.stringify(LOCAL),
       'f1',
       JSON.stringify([ROUTE_PATH]),
+      'u1',
     ]);
   });
 
@@ -103,6 +106,7 @@ describe('diary entries follow the local copy of a provider picture', () => {
       JSON.stringify(LOCAL),
       'f1',
       JSON.stringify([ROUTE_PATH]),
+      'u1',
     ]);
   });
 
@@ -302,6 +306,7 @@ describe('diary entries follow the local copy of a provider picture', () => {
       JSON.stringify(LOCAL),
       'f1',
       JSON.stringify([ROUTE_PATH]),
+      'u1',
     ]);
   });
 });

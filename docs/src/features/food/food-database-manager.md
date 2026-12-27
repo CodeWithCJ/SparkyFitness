@@ -9,7 +9,8 @@ Every food in your library, in one table. Open it from **Foods** in the top bar.
 | Search field | Finds a food by name |
 | The filter icon and the first menu | **All**, **My Foods**, **Family**, **Public** or **Needs Review** |
 | Second menu | The data source: **All**, one provider, or **Manual** |
-| **Select** | Turns on the checkboxes. Tick rows and delete them together: the foods leave your library, meals and meal plans, and your diary keeps its entries |
+| **Select** | Turns on the checkboxes and the bottom toolbar. Tick rows, then press **Sync from source** or **Delete**. **Delete** removes the foods from your library, meals and meal plans; your diary keeps its entries |
+| **Sync from source** | Refreshes the ticked provider foods. Opens the [Sync from Source](/features/food/sync-from-source) dialog |
 | **Add New Food** | Opens the search, a custom form, or a barcode scan |
 | Column arrows | Sort by name, calories or any nutrient |
 | The **...** menu on a row | **View details**, **Edit food**, **Duplicate food**, star it, **Share with public** or **Make private**, **Delete food** |

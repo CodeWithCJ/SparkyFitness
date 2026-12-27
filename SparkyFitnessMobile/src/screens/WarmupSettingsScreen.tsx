@@ -1,6 +1,11 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+  NotSearchable,
+} from '../components/SettingsTarget';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, ScrollView, TextInput, Pressable } from 'react-native';
+import { View, Text, TextInput, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import {
@@ -58,33 +63,35 @@ const StepField: React.FC<StepFieldProps> = ({
   const textPrimary = useCSSVariable('--color-text-primary') as string;
   return (
     <View className="flex-row items-center">
-      <TextInput
-        testID={testID}
-        accessibilityLabel={label}
-        value={draft ?? String(value)}
-        onChangeText={(text) =>
-          setDraft(text.replace(/[^0-9]/g, '').slice(0, 3))
-        }
-        onBlur={() => {
-          const parsed = parseWhole(draft ?? '');
-          if (parsed != null && parsed >= 1) onCommit(Math.min(parsed, max));
-          setDraft(null);
-        }}
-        keyboardType="number-pad"
-        selectTextOnFocus
-        className="font-semibold text-center bg-raised rounded-lg"
-        // A line height taller than the font pushes the digits down inside a
-        // fixed-height field on iOS; keep it equal and drop the padding so they
-        // sit in the middle.
-        style={{
-          width: 56,
-          height: 40,
-          paddingVertical: 0,
-          fontSize: 16,
-          lineHeight: 16,
-          color: textPrimary,
-        }}
-      />
+      <NotSearchable reason="the caller wraps each step">
+        <TextInput
+          testID={testID}
+          accessibilityLabel={label}
+          value={draft ?? String(value)}
+          onChangeText={(text) =>
+            setDraft(text.replace(/[^0-9]/g, '').slice(0, 3))
+          }
+          onBlur={() => {
+            const parsed = parseWhole(draft ?? '');
+            if (parsed != null && parsed >= 1) onCommit(Math.min(parsed, max));
+            setDraft(null);
+          }}
+          keyboardType="number-pad"
+          selectTextOnFocus
+          className="font-semibold text-center bg-raised rounded-lg"
+          // A line height taller than the font pushes the digits down inside a
+          // fixed-height field on iOS; keep it equal and drop the padding so they
+          // sit in the middle.
+          style={{
+            width: 56,
+            height: 40,
+            paddingVertical: 0,
+            fontSize: 16,
+            lineHeight: 16,
+            color: textPrimary,
+          }}
+        />
+      </NotSearchable>
       {suffix ? (
         <Text className="text-text-secondary text-base ml-1.5">{suffix}</Text>
       ) : null}
@@ -163,7 +170,7 @@ const WarmupSettingsScreen: React.FC<WarmupSettingsScreenProps> = () => {
   return (
     <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           padding: 16,
@@ -180,157 +187,172 @@ const WarmupSettingsScreen: React.FC<WarmupSettingsScreenProps> = () => {
           })}
         </Text>
 
-        <SettingsRow
-          title={t('warmupSettings.enabled', {
-            defaultValue: 'Warm-up Calculator',
-          })}
-          subtitle={t('warmupSettings.enabledSubtitle', {
-            defaultValue:
-              'When active, tap the three dots next to an exercise to add warm-up sets.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <Switch
-              testID="warmup-calculator-switch"
-              value={enabled}
-              onValueChange={setEnabled}
-              accessibilityLabel={t('warmupSettings.enabledAccessibility', {
-                defaultValue: 'Warm-up calculator',
-              })}
-            />
-          }
-        />
-
-        <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-          <Text className="text-base font-semibold text-text-primary">
-            {t('warmupSettings.method', { defaultValue: 'Warmup Method' })}
-          </Text>
-          <Text className="text-sm text-text-secondary mt-0.5 mb-3">
-            {t('warmupSettings.methodSubtitle', {
-              defaultValue:
-                'Each warm-up set is a percent of your first working set, for a number of reps.',
+        <SettingsTarget id="warmupEnabled" spaced>
+          <SettingsRow
+            title={t('warmupSettings.enabled', {
+              defaultValue: 'Warm-up Calculator',
             })}
-          </Text>
-          {method.map((step, index) => (
-            <View
-              key={index}
-              testID={`warmup-method-step-${index}`}
-              className="flex-row items-center justify-center py-2 border-t border-border-subtle"
+            subtitle={t('warmupSettings.enabledSubtitle', {
+              defaultValue:
+                'When active, tap the three dots next to an exercise to add warm-up sets.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <Switch
+                testID="warmup-calculator-switch"
+                value={enabled}
+                onValueChange={setEnabled}
+                accessibilityLabel={t('warmupSettings.enabledAccessibility', {
+                  defaultValue: 'Warm-up calculator',
+                })}
+              />
+            }
+          />
+        </SettingsTarget>
+
+        <SettingsTarget id="warmupMethod" spaced>
+          <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+            <Text className="text-base font-semibold text-text-primary">
+              {t('warmupSettings.method', { defaultValue: 'Warmup Method' })}
+            </Text>
+            <Text className="text-sm text-text-secondary mt-0.5 mb-3">
+              {t('warmupSettings.methodSubtitle', {
+                defaultValue:
+                  'Each warm-up set is a percent of your first working set, for a number of reps.',
+              })}
+            </Text>
+            {method.map((step, index) => (
+              <View
+                key={index}
+                testID={`warmup-method-step-${index}`}
+                className="flex-row items-center justify-center py-2 border-t border-border-subtle"
+              >
+                <Text
+                  className="text-base font-bold mr-3"
+                  style={{ color: '#FACC15' }}
+                >
+                  {t('warmupSettings.setLetter', { defaultValue: 'W' })}
+                </Text>
+                <StepField
+                  testID={`warmup-percent-${index}`}
+                  label={t('warmupSettings.percentLabel', {
+                    defaultValue: 'Warm-up {{number}} percent',
+                    number: index + 1,
+                  })}
+                  value={step.percent}
+                  max={WARMUP_METHOD_PERCENT_MAX}
+                  suffix="%"
+                  onCommit={(percent) => updateStep(index, { percent })}
+                />
+                <Text className="text-text-secondary text-base mx-3">×</Text>
+                <StepField
+                  testID={`warmup-reps-${index}`}
+                  label={t('warmupSettings.repsLabel', {
+                    defaultValue: 'Warm-up {{number}} reps',
+                    number: index + 1,
+                  })}
+                  value={step.reps}
+                  max={WARMUP_METHOD_REPS_MAX}
+                  suffix=""
+                  onCommit={(reps) => updateStep(index, { reps })}
+                />
+              </View>
+            ))}
+            <View className="flex-row gap-2 mt-3">
+              <Pressable
+                testID="warmup-remove-set"
+                accessibilityRole="button"
+                disabled={method.length <= 1}
+                onPress={removeStep}
+                className="flex-1 bg-raised rounded-lg py-3 items-center active:opacity-70"
+                style={{ opacity: method.length <= 1 ? 0.4 : 1 }}
+              >
+                <Text className="text-text-primary text-base font-semibold">
+                  {t('warmupSettings.removeSet', {
+                    defaultValue: 'Remove set',
+                  })}
+                </Text>
+              </Pressable>
+              <Pressable
+                testID="warmup-add-set"
+                accessibilityRole="button"
+                disabled={method.length >= WARMUP_METHOD_MAX_STEPS}
+                onPress={addStep}
+                className="flex-1 bg-raised rounded-lg py-3 items-center active:opacity-70"
+                style={{
+                  opacity: method.length >= WARMUP_METHOD_MAX_STEPS ? 0.4 : 1,
+                }}
+              >
+                <Text className="text-text-primary text-base font-semibold">
+                  {t('warmupSettings.addSet', { defaultValue: 'Add set' })}
+                </Text>
+              </Pressable>
+            </View>
+            <Pressable
+              testID="warmup-reset"
+              accessibilityRole="button"
+              onPress={() => setMethod(DEFAULT_WARMUP_METHOD)}
+              className="mt-2 py-3 items-center active:opacity-70"
             >
               <Text
-                className="text-base font-bold mr-3"
-                style={{ color: '#FACC15' }}
+                className="text-base font-semibold"
+                style={{ color: accent }}
               >
-                {t('warmupSettings.setLetter', { defaultValue: 'W' })}
-              </Text>
-              <StepField
-                testID={`warmup-percent-${index}`}
-                label={t('warmupSettings.percentLabel', {
-                  defaultValue: 'Warm-up {{number}} percent',
-                  number: index + 1,
+                {t('warmupSettings.reset', {
+                  defaultValue: 'Reset to default',
                 })}
-                value={step.percent}
-                max={WARMUP_METHOD_PERCENT_MAX}
-                suffix="%"
-                onCommit={(percent) => updateStep(index, { percent })}
-              />
-              <Text className="text-text-secondary text-base mx-3">×</Text>
-              <StepField
-                testID={`warmup-reps-${index}`}
-                label={t('warmupSettings.repsLabel', {
-                  defaultValue: 'Warm-up {{number}} reps',
-                  number: index + 1,
-                })}
-                value={step.reps}
-                max={WARMUP_METHOD_REPS_MAX}
-                suffix=""
-                onCommit={(reps) => updateStep(index, { reps })}
-              />
-            </View>
-          ))}
-          <View className="flex-row gap-2 mt-3">
-            <Pressable
-              testID="warmup-remove-set"
-              accessibilityRole="button"
-              disabled={method.length <= 1}
-              onPress={removeStep}
-              className="flex-1 bg-raised rounded-lg py-3 items-center active:opacity-70"
-              style={{ opacity: method.length <= 1 ? 0.4 : 1 }}
-            >
-              <Text className="text-text-primary text-base font-semibold">
-                {t('warmupSettings.removeSet', { defaultValue: 'Remove set' })}
-              </Text>
-            </Pressable>
-            <Pressable
-              testID="warmup-add-set"
-              accessibilityRole="button"
-              disabled={method.length >= WARMUP_METHOD_MAX_STEPS}
-              onPress={addStep}
-              className="flex-1 bg-raised rounded-lg py-3 items-center active:opacity-70"
-              style={{
-                opacity: method.length >= WARMUP_METHOD_MAX_STEPS ? 0.4 : 1,
-              }}
-            >
-              <Text className="text-text-primary text-base font-semibold">
-                {t('warmupSettings.addSet', { defaultValue: 'Add set' })}
               </Text>
             </Pressable>
           </View>
-          <Pressable
-            testID="warmup-reset"
-            accessibilityRole="button"
-            onPress={() => setMethod(DEFAULT_WARMUP_METHOD)}
-            className="mt-2 py-3 items-center active:opacity-70"
-          >
-            <Text className="text-base font-semibold" style={{ color: accent }}>
-              {t('warmupSettings.reset', { defaultValue: 'Reset to default' })}
-            </Text>
-          </Pressable>
-        </View>
+        </SettingsTarget>
 
-        <SettingsRow
-          title={t('warmupSettings.plateRounding', {
-            defaultValue: 'Plate rounding',
-          })}
-          subtitle={t('warmupSettings.plateRoundingSubtitle', {
-            defaultValue:
-              'Set preferred plate weight increments for your warm-up calculations.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <BottomSheetPicker
-              value={plateRounding[unit]}
-              options={plateOptions}
-              onSelect={(value) => setPlateRounding(unit, value)}
-              title={t('warmupSettings.plateRounding', {
-                defaultValue: 'Plate rounding',
-              })}
-              containerStyle={{ width: 110 }}
-            />
-          }
-        />
-        <SettingsRow
-          title={t('warmupSettings.dumbbellRounding', {
-            defaultValue: 'Dumbbell rounding',
-          })}
-          subtitle={t('warmupSettings.dumbbellRoundingSubtitle', {
-            defaultValue:
-              'Set preferred dumbbell weight increments for your warm-up calculations.',
-          })}
-          subtitleNumberOfLines={0}
-          rightAccessory={
-            <BottomSheetPicker
-              value={dumbbellRounding[unit]}
-              options={dumbbellOptions}
-              onSelect={(value) => setDumbbellRounding(unit, value)}
-              title={t('warmupSettings.dumbbellRounding', {
-                defaultValue: 'Dumbbell rounding',
-              })}
-              containerStyle={{ width: 110 }}
-            />
-          }
-        />
-      </ScrollView>
+        <SettingsTarget id="plateRounding" spaced>
+          <SettingsRow
+            title={t('warmupSettings.plateRounding', {
+              defaultValue: 'Plate rounding',
+            })}
+            subtitle={t('warmupSettings.plateRoundingSubtitle', {
+              defaultValue:
+                'Set preferred plate weight increments for your warm-up calculations.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <BottomSheetPicker
+                value={plateRounding[unit]}
+                options={plateOptions}
+                onSelect={(value) => setPlateRounding(unit, value)}
+                title={t('warmupSettings.plateRounding', {
+                  defaultValue: 'Plate rounding',
+                })}
+                containerStyle={{ width: 110 }}
+              />
+            }
+          />
+        </SettingsTarget>
+        <SettingsTarget id="dumbbellRounding" spaced>
+          <SettingsRow
+            title={t('warmupSettings.dumbbellRounding', {
+              defaultValue: 'Dumbbell rounding',
+            })}
+            subtitle={t('warmupSettings.dumbbellRoundingSubtitle', {
+              defaultValue:
+                'Set preferred dumbbell weight increments for your warm-up calculations.',
+            })}
+            subtitleNumberOfLines={0}
+            rightAccessory={
+              <BottomSheetPicker
+                value={dumbbellRounding[unit]}
+                options={dumbbellOptions}
+                onSelect={(value) => setDumbbellRounding(unit, value)}
+                title={t('warmupSettings.dumbbellRounding', {
+                  defaultValue: 'Dumbbell rounding',
+                })}
+                containerStyle={{ width: 110 }}
+              />
+            }
+          />
+        </SettingsTarget>
+      </SettingsTargetScrollView>
     </View>
   );
 };

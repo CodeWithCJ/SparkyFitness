@@ -95,6 +95,10 @@ const SyncRangeDialog = ({
         return 'Fitbit';
       case 'oura':
         return 'Oura';
+      case 'huawei':
+        return 'Huawei Health';
+      case 'dexcom':
+        return 'Dexcom';
       case 'polar':
         return 'Polar';
       case 'garmin':

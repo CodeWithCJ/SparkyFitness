@@ -3,30 +3,18 @@ import { z } from 'zod';
 /**
  * Admin request to import a Bundeslebensmittelschlüssel (BLS) release into the
  * instance-wide food catalog (system.food_catalog_sources / food_catalog_items).
- * Mirrors cnfBulkImportRequestSchema; the catalog is instance-wide rather than
+ * The release is either the official download or an uploaded ZIP: no link can
+ * be supplied, and the object is strict so a `url` is refused rather than
+ * silently swapped for the official source. The catalog is instance-wide rather than
  * a per-user library, so there is no past-entry sync field. A partial (sample)
  * import is deliberately not part of this contract: an import either goes live
  * as a whole release or not at all.
  */
-export const blsBulkImportRequestSchema = z.object({
-  // https only: a download over plain http exposes a link's token to anyone on
-  // the path, and lets the archive itself be altered on the way.
-  url: z
-    .string()
-    .url()
-    .refine(
-      (value) => {
-        try {
-          return new URL(value).protocol === 'https:';
-        } catch {
-          return false;
-        }
-      },
-      { message: 'The download URL must use https' }
-    )
-    .optional(),
-  language: z.enum(['de']).optional().default('de'),
-});
+export const blsBulkImportRequestSchema = z
+  .object({
+    language: z.enum(['de']).optional().default('de'),
+  })
+  .strict();
 
 export type BlsBulkImportRequest = z.infer<typeof blsBulkImportRequestSchema>;
 

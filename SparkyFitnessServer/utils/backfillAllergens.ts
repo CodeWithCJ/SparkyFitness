@@ -47,22 +47,67 @@ async function fetchWithRetry(
   }
 }
 
-export async function backfillOffAllergens(
-  userId: string
-): Promise<{ updated: number; total: number }> {
+export class AllergenSyncAlreadyRunningError extends Error {
+  constructor() {
+    super('Allergen sync is already running.');
+    this.name = 'AllergenSyncAlreadyRunningError';
+  }
+}
+
+// One run per user at a time; a second request is refused instead of queued.
+const runningSyncs = new Set<string>();
+
+interface BackfillRow {
+  variant_id: string;
+  barcode: string;
+}
+
+async function listVariantsToCheck(userId: string): Promise<BackfillRow[]> {
   // Use RLS-scoped client so only the requesting user's foods are processed
   const client = await getClient(userId);
   try {
     // allergens IS NULL means not yet checked — empty array means checked but no data found
-    const { rows } = await client.query(`
+    const { rows } = (await client.query(`
       SELECT fv.id AS variant_id, f.provider_external_id AS barcode
       FROM food_variants fv
       JOIN foods f ON fv.food_id = f.id
       WHERE f.provider_type = 'openfoodfacts'
         AND f.provider_external_id IS NOT NULL
         AND fv.allergens IS NULL
-    `);
+    `)) as { rows: BackfillRow[] };
+    return rows;
+  } finally {
+    client.release();
+  }
+}
 
+async function saveAllergens(
+  userId: string,
+  variantId: string,
+  allergens: string[],
+  traces: string[]
+): Promise<void> {
+  // RLS-scoped, so an update can only touch the person's own foods
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      'UPDATE food_variants SET allergens = $1, traces = $2, updated_at = now() WHERE id = $3',
+      [allergens, traces, variantId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
+export async function backfillOffAllergens(
+  userId: string
+): Promise<{ updated: number; total: number }> {
+  if (runningSyncs.has(userId)) {
+    throw new AllergenSyncAlreadyRunningError();
+  }
+  runningSyncs.add(userId);
+  try {
+    const rows = await listVariantsToCheck(userId);
     const total = rows.length;
 
     if (total === 0) {
@@ -77,16 +122,16 @@ export async function backfillOffAllergens(
     let updated = 0;
     for (const row of rows) {
       try {
+        // No database client is held while waiting on Open Food Facts.
         const result = await fetchWithRetry(row.barcode);
 
         // Always write — empty arrays mark the variant as checked so it won't
         // be retried on the next sync. NULL stays reserved for "not yet checked".
-        const allergens = result?.allergens ?? [];
-        const traces = result?.traces ?? [];
-
-        await client.query(
-          'UPDATE food_variants SET allergens = $1, traces = $2 WHERE id = $3',
-          [allergens, traces, row.variant_id]
+        await saveAllergens(
+          userId,
+          row.variant_id,
+          result?.allergens ?? [],
+          result?.traces ?? []
         );
         updated++;
       } catch (err) {
@@ -103,6 +148,6 @@ export async function backfillOffAllergens(
     log('info', `backfillOffAllergens: updated ${updated}/${total} variant(s)`);
     return { updated, total };
   } finally {
-    client.release();
+    runningSyncs.delete(userId);
   }
 }

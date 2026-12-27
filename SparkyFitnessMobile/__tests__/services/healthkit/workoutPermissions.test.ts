@@ -22,6 +22,7 @@ import {
 } from '../../../src/services/healthkit/index';
 import { requestAuthorization } from '@kingstinct/react-native-healthkit';
 import { HEALTH_METRICS } from '../../../src/HealthMetrics';
+import { healthMetricPermissions } from '../../../src/utils/healthPermissionGrants';
 
 // requestHealthPermissions short-circuits until availability has been probed.
 beforeAll(async () => {
@@ -122,7 +123,7 @@ describe('exerciseSession metric permissions', () => {
     // ExerciseRoute permission (only the write form is special-cased), which
     // would fail the entire permission request for every metric.
     for (const metric of HEALTH_METRICS) {
-      for (const permission of metric.permissions) {
+      for (const permission of healthMetricPermissions(metric)) {
         expect(
           permission.accessType === 'read' &&
             permission.recordType === 'ExerciseRoute'

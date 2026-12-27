@@ -462,27 +462,62 @@ export function pointsWithCoordinates<T extends MaybeLatLon>(
   return points.filter(hasCoordinates);
 }
 
+function hasCoordinateField(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
+function hasSensorReading<T extends MaybeLatLon>(point: T): boolean {
+  return Object.entries(point).some(
+    ([key, value]) =>
+      key !== 't' &&
+      key !== 'lat' &&
+      key !== 'lon' &&
+      typeof value === 'number' &&
+      Number.isFinite(value)
+  );
+}
+
+function stripCoordinates<T extends MaybeLatLon>(point: T): T {
+  const { lat: _lat, lon: _lon, ...rest } = point;
+  return rest as T;
+}
+
 /**
  * The points of a stored workout track worth keeping.
  *
- * A track with any real GPS fix is an outdoor route: it keeps only its fixed
- * points, minus outliers (filterGpsTrackOutliers), exactly as before indoor
- * tracks were stored. A track with no fix at all is an indoor workout
- * (treadmill, trainer, pool): it keeps every point that carries some other
- * reading, with lat/lon left off, so its heart rate, pace, cadence and power
- * still reach the charts while maps and GPS distance see no route.
+ * A track with no GPS fix at all is an indoor workout (treadmill, trainer,
+ * pool): it keeps every point carrying a finite non-coordinate sensor reading,
+ * with `lat`/`lon` stripped so maps and GPS distance see no route.
+ *
+ * A track with one or more real GPS fixes keeps its valid, non-outlier GPS
+ * fixes (`filterGpsTrackOutliers`) AND preserves genuinely coordinate-free
+ * points (`lat` and `lon` both absent/null) that carry at least one finite
+ * sensor reading (e.g. merged heart-rate, power, or cadence samples between
+ * sparse GPS fixes), while still dropping Null Island `(0, 0)`, invalid or
+ * half coordinates, spatial outliers, and empty points.
  */
 export function keepTrackPoints<T extends MaybeLatLon>(
   points: readonly T[],
   maxRadiusMeters?: number
 ): T[] {
   const fixed = pointsWithCoordinates(points);
-  if (fixed.length > 0) return filterGpsTrackOutliers(fixed, maxRadiusMeters);
-  return points.flatMap((point) => {
-    const { lat: _lat, lon: _lon, ...rest } = point;
-    const hasReading = Object.entries(rest).some(
-      ([key, value]) => key !== 't' && typeof value === 'number'
+  if (fixed.length === 0) {
+    return points.flatMap((point) =>
+      hasSensorReading(point) ? [stripCoordinates(point)] : []
     );
-    return hasReading ? [rest as T] : [];
-  });
+  }
+  const keptFixed = new Set<T>(filterGpsTrackOutliers(fixed, maxRadiusMeters));
+  const kept: T[] = [];
+  for (const point of points) {
+    if (keptFixed.has(point)) {
+      kept.push(point);
+    } else if (
+      !hasCoordinateField(point.lat) &&
+      !hasCoordinateField(point.lon) &&
+      hasSensorReading(point)
+    ) {
+      kept.push(stripCoordinates(point));
+    }
+  }
+  return kept;
 }

@@ -87,7 +87,10 @@ export const CoachSettings = () => {
               key={`${data.profile.checkin_times.join()}|${data.profile.paused_until}`}
               profile={data.profile}
             />
-            <section className="space-y-2 rounded-lg border p-4">
+            <section
+              id="coach-check-in-now"
+              className="space-y-2 rounded-lg border p-4"
+            >
               <div className="flex items-center gap-1.5">
                 <h3 className="text-sm font-semibold">
                   {t('coaches.checkInNow.title', 'Check in now')}

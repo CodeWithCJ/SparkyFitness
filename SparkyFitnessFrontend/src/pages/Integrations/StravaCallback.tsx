@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { CallbackStatus } from './CallbackStatus';
@@ -13,8 +13,14 @@ const StravaCallback = () => {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('Processing Strava authorization...');
   const { mutateAsync: linkStravaAccount } = useLinkStravaMutation();
+  const processed = useRef(false);
 
   useEffect(() => {
+    // The state can be used once, so the callback runs once even if the page
+    // re-renders.
+    if (processed.current) return;
+    processed.current = true;
+
     const processCallback = async () => {
       const params = new URLSearchParams(location.search);
       const code = params.get('code');

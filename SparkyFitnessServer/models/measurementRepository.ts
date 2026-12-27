@@ -1,15 +1,33 @@
+import {
+  withClient,
+  type DatabaseClient,
+  type TransactionClient,
+} from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import type {
   CustomMeasurementsResponse,
+  DatabaseCheckInMeasurementsMutator,
   DatabaseCustomCategoriesMutator,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import foodRepository from './foodMisc.js';
 import preferenceRepository from './preferenceRepository.js';
+import {
+  CHECK_IN_SOURCES_SQL,
+  getCheckInSourcesWithClient,
+  getSourcePriorityWithClient,
+  lockCheckInSourcesWithClient,
+  recordCheckInSourcesWithClient,
+  recordSeenSourcesWithClient,
+  WEIGHT_SOURCE_SQL,
+  type CheckInSourceWrite,
+} from './measurementSourceRepository.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
 import {
+  canReplaceMeasurement,
+  isUserOriginatedSource,
   resolveBackgroundStepCalories,
   isDayString,
   isValidTimeZone,
@@ -90,6 +108,43 @@ const CHECK_IN_COLUMN_TYPES: Record<string, string> = {
   bmr: 'numeric',
   resting_heart_rate: 'integer',
 };
+// Read for the exact day only, never carried forward from an earlier one.
+const EXACT_DAY_CHECK_IN_COLUMNS = new Set(['steps', 'bmr']);
+// For each column, the row getLatestCheckInMeasurementsOnOrBeforeDate takes its
+// value from, so the source it reports belongs to that value. Same conditions
+// as the subselects there; `$1` is the user and `$2` the day.
+const LATEST_CHECK_IN_ROWS_SQL = ALLOWED_CHECK_IN_COLUMNS.map(
+  (column) =>
+    `('${column}', (SELECT id FROM check_in_measurements WHERE user_id = $1 AND entry_date ${EXACT_DAY_CHECK_IN_COLUMNS.has(column) ? '=' : '<='} $2 AND ${column} IS NOT NULL${column === 'steps' ? '' : ` AND ${column} > 0`} ORDER BY entry_date DESC LIMIT 1))`
+).join(', ');
+
+/**
+ * The source rows for values just written to one check-in. A form saves every
+ * field it shows, so a value the person did not change keeps the source it had:
+ * only what they typed becomes theirs. A cleared value loses its source.
+ */
+function checkInSourceWrites(
+  checkInId: string,
+  before: Record<string, unknown> | undefined,
+  written: Record<string, unknown>,
+  sourceOf: (field: string) => string
+): CheckInSourceWrite[] {
+  return Object.entries(written).flatMap(
+    ([field, value]): CheckInSourceWrite[] => {
+      if (value === null || value === undefined) {
+        return [{ checkInId, field, source: null }];
+      }
+      const previous = before?.[field];
+      const unchanged =
+        previous !== null &&
+        previous !== undefined &&
+        Number(previous) === Number(value);
+      const source = sourceOf(field);
+      if (unchanged && isUserOriginatedSource(source)) return [];
+      return [{ checkInId, field, source }];
+    }
+  );
+}
 // Tolerance in milliliters for matching historical manual records with incoming sync data
 const WATER_ADOPTION_TOLERANCE_ML = 5;
 
@@ -101,10 +156,14 @@ async function upsertStepData(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   value: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  date: any
+  date: any,
+  source: string
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
+    await client.query('BEGIN');
+    // The total read below must still be current when the source is credited.
+    await lockCheckInSourcesWithClient(client, userId);
     const existingRecord = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
       [userId, date]
@@ -135,7 +194,23 @@ async function upsertStepData(
       );
       result = insertResult.rows[0];
     }
+    // The source is whoever reported the total that was kept.
+    const previous = existingRecord.rows[0]?.steps;
+    const keptTotal =
+      Number(result?.steps) === Number(value) &&
+      (previous === null ||
+        previous === undefined ||
+        Number(value) > Number(previous));
+    if (keptTotal) {
+      await recordCheckInSourcesWithClient(client, userId, [
+        { checkInId: result.id, field: 'steps', source },
+      ]);
+    }
+    await client.query('COMMIT');
     return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -347,25 +422,21 @@ async function deleteWaterIntake(id: any, userId: any) {
   }
 }
 async function upsertCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  measurements: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  measurements: DatabaseCheckInMeasurementsMutator,
+  source: string
 ) {
-  console.log('Incoming measurements:', measurements);
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     let query;
     let values;
     // Filter out 'id' from measurements to prevent it from being upserted into numeric columns
-    const filteredMeasurements = { ...measurements };
+    const filteredMeasurements: Record<string, unknown> = { ...measurements };
     delete filteredMeasurements.id;
     // SECURITY: Whitelist allowed measurement columns to prevent SQL injection via dynamic keys
-    const measurementKeys = Object.keys(filteredMeasurements).filter((key) => {
+    const allowedKeys = Object.keys(filteredMeasurements).filter((key) => {
       if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
         console.warn(
           `Attempted to upsert unauthorized measurement key: ${key}`
@@ -374,17 +445,44 @@ async function upsertCheckInMeasurements(
       }
       return true;
     });
-    if (measurementKeys.length === 0) {
+    if (allowedKeys.length === 0) {
       // If no measurements are provided, and no existing record, there's nothing to do.
       // If there's an existing record, we don't update it if no new measurements are provided.
       return null; // Return null if no measurements to update/insert
+    }
+    await client.query('BEGIN');
+    // Ranked or not: the day read below decides which values keep their
+    // source, so it must still be current when the write lands.
+    await lockCheckInSourcesWithClient(client, userId);
+    const priority = await getSourcePriorityWithClient(client, userId);
+    if (allowedKeys.some((key) => key !== 'steps')) {
+      await recordSeenSourcesWithClient(client, userId, [source]);
     }
     const existingRecord = await client.query(
       'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
       [userId, entryDate]
     );
-    if (existingRecord.rows.length > 0) {
-      const id = existingRecord.rows[0].id;
+    const existing = existingRecord.rows[0];
+    // With a source ranking, a value a higher source wrote stays; the other
+    // fields of this write still land.
+    let measurementKeys = allowedKeys;
+    if (existing && priority.length > 0) {
+      const sources = (
+        await getCheckInSourcesWithClient(client, [existing.id])
+      ).get(existing.id);
+      measurementKeys = allowedKeys.filter(
+        (key) =>
+          existing[key] === null ||
+          existing[key] === undefined ||
+          canReplaceMeasurement(priority, sources?.[key], source)
+      );
+      if (measurementKeys.length === 0) {
+        await client.query('COMMIT');
+        return existing;
+      }
+    }
+    if (existing) {
+      const id = existing.id;
       const fields = measurementKeys
         .map((key, index) => `${key} = $${index + 1}`)
         .join(', ');
@@ -427,11 +525,94 @@ async function upsertCheckInMeasurements(
         RETURNING *`;
     }
     const result = await client.query(query, values);
-    return result.rows[0];
+    // Row-level security hides a row the actor may read but not change, so the
+    // update matches nothing instead of failing.
+    if (existing && result.rowCount === 0) {
+      throw Object.assign(new Error('Not allowed to change this check-in.'), {
+        code: '42501',
+        statusCode: 403,
+      });
+    }
+    const row = result.rows[0];
+    if (row) {
+      await recordCheckInSourcesWithClient(
+        client,
+        userId,
+        checkInSourceWrites(
+          row.id,
+          existing,
+          Object.fromEntries(
+            measurementKeys.map((key) => [key, filteredMeasurements[key]])
+          ),
+          () => source
+        )
+      );
+    }
+    await client.query('COMMIT');
+    return row;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
 }
+/** One record of a check-in batch. */
+export interface CheckInWrite {
+  entryDate: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  measurements: Record<string, any>;
+  source: string;
+  /**
+   * Values that depend on the day's weight, worked out under the write's lock
+   * from the weight the day will keep (undefined when it has none). Null when
+   * they can't be; the record then writes nothing.
+   */
+  fromWeight?: (weight: number | undefined) => Record<string, number> | null;
+}
+
+/**
+ * The weight each day with a `fromWeight` record will keep: the stored one,
+ * then the batch's in order, as the write itself decides. Read under the lock.
+ */
+async function getKeptWeightsWithClient(
+  client: PoolClient,
+  userId: string,
+  entries: CheckInWrite[],
+  priority: string[]
+): Promise<Map<string, { weight: number; source: string | null }>> {
+  const kept = new Map<string, { weight: number; source: string | null }>();
+  const dates = new Set(
+    entries.filter((entry) => entry.fromWeight).map((entry) => entry.entryDate)
+  );
+  if (dates.size === 0) return kept;
+  const stored = await client.query<{
+    entry_date: string;
+    weight: string;
+    source: string | null;
+  }>(
+    `SELECT entry_date, weight, ${WEIGHT_SOURCE_SQL}
+     FROM check_in_measurements
+     WHERE user_id = $1 AND entry_date = ANY($2::date[]) AND weight > 0`,
+    [userId, [...dates]]
+  );
+  for (const row of stored.rows) {
+    kept.set(String(row.entry_date), {
+      weight: Number(row.weight),
+      source: row.source,
+    });
+  }
+  for (const { entryDate, measurements, source } of entries) {
+    const weight = Number(measurements?.weight);
+    if (!dates.has(entryDate) || !(weight > 0)) continue;
+    const current = kept.get(entryDate);
+    if (!current || canReplaceMeasurement(priority, current.source, source)) {
+      kept.set(entryDate, { weight, source });
+    }
+  }
+  return kept;
+}
+
 /**
  * Batch counterpart of upsertCheckInMeasurements/upsertStepData for health-data
  * ingestion: one client + one transaction for the whole batch instead of one
@@ -443,15 +624,16 @@ async function upsertCheckInMeasurements(
  *
  * Returns the written DB row for each input entry (same-date entries share
  * their merged row; entries with no allowed columns get null, matching
- * upsertCheckInMeasurements).
+ * upsertCheckInMeasurements). With a source ranking, an entry whose values all
+ * lost to a higher source also gets null; `steps` stays max-wins and is never
+ * ranked.
  */
 async function bulkUpsertCheckInMeasurements(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entries: Array<{ entryDate: string; measurements: any }>
+  entries: CheckInWrite[]
 ) {
   if (!entries || entries.length === 0) {
     return [];
@@ -459,14 +641,33 @@ async function bulkUpsertCheckInMeasurements(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
+    // Ranked or not: the day read below decides which values keep their
+    // source, so it must still be current when the write lands.
+    await lockCheckInSourcesWithClient(client, userId);
+    const priority = await getSourcePriorityWithClient(client, userId);
+    const keptWeights = await getKeptWeightsWithClient(
+      client,
+      userId,
+      entries,
+      priority
+    );
     // Merge measurements per date (later record wins per column), whitelisting
     // columns exactly as upsertCheckInMeasurements does.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mergedByDate = new Map<string, Record<string, any>>();
-    for (const { entryDate, measurements } of entries) {
-      const filteredMeasurements = { ...measurements };
+    const sourcesByDate = new Map<string, Record<string, string>>();
+    // The fields each entry brought that no higher source has won (so far).
+    const standingFields = entries.map(() => new Set<string>());
+    const seenSources = new Set<string>();
+    for (const [index, entry] of entries.entries()) {
+      const { entryDate, measurements, source, fromWeight } = entry;
+      const filteredMeasurements = {
+        ...measurements,
+        ...fromWeight?.(keptWeights.get(entryDate)?.weight),
+      };
       delete filteredMeasurements.id;
       const merged = mergedByDate.get(entryDate) ?? {};
+      const sources = sourcesByDate.get(entryDate) ?? {};
       for (const key of Object.keys(filteredMeasurements)) {
         if (!ALLOWED_CHECK_IN_COLUMNS.includes(key)) {
           console.warn(
@@ -474,13 +675,40 @@ async function bulkUpsertCheckInMeasurements(
           );
           continue;
         }
+        if (key !== 'steps') seenSources.add(source);
+        if (
+          key !== 'steps' &&
+          key in merged &&
+          !canReplaceMeasurement(priority, sources[key], source)
+        ) {
+          continue;
+        }
+        // A higher source displaces the earlier entries' values for the day,
+        // which then no longer count as written for them. A same-rank source
+        // only follows them, as the last write always has.
+        if (
+          key !== 'steps' &&
+          key in merged &&
+          priority.length > 0 &&
+          !canReplaceMeasurement(priority, source, sources[key])
+        ) {
+          for (let earlier = 0; earlier < index; earlier++) {
+            if (entries[earlier].entryDate === entryDate) {
+              standingFields[earlier].delete(key);
+            }
+          }
+        }
+        standingFields[index].add(key);
         merged[key] = filteredMeasurements[key];
+        sources[key] = source;
       }
       mergedByDate.set(entryDate, merged);
+      sourcesByDate.set(entryDate, sources);
     }
-    const writableDates = [...mergedByDate.keys()].filter(
-      (date) => Object.keys(mergedByDate.get(date)!).length > 0
-    );
+    await recordSeenSourcesWithClient(client, userId, seenSources);
+    const hasMeasurements = (date: string) =>
+      Object.keys(mergedByDate.get(date)!).length > 0;
+    let writableDates = [...mergedByDate.keys()].filter(hasMeasurements);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const writtenByDate = new Map<string, any>();
     if (writableDates.length > 0) {
@@ -494,6 +722,34 @@ async function bulkUpsertCheckInMeasurements(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         existing.rows.map((row: any) => [String(row.entry_date), row])
       );
+      if (priority.length > 0) {
+        const recorded = await getCheckInSourcesWithClient(
+          client,
+          existing.rows.map((row: { id: string }) => row.id)
+        );
+        for (const [date, row] of existingByDate) {
+          const merged = mergedByDate.get(date);
+          for (const key of Object.keys(merged ?? {})) {
+            if (
+              key === 'steps' ||
+              row[key] === null ||
+              row[key] === undefined ||
+              canReplaceMeasurement(
+                priority,
+                recorded.get(row.id)?.[key],
+                sourcesByDate.get(date)?.[key]
+              )
+            ) {
+              continue;
+            }
+            delete merged![key];
+            entries.forEach((entry, index) => {
+              if (entry.entryDate === date) standingFields[index].delete(key);
+            });
+          }
+        }
+        writableDates = writableDates.filter(hasMeasurements);
+      }
       const updateDates = writableDates.filter((date) =>
         existingByDate.has(date)
       );
@@ -585,9 +841,33 @@ async function bulkUpsertCheckInMeasurements(
           writtenByDate.set(String(row.entry_date), row);
         }
       }
+      const sourceWrites = updateDates.concat(insertDates).flatMap((date) => {
+        const row = writtenByDate.get(date);
+        if (!row) return [];
+        const before = existingByDate.get(date);
+        const written = { ...mergedByDate.get(date) };
+        // The source of steps is whoever reported the total that was kept.
+        if (
+          Number(row.steps) !== Number(written.steps) ||
+          (before?.steps ?? -1) >= Number(written.steps)
+        ) {
+          delete written.steps;
+        }
+        return checkInSourceWrites(
+          row.id,
+          before,
+          written,
+          (field) => sourcesByDate.get(date)![field]
+        );
+      });
+      await recordCheckInSourcesWithClient(client, userId, sourceWrites);
     }
     await client.query('COMMIT');
-    return entries.map(({ entryDate }) => writtenByDate.get(entryDate) ?? null);
+    return entries.map(({ entryDate }, index) =>
+      standingFields[index].size > 0
+        ? (writtenByDate.get(entryDate) ?? null)
+        : null
+    );
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -646,7 +926,12 @@ async function getLatestCheckInMeasurementsOnOrBeforeDate(
          le.created_at,
          le.updated_at,
          le.created_by_user_id,
-         le.updated_by_user_id
+         le.updated_by_user_id,
+         (SELECT jsonb_object_agg(s.field, s.source)
+          FROM (VALUES ${LATEST_CHECK_IN_ROWS_SQL}) AS latest(field, row_id)
+          JOIN check_in_measurement_sources s
+            ON s.check_in_measurement_id = latest.row_id AND s.field = latest.field
+         ) AS sources
        FROM (SELECT 1) AS dummy
        LEFT JOIN latest_entry le ON TRUE`,
       [userId, date]
@@ -703,12 +988,12 @@ async function updateCheckInMeasurements(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entryDate: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  updateData: any,
+  source: string
 ) {
   log(
     'info',
-    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, fields=${Object.keys(updateData).join(',')}`
   );
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
@@ -733,12 +1018,32 @@ async function updateCheckInMeasurements(
       SET ${fieldsToUpdate.join(', ')}, updated_at = now(), updated_by_user_id = $${fieldsToUpdate.length + 1}
       WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
       RETURNING *`;
-    log('debug', `[measurementRepository] Executing query: ${query}`);
-    log(
-      'debug',
-      `[measurementRepository] Query values: ${JSON.stringify(values)}`
+    await client.query('BEGIN');
+    // Same order as the sync writers, advisory lock before row lock, so a sync
+    // that read the day before this edit cannot then overwrite it.
+    await lockCheckInSourcesWithClient(client, userId);
+    const before = await client.query(
+      'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2 FOR UPDATE',
+      [userId, entryDate]
     );
     const result = await client.query(query, values);
+    if (result.rows[0]) {
+      await recordCheckInSourcesWithClient(
+        client,
+        userId,
+        checkInSourceWrites(
+          result.rows[0].id,
+          before.rows[0],
+          Object.fromEntries(
+            Object.entries(updateData).filter(([key]) =>
+              ALLOWED_CHECK_IN_COLUMNS.includes(key)
+            )
+          ),
+          () => source
+        )
+      );
+    }
+    await client.query('COMMIT');
     if (result.rows[0]) {
       log(
         'info',
@@ -751,6 +1056,9 @@ async function updateCheckInMeasurements(
       );
     }
     return result.rows[0];
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -1158,7 +1466,7 @@ async function getCheckInMeasurementsByDateRange(
   const client = await getClient(userId, actingUserId); // User-specific operation
   try {
     const result = await client.query(
-      'SELECT *, entry_date::TEXT, updated_at FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY check_in_measurements.entry_date DESC, updated_at DESC',
+      `SELECT *, entry_date::TEXT, updated_at, ${CHECK_IN_SOURCES_SQL} FROM check_in_measurements WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3 ORDER BY check_in_measurements.entry_date DESC, updated_at DESC`,
       [userId, startDate, endDate]
     );
     log(
@@ -1362,6 +1670,14 @@ async function upsertCustomMeasurement(
       }
     }
     const result = await client.query(query, values);
+    // As for check-ins above: an update of a row the actor may only read
+    // matches nothing instead of failing.
+    if (result.rowCount === 0) {
+      throw Object.assign(
+        new Error('Not allowed to change this measurement.'),
+        { code: '42501', statusCode: 403 }
+      );
+    }
     if (inTransaction) await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {
@@ -1908,15 +2224,13 @@ async function insertWaterIntakeLog(
   // must not rewrite history, following container_name's existing precedent.
   foodEntryId: string | null = null,
   hydrationFactor: number | null = null,
-  client?: PoolClient,
+  client?: DatabaseClient,
   // Mobile offline-queue idempotency key (water_intake_entries.client_id).
   clientId: string | null = null,
   // #2898: the meal a meal-linked drink logged.
   foodEntryMealId: string | null = null
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(actingUserId));
-  try {
+  const insert = async (activeClient: DatabaseClient) => {
     const result = await activeClient.query(
       `INSERT INTO water_intake_entries
         (user_id, entry_date, water_ml, container_id, container_name, source, created_at, created_by_user_id, logged_at, food_entry_id, hydration_factor, client_id, food_entry_meal_id)
@@ -1938,9 +2252,10 @@ async function insertWaterIntakeLog(
       ]
     );
     return result.rows[0];
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  };
+  return client
+    ? insert(client)
+    : withClient({ targetUserId: userId, actorUserId: actingUserId }, insert);
 }
 
 /**
@@ -1987,11 +2302,14 @@ interface WaterAggregateKey {
  * locks here before the first write.
  */
 async function lockWaterAggregates(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string,
   keys: WaterAggregateKey[]
 ): Promise<void> {
   if (keys.length === 0) return;
+  if (client.getTransactionStatus() !== 'T') {
+    throw new Error('Water aggregate locks require an active transaction');
+  }
   const hashes = await client.query(
     `SELECT DISTINCT hashtext('water_aggregate:' || $1::text || ':' ||
                               to_char(k.entry_date::date, 'YYYY-MM-DD') || ':' ||
@@ -2020,7 +2338,7 @@ async function lockWaterAggregates(
  * transaction (see upsertWaterIntakeSamples below).
  */
 async function recomputeWaterAggregate(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string,
   actingUserId: string,
   entryDate: string,
@@ -2416,19 +2734,13 @@ async function updateWaterIntakeLogTime(
   id: string,
   userId: string,
   loggedAt: string,
-  client?: PoolClient
+  client: DatabaseClient
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(userId));
-  try {
-    const result = await activeClient.query(
-      'UPDATE water_intake_entries SET logged_at = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
-      [loggedAt, id, userId]
-    );
-    return result.rows[0] || null;
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  const result = await client.query(
+    'UPDATE water_intake_entries SET logged_at = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+    [loggedAt, id, userId]
+  );
+  return result.rows[0] || null;
 }
 
 // Per-day water totals over an optional date range (both bounds optional;
@@ -2439,83 +2751,69 @@ async function getWaterTotalsByDateRange(
   startDate?: string,
   endDate?: string
 ) {
-  const client = await getClient(userId);
-  try {
-    let query = `
+  let query = `
       SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') as entry_date, SUM(water_ml) as total_ml
       FROM water_intake_entries
       WHERE user_id = $1
     `;
-    const queryParams: unknown[] = [userId];
-    let paramIdx = 2;
+  const queryParams: unknown[] = [userId];
 
-    if (startDate) {
-      query += ` AND entry_date >= $${paramIdx}`;
-      queryParams.push(startDate);
-      paramIdx++;
-    }
-    if (endDate) {
-      query += ` AND entry_date <= $${paramIdx}`;
-      queryParams.push(endDate);
-      paramIdx++;
-    }
-
-    query += ' GROUP BY entry_date ORDER BY entry_date ASC';
-
-    const result = await client.query(query, queryParams);
-    const rows = result.rows;
-
-    // Same opt-in gate as hydrationTotalsService.resolveWaterTotalsForDate
-    // (#1557, #1629), applied per-date here so the chatbot's water history
-    // and reports.trends agree with the Diary for an opted-in user.
-    const preferences = await preferenceRepository.getUserPreferences(userId);
-    if (!preferences?.add_food_water_to_intake || !startDate || !endDate) {
-      return rows;
-    }
-
-    const foodRows: Array<{
-      entry_date: string | Date;
-      food_ml: string | number;
-    }> = await foodRepository.getFoodDerivedWaterMlByDateRange(
-      userId,
-      startDate,
-      endDate
-    );
-    // entry_date rows to a plain YYYY-MM-DD key regardless of whether pg
-    // handed back a Date (raw column) or a string (TO_CHAR above).
-    // localDateToDay, not toISOString: pg parses a `date` column to local
-    // midnight, so converting through UTC lands on the previous day for every
-    // negative-offset zone -- food water would be credited to the wrong day.
-    const toDateKey = (value: string | Date): string =>
-      typeof value === 'string' ? value.slice(0, 10) : localDateToDay(value);
-
-    const foodMlByDate = new Map<string, number>(
-      foodRows.map((row) => [
-        toDateKey(row.entry_date),
-        Number(row.food_ml) || 0,
-      ])
-    );
-
-    const rowsTyped: Array<{
-      entry_date: string | Date;
-      total_ml: string | number;
-    }> = rows;
-    const mergedByDate = new Map<string, number>(
-      rowsTyped.map((row) => [
-        toDateKey(row.entry_date),
-        Number(row.total_ml) || 0,
-      ])
-    );
-    for (const [entryDate, foodMl] of foodMlByDate) {
-      mergedByDate.set(entryDate, (mergedByDate.get(entryDate) || 0) + foodMl);
-    }
-
-    return Array.from(mergedByDate.entries())
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([entry_date, total_ml]) => ({ entry_date, total_ml }));
-  } finally {
-    client.release();
+  if (startDate) {
+    queryParams.push(startDate);
+    query += ` AND entry_date >= $${queryParams.length}`;
   }
+  if (endDate) {
+    queryParams.push(endDate);
+    query += ` AND entry_date <= $${queryParams.length}`;
+  }
+
+  query += ' GROUP BY entry_date ORDER BY entry_date ASC';
+
+  const { rows } = await withClient({ targetUserId: userId }, (client) =>
+    client.query<{
+      entry_date: string | Date;
+      total_ml: string | number | null;
+    }>(query, queryParams)
+  );
+
+  if (!startDate || !endDate) return rows;
+
+  // Same opt-in gate as hydrationTotalsService.resolveWaterTotalsForDate
+  // (#1557, #1629), applied per-date here so the chatbot's water history
+  // and reports.trends agree with the Diary for an opted-in user.
+  const preferences = await preferenceRepository.getUserPreferences(userId);
+  if (!preferences?.add_food_water_to_intake) return rows;
+
+  const foodRows: Array<{
+    entry_date: string | Date;
+    food_ml: string | number;
+  }> = await foodRepository.getFoodDerivedWaterMlByDateRange(
+    userId,
+    startDate,
+    endDate
+  );
+  // entry_date rows to a plain YYYY-MM-DD key regardless of whether pg
+  // handed back a Date (raw column) or a string (TO_CHAR above).
+  // localDateToDay, not toISOString: pg parses a `date` column to local
+  // midnight, so converting through UTC lands on the previous day for every
+  // negative-offset zone -- food water would be credited to the wrong day.
+  const toDateKey = (value: string | Date): string =>
+    typeof value === 'string' ? value.slice(0, 10) : localDateToDay(value);
+
+  const foodMlByDate = new Map<string, number>(
+    foodRows.map((row) => [toDateKey(row.entry_date), Number(row.food_ml) || 0])
+  );
+
+  const mergedByDate = new Map<string, number>(
+    rows.map((row) => [toDateKey(row.entry_date), Number(row.total_ml) || 0])
+  );
+  for (const [entryDate, foodMl] of foodMlByDate) {
+    mergedByDate.set(entryDate, (mergedByDate.get(entryDate) || 0) + foodMl);
+  }
+
+  return Array.from(mergedByDate.entries())
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([entry_date, total_ml]) => ({ entry_date, total_ml }));
 }
 
 /** Reads observed instants in one half-open local-day window, retaining source metadata. */

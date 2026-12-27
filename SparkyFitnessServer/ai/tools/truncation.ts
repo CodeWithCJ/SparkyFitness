@@ -99,6 +99,51 @@ interface DominantArray {
   };
 }
 
+// The largest count from `min` to `max` that fits, or `min` if none does.
+function largestFit(
+  min: number,
+  max: number,
+  fits: (count: number) => boolean
+): number {
+  let low = min;
+  let high = max;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(middle)) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+// A set without what the reader of a single entry knows already: whose set it
+// is, its row id, and that it is not a record.
+function compactSet(set: unknown): unknown {
+  if (set === null || typeof set !== 'object') return set;
+  return Object.fromEntries(
+    Object.entries(set).filter(
+      ([key, value]) =>
+        key !== 'id' && key !== 'exercise_entry_id' && value !== false
+    )
+  );
+}
+
+// Shortens long text fields, also inside a nested object such as the
+// `session` of an exercise diary entry.
+function shortenText(value: unknown): unknown {
+  if (typeof value === 'string') {
+    return value.length > NOTE_PREVIEW_LIMIT
+      ? `${value.slice(0, NOTE_PREVIEW_LIMIT)}… (truncated)`
+      : value;
+  }
+  if (value === null || typeof value !== 'object' || value instanceof Date) {
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(shortenText);
+  return Object.fromEntries(
+    Object.entries(value).map(([key, field]) => [key, shortenText(field)])
+  );
+}
+
 // Locates the record array to trim: a top-level array, or the array-valued
 // property of a result object (preferring the PaginatedResult `data` key,
 // otherwise the longest array). An exercise diary (`entries` plus `sets`
@@ -197,7 +242,7 @@ function findDominantArray(data: unknown): DominantArray | null {
 /**
  * Serializes a JSON tool result, truncating at record boundaries when it
  * exceeds the profile's character limit: whole trailing records are dropped
- * (halving until the payload fits) and a "showing N of M" note is appended
+ * (keeping as many as fit) and a "showing N of M" note is appended
  * AFTER the JSON, so the JSON itself always stays syntactically valid — never
  * sliced mid-record like plain truncateIfNeeded would. For an exercise diary,
  * entries are dropped together with their sets, and a single entry that still
@@ -262,7 +307,7 @@ export function truncateJsonRecords(
   };
   const rebuild = (slice: unknown[]) =>
     withPage(target.rebuild(slice), slice.length);
-  // Last resort: the halving loop is down to the first record and it still
+  // Last resort: only the first record is left and it still
   // does not fit with a note. Work on a payload holding only that record of
   // the stream (not `full`, whose arrays can be in another order, e.g. diary
   // food before meal entries), with next_offset recomputed for it.
@@ -295,43 +340,45 @@ export function truncateJsonRecords(
   };
   if (array.length <= 1 && !target.children) return sliceFirst();
 
-  let keep = array.length;
-  let text = full;
-  while (keep > 1 && text.length > limit - NOTE_RESERVE) {
-    keep = Math.ceil(keep / 2);
-    text = serialize(rebuild(array.slice(0, keep)));
+  const cutTo = (count: number) =>
+    serialize(rebuild(array.slice(0, count))) +
+    `\n\n---\n⚠️ Result truncated: showing ${count} of ${array.length} fetched ${label} (exceeded ${limit} characters). ${resumeAt(count) ?? target.hint ?? NARROW_HINT}`;
+  if (array.length > 1) {
+    const text = cutTo(
+      largestFit(1, array.length - 1, (count) => cutTo(count).length <= limit)
+    );
+    if (text.length <= limit) return text;
   }
-  const hint = resumeAt(keep) ?? target.hint ?? NARROW_HINT;
-  if (text.length > limit - NOTE_RESERVE && target.children) {
+  const hint = resumeAt(1) ?? target.hint ?? NARROW_HINT;
+  if (target.children) {
     // One record with many child rows: keep it and drop its trailing children.
     const children = target.children(array[0]);
+    const fitsWhole = (rows: unknown[]) =>
+      serialize(withPage(children.rebuild(rows), 1)).length <=
+      limit - NOTE_RESERVE;
+    const rows = fitsWhole(children.array)
+      ? children.array
+      : children.array.map(compactSet);
+    if (array.length === 1 && fitsWhole(rows)) {
+      return serialize(withPage(children.rebuild(rows), 1));
+    }
     const childNote = (kept: number) =>
       `\n\n---\n⚠️ Result truncated: showing 1 of ${array.length} fetched ${label} and ${kept} of ${children.array.length} of its sets (exceeded ${limit} characters). ${hint}`;
-    let keepChildren = children.array.length;
-    let childText = text;
-    while (
-      keepChildren > 0 &&
-      childText.length + childNote(keepChildren).length > limit
-    ) {
-      keepChildren = keepChildren > 1 ? Math.ceil(keepChildren / 2) : 0;
-      childText = serialize(
-        withPage(children.rebuild(children.array.slice(0, keepChildren)), 1)
-      );
-    }
+    const withChildren = (count: number) =>
+      serialize(withPage(children.rebuild(rows.slice(0, count)), 1));
+    const keepChildren = largestFit(
+      0,
+      children.array.length,
+      (count) => withChildren(count).length + childNote(count).length <= limit
+    );
+    const childText = withChildren(keepChildren);
     if (childText.length + childNote(keepChildren).length <= limit) {
       return childText + childNote(keepChildren);
     }
     // The record alone still overflows: shorten its long text fields.
     const entry = array[0];
     if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
-      const shortened = Object.fromEntries(
-        Object.entries(entry).map(([key, value]) => [
-          key,
-          typeof value === 'string' && value.length > NOTE_PREVIEW_LIMIT
-            ? `${value.slice(0, NOTE_PREVIEW_LIMIT)}… (truncated)`
-            : value,
-        ])
-      );
+      const shortened = shortenText(entry);
       const shortText = serialize(
         withPage(
           {
@@ -348,12 +395,6 @@ export function truncateJsonRecords(
       }
     }
   }
-  if (text.length > limit - NOTE_RESERVE) {
-    // Even a single record overflows; string-slice the full payload instead.
-    return sliceFirst();
-  }
-  return (
-    text +
-    `\n\n---\n⚠️ Result truncated: showing ${keep} of ${array.length} fetched ${label} (exceeded ${limit} characters). ${hint}`
-  );
+  // Even a single record overflows; string-slice the full payload instead.
+  return sliceFirst();
 }

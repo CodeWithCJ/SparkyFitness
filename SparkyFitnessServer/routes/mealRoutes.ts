@@ -49,9 +49,15 @@ const enforceMealUpdateRateLimit: express.RequestHandler = (req, res, next) => {
 
 /** Reads a meal payload from either a JSON body or a multipart form. */
 function parseMealBody(req: unknown) {
-  return parseMultipartBody(req, ['images', 'foods'], 'mealData') as ReturnType<
-    typeof parseMultipartBody
-  > & { name: string; images?: string[] };
+  return parseMultipartBody(
+    req,
+    ['images', 'foods', 'tags', 'recipe_steps'],
+    'mealData',
+    ['tags', 'recipe_steps']
+  ) as ReturnType<typeof parseMultipartBody> & {
+    name: string;
+    images?: string[];
+  };
 }
 router.use(express.json());
 
@@ -319,6 +325,42 @@ router.delete('/plan/:id', authenticate, async (req, res, next) => {
  *               total_servings:
  *                 type: number
  *                 description: How many servings the recipe yields. Full recipe quantity = serving_size × total_servings.
+ *               prep_minutes:
+ *                 type: integer
+ *                 nullable: true
+ *                 description: Recipe preparation time in minutes (0 to 10080).
+ *               cook_minutes:
+ *                 type: integer
+ *                 nullable: true
+ *                 description: Recipe cooking time in minutes (0 to 10080).
+ *               source_url:
+ *                 type: string
+ *                 nullable: true
+ *                 description: The http(s) page the recipe came from.
+ *               tags:
+ *                 type: array
+ *                 description: Free-text recipe tags (at most 30, trimmed, case-insensitive duplicates dropped).
+ *                 items:
+ *                   type: string
+ *               recipe_steps:
+ *                 type: array
+ *                 description: Ordered instruction steps (at most 200).
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     text:
+ *                       type: string
+ *                       description: The step, in markdown.
+ *                     section:
+ *                       type: string
+ *                       nullable: true
+ *                       description: Optional group heading, such as "Sauce".
+ *                     timer_seconds:
+ *                       type: integer
+ *                       nullable: true
+ *                       description: Optional timer offered in cook mode.
+ *                   required:
+ *                     - text
  *               foods:
  *                 type: array
  *                 description: >
@@ -629,6 +671,42 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *               total_servings:
  *                 type: number
  *                 description: How many servings the recipe yields. Full recipe quantity = serving_size × total_servings.
+ *               prep_minutes:
+ *                 type: integer
+ *                 nullable: true
+ *                 description: Recipe preparation time in minutes (0 to 10080).
+ *               cook_minutes:
+ *                 type: integer
+ *                 nullable: true
+ *                 description: Recipe cooking time in minutes (0 to 10080).
+ *               source_url:
+ *                 type: string
+ *                 nullable: true
+ *                 description: The http(s) page the recipe came from.
+ *               tags:
+ *                 type: array
+ *                 description: Free-text recipe tags (at most 30, trimmed, case-insensitive duplicates dropped).
+ *                 items:
+ *                   type: string
+ *               recipe_steps:
+ *                 type: array
+ *                 description: Ordered instruction steps (at most 200).
+ *                 items:
+ *                   type: object
+ *                   properties:
+ *                     text:
+ *                       type: string
+ *                       description: The step, in markdown.
+ *                     section:
+ *                       type: string
+ *                       nullable: true
+ *                       description: Optional group heading, such as "Sauce".
+ *                     timer_seconds:
+ *                       type: integer
+ *                       nullable: true
+ *                       description: Optional timer offered in cook mode.
+ *                   required:
+ *                     - text
  *               foods:
  *                 type: array
  *                 description: >

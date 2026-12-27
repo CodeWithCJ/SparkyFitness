@@ -6,6 +6,7 @@ import React, {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import {
   View,
   Text,
@@ -62,6 +63,7 @@ import {
 import type { RootStackScreenProps } from '../types/navigation';
 import { scoreFoodForServing } from '../types/foodInfo';
 import AddNfcTagRow from '../components/AddNfcTagRow';
+import OpenFoodFactsPhotoCard from '../components/OpenFoodFactsPhotoCard';
 import { formatLocalizedNumber } from '../localization';
 import { useActionTagsQuery } from '../hooks/useActionTags';
 import { useNfcSupport } from '../hooks/useNfcSupport';
@@ -79,6 +81,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
   const { item, updatedItem, updatedSelectedVariantId, updatedBarcode } =
     route.params;
   const insets = useSafeAreaInsets();
@@ -147,6 +150,29 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
 
   const queryClient = useQueryClient();
   const isPublic = !!food.sharedWithPublic;
+
+  // #3287: an own food saved without a picture can take one from Open Food
+  // Facts, looked up by its barcode (or Open Food Facts id).
+  const canFindOffPhoto =
+    canManageFood &&
+    usableFoodImages(food.images).length === 0 &&
+    !!(
+      food.barcode ||
+      (food.provider_type === 'openfoodfacts' && food.provider_external_id)
+    );
+  const handleOffPhotoAdded = useCallback(
+    (images: string[]) => {
+      setFood((prev) => ({ ...prev, images }));
+      for (const queryKey of [
+        foodsQueryKey,
+        ['foodsLibrary'],
+        ['foodSearch'],
+      ]) {
+        queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
+      }
+    },
+    [queryClient]
+  );
 
   const updateShareMutation = useMutation({
     mutationFn: (next: boolean) =>
@@ -234,12 +260,12 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
   }, [toggleFavorite, food.id, isFavorite]);
 
   const localVariantOptions = useMemo(
-    () => buildLocalVariantOptions(variants),
-    [variants]
+    () => buildLocalVariantOptions(t, variants, energyUnit),
+    [variants, energyUnit, t]
   );
   const externalVariantOptions = useMemo(
-    () => buildExternalVariantOptions(food.externalVariants),
-    [food.externalVariants]
+    () => buildExternalVariantOptions(t, food.externalVariants, energyUnit),
+    [food.externalVariants, energyUnit, t]
   );
   const variantOptions =
     localVariantOptions.length > 0
@@ -258,7 +284,7 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
 
   const selectedVariantLabel =
     variantOptions.find((option) => option.id === selectedVariantId)?.label ??
-    formatVariantLabel(displayValues);
+    formatVariantLabel(t, displayValues, energyUnit);
 
   const selectedVariant = useMemo(
     () => variants?.find((variant) => variant.id === selectedVariantId),
@@ -832,6 +858,14 @@ const FoodDetailScreen: React.FC<FoodDetailScreenProps> = ({
             </View>
           ) : null}
         </View>
+
+        {canFindOffPhoto ? (
+          <OpenFoodFactsPhotoCard
+            key={`${food.id}:${food.barcode ?? ''}`}
+            foodId={food.id}
+            onPhotoAdded={handleOffPhotoAdded}
+          />
+        ) : null}
 
         {canManageFood && (
           <SettingsRowGroup>

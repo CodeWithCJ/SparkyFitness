@@ -4,6 +4,7 @@ import {
   medicationsRootQueryKey,
   medicationEntriesQueryKey,
   dailySummaryRootQueryKey,
+  nutritionTrendsRootQueryKey,
 } from './queryKeys';
 
 /**
@@ -22,6 +23,7 @@ import {
 export function invalidateMedicationEntryCaches(
   queryClient: QueryClient
 ): void {
+  void queryClient.invalidateQueries({ queryKey: nutritionTrendsRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: medicationEntriesQueryKey() });
   void queryClient.invalidateQueries({ queryKey: medicationsRootQueryKey });

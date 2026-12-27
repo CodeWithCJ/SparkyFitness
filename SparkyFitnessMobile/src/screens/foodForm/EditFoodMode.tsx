@@ -23,6 +23,7 @@ import ActionSheet, {
 import FoodForm, { type FoodFormData } from '../../components/FoodForm';
 import FoodImagePicker from '../../components/FoodImagePicker';
 import { ScanNutritionLabelButton } from './ScanNutritionLabelButton';
+import { SyncFromSourceButton } from './SyncFromSourceButton';
 import { usableFoodImages } from '../../utils/foodImages';
 import {
   pickerImagesDiffer,
@@ -77,6 +78,7 @@ import {
   FOOD_VARIANT_FIELDS,
   buildFormValuesFromVariant,
   buildVariantFromFormData,
+  unsaturatedFatsForEquivalents,
   buildVariantFromInitialValues,
   confirmDiscardEquivalents,
   confirmSyncPastEntries,
@@ -149,6 +151,8 @@ export function EditFoodMode({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const queryClient = useQueryClient();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSourceSyncing, setIsSourceSyncing] = useState(false);
+  const isBusy = isSubmitting || isSourceSyncing;
   // A failed response may still mean the write committed, so a key sent once is
   // sent again on a retry even when the form is back at its initial value.
   const attemptedMetadataKeysRef = useRef(new Set<keyof UpdateFoodPayload>());
@@ -415,7 +419,7 @@ export function EditFoodMode({
   const handleUnitSelectionChange = useCallback(
     async (
       selection: FoodUnitSelectionResult
-    ): Promise<FoodUnitSelectionResult> => {
+    ): Promise<FoodUnitSelectionResult | null> => {
       const isSwappingActive =
         selection.kind === 'existing' &&
         selection.variant.id !== currentVariantId;
@@ -425,9 +429,7 @@ export function EditFoodMode({
         equivalentsDiffer(equivalentDraft, equivalentBaseline)
       ) {
         const confirmed = await confirmDiscardEquivalents();
-        if (!confirmed) {
-          return pendingUnitSelection ?? selection;
-        }
+        if (!confirmed) return null;
       }
 
       if (selection.kind === 'existing') {
@@ -452,7 +454,6 @@ export function EditFoodMode({
       currentVariantId,
       equivalentDraft,
       equivalentBaseline,
-      pendingUnitSelection,
       carbDisplayBasis,
     ]
   );
@@ -487,8 +488,7 @@ export function EditFoodMode({
       water_ml: parseOptional(data.waterMl),
       alcohol_g: parseOptional(data.alcoholG),
       added_sugars: parseOptional(data.addedSugars) ?? null,
-      polyunsaturated_fat: snapshot?.polyunsaturated_fat,
-      monounsaturated_fat: snapshot?.monounsaturated_fat,
+      ...unsaturatedFatsForEquivalents(data, snapshot),
       glycemic_index: snapshot?.glycemic_index,
       custom_nutrients:
         currentCustomNutrients ?? snapshot?.custom_nutrients ?? undefined,
@@ -497,6 +497,9 @@ export function EditFoodMode({
   );
 
   const handleSubmit = async (data: FoodFormData) => {
+    // A sync from source saves the food itself; saving the form on top would
+    // write back the values shown before it.
+    if (isSourceSyncing) return;
     if (!validateFoodForm(data)) {
       return;
     }
@@ -809,10 +812,7 @@ export function EditFoodMode({
               );
             });
             if (newSiblings.length > 0) {
-              const groupNutrition = buildGroupNutrition(
-                data,
-                variants?.find((v) => v.id === currentVariantId)
-              );
+              const groupNutrition = buildGroupNutrition(data, createdVariant);
               await Promise.all(
                 newSiblings.map((eq) =>
                   createFoodVariant({
@@ -1026,13 +1026,31 @@ export function EditFoodMode({
 
   const submitRequestRef = useRef<(() => void) | null>(null);
 
+  // After a sync from source the server has saved the food: hand the detail
+  // screen the new score the same way a normal save does, then close.
+  const handleSourceSynced = async () => {
+    const healthScore = await fetchFoodHealthScore(foodId);
+    isSavingRef.current = true;
+    navigation.dispatch({
+      ...CommonActions.setParams({
+        updatedItem: { ...item, healthScore: healthScore ?? null },
+      }),
+      source: returnKey,
+    });
+    // Leaving during the sync already closed this screen; going back again
+    // would close the one below it.
+    if (navigation.getState().routes.some((route) => route.key === routeKey)) {
+      navigation.goBack();
+    }
+  };
+
   const header = useScreenHeader({
     topInset: 'android-only',
     title: t('foodForm.editTitle', { defaultValue: 'Edit Food' }),
     left: {
       kind: 'dismiss',
       onPress: () => navigation.goBack(),
-      disabled: isSubmitting,
+      disabled: isBusy,
       identifier: 'food-edit-cancel',
     },
     right: {
@@ -1040,7 +1058,7 @@ export function EditFoodMode({
       label: SAVE_LABEL,
       busyLabel: SAVING_LABEL,
       busy: isSubmitting,
-      disabled: isSubmitting,
+      disabled: isBusy,
       placement: 'native-only',
       onPress: () => submitRequestRef.current?.(),
       identifier: 'food-edit-save',
@@ -1061,19 +1079,27 @@ export function EditFoodMode({
         submitLabel={SAVE_LABEL}
         showNotes
         noteImages={savedNoteImages}
-        isSubmitting={isSubmitting}
+        isSubmitting={isBusy}
         hideSubmitButton={usesNativeHeader}
         headerChildren={
           <View className="mb-4">
             <ScanNutritionLabelButton
               navigation={navigation}
               returnKey={routeKey}
-              disabled={isSubmitting}
+              disabled={isBusy}
             />
+            {item.provider_type && item.provider_external_id ? (
+              <SyncFromSourceButton
+                foodId={foodId}
+                disabled={isSubmitting}
+                onSyncingChange={setIsSourceSyncing}
+                onSynced={handleSourceSynced}
+              />
+            ) : null}
             <FoodImagePicker
               items={pickerImages}
               onItemsChange={setPickerImages}
-              disabled={isSubmitting}
+              disabled={isBusy}
             />
           </View>
         }

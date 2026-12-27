@@ -11,7 +11,11 @@ import type {
 } from '@workspace/shared';
 import { apiFetch, normalizeUrl } from './apiClient';
 import { ApiError } from './errors';
-import { getActiveServerConfig, proxyHeadersToRecord } from '../storage';
+import {
+  getActiveServerConfig,
+  proxyHeadersToRecord,
+  type ServerConfig,
+} from '../storage';
 import { getAuthHeaders, notifySessionExpired } from './authService';
 import { addLog } from '../LogService';
 import { UPLOAD_TIMEOUT_MS, fetchWithTimeout } from '../../utils/concurrency';
@@ -75,22 +79,42 @@ export const updateJournalPrompts = (
     body: { prompts },
   });
 
-export const createJournalEntry = (
-  body: CreateJournalEntryRequest
-): Promise<JournalEntryResponse> =>
-  apiFetch<JournalEntryResponse>({
-    endpoint: BASE,
-    serviceName: SERVICE,
-    operation: 'save journal entry',
-    method: 'POST',
-    body,
-  });
+export async function createJournalEntry(
+  body: CreateJournalEntryRequest,
+  serverConfig?: ServerConfig
+): Promise<JournalEntryResponse> {
+  // Fixed before the first request, so a retry after an account or server
+  // switch cannot send the note anywhere else.
+  const target = serverConfig ?? (await getActiveServerConfig());
+  if (!target) throw new Error('Server configuration not found.');
+  const post = (value: CreateJournalEntryRequest) =>
+    apiFetch<JournalEntryResponse>({
+      serverConfig: target,
+      endpoint: BASE,
+      serviceName: SERVICE,
+      operation: 'save journal entry',
+      method: 'POST',
+      body: value,
+    });
+  try {
+    return await post(body);
+  } catch (error) {
+    // A server from before `client_id` refuses unknown fields. It stored
+    // nothing, so sending without the key cannot make a second copy.
+    const refused = error instanceof ApiError && error.statusCode === 400;
+    if (!refused || !body.client_id) throw error;
+    const { client_id: _unsupported, ...plain } = body;
+    return post(plain);
+  }
+}
 
 export const updateJournalEntry = (
   id: string,
-  patch: UpdateJournalEntryRequest
+  patch: UpdateJournalEntryRequest,
+  serverConfig?: ServerConfig
 ): Promise<JournalEntryResponse> =>
   apiFetch<JournalEntryResponse>({
+    serverConfig,
     endpoint: `${BASE}/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'update journal entry',
@@ -98,8 +122,12 @@ export const updateJournalEntry = (
     body: patch,
   });
 
-export const deleteJournalEntry = (id: string): Promise<unknown> =>
+export const deleteJournalEntry = (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<unknown> =>
   apiFetch<unknown>({
+    serverConfig,
     endpoint: `${BASE}/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'delete journal entry',

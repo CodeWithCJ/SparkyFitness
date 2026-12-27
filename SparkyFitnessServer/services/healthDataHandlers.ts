@@ -1,7 +1,9 @@
 import { log } from '../config/logging.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
-import measurementRepository from '../models/measurementRepository.js';
+import measurementRepository, {
+  type CheckInWrite,
+} from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb, {
   EXERCISE_ENTRY_TELEMETRY_COLUMNS,
@@ -30,10 +32,17 @@ import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
+  hasCoordinates,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   observedMaxBpm,
   FEATURE_CUSTOM_CATEGORIES,
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type ExerciseEntryLapsInitializer,
+  type GpsTrackPoint,
   type HrSample,
   type HrZoneBucket,
+  type WorkoutIncompleteSeriesKey,
 } from '@workspace/shared';
 
 const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
@@ -44,6 +53,9 @@ import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.j
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  lapSampleWorkExceedsBudget,
+  MAX_LAP_SAMPLE_WORK,
   type LapWindow,
   type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
@@ -720,110 +732,55 @@ function prepareCheckInMeasurement(
   }
 }
 
+/**
+ * The source a check-in record is credited to. A post without one counts as
+ * typed in, as for every other health type; a source that is not text is an
+ * error for that record alone.
+ */
+function checkInEntrySource(entry: {
+  source?: unknown;
+}): { source: string } | { error: string } {
+  const source = entry?.source;
+  if (source === undefined || source === null) {
+    return { source: 'manual' };
+  }
+  if (typeof source !== 'string') {
+    return { error: 'Invalid source: must be a string.' };
+  }
+  return { source: source.trim() === '' ? 'manual' : source };
+}
+
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. Convert each
-// body_water_mass record with the same day's weight: from this batch first
-// (later record wins, matching the merge below), otherwise from the stored
-// check-in. Without a weight for that day the record is skipped rather than
-// estimated from another day.
-async function resolveBodyWaterPercentages(
-  entries: PreparedHealthEntry[],
-  ctx: HealthBatchContext
-): Promise<
-  Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >
-> {
-  const resolved = new Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >();
-  const pending: Array<{ index: number; entryDate: string; massKg: number }> =
-    [];
-  const batchWeights = new Map<string, number>();
-  entries.forEach(({ entry, parsedDate }, index) => {
-    const canonical = TYPE_ALIASES[entry?.type] ?? entry?.type;
-    if (canonical === 'weight') {
-      const prepared = prepareCheckInMeasurement(entry);
-      if (!('error' in prepared)) {
-        batchWeights.set(parsedDate, prepared.measurements.weight);
-      }
-    } else if (canonical === 'body_water_mass') {
-      const massKg = parseFloat(entry.value);
-      if (isNaN(massKg) || massKg <= 0) {
-        resolved.set(index, {
-          error: `Invalid value for ${entry.type}. Must be a positive number.`,
-        });
-      } else {
-        pending.push({ index, entryDate: parsedDate, massKg });
-      }
-    }
-  });
-  if (pending.length === 0) {
-    return resolved;
+// while check_in_measurements stores it as body_water_percentage. The bulk
+// write calls this under its lock with the weight the day will keep. Without a
+// weight for that day the record is skipped rather than estimated from another
+// day.
+function bodyWaterFromWeight(
+  type: string,
+  massKg: number,
+  weight: number | undefined
+):
+  | { measurements: { body_water_percentage: number } }
+  | { outcome: HandlerOutcome } {
+  if (weight === undefined) {
+    return {
+      outcome: {
+        status: 'skipped',
+        reason:
+          'Body water mass needs a weight on the same day to be stored as a percentage.',
+      },
+    };
   }
-
-  const datesWithoutBatchWeight = [
-    ...new Set(
-      pending
-        .filter(({ entryDate }) => !batchWeights.has(entryDate))
-        .map(({ entryDate }) => entryDate)
-    ),
-  ].sort();
-  const storedWeights = new Map<string, number>();
-  let lookupError: string | null = null;
-  if (datesWithoutBatchWeight.length > 0) {
-    try {
-      const rows =
-        await measurementRepository.getCheckInMeasurementsByDateRange(
-          ctx.userId,
-          datesWithoutBatchWeight[0],
-          datesWithoutBatchWeight[datesWithoutBatchWeight.length - 1]
-        );
-      for (const row of rows ?? []) {
-        const weight = Number(row.weight);
-        // Number(null) is 0 and Number(undefined) is NaN, so both are excluded.
-        if (weight > 0 && !storedWeights.has(row.entry_date)) {
-          storedWeights.set(row.entry_date, weight);
-        }
-      }
-    } catch (error) {
-      lookupError = error instanceof Error ? error.message : String(error);
-    }
+  const percentage = Math.round((massKg / weight) * 10000) / 100;
+  if (percentage > 100) {
+    return {
+      outcome: {
+        status: 'error',
+        error: `Invalid value for ${type}. Body water mass cannot exceed the weight of the same day.`,
+      },
+    };
   }
-
-  for (const { index, entryDate, massKg } of pending) {
-    const weight = batchWeights.get(entryDate) ?? storedWeights.get(entryDate);
-    if (weight === undefined) {
-      resolved.set(
-        index,
-        lookupError !== null
-          ? { error: `Failed to process entry: ${lookupError}` }
-          : {
-              skipped:
-                'Body water mass needs a weight on the same day to be stored as a percentage.',
-            }
-      );
-      continue;
-    }
-    const percentage = Math.round((massKg / weight) * 10000) / 100;
-    resolved.set(
-      index,
-      percentage > 100
-        ? {
-            error: `Invalid value for ${entries[index].entry.type}. Body water mass cannot exceed the weight of the same day.`,
-          }
-        : { measurements: { body_water_percentage: percentage } }
-    );
-  }
-  return resolved;
+  return { measurements: { body_water_percentage: percentage } };
 }
 
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
@@ -843,6 +800,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     entryDate: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     measurements: Record<string, any>;
+    source: string;
+    fromWeight?: CheckInWrite['fromWeight'];
   }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
@@ -866,7 +825,6 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const todayForUser = hasGuardedBmrWrite
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
-  const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
 
   // For clinical_import entries, skip weight and height on days that already
   // have a value in check_in_measurements (or from another entry on that day)
@@ -909,6 +867,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
     for (const { entry, parsedDate } of entries) {
       if (!parsedDate || entry?.source === 'clinical_import') continue;
+      // A record the write below refuses must not hold the day.
+      if ('error' in checkInEntrySource(entry)) continue;
       const preparedNonClinical = prepareCheckInMeasurement(entry);
       if ('error' in preparedNonClinical) continue;
       if (preparedNonClinical.measurements.weight !== undefined) {
@@ -921,17 +881,42 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
   }
 
   for (let i = 0; i < entries.length; i++) {
-    const prepared =
-      bodyWaterPercentages.get(i) ??
-      prepareCheckInMeasurement(entries[i].entry);
-    if ('skipped' in prepared) {
-      log(
-        'info',
-        `healthDataHandlers: skipping ${entries[i].entry?.type} for ${entries[i].parsedDate} — no weight on that day to convert it to a percentage.`
-      );
-      outcomes[i] = { status: 'skipped', reason: prepared.skipped };
+    const entrySource = checkInEntrySource(entries[i].entry);
+    if ('error' in entrySource) {
+      outcomes[i] = { status: 'error', error: entrySource.error };
       continue;
     }
+    const { entry, parsedDate } = entries[i];
+    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) === 'body_water_mass') {
+      const massKg = parseFloat(entry.value);
+      if (isNaN(massKg) || massKg <= 0) {
+        outcomes[i] = {
+          status: 'error',
+          error: `Invalid value for ${entry.type}. Must be a positive number.`,
+        };
+        continue;
+      }
+      writes.push({
+        index: i,
+        entryDate: parsedDate,
+        measurements: {},
+        source: entrySource.source,
+        fromWeight: (weight) => {
+          const converted = bodyWaterFromWeight(entry.type, massKg, weight);
+          if ('measurements' in converted) return converted.measurements;
+          if (converted.outcome.status === 'skipped') {
+            log(
+              'info',
+              `healthDataHandlers: skipping ${entry.type} for ${parsedDate} — no weight on that day to convert it to a percentage.`
+            );
+          }
+          outcomes[i] = converted.outcome;
+          return null;
+        },
+      });
+      continue;
+    }
+    const prepared = prepareCheckInMeasurement(entry);
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
@@ -983,6 +968,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       index: i,
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
+      source: entrySource.source,
     });
   }
   if (writes.length > 0) {
@@ -990,16 +976,23 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements }) => ({
+        writes.map(({ entryDate, measurements, source, fromWeight }) => ({
           entryDate,
           measurements,
+          source,
+          ...(fromWeight && { fromWeight }),
         }))
       );
       writes.forEach((write, position) => {
-        outcomes[write.index] = {
-          status: 'success',
-          data: written?.[position],
-        };
+        // Already answered while converting: nothing was written for it.
+        if (outcomes[write.index]) return;
+        outcomes[write.index] =
+          written?.[position] === null
+            ? {
+                status: 'skipped',
+                reason: 'A higher-ranked source already has this for the day.',
+              }
+            : { status: 'success', data: written?.[position] };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1328,6 +1321,9 @@ const activeCaloriesHandler: HealthTypeHandler = {
       };
     }
     const exerciseSource = source || 'Health Data';
+    if (typeof exerciseSource !== 'string') {
+      return { status: 'error', error: 'Invalid source: must be a string.' };
+    }
     const exerciseId = await exerciseDb.getOrCreateActiveCaloriesExercise(
       ctx.userId,
       exerciseSource
@@ -1340,6 +1336,13 @@ const activeCaloriesHandler: HealthTypeHandler = {
       ctx.parsedDate,
       exerciseSource
     );
+    // A write stamps its own source, so another one means the ranking kept it.
+    if (result?.source && result.source !== exerciseSource) {
+      return {
+        status: 'skipped',
+        reason: 'A higher-ranked source already has this for the day.',
+      };
+    }
     return { status: 'success', data: result };
   },
 };
@@ -1444,7 +1447,7 @@ const bodyWaterHandler: HealthTypeHandler = {
 };
 
 // Health Connect body water arrives as a mass in kg and is converted to
-// body_water_percentage in checkInHandleBatch (see resolveBodyWaterPercentages).
+// body_water_percentage in checkInHandleBatch (see bodyWaterFromWeight).
 const bodyWaterMassHandler: HealthTypeHandler = {
   handle: handleCheckInEntry,
   handleBatch: checkInHandleBatch,
@@ -1909,42 +1912,91 @@ const finiteOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /**
- * Keeps only well-formed trackpoints; a point without a fix is unusable.
+ * Keeps only well-formed trackpoints: either a valid GPS fix (`lat`/`lon` both
+ * finite and within `[-90, 90]` / `[-180, 180]`) or a coordinate-free indoor
+ * trackpoint carrying at least one finite telemetry metric.
  *
  * Every optional sensor reading is narrowed to a finite number or null, because
  * these land in numeric columns and a JSONB round-trip: a string, NaN, or
  * Infinity from the wire would otherwise be stored verbatim.
+ *
+ * Oversized payloads (`> MAX_WORKOUT_TRACK_POINTS`) are rejected up front in
+ * `invalidWorkoutReason` and guarded here as defense in depth before sorting or
+ * telemetry derivation runs.
  */
 function sanitizeGpsPoints(raw: unknown): TelemetryGpsPoint[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (p): p is TelemetryGpsPoint =>
-        !!p &&
-        typeof p === 'object' &&
-        typeof (p as TelemetryGpsPoint).t === 'string' &&
-        Number.isFinite((p as TelemetryGpsPoint).lat) &&
-        Number.isFinite((p as TelemetryGpsPoint).lon) &&
-        Number.isFinite(Date.parse((p as TelemetryGpsPoint).t))
-    )
-    .map((p) => ({
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
+  const points: TelemetryGpsPoint[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    if (typeof p.t !== 'string' || !Number.isFinite(Date.parse(p.t))) continue;
+
+    const hasLat = p.lat !== undefined && p.lat !== null;
+    const hasLon = p.lon !== undefined && p.lon !== null;
+    let lat: number | null = null;
+    let lon: number | null = null;
+    if (hasLat || hasLon) {
+      if (
+        typeof p.lat !== 'number' ||
+        typeof p.lon !== 'number' ||
+        !Number.isFinite(p.lat) ||
+        !Number.isFinite(p.lon) ||
+        p.lat < -90 ||
+        p.lat > 90 ||
+        p.lon < -180 ||
+        p.lon > 180
+      ) {
+        continue;
+      }
+      lat = p.lat;
+      lon = p.lon;
+    }
+
+    const alt = finiteOrNull(p.alt);
+    const speed = finiteOrNull(p.speed);
+    const hr = finiteOrNull(p.hr);
+    const cad = finiteOrNull(p.cad);
+    const power = finiteOrNull(p.power);
+    const gct = finiteOrNull(p.gct);
+    const vo = finiteOrNull(p.vo);
+    const stride = finiteOrNull(p.stride);
+    const dist = finiteOrNull(p.dist);
+
+    if (
+      lat === null &&
+      hr === null &&
+      speed === null &&
+      cad === null &&
+      power === null &&
+      dist === null &&
+      alt === null &&
+      gct === null &&
+      vo === null &&
+      stride === null
+    ) {
+      continue;
+    }
+
+    points.push({
       t: p.t,
-      lat: p.lat,
-      lon: p.lon,
-      alt: finiteOrNull(p.alt),
-      speed: finiteOrNull(p.speed),
-      hr: finiteOrNull(p.hr),
-      cad: finiteOrNull(p.cad),
-      power: finiteOrNull(p.power),
-      gct: finiteOrNull(p.gct),
-      vo: finiteOrNull(p.vo),
-      stride: finiteOrNull(p.stride),
-      dist: finiteOrNull(p.dist),
+      lat,
+      lon,
+      alt,
+      speed,
+      hr,
+      cad,
+      power,
+      gct,
+      vo,
+      stride,
+      dist,
       hacc: finiteOrNull(p.hacc),
       vacc: finiteOrNull(p.vacc),
       course: finiteOrNull(p.course),
-    }))
-    .sort((a, b) => byInstant(a.t, b.t));
+    });
+  }
+  return points.sort((a, b) => byInstant(a.t, b.t));
 }
 
 /**
@@ -1964,7 +2016,7 @@ function appleDeviceZones(
 
 /** Keeps only well-formed bpm readings. */
 function sanitizeHrSamples(raw: unknown): HrSample[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
   return raw
     .filter(
       (s): s is HrSample =>
@@ -1977,9 +2029,397 @@ function sanitizeHrSamples(raw: unknown): HrSample[] {
     .sort((a, b) => byInstant(a.t, b.t));
 }
 
+const VALID_INCOMPLETE_SERIES: ReadonlySet<string> = new Set(
+  WORKOUT_INCOMPLETE_SERIES_KEYS
+);
+
+/**
+ * Narrows `entry.incomplete_series` strictly to the four mergeable per-point
+ * telemetry series keys (`hr`, `speed`, `power`, `cad`).
+ */
+function sanitizeIncompleteSeries(
+  raw: unknown
+): Set<WorkoutIncompleteSeriesKey> {
+  const out = new Set<WorkoutIncompleteSeriesKey>();
+  if (!Array.isArray(raw)) return out;
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_INCOMPLETE_SERIES.has(item)) {
+      out.add(item as WorkoutIncompleteSeriesKey);
+    }
+  }
+  return out;
+}
+
+/** Telemetry point with optional extra stored fields preserved during route merge. */
+interface MergedGpsPoint extends TelemetryGpsPoint {
+  resp?: number | null;
+  temp?: number | null;
+}
+
+const pointHasCoordinates = (p: {
+  lat?: number | null;
+  lon?: number | null;
+}): p is { lat: number; lon: number } =>
+  typeof p.lat === 'number' &&
+  typeof p.lon === 'number' &&
+  hasCoordinates({ lat: p.lat, lon: p.lon });
+
+const hasFiniteField = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Evenly subsamples a chronologically sorted array to at most `limit` entries,
+ * always keeping the first and last entries when `limit >= 2` so coverage spans
+ * the full workout rather than truncating the tail.
+ */
+function capChronological<T>(items: readonly T[], limit: number): T[] {
+  if (limit <= 0) return [];
+  if (items.length <= limit) return [...items];
+  if (limit === 1) return [items[0]];
+  const out: T[] = [];
+  const lastIndex = items.length - 1;
+  const denom = limit - 1;
+  for (let i = 0; i < limit; i += 1) {
+    out.push(items[Math.floor((i * lastIndex) / denom)]);
+  }
+  return out;
+}
+
+/** Linear-time chronological merge of two already-sorted point lists. */
+function mergeChronological(
+  first: ReadonlyArray<{ ms: number; point: MergedGpsPoint }>,
+  second: ReadonlyArray<{ ms: number; point: MergedGpsPoint }>
+): MergedGpsPoint[] {
+  const combined: MergedGpsPoint[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < first.length && j < second.length) {
+    if (first[i].ms <= second[j].ms) {
+      combined.push(first[i].point);
+      i += 1;
+    } else {
+      combined.push(second[j].point);
+      j += 1;
+    }
+  }
+  while (i < first.length) {
+    combined.push(first[i].point);
+    i += 1;
+  }
+  while (j < second.length) {
+    combined.push(second[j].point);
+    j += 1;
+  }
+  return combined;
+}
+
+function sortTimedPoints<T extends { t: string }>(
+  points: readonly T[]
+): Array<{ ms: number; point: T }> {
+  const timed: Array<{ ms: number; point: T }> = [];
+  let isSorted = true;
+  for (const point of points) {
+    const ms = Date.parse(point.t);
+    if (!Number.isFinite(ms)) continue;
+    if (timed.length > 0 && ms < timed[timed.length - 1].ms) {
+      isSorted = false;
+    }
+    timed.push({ ms, point });
+  }
+  if (!isSorted) timed.sort((a, b) => a.ms - b.ms);
+  return timed;
+}
+
+/**
+ * Losslessly preserves previously stored per-point readings for any series the
+ * client reported as failed (`incomplete_series`) in strict O(n + m) time while
+ * enforcing the stored track point budget:
+ * 1. Absorbs stored failed-channel readings onto incoming points at the exact
+ *    same timestamp (`ms`) using cached per-bucket explicit flags and monotonic
+ *    next-free pointers (explicit finite incoming values always win at that
+ *    instant, with no quadratic rescanning inside duplicate-timestamp buckets).
+ * 2. Retains every non-absorbed stored reading for a failed channel verbatim
+ *    as a standalone coordinate-free point carrying ONLY `t` and the failed
+ *    channel fields.
+ * 3. Returns `null` (early exit) if the lossless merge would exceed
+ *    `Math.max(MAX_WORKOUT_TRACK_POINTS, sortedExisting.length)` so the caller
+ *    leaves the existing stored track untouched rather than discarding stored
+ *    readings or growing a row past the point budget.
+ */
+function mergeIncompleteSeriesIntoPoints(
+  incomingPoints: readonly TelemetryGpsPoint[],
+  existingPoints: readonly GpsTrackPoint[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey>
+): MergedGpsPoint[] | null {
+  const sortedIncoming = sortTimedPoints(incomingPoints);
+  const sortedExisting = sortTimedPoints(existingPoints);
+  const maxPoints = Math.max(MAX_WORKOUT_TRACK_POINTS, sortedExisting.length);
+
+  type FailedField = 'hr' | 'speed' | 'power' | 'cad';
+  type MergedIncomingEntry = {
+    ms: number;
+    point: MergedGpsPoint;
+  };
+  type IncomingBucket = {
+    entries: MergedIncomingEntry[];
+    explicit: Record<FailedField, boolean>;
+    nextFree: Record<FailedField, number>;
+    absorbedValues: Record<FailedField, Set<number>>;
+  };
+
+  const mergedIncoming: MergedIncomingEntry[] = [];
+  const incomingByMs = new Map<number, IncomingBucket>();
+  for (const { ms, point } of sortedIncoming) {
+    const entry: MergedIncomingEntry = { ms, point: { ...point } };
+    mergedIncoming.push(entry);
+    let bucket = incomingByMs.get(ms);
+    if (!bucket) {
+      bucket = {
+        entries: [],
+        explicit: { hr: false, speed: false, power: false, cad: false },
+        nextFree: { hr: 0, speed: 0, power: 0, cad: 0 },
+        absorbedValues: {
+          hr: new Set(),
+          speed: new Set(),
+          power: new Set(),
+          cad: new Set(),
+        },
+      };
+      incomingByMs.set(ms, bucket);
+    }
+    bucket.entries.push(entry);
+    if (hasFiniteField(point.hr)) bucket.explicit.hr = true;
+    if (hasFiniteField(point.speed)) bucket.explicit.speed = true;
+    if (hasFiniteField(point.power)) bucket.explicit.power = true;
+    if (hasFiniteField(point.cad)) bucket.explicit.cad = true;
+  }
+
+  const absorbField = (
+    bucket: IncomingBucket,
+    field: FailedField,
+    storedValue: number | null
+  ): number | null => {
+    if (storedValue === null) return null;
+    if (bucket.explicit[field]) return null;
+    let idx = bucket.nextFree[field];
+    while (
+      idx < bucket.entries.length &&
+      hasFiniteField(bucket.entries[idx].point[field])
+    ) {
+      idx += 1;
+    }
+    if (idx < bucket.entries.length) {
+      bucket.entries[idx].point[field] = storedValue;
+      bucket.absorbedValues[field].add(storedValue);
+      bucket.nextFree[field] = idx + 1;
+      return null;
+    }
+    bucket.nextFree[field] = idx;
+    if (bucket.absorbedValues[field].has(storedValue)) {
+      return null;
+    }
+    return storedValue;
+  };
+
+  const remainingBudget = maxPoints - mergedIncoming.length;
+  const retainedStored: Array<{ ms: number; point: MergedGpsPoint }> = [];
+  for (const { ms, point: ep } of sortedExisting) {
+    let hr = incompleteSeries.has('hr') ? finiteOrNull(ep.hr) : null;
+    let speed = incompleteSeries.has('speed') ? finiteOrNull(ep.speed) : null;
+    let power = incompleteSeries.has('power') ? finiteOrNull(ep.power) : null;
+    let cad = incompleteSeries.has('cad') ? finiteOrNull(ep.cad) : null;
+    if (hr === null && speed === null && power === null && cad === null) {
+      continue;
+    }
+
+    const bucket = incomingByMs.get(ms);
+    if (bucket) {
+      hr = absorbField(bucket, 'hr', hr);
+      speed = absorbField(bucket, 'speed', speed);
+      power = absorbField(bucket, 'power', power);
+      cad = absorbField(bucket, 'cad', cad);
+    }
+
+    if (hr === null && speed === null && power === null && cad === null) {
+      continue;
+    }
+    if (retainedStored.length >= remainingBudget) {
+      // Lossless merge would exceed the point ceiling: abort early so the
+      // caller preserves the existing stored track intact instead of dropping
+      // failed-channel samples or growing the stored row past budget.
+      return null;
+    }
+    retainedStored.push({
+      ms,
+      point: {
+        t: ep.t,
+        lat: null,
+        lon: null,
+        alt: null,
+        speed,
+        hr,
+        cad,
+        power,
+        gct: null,
+        vo: null,
+        stride: null,
+        dist: null,
+        hacc: null,
+        vacc: null,
+        course: null,
+      },
+    });
+  }
+
+  if (retainedStored.length === 0) {
+    return mergedIncoming.map((entry) => entry.point);
+  }
+
+  return mergeChronological(mergedIncoming, retainedStored);
+}
+
+/**
+ * When a re-sync uploads coordinate-free trackpoints (e.g. a background sync
+ * that could not read ExerciseRoute) for an entry that already has a stored
+ * GPS route, keeps the entire stored route geometry intact (never truncating
+ * legacy routes > `MAX_WORKOUT_TRACK_POINTS`), overlays exact-timestamp finite
+ * non-coordinate metrics in O(n + m) time while keeping stored values when
+ * omitted, and retains every non-exact incoming coordinate-free sample
+ * (including dense readings within seconds of stored GPS fixes) in
+ * chronological order within the remaining point budget.
+ */
+function mergeMetricsOntoStoredRoute(
+  existingPoints: readonly GpsTrackPoint[],
+  incomingPoints: readonly TelemetryGpsPoint[]
+): { points: MergedGpsPoint[]; droppedCount: number; limit: number } {
+  const sortedExisting = sortTimedPoints(existingPoints);
+  const sortedIncoming = sortTimedPoints(incomingPoints);
+
+  type RouteEntry = { ms: number; point: MergedGpsPoint };
+  type RouteBucket = {
+    entries: RouteEntry[];
+    nextOverlayIdx: number;
+  };
+
+  const mergedRoute: RouteEntry[] = [];
+  const routeByMs = new Map<number, RouteBucket>();
+  for (const { point: ep, ms } of sortedExisting) {
+    const entry: RouteEntry = {
+      ms,
+      point: {
+        t: ep.t,
+        lat: finiteOrNull(ep.lat),
+        lon: finiteOrNull(ep.lon),
+        alt: finiteOrNull(ep.alt),
+        speed: finiteOrNull(ep.speed),
+        hr: finiteOrNull(ep.hr),
+        resp: finiteOrNull(ep.resp),
+        cad: finiteOrNull(ep.cad),
+        power: finiteOrNull(ep.power),
+        gct: finiteOrNull(ep.gct),
+        vo: finiteOrNull(ep.vo),
+        stride: finiteOrNull(ep.stride),
+        temp: finiteOrNull(ep.temp),
+        dist: finiteOrNull(ep.dist),
+        hacc: finiteOrNull(ep.hacc),
+        vacc: finiteOrNull(ep.vacc),
+        course: finiteOrNull(ep.course),
+      },
+    };
+    mergedRoute.push(entry);
+    let bucket = routeByMs.get(ms);
+    if (!bucket) {
+      bucket = { entries: [], nextOverlayIdx: 0 };
+      routeByMs.set(ms, bucket);
+    }
+    bucket.entries.push(entry);
+  }
+
+  const unmatchedIncoming: RouteEntry[] = [];
+  for (const { ms, point: incoming } of sortedIncoming) {
+    const bucket = routeByMs.get(ms);
+    if (bucket && bucket.nextOverlayIdx < bucket.entries.length) {
+      const target = bucket.entries[bucket.nextOverlayIdx].point;
+      bucket.nextOverlayIdx += 1;
+      if (!hasFiniteField(target.alt) && hasFiniteField(incoming.alt)) {
+        target.alt = incoming.alt;
+      }
+      if (hasFiniteField(incoming.speed)) target.speed = incoming.speed;
+      if (hasFiniteField(incoming.hr)) target.hr = incoming.hr;
+      if (hasFiniteField(incoming.cad)) target.cad = incoming.cad;
+      if (hasFiniteField(incoming.power)) target.power = incoming.power;
+      if (hasFiniteField(incoming.gct)) target.gct = incoming.gct;
+      if (hasFiniteField(incoming.vo)) target.vo = incoming.vo;
+      if (hasFiniteField(incoming.stride)) target.stride = incoming.stride;
+      if (hasFiniteField(incoming.dist)) target.dist = incoming.dist;
+    } else {
+      unmatchedIncoming.push({ ms, point: incoming });
+    }
+  }
+
+  // Never truncate an existing stored route that already exceeds
+  // MAX_WORKOUT_TRACK_POINTS; only bound newly appended unmatched points.
+  const effectiveLimit = Math.max(
+    MAX_WORKOUT_TRACK_POINTS,
+    sortedExisting.length
+  );
+  const remainingBudget = Math.max(0, effectiveLimit - mergedRoute.length);
+  if (unmatchedIncoming.length === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: 0,
+      limit: effectiveLimit,
+    };
+  }
+  if (remainingBudget === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: unmatchedIncoming.length,
+      limit: effectiveLimit,
+    };
+  }
+
+  const keptUnmatched = capChronological(unmatchedIncoming, remainingBudget);
+  return {
+    points: mergeChronological(mergedRoute, keptUnmatched),
+    droppedCount: unmatchedIncoming.length - keptUnmatched.length,
+    limit: effectiveLimit,
+  };
+}
+
+function toFlatGpsPointRows(
+  userId: string,
+  exerciseEntryId: string,
+  entryDate: string,
+  points: readonly MergedGpsPoint[]
+): workoutTelemetryRepo.FlatGpsPointRow[] {
+  return points.map((p) => ({
+    user_id: userId,
+    exercise_entry_id: exerciseEntryId,
+    entry_date: entryDate,
+    timestamp: new Date(p.t),
+    latitude: p.lat ?? null,
+    longitude: p.lon ?? null,
+    altitude_meters: p.alt ?? null,
+    speed_mps: p.speed ?? null,
+    heart_rate_bpm: p.hr ?? null,
+    ...(hasFiniteField(p.resp) ? { respiration_rate_brpm: p.resp } : {}),
+    cadence: p.cad ?? null,
+    power_watts: p.power ?? null,
+    ground_contact_time_ms: p.gct ?? null,
+    vertical_oscillation_mm: p.vo ?? null,
+    stride_length_cm: p.stride ?? null,
+    ...(hasFiniteField(p.temp) ? { temperature_celsius: p.temp } : {}),
+    distance_meters: p.dist ?? null,
+    horizontal_accuracy_meters: p.hacc ?? null,
+    vertical_accuracy_meters: p.vacc ?? null,
+    course_degrees: p.course ?? null,
+  }));
+}
+
 /** Keeps only laps with a usable window, renumbering to a dense 1-based index. */
 function sanitizeLaps(raw: unknown): LapWindow[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_LAPS) return [];
   return raw
     .filter(
       (l): l is LapWindow =>
@@ -2008,73 +2448,147 @@ async function persistWorkoutTelemetry(
   exerciseEntryId: string,
   source: string,
   gpsPoints: TelemetryGpsPoint[],
-  hrSamples: HrSample[]
+  hrSamples: HrSample[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey> = new Set()
 ): Promise<void> {
   const entryDate = ctx.parsedDate;
+  const lapWindows = sanitizeLaps(entry.laps);
+  let trackPointsForZones: MergedGpsPoint[] = [];
 
-  if (gpsPoints.length > 0) {
-    await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+  if (gpsPoints.length > 0 || lapWindows.length > 0) {
+    const incomingHasCoords = gpsPoints.some(pointHasCoordinates);
+    const readExistingTrack =
+      gpsPoints.length > 0
+        ? incompleteSeries.size > 0 || !incomingHasCoords
+        : true;
+
+    await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
       ctx.userId,
       ctx.actingUserId,
-      gpsPoints.map((p) => ({
-        user_id: ctx.userId,
-        exercise_entry_id: exerciseEntryId,
-        entry_date: entryDate,
-        timestamp: new Date(p.t),
-        latitude: p.lat,
-        longitude: p.lon,
-        altitude_meters: p.alt ?? null,
-        speed_mps: p.speed ?? null,
-        heart_rate_bpm: p.hr ?? null,
-        cadence: p.cad ?? null,
-        power_watts: p.power ?? null,
-        ground_contact_time_ms: p.gct ?? null,
-        vertical_oscillation_mm: p.vo ?? null,
-        stride_length_cm: p.stride ?? null,
-        distance_meters: p.dist ?? null,
-        horizontal_accuracy_meters: p.hacc ?? null,
-        vertical_accuracy_meters: p.vacc ?? null,
-        course_degrees: p.course ?? null,
-      }))
-    );
-  }
+      exerciseEntryId,
+      { readExistingTrack },
+      (existingPoints) => {
+        let effectiveGpsPoints: MergedGpsPoint[] = gpsPoints;
+        let gpsRows: workoutTelemetryRepo.FlatGpsPointRow[] | undefined;
 
-  const laps = deriveLaps(sanitizeLaps(entry.laps), gpsPoints, hrSamples);
-  if (laps.length > 0) {
-    await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
-      ctx.userId,
-      ctx.actingUserId,
-      laps.map((lap) => ({
-        user_id: ctx.userId,
-        exercise_entry_id: exerciseEntryId,
-        entry_date: entryDate,
-        lap_index: lap.lap_index,
-        start_time: new Date(lap.start_time),
-        end_time: new Date(lap.end_time),
-        duration_seconds: lap.duration_seconds,
-        distance_meters: lap.distance_meters,
-        calories: lap.calories,
-        avg_heart_rate: lap.avg_heart_rate,
-        max_heart_rate: lap.max_heart_rate,
-        avg_speed_mps: lap.avg_speed_mps,
-        max_speed_mps: lap.max_speed_mps,
-        avg_cadence: lap.avg_cadence,
-        avg_power_watts: lap.avg_power_watts,
-        elevation_gain_meters: lap.elevation_gain_meters,
-        elevation_loss_meters: lap.elevation_loss_meters,
-        moving_time_seconds: lap.moving_time_seconds,
-        avg_moving_speed_mps: lap.avg_moving_speed_mps,
-      }))
+        if (gpsPoints.length > 0) {
+          let preserveExistingTrack = false;
+          if (existingPoints.length > 0) {
+            if (
+              !incomingHasCoords &&
+              existingPoints.some(pointHasCoordinates)
+            ) {
+              const mergedRoute = mergeMetricsOntoStoredRoute(
+                existingPoints,
+                gpsPoints
+              );
+              effectiveGpsPoints = mergedRoute.points;
+              if (mergedRoute.droppedCount > 0) {
+                log(
+                  'warn',
+                  `[processHealthData] Dropped ${mergedRoute.droppedCount} coordinate-free sensor reading(s) for workout ${exerciseEntryId} because the stored route reached the track point budget (${mergedRoute.limit}).`
+                );
+              }
+            } else if (incompleteSeries.size > 0) {
+              const merged = mergeIncompleteSeriesIntoPoints(
+                gpsPoints,
+                existingPoints,
+                incompleteSeries
+              );
+              if (merged === null) {
+                preserveExistingTrack = true;
+                effectiveGpsPoints = existingPoints;
+                log(
+                  'warn',
+                  `[processHealthData] Preserving existing track for workout ${exerciseEntryId}: lossless partial-series merge would exceed track point budget.`
+                );
+              } else {
+                effectiveGpsPoints = merged;
+              }
+            }
+          }
+          if (!preserveExistingTrack) {
+            gpsRows = toFlatGpsPointRows(
+              ctx.userId,
+              exerciseEntryId,
+              entryDate,
+              effectiveGpsPoints
+            );
+            trackPointsForZones = effectiveGpsPoints;
+          }
+        } else {
+          // Re-sync sent laps without GPS points (e.g. partial/background sync
+          // where route could not be read): derive laps against the locked
+          // stored track so route-derived distance/speed/elevation stay intact.
+          effectiveGpsPoints = existingPoints;
+        }
+
+        let laps: ExerciseEntryLapsInitializer[] | undefined;
+        if (lapWindows.length > 0) {
+          try {
+            const derivedLaps = deriveLaps(
+              lapWindows,
+              effectiveGpsPoints,
+              hrSamples
+            );
+            if (derivedLaps.length > 0) {
+              laps = derivedLaps.map((lap) => ({
+                user_id: ctx.userId,
+                exercise_entry_id: exerciseEntryId,
+                entry_date: entryDate,
+                lap_index: lap.lap_index,
+                start_time: new Date(lap.start_time),
+                end_time: new Date(lap.end_time),
+                duration_seconds: lap.duration_seconds,
+                distance_meters: lap.distance_meters,
+                calories: lap.calories,
+                avg_heart_rate: lap.avg_heart_rate,
+                max_heart_rate: lap.max_heart_rate,
+                avg_speed_mps: lap.avg_speed_mps,
+                max_speed_mps: lap.max_speed_mps,
+                avg_cadence: lap.avg_cadence,
+                avg_power_watts: lap.avg_power_watts,
+                elevation_gain_meters: lap.elevation_gain_meters,
+                elevation_loss_meters: lap.elevation_loss_meters,
+                moving_time_seconds: lap.moving_time_seconds,
+                avg_moving_speed_mps: lap.avg_moving_speed_mps,
+              }));
+            }
+          } catch (lapError) {
+            if (lapError instanceof LapSampleWorkBudgetError) {
+              // Preserve any previously stored laps rather than failing or
+              // wiping them when merging onto or reading a stored route pushes
+              // lap work over budget; any track write still commits cleanly.
+              log(
+                'warn',
+                `[processHealthData] Skipping lap derivation for workout ${exerciseEntryId}: ${lapError.message}`
+              );
+            } else {
+              throw lapError;
+            }
+          }
+        }
+
+        return { gpsRows, laps };
+      }
     );
   }
 
   // Zones need the whole series, so fall back to the HR carried on the
-  // trackpoints when no dedicated series was sent.
+  // trackpoints when no dedicated series was sent. If the client explicitly
+  // reported that the heart-rate read failed (`incomplete_series` includes
+  // 'hr') and sent no dedicated `hr_samples`, do not overwrite previously
+  // stored time-in-zone rows with estimates from merged trackpoints (clients
+  // compute 5-zone bars on the fly when no stored zones exist yet).
+  const hrSeriesIncomplete =
+    incompleteSeries.has('hr') && hrSamples.length === 0;
   const zoneSamples: HrSample[] = hrSamples.length
     ? hrSamples
-    : gpsPoints
-        .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
-        .map((p) => ({ t: p.t, bpm: p.hr as number }));
+    : hrSeriesIncomplete
+      ? []
+      : trackPointsForZones
+          .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
+          .map((p) => ({ t: p.t, bpm: p.hr as number }));
 
   // Apple already summed these on the workout. Re-bucketing the series with
   // Sparky's settings would disagree, including by dropping time below zone 1
@@ -2167,15 +2681,52 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
-  const { sets } = entry;
-  if (sets === undefined || sets === null) return null;
-  if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
   if (
-    sets.some(
-      (set) => typeof set !== 'object' || set === null || Array.isArray(set)
-    )
+    Array.isArray(entry.gps_points) &&
+    entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS
   ) {
-    return 'Invalid workout: every set must be an object.';
+    return `Invalid workout: gps_points cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`;
+  }
+  if (
+    Array.isArray(entry.hr_samples) &&
+    entry.hr_samples.length > MAX_WORKOUT_TRACK_POINTS
+  ) {
+    return `Invalid workout: hr_samples cannot exceed ${MAX_WORKOUT_TRACK_POINTS} samples.`;
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > MAX_WORKOUT_LAPS) {
+    return `Invalid workout: laps cannot exceed ${MAX_WORKOUT_LAPS} entries.`;
+  }
+  const { sets } = entry;
+  if (sets !== undefined && sets !== null) {
+    if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
+    if (
+      sets.some(
+        (set) => typeof set !== 'object' || set === null || Array.isArray(set)
+      )
+    ) {
+      return 'Invalid workout: every set must be an object.';
+    }
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > 0) {
+    const rawGpsCount = Array.isArray(entry.gps_points)
+      ? entry.gps_points.length
+      : 0;
+    const rawHrCount = Array.isArray(entry.hr_samples)
+      ? entry.hr_samples.length
+      : 0;
+    if (entry.laps.length * (rawGpsCount + rawHrCount) > MAX_LAP_SAMPLE_WORK) {
+      const laps = sanitizeLaps(entry.laps);
+      if (
+        laps.length > 0 &&
+        lapSampleWorkExceedsBudget(
+          laps,
+          sanitizeGpsPoints(entry.gps_points),
+          sanitizeHrSamples(entry.hr_samples)
+        )
+      ) {
+        return `Invalid workout: laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`;
+      }
+    }
   }
   return null;
 }
@@ -2310,12 +2861,57 @@ const workoutHandler: HealthTypeHandler = {
       // that sends none of it takes exactly the pre-telemetry path.
       const gpsPoints = sanitizeGpsPoints(entry.gps_points);
       const hrSamples = sanitizeHrSamples(entry.hr_samples);
+      const incompleteSeries = sanitizeIncompleteSeries(
+        entry.incomplete_series
+      );
+      const derivedTelemetry = deriveWorkoutTelemetry(gpsPoints, hrSamples);
+      const explicitTelemetry = sanitizeTelemetry(entry.telemetry);
       const telemetry = {
         // Values the device reported win; the series only backfills what is
         // missing, so a watch's own averages are never overwritten by ours.
-        ...deriveWorkoutTelemetry(gpsPoints, hrSamples),
-        ...sanitizeTelemetry(entry.telemetry),
+        ...derivedTelemetry,
+        ...explicitTelemetry,
       };
+      // When the client reports that its speed series read failed on a re-sync,
+      // GPS-derived speed and moving-time estimates may still populate a first
+      // insert or null columns, but must not overwrite stored device summaries.
+      const preserveExistingTelemetryColumns = incompleteSeries.has('speed')
+        ? (
+            [
+              'avg_speed_mps',
+              'max_speed_mps',
+              'avg_moving_speed_mps',
+              'moving_time_seconds',
+            ] as const
+          ).filter(
+            (column) =>
+              explicitTelemetry[column] === undefined ||
+              explicitTelemetry[column] === null
+          )
+        : [];
+      const entryOptions: {
+        activityDetail?: {
+          provider_name: string;
+          detail_type: string;
+          detail_data: string;
+          created_by_user_id: string;
+          updated_by_user_id: string;
+        };
+        preserveExistingTelemetryColumns?: readonly string[];
+      } = {};
+      if (raw_data) {
+        entryOptions.activityDetail = {
+          provider_name: source,
+          detail_type: `${type}_raw_data`,
+          detail_data: JSON.stringify(raw_data),
+          created_by_user_id: ctx.actingUserId,
+          updated_by_user_id: ctx.actingUserId,
+        };
+      }
+      if (preserveExistingTelemetryColumns.length > 0) {
+        entryOptions.preserveExistingTelemetryColumns =
+          preserveExistingTelemetryColumns;
+      }
       const exerciseEntry = await exerciseEntryDb.createExerciseEntry(
         ctx.userId,
         {
@@ -2329,7 +2925,7 @@ const workoutHandler: HealthTypeHandler = {
             ? { entry_time: entryTime, record_timezone: zone }
             : {}),
           notes: `Source: ${source}, Activity Type: ${activityType}`,
-          distance: distance,
+          ...(distance !== undefined && distance !== null ? { distance } : {}),
           sets, // Pass sets if present for mobile workout sync
           source_id: source_id || null,
           ...(typeof steps === 'number' && Number.isFinite(steps) && steps > 0
@@ -2345,17 +2941,7 @@ const workoutHandler: HealthTypeHandler = {
         // rows, so a detail written against an already committed parent can hit
         // a parent that is gone, which its RLS policy reports as a row-level
         // security violation and the workout loses its raw data.
-        raw_data
-          ? {
-              activityDetail: {
-                provider_name: source,
-                detail_type: `${type}_raw_data`,
-                detail_data: JSON.stringify(raw_data),
-                created_by_user_id: ctx.actingUserId,
-                updated_by_user_id: ctx.actingUserId,
-              },
-            }
-          : {}
+        entryOptions
       );
       if (
         gpsPoints.length > 0 ||
@@ -2370,7 +2956,8 @@ const workoutHandler: HealthTypeHandler = {
             exerciseEntry.id,
             source,
             gpsPoints,
-            hrSamples
+            hrSamples,
+            incompleteSeries
           );
         } catch (telemetryError) {
           // The workout itself is saved; losing the map or the zone chart is a

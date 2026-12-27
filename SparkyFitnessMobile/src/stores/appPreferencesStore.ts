@@ -23,6 +23,7 @@ import {
   withRecentQuestion,
 } from '@workspace/shared';
 import { create } from 'zustand';
+import type { SupportedLanguage } from '../localization/localeRegistry';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   ADD_MENU_ITEM_KEYS,
@@ -105,6 +106,11 @@ const LEGACY_KEYS = {
 type LegacyKey = keyof typeof LEGACY_KEYS;
 
 export type FocusMediaDefault = 'expanded' | 'minimized';
+/**
+ * Language exercise providers are searched in: `app` follows the app's
+ * language, any other value is a shipped locale key (#2002).
+ */
+export type ExerciseSearchLanguage = 'app' | SupportedLanguage;
 /** What a timed hold does at its planned length in the focus view. */
 export type FocusHoldAtZero = 'keep' | 'log';
 
@@ -132,6 +138,7 @@ export const PREFERENCE_DEFAULTS = {
   notificationsEnabled: true,
   restTimerNotificationsEnabled: true,
   fastingGoalNotificationsEnabled: true,
+  fastingLiveTimerEnabled: true,
   calorieRingCardVisible: true,
   macrosCardVisible: true,
   exerciseCardVisible: true,
@@ -184,6 +191,7 @@ export const PREFERENCE_DEFAULTS = {
   treadmillCorrectionPercent: 0,
   paceReferenceRace: null as PaceReferenceRace | null,
   paceReferenceOnWatch: false,
+  liveWorkoutEvents: false,
   restTimerSoundEnabled: true,
   restChimeThroughSilent: false,
   duckMusicDuringCues: false,
@@ -225,6 +233,7 @@ export const PREFERENCE_DEFAULTS = {
   watchHoldCountdown: true,
   watchWorkoutTopLine: 'time' as WatchWorkoutTopLine,
   focusMediaDefault: 'expanded' as FocusMediaDefault,
+  exerciseSearchLanguage: 'app' as ExerciseSearchLanguage,
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
@@ -240,9 +249,13 @@ export const PREFERENCE_DEFAULTS = {
   hiddenTrainingTips: [] as TrainingConflictKind[],
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
+  seasonalGreetingShown: {} as Record<string, string>,
+  yearInReviewDismissed: {} as Record<string, number>,
+  yearInReviewAutoShown: {} as Record<string, number>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
+  nutritionMinimumPercent: 0,
   shownReportNutrients: [...DEFAULT_REPORT_NUTRIENTS] as string[],
   foodSearchOwnershipFilter: 'all' as OwnershipFilter,
   foodsLibraryOwnershipFilter: 'all' as OwnershipFilter,
@@ -260,6 +273,7 @@ export type AppPreferencesData = {
   notificationsEnabled: boolean;
   restTimerNotificationsEnabled: boolean;
   fastingGoalNotificationsEnabled: boolean;
+  fastingLiveTimerEnabled: boolean;
   calorieRingCardVisible: boolean;
   macrosCardVisible: boolean;
   exerciseCardVisible: boolean;
@@ -324,6 +338,7 @@ export type AppPreferencesData = {
   paceReferenceRace: PaceReferenceRace | null;
   /** Also put the race-based pace ranges on the program workout offered on the Apple Watch. */
   paceReferenceOnWatch: boolean;
+  liveWorkoutEvents: boolean;
   restTimerSoundEnabled: boolean;
   /**
    * Play the rest chime even with the ringer/silent switch off (#2506). On iOS
@@ -419,6 +434,15 @@ export type AppPreferencesData = {
   /** End date of the last dismissed weight plateau, by account id. */
   weightPlateauDismissedEnd: Record<string, string>;
   setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
+  // Not saved: the splash shows again each time the app is launched.
+  seasonalGreetingShown: Record<string, string>;
+  setSeasonalGreetingShown: (userId: string, day: string) => void;
+  /** The year of the Year in Review card each account dismissed. */
+  yearInReviewDismissed: Record<string, number>;
+  /** The year of the Year in Review each account had opened for it. */
+  yearInReviewAutoShown: Record<string, number>;
+  setYearInReviewAutoShown: (userId: string, year: number) => void;
+  setYearInReviewDismissed: (userId: string, year: number) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
@@ -426,6 +450,8 @@ export type AppPreferencesData = {
   startChatConversation: (serviceConfigId: string | null) => void;
   /** Order of the nutrients the Nutrition report can average; unknown ones follow in catalog order. */
   reportNutrientOrder: string[];
+  /** Minimum logged share of the calorie goal for historical averages. Zero disables the estimate. */
+  nutritionMinimumPercent: number;
   /** Nutrients (standard keys or custom names) the Nutrition report's "Your nutrients" card shows. */
   shownReportNutrients: string[];
   /** Whether the watch's double-tap gesture logs the current set. */
@@ -450,6 +476,8 @@ export type AppPreferencesData = {
   watchWorkoutTopLine: WatchWorkoutTopLine;
   /** Whether the focus view opens with the large photo card or a thumbnail. */
   focusMediaDefault: FocusMediaDefault;
+  /** Language exercise providers are searched and imported in. */
+  exerciseSearchLanguage: ExerciseSearchLanguage;
   /** Whether the focus view opens the effort sheet after Log set. */
   /** Whether the focus view shows the Now banner while another exercise is open. */
   focusNowBanner: boolean;
@@ -486,6 +514,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setNotificationsEnabled: (value: boolean) => void;
   setRestTimerNotificationsEnabled: (value: boolean) => void;
   setFastingGoalNotificationsEnabled: (value: boolean) => void;
+  setFastingLiveTimerEnabled: (value: boolean) => void;
   setCalorieRingCardVisible: (value: boolean) => void;
   setMacrosCardVisible: (value: boolean) => void;
   setExerciseCardVisible: (value: boolean) => void;
@@ -539,6 +568,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setPaceReferenceOnWatch: (value: boolean) => void;
   setTreadmillCorrectionEnabled: (value: boolean) => void;
   setTreadmillCorrectionPercent: (value: number) => void;
+  setLiveWorkoutEvents: (value: boolean) => void;
   setRestTimerSoundEnabled: (value: boolean) => void;
   setRestChimeThroughSilent: (value: boolean) => void;
   setDuckMusicDuringCues: (value: boolean) => void;
@@ -589,6 +619,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setReportSectionHidden: (key: ReportSectionKey, isHidden: boolean) => void;
   hideTrainingTip: (kind: TrainingConflictKind) => void;
   showAllTrainingTips: () => void;
+  setNutritionMinimumPercent: (value: number) => void;
   setReportNutrientOrder: (order: string[]) => void;
   setReportNutrientShown: (key: string, isShown: boolean) => void;
   resetReportCustomization: () => void;
@@ -602,6 +633,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWatchHoldCountdown: (value: boolean) => void;
   setWatchWorkoutTopLine: (value: WatchWorkoutTopLine) => void;
   setFocusMediaDefault: (value: FocusMediaDefault) => void;
+  setExerciseSearchLanguage: (value: ExerciseSearchLanguage) => void;
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
@@ -697,6 +729,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ restTimerNotificationsEnabled: value }),
       setFastingGoalNotificationsEnabled: (value) =>
         set({ fastingGoalNotificationsEnabled: value }),
+      setFastingLiveTimerEnabled: (value) =>
+        set({ fastingLiveTimerEnabled: value }),
       setCalorieRingCardVisible: (value) =>
         set({ calorieRingCardVisible: value }),
       setMacrosCardVisible: (value) => set({ macrosCardVisible: value }),
@@ -785,6 +819,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ treadmillCorrectionEnabled: value }),
       setTreadmillCorrectionPercent: (value) =>
         set({ treadmillCorrectionPercent: clampTreadmillPercent(value) }),
+      setLiveWorkoutEvents: (value) => set({ liveWorkoutEvents: value }),
       setRestTimerSoundEnabled: (value) =>
         set({ restTimerSoundEnabled: value }),
       setRestChimeThroughSilent: (value) =>
@@ -935,6 +970,27 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             [userId]: day,
           },
         })),
+      setSeasonalGreetingShown: (userId, day) =>
+        set((state) => ({
+          seasonalGreetingShown: {
+            ...state.seasonalGreetingShown,
+            [userId]: day,
+          },
+        })),
+      setYearInReviewAutoShown: (userId, year) =>
+        set((state) => ({
+          yearInReviewAutoShown: {
+            ...state.yearInReviewAutoShown,
+            [userId]: year,
+          },
+        })),
+      setYearInReviewDismissed: (userId, year) =>
+        set((state) => ({
+          yearInReviewDismissed: {
+            ...state.yearInReviewDismissed,
+            [userId]: year,
+          },
+        })),
       addCompareRecentQuestion: (q) =>
         set((state) => ({
           compareRecentQuestions: withRecentQuestion(
@@ -964,6 +1020,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
           chatConversationId: newUuid(),
           chatConversationServiceId: serviceConfigId,
         }),
+      setNutritionMinimumPercent: (value) =>
+        set({ nutritionMinimumPercent: value }),
       setReportNutrientOrder: (order) => set({ reportNutrientOrder: order }),
       setReportNutrientShown: (key, isShown) =>
         set((state) => ({
@@ -976,6 +1034,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       resetReportCustomization: () =>
         set({
           reportNutrientOrder: [],
+          nutritionMinimumPercent: 0,
           shownReportNutrients: [...DEFAULT_REPORT_NUTRIENTS],
           reportOrder: [...REPORT_KEYS],
           hiddenReports: [],
@@ -1006,6 +1065,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setWatchHoldCountdown: (value) => set({ watchHoldCountdown: value }),
       setWatchWorkoutTopLine: (value) => set({ watchWorkoutTopLine: value }),
       setFocusMediaDefault: (value) => set({ focusMediaDefault: value }),
+      setExerciseSearchLanguage: (value) =>
+        set({ exerciseSearchLanguage: value }),
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
@@ -1051,6 +1112,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         notificationsEnabled: state.notificationsEnabled,
         restTimerNotificationsEnabled: state.restTimerNotificationsEnabled,
         fastingGoalNotificationsEnabled: state.fastingGoalNotificationsEnabled,
+        fastingLiveTimerEnabled: state.fastingLiveTimerEnabled,
         calorieRingCardVisible: state.calorieRingCardVisible,
         macrosCardVisible: state.macrosCardVisible,
         exerciseCardVisible: state.exerciseCardVisible,
@@ -1106,6 +1168,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         treadmillCorrectionPercent: state.treadmillCorrectionPercent,
         paceReferenceRace: state.paceReferenceRace,
         paceReferenceOnWatch: state.paceReferenceOnWatch,
+        liveWorkoutEvents: state.liveWorkoutEvents,
         restTimerSoundEnabled: state.restTimerSoundEnabled,
         restChimeThroughSilent: state.restChimeThroughSilent,
         duckMusicDuringCues: state.duckMusicDuringCues,
@@ -1147,6 +1210,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         watchHoldCountdown: state.watchHoldCountdown,
         watchWorkoutTopLine: state.watchWorkoutTopLine,
         focusMediaDefault: state.focusMediaDefault,
+        exerciseSearchLanguage: state.exerciseSearchLanguage,
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
@@ -1162,9 +1226,12 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenTrainingTips: state.hiddenTrainingTips,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
+        yearInReviewDismissed: state.yearInReviewDismissed,
+        yearInReviewAutoShown: state.yearInReviewAutoShown,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,
+        nutritionMinimumPercent: state.nutritionMinimumPercent,
         shownReportNutrients: state.shownReportNutrients,
         foodSearchOwnershipFilter: state.foodSearchOwnershipFilter,
         foodsLibraryOwnershipFilter: state.foodsLibraryOwnershipFilter,

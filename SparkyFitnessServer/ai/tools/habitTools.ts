@@ -1,7 +1,7 @@
 import { tool } from 'ai';
 import { log } from '../../config/logging.js';
 import habitRepository from '../../models/habitRepository.js';
-import { ERRORS, formatZodError } from './errors.js';
+import { ERRORS } from './errors.js';
 import { dayString, formatConfirmation, formatList } from './formatting.js';
 import {
   manageHabitsSchema,
@@ -9,6 +9,7 @@ import {
   type ManageHabitsInput,
 } from './schemas/habits.js';
 import { normalizeActionArgs } from './dates.js';
+import { formatActionZodError, settleDate } from './crossActionKeys.js';
 
 const VALID_ACTIONS = ['list_habits', 'log_habit', 'get_habit_history'];
 
@@ -57,9 +58,15 @@ Actions:
             return 'list_habits';
           }
         );
+        settleDate(normalized, manageHabitsSchema);
         const parsed = manageHabitsSchema.safeParse(normalized);
         if (!parsed.success) {
-          return formatZodError(parsed.error);
+          return formatActionZodError(
+            parsed.error,
+            manageHabitsSchema,
+            (normalized as { action?: unknown } | null)?.action,
+            tz
+          );
         }
         const args: ManageHabitsInput = parsed.data;
         try {

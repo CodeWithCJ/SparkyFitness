@@ -19,7 +19,7 @@ export interface FoodWithProviderNutrients {
   [key: string]: unknown;
 }
 
-interface CustomNutrientDef {
+export interface CustomNutrientDef {
   name: string;
   unit?: string | null;
   aliases?: string[] | null;
@@ -64,6 +64,24 @@ function buildAliasIndex(defs: CustomNutrientDef[]): Map<string, AliasTarget> {
 }
 
 /**
+ * Visit each distinct variant on a mapped provider food. `default_variant` is
+ * often the same object reference as an entry in `variants[]`; dedupe by
+ * reference so each variant is processed once.
+ */
+function forEachFoodVariant(
+  food: FoodWithProviderNutrients | undefined,
+  visit: (variant: FoodVariantWithProviderNutrients) => void
+): void {
+  if (!food) return;
+  const variants = new Set<FoodVariantWithProviderNutrients>(
+    [food.default_variant, ...(food.variants || [])].filter(
+      (variant): variant is FoodVariantWithProviderNutrients => !!variant
+    )
+  );
+  for (const variant of variants) visit(variant);
+}
+
+/**
  * Populate each mapped provider food's custom_nutrients by exact-matching the
  * (normalized) provider nutrient labels it carries on `provider_nutrients`
  * against the user's alias index. Mutates the foods in place. `provider_nutrients`
@@ -76,17 +94,9 @@ function applyCustomNutrientMatches(
 ): FoodWithProviderNutrients[] {
   if (!Array.isArray(foods) || aliasIndex.size === 0) return foods;
   for (const food of foods) {
-    if (!food) continue;
-    // default_variant is often the same object reference as an entry in
-    // variants[]; dedupe by reference so we only process each variant once.
-    const variants = new Set<FoodVariantWithProviderNutrients>(
-      [food.default_variant, ...(food.variants || [])].filter(
-        (v): v is FoodVariantWithProviderNutrients => !!v
-      )
-    );
-    for (const variant of variants) {
+    forEachFoodVariant(food, (variant) => {
       const raw = variant.provider_nutrients;
-      if (!raw || typeof raw !== 'object') continue;
+      if (!raw || typeof raw !== 'object') return;
       const units = variant.provider_nutrient_units;
       for (const [rawKey, rawValue] of Object.entries(raw)) {
         const target = aliasIndex.get(normalizeNutrientName(rawKey));
@@ -110,9 +120,28 @@ function applyCustomNutrientMatches(
           [target.name]: finalValue,
         };
       }
-    }
+    });
   }
   return foods;
+}
+
+/**
+ * Rebuild matched custom nutrients from the provider's raw labels against the
+ * live definitions in hand. Used inside the bulk-sync locked transaction so a
+ * definition deleted or renamed after the provider fetch cannot be restored by
+ * stale enrichment on the fetched object.
+ */
+function revalidateCustomNutrientMatches(
+  foods: FoodWithProviderNutrients[],
+  definitions: CustomNutrientDef[]
+): FoodWithProviderNutrients[] {
+  if (!Array.isArray(foods)) return foods;
+  for (const food of foods) {
+    forEachFoodVariant(food, (variant) => {
+      delete variant.custom_nutrients;
+    });
+  }
+  return applyCustomNutrientMatches(foods, buildAliasIndex(definitions));
 }
 
 /** The finite, non-negative rule of sanitizeNumeric (models/food.ts), for the JSON map. */
@@ -303,6 +332,7 @@ export { normalizeBarcode };
 export { altBarcode };
 export { buildAliasIndex };
 export { applyCustomNutrientMatches };
+export { revalidateCustomNutrientMatches };
 export default {
   sanitizeCustomNutrients,
   normalizeServingUnit,
@@ -311,4 +341,5 @@ export default {
   altBarcode,
   buildAliasIndex,
   applyCustomNutrientMatches,
+  revalidateCustomNutrientMatches,
 };

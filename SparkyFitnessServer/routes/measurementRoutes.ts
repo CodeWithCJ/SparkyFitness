@@ -142,8 +142,7 @@ router.post(
           } catch (parseError) {
             log(
               'error',
-              'Error parsing individual concatenated JSON string:',
-              jsonStr,
+              `Error parsing individual concatenated JSON string (length ${jsonStr.length}):`,
               parseError
             );
           }

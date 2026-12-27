@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 /**
  * Whether `authenticatedUserId` may use `permissionType` on `targetUserId`'s
@@ -14,7 +15,8 @@ import { getClient } from '../db/poolManager.js';
 async function canAccessUserData(
   targetUserId: unknown,
   permissionType: string,
-  authenticatedUserId: string
+  authenticatedUserId: string,
+  client?: PoolClient
 ): Promise<boolean> {
   if (typeof targetUserId !== 'string' || targetUserId === '') {
     return false;
@@ -23,10 +25,19 @@ async function canAccessUserData(
   if (targetUserId === authenticatedUserId) {
     return true;
   }
-  // Check if authenticated user has family access with the required permission
-  const client = await getClient(authenticatedUserId); // User-specific operation
+  // Check if authenticated user has family access with the required permission.
+  // A caller already holding a connection (e.g. the write's transaction
+  // client) passes it in: borrowing a second pool connection per check
+  // lets concurrent family writes exhaust the pool. The family_access
+  // select policy shows a grant to either the owner's or the member's
+  // session, so the check answers identically on the write's connection.
+  const borrowed = client ? undefined : await getClient(authenticatedUserId); // User-specific operation
+  const runClient = client ?? borrowed;
+  if (!runClient) {
+    return false;
+  }
   try {
-    const result = await client.query(
+    const result = await runClient.query(
       `SELECT 1
        FROM family_access fa
        WHERE fa.family_user_id = $1
@@ -104,7 +115,7 @@ async function canAccessUserData(
     );
     return (result.rowCount ?? 0) > 0;
   } finally {
-    client.release();
+    borrowed?.release();
   }
 }
 export { canAccessUserData };

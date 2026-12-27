@@ -1,5 +1,5 @@
 import { tool } from 'ai';
-import { todayInZone } from '@workspace/shared';
+import { instantForDay, todayInZone } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import medicationRepository from '../../models/medicationRepository.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
@@ -8,9 +8,10 @@ import injectionRepository from '../../models/injectionRepository.js';
 import CustomNutrientService from '../../services/customNutrientService.js';
 import { actorUserIdFor } from '../../db/poolManager.js';
 import { stripNutritionWritesWithoutDiaryAccess } from '../../utils/supplementNutritionAccess.js';
-import { ERRORS, formatZodError } from './errors.js';
+import { ERRORS } from './errors.js';
 import { dayString, formatConfirmation, formatList } from './formatting.js';
 import { normalizeActionArgs } from './dates.js';
+import { formatActionZodError, settleDate } from './crossActionKeys.js';
 import type { MedicationNutrients } from '../../schemas/medicationSchemas.js';
 import {
   manageMedicationsSchema,
@@ -293,6 +294,7 @@ Actions:
                 args.status !== undefined ||
                 args.taken_at !== undefined ||
                 args.entry_date !== undefined ||
+                args.date !== undefined ||
                 args.notes !== undefined
               ) {
                 return 'update_entry';
@@ -324,10 +326,7 @@ Actions:
           }
         ) as PreProcessedArgs;
 
-        if (normalized.date && !normalized.entry_date) {
-          normalized.entry_date = normalized.date;
-        }
-        delete normalized.date;
+        settleDate(normalized, manageMedicationsSchema);
 
         if (
           normalized.dosage !== undefined &&
@@ -357,7 +356,13 @@ Actions:
         }
 
         const parsed = manageMedicationsSchema.safeParse(normalized);
-        if (!parsed.success) return formatZodError(parsed.error);
+        if (!parsed.success)
+          return formatActionZodError(
+            parsed.error,
+            manageMedicationsSchema,
+            normalized.action,
+            tz
+          );
         const args: ManageMedicationsInput = parsed.data;
         try {
           switch (args.action) {
@@ -433,7 +438,15 @@ Actions:
             }
             case 'log': {
               if (!args.entry_date) args.entry_date = todayInZone(tz);
-              if (!args.taken_at) args.taken_at = new Date().toISOString();
+              // Only the day is known: noon stands in for the time.
+              const timeAssumed =
+                !args.taken_at && args.entry_date !== todayInZone(tz);
+              if (!args.taken_at) {
+                args.taken_at = instantForDay(
+                  args.entry_date,
+                  tz
+                ).toISOString();
+              }
               let entry: MedicationEntryRow;
               try {
                 entry = await medicationEntryRepository.createEntry(userId, {
@@ -447,6 +460,9 @@ Actions:
                   dose_amount_snapshot: args.dose_amount_snapshot ?? undefined,
                   dose_unit_snapshot: args.dose_unit_snapshot ?? undefined,
                   notes: args.notes ?? null,
+                  ...(timeAssumed && {
+                    custom_fields: { assumed_taken_at: args.taken_at },
+                  }),
                 });
               } catch (error) {
                 // Not the caller's medication or slot: say so, instead of a database error.
@@ -527,6 +543,7 @@ Actions:
                   site: args.site ?? null,
                   deduct_pen: args.deduct_pen,
                   entry_date: args.entry_date!,
+                  injected_at: instantForDay(args.entry_date, tz).toISOString(),
                   notes: args.notes ?? null,
                 });
               let text = `Injection logged (${injection.dose_mg} mg) for ${dayString(injection.entry_date)}.`;

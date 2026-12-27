@@ -42,7 +42,7 @@ const FamilyMembersScreen: React.FC<FamilyMembersScreenProps> = ({
         source.data?.foodEntries ?? [],
         copySource.mealTypeId,
         copySource.mealTypeName,
-        ownMealTypes.mealTypes
+        ownMealTypes.allMealTypes
       )
     : [];
   const loadingSource =

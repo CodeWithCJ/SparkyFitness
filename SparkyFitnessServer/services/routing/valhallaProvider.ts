@@ -1,5 +1,3 @@
-import http from 'node:http';
-import https from 'node:https';
 import type net from 'node:net';
 import axios, { isAxiosError } from 'axios';
 import { z } from 'zod';
@@ -8,6 +6,7 @@ import {
   type RoutePoint,
 } from '@workspace/shared';
 import { log } from '../../config/logging.js';
+import { createGuardedAgents } from '../../utils/guardedAgents.js';
 import pkg from '../../package.json' with { type: 'json' };
 import {
   MAX_ROUTE_MANEUVERS,
@@ -204,12 +203,7 @@ export function createValhallaProvider(
   const config = {
     timeout: options.timeoutMs,
     headers: { 'User-Agent': ROUTING_USER_AGENT },
-    ...(options.lookup
-      ? {
-          httpAgent: new http.Agent({ lookup: options.lookup }),
-          httpsAgent: new https.Agent({ lookup: options.lookup }),
-        }
-      : {}),
+    ...(options.lookup ? createGuardedAgents(options.lookup) : {}),
     // The key travels as `api_key`, the convention of hosted Valhalla
     // services; self-hosted engines ignore it.
     params: options.apiKey ? { api_key: options.apiKey } : undefined,

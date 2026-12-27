@@ -1,0 +1,36 @@
+diff --git a/lib/commonjs/datetime-picker.js b/lib/commonjs/datetime-picker.js
+--- a/lib/commonjs/datetime-picker.js
++++ b/lib/commonjs/datetime-picker.js
+@@ -98,7 +98,7 @@
+     if (minDate && initialDate.isBefore(minDate)) {
+       initialDate = (0, _dayjs.default)(minDate);
+     }
+-    if (month !== undefined && month && month >= 0 && month <= 11) {
++    if (month !== undefined && month >= 0 && month <= 11) {
+       initialDate = initialDate.month(month);
+     }
+     if (year !== undefined && year >= 0) {
+diff --git a/lib/module/datetime-picker.js b/lib/module/datetime-picker.js
+--- a/lib/module/datetime-picker.js
++++ b/lib/module/datetime-picker.js
+@@ -90,7 +90,7 @@
+     if (minDate && initialDate.isBefore(minDate)) {
+       initialDate = dayjs(minDate);
+     }
+-    if (month !== undefined && month && month >= 0 && month <= 11) {
++    if (month !== undefined && month >= 0 && month <= 11) {
+       initialDate = initialDate.month(month);
+     }
+     if (year !== undefined && year >= 0) {
+diff --git a/src/datetime-picker.tsx b/src/datetime-picker.tsx
+--- a/src/datetime-picker.tsx
++++ b/src/datetime-picker.tsx
+@@ -169,7 +169,7 @@
+       initialDate = dayjs(minDate);
+     }
+ 
+-    if (month !== undefined && month && month >= 0 && month <= 11) {
++    if (month !== undefined && month >= 0 && month <= 11) {
+       initialDate = initialDate.month(month);
+     }
+ 

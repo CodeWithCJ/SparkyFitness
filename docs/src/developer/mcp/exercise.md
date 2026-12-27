@@ -5,23 +5,15 @@ description: Tool for tracking fitness activities and managing workouts.
 
 # Exercise Management Tool (`sparky_manage_exercise`)
 
-The `sparky_manage_exercise` tool is designed for comprehensive fitness tracking. It allows users and AI agents to search for exercises, log workouts (with multi-set support), manage routines, and view exercise history. If an exercise is not found, `log_exercise` creates it, and `log_workout` can create it with `create_if_missing`.
+The `sparky_manage_exercise` tool is designed for comprehensive fitness tracking. It allows users and AI agents to create exercises, log workouts (with multi-set support) and manage routines. Reading has its own tools, see [Reading exercises and the diary](#reading-exercises-and-the-diary). If an exercise is not found, `log_exercise` creates it, and `log_workout` can create it with `create_if_missing`.
 
 **Tool Name:** `sparky_manage_exercise`
 
-**Description:** Primary tool for fitness tracking. Use this to search for exercises, log workouts (multi-set support), manage routines, and view your exercise history. `log_exercise` creates a missing exercise automatically; `log_workout` does so only with `create_if_missing` and not for a family member. Supports providing details across multiple turns.
+**Description:** Primary tool for fitness tracking. Use this to create exercises, log workouts (multi-set support) and manage routines. `log_exercise` creates a missing exercise automatically; `log_workout` does so only with `create_if_missing` and not for a family member. Supports providing details across multiple turns.
 
 ## Actions
 
 The `sparky_manage_exercise` tool supports the following actions:
-
-### `search_exercises`
-
-- **Description:** Searches for existing exercise definitions.
-- **Parameters:**
-  - `searchTerm` (string): Name or part of exercise name.
-  - `muscleGroup` (string, optional): Muscle group to filter by (e.g., "Chest", "Biceps").
-  - `equipment` (string, optional): Equipment to filter by (e.g., "Dumbbell", "None").
 
 ### `create_exercise`
 
@@ -90,7 +82,7 @@ The `sparky_manage_exercise` tool supports the following actions:
 
 ### `log_workout`
 
-- **Description:** Logs a whole session in one call: one workout with an entry per exercise, in the order given. Every exercise is resolved before anything is written. An item with only an `exercise_name` needs a matching name, ignoring case, punctuation and English plural -s ("Squats" finds "Squat"; an exact name wins). A name sent next to an `exercise_id` only has to fit it (a shorter label like "Bench Press" for "Bench Press (Barbell)", or "Squats" for "Squat", is fine). If any exercise can't be resolved, nothing is logged and the reply names each problem item, with close matches for a name when there are any. Returns the session ID and each exercise's `entry_id` in input order. If the session was saved but can't be read back, the reply says so without the IDs; check `list_exercise_diary` for that date before logging it again.
+- **Description:** Logs a whole session in one call: one workout with an entry per exercise, in the order given. Every exercise is resolved before anything is written. An item with only an `exercise_name` needs a matching name, ignoring case, punctuation and English plural -s ("Squats" finds "Squat"; an exact name wins). A name sent next to an `exercise_id` only has to fit it (a shorter label like "Bench Press" for "Bench Press (Barbell)", or "Squats" for "Squat", is fine). If any exercise can't be resolved, nothing is logged and the reply names each problem item, with close matches for a name when there are any. Returns the session ID and each exercise's `entry_id` in input order. If the session was saved but can't be read back, the reply says so without the IDs; check `sparky_get_exercise_diary` for that date before logging it again.
 - **Parameters:**
   - `exercises` (array of objects, or a JSON string): 1–30 exercises. Each has `exercise_id` or `exercise_name`, and optionally `notes`, `duration_minutes`, `calories_burned`, `distance` (km), `avg_heart_rate`, `superset_group` and `sets` (up to 100 per exercise; same set fields as `log_exercise`; `weight` may be negative for assistance on a bodyweight exercise). On items and sets, `null` counts as not set for any key, and an empty string counts as not set for a known field. A blank session `name`, `notes` or `location` counts as not set too. Any other unknown field is rejected, not dropped.
   - `entry_date` (string, YYYY-MM-DD, optional): Defaults to today.
@@ -99,12 +91,6 @@ The `sparky_manage_exercise` tool supports the following actions:
   - `notes` (string, optional): Note for the whole session.
   - `location` (string, optional): Gym or location name.
   - `create_if_missing` (boolean, optional): Creates an `exercise_name` with no match as a custom exercise instead of failing. It only creates exercises in the caller's own library: when logging for a family member, a missing name fails the whole call, so resolve it to an existing exercise first.
-
-### `list_exercise_diary`
-
-- **Description:** Retrieves all logged exercise entries for a specific date, representing the user's exercise history.
-- **Parameters:**
-  - `entry_date` (string, YYYY-MM-DD): The date to retrieve the exercise diary for.
 
 ### `get_workout_presets`
 
@@ -178,7 +164,7 @@ The `sparky_manage_exercise` tool supports the following actions:
 
 ### `rate_workout`
 
-- **Description:** Records how a logged workout felt. The workout is identified by any exercise entry ID from `list_exercise_diary`. Only the fields given change; omitted fields keep what is already recorded (`difficulty: null` clears it, `pain: false` clears pain and its note). Adaptive suggestions use it next time: pain on a named exercise (`scope: exercise`) makes that exercise lighter, while pain on the whole workout without naming an exercise holds weight instead. Pain never adds load. Only workouts logged as sessions (`log_workout`, presets or live workouts) can be rated.
+- **Description:** Records how a logged workout felt. The workout is identified by any exercise entry ID from `sparky_get_exercise_diary`. Only the fields given change; omitted fields keep what is already recorded (`difficulty: null` clears it, `pain: false` clears pain and its note). Adaptive suggestions use it next time: pain on a named exercise (`scope: exercise`) makes that exercise lighter, while pain on the whole workout without naming an exercise holds weight instead. Pain never adds load. Only workouts logged as sessions (`log_workout`, presets or live workouts) can be rated.
 - **Parameters:**
   - `entry_id` (string): UUID of an exercise entry in the workout.
   - `scope` (string, optional): `session` (default) rates the whole workout; `exercise` rates only this exercise.
@@ -192,3 +178,35 @@ The `sparky_manage_exercise` tool supports the following actions:
 - **Parameters:**
   - `exercise_id` / `exercise_name` (string, optional): One exercise.
   - `preset_id` (number) / `preset_name` (string), optional: Every exercise in a workout preset.
+
+## Reading exercises and the diary
+
+These tools only read and return JSON.
+
+### `sparky_search_exercises`
+
+- **Description:** Searches the exercises the user can log, or browses all of them A to Z when `query` is left out.
+- **Parameters:**
+  - `query` (string, optional): Name or part of it.
+  - `muscle_group` (string, optional): Primary or secondary muscle, e.g. `chest`. Case does not matter for standard names.
+  - `equipment` (string or string[], optional): e.g. `dumbbell`; a list matches any of them.
+  - `limit` (default 20, at most 50), `offset`.
+
+### `sparky_get_exercise_details`
+
+- **Description:** One exercise in full, with instructions and images.
+- **Parameters:** `exercise_id` or `exercise_name` (exact name).
+
+### `sparky_get_exercise_diary`
+
+- **Description:** Logged exercises with their sets, for a day or a range (default today, oldest first). Exercises logged as one workout share a `session_id`; `session`, on the first of them, has its name, notes, location and score.
+- **Parameters:**
+  - `date`, or `start_date` and `end_date` (YYYY-MM-DD, optional).
+  - `latest` (boolean, optional): Newest entries first, across all dates unless dates are given.
+  - `include_daily_energy` (boolean, optional): Also list a device's daily "Active Calories" summary.
+  - `limit` (default 20, at most 50), `offset`.
+
+### `sparky_get_exercise_progress`
+
+- **Description:** History of one exercise: sets, volume, best set and estimated one-rep max per day.
+- **Parameters:** `exercise_id` or `exercise_name`, and optionally `start_date`, `end_date`, `limit`, `offset`.

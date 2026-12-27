@@ -2,6 +2,7 @@ import { setMockDataContext } from '../utils/mockDataContext.js';
 import { log } from '../config/logging.js';
 import garminConnectService from '../integrations/garminconnect/garminConnectService.js';
 import { parseGarminHealthMeasurements } from '../integrations/garminconnect/garminMeasurementMapping.js';
+import { subtractPushedWater } from '../integrations/garminconnect/garminWaterPush.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { todayInZone, addDays } from '@workspace/shared';
 import measurementService from './measurementService.js';
@@ -43,7 +44,16 @@ async function processHealthChunk(
     endDate
   );
 
-  const processedHealthData = parseGarminHealthMeasurements(healthData);
+  // Garmin's hydration total includes the water this app sent it; only what
+  // was logged on Garmin is stored as Garmin water.
+  const measurementData = Array.isArray(healthData.hydration)
+    ? {
+        ...healthData,
+        hydration:
+          (await subtractPushedWater(userId, healthData.hydration)) ?? [],
+      }
+    : healthData;
+  const processedHealthData = parseGarminHealthMeasurements(measurementData);
 
   let measurementServiceResult = {};
   if (processedHealthData.length > 0) {

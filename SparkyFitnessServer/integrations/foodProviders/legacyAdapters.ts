@@ -14,6 +14,7 @@ import {
   searchUsdaFoods,
   getUsdaFoodDetails,
   mapUsdaBarcodeProduct,
+  attachUsdaPortions,
 } from '../usda/usdaService.js';
 import {
   mapFatSecretSearchItem,
@@ -129,6 +130,7 @@ export const legacyUsdaAdapter: FoodProviderAdapter = {
       pageSize
     );
     const items = result.foods || [];
+    await attachUsdaPortions(items, ctx.credentials.app_key, ctx.signal);
     const foods = items.map(mapUsdaBarcodeProduct).filter(Boolean);
     return { foods, pagination: result.pagination };
   },
@@ -137,7 +139,11 @@ export const legacyUsdaAdapter: FoodProviderAdapter = {
     ctx: ProviderCallContext,
     externalId: string
   ): Promise<unknown | null> {
-    const data = await getUsdaFoodDetails(externalId, ctx.credentials.app_key);
+    const data = await getUsdaFoodDetails(
+      externalId,
+      ctx.credentials.app_key,
+      ctx.signal
+    );
     if (data) {
       return mapUsdaBarcodeProduct(data);
     }
@@ -216,7 +222,8 @@ export const legacyMealieAdapter: FoodProviderAdapter = {
       ctx.credentials.base_url,
       ctx.credentials.app_key,
       ctx.userId,
-      ctx.providerId
+      ctx.providerId,
+      ctx.signal
     );
     if (result) {
       const { food: mealieFood, variant } = result;
@@ -265,7 +272,8 @@ export const legacyTandoorAdapter: FoodProviderAdapter = {
       ctx.credentials.base_url,
       ctx.credentials.app_key,
       ctx.userId,
-      ctx.providerId
+      ctx.providerId,
+      ctx.signal
     );
     if (result) {
       const { food: tandoorFood, variant } = result;
@@ -314,7 +322,8 @@ export const legacyNorishAdapter: FoodProviderAdapter = {
       ctx.credentials.base_url,
       ctx.credentials.app_key,
       ctx.userId,
-      ctx.providerId
+      ctx.providerId,
+      ctx.signal
     );
     if (result) {
       const { food: norishFood, variant } = result;

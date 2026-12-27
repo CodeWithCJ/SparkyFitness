@@ -31,6 +31,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useCustomCategories } from '@/hooks/Settings/useCustomCategories';
 import { CoachEditorDialog } from './CoachEditorDialog';
+import { CoachWriteModeSelect } from './CoachWriteModeSelect';
 import {
   becauseText,
   coachDescription,
@@ -145,6 +146,16 @@ function CoachRow({ coach }: { coach: CoachView }) {
         {t('coaches.rulesToggle', 'When it speaks up')}
       </Button>
       <BuiltinSettings coach={coach} />
+      {coach.write_mode !== undefined && (
+        <CoachWriteModeSelect
+          id={`coach-write-${key}`}
+          value={coach.write_mode}
+          disabled={update.isPending}
+          onChange={(write_mode) =>
+            update.mutate({ key, body: { write_mode } })
+          }
+        />
+      )}
       {open && (
         <div className="space-y-4">
           {coach.rules.rules.map((rule) => (
@@ -398,7 +409,7 @@ export function CoachList({ coaches }: { coaches: CoachView[] }) {
   const builtins = coaches.filter((coach) => coach.kind === 'builtin');
   const customs = coaches.filter((coach) => coach.kind === 'custom');
   return (
-    <section className="space-y-3">
+    <section id="coach-list" className="space-y-3">
       <h3 className="text-sm font-semibold">
         {t('coaches.list.title', 'Your coaches')}
       </h3>

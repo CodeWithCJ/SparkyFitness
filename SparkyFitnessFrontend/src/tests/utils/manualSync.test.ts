@@ -27,6 +27,7 @@ describe('manualSyncRequest', () => {
     ['strava', '/integrations/strava/sync', false],
     ['fitbit', '/integrations/fitbit/sync', false],
     ['oura', '/integrations/oura/sync', false],
+    ['dexcom', '/integrations/dexcom/sync', false],
     ['garmin', '/integrations/garmin/sync', false],
     ['googlehealth', '/integrations/googlehealth/sync', false],
     ['withings', '/withings/sync', false],
@@ -36,6 +37,7 @@ describe('manualSyncRequest', () => {
     ['liftosaur', '/integrations/liftosaur/sync', true],
     ['intervals', '/integrations/intervals/sync', true],
     ['zeppbridge', '/integrations/zeppbridge/sync', true],
+    ['huawei', '/integrations/huawei/sync', false],
   ] as const)('%s posts to %s', (type, path, withProviderId) => {
     const request = manualSyncRequest(type, 'row-1', {
       startDate: '2026-12-01',
@@ -51,7 +53,7 @@ describe('manualSyncRequest', () => {
   });
 
   it('covers every syncable type', () => {
-    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(12);
+    expect(MANUAL_SYNC_PROVIDER_TYPES).toHaveLength(14);
   });
 
   it('adds the fullSync query only for Hevy and Liftosaur', () => {

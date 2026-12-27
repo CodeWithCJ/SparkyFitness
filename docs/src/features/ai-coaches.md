@@ -59,6 +59,10 @@ Until that data is there, a rule on steps or mood stays quiet.
 
 A rule set to **After a workout** sees only the numbers of that workout. Use a check-in rule for daily numbers such as steps, mood or protein.
 
+## Changes to your data
+
+Each coach has **Changes to your data**, which covers what Sparky may change when you reply in that coach's thread: **Same as Sparky** (the default), **Always allow**, **Ask before replacing or deleting**, **Ask before every change** or **Read only**. **Same as Sparky** follows your main setting ([When Sparky asks first](/features/ai-assistant#when-sparky-asks-first)). Any other choice applies in this coach's chat, even if it allows more than your main setting. It does not change the **Apply** button or the quick questions, which only act when you tap them.
+
 ## Messages
 
 A coach's messages arrive in Sparky chat, in a thread of their own. On the website the chat button shows a red dot with the number of unread messages; in the app the Ask Sparky card does. Opening it takes you to the newest one. Use the picker at the top of the chat to switch between Sparky and your coaches. Each message shows the coach's name and a small **Because** line with the numbers behind it. Reply in a coach's thread and you talk to Sparky with that coach's focus and data access.

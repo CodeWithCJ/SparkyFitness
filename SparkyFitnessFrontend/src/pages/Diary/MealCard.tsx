@@ -79,6 +79,7 @@ import AllergenBadges from '@/components/AllergenBadges';
 import { diaryEntryImages, usableFoodImages } from '@/utils/foodImages';
 import { useImageLightbox } from '@/hooks/Foods/useImageLightbox';
 import ImageLightbox from '@/components/ImageLightbox';
+import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
 
 const MOBILE_ENTRY_NUTRIENT_LIMIT = 4;
 
@@ -230,6 +231,7 @@ const EntryThumbnail = ({
 
 interface MealCardProps {
   meal: {
+    typeId: string;
     name: string;
     type: string;
     entries: (FoodEntry | FoodEntryMeal)[];
@@ -602,8 +604,8 @@ const MealCard = ({
               )}
               <Button
                 size="default"
-                onClick={() => onCopyClick(meal.type)}
-                title={t('diary.copyAllToDate', 'Copy entire day to date')}
+                onClick={() => onCopyClick(meal.typeId)}
+                title={t('mealCopy.toDate', 'Copy meal to date')}
               >
                 <ClipboardCopy className="w-4 h-4" />
               </Button>
@@ -617,7 +619,7 @@ const MealCard = ({
               <CopyYesterdayButton
                 key={selectedDate}
                 name={meal.name}
-                mealType={meal.type}
+                mealType={meal.typeId}
                 targetDate={selectedDate}
                 choice={copyTimeChoice}
                 onEditPreference={onEditCopyPreference}
@@ -908,6 +910,11 @@ const MealCard = ({
                             <Copy className="h-4 w-4" />
                           </Button>
                         )}
+                        <ShareToSocialButton
+                          kind={isFoodEntryMeal ? 'meal' : 'food'}
+                          id={item.id}
+                          label={entryName ?? ''}
+                        />
                         <Button
                           size="icon"
                           variant="ghost"
@@ -1052,6 +1059,11 @@ const MealCard = ({
                           <Copy className="h-4 w-4" />
                         </Button>
                       )}
+                      <ShareToSocialButton
+                        kind={isFoodEntryMeal ? 'meal' : 'food'}
+                        id={item.id}
+                        label={entryName ?? ''}
+                      />
                       <Button
                         size="sm"
                         variant="ghost"

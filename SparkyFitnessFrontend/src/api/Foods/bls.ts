@@ -9,7 +9,6 @@ import type {
 
 export interface TriggerBlsBulkImportParams {
   file?: File;
-  url?: string;
   wait?: boolean;
 }
 
@@ -34,9 +33,6 @@ export async function triggerBlsBulkImport(
   if (params.file) {
     const formData = new FormData();
     formData.append('file', params.file);
-    if (params.url) {
-      formData.append('url', params.url);
-    }
     return apiCall(url, {
       method: 'POST',
       body: formData,
@@ -44,13 +40,9 @@ export async function triggerBlsBulkImport(
     });
   }
 
-  // No file: the server downloads the release itself, defaulting to the
-  // official BLS URL when no url is sent. German is the only catalog
+  // No file: the server downloads the official release itself. German is the only catalog
   // language the import schema accepts.
   const body: BlsBulkImportRequest = { language: 'de' };
-  if (params.url) {
-    body.url = params.url;
-  }
   return apiCall(url, {
     method: 'POST',
     body,

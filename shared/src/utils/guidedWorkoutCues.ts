@@ -74,6 +74,7 @@ export type GuidedCue =
     }
   | { type: 'instruction'; text: string }
   | { type: 'halfway' }
+  | { type: 'watchCounts' }
   | { type: 'rest'; seconds: number }
   | { type: 'nextUp'; exerciseName: string }
   | { type: 'intervalRest' }

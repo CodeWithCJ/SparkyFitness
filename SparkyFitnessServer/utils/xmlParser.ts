@@ -12,7 +12,18 @@ export interface XmlNode {
   text: string;
 }
 
-export function parseXml(xmlString: string): XmlNode {
+/**
+ * Elements still allowed across several documents of one request, so a ZIP of
+ * many documents cannot restart the per-document allowance for each entry.
+ */
+export interface XmlElementBudget {
+  remaining: number;
+}
+
+export function parseXml(
+  xmlString: string,
+  sharedBudget?: XmlElementBudget
+): XmlNode {
   const MAX_XML_CHARS = 10 * 1024 * 1024;
   if (xmlString.length > MAX_XML_CHARS) {
     throw new Error('Failed to parse XML: document exceeds maximum size');
@@ -136,6 +147,21 @@ export function parseXml(xmlString: string): XmlNode {
   }
 
   const MAX_ELEMENT_DEPTH = 128;
+  const MAX_ELEMENT_COUNT = 200_000;
+  let elementCount = 0;
+
+  function countElement() {
+    elementCount += 1;
+    if (sharedBudget) sharedBudget.remaining -= 1;
+    if (
+      elementCount > MAX_ELEMENT_COUNT ||
+      (sharedBudget && sharedBudget.remaining < 0)
+    ) {
+      throw new Error(
+        'Failed to parse XML: document exceeds maximum element count'
+      );
+    }
+  }
 
   function parseElement(depth = 0): XmlNode | null {
     if (depth > MAX_ELEMENT_DEPTH) {
@@ -154,6 +180,7 @@ export function parseXml(xmlString: string): XmlNode {
       if (cdataEnd !== -1) {
         const cdataText = cleanXml.slice(pos + 9, cdataEnd);
         pos = cdataEnd + 3;
+        countElement();
         return {
           tag: '',
           localName: '',
@@ -197,6 +224,7 @@ export function parseXml(xmlString: string): XmlNode {
     }
 
     pos++; // skip '<'
+    countElement();
     const tagStart = pos;
     while (pos < len && !/[\s/>]/.test(cleanXml[pos])) {
       pos++;

@@ -146,6 +146,39 @@ describe('prepareChatImage', () => {
     expect((await prepareChatImage(asset({ fileName }))).name).toBe(expected);
   });
 
+  test('keeps only the capture time from EXIF', async () => {
+    const result = await prepareChatImage(
+      asset({
+        exif: {
+          DateTimeOriginal: '2026:12:03 23:59:58',
+          OffsetTimeOriginal: '+09:00',
+          GPSLatitude: 34.1,
+          Model: 'iPhone',
+        },
+      })
+    );
+    expect(result).toEqual({
+      uri: 'file:///meal.heic-manipulated.jpg',
+      dataUrl: 'data:image/jpeg;base64,AAAA-manipulated-base64',
+      name: 'IMG_1234.jpg',
+      mimeType: 'image/jpeg',
+      takenAt: '2026-12-03 23:59',
+    });
+  });
+
+  test.each([
+    null,
+    {},
+    { DateTimeOriginal: '0000:00:00 00:00:00' },
+    { DateTimeOriginal: '2026:02:31 12:40:00' },
+    { DateTimeOriginal: '    :  :     :  :  ' },
+    { DateTime: '2026:12:03 12:40:00' },
+  ])('leaves out the capture time for %j', async (exif) => {
+    expect(await prepareChatImage(asset({ exif }))).not.toHaveProperty(
+      'takenAt'
+    );
+  });
+
   test('fails if JPEG bytes are missing rather than relabeling original image bytes', async () => {
     jest.mocked(ImageManipulator.manipulateAsync).mockResolvedValueOnce({
       uri: 'file:///encoded.jpg',
@@ -218,6 +251,7 @@ describe('pickChatImagesFromLibrary', () => {
       quality: 1,
       allowsMultipleSelection: true,
       selectionLimit: MAX_CHAT_ATTACHMENTS,
+      exif: true,
     });
     expect(result).toHaveLength(MAX_CHAT_ATTACHMENTS);
     expect(ImageManipulator.manipulateAsync).toHaveBeenCalledTimes(
@@ -235,6 +269,7 @@ describe('pickChatImagesFromLibrary', () => {
       quality: 1,
       allowsMultipleSelection: false,
       selectionLimit: 1,
+      exif: true,
     });
   });
 

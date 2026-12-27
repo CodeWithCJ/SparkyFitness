@@ -35,6 +35,12 @@ export interface HealthMetric {
   unit: string;
   icon: ImageSourcePropType;
   permissions: HealthMetricPermission[];
+  /**
+   * Optional enrichment permissions requested alongside `permissions` when the
+   * user enables or refreshes this metric, without blocking enabling this
+   * metric (or unrelated metrics) if declined.
+   */
+  optionalPermissions?: HealthMetricPermission[];
   type: string;
   platforms?: ('android' | 'ios')[];
   category?: string;
@@ -381,6 +387,11 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
       { accessType: 'read', recordType: 'Power' },
       { accessType: 'read', recordType: 'StepsCadence' },
       { accessType: 'read', recordType: 'CyclingPedalingCadence' },
+    ],
+    optionalPermissions: [
+      { accessType: 'read', recordType: 'BasalMetabolicRate' },
+      { accessType: 'read', recordType: 'ElevationGained' },
+      { accessType: 'read', recordType: 'FloorsClimbed' },
     ],
     type: 'exercise_session',
     category: 'Common',

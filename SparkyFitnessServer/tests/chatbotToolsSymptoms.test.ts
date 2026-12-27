@@ -297,6 +297,61 @@ describe('sparky_manage_symptoms over MCP: published schema, then execute', () =
     );
   });
 
+  it('logs a symptom on date', async () => {
+    vi.mocked(symptomService.createEntry).mockResolvedValueOnce({
+      id: 'entry-1',
+      entry_date: '2026-06-01',
+    } as never);
+    await callOverMcp({
+      action: 'log_entry',
+      symptom_name: 'Headache',
+      date: '2026-06-01',
+    });
+    expect(symptomService.createEntry).toHaveBeenCalledWith(
+      'user-123',
+      expect.objectContaining({ entry_date: '2026-06-01' })
+    );
+  });
+
+  it('marks date as symptom-free', async () => {
+    await callOverMcp({ action: 'mark_symptom_free', date: '2026-06-01' });
+    expect(symptomService.markSymptomFree).toHaveBeenCalledWith(
+      'user-123',
+      '2026-06-01'
+    );
+  });
+
+  it('refuses date on start_episode, which goes by started_at', async () => {
+    const result = await callOverMcp({
+      action: 'start_episode',
+      symptom_name: 'Migraine',
+      date: '2026-06-01',
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(symptomService.createEntry).not.toHaveBeenCalled();
+  });
+
+  it('ignores date on get_ongoing, which takes no day', async () => {
+    vi.mocked(symptomService.listOngoing).mockResolvedValueOnce([]);
+    const result = await callOverMcp({
+      action: 'get_ongoing',
+      date: '2026-06-01',
+    });
+    expect(result).not.toContain('Error [');
+  });
+
+  it('refuses date on end_episode, which goes by ended_at', async () => {
+    const result = await callOverMcp({
+      action: 'end_episode',
+      id: '123e4567-e89b-12d3-a456-426614174000',
+      date: '2026-06-01',
+    });
+    expect(result).toMatch(/^Error \[VALIDATION\]/);
+    expect(result).toContain('"date"');
+    expect(result).toContain('ended_at');
+    expect(symptomService.endEpisode).not.toHaveBeenCalled();
+  });
+
   it('passes treatments[].taken_at to the service', async () => {
     vi.mocked(symptomService.createEntry).mockResolvedValueOnce({
       id: 'entry-1',

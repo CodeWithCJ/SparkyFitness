@@ -499,4 +499,5 @@
         <item quantity="many">%1$d изменений требуют проверки</item>
         <item quantity="other">%1$d 项更改需要复核</item>
     </plurals>
+    <string name="number_wheel_type_value">输入数值</string>
 </resources>

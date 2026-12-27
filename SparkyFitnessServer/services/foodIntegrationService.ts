@@ -4,6 +4,7 @@ import {
   assertNoFatSecretApiError,
   foodNutrientCache,
   CACHE_DURATION_MS,
+  FOOD_CACHE_MAX_ENTRIES,
   FATSECRET_API_BASE_URL,
 } from '../integrations/fatsecret/fatsecretService.js';
 import MealieService from '../integrations/mealie/mealieService.js';
@@ -106,6 +107,7 @@ async function searchFatSecretFoods(
 // Re-checked hourly so an account that upgrades picks images up on its own.
 const premierUnavailableUntil = new Map<string, number>();
 const PREMIER_RECHECK_MS = 60 * 60 * 1000;
+const FATSECRET_DETAIL_TIMEOUT_MS = 10_000;
 
 /**
  * True only for failures that mean "this account cannot use premier", i.e. the
@@ -139,17 +141,18 @@ function isPremierEntitlementError(error: unknown): boolean {
  * `assertNoFatSecretApiError` only covers the first, so re-run it over a parsed
  * non-OK body to keep `fatSecretErrorCode` available for classification.
  */
-function throwFatSecretHttpError(errorText: string): never {
+function throwFatSecretHttpError(errorText: string, status: number): never {
+  let error: unknown = new Error(`FatSecret API error: ${errorText}`);
   try {
     assertNoFatSecretApiError(JSON.parse(errorText));
   } catch (parsedError) {
-    if (parsedError instanceof SyntaxError) {
-      // Not JSON; fall through to the generic error below.
-    } else {
-      throw parsedError;
-    }
+    // A body that is not JSON keeps the generic error.
+    if (!(parsedError instanceof SyntaxError)) error = parsedError;
   }
-  throw new Error(`FatSecret API error: ${errorText}`);
+  // Only the rate limit is passed on, so search enrichment stops asking. Other
+  // upstream statuses (a 401, say) must not become this server's response.
+  if (status === 429) Object.assign(error as Error, { status });
+  throw error;
 }
 
 async function getFatSecretNutrients(
@@ -209,6 +212,8 @@ async function getFatSecretNutrients(
       log('info', `FatSecret Nutrients URL: ${nutrientsUrl}`);
       const response = await fetch(nutrientsUrl, {
         method: 'GET',
+        // Search waits for every row, so a stalled lookup must give up.
+        signal: AbortSignal.timeout(FATSECRET_DETAIL_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
@@ -218,7 +223,7 @@ async function getFatSecretNutrients(
       if (!response.ok) {
         const errorText = await response.text();
         log('error', 'FatSecret Food Get API error:', errorText);
-        throwFatSecretHttpError(errorText);
+        throwFatSecretHttpError(errorText, response.status);
       }
       const body = await response.json();
       assertNoFatSecretApiError(body);
@@ -260,14 +265,20 @@ async function getFatSecretNutrients(
         // starts no cooldown (transient) would miss the cache forever: reads
         // keep using the premier key while writes land on the basic one.
         const cachedBasic = readCache(false);
-        data =
-          cachedBasic !== undefined
-            ? cachedBasic
-            : await requestNutrients(false);
+        // Returned without re-storing, which would extend its 24 hour life.
+        if (cachedBasic !== undefined) return cachedBasic;
+        data = await requestNutrients(false);
       }
     }
-    // Store in cache
-    foodNutrientCache.set(cacheKeyFor(servedPremier), {
+    // Store in cache, dropping the oldest entry to make room for a new one
+    const cacheKey = cacheKeyFor(servedPremier);
+    if (
+      !foodNutrientCache.has(cacheKey) &&
+      foodNutrientCache.size >= FOOD_CACHE_MAX_ENTRIES
+    ) {
+      foodNutrientCache.delete(foodNutrientCache.keys().next().value);
+    }
+    foodNutrientCache.set(cacheKey, {
       data: data,
       expiry: Date.now() + CACHE_DURATION_MS,
     });
@@ -329,7 +340,8 @@ async function getMealieFoodDetails(
   baseUrl: string | undefined,
   apiKey: string | undefined,
   userId: string,
-  providerId: string | undefined
+  providerId: string | undefined,
+  signal?: AbortSignal
 ) {
   if (!baseUrl || !apiKey)
     throw new Error('Mealie server URL and API key are required.');
@@ -340,7 +352,9 @@ async function getMealieFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const mealieService = new MealieService(baseUrl, apiKey, networkPolicy);
-    const mealieRecipe = await mealieService.getRecipeDetails(slug);
+    const mealieRecipe = await mealieService.getRecipeDetails(slug, {
+      signal,
+    });
     if (!mealieRecipe) {
       return null;
     }
@@ -419,7 +433,8 @@ async function getTandoorFoodDetails(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -428,7 +443,9 @@ async function getTandoorFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const tandoorRecipe = await tandoorService.getRecipeDetails(id);
+    const tandoorRecipe = await tandoorService.getRecipeDetails(id, {
+      signal,
+    });
     if (!tandoorRecipe) {
       return null;
     }
@@ -494,7 +511,8 @@ async function getNorishFoodDetails(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -503,7 +521,9 @@ async function getNorishFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const norishRecipe = await norishService.getRecipeDetails(id);
+    const norishRecipe = await norishService.getRecipeDetails(id, {
+      signal,
+    });
     if (!norishRecipe) {
       return null;
     }

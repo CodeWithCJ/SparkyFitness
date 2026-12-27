@@ -17,6 +17,10 @@ vi.mock('../config/logging.js', () => ({
 describe('demo restricted Better Auth paths', () => {
   it('blocks OAuth credentials and grants that would survive the daily reset', () => {
     expect(isDemoRestrictedAuthPath('/api/auth/oauth2/register')).toBe(true);
+    expect(isDemoRestrictedAuthPath('/api/auth/admin/set-role')).toBe(true);
+    expect(isDemoRestrictedAuthPath('/api/auth/admin/impersonate-user')).toBe(
+      true
+    );
     expect(isDemoRestrictedAuthPath('/api/auth/oauth2/authorize')).toBe(true);
     expect(isDemoRestrictedAuthPath('/api/auth/oauth2/token')).toBe(true);
   });

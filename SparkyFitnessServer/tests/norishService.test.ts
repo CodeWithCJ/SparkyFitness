@@ -387,4 +387,16 @@ describe('NorishService worked-out nutrition', () => {
       service.mapNorishRecipeToSparkyFood(details!, 'user-123').variant.calories
     ).toBe(0);
   });
+
+  it('serves a second request for the same recipe from the cache', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(json(recipe({ id: 'cached-recipe' })))
+      .mockResolvedValueOnce(json(workedOut));
+
+    const first = await service.getRecipeDetails('cached-recipe');
+    const second = await service.getRecipeDetails('cached-recipe');
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(second).toEqual(first);
+  });
 });

@@ -14,6 +14,7 @@ export const MANUAL_SYNC_PROVIDER_TYPES = [
   'strava',
   'fitbit',
   'oura',
+  'dexcom',
   'polar',
   'coros_mcp',
   'withings',
@@ -23,6 +24,7 @@ export const MANUAL_SYNC_PROVIDER_TYPES = [
   'liftosaur',
   'intervals',
   'zeppbridge',
+  'huawei',
 ] as const;
 
 export type ManualSyncProviderType =

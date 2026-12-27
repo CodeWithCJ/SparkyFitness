@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { isSignupAllowed } from './utils/signupBypass.js';
 import { APIError } from 'better-auth/api';
 import pg from 'pg';
 import { log } from './config/logging.js';
@@ -7,9 +8,14 @@ import { retryPoolConnects } from './db/connectRetry.js';
 import { applicationName } from './db/applicationName.js';
 import { isPoolBusy, trackPoolProgress } from './db/poolBusy.js';
 import bcrypt from 'bcryptjs';
-import { syncUserGroups } from './utils/oidcGroupSync.js';
+import {
+  syncUserGroups,
+  type ProviderAdminCheck,
+} from './utils/oidcGroupSync.js';
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
+import { putNewSessionTokenInTotpAnswer } from './utils/totpSetupSessionToken.js';
+import { acceptRecoveryCodeAtSignIn } from './utils/recoveryCodeSignIn.js';
 import {
   isSmtpConfigured,
   sendPasswordResetEmail,
@@ -230,8 +236,8 @@ async function syncTrustedProviders() {
     return dynamicTrustedProviders;
   }
 }
-// Initial sync on startup - deferred to SparkyFitnessServer.js after migrations
-// syncTrustedProviders().catch(err => console.error('[AUTH] Startup sync failed:', err));
+// startServer.ts syncs trusted providers after migrations and the OIDC upsert.
+
 /**
  * Window and attempt cap for the credential-checking auth endpoints.
  *
@@ -459,6 +465,8 @@ const auth = betterAuth({
     enabled: isDemoMode() || !isEmailLoginDisabled(),
     requireEmailVerification: isSmtpConfigured(),
     minPasswordLength: 8,
+    // A reset signs the account out everywhere else; API keys are separate.
+    revokeSessionsOnPasswordReset: true,
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(
         user.email,
@@ -471,6 +479,10 @@ const auth = betterAuth({
       hash: (password) => bcrypt.hash(password, 10),
       verify: ({ password, hash }) => bcrypt.compare(password, hash),
     },
+  },
+  hooks: {
+    before: acceptRecoveryCodeAtSignIn,
+    after: putNewSessionTokenInTotpAnswer,
   },
   // Session configuration
   session: {
@@ -598,6 +610,12 @@ const auth = betterAuth({
     sendOnSignUp: isSmtpConfigured(),
     sendOnSignIn: isSmtpConfigured(),
     autoSignInAfterVerification: true,
+    // Parent access to a child account starts once its address is verified.
+    afterEmailVerification: async (user) => {
+      const servicePath = './services/childAccountService.js';
+      const { activateParentLinks } = await import(servicePath);
+      await activateParentLinks(user.id);
+    },
     expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
     sendVerificationEmail: async ({ user, url }) => {
       const lang = await resolveEmailLanguage({
@@ -729,7 +747,10 @@ const auth = betterAuth({
             `[AUTH] user.create.before hook triggered. Path: ${ctx.path}`
           );
           // 1. MASTER TOGGLE: Global signup blockade
-          if (process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true') {
+          if (
+            process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true' &&
+            !isSignupAllowed()
+          ) {
             log(
               'info',
               '[AUTH] Blocking signup: SPARKY_FITNESS_DISABLE_SIGNUP is true'
@@ -855,6 +876,18 @@ const auth = betterAuth({
               path: ctx.path,
             })
           );
+          if (account.providerId !== 'credential') {
+            const servicePath = './services/childAccountService.js';
+            const { isUnverifiedParentCreatedAccount } = await import(
+              servicePath
+            );
+            if (await isUnverifiedParentCreatedAccount(account.userId)) {
+              throw new APIError('FORBIDDEN', {
+                message:
+                  'This account cannot use single sign-on until its email address is verified.',
+              });
+            }
+          }
           return { data: account };
         },
         after: async (account) => {
@@ -908,23 +941,38 @@ const auth = betterAuth({
               }
               query += ')';
               const { rows: accounts } = await client.query(query, queryParams);
+              // Each provider's admin group is checked against that provider's
+              // own linked account (its provider_id as stored on the account,
+              // which may differ from the provider row's by the oidc- prefix).
+              const checks: ProviderAdminCheck[] = [];
               for (const acc of accounts) {
-                const providerId = acc.provider_id;
+                const accountProviderId = acc.provider_id;
                 const provider =
-                  await oidcProviderRepository.getOidcProviderById(providerId);
-                if (provider && provider.admin_group) {
+                  await oidcProviderRepository.getOidcProviderById(
+                    accountProviderId
+                  );
+                // A switched-off provider grants nothing, even if its account
+                // still holds an old group claim.
+                if (
+                  provider &&
+                  provider.is_active !== false &&
+                  provider.admin_group
+                ) {
                   log(
                     'info',
-                    `[AUTH] Syncing groups for user ${session.userId} using provider ${providerId} (Admin Group: ${provider.admin_group})`
+                    `[AUTH] Syncing groups for user ${session.userId} using provider ${accountProviderId} (Admin Group: ${provider.admin_group})`
                   );
-                  await syncUserGroups(
-                    { pool: authPool, userRepository, oidcProviderRepository },
-                    session.userId,
-                    provider.admin_group,
-                    provider.provider_id
-                  );
+                  checks.push({
+                    accountProviderId,
+                    adminGroup: provider.admin_group,
+                  });
                 }
               }
+              await syncUserGroups(
+                { pool: authPool, userRepository, oidcProviderRepository },
+                session.userId,
+                checks
+              );
             } finally {
               client.release();
             }
@@ -985,6 +1033,9 @@ const auth = betterAuth({
         process.env.NODE_ENV === 'production'
           ? 'SparkyFitness'
           : 'SparkyFitnessDev',
+      // Recovery codes are one set, made under Account Security (#3006), so
+      // turning two-step sign-in on makes none of its own.
+      backupCodeOptions: { customBackupCodesGenerate: () => [] },
       schema: {
         user: {
           fields: {

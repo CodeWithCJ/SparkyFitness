@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ChoiceFeatureKey } from '@workspace/shared';
+import type { ChoiceFeatureKey, FeatureChoicesPatch } from '@workspace/shared';
 import { featureChoicesKeys } from '@/api/keys/settings';
 import {
   getFeatureChoices,
@@ -32,29 +32,35 @@ export type FeatureChoiceState =
   'ready' | 'loading' | 'loadFailed' | 'serverTooOld';
 
 /**
- * Turns one feature on or off on this website. Saves run one at a time, so a
- * quick off and on lands in order; each cancels a read already on its way
- * (it answers with the choices from before), and an answer that arrives after
- * another account took over is dropped.
+ * Saves a change to the choices, for one platform or both. Saves run one at a
+ * time, so a quick off and on lands in order; each cancels the reads that
+ * started before or during it (they can answer with the choices from before),
+ * and an answer that arrives after another account took over is dropped.
  */
-export function useSetWebFeatureChoice() {
+export function useUpdateFeatureChoices() {
   const queryClient = useQueryClient();
-  const query = useFeatureChoicesQuery();
-  const { mutate, isPending } = useMutation({
+  return useMutation({
     scope: { id: 'feature-choices' },
-    mutationFn: ({ feature, on }: { feature: ChoiceFeatureKey; on: boolean }) =>
-      updateFeatureChoices({ web: { [feature]: on } }),
+    mutationFn: (change: FeatureChoicesPatch) => updateFeatureChoices(change),
     onMutate: async () => {
       const started = startedOn(queryClient, featureChoicesKeys.all);
       await queryClient.cancelQueries({ queryKey: featureChoicesKeys.all });
       return started;
     },
-    onSuccess: (data, _change, started) => {
+    onSuccess: async (data, _change, started) => {
+      if (!started.isCurrent()) return;
+      await queryClient.cancelQueries({ queryKey: featureChoicesKeys.all });
       if (started.isCurrent()) {
         queryClient.setQueryData(featureChoicesKeys.all, data);
       }
     },
   });
+}
+
+/** Turns one feature on or off on this website only. */
+export function useSetWebFeatureChoice() {
+  const query = useFeatureChoicesQuery();
+  const { mutate, isPending } = useUpdateFeatureChoices();
 
   const state: FeatureChoiceState =
     query.data === null
@@ -67,7 +73,7 @@ export function useSetWebFeatureChoice() {
   const setFeatureOn = useCallback(
     (feature: ChoiceFeatureKey, on: boolean) => {
       if (state !== 'ready') return;
-      mutate({ feature, on });
+      mutate({ web: { [feature]: on } });
     },
     [state, mutate]
   );

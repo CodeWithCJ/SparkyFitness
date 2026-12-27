@@ -37,6 +37,11 @@ interface DashboardStatsView {
   burned?: unknown;
   remaining?: unknown;
   goal?: unknown;
+  net?: unknown;
+  progress?: unknown;
+  steps?: unknown;
+  stepCalories?: unknown;
+  bmr?: unknown;
 }
 
 const MEAL_FIELDS = ['calories', 'protein', 'carbs', 'fat', 'fiber'] as const;
@@ -99,11 +104,43 @@ function direction(type: GoalTypeView | undefined) {
     : { direction: type.goalType };
 }
 
+// How the day stands against a calorie direction the user chose. Without a
+// choice there is nothing to judge: the built-in default is no real floor.
+function calorieStatus(
+  stats: DashboardStatsView,
+  type: GoalTypeView | undefined
+): string | undefined {
+  if (!type?.goalType || type.isDefault) return undefined;
+  const eaten = roundOrNull(stats.eaten) ?? 0;
+  const goal = roundOrNull(stats.goal);
+  const remaining = roundOrNull(stats.remaining);
+  if (type.goalType === 'target') {
+    const min = roundOrNull(type.targetMin);
+    const max = roundOrNull(type.targetMax);
+    if (min === null || max === null) return undefined;
+    if (eaten > max) return `${eaten - max} kcal above the target range`;
+    if (eaten < min) return `${min - eaten} kcal below the target range`;
+    return `within the target range, ${max - eaten} kcal to its upper end`;
+  }
+  if (type.goalType === 'minimum') {
+    if (goal === null) return undefined;
+    return eaten >= goal
+      ? `minimum reached (+${eaten - goal} kcal)`
+      : `${goal - eaten} kcal short of the minimum`;
+  }
+  // A limit is judged on remaining, the number the app shows, so burned
+  // calories count the way the user's settings say.
+  if (remaining === null) return undefined;
+  return remaining >= 0
+    ? `${remaining} kcal left under the limit`
+    : `over the limit by ${-remaining} kcal`;
+}
+
 export function buildDayStatusTools(userId: string, tz: string) {
   return {
     sparky_get_day_status: tool({
       description:
-        "One-call status for a day: calories and macros (protein, carbs, fat, fiber) consumed, goal and remaining, each goal's direction (minimum, maximum or target range; direction_is_default means the user never chose one, so do not treat it as a floor or limit), and per-meal subtotals. Calories match the dashboard: remaining already accounts for burned calories the way the user's settings count them. Macro remaining is goal minus consumed; negative means over the goal. Taken supplements are listed as their own by_meal row. A goal of null means none is set. Read-only. Defaults to today in the user's timezone.",
+        "One-call status for a day: calories (kcal) and macros (g: protein, carbs, fat, fiber) consumed, goal and remaining, calories burned and net, progress_percent, steps with their calories, bmr, each goal's direction (minimum, maximum or target range; direction_is_default means the user never chose one, so do not treat it as a floor or limit; status judges a calorie direction they did choose), and per-meal subtotals. Calories match the dashboard: remaining already accounts for burned calories the way the user's settings count them. Macro remaining is goal minus consumed; negative means over the goal. Taken supplements are listed as their own by_meal row. A goal of null means none is set. Read-only. Defaults to today in the user's timezone.",
       inputSchema: dayStatusSchema,
       execute: async (rawArgs) => {
         const parsed = dayStatusSchema.safeParse(
@@ -145,8 +182,12 @@ export function buildDayStatusTools(userId: string, tz: string) {
             goal: roundOrNull(stats?.goal),
             remaining: roundOrNull(stats?.remaining),
             burned: roundOrNull(stats?.burned) ?? 0,
+            net: roundOrNull(stats?.net),
+            progress_percent: roundOrNull(stats?.progress),
             ...direction(goalTypes?.calories),
           };
+          const status = calorieStatus(stats ?? {}, goalTypes?.calories);
+          if (status) calories.status = status;
 
           const nutrition: Record<string, unknown> = { calories };
           for (const [key, [totalsCol, goalCol]] of Object.entries(MACROS)) {
@@ -218,6 +259,11 @@ export function buildDayStatusTools(userId: string, tz: string) {
             carb_display_basis: carbBasis,
             nutrition,
             by_meal: byMeal,
+            activity: {
+              steps: roundOrNull(stats?.steps),
+              step_calories: roundOrNull(stats?.stepCalories),
+              bmr: roundOrNull(stats?.bmr),
+            },
           });
         } catch (error) {
           log('error', '[Day Status Tool] Error:', error);

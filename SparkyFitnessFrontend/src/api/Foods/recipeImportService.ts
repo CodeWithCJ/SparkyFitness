@@ -12,6 +12,8 @@ import {
   type RecipeImportPreviewRequest,
   type RecipeImportSaveRequest,
   type RecipeImportSuggestionRequest,
+  type ImportedRecipe,
+  type RecipeSourceRequest,
 } from '@workspace/shared';
 import { searchFoodsV2 } from './foodService';
 
@@ -87,3 +89,11 @@ export const syncRecipeNutrition = async (
       body: confirmationFingerprint ? { confirmationFingerprint } : {},
     })
   );
+
+/** Reads a recipe from a web page, pasted text or a photo. Nothing is saved. */
+export const readRecipeSource = (body: RecipeSourceRequest) =>
+  apiCall<ImportedRecipe>(`${root}/source`, {
+    ...quiet,
+    method: 'POST',
+    body,
+  });

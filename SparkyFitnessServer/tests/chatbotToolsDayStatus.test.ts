@@ -33,6 +33,11 @@ beforeEach(() => {
     burned: 300,
     remaining: 959.6,
     goal: 1950,
+    net: 990.4,
+    progress: 66.2,
+    steps: 8000,
+    stepCalories: 320,
+    bmr: 1600.4,
   } as never);
   vi.mocked(reportRepository.getDailyNutritionTotalsRange).mockResolvedValue([
     {
@@ -95,7 +100,15 @@ describe('sparky_get_day_status', () => {
       goal: 1950,
       remaining: 960,
       burned: 300,
+      net: 990,
+      progress_percent: 66,
       direction: 'maximum',
+      status: '960 kcal left under the limit',
+    });
+    expect(out.activity).toEqual({
+      steps: 8000,
+      step_calories: 320,
+      bmr: 1600,
     });
     expect(out.nutrition.protein).toEqual({
       consumed: 111,
@@ -159,6 +172,48 @@ describe('sparky_get_day_status', () => {
       undefined,
       true
     );
+  });
+
+  const range = { goalType: 'target', targetMin: 1600, targetMax: 1900 };
+  it.each([
+    [
+      range,
+      { eaten: 1800 },
+      'within the target range, 100 kcal to its upper end',
+    ],
+    [range, { eaten: 1500 }, '100 kcal below the target range'],
+    [range, { eaten: 2000 }, '100 kcal above the target range'],
+    [
+      { goalType: 'minimum' },
+      { eaten: 1800, goal: 2000 },
+      '200 kcal short of the minimum',
+    ],
+    [
+      { goalType: 'minimum' },
+      { eaten: 2100, goal: 2000 },
+      'minimum reached (+100 kcal)',
+    ],
+    // remaining, not goal minus eaten: burned calories count as the user set.
+    [
+      { goalType: 'maximum' },
+      { eaten: 2697, goal: 1950, remaining: -447 },
+      'over the limit by 447 kcal',
+    ],
+    [{ goalType: 'maximum' }, { eaten: 1800, goal: 2000 }, undefined],
+    // The built-in default is no floor the user set.
+    [
+      { goalType: 'minimum', isDefault: true },
+      { eaten: 1800, goal: 2000 },
+      undefined,
+    ],
+  ])('judges a chosen calorie direction: %j %j', async (type, stats, text) => {
+    vi.mocked(dashboardService.getDashboardStats).mockResolvedValue(
+      stats as never
+    );
+    vi.mocked(
+      nutrientGoalPreferenceService.getEffectiveGoalTypes
+    ).mockResolvedValue({ calories: type } as never);
+    expect((await run()).nutrition.calories.status).toBe(text);
   });
 
   it('shows a negative remaining when over the goal', async () => {

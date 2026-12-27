@@ -11,7 +11,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import * as Reanimated from 'react-native-reanimated';
 import { Alert, AppState, Keyboard } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
 import { useFocusEffect } from '@react-navigation/native';
+import i18n from '../../src/localization/i18n';
+import en from '../../src/localization/locales/en/translation.json';
 import { ComposerPrimitive } from '@assistant-ui/react-native';
 import type { ActionSheetRef as MockActionSheetRef } from '../../src/components/ActionSheet';
 import { transcribeVoiceRecording } from '../../src/services/api/voiceTranscriptionApi';
@@ -352,14 +355,26 @@ jest.mock('@assistant-ui/react-native', () => {
     },
     ActionBarPrimitive: {
       Reload: ({ children }: any) => React.createElement(View, null, children),
-      Copy: ({ children }: any) =>
-        React.createElement(
-          View,
-          null,
+      Copy: ({ children, copyToClipboard }: any) => {
+        const parts =
+          mockPhotoState.__mockMessageState?.parts ??
+          mockPhotoState.__mockMessageState?.content ??
+          [];
+        const text = parts
+          .filter((part) => part.type === 'text')
+          .map((part) => part.text)
+          .join('\n');
+        return React.createElement(
+          Pressable,
+          {
+            testID: 'message-copy-button',
+            onPress: () => copyToClipboard?.(text),
+          },
           typeof children === 'function'
             ? children({ isCopied: false })
             : children
-        ),
+        );
+      },
     },
   };
 });
@@ -455,10 +470,18 @@ const initialMetrics = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
 };
 
+function createTestQueryClient() {
+  // Disable retries and GC timers so unmounted coach/feature queries never
+  // leave open handles in Jest.
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+}
+
 function renderScreen() {
   // A real QueryClient backs the screen's useQueryClient() call; useChatHistory
   // is mocked so no actual queries run through it.
-  const queryClient = new QueryClient();
+  const queryClient = createTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={initialMetrics}>
@@ -562,7 +585,7 @@ describe('ChatScreen thread', () => {
     // Running: send hidden, Stop shown.
     (global as any).__mockChatIsRunning = true;
     rerender(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={createTestQueryClient()}>
         <SafeAreaProvider initialMetrics={initialMetrics}>
           <ChatScreen navigation={navigation} route={route} />
         </SafeAreaProvider>
@@ -757,7 +780,7 @@ describe('ChatScreen thread', () => {
 
   it('does not flicker to a stale value when backspacing to an earlier text before echoes catch up', async () => {
     (global as any).__mockComposerDeferEchoes = true;
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const makeTree = () => (
       <QueryClientProvider client={queryClient}>
         <SafeAreaProvider initialMetrics={initialMetrics}>
@@ -902,7 +925,7 @@ describe('ChatScreen auto-scroll pinning', () => {
   );
 
   async function renderThread() {
-    const queryClient = new QueryClient();
+    const queryClient = createTestQueryClient();
     const screen = render(tree(queryClient));
     const messages = await screen.findByTestId('thread-messages');
     await flushAnimationFrames();
@@ -2044,6 +2067,7 @@ interface MockPhotoMessage {
   content: { type: 'text'; text: string }[];
   parts?: { type: 'text'; text: string }[];
   attachments: readonly unknown[];
+  metadata?: unknown;
 }
 
 const mockPhotoState = globalThis as typeof globalThis & {
@@ -2158,6 +2182,7 @@ describe('ChatScreen photo attachments', () => {
         dataUrl: 'data:image/jpeg;base64,LIB1',
         name: 'lib-1.jpg',
         mimeType: 'image/jpeg',
+        takenAt: '2026-12-03 12:40',
       },
       {
         uri: 'file:///lib-2.jpg',
@@ -2173,7 +2198,27 @@ describe('ChatScreen photo attachments', () => {
     await act(async () => mockPhotoSheet.finishDismiss());
 
     expect(mockPickLibrary).toHaveBeenCalledWith(5);
-    expect(photoTestState.__mockComposerAddAttachment).toHaveBeenCalledTimes(2);
+    expect(
+      photoTestState.__mockComposerAddAttachment.mock.calls.map(
+        ([attachment]) => attachment.content
+      )
+    ).toEqual([
+      [
+        {
+          type: 'image',
+          image: 'data:image/jpeg;base64,LIB1',
+          filename: 'lib-1.jpg',
+          providerMetadata: { sparky: { takenAt: '2026-12-03 12:40' } },
+        },
+      ],
+      [
+        {
+          type: 'image',
+          image: 'data:image/jpeg;base64,LIB2',
+          filename: 'lib-2.jpg',
+        },
+      ],
+    ]);
   });
 
   it('can dismiss and reopen the sheet without opening a native picker', async () => {
@@ -2390,5 +2435,192 @@ describe('ChatScreen photo attachments', () => {
     expect(screen.getByTestId('user-message-bubble')).toBeTruthy();
     expect(screen.getByText('How many calories in this?')).toBeTruthy();
     expect(screen.getByText('Copy')).toBeTruthy();
+  });
+});
+
+describe('ChatScreen coach messages', () => {
+  beforeAll(() => {
+    i18n.addResourceBundle(
+      'en',
+      'translation',
+      { coaches: en.coaches },
+      true,
+      true
+    );
+  });
+
+  beforeEach(() => {
+    jest.mocked(Clipboard.setString).mockClear();
+    jest
+      .mocked(useFocusEffect)
+      .mockImplementation(function useMockFocus(effect) {
+        React.useEffect(effect, [effect]);
+      });
+  });
+
+  afterEach(() => {
+    cleanup();
+    jest.mocked(useFocusEffect).mockReset();
+    jest.restoreAllMocks();
+  });
+
+  it('renders and copies the translated template for a fallback coach message and hides Retry', async () => {
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = {
+      id: 'coach-fallback-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [
+        {
+          type: 'text',
+          text: 'Coach note (daily_outlook): verdict normal, sleep_minutes_vs_avg -36, training_load_ratio 1.1.',
+        },
+      ],
+      parts: [
+        {
+          type: 'text',
+          text: 'Coach note (daily_outlook): verdict normal, sleep_minutes_vs_avg -36, training_load_ratio 1.1.',
+        },
+      ],
+      attachments: [],
+      metadata: {
+        custom: {
+          coach: {
+            nudgeId: 'n1',
+            coachId: 'c1',
+            builtinKey: 'daily_outlook',
+            name: null,
+            source: 'template_fallback',
+            kind: 'outlook',
+            because: [
+              {
+                signal: 'sleep_minutes_vs_avg',
+                value: -36,
+                op: 'gt',
+                threshold: -90,
+              },
+              {
+                signal: 'training_load_ratio',
+                value: 1.1,
+                op: 'lte',
+                threshold: 1.5,
+              },
+            ],
+            templateKey: 'coaches.templates.daily_outlook.outlook.normal',
+            templateParams: {
+              verdict: 'normal',
+              sleep_minutes_vs_avg: -36,
+              training_load_ratio: 1.1,
+            },
+          },
+        },
+      },
+    };
+
+    const screen = renderScreen();
+    expect(
+      await screen.findByText(
+        'A normal training day: sleep and training load look steady.'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText(/Coach note \(daily_outlook\)/)).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('message-copy-button'));
+    expect(Clipboard.setString).toHaveBeenCalledWith(
+      'A normal training day: sleep and training load look steady.'
+    );
+  });
+
+  it('normalizes and interpolates weekly review parameters when rendering and copying', async () => {
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = {
+      id: 'coach-weekly-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [
+        {
+          type: 'text',
+          text: 'Coach note (weekly review). Days logged: 6, Average intake: 95%.',
+        },
+      ],
+      parts: [
+        {
+          type: 'text',
+          text: 'Coach note (weekly review). Days logged: 6, Average intake: 95%.',
+        },
+      ],
+      attachments: [],
+      metadata: {
+        custom: {
+          coach: {
+            nudgeId: 'n3',
+            coachId: 'c2',
+            builtinKey: 'weekly_review',
+            name: null,
+            source: 'template_fallback',
+            because: [],
+            templateKey: 'coaches.templates.weekly_review.weekly',
+            templateParams: {
+              average_intake_percent_of_target: 95,
+              days_logged: 6,
+            },
+          },
+        },
+      },
+    };
+
+    const screen = renderScreen();
+    const expected =
+      'Your week: your weighted average intake was about 95% of your calorie target over 6 logged days.';
+    expect(await screen.findByText(expected)).toBeTruthy();
+    expect(screen.queryByText(/Coach note \(weekly review\)/)).toBeNull();
+    expect(screen.queryByText('Retry')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('message-copy-button'));
+    expect(Clipboard.setString).toHaveBeenCalledWith(expected);
+  });
+
+  it('hides Retry on AI-authored coach messages while showing Retry on normal assistant replies', async () => {
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = {
+      id: 'coach-ai-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [{ type: 'text', text: 'Great day to stick to your plan.' }],
+      parts: [{ type: 'text', text: 'Great day to stick to your plan.' }],
+      attachments: [],
+      metadata: {
+        custom: {
+          coach: {
+            nudgeId: 'n2',
+            coachId: 'c1',
+            builtinKey: 'daily_outlook',
+            name: null,
+            source: 'ai',
+            because: [],
+          },
+        },
+      },
+    };
+
+    const screen = renderScreen();
+    expect(
+      await screen.findByText('Great day to stick to your plan.')
+    ).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
+
+    photoTestState.__mockMessageState = {
+      id: 'assistant-normal-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [{ type: 'text', text: 'Regular Sparky answer.' }],
+      parts: [{ type: 'text', text: 'Regular Sparky answer.' }],
+      attachments: [],
+    };
+    screen.rerenderThread();
+
+    expect(screen.getByText('Regular Sparky answer.')).toBeTruthy();
+    expect(screen.getByText('Retry')).toBeTruthy();
   });
 });

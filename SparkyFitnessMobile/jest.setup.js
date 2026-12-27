@@ -54,6 +54,27 @@ jest.mock('radon-ide', () => ({
   preview: jest.fn(),
 }));
 
+// `expo-location/next` loads a native module Jest does not have. The app only
+// uses it on Android phones without Play Services; tests that cover that path
+// override this mock.
+jest.mock('expo-location/next', () => ({
+  LocationProfile: {
+    DEFAULT: 'default',
+    AUTOMOTIVE_NAVIGATION: 'automotiveNavigation',
+    OTHER_NAVIGATION: 'otherNavigation',
+    FITNESS: 'fitness',
+    AIRBORNE: 'airborne',
+    LOW_POWER: 'lowPower',
+  },
+  Location: {
+    getPosition: jest.fn(),
+    watchPosition: jest.fn(),
+    ensureBackgroundSessionStarted: jest.fn(),
+    stopBackgroundSession: jest.fn(),
+    getBackgroundSessionStatus: jest.fn(),
+  },
+}));
+
 // Mock expo-asset
 jest.mock('expo-asset', () => ({
   Asset: {
@@ -1052,4 +1073,16 @@ jest.mock('expo-screen-orientation', () => ({
   lockAsync: jest.fn(() => Promise.resolve()),
   unlockAsync: jest.fn(() => Promise.resolve()),
   OrientationLock: { PORTRAIT_UP: 3, LANDSCAPE: 5 },
+}));
+
+// Social is off unless a test says otherwise: its status is a query, and most
+// screens that show a way into Social are rendered without a QueryClient.
+jest.mock('./src/hooks/useSocial', () => ({
+  useSocialStatus: () => ({
+    status: null,
+    isAvailable: false,
+    isLoading: false,
+    isError: false,
+    refetch: jest.fn(),
+  }),
 }));

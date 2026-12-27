@@ -428,9 +428,9 @@ describe('FoodEntryViewScreen', () => {
 
     pressAction(screen, navigation, 'Edit');
 
-    expect(screen.getByText('1 portion (150 g) (183 cal)')).toBeTruthy();
-    expect(screen.getByText('100 g (122 cal)')).toBeTruthy();
-    expect(screen.getByText('150 g (183 cal)')).toBeTruthy();
+    expect(screen.getByText('1 portion (150 g) (183 kcal)')).toBeTruthy();
+    expect(screen.getByText('100 g (122 kcal)')).toBeTruthy();
+    expect(screen.getByText('150 g (183 kcal)')).toBeTruthy();
   });
 
   it('applies the unit returned from adjust nutrition and saves against that variant', async () => {

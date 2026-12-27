@@ -25,6 +25,7 @@
  */
 
 import { COROS_SPORT_TYPES } from '../constants/corosSportTypes.ts';
+import { HUAWEI_SPORT_TYPES } from '../constants/huaweiSportTypes.ts';
 
 /** Canonical sports, named after the ANT+/FIT SDK `sport` enum. */
 export const ACTIVITY_SPORTS = [
@@ -360,6 +361,12 @@ function extractProviderSport(
       );
     case 'oura':
       return asString(data['activity']);
+    case 'huawei': {
+      const type = data['activityType'];
+      return typeof type === 'number'
+        ? (HUAWEI_SPORT_TYPES[type]?.sport ?? null)
+        : null;
+    }
     case 'google health': {
       const exercise = asRecord(data['exercise']);
       return (
@@ -428,6 +435,7 @@ const NOTES_SPORT_PATTERNS: readonly RegExp[] = [
   /logged from coros(?: \(summary only\))?:\s*([^.(\s][^.(]*)/i,
   /synced from (?:strava|intervals\.icu)\.\s*type:\s*([^.\s][^.]*)\./i,
   /synced from zeppbridge\.\s*type:\s*([^.\s][^.]*)\./i,
+  /synced from huawei health\.\s*type:\s*([^.\s][^.]*)\./i,
   /logged from polar flow:\s*([^.\s][^.]*)\./i,
   /logged from oura workout:\s*([^.\s][^.]*)\./i,
   /logged from withings workout:\s*([^.\s][^.]*)\./i,

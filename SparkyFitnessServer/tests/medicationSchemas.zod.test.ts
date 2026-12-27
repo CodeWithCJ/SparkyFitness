@@ -43,6 +43,11 @@ describe('medication database schemas parse real rows', () => {
       notes: null,
       source: 'manual',
       source_id: null,
+      stock_quantity: null,
+      stock_counted_at: null,
+      stock_units_per_dose: null,
+      low_stock_threshold: null,
+      low_stock_days: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);
@@ -65,6 +70,7 @@ describe('medication database schemas parse real rows', () => {
       notes: null,
       source: 'manual',
       source_id: null,
+      client_id: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);

@@ -40,6 +40,7 @@ import {
   SINGLE_DOCUMENT_KEY,
 } from '../../src/offline/collections';
 import { __setOfflineDbForTests } from '../../src/offline/db';
+import { bumpAccountGeneration } from '../../src/offline/accountGeneration';
 import type { OfflineDb } from '../../src/offline/types';
 import { createTestDb } from '../helpers/offlineTestDb';
 import { createQueryWrapper, createTestQueryClient } from './queryTestUtils';
@@ -143,6 +144,12 @@ const EXERCISES = buildSingleExerciseStartPayload({
   category: null,
 });
 
+const SERVER_CONFIG = {
+  id: 'config-1',
+  url: 'https://example.com',
+  apiKey: 'key',
+};
+
 function makeSession(): PresetSessionResponse {
   return {
     type: 'preset',
@@ -221,6 +228,7 @@ describe('useStartLiveWorkout', () => {
     appQueryClient.removeQueries({ queryKey: preferencesQueryKey });
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     mockCreateWorkout.mockResolvedValue(makeSession());
+    mockGetActiveServerConfig.mockResolvedValue(SERVER_CONFIG);
   });
 
   afterEach(() => {
@@ -248,7 +256,7 @@ describe('useStartLiveWorkout', () => {
         source: 'sparky',
         exercises: EXERCISES,
       },
-      { timeoutMs: 5_000 }
+      { timeoutMs: 5_000, serverConfig: SERVER_CONFIG }
     );
     expect(mockInvalidate).toHaveBeenCalledWith(queryClient, getTodayDate());
     expect(mockEnsurePermission).toHaveBeenCalled();
@@ -443,7 +451,7 @@ describe('useStartLiveWorkout', () => {
           }),
         ],
       }),
-      { timeoutMs: 5_000 }
+      { timeoutMs: 5_000, serverConfig: SERVER_CONFIG }
     );
     // The plan lands keyed to the created session's set ids for placeholders.
     expect(useActiveWorkoutStore.getState().plannedSetValues).toEqual({
@@ -506,23 +514,33 @@ describe('useStartLiveWorkout', () => {
     // scoping), independent of the client-supplied exercises.
     expect(mockCreateWorkout).toHaveBeenCalledWith(
       expect.objectContaining({ workout_preset_id: 42 }),
-      { timeoutMs: 5_000 }
+      {
+        timeoutMs: 5_000,
+        serverConfig: expect.objectContaining({ id: 'config-1' }),
+      }
     );
   });
 
-  it('leaves the source preset link null for starts without a preset', async () => {
+  it('binds an ad hoc workout to its server without setting a preset link', async () => {
     const { result } = setup();
+    const serverConfig = {
+      id: 'config-1',
+      url: 'https://example.com',
+      apiKey: 'key',
+    };
+    mockGetActiveServerConfig.mockResolvedValue(serverConfig);
 
     await act(async () => {
       await result.current.startLiveWorkout({ exercises: EXERCISES });
     });
 
-    expect(mockGetActiveServerConfig).not.toHaveBeenCalled();
     expect(useActiveWorkoutStore.getState().sourcePresetId).toBeNull();
-    expect(useActiveWorkoutStore.getState().sourceServerConfigId).toBeNull();
+    expect(useActiveWorkoutStore.getState().sourceServerConfigId).toBe(
+      'config-1'
+    );
     expect(mockCreateWorkout).toHaveBeenCalledWith(
       expect.not.objectContaining({ workout_preset_id: expect.anything() }),
-      { timeoutMs: 5_000 }
+      { timeoutMs: 5_000, serverConfig }
     );
   });
 
@@ -620,7 +638,7 @@ describe('useStartLiveWorkout', () => {
 
     expect(mockCreateWorkout).toHaveBeenCalledWith(
       expect.objectContaining({ name: defaultWorkoutName(getTodayDate()) }),
-      { timeoutMs: 5_000 }
+      { timeoutMs: 5_000, serverConfig: SERVER_CONFIG }
     );
   });
 
@@ -652,6 +670,46 @@ describe('useStartLiveWorkout', () => {
     );
     expect(mockCreateWorkout).not.toHaveBeenCalled();
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('toasts and leaves the store idle when there is no active server config', async () => {
+    mockGetActiveServerConfig.mockResolvedValue(null);
+    const { result, navigation } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+
+    expect(mockToastShow).toHaveBeenCalledWith({
+      type: 'error',
+      text1: 'Failed to save workout',
+      text2: 'Please try again.',
+    });
+    expect(mockCreateWorkout).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(result.current.isStarting).toBe(false);
+  });
+
+  it('toasts and leaves the store idle when reading the active server config rejects', async () => {
+    mockGetActiveServerConfig.mockRejectedValue(
+      new Error('keychain unavailable')
+    );
+    const { result, navigation } = setup();
+
+    await act(async () => {
+      await result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+
+    expect(mockToastShow).toHaveBeenCalledWith({
+      type: 'error',
+      text1: 'Failed to save workout',
+      text2: 'Please try again.',
+    });
+    expect(mockCreateWorkout).not.toHaveBeenCalled();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(result.current.isStarting).toBe(false);
   });
 
   describe('with a server that is set up but not answering', () => {
@@ -1491,5 +1549,76 @@ describe('useStartLiveWorkout', () => {
       paused: false,
       excludedPauseMs: 0,
     });
+  });
+  it('rejects a start whose create finishes after the account changed', async () => {
+    let finishCreate!: (session: PresetSessionResponse) => void;
+    mockCreateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          finishCreate = resolve;
+        })
+    );
+    const { result, navigation } = setup();
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+    await waitFor(() => expect(mockCreateWorkout).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      bumpAccountGeneration();
+      finishCreate(makeSession());
+      await pending;
+    });
+
+    expect(useActiveWorkoutStore.getState().sessionId).toBeNull();
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(result.current.isStarting).toBe(false);
+  });
+
+  it('does not replace another run started while the create was pending', async () => {
+    let finishCreate!: (session: PresetSessionResponse) => void;
+    mockCreateWorkout.mockImplementationOnce(
+      () =>
+        new Promise<PresetSessionResponse>((resolve) => {
+          finishCreate = resolve;
+        })
+    );
+    const { result, navigation } = setup();
+
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.startLiveWorkout({ exercises: EXERCISES });
+    });
+    await waitFor(() => expect(mockCreateWorkout).toHaveBeenCalledTimes(1));
+
+    const otherSession = makeSession();
+    otherSession.id = 'session-other';
+    act(() => {
+      useActiveWorkoutStore.getState().startWorkout(otherSession, {
+        sourceServerConfigId: 'config-2',
+      });
+    });
+    const otherRunId = useActiveWorkoutStore.getState().runId;
+    mockToastShow.mockClear();
+
+    await act(async () => {
+      finishCreate(makeSession());
+      await pending;
+    });
+
+    const store = useActiveWorkoutStore.getState();
+    expect(store.sessionId).toBe('session-other');
+    expect(store.runId).toBe(otherRunId);
+    expect(store.sourceServerConfigId).toBe('config-2');
+    expect(navigation.replace).not.toHaveBeenCalled();
+    expect(mockToastShow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text1: 'Workout in progress',
+      })
+    );
+    expect(result.current.isStarting).toBe(false);
   });
 });

@@ -510,7 +510,15 @@ describe('EditLoggedMealScreen', () => {
         mockMeal({
           ...baseMeal,
           meal_template_id: null,
-          foods: [{ ...chicken, food_id: null, variant_id: null }, rice],
+          foods: [
+            {
+              ...chicken,
+              food_entry_id: 'row-1',
+              food_id: null,
+              variant_id: null,
+            },
+            { ...rice, food_entry_id: 'row-2' },
+          ],
         });
         const screen = renderScreen();
         expect(
@@ -548,6 +556,10 @@ describe('EditLoggedMealScreen', () => {
           expect.objectContaining({ entry_date: expect.any(String) })
         );
         const saved = mockUpdateMeal.mock.calls[0][0];
+        expect(saved.foods[0].food_entry_id).toBe('row-1');
+        if (edit !== 'remove')
+          expect(saved.foods[1].food_entry_id).toBe('row-2');
+        if (edit === 'add') expect(saved.foods[2].food_entry_id).toBeNull();
         expect(saved.name).toBe(edit === 'name' ? 'Lunch' : baseMeal.name);
         expect(saved.foods).toHaveLength(
           edit === 'add' ? 3 : edit === 'remove' ? 1 : 2

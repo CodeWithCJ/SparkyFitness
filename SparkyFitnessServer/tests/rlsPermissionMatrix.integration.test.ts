@@ -33,9 +33,20 @@
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import { readFileSync } from 'node:fs';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import { deleteFoodAndDependencies } from '../models/food.js';
+import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
+import {
+  copyFoodEntriesFromUser,
+  copyFoodEntriesToUser,
+  copyReviewedFoodEntriesFromUser,
+  copyReviewedFoodEntriesToUser,
+  copySelectedFoodEntriesFromUser,
+  copySelectedFoodEntriesToUser,
+} from '../services/foodEntryService.js';
 import {
   describe,
   it,
@@ -46,6 +57,7 @@ import {
   vi,
 } from 'vitest';
 import { getClient, getSystemClient, endPool } from '../db/poolManager.js';
+import { recordSeenSourcesWithClient } from '../models/measurementSourceRepository.js';
 import challengeRepository, {
   type QueuedMemberDays,
 } from '../models/challengeRepository.js';
@@ -57,6 +69,8 @@ import {
 import {
   challengeTypedCalories,
   challengeRulesSchema,
+  copyFingerprintFor,
+  type FoodEntryCopyFingerprintInput,
 } from '@workspace/shared';
 
 // Probe the app role RLS actually needs, with a short timeout, using a
@@ -201,6 +215,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     recipe_imports: 'owner',
     recipe_food_mappings: 'owner',
     garmin_weight_pushes: 'owner',
+    garmin_water_pushes: 'owner',
     intervals_nutrition_pushes: 'owner',
     health_appointments: 'owner',
     openfoodfacts_sync_queue: 'owner',
@@ -222,23 +237,29 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    exercise_movement_guides: 'owner',
     custom_reports: 'owner',
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
+    food_source_sync_jobs: 'owner',
+    food_source_sync_job_items: 'owner',
     action_tags: 'owner',
     journal_entries: 'owner',
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
+    shopping_list_items: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
     workout_feedback: 'diary',
     food_entry_meals: 'diary',
+    meal_copy_operations: 'diary',
     food_favorites: 'diary',
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
     bikes: 'diary',
+    workout_link_memories: 'diary',
     bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',
@@ -253,6 +274,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',
@@ -296,6 +318,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
@@ -317,6 +346,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // symptom_entries: symptom helpers plus a cycle-source carve-out, so it has
     // bespoke (pinned) policies rather than the generic generator's.
     symptom_entries: 'custom',
+    // Owner reads; diary and check-in delegates may only add.
+    measurement_sources_seen: 'custom',
     user_calorie_rule_history: 'custom',
     user_dashboard_layouts: 'custom',
     user_medication_display_preferences: 'custom',
@@ -350,6 +381,18 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Social: per-person audience rules (social.integration.test.ts).
+    social_profiles: 'custom',
+    social_follows: 'custom',
+    social_blocks: 'custom',
+    social_posts: 'custom',
+    social_post_attachments: 'custom',
+    social_post_photos: 'custom',
+    social_comments: 'custom',
+    social_likes: 'custom',
+    social_saves: 'custom',
+    social_notifications: 'custom',
+    social_reports: 'custom',
   };
 
   // Expected helper substrings for the generic-policy domains.
@@ -397,6 +440,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
 
   describe('unlinked diary nutrition snapshots', () => {
     let mealTypeId: string;
+    let linkedFoodId: string;
     let variantId: string;
     beforeAll(async () => {
       const sys = await getSystemClient();
@@ -410,11 +454,70 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           'INSERT INTO foods (user_id, name) VALUES ($1, $2) RETURNING id',
           [OWNER, 'RLS snapshot source']
         );
+        linkedFoodId = food.rows[0].id;
         const variant = await sys.query(
           'INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, $2, 165) RETURNING id',
-          [food.rows[0].id, 'g']
+          [linkedFoodId, 'g']
         );
         variantId = variant.rows[0].id;
+      } finally {
+        sys.release();
+      }
+    });
+
+    it('scopes an atomic copy receipt to the diary and attributes the entries to the delegate', async () => {
+      const request = {
+        client_id: randomUUID(),
+        kind: 'day' as const,
+        expectedOwnerId: OWNER,
+        sourceDate: '2026-10-16',
+        targetDate: '2026-10-17',
+      };
+      const sys = await getSystemClient();
+      try {
+        await sys.query(
+          `INSERT INTO food_entries (user_id,meal_type_id,quantity,unit,entry_date,food_name,
+            serving_size,serving_unit,calories,created_by_user_id)
+           VALUES ($1,$2,150,'g',$3,'Copy fixture',100,'g',165,$1)`,
+          [OWNER, mealTypeId, request.sourceDate]
+        );
+        await expect(
+          createOrReplayMealCopy(OWNER, D.reports, request)
+        ).rejects.toMatchObject({ code: '42501' });
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: false });
+        // A delegate can switch back to their own diary while the original
+        // response is in flight. A retry must never claim the key there.
+        await expect(
+          createOrReplayMealCopy(D.diary, D.diary, request)
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DIARY_OWNER_CHANGED',
+        });
+        const receipts = await sys.query(
+          'SELECT user_id FROM meal_copy_operations WHERE client_id = $1',
+          [request.client_id]
+        );
+        expect(receipts.rows).toEqual([{ user_id: OWNER }]);
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        expect(
+          await createOrReplayMealCopy(OWNER, OWNER, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        // A separate request explicitly scoped to the other diary is valid.
+        expect(
+          await createOrReplayMealCopy(D.diary, D.diary, {
+            ...request,
+            expectedOwnerId: D.diary,
+          })
+        ).toMatchObject({ copied: 0, replayed: false });
+        const result = await sys.query(
+          'SELECT created_by_user_id FROM food_entries WHERE user_id=$1 AND entry_date=$2 AND meal_type_id=$3',
+          [OWNER, request.targetDate, mealTypeId]
+        );
+        expect(result.rows).toEqual([{ created_by_user_id: D.diary }]);
       } finally {
         sys.release();
       }
@@ -452,6 +555,204 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
     );
 
+    describe('copying retained history alongside linked foods after library deletion', () => {
+      const recipient = randomUUID();
+      const sourceDate = '2026-10-20';
+      const recipientMeal = randomUUID();
+      let source: Array<FoodEntryCopyFingerprintInput & { id: string }>;
+
+      beforeAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          const food = await sys.query(
+            "INSERT INTO foods (user_id, name) VALUES ($1, 'Retired food') RETURNING id",
+            [OWNER]
+          );
+          const foodId = food.rows[0].id;
+          await sys.query(
+            "INSERT INTO food_variants (food_id, serving_size, serving_unit, calories) VALUES ($1, 100, 'g', 120)",
+            [foodId]
+          );
+          await sys.query(
+            `INSERT INTO food_entries (user_id, meal_type_id, entry_date, quantity, unit, food_name,
+             serving_size, serving_unit, calories, food_id, variant_id, created_by_user_id, allergens, traces)
+           SELECT $1, $2, $5, 150, 'g', f.name, v.serving_size, v.serving_unit,
+                  v.calories, f.id, v.id, $1,
+                  CASE WHEN f.id = $3 THEN ARRAY['milk', 'soy'] END,
+                  CASE WHEN f.id = $3 THEN ARRAY[]::text[] ELSE ARRAY['sesame'] END
+           FROM food_variants v JOIN foods f ON f.id = v.food_id
+           WHERE f.id = $3 OR v.id = $4`,
+            [OWNER, mealTypeId, foodId, variantId, sourceDate]
+          );
+
+          // Keeping history can leave a variant id on a now unlinked diary row.
+          await deleteFoodAndDependencies(foodId, OWNER, '2026-10-21');
+
+          // Either family member can initiate the same transfer. Keep these
+          // grants separate from the matrix's single-permission delegates.
+          await sys.query(
+            'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
+            [recipient, `family-copy-${recipient}@example.test`]
+          );
+          await sys.query(
+            `INSERT INTO family_access (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+           SELECT owner_id, member.id, member.email, '{"can_manage_diary":true,"can_view_food_library":true}', true, 'active'
+           FROM (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS pair(owner_id, member_id)
+           JOIN public."user" member ON member.id = member_id`,
+            [OWNER, recipient]
+          );
+          await sys.query(
+            "INSERT INTO meal_types (id, user_id, name, sort_order) VALUES ($1, $2, 'Family meal', 999)",
+            [recipientMeal, recipient]
+          );
+          // The review must still match the original, including its stale variant.
+          // Only the new entry should lose that reference.
+          source = await getFoodEntriesByDateAndMealType(
+            OWNER,
+            sourceDate,
+            mealTypeId
+          );
+        } finally {
+          sys.release();
+        }
+      });
+      afterAll(async () => {
+        const sys = await getSystemClient();
+        try {
+          await sys.query('DELETE FROM public."user" WHERE id = $1', [
+            recipient,
+          ]);
+        } finally {
+          sys.release();
+        }
+      });
+
+      async function expectCopy(
+        userId: string,
+        targetMeal: string,
+        targetDate: string,
+        quantity = 150
+      ) {
+        const client = await getClient(userId);
+        try {
+          // Read the stored labels directly. The diary falls back to the
+          // current variant for NULL labels, but an empty list must stay empty.
+          const { rows } = await client.query(
+            `SELECT food_name, food_id, variant_id, quantity::int, calories, allergens, traces
+           FROM food_entries
+           WHERE user_id = $1 AND meal_type_id = $2 AND entry_date = $3
+           ORDER BY calories`,
+            [userId, targetMeal, targetDate]
+          );
+          expect(rows).toEqual([
+            {
+              food_name: 'Retired food',
+              food_id: null,
+              variant_id: null,
+              quantity,
+              calories: 120,
+              allergens: ['milk', 'soy'],
+              traces: [],
+            },
+            {
+              food_name: 'RLS snapshot source',
+              food_id: linkedFoodId,
+              variant_id: variantId,
+              quantity,
+              calories: 165,
+              allergens: null,
+              traces: ['sesame'],
+            },
+          ]);
+        } finally {
+          client.release();
+        }
+      }
+
+      it('copies within the same diary', async () => {
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
+          sourceDate,
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
+        await expectCopy(OWNER, mealTypeId, '2026-10-21');
+      });
+
+      // Each action targets an empty day so an earlier copy cannot mask
+      // a missing row or trigger a duplicate check.
+      const meal = (day: string) =>
+        [sourceDate, mealTypeId, day, recipientMeal] as const;
+      const from = [recipient, recipient, OWNER] as const;
+      const to = [OWNER, recipient] as const;
+      it('copies from a family member', async () => {
+        const day = '2026-10-22';
+        await copyFoodEntriesFromUser(...from, ...meal(day));
+        await expectCopy(recipient, recipientMeal, day);
+      });
+
+      it('copies to a family member', async () => {
+        const day = '2026-10-23';
+        await copyFoodEntriesToUser(OWNER, ...to, ...meal(day));
+        await expectCopy(recipient, recipientMeal, day);
+      });
+
+      describe.each([
+        ['from', '2026-10-24', '2026-10-25'],
+        ['to', '2026-10-26', '2026-10-27'],
+      ] as const)(
+        'mobile copy %s a family member',
+        (direction, reviewedDate, selectedDate) => {
+          function review() {
+            const fingerprint = copyFingerprintFor(
+              direction === 'to' ? 'to-user' : undefined
+            );
+            return source.map((row) => ({
+              entryId: row.id,
+              sourceFingerprint: fingerprint(row),
+            }));
+          }
+
+          it('copies the reviewed meal', async () => {
+            const target = meal(reviewedDate);
+            if (direction === 'from') {
+              await copyReviewedFoodEntriesFromUser(
+                ...from,
+                ...target,
+                review()
+              );
+            } else {
+              await copyReviewedFoodEntriesToUser(...to, ...target, review());
+            }
+            await expectCopy(recipient, recipientMeal, reviewedDate);
+          });
+
+          it('copies selected entries with the requested quantity', async () => {
+            const selected = review().map((entry) => ({
+              ...entry,
+              quantity: 75,
+            }));
+            const target = [
+              sourceDate,
+              selectedDate,
+              recipientMeal,
+              selected,
+            ] as const;
+            if (direction === 'from') {
+              await copySelectedFoodEntriesFromUser(...from, ...target);
+            } else {
+              await copySelectedFoodEntriesToUser(...to, ...target);
+            }
+            await expectCopy(recipient, recipientMeal, selectedDate, 75);
+          });
+        }
+      );
+    });
+
     it('rejects an independent variant pointer even for the diary owner', async () => {
       const client = await getClient(OWNER);
       try {
@@ -466,6 +767,38 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       } finally {
         client.release();
       }
+    });
+  });
+
+  it('lets diary and check-in delegates add a seen source, and only them', async () => {
+    const added: Partial<Record<DelegateKey, boolean>> = {};
+    for (const key of Object.keys(D) as DelegateKey[]) {
+      const client = await getClient(OWNER, D[key]);
+      try {
+        // Twice: a source already there must not fail a delegate either.
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        added[key] = true;
+        const read = await client.query(
+          'SELECT 1 FROM measurement_sources_seen'
+        );
+        expect(read.rows).toEqual([]);
+      } catch (error) {
+        expect(error).toMatchObject({ code: '42501' });
+        added[key] = false;
+      } finally {
+        client.release();
+      }
+    }
+    expect(added).toEqual({
+      diary: true,
+      checkin: true,
+      meds: false,
+      reports: false,
+      foodlib: false,
+      exlib: false,
+      none: false,
+      symptoms: false,
     });
   });
 

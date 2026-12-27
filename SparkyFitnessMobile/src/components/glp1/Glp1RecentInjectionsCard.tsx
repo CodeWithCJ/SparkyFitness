@@ -5,6 +5,7 @@ import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import type { InjectionEntry } from '@workspace/shared';
 import Icon from '../Icon';
+import WaitingMark from '../WaitingMark';
 import { useDeleteInjection, useInjections } from '../../hooks/useGlp1';
 import { usePreferences } from '../../hooks/usePreferences';
 import { formatDateToTimeLabel } from '../../utils/entryTimeDisplay';
@@ -108,6 +109,7 @@ const Glp1RecentInjectionsCard: React.FC<{ medicationId: string }> = ({
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
+                <WaitingMark entry={injection} />
               </View>
               <TouchableOpacity
                 onPress={() => handleDelete(injection)}

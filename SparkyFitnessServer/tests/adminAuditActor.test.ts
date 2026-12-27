@@ -51,6 +51,9 @@ vi.mock('../models/chatRepository.js', () => ({
 }));
 vi.mock('../models/globalSettingsRepository.js', () => ({
   default: { setMfaMandatorySetting: vi.fn() },
+  // Already on, so turning it on again is never refused here.
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(true),
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({ default: {} }));
 vi.mock('../auth.js', () => ({
@@ -65,6 +68,21 @@ vi.mock('../services/demoSeedService.js', () => ({
   removeSampleDataForUser: vi.fn(),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+// The password re-check has its own tests; here it passes.
+vi.mock('../utils/accountSecurity.js', () => ({
+  requireFreshProof: vi.fn(),
+}));
+vi.mock('../models/accountRepository.js', () => ({
+  findIdentityById: vi.fn(),
+}));
+vi.mock('../services/accountInviteService.js', () => ({
+  createInvite: vi.fn(),
+  listOpenInvites: vi.fn(),
+  revokeInvite: vi.fn(),
+}));
+vi.mock('../services/emailService.js', () => ({
+  isSmtpConfigured: vi.fn().mockReturnValue(true),
+}));
 vi.mock('../utils/adminCheck.js', () => ({
   resolveIsAdmin: vi.fn().mockResolvedValue(true),
   resolveIsAdminByUserId: vi.fn().mockResolvedValue(true),
@@ -184,6 +202,15 @@ describe('admin audit log records the signed-in admin while a family account is 
       action,
       expect.any(Object)
     );
+  });
+
+  it('refuses a string where the MFA requirement switch needs a boolean', async () => {
+    const res = await request(app)
+      .put('/admin/auth/settings/mfa-mandatory')
+      .send({ isMfaMandatory: 'true' });
+
+    expect(res.status).toBe(400);
+    expect(logAdminAction).not.toHaveBeenCalled();
   });
 
   it.each(['/admin', '/admin/auth'])(

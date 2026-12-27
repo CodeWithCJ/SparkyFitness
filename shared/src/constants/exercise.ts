@@ -22,6 +22,9 @@ import { isIgnoredEquipment, normalizeEquipment } from './exerciseTaxonomy.ts';
  */
 /** Sets one exercise entry request may carry. */
 export const EXERCISE_ENTRY_MAX_SETS = 200;
+
+/** The most rounds an interval workout (Tabata, EMOM) builds, equal to the most sets an entry can save. */
+export const INTERVAL_MAX_ROUNDS = EXERCISE_ENTRY_MAX_SETS;
 /** Activity detail rows one exercise entry request may carry. */
 export const EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS = 100;
 /** Exercises one grouped workout session request may carry. */
@@ -34,6 +37,26 @@ export const WORKOUT_PLAN_MAX_TOTAL_SETS = 2000;
 export const WORKOUT_PRESET_MAX_TOTAL_SETS = 2000;
 /** Sets a prefill workout plan may generate across its date range. */
 export const WORKOUT_PLAN_MAX_GENERATED_SETS = 20000;
+/** Trackpoints one workout ingest or GPS-track attach request may carry (~14 h at 1 Hz). */
+export const MAX_WORKOUT_TRACK_POINTS = 50_000;
+/** Lap windows one workout ingest or laps/GPS-track attach request may carry. */
+export const MAX_WORKOUT_LAPS = 1_000;
+
+/**
+ * Optional per-workout telemetry series keys that a health sync client may
+ * report as having failed to read (`incomplete_series`), so the server
+ * preserves previously stored summaries and per-point series values instead
+ * of overwriting them with fallback estimates or empty fields.
+ */
+export const WORKOUT_INCOMPLETE_SERIES_KEYS = [
+  'hr',
+  'speed',
+  'power',
+  'cad',
+] as const;
+
+export type WorkoutIncompleteSeriesKey =
+  (typeof WORKOUT_INCOMPLETE_SERIES_KEYS)[number];
 
 export const EXERCISE_MODALITIES = [
   'weight_reps',

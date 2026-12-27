@@ -29,6 +29,9 @@ interface StoredServerConfig {
 export type TimeRange =
   'today' | '24h' | '3d' | '7d' | '30d' | '90d' | '180d' | '365d';
 
+export const versionWarningStorageKey = (configId: string) =>
+  '@versionWarning:' + configId;
+
 const SERVER_CONFIGS_KEY = 'serverConfigs';
 const ACTIVE_SERVER_CONFIG_ID_KEY = 'activeServerConfigId';
 const TIME_RANGE_KEY = 'timeRange';
@@ -495,6 +498,12 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
     // certificate now, whether or not the credential clean-up below succeeds.
     notifyServerConfigsChanged();
     activeServerConfigCache = undefined;
+    // A dismissed warning stores the URL even after the saved config is gone.
+    try {
+      await AsyncStorage.removeItem(versionWarningStorageKey(configId));
+    } catch {
+      addLog('[Storage] Failed to clear version warning dismissal', 'WARNING');
+    }
     await SecureStore.deleteItemAsync(secureStoreKey(configId));
     await SecureStore.deleteItemAsync(sessionTokenSecureStoreKey(configId));
     await SecureStore.deleteItemAsync(proxyHeadersSecureStoreKey(configId));

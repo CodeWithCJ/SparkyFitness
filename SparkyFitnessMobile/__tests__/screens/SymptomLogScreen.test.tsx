@@ -21,6 +21,11 @@ jest.mock('../../src/hooks/useSymptoms', () => ({
   useSymptomEntry: jest.fn(),
 }));
 
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ getQueryData: () => undefined }),
+}));
+
 jest.mock('../../src/components/CalendarSheet', () => {
   const ReactModule = require('react');
   const { View } = require('react-native');

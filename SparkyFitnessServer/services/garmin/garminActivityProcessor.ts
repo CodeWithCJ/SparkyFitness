@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { adoptUnlinkedSessionEntriesWithClient } from '../exerciseCalorieLinkService.js';
 import { log } from '../../config/logging.js';
 import { getClient } from '../../db/poolManager.js';
 import { describeError } from '../../utils/errors.js';
@@ -430,6 +431,14 @@ export async function processActivitiesAndWorkouts(
         }
         processedCount++;
       }
+
+      // Exercises a re-sync added to a linked session join its link, before
+      // the cleanup below could otherwise find that side empty.
+      await adoptUnlinkedSessionEntriesWithClient(
+        client,
+        userId,
+        writes.sessionIds
+      );
 
       // Only with a list of activities to compare against: a payload without
       // one says nothing about what was removed, so it deletes nothing.

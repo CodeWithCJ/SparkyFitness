@@ -60,22 +60,25 @@ describe('useSetWebFeatureChoice', () => {
     jest.resetAllMocks();
   });
 
-  it('saves a website choice and shows the saved choices', async () => {
-    getMock.mockResolvedValue(choices({ mobile: { labResults: false } }));
-    updateMock.mockResolvedValue(
-      choices({ web: { labResults: false }, mobile: { labResults: false } })
-    );
-    const { result, client } = setup();
-    await waitFor(() => expect(result.current.write.state).toBe('ready'));
+  it.each(['labResults', 'recipeBook'] as const)(
+    'saves only the website choice for %s',
+    async (feature) => {
+      const mobile = { [feature]: true, recipesTab: true };
+      const web = { [feature]: false };
+      getMock.mockResolvedValue(choices({ mobile }));
+      updateMock.mockResolvedValue(choices({ web, mobile }));
+      const { result, client } = setup();
+      await waitFor(() => expect(result.current.write.state).toBe('ready'));
 
-    act(() => result.current.write.setFeatureOn('labResults', false));
+      act(() => result.current.write.setFeatureOn(feature, false));
 
-    await waitFor(() =>
-      expect(cached(client)?.feature_choices.web).toEqual({ labResults: false })
-    );
-    expect(updateMock).toHaveBeenCalledTimes(1);
-    expect(updateMock).toHaveBeenCalledWith({ web: { labResults: false } });
-  });
+      await waitFor(() =>
+        expect(cached(client)).toEqual(choices({ web, mobile }))
+      );
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(updateMock).toHaveBeenCalledWith({ web });
+    }
+  );
 
   it('saves nothing until the choices have loaded', async () => {
     const pending = deferred<FeatureChoicesResponse>();
@@ -139,6 +142,29 @@ describe('useSetWebFeatureChoice', () => {
       expect(cached(client)?.feature_choices.web).toEqual({ labResults: false })
     );
 
+    await act(async () => late.resolve(choices({})));
+    await settle();
+    expect(cached(client)?.feature_choices.web).toEqual({ labResults: false });
+  });
+
+  it('keeps a save when a read that started during it answers late', async () => {
+    getMock.mockResolvedValueOnce(choices({}));
+    const { result, client } = setup();
+    await waitFor(() => expect(result.current.write.state).toBe('ready'));
+
+    const save = deferred<FeatureChoicesResponse>();
+    updateMock.mockReturnValueOnce(save.promise);
+    act(() => result.current.write.setFeatureOn('labResults', false));
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+
+    const late = deferred<FeatureChoicesResponse>();
+    getMock.mockReturnValueOnce(late.promise);
+    void client.refetchQueries({ queryKey: featureChoicesKeys.all });
+    await waitFor(() => expect(getMock).toHaveBeenCalledTimes(2));
+
+    await act(async () =>
+      save.resolve(choices({ web: { labResults: false } }))
+    );
     await act(async () => late.resolve(choices({})));
     await settle();
     expect(cached(client)?.feature_choices.web).toEqual({ labResults: false });

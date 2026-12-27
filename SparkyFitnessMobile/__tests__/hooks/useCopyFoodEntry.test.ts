@@ -71,6 +71,7 @@ describe('useCopyFoodEntry', () => {
       resolveCreate();
     });
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith(input.targetDate);
 
     // Once the first copy settles, another copy goes through.
     mockCreateFoodEntry.mockResolvedValue({} as never);

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample content for the widget picker. The widget itself is drawn by Glance. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:background="#FFFFFFFF"
+    android:padding="12dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_medication_title"
+        android:textSize="12sp"
+        android:textColor="#FF5F5F5F"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Vitamin D3"
+        android:textSize="14sp"
+        android:textColor="#FF1F1F1F"
+        android:textStyle="bold"
+        android:layout_marginTop="4dp"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="8:00"
+        android:textSize="11sp"
+        android:textColor="#FF5F5F5F"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Omega-3"
+        android:textSize="14sp"
+        android:textColor="#FF1F1F1F"
+        android:textStyle="bold"
+        android:layout_marginTop="4dp"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="20:00"
+        android:textSize="11sp"
+        android:textColor="#FF5F5F5F"
+        android:maxLines="1" />
+</LinearLayout>

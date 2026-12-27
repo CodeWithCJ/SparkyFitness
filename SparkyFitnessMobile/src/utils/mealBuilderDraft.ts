@@ -6,8 +6,9 @@ import { toFiniteNumber } from './numericInput';
 import { buildMealDisplayValuesFromFoods } from './mealNutrition';
 
 interface BuildMealIngredientDraftInput {
-  foodId: string;
-  variantId: string;
+  // A logged ingredient can outlive either library link.
+  foodId: string | undefined;
+  variantId: string | undefined;
   quantity: number;
   unit?: string;
   foodName: string;

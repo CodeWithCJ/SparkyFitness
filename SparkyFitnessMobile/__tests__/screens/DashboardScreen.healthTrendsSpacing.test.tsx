@@ -1,20 +1,30 @@
 import React from 'react';
-import { RefreshControl } from 'react-native';
+import { RefreshControl, ScrollView } from 'react-native';
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
+import appI18n, { RESOURCE_MAP } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   useDailySummary,
+  useMeasurements,
+  useNutrientDisplayPreferences,
+  usePreferences,
   useServerConnection,
   useWaterIntakeMutation,
 } from '../../src/hooks';
 import { useWaitingWaterSummary } from '../../src/hooks/useWaitingWaterSummary';
+import * as apiClient from '../../src/services/api/apiClient';
+import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
 import DashboardScreen from '../../src/screens/DashboardScreen';
 import {
   cycleSettingsQueryKey,
@@ -136,6 +146,9 @@ const mockFamilyUsers: {
   accessEndDate: string | null;
 }[] = [];
 
+// Shown from late December: it needs a navigator this test does not provide.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/FamilyDashboardView', () => {
   const { Text } = require('react-native');
   return {
@@ -219,6 +232,8 @@ jest.mock('../../src/components/CalorieRingCard', () => {
     default: () => <View testID="calorie-ring-card" />,
   };
 });
+// Shown only from Dec 26 to Jan 15; it has its own tests.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
 jest.mock('../../src/components/HydrationGauge', () => {
   const { View } = require('react-native');
   return {
@@ -245,6 +260,11 @@ jest.mock('../../src/components/SymptomsCard', () => {
     default: () => <View testID="symptoms-card" />,
   };
 });
+// Offered from Dec 26 to Jan 15 only, so without this the suite depends on the date.
+jest.mock('../../src/components/YearInReviewCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -276,6 +296,9 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSTabsActive: jest.fn(() => false),
 }));
 
+// Shows only around New Year, so it would make this test depend on the date.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -284,6 +307,8 @@ jest.mock('@react-navigation/native', () => {
   const actual = jest.requireActual('@react-navigation/native');
   return {
     ...actual,
+    useIsFocused: () => true,
+    useNavigation: () => mockNavigation,
     useFocusEffect: (callback: () => void | (() => void)) => {
       callback();
     },
@@ -298,17 +323,22 @@ const createQueryClient = () =>
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
 
-const renderDashboard = (queryClient: QueryClient = createQueryClient()) => {
+const renderDashboard = (
+  queryClient: QueryClient = createQueryClient(),
+  i18n = appI18n
+) => {
   return render(
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
-        <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+        <I18nextProvider i18n={i18n}>
+          <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+        </I18nextProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
   );
 };
 
-describe('DashboardScreen Health Trends spacing', () => {
+describe('DashboardScreen cards', () => {
   beforeEach(() => {
     mockFamilyUsers.length = 0;
     __resetAppPreferencesStoreForTests();
@@ -330,6 +360,179 @@ describe('DashboardScreen Health Trends spacing', () => {
     store.setCycleCardVisible(false);
     store.setMedicationsCardVisible(false);
     store.setProgressPhotosCardVisible(false);
+  });
+
+  it.each([
+    ['de', 'Short test label'],
+    ['fr', catalogText('fr', 'nutrients.netCarbs')],
+  ])(
+    'uses the short label or the local full name in %s',
+    async (lng, label) => {
+      const i18n = createInstance();
+      await i18n.init({
+        lng,
+        fallbackLng: 'en',
+        resources: {
+          en: RESOURCE_MAP.en,
+          de: {
+            translation: {
+              nutrients: {
+                netCarbs: catalogText('de', 'nutrients.netCarbs'),
+                netCarbs_short: 'Short test label',
+              },
+            },
+          },
+          // A locale that has not translated the short variant yet.
+          fr: {
+            translation: {
+              nutrients: { netCarbs: catalogText('fr', 'nutrients.netCarbs') },
+            },
+          },
+        },
+      });
+      useAppPreferencesStore.getState().setMacrosCardVisible(true);
+      const loaded = {
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch: jest.fn(),
+      };
+      jest.mocked(usePreferences).mockReturnValueOnce({
+        ...loaded,
+        preferences: { ...preferences, show_net_carbs: true },
+      });
+      jest.mocked(useNutrientDisplayPreferences).mockReturnValueOnce({
+        ...loaded,
+        preferences: [],
+        summaryNutrients: ['protein', 'carbs'],
+      });
+      jest.mocked(useDailySummary).mockReturnValueOnce({
+        ...loaded,
+        dataUpdatedAt: 0,
+        summary: {
+          ...summary,
+          supplementTotals: { ...emptySupplementTotals, carbs: 140 },
+          carbs: { consumed: 140, goal: 240 },
+          fiber: { consumed: 11, goal: 25 },
+        },
+      });
+
+      renderDashboard(createQueryClient(), i18n);
+
+      expect(screen.getByText(label)).toBeTruthy();
+      expect(screen.getByText('129g / 215g')).toBeTruthy();
+    }
+  );
+
+  it.each(['summary', 'preferences', 'measurements'])(
+    'retries all three dashboard queries when %s fails',
+    (failed) => {
+      const query = (name: string) => ({
+        isLoading: false,
+        isError: failed === name,
+        error: failed === name ? new Error('Request failed') : null,
+        refetch: jest.fn(),
+      });
+      const daily = query('summary');
+      const prefs = query('preferences');
+      const measurements = query('measurements');
+      jest.mocked(useDailySummary).mockReturnValueOnce({
+        ...daily,
+        summary: daily.isError ? undefined : summary,
+        dataUpdatedAt: 0,
+      });
+      jest.mocked(usePreferences).mockReturnValueOnce({
+        ...prefs,
+        preferences: prefs.isError ? undefined : preferences,
+      });
+      jest.mocked(useMeasurements).mockReturnValueOnce({
+        ...measurements,
+        measurements: undefined,
+      });
+
+      renderDashboard();
+      fireEvent.press(screen.getByText('Retry'));
+
+      expect(daily.refetch).toHaveBeenCalledTimes(1);
+      expect(prefs.refetch).toHaveBeenCalledTimes(1);
+      expect(measurements.refetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('keeps the version warning and retry action scrollable when the summary fails', async () => {
+    const connection = useServerConnection as jest.Mock;
+    const previousConnection = connection.getMockImplementation();
+    const daily = useDailySummary as jest.Mock;
+    const previousSummary = daily.getMockImplementation();
+    const fetch = jest
+      .spyOn(apiClient, 'apiFetch')
+      .mockResolvedValue({ version: '2.0.0' });
+    connection.mockReturnValue({
+      isConnected: true,
+      isLoading: false,
+      connectedServer: {
+        id: 'error',
+        url: 'https://a.example.com',
+        apiKey: '',
+      },
+    });
+    daily.mockReturnValue({ isError: true, refetch: jest.fn() });
+    try {
+      const view = renderDashboard();
+      const warning = await screen.findByText('App update recommended');
+      const scroll = view
+        .UNSAFE_getAllByType(ScrollView)
+        .find(
+          (node) =>
+            within(node).queryByText('App update recommended') === warning
+        );
+      expect(
+        scroll?.props.contentContainerStyle.paddingBottom
+      ).toBeGreaterThanOrEqual(80);
+      expect(within(scroll!).getByText('Retry')).toBeTruthy();
+      view.unmount();
+    } finally {
+      fetch.mockRestore();
+      connection.mockImplementation(previousConnection);
+      daily.mockImplementation(previousSummary);
+    }
+  });
+
+  it('keeps one version probe in flight across uncached day changes', () => {
+    const connection = useServerConnection as jest.Mock;
+    const previousConnection = connection.getMockImplementation();
+    const daily = useDailySummary as jest.Mock;
+    const previousSummary = daily.getMockImplementation();
+    const originalDate = useDiaryDateStore.getState().selectedDate;
+    const fetch = jest
+      .spyOn(apiClient, 'apiFetch')
+      .mockResolvedValue({ version: '2.0.0' });
+    connection.mockReturnValue({
+      isConnected: true,
+      isLoading: false,
+      connectedServer: { id: 'a', url: 'https://a.example.com', apiKey: '' },
+    });
+    try {
+      const view = renderDashboard();
+      expect(screen.getByText('Health Trends')).toBeTruthy();
+      daily.mockReturnValue({ isLoading: true });
+      act(() => useDiaryDateStore.getState().goToPreviousDay());
+      expect(screen.queryByText('Health Trends')).toBeNull();
+      daily.mockImplementation(previousSummary);
+      act(() => useDiaryDateStore.getState().goToNextDay());
+      expect(screen.getByText('Health Trends')).toBeTruthy();
+      const probes = fetch.mock.calls.filter(
+        ([options]) => options.endpoint === '/api/version/current'
+      );
+      expect(probes).toHaveLength(1);
+      expect(probes[0][0].signal?.aborted).toBe(false);
+      view.unmount();
+    } finally {
+      fetch.mockRestore();
+      connection.mockImplementation(previousConnection);
+      daily.mockImplementation(previousSummary);
+      act(() => useDiaryDateStore.getState().setSelectedDate(originalDate));
+    }
   });
 
   it('wraps the Health Trends card in a view carrying the shared card bottom margin', () => {

@@ -1,6 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
+import { MAX_DEMO_SEED_DAYS } from '../services/demoSeed/seedUtils.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(here, '../../.env') });
@@ -12,15 +13,14 @@ dotenv.config({ path: path.resolve(here, '../../.env') });
  *
  *   npx tsx scripts/seedSampleData.script.ts you@example.com [days]
  *
- * It clears the account's records first, like the button does. The account,
- * its login and its settings stay.
+ * It clears the account's records first, like the button does. The account
+ * and its login stay; cycle setup, goal settings and display choices go back
+ * to their defaults.
  */
-
-const MAX_DAYS = 365;
 
 async function main(): Promise<number> {
   const email = process.argv[2];
-  const rawDays = process.argv[3] ?? '21';
+  const rawDays = process.argv[3] ?? '120';
 
   if (!email) {
     console.error(
@@ -30,8 +30,10 @@ async function main(): Promise<number> {
   }
 
   const days = Number(rawDays);
-  if (!Number.isInteger(days) || days < 1 || days > MAX_DAYS) {
-    console.error(`[days] must be a whole number from 1 to ${MAX_DAYS}.`);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_DEMO_SEED_DAYS) {
+    console.error(
+      `[days] must be a whole number from 1 to ${MAX_DEMO_SEED_DAYS}.`
+    );
     return 1;
   }
 
@@ -50,9 +52,11 @@ async function main(): Promise<number> {
   }
 
   console.log(
-    `This replaces every food, water, workout, sleep, weight, medication, cycle and fasting record in ${email}.`
+    `This replaces every food, water, workout, sleep, weight, medication, cycle, fasting, lab, immunization, symptom, mood, oral care, journal and chat record in ${email}.`
   );
-  console.log('The account, its login and its settings stay.');
+  console.log(
+    'The account and its login stay; cycle setup, goal settings and display choices go back to their defaults.'
+  );
 
   const result = await seedSampleDataForUser(user.id, days);
 

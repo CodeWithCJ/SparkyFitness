@@ -14,9 +14,7 @@ on:
       - ".github/workflows/whats-new-drift.yml"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 concurrency:
   group: whats-new-drift
@@ -24,14 +22,19 @@ concurrency:
 
 jobs:
   check:
+    name: Check mobile release notes
+    permissions:
+      contents: read
+      issues: write # Read history and update the tracking issue.
     # The issue is the report for main, so a manual run from another branch must
     # not replace or close it.
     if: github.event.repository.has_issues && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: List features since the last What's New bump

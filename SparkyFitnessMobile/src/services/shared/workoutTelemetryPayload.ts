@@ -5,14 +5,18 @@ import type {
   WorkoutLapWindow,
   WorkoutTelemetry,
 } from '../../types/healthRecords';
-import type { AppleWorkoutZoneDuration } from '@workspace/shared';
+import {
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type AppleWorkoutZoneDuration,
+  type WorkoutIncompleteSeriesKey,
+} from '@workspace/shared';
 
 /**
  * Moves telemetry a provider collected onto the outgoing exercise session.
  *
  * Shared by the HealthKit and Health Connect transformers: both providers reach
- * this point with the same four optional fields on their raw record, and the
- * rules for what to upload (and what to strip from raw_data) are identical.
+ * this point with the same optional fields on their raw record, and the rules
+ * for what to upload (and what to strip from raw_data) are identical.
  */
 
 /** Raw record fields the providers stash telemetry on before transformation. */
@@ -23,6 +27,8 @@ export interface RawWorkoutTelemetry {
   telemetry?: unknown;
   /** Apple's heart-rate zone group for this workout, when HealthKit had one. */
   hr_zones?: unknown;
+  /** Telemetry series whose native read failed transiently during collection. */
+  incomplete_series?: unknown;
 }
 
 /** Keys carrying telemetry, stripped from raw_data to avoid sending it twice. */
@@ -32,10 +38,29 @@ const TELEMETRY_KEYS: readonly (keyof RawWorkoutTelemetry)[] = [
   'laps',
   'telemetry',
   'hr_zones',
+  'incomplete_series',
 ];
+
+const VALID_INCOMPLETE_SERIES_KEYS: ReadonlySet<string> = new Set(
+  WORKOUT_INCOMPLETE_SERIES_KEYS
+);
 
 const nonEmptyArray = <T>(value: unknown): T[] | undefined =>
   Array.isArray(value) && value.length > 0 ? (value as T[]) : undefined;
+
+const validIncompleteSeries = (
+  value: unknown
+): WorkoutIncompleteSeriesKey[] | undefined => {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const seen = new Set<WorkoutIncompleteSeriesKey>();
+  for (const item of value) {
+    if (typeof item === 'string' && VALID_INCOMPLETE_SERIES_KEYS.has(item)) {
+      seen.add(item as WorkoutIncompleteSeriesKey);
+    }
+  }
+  if (seen.size === 0) return undefined;
+  return WORKOUT_INCOMPLETE_SERIES_KEYS.filter((key) => seen.has(key));
+};
 
 /**
  * Returns a copy of the raw record without the telemetry arrays.
@@ -79,8 +104,16 @@ export function attachWorkoutTelemetry(
       ? (raw.telemetry as WorkoutTelemetry)
       : undefined;
   const hrZones = nonEmptyArray<AppleWorkoutZoneDuration>(raw.hr_zones);
+  const incompleteSeries = validIncompleteSeries(raw.incomplete_series);
 
-  if (!gpsPoints && !hrSamples && !laps && !telemetry && !hrZones)
+  if (
+    !gpsPoints &&
+    !hrSamples &&
+    !laps &&
+    !telemetry &&
+    !hrZones &&
+    !incompleteSeries
+  )
     return session;
 
   if (gpsPoints) session.gps_points = gpsPoints;
@@ -88,6 +121,7 @@ export function attachWorkoutTelemetry(
   if (laps) session.laps = laps;
   if (telemetry) session.telemetry = telemetry;
   if (hrZones) session.hr_zones = hrZones;
+  if (incompleteSeries) session.incomplete_series = incompleteSeries;
 
   session.raw_data = stripTelemetryFromRawData(session.raw_data);
 

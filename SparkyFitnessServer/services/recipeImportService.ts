@@ -61,6 +61,8 @@ import {
   nutrientNumber,
 } from './recipeImportMath.js';
 import { mealFingerprint } from './recipeImportMealSnapshot.js';
+import { mealieRecipeDetails } from '../integrations/mealie/mealieRecipeDetails.js';
+import type { MealieRecipe } from '../integrations/mealie/mealieService.js';
 import type { FoodVariantInput, MealFoodInput } from '../types/nutrition.js';
 
 function requireOwner(userId: string, actorId: string): void {
@@ -455,6 +457,9 @@ async function save(
       name: input.name || current.name,
       is_public: false,
       ...serving,
+      ...(providerAdapter.providerType === 'mealie'
+        ? mealieRecipeDetails(recipe.rawRecipe as MealieRecipe)
+        : {}),
       ...(recipeImage ? { images: [recipeImage] } : {}),
       foods,
     },

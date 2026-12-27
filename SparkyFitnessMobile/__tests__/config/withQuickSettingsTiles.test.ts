@@ -24,7 +24,7 @@ const tiles = (app: ManifestApplication) =>
   );
 
 describe('addQuickSettingsTiles', () => {
-  it('declares the four tiles so only the system can bind them', () => {
+  it('declares the six tiles so only the system can bind them', () => {
     const app = application();
     addQuickSettingsTiles(app);
 
@@ -33,6 +33,8 @@ describe('addQuickSettingsTiles', () => {
       'com.sparkyapps.sparkyfitness.widget.ScanFoodTileService',
       'com.sparkyapps.sparkyfitness.widget.SearchFoodTileService',
       'com.sparkyapps.sparkyfitness.widget.CaloriesLeftTileService',
+      'com.sparkyapps.sparkyfitness.widget.StartFastTileService',
+      'com.sparkyapps.sparkyfitness.widget.EndFastTileService',
     ]);
     for (const tile of tiles(app)) {
       expect(tile.$).toMatchObject({
@@ -67,7 +69,7 @@ describe('addQuickSettingsTiles', () => {
     addQuickSettingsTiles(app);
     addQuickSettingsTiles(app);
 
-    expect(tiles(app)).toHaveLength(4);
+    expect(tiles(app)).toHaveLength(6);
     expect(
       app.service?.some(
         (service) => service.$['android:name'] === 'expo.modules.SomeService'

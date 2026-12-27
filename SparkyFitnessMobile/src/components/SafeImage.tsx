@@ -28,6 +28,8 @@ interface SafeImageProps {
    * detail) opt in.
    */
   autoplay?: boolean;
+  /** What a screen reader says for the picture. */
+  accessibilityLabel?: string;
   /** Called with the decoded image's natural size once it loads. */
   onLoadSize?: (width: number, height: number) => void;
 }
@@ -69,6 +71,7 @@ const SafeImage: React.FC<SafeImageProps> = ({
   fallback = null,
   autoplay = false,
   onLoadSize,
+  accessibilityLabel,
 }) => {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -138,6 +141,8 @@ const SafeImage: React.FC<SafeImageProps> = ({
         <Image
           key={attempt}
           source={source}
+          accessible={!!accessibilityLabel}
+          accessibilityLabel={accessibilityLabel}
           style={StyleSheet.absoluteFill}
           contentFit={contentFit}
           autoplay={autoplay}
