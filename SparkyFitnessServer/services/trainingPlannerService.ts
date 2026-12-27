@@ -30,8 +30,8 @@ export class TrainingWeekChangedError extends Error {
 }
 
 /**
- * Each plan costs a search over the weekdays, and this runs inside a request,
- * so only the first few active plans are weighed.
+ * Each plan with days to move costs a search over the weekdays, and this runs
+ * inside a request, so only the first few of them are searched.
  */
 const MAX_SUGGESTION_PLANS = 5;
 
@@ -64,9 +64,14 @@ async function suggestTrainingWeek(
       (plan.end === null || plan.end >= today) &&
       (planId === undefined || String(plan.id) === String(planId))
   );
-  plans.length = Math.min(plans.length, MAX_SUGGESTION_PLANS);
   let first: SuggestTrainingWeekResponse['suggestion'] = null;
+  let searched = 0;
   for (const plan of plans) {
+    // Only plans with days to move cost a search, so only they use the budget.
+    if (planLiftingDays(plan).length > 0) {
+      if (searched >= MAX_SUGGESTION_PLANS) continue;
+      searched += 1;
+    }
     const nextIds = new Set(
       (training.nextByPlan.get(String(plan.id)) ?? []).map(String)
     );
