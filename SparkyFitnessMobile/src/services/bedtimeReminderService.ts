@@ -134,7 +134,6 @@ async function sync(): Promise<void> {
   }
 
   const format = await timeFormat();
-  await cancelAll();
   const now = Date.now();
   const upcoming = nights
     .map((night) => ({
@@ -144,7 +143,10 @@ async function sync(): Promise<void> {
     .filter((night) => night.at.getTime() > now)
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, NIGHTS_AHEAD);
-  if (upcoming.length === 0) return;
+  if (upcoming.length === 0) {
+    await cancelAll();
+    return;
+  }
 
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(BEDTIME_CHANNEL_ID, {
@@ -199,6 +201,15 @@ async function sync(): Promise<void> {
       },
     });
   }
+  // The new set is in place (an identifier is replaced, not duplicated); only
+  // now drop the nights that are no longer wanted, so an interruption never
+  // leaves fewer reminders than before.
+  const keep = new Set(upcoming.map(({ date }) => `bedtime_${date}`));
+  await Promise.all(
+    (await scheduledReminders())
+      .filter((n) => !keep.has(n.identifier))
+      .map((n) => Notifications.cancelScheduledNotificationAsync(n.identifier))
+  );
 }
 
 /**
