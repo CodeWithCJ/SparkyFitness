@@ -102,6 +102,9 @@ async function residentBytes(pid: number): Promise<number | null> {
   }
 }
 
+// How long a killed child may take to exit before its slot is freed anyway.
+const EXIT_WAIT_MS = 5_000;
+
 function renderInChild(
   request: RenderRequest,
   { timeoutMs, maxMemoryBytes }: RenderLimits
@@ -121,7 +124,17 @@ function renderInChild(
       clearTimeout(timer);
       clearInterval(memoryCheck);
       child.kill('SIGKILL');
-      resolve(result);
+      // The slot frees once the child is gone, so two renders never overlap
+      // a third still letting go of its memory.
+      if (child.exitCode !== null || child.signalCode !== null) {
+        resolve(result);
+        return;
+      }
+      const giveUp = setTimeout(() => resolve(result), EXIT_WAIT_MS);
+      child.once('exit', () => {
+        clearTimeout(giveUp);
+        resolve(result);
+      });
     };
     const failed = () => finish({ kind: 'failed' });
     const timer = setTimeout(failed, timeoutMs);

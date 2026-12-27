@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type FakeChild = EventEmitter & {
   pid: undefined;
+  exitCode: number | null;
+  signalCode: string | null;
   kill: ReturnType<typeof vi.fn>;
   send: (request: unknown, done: (error: Error | null) => void) => void;
 };
@@ -14,10 +16,20 @@ vi.mock('node:child_process', async () => {
     fork: () => {
       const child = Object.assign(new Emitter(), {
         pid: undefined,
+        exitCode: null,
+        signalCode: null,
         kill: vi.fn(),
         send: (_request: unknown, done: (error: Error | null) => void) =>
           done(null),
       }) as FakeChild;
+      // As Node does, the exit codes are set before 'exit' is emitted.
+      child.prependListener(
+        'exit',
+        (code: number | null, signal: string | null) => {
+          child.exitCode = code;
+          child.signalCode = signal;
+        }
+      );
       children.push(child);
       return child;
     },
@@ -46,6 +58,20 @@ describe('renderScannedPages over IPC', () => {
     child.emit('exit', 0, null);
     child.emit('message', result);
     child.emit('disconnect');
+    expect(await rendering).toEqual(result);
+  });
+
+  it('frees the render slot only once the child has exited', async () => {
+    const rendering = renderScannedPages('JVBERi0=');
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    const child = children[0]!;
+    child.emit('message', result);
+    let settled = false;
+    void rendering.then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(settled).toBe(false);
+    child.emit('exit', null, 'SIGKILL');
     expect(await rendering).toEqual(result);
   });
 
