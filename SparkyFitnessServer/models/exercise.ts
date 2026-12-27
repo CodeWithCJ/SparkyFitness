@@ -1443,7 +1443,28 @@ export { getDistinctMuscleGroups };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { createExercise };
+async function restoreExerciseModalityIfBodyweight(
+  id: string,
+  userId: string,
+  previousModality: string | null | undefined
+): Promise<boolean> {
+  if (!previousModality) return false;
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `UPDATE exercises
+       SET modality = $1, updated_at = NOW()
+       WHERE id = $2 AND user_id = $3 AND modality = 'bodyweight_reps'`,
+      [previousModality, id, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { updateExercise };
+export { restoreExerciseModalityIfBodyweight };
 export { deleteExercise };
 export { getRecentExercises };
 export { getTopExercises };
@@ -1465,6 +1486,7 @@ export default {
   searchExercisesPaginated,
   createExercise,
   updateExercise,
+  restoreExerciseModalityIfBodyweight,
   fillEmptyMuscles,
   deleteExercise,
   getRecentExercises,

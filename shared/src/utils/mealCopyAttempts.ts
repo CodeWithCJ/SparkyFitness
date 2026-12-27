@@ -36,7 +36,7 @@ export function yesterdaySelection(
 }
 
 export function mealCopyDates(copy: MealCopySelection) {
-  return copy.kind === 'day' ? [copy.targetDate] : copy.targetDates;
+  return copy.kind === 'meal' ? copy.targetDates : [copy.targetDate];
 }
 
 // A day copy preserves the meal slot. Breakfast -> lunch does not overlap
@@ -44,6 +44,19 @@ export function mealCopyDates(copy: MealCopySelection) {
 function overlaps(a: MealCopyRequest, b: MealCopyRequest): boolean {
   if (a.expectedOwnerId !== b.expectedOwnerId || a.sourceDate !== b.sourceDate)
     return false;
+  if (a.kind === 'entries') {
+    if (!mealCopyDates(b).includes(a.targetDate)) return false;
+    // The source slots of individual rows are unknown to the client.
+    if (b.kind === 'day')
+      return !b.mealTypeIds || b.mealTypeIds.includes(a.targetMealTypeId);
+    if (a.targetMealTypeId !== b.targetMealTypeId) return false;
+    return (
+      b.kind === 'meal' ||
+      a.foodEntryIds.some((id) => b.foodEntryIds.includes(id)) ||
+      a.loggedMealIds.some((id) => b.loggedMealIds.includes(id))
+    );
+  }
+  if (b.kind === 'entries') return overlaps(b, a);
   if (a.kind === 'day') {
     if (b.kind === 'meal') return overlaps(b, a);
     return (
@@ -70,15 +83,20 @@ function overlaps(a: MealCopyRequest, b: MealCopyRequest): boolean {
 export function describeMealCopy(
   copy: MealCopyRequest,
   labels: Map<string, string>,
-  allMeals: string
+  allMeals: string,
+  selectedEntries?: string
 ) {
   const label = (id: string) => labels.get(id) ?? id;
   const source =
-    copy.kind === 'meal'
-      ? label(copy.sourceMealTypeId)
-      : (copy.mealTypeIds?.map(label).join(', ') ?? allMeals);
+    copy.kind === 'entries'
+      ? [selectedEntries, copy.foodEntryIds.length + copy.loggedMealIds.length]
+          .filter(Boolean)
+          .join(' · ')
+      : copy.kind === 'meal'
+        ? label(copy.sourceMealTypeId)
+        : (copy.mealTypeIds?.map(label).join(', ') ?? allMeals);
   const destination =
-    copy.kind === 'meal' ? label(copy.targetMealTypeId) : source;
+    copy.kind === 'day' ? source : label(copy.targetMealTypeId);
   return `${copy.sourceDate} · ${source} → ${mealCopyDates(copy).join(', ')} · ${destination}`;
 }
 
@@ -86,7 +104,8 @@ export function describeMealCopy(
 // a server update. Proxy errors and login pages remain ordinary failures.
 export async function supportsMealCopies(
   probe: () => Promise<unknown>,
-  missingRoute: (error: unknown) => string | undefined
+  missingRoute: (error: unknown) => string | undefined,
+  requireEntries = false
 ) {
   try {
     const result = await probe();
@@ -96,7 +115,9 @@ export async function supportsMealCopies(
       'atomic' in result &&
       result.atomic === true
     )
-      return true;
+      return (
+        !requireEntries || ('entries' in result && result.entries === true)
+      );
     throw new Error('Invalid meal copy capability response');
   } catch (error) {
     if (
@@ -142,8 +163,13 @@ export async function runMealCopy(
     expectedOwnerId: action.ownerId,
     client_id: action.newId(),
   });
-  const members = next.kind === 'meal' ? next.targetDates : next.mealTypeIds;
-  if (members) Object.freeze(members.sort());
+  if (next.kind === 'entries') {
+    Object.freeze(next.foodEntryIds.sort());
+    Object.freeze(next.loggedMealIds.sort());
+  } else {
+    const members = next.kind === 'meal' ? next.targetDates : next.mealTypeIds;
+    if (members) Object.freeze(members.sort());
+  }
   Object.freeze(next);
 
   let accounts = sessions.get(session);
@@ -177,7 +203,10 @@ export async function runMealCopy(
     const request = choice === 'retry' && original ? original : next;
     // A pending request already passed the probe. Keep retries pinned to
     // the original atomic operation even if the probe is now unavailable.
-    if (!original && !(await action.supportsAtomic()))
+    // A previous whole-meal copy never established individual-row support.
+    const needsProbe =
+      !original || (request.kind === 'entries' && original.kind !== 'entries');
+    if (needsProbe && !(await action.supportsAtomic()))
       throw new MealCopyUpgradeRequired('Atomic meal copies unavailable');
     if (!(await action.isCurrent())) return null;
     sent = request;

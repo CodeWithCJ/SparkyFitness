@@ -35,7 +35,6 @@ vi.mock('../services/exerciseService', () => ({
     searchExercisesPaginated: vi.fn(),
     createExercise: vi.fn(),
     createExerciseEntry: vi.fn(),
-    getExerciseEntriesByDate: vi.fn(),
     updateExerciseEntry: vi.fn(),
     deleteExerciseEntry: vi.fn(),
     getExerciseById: vi.fn(),
