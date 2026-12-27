@@ -1,13 +1,16 @@
 import {
+  HEAVY_LEG_SETS,
   addDays,
   hardSetsByMuscle,
   instantToDay,
   isPlannedEntryRow,
   planSessionAdjustment,
   resolveExerciseModality,
+  sessionLegSets,
   withRecoveryCorrections,
   type AdjustableExercise,
   type AdjustmentCandidate,
+  type RunAhead,
   type SessionAdjustmentRequest,
   type SessionAdjustmentResponse,
   type WorkoutPresetExerciseResponse,
@@ -29,6 +32,7 @@ import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { ALTERNATIVES_RECENCY_DAYS } from './exerciseAlternativesService.js';
 import { loadMuscleRecovery } from './muscleRecoveryService.js';
 import { buildFitnessFatigue } from './reportService.js';
+import { getRunAhead } from './runAheadService.js';
 
 export class PlannedWorkoutNotFoundError extends Error {
   constructor() {
@@ -55,6 +59,7 @@ function toAdjustable(
     exercise_id: exercise.exercise_id,
     exercise_name: exercise.exercise_name,
     primary_muscles: known?.primary_muscles ?? [],
+    secondary_muscles: known?.secondary_muscles ?? [],
     equipment: known?.equipment ?? exercise.equipment ?? [],
     modality: resolveExerciseModality(exercise.modality, exercise.category),
     progression_mode: exercise.progression_mode,
@@ -121,6 +126,30 @@ async function hasLowReadiness(
     // The other suggestions do not depend on it.
     log('warn', 'Session adjustment: could not read readiness:', error);
     return false;
+  }
+}
+
+/**
+ * The run to keep the legs fresh for, looked up only for a heavy leg session.
+ * The run program is the owner's alone, so nobody else gets this suggestion.
+ */
+async function findRunAhead(
+  userId: string,
+  authenticatedUserId: string,
+  today: string,
+  exercises: readonly AdjustableExercise[]
+): Promise<RunAhead | null> {
+  if (
+    userId !== authenticatedUserId ||
+    sessionLegSets(exercises) < HEAVY_LEG_SETS
+  ) {
+    return null;
+  }
+  try {
+    return await getRunAhead(userId, today);
+  } catch (error) {
+    log('warn', 'Session adjustment: could not read planned runs:', error);
+    return null;
   }
 }
 
@@ -203,8 +232,15 @@ export async function getSessionAdjustment(
     if (!latest.has(row.id) && !isPlannedEntryRow(row)) latest.set(row.id, row);
   }
 
+  const exercises = preset.exercises.map((e) => toAdjustable(e, facts));
+  const runAhead = await findRunAhead(
+    userId,
+    authenticatedUserId,
+    today,
+    exercises
+  );
   const { changes, fits_time, estimated_minutes } = planSessionAdjustment({
-    exercises: preset.exercises.map((e) => toAdjustable(e, facts)),
+    exercises,
     candidates: [
       ...planExercises.map((exercise) => ({
         source: 'plan' as const,
@@ -216,6 +252,7 @@ export async function getSessionAdjustment(
     recovery: withRecoveryCorrections(recovery, request.corrections ?? {}),
     weeklySets: hardSetsByMuscle(entries),
     minutes: request.minutes,
+    runAhead,
     lowReadiness,
   });
   return { available: true, changes, fits_time, estimated_minutes };

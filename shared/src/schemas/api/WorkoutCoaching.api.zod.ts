@@ -279,17 +279,32 @@ export type SessionAdjustmentRequest = z.infer<
   typeof sessionAdjustmentRequestSchema
 >;
 
+/** The planned run that legs are kept fresh for. */
+export const runAheadSchema = z.object({
+  kind: z.enum(['long', 'hard']),
+  /** 0 is today. */
+  days_ahead: z.number().int().min(0).max(2),
+});
+export type RunAhead = z.infer<typeof runAheadSchema>;
+
 export const sessionAdjustmentChangeSchema = z.object({
   /** Index of the exercise in the saved workout. */
   position: z.number().int().min(0),
   exercise_id: z.string(),
   exercise_name: z.string(),
   kind: z.enum(['replace', 'skip', 'fewer_sets']),
-  /** `low_readiness` is only ever sent to the owner, not to a delegate. */
-  reason: z.enum(['muscle_tired', 'low_readiness', 'short_on_time']),
+  /** `run_ahead` and `low_readiness` are only sent to the owner, never to a delegate. */
+  reason: z.enum([
+    'muscle_tired',
+    'run_ahead',
+    'low_readiness',
+    'short_on_time',
+  ]),
   /** The tired muscle and what tired it; null for any other reason. */
   muscle: z.enum(CANONICAL_MUSCLES).nullable(),
   cause: muscleRecoveryCauseSchema.nullable(),
+  /** For `run_ahead`: the run. */
+  run: runAheadSchema.nullable(),
   /** The exercise to do instead, in the shape of a saved workout's. */
   replacement: workoutPresetExerciseResponseSchema.nullable(),
   /** For `fewer_sets`: working sets to do, and how many the plan has. */

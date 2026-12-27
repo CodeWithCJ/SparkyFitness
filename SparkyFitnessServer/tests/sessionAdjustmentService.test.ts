@@ -14,6 +14,7 @@ import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackReposito
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { loadMuscleRecovery } from '../services/muscleRecoveryService.js';
 import { buildFitnessFatigue } from '../services/reportService.js';
+import { getRunAhead } from '../services/runAheadService.js';
 import {
   PlannedWorkoutNotFoundError,
   getSessionAdjustment,
@@ -33,6 +34,7 @@ vi.mock('../services/exerciseAlternativesService.js', () => ({
 vi.mock('../services/muscleRecoveryService.js', () => ({
   loadMuscleRecovery: vi.fn(),
 }));
+vi.mock('../services/runAheadService.js', () => ({ getRunAhead: vi.fn() }));
 vi.mock('../services/reportService.js', () => ({
   buildFitnessFatigue: vi.fn(),
 }));
@@ -48,6 +50,8 @@ const MUSCLES: Record<string, string> = {
   curl: 'biceps',
   shrug: 'traps',
   press: 'shoulders',
+  squat: 'quadriceps',
+  rdl: 'hamstrings',
 };
 
 function exercise(name: string, id: number): WorkoutPresetExerciseResponse {
@@ -81,6 +85,11 @@ const presets: Record<number, object> = {
     exercises: ['bench', 'row', 'calf', 'curl'].map(exercise),
   },
   2: { id: 2, workout_format: 'standard', exercises: ['press'].map(exercise) },
+  4: {
+    id: 4,
+    workout_format: 'standard',
+    exercises: ['squat', 'bench', 'rdl'].map(exercise),
+  },
   3: { id: 3, workout_format: 'emom', exercises: ['bench'].map(exercise) },
 };
 
@@ -93,6 +102,7 @@ function performed(
     category: 'strength',
     modality: 'weight_reps',
     primary_muscles: ['traps'],
+    secondary_muscles: [],
     equipment: ['barbell'],
     source: 'Sparky',
     edited: true,
@@ -133,6 +143,7 @@ describe('getSessionAdjustment', () => {
         category: 'strength',
         modality: 'weight_reps',
         primary_muscles: [MUSCLES[id] ?? ''],
+        secondary_muscles: [],
         equipment: ['barbell'],
       }))
     );
@@ -198,6 +209,41 @@ describe('getSessionAdjustment', () => {
     ]);
     const result = await adjust({ workout_preset_id: 1 });
     expect(result.changes[0]?.kind).toBe('skip');
+  });
+
+  describe('a run ahead', () => {
+    const reasons = async (actor: string, presetId = 4) =>
+      (
+        await getSessionAdjustment(
+          'owner-1',
+          actor,
+          { workout_preset_id: presetId },
+          NOW
+        )
+      ).changes.map((c) => c.reason);
+    beforeEach(() => {
+      vi.mocked(getRunAhead).mockResolvedValue({ kind: 'long', days_ahead: 1 });
+    });
+
+    it('suggests lighter legs to the owner', async () => {
+      expect(await reasons('owner-1')).toEqual(['run_ahead', 'run_ahead']);
+      expect(getRunAhead).toHaveBeenCalledWith('owner-1', '2026-12-20');
+    });
+
+    it('is neither read nor hinted at for someone acting for them', async () => {
+      expect(await reasons('delegate-1')).toEqual([]);
+      expect(getRunAhead).not.toHaveBeenCalled();
+    });
+
+    it('is not looked up without a heavy leg session', async () => {
+      await reasons('owner-1', 1);
+      expect(getRunAhead).not.toHaveBeenCalled();
+    });
+
+    it('keeps the other suggestions when it cannot be read', async () => {
+      vi.mocked(getRunAhead).mockRejectedValue(new Error('boom'));
+      expect(await reasons('owner-1')).toEqual([]);
+    });
   });
 
   describe('low readiness', () => {

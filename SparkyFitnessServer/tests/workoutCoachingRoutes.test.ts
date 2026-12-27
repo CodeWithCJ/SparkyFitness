@@ -327,6 +327,7 @@ describe('session adjustment', () => {
         replacement: null,
         sets: null,
         planned_sets: null,
+        run: null,
       },
     ],
     fits_time: null,

@@ -353,9 +353,11 @@ function formatSessionAdjustment(
     const reason =
       change.reason === 'short_on_time'
         ? 'short on time'
-        : change.reason === 'low_readiness'
-          ? 'Recovery score is low today'
-          : `${change.muscle} still tired${change.cause ? ` from ${change.cause}` : ''}`;
+        : change.run
+          ? `fresh legs for the ${change.run.kind} run ${['today', 'tomorrow', 'in two days'][change.run.days_ahead]}`
+          : change.reason === 'low_readiness'
+            ? 'Recovery score is low today'
+            : `${change.muscle} still tired${change.cause ? ` from ${change.cause}` : ''}`;
     if (change.kind === 'fewer_sets') {
       return `- **${change.exercise_name}**: ${change.sets} working sets instead of ${change.planned_sets} (${reason})`;
     }

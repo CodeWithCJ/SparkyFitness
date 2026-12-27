@@ -227,6 +227,8 @@ export interface PlanSlot {
   plannedMinutes: number | null;
   /** Entries carrying one of these were logged as this item. */
   linkKeys: string[];
+  /** A hard run, or a session with many leg sets (see `trainingConflicts.ts`). */
+  demanding?: boolean;
 }
 
 const hasHeartRate = (bpm: number | null) =>
@@ -557,6 +559,8 @@ export interface ProgramPlanInput {
   next: number;
   /** Planned minutes of each workout, by index. */
   minutes: readonly number[];
+  /** Whether each workout is a hard run, by index. */
+  hard?: readonly boolean[];
   schedule: ProgramSchedule;
   /** The local day a program workout was last completed. */
   doneDay: string | null;
@@ -594,6 +598,7 @@ export function programSlots(
     workoutNumber: index + 1,
     plannedMinutes: input.minutes[index] ?? null,
     linkKeys: [`runProgram:${index}`],
+    demanding: input.hard?.[index] ?? false,
   });
   const slots: PlanSlot[] = [];
 

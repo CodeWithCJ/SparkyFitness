@@ -15382,6 +15382,10 @@
     "reasons": {
       "time": "To fit your time",
       "lowReadiness": "Your Recovery score is low today",
+      "longRunToday": "Keeps your legs fresh for today's long run",
+      "longRunTomorrow": "Keeps your legs fresh for tomorrow's long run",
+      "hardRunTomorrow": "Keeps your legs fresh for tomorrow's hard run",
+      "hardRunInTwoDays": "Keeps your legs fresh for the hard run in two days",
       "tired": "{{muscle}}: still tired",
       "tiredRunning": "{{muscle}}: still tired from running",
       "tiredLifting": "{{muscle}}: still tired from lifting"

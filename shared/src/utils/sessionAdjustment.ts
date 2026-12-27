@@ -7,6 +7,7 @@ import {
 import type {
   MuscleRecoveryLabel,
   MuscleRecoveryResponse,
+  RunAhead,
   SessionAdjustmentChange,
 } from '../schemas/api/WorkoutCoaching.api.zod.ts';
 import { isWarmupOrDropSetType, isWarmupSetType } from './dropSetCalculator.ts';
@@ -15,12 +16,14 @@ import {
   type ExerciseModality,
 } from '../constants/exercise.ts';
 import { WEEKLY_HARD_SETS_MIN } from './muscleVolume.ts';
+import { HEAVY_LEG_SETS, plannedLegSets } from './trainingConflicts.ts';
 import { estimateMinutesForSets, setsForMinutes } from './workoutTrainer.ts';
 
 /**
  * Suggested changes to one planned session (a single saved workout): replace,
  * skip or shorten an exercise whose main muscle is still tired, and do fewer
- * sets of the accessories or skip them when time is short. On a day the
+ * sets of the accessories or skip them when time is short. Heavy leg work close
+ * to a long or hard planned run gets fewer sets, to keep the legs fresh. On a day the
  * Recovery score is low, what is left gets fewer sets too. Rules only, and only suggestions: nothing here is saved, and
  * the saved workout never changes. A change names the exercise by its position
  * in the saved workout, so any of them can be undone on its own.
@@ -32,6 +35,11 @@ export const ADJUSTMENT_MAIN_LIFTS = 2;
 export const ADJUSTMENT_MIN_EXERCISES = 3;
 /** An exercise done with fewer sets keeps at least this many. */
 export const ADJUSTMENT_MIN_SETS = 2;
+/** The share of its sets a leg exercise keeps ahead of a planned run. */
+export const RUN_AHEAD_SET_SHARE: Record<RunAhead['kind'], number> = {
+  long: 1 / 2,
+  hard: 2 / 3,
+};
 /** The share of its sets an exercise keeps on a day of low readiness. */
 export const LOW_READINESS_SET_SHARE = 2 / 3;
 
@@ -40,6 +48,7 @@ export interface AdjustableExercise {
   exercise_id: string;
   exercise_name: string;
   primary_muscles: readonly string[];
+  secondary_muscles?: readonly string[];
   equipment: readonly string[];
   modality: ExerciseModality;
   progression_mode?: string | null;
@@ -61,6 +70,8 @@ export interface SessionAdjustmentInput<T> {
   /** Hard sets per muscle in the last week. */
   weeklySets: Readonly<Record<string, number>>;
   minutes?: number | null;
+  /** The planned run a heavy leg day would get in the way of. Owner only. */
+  runAhead?: RunAhead | null;
   /** Today's Recovery score is low. Only ever set for the owner. */
   lowReadiness?: boolean;
 }
@@ -89,6 +100,31 @@ function goalSetCount(sets: readonly TypedSet[]): number {
   return sets.filter((set) => !isWarmupOrDropSetType(set.set_type)).length;
 }
 
+function shareOfSets(planned: number, share: number): number {
+  return Math.max(ADJUSTMENT_MIN_SETS, Math.ceil(planned * share));
+}
+
+/** Working sets for the big leg muscles, as the training conflicts count them. */
+export function sessionLegSets(
+  exercises: readonly Pick<
+    AdjustableExercise,
+    'primary_muscles' | 'secondary_muscles' | 'sets'
+  >[]
+): number {
+  return plannedLegSets(
+    exercises.map((exercise) => ({
+      primary_muscles: exercise.primary_muscles,
+      secondary_muscles: exercise.secondary_muscles ?? [],
+      set_types: exercise.sets.map((set) => set.set_type ?? null),
+    }))
+  );
+}
+
+/** An exercise that works the big leg muscles first of all. */
+function isLegLift(exercise: AdjustableExercise): boolean {
+  return sessionLegSets([{ ...exercise, secondary_muscles: [] }]) > 0;
+}
+
 /** The first `count` goal sets with their drop sets, and every warm-up. */
 function keepSets<S extends TypedSet>(sets: readonly S[], count: number): S[] {
   let seen = 0;
@@ -110,6 +146,7 @@ export function planSessionAdjustment<T>({
   recovery,
   weeklySets,
   minutes,
+  runAhead = null,
   lowReadiness = false,
 }: SessionAdjustmentInput<T>): SessionAdjustmentPlan<T> {
   const rows = new Map(recovery.muscles.map((row) => [row.muscle, row]));
@@ -137,11 +174,15 @@ export function planSessionAdjustment<T>({
   const shorten = (
     position: number,
     count: number,
-    why: Pick<Change<T>, 'reason' | 'muscle' | 'cause'>
+    why: Pick<Change<T>, 'reason'> &
+      Partial<Pick<Change<T>, 'muscle' | 'cause' | 'run'>>
   ) => {
     const exercise = exercises[position]!;
     setCounts[position] = setsWhenKept(exercise, count);
     changes.set(position, {
+      muscle: null,
+      cause: null,
+      run: null,
       ...why,
       position,
       exercise_id: exercise.exercise_id,
@@ -168,6 +209,7 @@ export function planSessionAdjustment<T>({
         const equipment = normalizeEquipmentList([...exercise.equipment]);
         const fitsSession =
           !used.has(exercise.exercise_id) &&
+          !(runAhead && isLegLift(exercise)) &&
           exercise.modality === original.modality &&
           workingSets(exercise) > 0 &&
           muscles.length > 0 &&
@@ -198,6 +240,7 @@ export function planSessionAdjustment<T>({
       reason: 'muscle_tired' as const,
       muscle,
       cause: rows.get(muscle)?.cause ?? null,
+      run: null,
       sets: null,
       planned_sets: null,
     };
@@ -216,11 +259,7 @@ export function planSessionAdjustment<T>({
       (position < ADJUSTMENT_MAIN_LIFTS || remaining <= minimum)
     ) {
       const planned = goalSetCount(exercise.sets);
-      shorten(
-        position,
-        Math.max(ADJUSTMENT_MIN_SETS, Math.ceil(planned / 2)),
-        base
-      );
+      shorten(position, shareOfSets(planned, 1 / 2), base);
     } else if (remaining > minimum) {
       remaining -= 1;
       setCounts[position] = 0;
@@ -228,17 +267,45 @@ export function planSessionAdjustment<T>({
     }
   });
 
+  // Legs for the run: only when what is left is still a heavy leg session.
+  if (
+    runAhead &&
+    sessionLegSets(
+      exercises.flatMap((exercise, position) => {
+        const change = changes.get(position);
+        if (!change) return [exercise];
+        return change.sets === null
+          ? []
+          : [{ ...exercise, sets: keepSets(exercise.sets, change.sets) }];
+      })
+    ) >= HEAVY_LEG_SETS
+  ) {
+    exercises.forEach((exercise, position) => {
+      if (
+        !isLegLift(exercise) ||
+        changes.has(position) ||
+        !canShorten(exercise)
+      )
+        return;
+      shorten(
+        position,
+        shareOfSets(
+          goalSetCount(exercise.sets),
+          RUN_AHEAD_SET_SHARE[runAhead.kind]
+        ),
+        { reason: 'run_ahead', run: runAhead }
+      );
+    });
+  }
+
   // Holding back: a little less of everything not already changed.
   if (lowReadiness) {
     exercises.forEach((exercise, position) => {
       if (changes.has(position) || !canShorten(exercise)) return;
       shorten(
         position,
-        Math.max(
-          ADJUSTMENT_MIN_SETS,
-          Math.ceil(goalSetCount(exercise.sets) * LOW_READINESS_SET_SHARE)
-        ),
-        { reason: 'low_readiness', muscle: null, cause: null }
+        shareOfSets(goalSetCount(exercise.sets), LOW_READINESS_SET_SHARE),
+        { reason: 'low_readiness' }
       );
     });
   }
@@ -248,7 +315,8 @@ export function planSessionAdjustment<T>({
     const change = changes.get(position);
     return (
       position >= ADJUSTMENT_MAIN_LIFTS &&
-      (!change || change.reason === 'low_readiness') &&
+      (!change ||
+        (change.kind === 'fewer_sets' && change.reason !== 'muscle_tired')) &&
       canShorten(exercises[position]!)
     );
   };
@@ -266,11 +334,7 @@ export function planSessionAdjustment<T>({
       let count = changes.get(position)?.sets ?? goalSetCount(exercise.sets);
       while (count > ADJUSTMENT_MIN_SETS && total() > limit) {
         count -= 1;
-        shorten(position, count, {
-          reason: 'short_on_time',
-          muscle: null,
-          cause: null,
-        });
+        shorten(position, count, { reason: 'short_on_time' });
       }
     }
   };
@@ -310,6 +374,7 @@ export function planSessionAdjustment<T>({
         reason: 'short_on_time',
         muscle: null,
         cause: null,
+        run: null,
         replacement: null,
         sets: null,
         planned_sets: null,

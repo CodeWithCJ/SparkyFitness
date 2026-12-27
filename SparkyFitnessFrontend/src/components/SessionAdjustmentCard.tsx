@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import type { SessionAdjustmentChange } from '@workspace/shared';
+import type { RunAhead, SessionAdjustmentChange } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import {
   useSessionAdjustment,
@@ -11,10 +11,34 @@ import { localizeMuscle } from '@/utils/exerciseTaxonomy';
 
 const MINUTE_CHOICES = [20, 30, 45, 60] as const;
 
+function runReasonText(t: TFunction, run: RunAhead): string {
+  if (run.kind === 'long') {
+    return run.days_ahead === 0
+      ? t(
+          'sessionAdjustment.reasons.longRunToday',
+          "Keeps your legs fresh for today's long run"
+        )
+      : t(
+          'sessionAdjustment.reasons.longRunTomorrow',
+          "Keeps your legs fresh for tomorrow's long run"
+        );
+  }
+  return run.days_ahead === 1
+    ? t(
+        'sessionAdjustment.reasons.hardRunTomorrow',
+        "Keeps your legs fresh for tomorrow's hard run"
+      )
+    : t(
+        'sessionAdjustment.reasons.hardRunInTwoDays',
+        'Keeps your legs fresh for the hard run in two days'
+      );
+}
+
 function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
   if (change.reason === 'short_on_time') {
     return t('sessionAdjustment.reasons.time', 'To fit your time');
   }
+  if (change.run) return runReasonText(t, change.run);
   if (change.reason === 'low_readiness') {
     return t(
       'sessionAdjustment.reasons.lowReadiness',

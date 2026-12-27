@@ -1536,6 +1536,7 @@ describe('adjustPreset', () => {
       cause: null,
       sets: null,
       planned_sets: null,
+      run: null,
     };
     const adjusted = adjustPreset(preset, [
       {
@@ -1588,6 +1589,7 @@ describe('adjustPreset', () => {
           replacement: null,
           sets: 2,
           planned_sets: 4,
+          run: null,
         },
       ]
     );

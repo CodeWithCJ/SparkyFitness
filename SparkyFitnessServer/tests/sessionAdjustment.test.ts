@@ -212,6 +212,88 @@ describe('planSessionAdjustment', () => {
     ]);
   });
 
+  describe('close to a planned run', () => {
+    const LEG_DAY = [
+      lift('squat', 'quadriceps', { count: 5 }),
+      lift('bench', 'chest'),
+      lift('rdl', 'hamstrings', { count: 4 }),
+      lift('curl', 'biceps'),
+    ];
+    const long = { kind: 'long', days_ahead: 1 } as const;
+    const hard = { kind: 'hard', days_ahead: 2 } as const;
+    const sets = (result: ReturnType<typeof plan>) =>
+      result.changes.map((c) => [c.position, c.kind, c.reason, c.sets]);
+
+    it('halves the leg lifts before a long run and nothing else', () => {
+      const result = plan({ exercises: LEG_DAY, runAhead: long });
+      expect(sets(result)).toEqual([
+        [0, 'fewer_sets', 'run_ahead', 3],
+        [2, 'fewer_sets', 'run_ahead', 2],
+      ]);
+      expect(result.changes[0]?.run).toEqual(long);
+    });
+
+    it('takes off a third before a hard one', () => {
+      expect(sets(plan({ exercises: LEG_DAY, runAhead: hard }))).toEqual([
+        [0, 'fewer_sets', 'run_ahead', 4],
+        [2, 'fewer_sets', 'run_ahead', 3],
+      ]);
+    });
+
+    it('leaves a light leg day, and one already lightened, alone', () => {
+      expect(plan({ runAhead: long }).changes).toEqual([]);
+      expect(
+        sets(
+          plan({
+            exercises: LEG_DAY,
+            runAhead: long,
+            recovery: recovery({ quadriceps: 'tired' }),
+          })
+        )
+      ).toEqual([
+        [0, 'fewer_sets', 'muscle_tired', 3],
+        [2, 'fewer_sets', 'run_ahead', 2],
+      ]);
+      expect(
+        sets(
+          plan({
+            exercises: LEG_DAY,
+            runAhead: long,
+            recovery: recovery({ hamstrings: 'tired' }),
+          })
+        )
+      ).toEqual([[2, 'skip', 'muscle_tired', null]]);
+    });
+
+    it('never swaps in more leg work or changes a fixed 5x5', () => {
+      const exercises = [
+        { ...LEG_DAY[0]!, progression_mode: 'fixed' },
+        ...LEG_DAY.slice(1),
+      ];
+      expect(
+        summary(
+          plan({
+            exercises,
+            runAhead: long,
+            recovery: recovery({ hamstrings: 'tired' }),
+            candidates: [candidate(lift('hip thrust', 'glutes'))],
+          })
+        )
+      ).toEqual([[2, 'skip', 'muscle_tired', null]]);
+    });
+
+    it('goes before low readiness, which takes the rest', () => {
+      expect(
+        sets(plan({ exercises: LEG_DAY, runAhead: long, lowReadiness: true }))
+      ).toEqual([
+        [0, 'fewer_sets', 'run_ahead', 3],
+        [1, 'fewer_sets', 'low_readiness', 2],
+        [2, 'fewer_sets', 'run_ahead', 2],
+        [3, 'fewer_sets', 'low_readiness', 2],
+      ]);
+    });
+  });
+
   describe('on a day of low readiness', () => {
     const sets = (result: ReturnType<typeof plan>) =>
       result.changes.map((c) => [c.position, c.kind, c.reason, c.sets]);

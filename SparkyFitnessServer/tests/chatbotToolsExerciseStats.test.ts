@@ -625,6 +625,7 @@ describe('sparky_get_exercise_stats', () => {
             replacement: null,
             sets: null,
             planned_sets: null,
+            run: null,
           },
           {
             position: 3,
@@ -637,6 +638,7 @@ describe('sparky_get_exercise_stats', () => {
             replacement: null,
             sets: 2,
             planned_sets: 4,
+            run: null,
           },
           {
             position: 0,
@@ -649,6 +651,7 @@ describe('sparky_get_exercise_stats', () => {
             replacement: null,
             sets: 3,
             planned_sets: 4,
+            run: null,
           },
         ],
         fits_time: false,

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, Text, View } from 'react-native';
-import type { SessionAdjustmentChange } from '@workspace/shared';
+import type { RunAhead, SessionAdjustmentChange } from '@workspace/shared';
 import {
   useSessionAdjustment,
   type SessionAdjustmentTarget,
@@ -12,12 +12,32 @@ import Button from './ui/Button';
 
 const MINUTE_CHOICES = [20, 30, 45, 60] as const;
 
+function runReasonText(t: TFunction, run: RunAhead): string {
+  if (run.kind === 'long') {
+    return run.days_ahead === 0
+      ? t('sessionAdjustment.reasons.longRunToday', {
+          defaultValue: "Keeps your legs fresh for today's long run",
+        })
+      : t('sessionAdjustment.reasons.longRunTomorrow', {
+          defaultValue: "Keeps your legs fresh for tomorrow's long run",
+        });
+  }
+  return run.days_ahead === 1
+    ? t('sessionAdjustment.reasons.hardRunTomorrow', {
+        defaultValue: "Keeps your legs fresh for tomorrow's hard run",
+      })
+    : t('sessionAdjustment.reasons.hardRunInTwoDays', {
+        defaultValue: 'Keeps your legs fresh for the hard run in two days',
+      });
+}
+
 function reasonText(t: TFunction, change: SessionAdjustmentChange): string {
   if (change.reason === 'short_on_time') {
     return t('sessionAdjustment.reasons.time', {
       defaultValue: 'To fit your time',
     });
   }
+  if (change.run) return runReasonText(t, change.run);
   if (change.reason === 'low_readiness') {
     return t('sessionAdjustment.reasons.lowReadiness', {
       defaultValue: 'Your Recovery score is low today',

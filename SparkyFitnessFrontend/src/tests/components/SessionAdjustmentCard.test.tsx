@@ -36,6 +36,7 @@ const change = (
   replacement: null,
   sets: null,
   planned_sets: null,
+  run: null,
   ...overrides,
 });
 
@@ -92,6 +93,29 @@ describe('SessionAdjustmentCard', () => {
     expect(screen.getByText('Lift 2: 2 sets instead of 4')).toBeInTheDocument();
   });
 
+  it.each([
+    ['long', 0, "Keeps your legs fresh for today's long run"],
+    ['long', 1, "Keeps your legs fresh for tomorrow's long run"],
+    ['hard', 1, "Keeps your legs fresh for tomorrow's hard run"],
+    ['hard', 2, 'Keeps your legs fresh for the hard run in two days'],
+  ] as const)('names the %s run %i days ahead', (kind, days_ahead, text) => {
+    answer({
+      changes: [
+        change(0, {
+          kind: 'fewer_sets',
+          reason: 'run_ahead',
+          muscle: null,
+          cause: null,
+          run: { kind, days_ahead },
+          sets: 2,
+          planned_sets: 4,
+        }),
+      ],
+    });
+    render(<Host />);
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
   it('says when a low Recovery score is the reason', () => {
     answer({
       changes: [
@@ -102,6 +126,7 @@ describe('SessionAdjustmentCard', () => {
           cause: null,
           sets: 3,
           planned_sets: 4,
+          run: null,
         }),
       ],
     });

@@ -25,6 +25,7 @@ export interface ExerciseFacts {
   category: string | null;
   modality: string | null;
   primary_muscles: string[];
+  secondary_muscles: string[];
   equipment: string[];
 }
 
@@ -47,8 +48,12 @@ export interface PerformedExerciseRow extends ExerciseFacts {
 
 type RawFacts<T extends ExerciseFacts> = Omit<
   T,
-  'primary_muscles' | 'equipment'
-> & { primary_muscles: string | null; equipment: string | null };
+  'primary_muscles' | 'secondary_muscles' | 'equipment'
+> & {
+  primary_muscles: string | null;
+  secondary_muscles: string | null;
+  equipment: string | null;
+};
 
 function mapFacts<T extends ExerciseFacts>(row: RawFacts<T>): T {
   const names = (value: string | null, field: string) =>
@@ -58,6 +63,7 @@ function mapFacts<T extends ExerciseFacts>(row: RawFacts<T>): T {
   return {
     ...row,
     primary_muscles: names(row.primary_muscles, 'primary_muscles'),
+    secondary_muscles: names(row.secondary_muscles, 'secondary_muscles'),
     equipment: names(row.equipment, 'equipment'),
   } as T;
 }
@@ -131,7 +137,7 @@ export async function getExerciseFacts(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      `SELECT id, category, modality, primary_muscles, equipment
+      `SELECT id, category, modality, primary_muscles, secondary_muscles, equipment
          FROM exercises
         WHERE id = ANY($1::uuid[])`,
       [exerciseIds]
@@ -154,7 +160,8 @@ export async function getPerformedExercises(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      `SELECT x.id, x.name, x.category, x.modality, x.primary_muscles, x.equipment,
+      `SELECT x.id, x.name, x.category, x.modality, x.primary_muscles,
+              x.secondary_muscles, x.equipment,
               ee.source,
               ${plannedEntryEditedSql('ee')} AS edited,
               CASE WHEN epe.id IS NULL THEN NULL
