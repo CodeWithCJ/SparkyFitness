@@ -537,6 +537,58 @@ describe('DailyScoresDashboardCard', () => {
     expect(screen.getByText('Could not load your daily scores.')).toBeTruthy();
   });
 
+  it('uses the seven-night recovery on a future Dashboard date', () => {
+    const date = '2026-11-03';
+    useDiaryDateStore.getState().setSelectedDate(date);
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: scores({ date }),
+      isLoading: false,
+      isError: false,
+    });
+    jest.mocked(useMorningRecovery).mockReturnValue({
+      ...legacyMorning,
+      isFuture: true,
+      isUnsupported: false,
+      rows: [
+        {
+          date,
+          source: 'healthkit',
+          score: 53,
+          morning: {
+            state: 'fixed',
+            score: 45,
+            fixedAt: null,
+            point: {
+              source: 'healthkit',
+              nightInputs: {
+                wakeAt: '2026-11-03T06:00:00Z',
+                hrv: 55,
+                rhr: 60,
+                wrist: null,
+                resp: null,
+                spo2: null,
+                sleepMinutes: 459,
+                sleepGoalMinutes: 480,
+              },
+            },
+          },
+        },
+      ],
+    });
+
+    render(<DailyScoresDashboardCard />);
+
+    expect(useMorningRecovery).toHaveBeenCalledWith(
+      date,
+      7,
+      expect.any(Boolean)
+    );
+    expect(screen.getByText('7-night recovery')).toBeTruthy();
+    expect(screen.getByText('72')).toBeTruthy();
+    expect(screen.queryByText('Awaiting data')).toBeNull();
+    expect(screen.queryByTestId('recovery-status-overview')).toBeNull();
+  });
+
   it("shows the Dashboard's day and opens the details on it", () => {
     jest.mocked(useDailyScores).mockReturnValue({
       scores: scores(),

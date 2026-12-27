@@ -170,7 +170,13 @@ export async function finalizeNativeRecoveryV4(userId: string, date: string) {
     nightInputs: nightInputs(night, measurements),
   };
   if (
-    (await saveRecoveryV4Morning(userId, snapshot, revision, timeZone)) ||
+    (await saveRecoveryV4Morning(
+      userId,
+      snapshot,
+      revision,
+      timeZone,
+      night?.sleepProvenance
+    )) ||
     (await getRecoveryV4Mornings(userId, date, date)).length
   ) {
     return { state: 'fixed' as const, readyAt: null };

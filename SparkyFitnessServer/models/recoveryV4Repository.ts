@@ -7,6 +7,7 @@ import {
 import { withClient } from '../db/clientScope.js';
 
 interface SleepRow {
+  id?: string;
   date: string;
   source: string;
   bedtime: Date;
@@ -34,6 +35,7 @@ interface SleepRow {
 export interface RecoveryV4NightObservation extends NativeRecoveryNight {
   wakeAt: Date;
   sleepChangedAt: Date | null;
+  sleepProvenance?: { entryIds: string[]; start: Date; end: Date };
   daily?: HealthKitDailyVitals;
 }
 
@@ -287,6 +289,9 @@ function mainNight(rows: SleepRow[]) {
     bedtime: new Date(first.bounds[0]),
     wake_time: new Date(wake),
     changed_at: changedAt,
+    entryIds: [
+      ...new Set(cluster.flatMap(({ row }) => (row.id ? [row.id] : []))),
+    ],
     sleepMinutes:
       duration > 0 && duration <= oneDay ? Math.round(duration / 60000) : null,
     hrv: vitalAnchor?.hrv ?? null,
@@ -399,6 +404,11 @@ export function prepareRecoveryV4Nights(
       mainNightCandidate: candidates.has(row),
       wakeAt: row.wake_time,
       sleepChangedAt: row.changed_at ?? null,
+      sleepProvenance: {
+        entryIds: row.entryIds,
+        start: row.bedtime,
+        end: row.wake_time,
+      },
       wrist: healthKitWristTemperature(wristByDay.get(row.date), row),
       resp: row.resp,
       spo2: row.spo2,
@@ -422,7 +432,7 @@ export async function getRecoveryV4Nights(
 ): Promise<RecoveryV4NightObservation[]> {
   return withClient({ targetUserId: userId }, async (client) => {
     const { rows } = await client.query<SleepRow>(
-      `SELECT n.entry_date AS date, n.source, n.bedtime, n.wake_time,
+      `SELECT n.id, n.entry_date AS date, n.source, n.bedtime, n.wake_time,
               n.avg_overnight_hrv AS hrv, n.resting_heart_rate AS rhr,
               n.average_respiration_value AS resp, n.average_spo2_value AS spo2,
               n.deep_sleep_seconds, n.light_sleep_seconds, n.rem_sleep_seconds,

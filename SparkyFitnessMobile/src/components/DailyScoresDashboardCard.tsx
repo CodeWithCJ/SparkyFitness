@@ -58,7 +58,10 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
   const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
-  const morningDay = morning.rows?.find((row) => row.date === scores.date);
+  const useLegacyRecovery = morning.isFuture || morning.isUnsupported;
+  const morningDay = useLegacyRecovery
+    ? undefined
+    : morning.rows?.find((row) => row.date === scores.date);
   const morningScore = morningRecoveryScore(morningDay);
   const morningLabel = morningRecoverySubLabel(t, morningDay, morning);
 
@@ -69,11 +72,11 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const cards = [
     {
       key: 'recovery',
-      label: recoveryTitle(t, morning.isUnsupported),
-      value: morning.isUnsupported ? recovery.score : morningScore,
+      label: recoveryTitle(t, useLegacyRecovery),
+      value: useLegacyRecovery ? recovery.score : morningScore,
       color: recoveryColor,
       surface: 'bg-daily-score-recovery-surface',
-      sub: morning.isUnsupported
+      sub: useLegacyRecovery
         ? recovery.score === null
           ? recoverySubLabel(t, recovery)
           : morningRecoveryAssessment(t, recovery.score)
@@ -176,7 +179,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
             >
               <DailyScoreSummary
                 title={
-                  inline && card.key === 'recovery' && !morning.isUnsupported
+                  inline && card.key === 'recovery' && !useLegacyRecovery
                     ? t('dailyScores.recovery', { defaultValue: 'Recovery' })
                     : card.label
                 }

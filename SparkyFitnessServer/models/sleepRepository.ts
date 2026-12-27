@@ -1,5 +1,9 @@
 import { getClient } from '../db/poolManager.js';
-import { withTransaction } from '../db/clientScope.js';
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
+import {
+  assertRecoveryV4SnapshotPolicies,
+  lockRecoveryV4Snapshots,
+} from './recoveryV4MorningRepository.js';
 import { log } from '../config/logging.js';
 import { rescoreSleepEntry } from './sleepScoreRepository.js';
 import {
@@ -66,7 +70,7 @@ export interface SleepEntryUpsertOptions {
   // update) turns this off to avoid scoring the same night twice.
   rescore?: boolean;
   // The sync processor recomputes these fields from merged, persistent stages
-  // immediately afterwards. A partial payload must not temporarily replace them.
+  // in the same transaction. An identical replay must not bump updated_at.
   deferStageAggregates?: boolean;
   // When true, the write is always a new session of its night and source,
   // never matched to a stored one. For a source that clears a night before
@@ -118,7 +122,7 @@ const SAME_SESSION_SQL = `SELECT id, duration_in_seconds
  */
 /** The transaction-scoped lock on one night and source that every session write takes. */
 async function lockSleepNight(
-  client: Awaited<ReturnType<typeof getClient>>,
+  client: TransactionClient,
   userId: string,
   entryDate: string,
   source: string
@@ -130,7 +134,7 @@ async function lockSleepNight(
 }
 
 async function findSameSessionEntryId(
-  client: Awaited<ReturnType<typeof getClient>>,
+  client: TransactionClient,
   userId: string,
   entryDate: string,
   source: string,
@@ -179,16 +183,15 @@ async function findSameSessionEntry(
   }
 }
 
-async function upsertSleepEntryUnscored(
+async function upsertSleepEntry(
   userId: string,
   _actingUserId: string,
   sleepEntryData: SleepEntryUpsertInput,
-  options: SleepEntryUpsertOptions = {}
+  options: SleepEntryUpsertOptions = {},
+  client?: TransactionClient
 ): Promise<{ id: string; created: boolean } & Record<string, unknown>> {
   const keepBiometrics = options.keepExistingBiometrics === true;
-  const client = await getClient(userId);
-  try {
-    await client.query('BEGIN');
+  const save = async (client: TransactionClient) => {
     const {
       id, // Optional: if provided, attempt to update
       entry_date,
@@ -385,15 +388,12 @@ async function upsertSleepEntryUnscored(
       sleepEntryId = insertResult.rows[0].id;
       log('info', `Saved sleep entry ${sleepEntryId} for user ${userId}.`);
     }
-    await client.query('COMMIT');
     return { ...sleepEntryData, id: sleepEntryId as string, created };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    log('error', `Error upserting sleep entry for user ${userId}: `, error);
-    throw error;
-  } finally {
-    client.release();
-  }
+  };
+  if (client) return save(client);
+  const result = await withTransaction({ targetUserId: userId }, save);
+  if (options.rescore !== false) await rescoreSleepEntry(userId, result.id);
+  return result;
 }
 
 function normalizeSleepStageEventData(
@@ -420,7 +420,7 @@ function normalizeSleepStageEventData(
 }
 
 async function upsertSleepStageEventWithClient(
-  client: Awaited<ReturnType<typeof getClient>>,
+  client: TransactionClient,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -557,7 +557,7 @@ async function upsertSleepStageEvent(
 }
 
 async function deleteSupersededSleepStagesWithClient(
-  client: Awaited<ReturnType<typeof getClient>>,
+  client: TransactionClient,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -586,7 +586,12 @@ async function deleteSupersededSleepStagesWithClient(
   const keptKeys = new Set(
     keptStarts.map((start, index) => `${start}|${keptEnds[index]}`)
   );
-  const crossing = await client.query(
+  const crossing = await client.query<{
+    id: string;
+    stage_type: string;
+    start_time: Date | string;
+    end_time: Date | string;
+  }>(
     `SELECT id, stage_type, start_time, end_time
      FROM sleep_entry_stages
      WHERE entry_id = $1
@@ -677,16 +682,15 @@ async function mergeSleepStageEvents(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sleepStageEvents: any[],
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any = null
+  actingUserId: any = null,
+  client?: TransactionClient
 ) {
   // Guard at the module boundary: an empty payload window would collapse to
   // Math.min(...[]) = Infinity → Invalid Date → confusing SQL failure.
   if (!Array.isArray(sleepStageEvents) || sleepStageEvents.length === 0) {
     return [];
   }
-  const client = await getClient(userId);
-  try {
-    await client.query('BEGIN');
+  const merge = async (client: TransactionClient) => {
     // Serialize stage changes in parent-first order, just like edits and deletion.
     await client.query(
       'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
@@ -718,19 +722,11 @@ async function mergeSleepStageEvents(
         )
       );
     }
-    await client.query('COMMIT');
     return results;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    log(
-      'error',
-      `Error merging sleep stage events for entry ${entryId}: `,
-      error
-    );
-    throw error;
-  } finally {
-    client.release();
-  }
+  };
+  return client
+    ? merge(client)
+    : withTransaction({ targetUserId: userId }, merge);
 }
 
 /**
@@ -746,74 +742,49 @@ async function removeSessionStagesFromSiblingEntries(
   entryDate: string,
   source: string,
   windowStart: Date | string,
-  windowEnd: Date | string
+  windowEnd: Date | string,
+  client: TransactionClient
 ): Promise<string[]> {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `DELETE FROM sleep_entry_stages stage
-       USING sleep_entries sibling
+  const result = await client.query<{ entry_id: string }>(
+    `DELETE FROM sleep_entry_stages stage
+       USING (
+         SELECT id FROM sleep_entries
+         WHERE user_id = $1 AND entry_date = $2 AND source = $3 AND id <> $4
+         ORDER BY id FOR UPDATE
+       ) sibling
        WHERE stage.entry_id = sibling.id
-         AND sibling.user_id = $1
-         AND sibling.entry_date = $2
-         AND sibling.source = $3
-         AND sibling.id <> $4
          AND stage.start_time >= $5::timestamptz
          AND stage.end_time <= $6::timestamptz
        RETURNING stage.entry_id`,
-      [userId, entryDate, source, entryId, windowStart, windowEnd]
-    );
-    return [
-      ...new Set<string>(
-        result.rows.map((row: { entry_id: string }) => row.entry_id)
-      ),
-    ];
-  } catch (error) {
-    log(
-      'error',
-      `Error removing session stages from sibling sleep entries of ${entryId} for user ${userId}: `,
-      error
-    );
-    throw error;
-  } finally {
-    client.release();
-  }
+    [userId, entryDate, source, entryId, windowStart, windowEnd]
+  );
+  return [...new Set(result.rows.map((row) => row.entry_id))];
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getSleepStageEventsByEntryId(userId: any, entryId: any) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT id, stage_type, start_time, end_time, duration_in_seconds
+async function getSleepStageEventsByEntryId(
+  userId: string,
+  entryId: string,
+  client: TransactionClient
+) {
+  const result = await client.query<SleepStageEventInput>(
+    `SELECT id, stage_type, start_time, end_time, duration_in_seconds
        FROM sleep_entry_stages
        WHERE entry_id = $1 AND user_id = $2
        ORDER BY start_time ASC`,
-      [entryId, userId]
-    );
-    return result.rows;
-  } catch (error) {
-    log(
-      'error',
-      `Error fetching sleep stage events for entry ${entryId} for user ${userId}: `,
-      error
-    );
-    throw error;
-  } finally {
-    client.release();
-  }
+    [entryId, userId]
+  );
+  return result.rows;
 }
 
-async function updateSleepEntryAggregatesUnscored(
+async function updateSleepEntryAggregates(
   userId: string,
   entryId: string,
   actingUserId: string,
-  aggregates: SleepAggregatesInput
+  aggregates: SleepAggregatesInput,
+  client: TransactionClient
 ) {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `UPDATE sleep_entries
+  const result = await client.query(
+    `UPDATE sleep_entries
        SET bedtime = $3,
            wake_time = $4,
            duration_in_seconds = $5,
@@ -830,36 +801,26 @@ async function updateSleepEntryAggregatesUnscored(
              THEN CURRENT_TIMESTAMP ELSE updated_at END
        WHERE id = $1 AND user_id = $2
        RETURNING id`,
-      [
-        entryId,
-        userId,
-        aggregates.bedtime,
-        aggregates.wake_time,
-        aggregates.duration_in_seconds,
-        aggregates.time_asleep_in_seconds,
-        aggregates.deep_sleep_seconds,
-        aggregates.light_sleep_seconds,
-        aggregates.rem_sleep_seconds,
-        aggregates.awake_sleep_seconds,
-        actingUserId,
-      ]
+    [
+      entryId,
+      userId,
+      aggregates.bedtime,
+      aggregates.wake_time,
+      aggregates.duration_in_seconds,
+      aggregates.time_asleep_in_seconds,
+      aggregates.deep_sleep_seconds,
+      aggregates.light_sleep_seconds,
+      aggregates.rem_sleep_seconds,
+      aggregates.awake_sleep_seconds,
+      actingUserId,
+    ]
+  );
+  if (result.rows.length === 0) {
+    throw new Error(
+      `Sleep entry ${entryId} not found for user ${userId} during aggregate update.`
     );
-    if (result.rows.length === 0) {
-      throw new Error(
-        `Sleep entry ${entryId} not found for user ${userId} during aggregate update.`
-      );
-    }
-    return { id: result.rows[0].id, ...aggregates };
-  } catch (error) {
-    log(
-      'error',
-      `Error updating sleep entry aggregates for entry ${entryId} for user ${userId}: `,
-      error
-    );
-    throw error;
-  } finally {
-    client.release();
   }
+  return { id: result.rows[0].id, ...aggregates };
 }
 
 async function getSleepEntriesByUserIdAndDateRange(
@@ -1314,20 +1275,22 @@ async function getSleepEntriesWithAllDetailsByUserIdAndDateRange(
   }
 }
 async function deleteSleepEntry(userId: string, entryId: string) {
-  const client = await getClient(userId);
   try {
-    // The stage foreign key cascades in the same statement.
-    const deleteQuery = `
-            DELETE FROM sleep_entries
-            WHERE id = $1 AND user_id = $2
-            RETURNING id;
-        `;
-    const result = await client.query(deleteQuery, [entryId, userId]);
-    if (result.rows.length === 0) {
-      throw new Error(
-        `Sleep entry with ID ${entryId} not found for user ${userId}.`
+    await withTransaction({ targetUserId: userId }, async (client) => {
+      await lockRecoveryV4Snapshots(client, userId);
+      await assertRecoveryV4SnapshotPolicies(client);
+      // The stage cascade and explicit snapshot cleanup share this transaction.
+      await client.query("SET LOCAL sparky.explicit_sleep_deletion = 'on'");
+      const result = await client.query(
+        'DELETE FROM sleep_entries WHERE id = $1 AND user_id = $2 RETURNING id',
+        [entryId, userId]
       );
-    }
+      if (result.rows.length === 0) {
+        throw new Error(
+          `Sleep entry with ID ${entryId} not found for user ${userId}.`
+        );
+      }
+    });
     log('info', `Deleted sleep entry ${entryId} for user ${userId}.`);
     return { message: `Sleep entry ${entryId} deleted successfully.` };
   } catch (error) {
@@ -1337,8 +1300,6 @@ async function deleteSleepEntry(userId: string, entryId: string) {
       error
     );
     throw error;
-  } finally {
-    client.release();
   }
 }
 /**
@@ -1355,81 +1316,29 @@ async function deleteSleepEntry(userId: string, entryId: string) {
  */
 async function deleteSleepEntryIfEmpty(
   userId: string,
-  entryId: string
-): Promise<boolean> {
-  const client = await getClient(userId);
-  try {
-    await client.query('BEGIN');
-    const locked = await client.query(
-      'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
-      [entryId, userId]
-    );
-    if (locked.rows.length === 0) {
-      await client.query('COMMIT');
-      return false;
-    }
-    const stages = await client.query(
-      'SELECT 1 FROM sleep_entry_stages WHERE entry_id = $1 AND user_id = $2 LIMIT 1',
-      [entryId, userId]
-    );
-    if (stages.rows.length > 0) {
-      await client.query('COMMIT');
-      return false;
-    }
-    await client.query(
-      'DELETE FROM sleep_entries WHERE id = $1 AND user_id = $2',
-      [entryId, userId]
-    );
-    await client.query('COMMIT');
-    log('info', `Deleted emptied sleep entry ${entryId} for user ${userId}.`);
-    return true;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    log(
-      'error',
-      `Error deleting emptied sleep entry ${entryId} for user ${userId}: `,
-      error
-    );
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-// Sparky's own sleep score is derived data: every write that can change a
-// night's score columns rescores it afterwards (never throws, see
-// sleepScoreRepository). Stage events are not an input, so merging them does
-// not rescore.
-async function upsertSleepEntry(
-  userId: string,
-  actingUserId: string,
-  sleepEntryData: SleepEntryUpsertInput,
-  options: SleepEntryUpsertOptions = {}
-) {
-  const result = await upsertSleepEntryUnscored(
-    userId,
-    actingUserId,
-    sleepEntryData,
-    options
-  );
-  if (options.rescore !== false) await rescoreSleepEntry(userId, result.id);
-  return result;
-}
-
-async function updateSleepEntryAggregates(
-  userId: string,
   entryId: string,
-  actingUserId: string,
-  aggregates: SleepAggregatesInput
-) {
-  const result = await updateSleepEntryAggregatesUnscored(
-    userId,
-    entryId,
-    actingUserId,
-    aggregates
+  client: TransactionClient
+): Promise<boolean> {
+  const locked = await client.query(
+    'SELECT id FROM sleep_entries WHERE id = $1 AND user_id = $2 FOR UPDATE',
+    [entryId, userId]
   );
-  await rescoreSleepEntry(userId, entryId);
-  return result;
+  if (locked.rows.length === 0) {
+    return false;
+  }
+  const stages = await client.query(
+    'SELECT 1 FROM sleep_entry_stages WHERE entry_id = $1 AND user_id = $2 LIMIT 1',
+    [entryId, userId]
+  );
+  if (stages.rows.length > 0) {
+    return false;
+  }
+  await client.query(
+    'DELETE FROM sleep_entries WHERE id = $1 AND user_id = $2',
+    [entryId, userId]
+  );
+  log('info', `Deleted emptied sleep entry ${entryId} for user ${userId}.`);
+  return true;
 }
 
 async function updateSleepEntry(
@@ -1468,6 +1377,7 @@ export { deleteSleepEntryIfEmpty };
 export { getSleepEntriesWithAllDetailsByUserIdAndDateRange };
 export { deleteSleepEntriesByEntrySourceAndDate };
 export default {
+  rescoreSleepEntry,
   findSameSessionEntry,
   upsertSleepEntry,
   upsertSleepStageEvent,

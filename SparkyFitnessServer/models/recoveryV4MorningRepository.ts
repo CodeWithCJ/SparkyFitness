@@ -61,7 +61,7 @@ export async function getRecoveryV4Mornings(
   return withTransaction({ targetUserId: userId }, async (client) => {
     await assertRecoveryV4SnapshotPolicies(client);
     const { rows } = await client.query(
-      `SELECT user_id, wake_date, snapshot, finalized_at
+      `SELECT user_id, wake_date, snapshot, finalized_at, sleep_entry_ids, sleep_start, sleep_end
        FROM recovery_v4_morning_snapshots
        WHERE user_id = $1 AND wake_date BETWEEN $2::date AND $3::date`,
       [userId, first, last]
@@ -108,19 +108,31 @@ export async function saveRecoveryV4Morning(
   userId: string,
   point: FixedRecoveryV4Point,
   revision: string,
-  timeZone: string
+  timeZone: string,
+  provenance?: { entryIds: string[]; start: Date; end: Date }
 ): Promise<boolean> {
   return withTransaction({ targetUserId: userId }, async (client) => {
     await lockRecoveryV4Snapshots(client, userId);
     // Defer saving if a sleep change committed before the insert statement.
     // The conflict target makes concurrent finalizers converge on one record.
     const { rowCount } = await client.query(
-      `INSERT INTO recovery_v4_morning_snapshots (user_id, wake_date, snapshot, finalized_at)
-       SELECT $1, $2::date, $3::jsonb, statement_timestamp()
+      `INSERT INTO recovery_v4_morning_snapshots
+         (user_id, wake_date, snapshot, finalized_at, sleep_entry_ids, sleep_start, sleep_end)
+       SELECT $1, $2::date, $3::jsonb, statement_timestamp(),
+              $6::uuid[], $7::timestamptz, $8::timestamptz
        WHERE $2::date = (statement_timestamp() AT TIME ZONE $5::text)::date
          AND $4::text = ${sleepRevision}
        ON CONFLICT (user_id, wake_date) DO NOTHING`,
-      [userId, point.date, JSON.stringify(point), revision, timeZone]
+      [
+        userId,
+        point.date,
+        JSON.stringify(point),
+        revision,
+        timeZone,
+        provenance?.entryIds ?? [],
+        provenance?.start ?? null,
+        provenance?.end ?? null,
+      ]
     );
     return rowCount === 1;
   });

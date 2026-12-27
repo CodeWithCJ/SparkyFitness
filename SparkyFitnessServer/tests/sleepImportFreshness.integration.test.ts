@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { addDays, todayInZone } from '@workspace/shared';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { endPool, withFixedActor } from '../db/poolManager.js';
 import {
   getRecoveryV4Mornings,
@@ -14,7 +14,10 @@ import {
   deleteSyncedDataBySource,
   getSyncedSourceSummary,
 } from '../models/syncedDataRepository.js';
-import { deleteSleepStageEventsByEntryId } from '../models/sleepRepository.js';
+import sleepRepository, {
+  deleteSleepEntry,
+  deleteSleepStageEventsByEntryId,
+} from '../models/sleepRepository.js';
 import { getRecoveryV4Nights } from '../models/recoveryV4Repository.js';
 import { processSleepEntry } from '../services/measurementService.js';
 
@@ -155,6 +158,42 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
     expect(await night()).toMatchObject({ hrv: 42, sleepMinutes: 480 });
   });
 
+  it('rolls back both stages and biometrics when storing the merged totals fails', async () => {
+    await importStages(stages);
+    const before = await revision();
+    const update = vi
+      .spyOn(sleepRepository, 'updateSleepEntryAggregates')
+      .mockRejectedValueOnce(new Error('interrupted import'));
+    try {
+      await expect(
+        importStages(
+          [
+            {
+              stage_type: 'deep',
+              start_time: '2026-03-01T21:00:00Z',
+              end_time: bedtime,
+              duration_in_seconds: 3600,
+            },
+          ],
+          36
+        )
+      ).rejects.toThrow('interrupted import');
+    } finally {
+      update.mockRestore();
+    }
+    expect(await revision()).toBe(before);
+    expect(await night()).toMatchObject({
+      hrv: 48,
+      sleepMinutes: 480,
+      wakeAt: new Date(wake),
+    });
+    const { rows } = await db.query(
+      'SELECT stage_type FROM sleep_entry_stages WHERE user_id = $1 ORDER BY start_time',
+      [userId]
+    );
+    expect(rows.map((row) => row.stage_type)).toEqual(['light', 'rem']);
+  });
+
   it('records a stage deletion even when no replacement arrives', async () => {
     const sleep = await importStages(stages);
     await db.query(
@@ -222,6 +261,120 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
       mood: 3,
     });
   });
+
+  it.each(['corrected', 'replaced'])(
+    'clears a saved reading when its %s sleep entry is explicitly deleted',
+    async (change) => {
+      const morning = '2026-03-15';
+      const nextMorning = addDays(morning, 1);
+      const owner = randomUUID();
+      const delegate = randomUUID();
+      const email = `sleep-delegate-${delegate}@example.test`;
+      await db.query(
+        'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true), ($3, $4, true)',
+        [delegate, email, owner, `sleep-owner-${owner}@example.test`]
+      );
+      try {
+        await db.query(
+          `INSERT INTO public.family_access
+          (owner_user_id, family_user_id, family_email, access_permissions, is_active, status)
+         VALUES ($1, $2, $3, '{"can_manage_checkin":true}', true, 'active')`,
+          [owner, delegate, email]
+        );
+        const insertNight = async () => {
+          const { rows } = await db.query<{ id: string }>(
+            `INSERT INTO public.sleep_entries
+           (user_id, entry_date, source, bedtime, wake_time, duration_in_seconds)
+         VALUES ($1, $2, 'HealthKit', '2026-03-14T22:00Z', '2026-03-15T06:00Z', 28800)
+         RETURNING id`,
+            [owner, morning]
+          );
+          return rows[0]!.id;
+        };
+        let entryId = await insertNight();
+        for (const [date, source, ids] of [
+          [morning, 'HealthKit', [entryId]],
+          [nextMorning, 'HealthKit', []],
+        ] as const) {
+          const snapshot: FixedRecoveryV4Point = {
+            date,
+            source,
+            score: 53,
+            status: 'ok',
+            core: 60,
+            sleepLoss: 5,
+            vitalLoss: 2,
+            feelingDelta: 0,
+            referenceNights: 38,
+            missing: [],
+          };
+          await db.query(
+            `INSERT INTO public.recovery_v4_morning_snapshots
+            (user_id, wake_date, snapshot, sleep_entry_ids, sleep_start, sleep_end) VALUES ($1, $2, $3, $4, $5, $6)`,
+            [
+              owner,
+              date,
+              snapshot,
+              ids,
+              `${addDays(date, -1)}T22:00:00Z`,
+              `${date}T06:00:00Z`,
+            ]
+          );
+        }
+        const nap = await db.query<{ id: string }>(
+          `INSERT INTO public.sleep_entries
+             (user_id, entry_date, source, bedtime, wake_time, duration_in_seconds)
+           VALUES ($1, $2, 'HealthKit', '2026-03-15T13:00Z', '2026-03-15T14:00Z', 3600)
+           RETURNING id`,
+          [owner, morning]
+        );
+        await withFixedActor(delegate, () =>
+          deleteSleepEntry(owner, nap.rows[0]!.id)
+        );
+        const overlappingEntry = await insertNight();
+        await withFixedActor(delegate, () =>
+          deleteSleepEntry(owner, overlappingEntry)
+        );
+        if (change === 'corrected') {
+          await db.query(
+            'UPDATE public.sleep_entries SET entry_date = $2, bedtime = $3, wake_time = $4 WHERE id = $1',
+            [
+              entryId,
+              nextMorning,
+              `${morning}T22:00:00Z`,
+              `${nextMorning}T06:00:00Z`,
+            ]
+          );
+        } else {
+          await db.query('DELETE FROM public.sleep_entries WHERE id = $1', [
+            entryId,
+          ]);
+          entryId = await insertNight();
+        }
+        const before = await withFixedActor(owner, () =>
+          getRecoveryV4Mornings(owner, morning, nextMorning)
+        );
+        expect(before).toHaveLength(2);
+        await withFixedActor(delegate, () => deleteSleepEntry(owner, entryId));
+        const remaining = await withFixedActor(owner, () =>
+          getRecoveryV4Mornings(owner, morning, nextMorning)
+        );
+        expect(remaining.map((row) => row.wake_date)).toEqual([nextMorning]);
+        expect(
+          (
+            await db.query(
+              'SELECT id FROM public.sleep_entries WHERE id = $1',
+              [entryId]
+            )
+          ).rowCount
+        ).toBe(0);
+      } finally {
+        await db.query('DELETE FROM public."user" WHERE id = ANY($1::uuid[])', [
+          [delegate, owner],
+        ]);
+      }
+    }
+  );
 
   it('purges only the selected source’s saved measurements and rejects a stale insert', async () => {
     const today = todayInZone('UTC');

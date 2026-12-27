@@ -80,6 +80,9 @@ it('guards the insert with the same sleep and stage revision used before calcula
     JSON.stringify(point),
     revision,
     'UTC',
+    [],
+    null,
+    null,
   ]);
   expect(query.mock.calls[4]?.[0]).toBe('COMMIT');
   expect(release).toHaveBeenCalledTimes(2);

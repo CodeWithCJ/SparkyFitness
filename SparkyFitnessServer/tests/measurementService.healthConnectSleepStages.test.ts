@@ -9,6 +9,9 @@ vi.mock('../models/userRepository');
 vi.mock('../models/exerciseRepository');
 vi.mock('../models/exerciseEntry');
 vi.mock('../models/sleepRepository');
+vi.mock('../db/clientScope.js', () => ({
+  withTransaction: (_scope: unknown, run: (db: object) => unknown) => run({}),
+}));
 vi.mock('../models/waterContainerRepository');
 vi.mock('../models/activityDetailsRepository');
 vi.mock('../utils/timezoneLoader', () => ({
@@ -180,7 +183,8 @@ describe('processHealthData Health Connect sleep stages', () => {
         keepExistingBiometrics: true,
         rescore: false,
         deferStageAggregates: true,
-      }
+      },
+      expect.anything()
     );
     expect(
       // @ts-expect-error TS(2339): Property 'mock' does not exist on type '(userId: a... Remove this comment to see the full error message
@@ -221,7 +225,8 @@ describe('processHealthData Health Connect sleep stages', () => {
       userId,
       'sleep-entry-1',
       expect.any(Array),
-      actingUserId
+      actingUserId,
+      expect.anything()
     );
     // Aggregates were recomputed from merged stages and persisted via the new helper.
     expect(sleepRepository.updateSleepEntryAggregates).toHaveBeenCalledTimes(1);
@@ -288,7 +293,8 @@ describe('processHealthData Health Connect sleep stages', () => {
         keepExistingBiometrics: true,
         rescore: false,
         deferStageAggregates: true,
-      }
+      },
+      expect.anything()
     );
     expect(sleepRepository.mergeSleepStageEvents).toHaveBeenCalledTimes(1);
     expect(
@@ -334,7 +340,8 @@ describe('processHealthData Health Connect sleep stages', () => {
           keepExistingBiometrics: true,
           rescore: false,
           deferStageAggregates: true,
-        }
+        },
+        expect.anything()
       );
     });
     it('drops non-positive or non-numeric overnight values', async () => {
