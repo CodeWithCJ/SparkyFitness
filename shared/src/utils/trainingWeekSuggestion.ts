@@ -253,7 +253,7 @@ export function suggestTrainingWeek(
       );
     }
     for (const a of plan.assignments) {
-      if (a.sport === 'running' && a.dayOfWeek !== null) {
+      if ((a.sport === 'running' || a.runsInside) && a.dayOfWeek !== null) {
         runDays.add(a.dayOfWeek);
       }
     }
@@ -427,7 +427,8 @@ export function suggestTrainingWeek(
   // A rotation that holds a run would move that run with its day, and runs
   // stay where they are, so only strength-only rotations are changed.
   const movesRuns =
-    sequential && plan.assignments.some((a) => a.sport === 'running');
+    sequential &&
+    plan.assignments.some((a) => a.sport === 'running' || a.runsInside);
   const bestMove = movesRuns
     ? null
     : bestOf(sequential ? daySets(days, order) : arrangements(days, runDays));

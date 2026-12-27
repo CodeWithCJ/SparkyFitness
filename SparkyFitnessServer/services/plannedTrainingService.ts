@@ -208,6 +208,13 @@ export async function loadPlannedTraining(
           sport: assignmentSport(a.name, a.is_preset),
           minutes: a.minutes === null ? null : Number(a.minutes),
           legSets: plannedLegSets(a.exercises ?? []),
+          runsInside: (a.exercises ?? []).some(
+            (x) =>
+              classifyActivitySport({
+                exerciseName: x.name ?? null,
+                category: x.category ?? null,
+              }).sport === 'running'
+          ),
         })),
     }));
   const nextByPlan = new Map<string, number[]>();

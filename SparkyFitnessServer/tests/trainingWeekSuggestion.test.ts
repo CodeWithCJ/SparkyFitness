@@ -232,6 +232,16 @@ describe('suggestTrainingWeek', () => {
     expect(result.fewer!.suggestions).toBe(0);
   });
 
+  it('leaves a rotation alone when a run is in it, as a run or inside a preset', () => {
+    const all = [SUN, MON, TUE, WED, THU, FRI, SAT];
+    const holdsRuns = [{ sport: 'running' as const }, { runsInside: true }];
+    for (const holdsRun of holdsRuns) {
+      const result = suggest(rotating(all, session(1, null, 0, holdsRun)), {});
+      expect(result.move).toBeNull();
+      expect(result.fewer).toBeNull();
+    }
+  });
+
   it('says so when nothing clashes, nothing helps or there are no days', () => {
     expect(suggest(weekly(session(1, MON, HEAVY)), {}).state).toBe('clear');
     expect(

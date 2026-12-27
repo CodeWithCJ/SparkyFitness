@@ -729,6 +729,8 @@ export interface PlanAssignmentInput {
   minutes: number | null;
   /** Planned working sets for the big leg muscles (`plannedLegSets`). */
   legSets?: number;
+  /** A preset that holds a run among its exercises. */
+  runsInside?: boolean;
 }
 
 export interface PlanTemplateInput {

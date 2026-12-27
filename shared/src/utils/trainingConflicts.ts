@@ -46,6 +46,9 @@ const HEAVY_LEG_MUSCLES: ReadonlySet<string> = new Set([
 
 /** One planned exercise: its muscles and the type of each planned set. */
 export interface PlannedExerciseSets {
+  /** For telling a run inside a preset from lifting. */
+  name?: string | null;
+  category?: string | null;
   primary_muscles: unknown;
   secondary_muscles: unknown;
   set_types: readonly (string | null)[];
