@@ -1,6 +1,11 @@
 import { instantToDay } from '@workspace/shared';
 import type { ImportFitFileResult, ImportFitResponse } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  restoreRememberedCalorieLinks,
+  lockCalorieLinkParticipantsWithClient,
+} from './exerciseCalorieLinkService.js';
 import { getClient } from '../db/poolManager.js';
 import { decodeFitBuffer } from '../integrations/garminfit/fitDecoder.js';
 import { transformFitActivity } from '../integrations/garminfit/fitActivityTransform.js';
@@ -228,7 +233,37 @@ async function persistFitStrengthWorkout(
       }
     }
 
-    // Clean up previous preset entries or loose entries for this file
+    // Clean up previous preset entries or loose entries for this file. Release
+    // any calorie link first, or the linked workout keeps counting nothing.
+    const removedResult = await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND calorie_link_id IS NOT NULL
+         AND ((source = $2 AND (source_id = $3 OR source_id LIKE $4))
+           OR exercise_preset_entry_id = ANY($5::uuid[]))`,
+      [
+        targetUserId,
+        source,
+        sourceId,
+        `${sourceId}_%`,
+        Array.from(existingPresetIds),
+      ]
+    );
+    const linkedIds: string[] = removedResult.rows.map(
+      (row: { id: string }) => row.id
+    );
+    if (linkedIds.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        targetUserId,
+        linkedIds
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        targetUserId,
+        linkedIds,
+        { rememberForResync: true }
+      );
+    }
     if (existingPresetIds.size > 0) {
       await client.query(
         'DELETE FROM exercise_preset_entries WHERE id = ANY($1::uuid[]) AND user_id = $2',
@@ -598,6 +633,9 @@ export async function importFitBuffer(
       entry = persisted.entry;
       operation = persisted.operation;
     }
+
+    // A re-import replaces rows, which can drop a link to this workout.
+    await restoreRememberedCalorieLinks(targetUserId);
 
     const result: ImportFitFileResult = {
       fileName,

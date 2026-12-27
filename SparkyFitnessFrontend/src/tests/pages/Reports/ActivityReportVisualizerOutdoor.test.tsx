@@ -53,6 +53,10 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 jest.mock('@/hooks/Exercises/useExercises', () => ({
   useExerciseEntryById: jest.fn(),
   useActivityDetailsQuery: jest.fn(),
+  useGroupedWorkoutSession: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/Exercises/useLinkedExercisesEntry', () => ({
+  useLinkedExercisesEntry: (entry: unknown) => ({ entry, name: null }),
 }));
 jest.mock('@/hooks/useGenericHealth', () => ({
   useWorkoutGpsPoints: jest.fn(),

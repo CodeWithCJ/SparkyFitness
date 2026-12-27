@@ -92,7 +92,7 @@ describe('ExerciseEntryDisplay cardio distance', () => {
 });
 
 describe('ExerciseEntryDisplay workout effort', () => {
-  it("shows the person's rating in the stats row", () => {
+  it("shows the person's rating beside the name", () => {
     renderCard(makeEntry({ workout_effort: 7 }));
 
     expect(screen.getByText('Effort 7/10')).toBeInTheDocument();
