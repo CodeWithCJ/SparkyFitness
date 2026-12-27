@@ -1160,6 +1160,20 @@ describe('DiaryScreen sleep cards', () => {
     );
   });
 
+  test.each(['muscle_mass_kg', 'bone_mass_kg', 'body_water_percentage', 'bmr'])(
+    'shows the diary when only %s was logged',
+    (field) => {
+      configureSleep({ wakeUp: null, naps: [], bedTime: null });
+      mockUseMeasurements.mockReturnValue({
+        measurements: { entry_date: '2024-06-15', [field]: 30 },
+        refetch: refetchMeasurements,
+      } as ReturnType<typeof useMeasurements>);
+      const { getByTestId, queryByTestId } = renderScreen();
+      expect(queryByTestId('empty-day')).toBeNull();
+      expect(getByTestId('measurements-summary')).toBeTruthy();
+    }
+  );
+
   test('a nap alone is enough to keep the day non-empty', () => {
     // Each sleep field independently suppresses the illustration, so a day holding
     // only an afternoon nap still renders as a real day.

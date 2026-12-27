@@ -516,91 +516,58 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
+    // Keep the database field alongside the translated label. A single
+    // check-in can produce several rows, each with its own delete action.
+    const standardFields = [
+      [
+        'weight',
+        t('exerciseReportsDashboard.weight', 'Weight'),
+        defaultWeightUnit,
+      ],
+      ['neck', t('reportsTables.neck', 'Neck'), defaultMeasurementUnit],
+      ['waist', t('reportsTables.waist', 'Waist'), defaultMeasurementUnit],
+      ['hips', t('reportsTables.hips', 'Hips'), defaultMeasurementUnit],
+      ['steps', t('reportsTables.steps', 'Steps'), 'steps'],
+      ['height', t('reportsTables.height', 'Height'), defaultMeasurementUnit],
+      [
+        'body_fat_percentage',
+        t('reportsTables.bodyFatPercentage', 'Body Fat %'),
+        '%',
+      ],
+      [
+        'muscle_mass_kg',
+        t('reportsTables.muscleMass', 'Muscle Mass'),
+        defaultWeightUnit,
+      ],
+      [
+        'bone_mass_kg',
+        t('reportsTables.boneMass', 'Bone Mass'),
+        defaultWeightUnit,
+      ],
+      [
+        'body_water_percentage',
+        t('reportsTables.bodyWaterPercentage', 'Body Water %'),
+        '%',
+      ],
+      ['bmr', t('reportsTables.bmr', 'BMR'), 'kcal'],
+    ] as const;
     recentStandard.forEach((s: CheckInMeasurementsResponse) => {
-      if (s.weight != null)
+      for (const [field, label, unit] of standardFields) {
+        const value = s[field];
+        if (value == null) continue;
         allMeasurements.push({
-          id: `${s.id}-weight`,
+          id: `${s.id}-${field}`,
           originalId: s.id,
+          standardField: field,
           entry_date: s.entry_date,
-          value: s.weight,
+          value,
           type: 'standard',
-          display_name: 'Weight',
-          display_unit: defaultWeightUnit,
+          display_name: label,
+          display_unit: unit,
           entry_hour: null,
           entry_timestamp: s.updated_at,
         });
-      if (s.neck != null)
-        allMeasurements.push({
-          id: `${s.id}-neck`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.neck,
-          type: 'standard',
-          display_name: 'Neck',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.waist != null)
-        allMeasurements.push({
-          id: `${s.id}-waist`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.waist,
-          type: 'standard',
-          display_name: 'Waist',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.hips != null)
-        allMeasurements.push({
-          id: `${s.id}-hips`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.hips,
-          type: 'standard',
-          display_name: 'Hips',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.steps != null)
-        allMeasurements.push({
-          id: `${s.id}-steps`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.steps,
-          type: 'standard',
-          display_name: 'Steps',
-          display_unit: 'steps',
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.height != null)
-        allMeasurements.push({
-          id: `${s.id}-height`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.height,
-          type: 'standard',
-          display_name: 'Height',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.body_fat_percentage != null)
-        allMeasurements.push({
-          id: `${s.id}-bf`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.body_fat_percentage,
-          type: 'standard',
-          display_name: 'Body Fat %',
-          display_unit: '%',
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
+      }
     });
 
     recentFasting.forEach((fast) => {
@@ -630,6 +597,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     recentCustom,
     recentStandard,
     recentFasting,
+    t,
     defaultWeightUnit,
     defaultMeasurementUnit,
     formatDateInUserTimezone,
@@ -650,36 +618,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       await deleteFast(fastId);
     } else if (measurement.type === 'standard') {
       const standardId = measurement.originalId || measurement.id;
-      let fieldToNull: string;
-
-      switch (measurement.display_name) {
-        case 'Weight':
-          fieldToNull = 'weight';
-          break;
-        case 'Neck':
-          fieldToNull = 'neck';
-          break;
-        case 'Waist':
-          fieldToNull = 'waist';
-          break;
-        case 'Hips':
-          fieldToNull = 'hips';
-          break;
-        case 'Steps':
-          fieldToNull = 'steps';
-          break;
-        case 'Height':
-          fieldToNull = 'height';
-          break;
-        case 'Body Fat %':
-          fieldToNull = 'body_fat_percentage';
-          break;
-        default:
-          return;
-      }
+      if (!measurement.standardField) return;
       await updateCheckInMeasurementField({
         id: standardId,
-        field: fieldToNull,
+        field: measurement.standardField,
         value: null,
         entry_date: measurement.entry_date,
       });

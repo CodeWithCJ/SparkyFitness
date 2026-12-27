@@ -95,6 +95,8 @@ const mockRecentCustom = [
   },
 ];
 
+const mockUpdateField = jest.fn();
+let mockRecentStandard: Record<string, unknown>[] = [];
 const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
 
 jest.mock('react-i18next', () => ({
@@ -147,10 +149,13 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useExistingCustomMeasurements: () => ({ data: mockExistingCustom }),
   useLatestManualCustomEntriesOnOrBefore: () => ({ data: [] }),
   useRecentCustomMeasurements: () => ({ data: mockRecentCustom }),
-  useRecentStandardMeasurements: () => ({ data: [] }),
+  useRecentStandardMeasurements: () => ({ data: mockRecentStandard }),
   useSaveCheckInMeasurementsMutation: () => mutation(),
   useSaveCustomMeasurementMutation: () => mutation(),
-  useUpdateCheckInMeasurementFieldMutation: () => mutation(),
+  useUpdateCheckInMeasurementFieldMutation: () => ({
+    ...mutation(),
+    mutateAsync: mockUpdateField,
+  }),
 }));
 jest.mock('@/hooks/CheckIn/useMood', () => ({
   useCreateMoodCheckinMutation: () => mutation(),
@@ -198,4 +203,47 @@ describe('useCheckInLogic with a raw data series', () => {
     expect(copy?.custom_categories?.measurement_type).toBe('JSON');
     expect(copy?.custom_categories?.id).toBe('cat-stress');
   });
+});
+
+describe('standard check-ins in Recent Measurements', () => {
+  afterEach(() => {
+    mockRecentStandard = [];
+    mockUpdateField.mockClear();
+  });
+
+  it.each([
+    ['muscle_mass_kg', 30, 'kg'],
+    ['bone_mass_kg', 3, 'kg'],
+    ['body_water_percentage', 51.5, '%'],
+    ['bmr', 1550, 'kcal'],
+    ['steps', 0, 'steps'],
+  ] as const)(
+    'shows and clears only the selected %s field',
+    async (field, value, unit) => {
+      const row = {
+        id: 'check-in',
+        entry_date: '2026-05-15',
+        updated_at: '2026-05-15T10:00:00Z',
+        [field]: value,
+      };
+      mockRecentStandard = [row];
+      const { result } = renderHook(() => useCheckInLogic('u1'));
+      const rows = result.current.recentMeasurements.filter(
+        (m) => m.type === 'standard'
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ value, display_unit: unit });
+      await result.current.handleDeleteMeasurementClick({
+        ...rows[0]!,
+        display_name: 'Translated label',
+      });
+      expect(mockUpdateField).toHaveBeenCalledTimes(1);
+      expect(mockUpdateField).toHaveBeenCalledWith({
+        id: row.id,
+        entry_date: row.entry_date,
+        field,
+        value: null,
+      });
+    }
+  );
 });

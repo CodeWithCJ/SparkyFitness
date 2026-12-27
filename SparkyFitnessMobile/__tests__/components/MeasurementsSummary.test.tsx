@@ -39,6 +39,26 @@ describe('MeasurementsSummary', () => {
     expect(getByText('Steps')).toBeTruthy();
   });
 
+  test('uses preferred mass and energy units and keeps body water a percentage', () => {
+    const { getByText } = render(
+      <MeasurementsSummary
+        measurements={{
+          entry_date: '2024-06-15',
+          muscle_mass_kg: 20,
+          bone_mass_kg: 3,
+          body_water_percentage: 50.5,
+          bmr: 1000,
+        }}
+        weightMode="lbs"
+        energyUnit="kJ"
+      />
+    );
+    expect(getByText('44.1 lbs')).toBeTruthy();
+    expect(getByText('6.6 lbs')).toBeTruthy();
+    expect(getByText('50.5%')).toBeTruthy();
+    expect(getByText(/4,?184 kJ/)).toBeTruthy();
+  });
+
   test('renders custom measurement rows', () => {
     const { getByText } = render(
       <MeasurementsSummary
