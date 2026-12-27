@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { withClient } from '../db/clientScope.js';
 import { withFixedActor } from '../db/poolManager.js';
+import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
 import { createFoodEntriesFromTemplate } from '../models/foodTemplate.js';
 import {
   deleteSleepEntry,
@@ -125,10 +126,10 @@ describe.runIf(hasTestDatabase())(
       expect(await identity(owner, owner)).toBe(pid);
     });
 
-    it('rolls back failed generation and preserves breakfast order when a delegate retries', async () => {
+    it('rolls back failed generation and preserves breakfast insertion order when a delegate retries', async () => {
       const food = randomUUID();
       const variant = randomUUID();
-      const breakfasts = ['Bowl', 'Porridge', 'Pudding'];
+      const breakfasts = ['Porridge', 'Bowl', 'Pudding'];
       const mealIds = breakfasts.map(() => randomUUID());
       const plan = randomUUID();
       const day = '2026-06-01';
@@ -168,7 +169,7 @@ describe.runIf(hasTestDatabase())(
             `SELECT m.name, f.food_id, f.quantity::int AS quantity
        FROM food_entry_meals m FULL JOIN food_entries f ON f.food_entry_meal_id = m.id
        WHERE m.meal_template_id = ANY($1::uuid[]) OR f.meal_plan_template_id=$2
-       ORDER BY m.name`,
+       ORDER BY m.created_at`,
             [mealIds, plan]
           )
         ).rows;
@@ -179,10 +180,23 @@ describe.runIf(hasTestDatabase())(
       await failWrite('INSERT ON food_entries', generate);
       expect(await identity(reader, reader)).toBe(pid);
       expect(await meals()).toEqual([]);
-      await withFixedActor(delegate, generate);
+      // Assignments have no stored position. Observe this retry's insert
+      // sequence without replacing the real PostgreSQL writes.
+      const insert = vi.spyOn(
+        foodEntryMealRepository,
+        'createFoodEntryMealWithClient'
+      );
+      let insertionOrder: string[];
+      try {
+        await withFixedActor(delegate, generate);
+        insertionOrder = insert.mock.calls.map(([, meal]) => meal.name);
+      } finally {
+        insert.mockRestore();
+      }
       expect(await identity(reader, reader)).toBe(pid);
+      expect([...insertionOrder].sort()).toEqual([...breakfasts].sort());
       expect(await meals()).toEqual(
-        breakfasts.map((name) => ({ name, food_id: food, quantity: 100 }))
+        insertionOrder.map((name) => ({ name, food_id: food, quantity: 100 }))
       );
       // Compare in PostgreSQL because JS Dates lose microseconds.
       const { rows } = await db.query(
