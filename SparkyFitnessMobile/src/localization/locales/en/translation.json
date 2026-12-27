@@ -14569,7 +14569,8 @@
         "noDate": "No date could be read.",
         "hardToRead": "Hard to read. Check the name and date.",
         "outOfOrder": "This date is out of order with the entries around it."
-      }
+      },
+      "textOnly": "Only the text of this PDF could be read. Vaccines shown in its images may be missing."
     },
     "nameRequired": "Enter the vaccine name.",
     "dateRequired": "Enter the date it was given."

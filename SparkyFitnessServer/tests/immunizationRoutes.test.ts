@@ -294,6 +294,21 @@ describe('Immunization routes (v2)', () => {
       });
     });
 
+    it('says when only the text of the PDF was read', async () => {
+      vi.mocked(extractImmunizations).mockResolvedValue({
+        success: true,
+        extraction,
+        textOnly: true,
+      });
+      vi.mocked(repo.listImmunizations).mockResolvedValue([]);
+
+      const res = await request(app)
+        .post('/api/v2/immunizations/scan')
+        .send({ document: 'abc', mime_type: 'application/pdf' });
+
+      expect(res.body.text_only).toBe(true);
+    });
+
     it('maps a scan failure to its status', async () => {
       vi.mocked(extractImmunizations).mockResolvedValue({
         success: false,

@@ -207,6 +207,15 @@ const ImmunizationImportDialog = ({
           </div>
         )}
 
+        {rows && scan.data?.text_only && (
+          <p role="status" className="text-sm text-amber-600">
+            {t(
+              'immunizations.import.textOnly',
+              'Only the text of this PDF could be read. Vaccines shown in its images may be missing.'
+            )}
+          </p>
+        )}
+
         {rows && (
           <ul className="divide-y rounded-md border">
             {rows.map((row) => {

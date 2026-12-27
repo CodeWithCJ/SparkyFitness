@@ -31,7 +31,7 @@ const MIN_VACCINE_PDF_TEXT_CHARS = 20;
 export type ImmunizationScanErrorCategory = DocumentScanErrorCategory;
 
 export type ExtractImmunizationsResult =
-  | { success: true; extraction: ImmunizationExtraction }
+  | { success: true; extraction: ImmunizationExtraction; textOnly?: true }
   | {
       success: false;
       category: ImmunizationScanErrorCategory;
@@ -187,5 +187,9 @@ export async function extractImmunizations(
       error: 'No vaccines could be read from the record',
     };
   }
-  return { success: true, extraction };
+  return {
+    success: true,
+    extraction,
+    ...(read.textOnly && { textOnly: true }),
+  };
 }

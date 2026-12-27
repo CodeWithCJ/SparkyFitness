@@ -114,7 +114,7 @@ describe('extractDocumentJson with scanned pages', () => {
     });
     answer(ok);
 
-    await scan(withText);
+    expect(await scan(withText)).not.toHaveProperty('textOnly');
 
     expect(requests()[0]!.provider.model_name).toBe('text');
     expect(requests()[0]!.images).toBeUndefined();
@@ -134,7 +134,10 @@ describe('extractDocumentJson with scanned pages', () => {
     vi.mocked(renderScannedPages).mockResolvedValue({ kind: 'failed' });
     answer(ok);
 
-    expect(await scan(withText)).toMatchObject({ success: true });
+    expect(await scan(withText)).toMatchObject({
+      success: true,
+      textOnly: true,
+    });
     expect(requests()[0]!.images).toBeUndefined();
     expect(await scan(withoutText)).toMatchObject({
       success: false,
@@ -147,7 +150,10 @@ describe('extractDocumentJson with scanned pages', () => {
     async (status) => {
       answer(failure(status), ok);
 
-      expect(await scan(withText)).toMatchObject({ success: true });
+      expect(await scan(withText)).toMatchObject({
+        success: true,
+        textOnly: true,
+      });
 
       expect(requests()).toHaveLength(2);
       expect(requests()[1]!.provider.model_name).toBe('text');

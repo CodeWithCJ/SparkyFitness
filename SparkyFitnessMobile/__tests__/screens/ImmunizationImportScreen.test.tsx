@@ -285,4 +285,17 @@ describe('ImmunizationImportScreen', () => {
     fireEvent.press(screen.getByText('Save 1 immunization'));
     expect(importAsync).not.toHaveBeenCalled();
   });
+
+  it('says when only the text of the PDF was read', async () => {
+    scanAsync.mockResolvedValue({ records: [record()] });
+    jest.mocked(useScanImmunizations).mockReturnValue({
+      mutateAsync: scanAsync,
+      data: { records: [], text_only: true },
+    } as never);
+    const screen = render(
+      <ImmunizationImportScreen navigation={navigation} route={route} />
+    );
+    await pickPdf(screen);
+    expect(await screen.findByText(/Only the text of this PDF/)).toBeTruthy();
+  });
 });

@@ -51,6 +51,8 @@ export const immunizationScanRecordSchema = scannedImmunizationSchema.extend({
 
 export const immunizationScanResponseSchema = z.object({
   records: z.array(immunizationScanRecordSchema),
+  /** Only the PDF's text was read, so vaccines shown in its images may be missing. */
+  text_only: z.boolean().optional(),
 });
 
 /** POST /api/v2/immunizations/imports: the reviewed records of one scan. */

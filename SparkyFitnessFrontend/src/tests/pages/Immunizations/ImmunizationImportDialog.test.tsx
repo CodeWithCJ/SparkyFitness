@@ -160,4 +160,16 @@ describe('ImmunizationImportDialog', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Save 1 immunization')).toBeEnabled();
   });
+
+  it('says when only the text of the PDF was read', async () => {
+    api.scanImmunizations.mockResolvedValue({
+      records: [record()],
+      text_only: true,
+    });
+    renderDialog();
+    pick();
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /Only the text of this PDF/
+    );
+  });
 });

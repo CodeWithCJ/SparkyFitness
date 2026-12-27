@@ -34,7 +34,8 @@ export type DocumentScanErrorCategory =
   | 'busy';
 
 export type DocumentJsonResult =
-  | { success: true; json: unknown }
+  /** `textOnly`: page images were due but could not be made or were refused. */
+  | { success: true; json: unknown; textOnly?: true }
   | {
       success: false;
       category: DocumentScanErrorCategory;
@@ -375,6 +376,7 @@ export async function extractDocumentJson({
     : [{ base64: base64Document, mimeType: imageMimeType }];
   // What to send instead when the provider takes no images.
   let textOnlyPrompt: string | null = null;
+  let isTextOnly = false;
   if (isPdf) {
     if (base64Document.length > MAX_PDF_BASE64_CHARS) {
       return {
@@ -449,6 +451,7 @@ export async function extractDocumentJson({
       prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, text)}`;
     } else if (textOnlyPrompt) {
       prompt = textOnlyPrompt;
+      isTextOnly = pages?.kind === 'failed';
     } else {
       return {
         success: false,
@@ -471,6 +474,7 @@ export async function extractDocumentJson({
       `${logLabel}: ${call.serviceType} did not take the page images for user ${userId} (${call.result.category}); using the PDF text only`
     );
     call = await askProvider(userId, actorIsAdmin, textOnlyPrompt, []);
+    isTextOnly = true;
   }
   if (!call.configured) {
     return {
@@ -495,5 +499,9 @@ export async function extractDocumentJson({
     return { success: false, category: result.category, error: result.detail };
   }
 
-  return { success: true, json: result.json };
+  return {
+    success: true,
+    json: result.json,
+    ...(isTextOnly && { textOnly: true }),
+  };
 }

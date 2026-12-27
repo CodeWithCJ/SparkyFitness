@@ -270,6 +270,14 @@ const ImmunizationImportScreen: React.FC<Props> = ({ navigation }) => {
                   'Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start off.',
               })}
             </Text>
+            {scan.data?.text_only && (
+              <Text className="text-sm text-warning">
+                {t('immunizations.import.textOnly', {
+                  defaultValue:
+                    'Only the text of this PDF could be read. Vaccines shown in its images may be missing.',
+                })}
+              </Text>
+            )}
             <View className="bg-surface rounded-xl overflow-hidden">
               {rows.map((row, index) => {
                 const { key, record } = row;
