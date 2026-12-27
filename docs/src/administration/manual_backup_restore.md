@@ -141,10 +141,10 @@ This process is for situations where the SparkyFitness application or its Docker
         ```
 
     *   **Set the current uploads aside:**
-        Only once the database is cleared, so a check above that stops you leaves the files in place. Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`) and move its contents into a `_previous` folder in it, which you delete once the restore works (step 9):
+        Only once the database is cleared, so a check above that stops you leaves the files in place. Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`) and move its contents into a `_previous` folder in it, which you delete once the restore works (step 9). When you repeat from step 5, the folder is already there and holds the uploads from before, so the command leaves it as it is:
         ```bash
         # Example: Assuming uploads volume is sparkyfitness_server_uploads_data
-        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest sh -c 'mkdir /uploads_volume/_previous && find /uploads_volume -mindepth 1 -maxdepth 1 ! -name _previous -exec mv {} /uploads_volume/_previous/ \;'
+        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest sh -c '[ -d /uploads_volume/_previous ] || { mkdir /uploads_volume/_previous && find /uploads_volume -mindepth 1 -maxdepth 1 ! -name _previous -exec mv {} /uploads_volume/_previous/ \; ; }'
         ```
 
 6.  **Restore Database from Dump:**
