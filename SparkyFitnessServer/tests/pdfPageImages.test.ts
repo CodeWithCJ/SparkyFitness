@@ -47,10 +47,11 @@ describe('renderScannedPages', () => {
         { text: 'Tdap 2026-05-04' },
         { jpeg: scan },
         { jpeg: scan, ocrText: 'Tclap 2O26' },
-        { text: 'Clinic letter', jpeg: scan, imageShare: 0.1 },
+        { text: 'Clinic letter', jpeg: scan, imageShare: 0.03 },
+        { text: 'Small card below', jpeg: scan, imageShare: 0.1 },
         { text: 'See the card below', jpeg: scan, imageShare: 0.5 },
       ])
-    ).toEqual([2, 3, 5]);
+    ).toEqual([2, 3, 5, 6]);
   });
 
   it('leaves out the empty back page of a digital document', async () => {
@@ -60,17 +61,15 @@ describe('renderScannedPages', () => {
   it('refuses more scanned pages than one request takes', async () => {
     const pages = (page: PdfPageSpec) =>
       Array.from({ length: MAX_SCANNED_PAGES + 1 }, () => page);
-    // One digital page does not make up for the scans without text.
+    // Neither a digital page nor a footer on every scan makes up for them.
     expect(
       await renderScannedPages(
-        buildPdf([{ text: 'Tdap 2026-05-04' }, ...pages({ jpeg: scan })])
+        buildPdf([
+          { text: 'Tdap 2026-05-04' },
+          ...pages({ jpeg: scan, text: 'Page footer' }),
+        ])
       )
-    ).toEqual({ kind: 'too_many', isTextComplete: false });
-    expect(
-      await renderScannedPages(
-        buildPdf(pages({ jpeg: scan, text: 'Tdap 2026-05-04' }))
-      )
-    ).toEqual({ kind: 'too_many', isTextComplete: true });
+    ).toEqual({ kind: 'too_many_pages' });
   });
 
   it('fails on an image over the size limit instead of sending a blank page', async () => {
@@ -110,4 +109,23 @@ describe('renderScannedPages', () => {
       Array(4).fill('images')
     );
   });
+
+  it('turns a PDF away when the queue is full or the wait too long', async () => {
+    const pdf = buildPdf([{ jpeg: scan }]);
+    const limits = { timeoutMs: 30_000, maxMemoryBytes: 2 ** 30 };
+    const kinds = async (count: number, maxWaitMs?: number) =>
+      (
+        await Promise.all(
+          Array.from({ length: count }, () =>
+            renderScannedPages(pdf, { ...limits, maxWaitMs })
+          )
+        )
+      ).map((result) => result.kind);
+
+    // Two run and six wait.
+    expect(await kinds(9)).toEqual([...Array(8).fill('images'), 'busy']);
+    expect(await kinds(3, 1)).toEqual(['images', 'images', 'busy']);
+    // The slots are free again afterwards.
+    expect(await kinds(2, 1)).toEqual(['images', 'images']);
+  }, 20_000);
 });

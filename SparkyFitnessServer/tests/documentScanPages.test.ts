@@ -13,6 +13,7 @@ vi.mock('../utils/outboundUrlPolicy.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../services/pdfPageImages.js', () => ({
+  MAX_IMAGE_DATA_MB: 15,
   MAX_SCANNED_PAGES: 20,
   renderScannedPages: vi.fn(),
 }));
@@ -172,22 +173,21 @@ describe('extractDocumentJson with scanned pages', () => {
     expect(requests()).toHaveLength(1);
   });
 
-  it('refuses too many scanned pages, unless every page has real text', async () => {
-    vi.mocked(renderScannedPages).mockResolvedValueOnce({
-      kind: 'too_many',
-      isTextComplete: false,
-    });
-    expect(await scan(withText)).toMatchObject({
-      success: false,
-      category: 'document_too_large',
-    });
+  it.each([
+    ['too_many_pages', 'document_too_large', 'more than 20 scanned pages'],
+    ['too_much_image_data', 'document_too_large', 'more than 15 MB of images'],
+    ['busy', 'busy', 'Try again'],
+  ] as const)(
+    'reports %s instead of reading the text alone',
+    async (kind, category, message) => {
+      vi.mocked(renderScannedPages).mockResolvedValue({ kind });
 
-    vi.mocked(renderScannedPages).mockResolvedValueOnce({
-      kind: 'too_many',
-      isTextComplete: true,
-    });
-    answer(ok);
-    expect(await scan(withText)).toMatchObject({ success: true });
-    expect(requests()[0]!.images).toBeUndefined();
-  });
+      expect(await scan(withText)).toEqual({
+        success: false,
+        category,
+        error: expect.stringContaining(message),
+      });
+      expect(requests()).toHaveLength(0);
+    }
+  );
 });

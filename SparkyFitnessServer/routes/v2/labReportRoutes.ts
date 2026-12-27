@@ -83,6 +83,7 @@ const LAB_REPORT_ERROR_HTTP_STATUS: Record<LabReportScanErrorCategory, number> =
     parse_error: 422,
     upstream_error: 502,
     timeout: 504,
+    busy: 503,
   };
 
 const scanLabReport: RequestHandler = async (req, res, next) => {

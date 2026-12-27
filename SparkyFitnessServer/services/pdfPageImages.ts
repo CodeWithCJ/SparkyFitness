@@ -21,30 +21,33 @@ export interface PdfPageImage {
 
 export type PdfPageImagesResult =
   | { kind: 'images'; images: PdfPageImage[]; totalPages: number }
-  /**
-   * More pages or image data than one request takes. `isTextComplete`: every
-   * page left out also has real text, not just an OCR layer.
-   */
-  | { kind: 'too_many'; isTextComplete: boolean }
+  /** More scanned pages, or more image data, than one request takes. */
+  | { kind: 'too_many_pages' | 'too_much_image_data' }
+  /** Too many PDFs are waiting already, or this one waited too long. */
+  | { kind: 'busy' }
   | { kind: 'failed' };
 
 export interface RenderLimits {
   timeoutMs: number;
   maxMemoryBytes: number;
+  maxWaitMs?: number;
 }
 
 // Anthropic lowers its size limit per image past 20 images in one request.
 export const MAX_SCANNED_PAGES = 20;
 // Gemini refuses an inline request over about 20 MB, prompt included.
-const MAX_TOTAL_BASE64_CHARS = 15_000_000;
+export const MAX_IMAGE_DATA_MB = 15;
 // A page takes about 0.3 s, so 20 of them fit with room for a slow machine.
 const DEFAULT_LIMITS: RenderLimits = {
   timeoutMs: 30_000,
   maxMemoryBytes: 1024 * 1024 * 1024,
 };
 const MEMORY_CHECK_MS = 100;
-// How many PDFs are rendered at once; the others wait for their turn.
+// How many PDFs are rendered at once; the others wait for their turn. Each one
+// that waits is held in memory, so both their number and their wait are limited.
 const MAX_CONCURRENT = 2;
+const MAX_WAITING = 6;
+const DEFAULT_MAX_WAIT_MS = 30_000;
 
 const CHILD_PATH = fileURLToPath(
   new URL('./pdfPageImages.child.ts', import.meta.url)
@@ -53,9 +56,31 @@ const CHILD_PATH = fileURLToPath(
 let running = 0;
 const waiting: (() => void)[] = [];
 
-async function withSlot<T>(work: () => Promise<T>): Promise<T> {
-  if (running < MAX_CONCURRENT) running += 1;
-  else await new Promise<void>((resolve) => waiting.push(resolve));
+/** Takes a slot, waiting for one if need be. False when there is none in time. */
+async function takeSlot(maxWaitMs: number): Promise<boolean> {
+  if (running < MAX_CONCURRENT) {
+    running += 1;
+    return true;
+  }
+  if (waiting.length >= MAX_WAITING) return false;
+  return new Promise((resolve) => {
+    const start = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    const timer = setTimeout(() => {
+      waiting.splice(waiting.indexOf(start), 1);
+      resolve(false);
+    }, maxWaitMs);
+    waiting.push(start);
+  });
+}
+
+async function withSlot(
+  work: () => Promise<PdfPageImagesResult>,
+  maxWaitMs: number
+): Promise<PdfPageImagesResult> {
+  if (!(await takeSlot(maxWaitMs))) return { kind: 'busy' };
   try {
     return await work();
   } finally {
@@ -114,14 +139,16 @@ export function renderScannedPages(
   base64: string,
   limits: RenderLimits = DEFAULT_LIMITS
 ): Promise<PdfPageImagesResult> {
-  return withSlot(() =>
-    renderInChild(
-      {
-        pdf: Buffer.from(base64, 'base64'),
-        maxScannedPages: MAX_SCANNED_PAGES,
-        maxTotalBase64Chars: MAX_TOTAL_BASE64_CHARS,
-      },
-      limits
-    )
+  return withSlot(
+    () =>
+      renderInChild(
+        {
+          pdf: Buffer.from(base64, 'base64'),
+          maxScannedPages: MAX_SCANNED_PAGES,
+          maxTotalBase64Chars: MAX_IMAGE_DATA_MB * 1_000_000,
+        },
+        limits
+      ),
+    limits.maxWaitMs ?? DEFAULT_MAX_WAIT_MS
   );
 }

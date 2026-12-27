@@ -55,6 +55,7 @@ const SCAN_ERROR_HTTP_STATUS: Record<ImmunizationScanErrorCategory, number> = {
   parse_error: 422,
   upstream_error: 502,
   timeout: 504,
+  busy: 503,
 };
 
 router.use(authenticate);
@@ -118,6 +119,7 @@ const notFound = (res: Response) =>
  *       403: { description: The AI provider URL is on a private network. }
  *       422: { description: No usable AI provider, an unreadable PDF, or no vaccines could be read. }
  *       502: { description: The AI provider failed. }
+ *       503: { description: Too many PDFs are being read at the same time. }
  *       504: { description: The AI provider timed out. }
  */
 // POST /api/v2/immunizations/scan

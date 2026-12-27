@@ -27,8 +27,8 @@ const PAGE_LONG_EDGE_PX = 2048;
 const JPEG_QUALITY = 0.85;
 // The same 50 megapixels a photo may have.
 const MAX_EMBEDDED_IMAGE_PIXELS = 50_000_000;
-// Above a logo or a letterhead, below a card pasted into a page.
-const MIN_SCAN_COVERAGE = 0.3;
+// Above a logo, below a small vaccination card pasted into a page of text.
+const MIN_SCAN_COVERAGE = 0.05;
 
 // pdf.js leaves a larger image out and only warns, also with `stopAtErrors`,
 // so the page would go along blank. The warning is the one sign of it.
@@ -43,7 +43,7 @@ const visibleTextLength = (page: PageInspection): number =>
   page.textLength - page.invisibleTextLength;
 
 /**
- * A page is a scan when images cover much of it, or when it has no real text
+ * A page is a scan when images cover a good part of it, or when it has no real text
  * but could still show something: any image, or anything at all in a document
  * without text (letters drawn as shapes). An empty back page of a digital
  * document is not one.
@@ -88,13 +88,7 @@ async function render({
   const scanned = pages.flatMap((page, index) =>
     isScannedPage(page, hasVisibleText) ? [index + 1] : []
   );
-  // Whether the text alone still covers the scanned pages too.
-  const isTextComplete = scanned.every(
-    (pageNumber) => visibleTextLength(pages[pageNumber - 1]!) > 0
-  );
-  if (scanned.length > maxScannedPages) {
-    return { kind: 'too_many', isTextComplete };
-  }
+  if (scanned.length > maxScannedPages) return { kind: 'too_many_pages' };
 
   const images: Extract<PdfPageImagesResult, { kind: 'images' }>['images'] = [];
   let total = 0;
@@ -112,9 +106,7 @@ async function render({
     page.cleanup();
     const base64 = Buffer.from(jpeg).toString('base64');
     total += base64.length;
-    if (total > maxTotalBase64Chars) {
-      return { kind: 'too_many', isTextComplete };
-    }
+    if (total > maxTotalBase64Chars) return { kind: 'too_much_image_data' };
     images.push({ pageNumber, base64, mimeType: 'image/jpeg' });
   }
   return { kind: 'images', images, totalPages: pages.length };

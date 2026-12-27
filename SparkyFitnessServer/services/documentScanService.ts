@@ -11,6 +11,7 @@ import {
 } from '../ai/providerDispatch.js';
 import { resolveAiNetworkPolicy } from '../utils/outboundUrlPolicy.js';
 import {
+  MAX_IMAGE_DATA_MB,
   MAX_SCANNED_PAGES,
   renderScannedPages,
   type PdfPageImage,
@@ -22,14 +23,15 @@ import {
  * record scans share this; each brings its own prompt and shapes the JSON.
  */
 
-// 'no_ai_configured', 'unreadable_pdf' and 'document_too_large' are the
+// 'no_ai_configured', 'unreadable_pdf', 'document_too_large' and 'busy' are the
 // categories this service mints itself; every dispatch failure passes its
 // category through unchanged for the route's HTTP-status map.
 export type DocumentScanErrorCategory =
   | DispatchErrorCategory
   | 'no_ai_configured'
   | 'unreadable_pdf'
-  | 'document_too_large';
+  | 'document_too_large'
+  | 'busy';
 
 export type DocumentJsonResult =
   | { success: true; json: unknown }
@@ -389,14 +391,27 @@ export async function extractDocumentJson({
     const pages = sendScannedPages
       ? await renderScannedPages(base64Document)
       : null;
-    if (
-      pages?.kind === 'too_many' &&
-      !(pages.isTextComplete && textOnlyPrompt)
-    ) {
+    // The text is no way out here: whatever else a scanned page has on it, such
+    // as a footer, does not say what its image shows.
+    if (pages?.kind === 'too_many_pages') {
       return {
         success: false,
         category: 'document_too_large',
-        error: `This PDF has too many or too large scanned pages to read at once (up to ${MAX_SCANNED_PAGES} pages). Send just the pages with ${items}.`,
+        error: `This PDF has more than ${MAX_SCANNED_PAGES} scanned pages. Send just the pages with ${items}.`,
+      };
+    }
+    if (pages?.kind === 'too_much_image_data') {
+      return {
+        success: false,
+        category: 'document_too_large',
+        error: `The scanned pages of this PDF come to more than ${MAX_IMAGE_DATA_MB} MB of images. Send just the pages with ${items}.`,
+      };
+    }
+    if (pages?.kind === 'busy') {
+      return {
+        success: false,
+        category: 'busy',
+        error: 'Too many PDFs are being read right now. Try again in a minute.',
       };
     }
     if (pages?.kind === 'images' && pages.images.length > 0) {
