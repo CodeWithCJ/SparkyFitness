@@ -26,6 +26,10 @@ Workouts, plus sleep, steps, weight and the daily health summary. Laps, the rout
 
 The key only reads data, so **Send to Garmin** for workouts isn't offered while this connection is in use. Use **Garmin Connect (unofficial)** if you need it.
 
+## If a sync says Garmin's rate limit was hit
+
+Garmin limits how often a key may read data, and every press of Sync counts. When Activities (or another part) reports the rate limit, stop pressing Sync and wait: the message says how long Garmin asked you to wait when it tells us. The rest of the data that already synced is kept, and the next scheduled sync tries again.
+
 ## Privacy
 
 The connection belongs only to you. Family access never receives the key or any credentials, and the key is encrypted at rest.

@@ -34,8 +34,9 @@ def jwt_with_exp(exp: int) -> str:
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, body=None, text=None, content=None):
+    def __init__(self, status_code=200, body=None, text=None, content=None, headers=None):
         self.status_code = status_code
+        self.headers = headers or {}
         self.ok = 200 <= status_code < 300
         self._body = body
         self.text = text if text is not None else (json.dumps(body) if body is not None else "")
@@ -96,6 +97,34 @@ class KeyExchangeTests(unittest.TestCase):
         session = FakeSession(post_answer=FakeResponse(429))
         with self.assertRaises(PersonalApiRateLimitError):
             exchange_api_key("k", session=session)
+
+    def test_a_rate_limit_names_the_wait_garmin_asked_for(self):
+        session = FakeSession(
+            post_answer=FakeResponse(429, headers={"Retry-After": "7200"})
+        )
+        with self.assertRaises(PersonalApiRateLimitError) as caught:
+            exchange_api_key("k", session=session)
+        self.assertEqual(caught.exception.retry_after_seconds, 7200)
+        self.assertIn("Try again in about 2 hours.", str(caught.exception))
+
+    def test_a_rate_limit_reads_the_wait_from_the_body_when_there_is_no_header(self):
+        session = FakeSession(post_answer=FakeResponse(429, body={"retryInSeconds": 600}))
+        with self.assertRaises(PersonalApiRateLimitError) as caught:
+            exchange_api_key("k", session=session)
+        self.assertEqual(caught.exception.retry_after_seconds, 600)
+        self.assertIn("Try again in about 10 minutes.", str(caught.exception))
+
+    def test_a_rate_limit_with_no_usable_wait_says_nothing_about_one(self):
+        for answer in (
+            FakeResponse(429),
+            FakeResponse(429, headers={"Retry-After": "soon"}),
+            FakeResponse(429, body={"retryInSeconds": -1}),
+        ):
+            with self.subTest(answer=answer.headers or answer.text):
+                with self.assertRaises(PersonalApiRateLimitError) as caught:
+                    exchange_api_key("k", session=FakeSession(post_answer=answer))
+                self.assertIsNone(caught.exception.retry_after_seconds)
+                self.assertNotIn("Try again", str(caught.exception))
 
     def test_an_empty_key_never_reaches_garmin(self):
         session = FakeSession()
