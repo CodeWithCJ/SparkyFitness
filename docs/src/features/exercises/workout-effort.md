@@ -10,7 +10,7 @@ Workout effort is how hard a workout felt, from 1 (easy) to 10 (maximal). It is 
 | :--- | :--- |
 | The **SparkyFitness Watch app**, on the summary screen after a strength workout or a walk or run recorded on the watch | Saved to the workout in the diary and, on watchOS 11 or later, to Apple Health as the workout's effort score |
 | **Apple Health**, for a workout recorded by another app or by the Apple Workout app (rated on the watch or in the Fitness app) | Read in on the next health sync and shown on the matching diary entry |
-| A **Garmin watch** that asks how the workout felt after you save it, or Garmin Connect | Read in when that day syncs from Garmin. A rating already in SparkyFitness stays as it is |
+| A **Garmin watch** that asks how the workout felt after you save it, or Garmin Connect | Read in when that day syncs from Garmin (the Garmin Connect login connection; not the Garmin Personal API connection). A rating already in SparkyFitness stays as it is |
 
 The Watch app asks "How hard was that?" on the summary screen. On Wear OS it asks only after a strength workout in the new workout view.
 
