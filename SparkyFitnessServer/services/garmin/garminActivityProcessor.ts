@@ -518,6 +518,9 @@ export async function processActivitiesAndWorkouts(
  * the cleanup after the writes does not delete it. Returns false when there
  * is no such session and the activity is written as a simple one.
  */
+/** Escapes LIKE wildcards so an id is matched literally. */
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
 async function keepStoredWorkoutSession(
   client: PoolClient,
   userId: string,
@@ -531,8 +534,26 @@ async function keepStoredWorkoutSession(
      FOR UPDATE`,
     [userId, GARMIN_SOURCE, String(activityId)]
   );
-  if (!sessions.rows || sessions.rows.length === 0) return false;
-  const sessionIds = sessions.rows.map((row) => row.id);
+  let sessionRows = sessions.rows ?? [];
+  if (sessionRows.length === 0) {
+    // A session stored before sessions kept their id has none; its entries
+    // carry `<activityId>_<n>` (see upsertSyncedSessionWithClient).
+    const legacy = await client.query<{ id: string }>(
+      `SELECT pe.id FROM exercise_preset_entries pe
+       WHERE pe.user_id = $1 AND pe.source = $2 AND pe.source_id IS NULL
+         AND EXISTS (
+           SELECT 1 FROM exercise_entries ee
+           WHERE ee.exercise_preset_entry_id = pe.id
+             AND ee.user_id = $1
+             AND ee.source_id LIKE $3
+         )
+       FOR UPDATE OF pe`,
+      [userId, GARMIN_SOURCE, `${escapeLike(String(activityId))}\\_%`]
+    );
+    sessionRows = legacy.rows ?? [];
+  }
+  if (sessionRows.length === 0) return false;
+  const sessionIds = sessionRows.map((row) => row.id);
   const entries = await client.query<{ id: string }>(
     `SELECT id FROM exercise_entries
      WHERE user_id = $1 AND exercise_preset_entry_id = ANY($2::uuid[])`,

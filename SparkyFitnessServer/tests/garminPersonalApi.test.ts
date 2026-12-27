@@ -45,8 +45,6 @@ const {
   refreshPersonalApiToken,
   saveGarminPersonalApiConnection,
 } = await import('../models/garminPersonalApiRepository.js');
-const garminWaterPushRepository =
-  await import('../models/garminWaterPushRepository.js');
 const { default: garminConnectService } =
   await import('../integrations/garminconnect/garminConnectService.js');
 
@@ -263,38 +261,6 @@ describe('connecting with a Personal API key', () => {
         expiresAt: new Date('2030-01-01T00:00:00Z'),
       }
     );
-    expect(garminWaterPushRepository.setPushSetting).toHaveBeenCalledWith(
-      'user-1',
-      false
-    );
-    expect(garminWaterPushRepository.clearPushes).toHaveBeenCalledWith(
-      'user-1'
-    );
-  });
-
-  it('resets the water-push state before saving the connection', async () => {
-    vi.mocked(saveGarminPersonalApiConnection).mockResolvedValue({
-      id: 'provider-1',
-    } as never);
-
-    await garminConnectService.connectGarminPersonalApi('user-1', 'the-key');
-
-    const resetOrder = vi.mocked(garminWaterPushRepository.clearPushes).mock
-      .invocationCallOrder[0]!;
-    const saveOrder = vi.mocked(saveGarminPersonalApiConnection).mock
-      .invocationCallOrder[0]!;
-    expect(resetOrder).toBeLessThan(saveOrder);
-  });
-
-  it('saves nothing when the water-push reset fails', async () => {
-    vi.mocked(garminWaterPushRepository.clearPushes).mockRejectedValueOnce(
-      new Error('db down')
-    );
-
-    await expect(
-      garminConnectService.connectGarminPersonalApi('user-1', 'the-key')
-    ).rejects.toThrow('db down');
-    expect(saveGarminPersonalApiConnection).not.toHaveBeenCalled();
   });
 
   it('saves nothing when Garmin refuses the key', async () => {

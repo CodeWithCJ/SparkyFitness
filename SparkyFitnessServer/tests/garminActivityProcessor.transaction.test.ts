@@ -120,6 +120,7 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     expect(issuedStatements()).toEqual([
       'BEGIN',
       expect.stringContaining('FROM exercise_preset_entries'),
+      expect.stringContaining('source_id IS NULL'),
       'COMMIT',
     ]);
     expect(
@@ -163,6 +164,48 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     ).mock.invocationCallOrder[0];
     expect(createOrder).toBeLessThan(deleteOrder);
     expect(clientRelease).toHaveBeenCalled();
+  });
+
+  it('keeps a legacy session that only its entries identify, on a summary-only re-sync', async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('source_id IS NULL')) {
+        expect(sql).toContain('ee.source_id LIKE');
+        return { rows: [{ id: 'legacy-session' }] };
+      }
+      if (sql.includes('FROM exercise_entries')) {
+        return { rows: [{ id: 'legacy-entry' }] };
+      }
+      return { rows: [] };
+    });
+
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [simpleActivity] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+    expect(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).not.toHaveBeenCalled();
+    expect(
+      exercisePresetEntryRepository.deleteExercisePresetEntriesByEntrySourceAndDateWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      UID,
+      '2026-08-01',
+      '2026-08-02',
+      'garmin',
+      ['legacy-session']
+    );
+    const legacyLookup = clientQuery.mock.calls.find(([sql]) =>
+      String(sql).includes('source_id IS NULL')
+    );
+    // The activity id is matched literally: `_` is a LIKE wildcard.
+    expect(legacyLookup?.[1]).toEqual([UID, 'garmin', '42\\_%']);
+    clientQuery.mockReset();
+    clientQuery.mockResolvedValue({ rows: [] });
   });
 
   it('keeps a stored strength session and its edited entries when a re-sync carries only the summary', async () => {
@@ -333,7 +376,12 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
       'UTC'
     );
 
-    expect(issuedStatements()).toEqual(['BEGIN', 'COMMIT']);
+    expect(issuedStatements()).toEqual([
+      'BEGIN',
+      expect.stringContaining('FROM exercise_preset_entries'),
+      expect.stringContaining('source_id IS NULL'),
+      'COMMIT',
+    ]);
     expect(clientRelease).toHaveBeenCalledTimes(1);
     expect(
       workoutPresetRepository.addExerciseToWorkoutPreset
