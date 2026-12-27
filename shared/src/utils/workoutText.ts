@@ -6,7 +6,16 @@
  */
 import type { PresetSessionResponse } from '../schemas/api/ExerciseEntries.api.zod.ts';
 import { isWarmupSetType } from './dropSetCalculator.ts';
-import { resolveExerciseModality } from '../constants/exercise.ts';
+import {
+  resolveExerciseModality,
+  type ExerciseDistanceUnit,
+} from '../constants/exercise.ts';
+import {
+  exerciseDistanceDecimals,
+  exerciseDistanceFromKm,
+  exerciseDistanceUnitLabel,
+  ownDistanceUnit,
+} from './exerciseUnits.ts';
 
 const LB_PER_KG = 2.2046226218;
 const MI_PER_KM = 0.621371192;
@@ -67,7 +76,13 @@ export function formatWorkoutAsText(
   const shortNumber = new Intl.NumberFormat(options.locale, {
     maximumFractionDigits: 3,
   });
-  const distance = (km: number) => {
+  const distance = (km: number, own: ExerciseDistanceUnit | null) => {
+    if (own) {
+      const ownNumber = new Intl.NumberFormat(options.locale, {
+        maximumFractionDigits: exerciseDistanceDecimals(own),
+      });
+      return `${ownNumber.format(exerciseDistanceFromKm(km, own))} ${exerciseDistanceUnitLabel(own)}`;
+    }
     const value = options.distanceUnit === 'miles' ? km * MI_PER_KM : km;
     const format = Math.abs(value) < 1 ? shortNumber : number;
     return `${format.format(value)} ${labels.distanceUnit}`;
@@ -86,6 +101,7 @@ export function formatWorkoutAsText(
       exercise.exercise_snapshot?.modality,
       exercise.exercise_snapshot?.category ?? null
     );
+    const ownUnit = ownDistanceUnit(exercise.exercise_snapshot);
     for (const set of exercise.sets ?? []) {
       const parts: string[] = [];
       // Older timed holds keep their seconds in `reps`; only the `duration`
@@ -107,7 +123,7 @@ export function formatWorkoutAsText(
         parts.push(options.formatDurationSeconds(seconds));
       }
       if (set.distance != null && set.distance > 0) {
-        parts.push(distance(set.distance));
+        parts.push(distance(set.distance, ownUnit));
         setShowedDistance = true;
       }
       if (parts.length === 0) continue;
@@ -127,7 +143,7 @@ export function formatWorkoutAsText(
         );
       }
       if (exercise.distance != null && exercise.distance > 0) {
-        parts.push(distance(exercise.distance));
+        parts.push(distance(exercise.distance, ownUnit));
       }
       if (parts.length > 0) exerciseLines.push(parts.join(' · '));
     } else if (
@@ -136,7 +152,7 @@ export function formatWorkoutAsText(
       exercise.distance > 0
     ) {
       // Some imports keep the distance on the exercise only, not its sets.
-      exerciseLines.push(distance(exercise.distance));
+      exerciseLines.push(distance(exercise.distance, ownUnit));
     }
     lines.push('');
     lines.push(exercise.exercise_snapshot?.name ?? '');

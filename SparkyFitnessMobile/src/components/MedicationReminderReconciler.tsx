@@ -12,6 +12,10 @@ import {
   reconcileMedicationReminders,
 } from '../services/medicationReminderService';
 import {
+  cancelNamedRefillReminders,
+  syncRefillReminders,
+} from '../services/refillReminderService';
+import {
   maybePromptForExactAlarmPermission,
   registerLocalizedNotificationPresentation,
 } from '../services/notifications';
@@ -176,6 +180,44 @@ const MedicationReminderReconciler: React.FC = () => {
     medicationReminderRepeats,
     medicationReminderHideNames,
     medicationReminderConsolidate,
+    today,
+    timezone,
+    languageRevision,
+    readUnderAccount,
+  ]);
+
+  // Refill reminders (#4413) follow the same switches. While it is not known
+  // whether Medications is on, or the medicines have not loaded, what is
+  // scheduled stays; a reminder setting turned off still cancels it, and so
+  // does hiding names, since what is scheduled may name a medicine.
+  useEffect(() => {
+    if (
+      featureState === 'unknown' &&
+      !noActiveServer &&
+      medicationRemindersEnabled &&
+      notificationsEnabled
+    ) {
+      if (medicationReminderHideNames) void cancelNamedRefillReminders();
+      return;
+    }
+    if (remindersActive && !medications) return;
+    void syncRefillReminders({
+      medications: remindersActive ? (medications ?? []) : [],
+      active: remindersActive,
+      hideNames: medicationReminderHideNames,
+      today,
+      timezone,
+      accountGeneration: readUnderAccount,
+    });
+  }, [
+    medications,
+    featureState,
+    noActiveServer,
+    activeServerId,
+    remindersActive,
+    medicationRemindersEnabled,
+    notificationsEnabled,
+    medicationReminderHideNames,
     today,
     timezone,
     languageRevision,

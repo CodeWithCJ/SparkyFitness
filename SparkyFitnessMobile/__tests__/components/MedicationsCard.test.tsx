@@ -51,7 +51,9 @@ const mockUseLogDose = useLogDose as jest.MockedFunction<typeof useLogDose>;
 const mockEntryForDue = jest.fn();
 const mockLogDose = jest.fn();
 const mockToggleTaken = jest.fn();
+const mockLogDosesBatch = jest.fn();
 const mockLogPrn = jest.fn();
+const mockIsSlotInFlight = jest.fn();
 
 const mockNavigate = jest.fn();
 const mockNavigation = {
@@ -136,22 +138,24 @@ describe('MedicationsCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockEntryForDue.mockReturnValue(undefined);
+    mockLogDosesBatch.mockResolvedValue(0);
     mockUseLogDose.mockReturnValue({
       entryForDue: mockEntryForDue,
       logDose: mockLogDose,
       toggleTaken: mockToggleTaken,
+      logDosesBatch: mockLogDosesBatch,
       logPrn: mockLogPrn,
+      isSlotInFlight: mockIsSlotInFlight,
     });
+    mockIsSlotInFlight.mockReturnValue(false);
   });
 
-  it('renders a due dose with time leading the subtitle, and visible Take/Skip', () => {
+  it('renders a time header above the dose row, with visible Take/Skip', () => {
     const screen = setupCard([buildMedication()]);
 
     expect(screen.getByText('Lisinopril')).toBeTruthy();
     expect(screen.getByText('8:00 AM')).toBeTruthy();
-    expect(
-      screen.getByText('8:00 AM · Pill · 1 tablet', { exact: false })
-    ).toBeTruthy();
+    expect(screen.getByText('Pill · 1 tablet', { exact: false })).toBeTruthy();
     fireEvent.press(screen.getByText('Log'));
     expect(mockLogDose).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -216,9 +220,7 @@ describe('MedicationsCard', () => {
       buildMedication({ schedules: [buildSchedule({ dose_amount: 2 })] }),
     ]);
 
-    expect(
-      screen.getByText('8:00 AM · Pill · 2 tablet', { exact: false })
-    ).toBeTruthy();
+    expect(screen.getByText('Pill · 2 tablet', { exact: false })).toBeTruthy();
   });
 
   it('logs PRN medications from the circle and the Log button', () => {
@@ -233,6 +235,66 @@ describe('MedicationsCard', () => {
     expect(mockLogPrn).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'med-prn' })
     );
+  });
+
+  it('lists as-needed medications under their own header, outside the time group batch', () => {
+    const screen = setupCard([
+      buildMedication({ id: 'med-prn', name: 'Ibuprofen', schedules: [] }),
+      buildMedication(),
+    ]);
+
+    const texts = screen
+      .getAllByText(/^(8:00 AM|Lisinopril|As needed|Ibuprofen)$/)
+      .map((n) => n.props.children);
+    expect(texts).toEqual(['8:00 AM', 'Lisinopril', 'As needed', 'Ibuprofen']);
+
+    expect(screen.getByText('1 dose pending')).toBeTruthy();
+    fireEvent.press(screen.getByText('Mark all as taken'));
+    const [dues] = mockLogDosesBatch.mock.calls[0] as [
+      import('../../src/utils/medications').DueDose[],
+    ];
+    expect(dues.map((d) => d.medication.name)).toEqual(['Lisinopril']);
+  });
+
+  it('gives scheduled doses with no time their own header and batch', () => {
+    const screen = setupCard([
+      buildMedication({
+        id: 'med-any',
+        name: 'Vitamin D',
+        schedules: [
+          buildSchedule({
+            id: 'sched-any',
+            medication_id: 'med-any',
+            time_of_day: null,
+          }),
+        ],
+      }),
+      buildMedication(),
+    ]);
+
+    const texts = screen
+      .getAllByText(/^(8:00 AM|Lisinopril|No set time|Vitamin D)$/)
+      .map((n) => n.props.children);
+    expect(texts).toEqual([
+      '8:00 AM',
+      'Lisinopril',
+      'No set time',
+      'Vitamin D',
+    ]);
+
+    fireEvent.press(
+      screen.getByLabelText('Mark all 1 dose with no set time as taken')
+    );
+    const [dues] = mockLogDosesBatch.mock.calls[0] as [
+      import('../../src/utils/medications').DueDose[],
+    ];
+    expect(dues.map((d) => d.medication.name)).toEqual(['Vitamin D']);
+  });
+
+  it('shows no as-needed header without as-needed medications', () => {
+    const screen = setupCard([buildMedication()]);
+
+    expect(screen.queryByText('As needed')).toBeNull();
   });
 
   it('navigates to the medication detail from a row press', () => {
@@ -258,9 +320,117 @@ describe('MedicationsCard', () => {
     expect(mockNavigate).toHaveBeenCalledWith('MedicationsList');
   });
 
+  it('renders a time header with pending count and mark-all button', () => {
+    const screen = setupCard([
+      buildMedication({
+        id: 'med-a',
+        name: 'Med A',
+        schedules: [buildSchedule({ id: 'sched-a', medication_id: 'med-a' })],
+      }),
+      buildMedication({
+        id: 'med-b',
+        name: 'Med B',
+        schedules: [buildSchedule({ id: 'sched-b', medication_id: 'med-b' })],
+      }),
+    ]);
+
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
+    expect(screen.getByText('2 doses pending')).toBeTruthy();
+    expect(screen.getByText('Mark all as taken')).toBeTruthy();
+  });
+
+  it('marks the whole time group taken from the header button', () => {
+    const screen = setupCard([
+      buildMedication({
+        id: 'med-a',
+        name: 'Med A',
+        schedules: [buildSchedule({ id: 'sched-a', medication_id: 'med-a' })],
+      }),
+      buildMedication({
+        id: 'med-b',
+        name: 'Med B',
+        schedules: [buildSchedule({ id: 'sched-b', medication_id: 'med-b' })],
+      }),
+    ]);
+
+    fireEvent.press(screen.getByText('Mark all as taken'));
+
+    expect(mockLogDosesBatch).toHaveBeenCalledTimes(1);
+    const [dues, status] = mockLogDosesBatch.mock.calls[0] as [
+      Pick<import('../../src/utils/medications').DueDose, 'schedule'>[],
+      string,
+    ];
+    expect(status).toBe('taken');
+    expect(dues.map((d) => d.schedule.id).sort()).toEqual([
+      'sched-a',
+      'sched-b',
+    ]);
+  });
+
+  it('hides the mark-all button when every dose in the group is logged', () => {
+    mockEntryForDue.mockReturnValue({ status: 'taken' });
+    const screen = setupCard([
+      buildMedication({
+        id: 'med-a',
+        name: 'Med A',
+        schedules: [buildSchedule({ id: 'sched-a', medication_id: 'med-a' })],
+      }),
+      buildMedication({
+        id: 'med-b',
+        name: 'Med B',
+        schedules: [buildSchedule({ id: 'sched-b', medication_id: 'med-b' })],
+      }),
+    ]);
+
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
+    expect(screen.queryByText('Mark all as taken')).toBeNull();
+    expect(screen.queryByText('2 doses pending')).toBeNull();
+  });
+
   it('renders nothing when no doses are due and no PRN meds exist', () => {
     const screen = setupCard([buildMedication({ is_active: false })]);
 
     expect(screen.queryByText('Medications')).toBeNull();
+  });
+
+  it('does not offer the batch when the entries read failed', () => {
+    mockUseMedications.mockReturnValue({
+      data: [
+        buildMedication({
+          id: 'med-a',
+          name: 'Med A',
+          schedules: [buildSchedule({ id: 'sched-a', medication_id: 'med-a' })],
+        }),
+        buildMedication({
+          id: 'med-b',
+          name: 'Med B',
+          schedules: [buildSchedule({ id: 'sched-b', medication_id: 'med-b' })],
+        }),
+      ],
+      isLoading: false,
+    } as unknown as ReturnType<typeof useMedications>);
+    mockUseMedicationEntries.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+    } as unknown as ReturnType<typeof useMedicationEntries>);
+
+    const screen = render(<MedicationsCard navigation={mockNavigation} />);
+
+    // Unknown history is not "pending": the header and rows still render,
+    // but the batch action is not offered on a guess.
+    expect(screen.getByText('8:00 AM')).toBeTruthy();
+    expect(screen.queryByText('Mark all as taken')).toBeNull();
+  });
+
+  it('disables the row actions while its slot is being written', () => {
+    mockIsSlotInFlight.mockReturnValue(true);
+    const screen = setupCard([buildMedication()]);
+
+    fireEvent.press(screen.getByText('Log'));
+    fireEvent.press(screen.getByText('Skip'));
+
+    expect(mockLogDose).not.toHaveBeenCalled();
+    expect(mockToggleTaken).not.toHaveBeenCalled();
   });
 });

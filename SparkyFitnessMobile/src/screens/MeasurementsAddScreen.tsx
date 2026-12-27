@@ -5,6 +5,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import { useTranslation } from 'react-i18next';
 import i18n from '../localization/i18n';
 import {
@@ -46,11 +48,15 @@ import { parseDecimalInput } from '../utils/numericInput';
 import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
-  calculateAge,
+  ageFromDateOfBirth,
+  calculateBodyFatPercentage,
   energyFromKcal,
   isRawSeriesCategory,
   normalizeEnergyUnit,
+  resolveBodyFatInputs,
   withoutHiddenCategories,
+  type BodyFatCalculationFailure,
+  type BodyFatMeasurementInputs,
 } from '@workspace/shared';
 import {
   EMPTY_FORM,
@@ -72,12 +78,6 @@ import {
   shouldOfferStandardHint,
   type StandardFieldHint,
 } from '../utils/measurementHistory';
-import {
-  calculateBodyFatPercentage,
-  resolveBodyFatInputs,
-  type BodyFatCalculationFailure,
-  type BodyFatMeasurementInputs,
-} from '../utils/bodyFatCalculator';
 import {
   syncCustomForm,
   buildCustomOps,
@@ -653,12 +653,22 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
    * field — saving stays with the user, exactly like the web Calculate button.
    */
   const handleCalculateBodyFat = useCallback(() => {
+    // A field that still holds what was loaded for the day is read from the
+    // stored metric value, not its rounded display text, so the result matches
+    // web. A field the user touched is read from what they typed.
+    const calculationValue = (
+      field: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
+    ): number | null =>
+      prefilledKeys.has(field) && !dirtyFieldsRef.current.has(field)
+        ? (measurements?.[field] ?? null)
+        : standardFieldMetricValue(field, form, units);
+
     const formValues: BodyFatMeasurementInputs = {
-      weightKg: standardFieldMetricValue('weight', form, units),
-      heightCm: standardFieldMetricValue('height', form, units),
-      waistCm: standardFieldMetricValue('waist', form, units),
-      neckCm: standardFieldMetricValue('neck', form, units),
-      hipsCm: standardFieldMetricValue('hips', form, units),
+      weightKg: calculationValue('weight'),
+      heightCm: calculationValue('height'),
+      waistCm: calculationValue('waist'),
+      neckCm: calculationValue('neck'),
+      hipsCm: calculationValue('hips'),
     };
 
     // `latestMeasurements` is the newest value on or before the selected day,
@@ -678,14 +688,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       recentValues,
     });
 
-    const age = profile?.date_of_birth
-      ? calculateAge(profile.date_of_birth, preferences?.timezone ?? undefined)
-      : 0;
-
     const result = calculateBodyFatPercentage({
       algorithm: preferences?.body_fat_algorithm,
       gender: profile?.gender,
-      age,
+      age: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
       inputs,
     });
 
@@ -714,9 +720,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [
     form,
     units,
+    measurements,
+    prefilledKeys,
     latestMeasurements,
     useRecentForCalculation,
     profile,
+    selectedDate,
     preferences,
     updateField,
     t,
@@ -834,12 +843,35 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     };
     const cleared: FieldKey[] = [];
 
+    // A field still holding what was loaded for the day is saved from the stored
+    // metric value, so saving does not round it to the text shown in the form.
+    const storedIfUntouched = (
+      key: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
+    ): number | null =>
+      prefilledKeys.has(key) && !dirtyFieldsRef.current.has(key)
+        ? (measurements?.[key] ?? null)
+        : null;
+
     const apply = (
       key: FieldKey,
       result: FieldResult,
       toStorage: (n: number) => number
     ): boolean => {
       if (result.kind === 'invalid') return false;
+      if (result.kind === 'value') {
+        const stored =
+          key === 'weight' ||
+          key === 'height' ||
+          key === 'waist' ||
+          key === 'neck' ||
+          key === 'hips'
+            ? storedIfUntouched(key)
+            : null;
+        if (stored != null) {
+          payload[key] = stored;
+          return true;
+        }
+      }
       if (result.kind === 'omit') return true;
       if (result.kind === 'clear') {
         payload[key] = null;
@@ -885,7 +917,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.weight = stonesLbsToKg(stones, lbs);
+        payload.weight =
+          storedIfUntouched('weight') ?? stonesLbsToKg(stones, lbs);
       }
     } else {
       if (
@@ -952,7 +985,8 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
           });
           return;
         }
-        payload.height = feetInchesToCm(feet, inches);
+        payload.height =
+          storedIfUntouched('height') ?? feetInchesToCm(feet, inches);
       }
     } else {
       if (
@@ -1111,6 +1145,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       // pending set; failed and not-yet-attempted rows stay dirty so the
       // refetch keeps their typed values and a retry sends only the rest.
       const remainingDirtyCustom = new Set(dirtyCustomKeysRef.current);
+      const queuedBefore = queuedCount();
       let customSucceeded = true;
 
       try {
@@ -1120,6 +1155,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
               await deleteCustomMutation.mutateAsync({
                 id: op.entryId,
                 entryDate: selectedDate,
+                categoryId: op.categoryId,
               });
               // A confirmed delete must never be retried: drop its tombstone so
               // a retry after a later partial failure cannot re-send the delete
@@ -1175,10 +1211,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
             guidedCheckIn.advance({ saved: true });
             return;
           }
-          Toast.show({
-            type: 'success',
-            text1: t('measurements.saved', { defaultValue: 'Saved' }),
-          });
+          if (!toastIfKeptOnPhone(queuedBefore, t)) {
+            Toast.show({
+              type: 'success',
+              text1: t('measurements.saved', { defaultValue: 'Saved' }),
+            });
+          }
           navigation.goBack();
           return;
         }
@@ -1256,6 +1294,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     doSave();
   }, [
     form,
+    measurements,
     prefilledKeys,
     selectedDate,
     weightMode,

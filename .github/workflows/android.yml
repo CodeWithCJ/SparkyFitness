@@ -9,8 +9,15 @@ on:
     types: [published]
   workflow_dispatch:
 
+permissions: {}
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Build and sign Android packages
     runs-on: ubuntu-latest
     # The signing keystore, its passwords and the Maps key live in this
     # environment, which only main and v* tags can use and which waits for a
@@ -18,19 +25,19 @@ jobs:
     # cannot read them.
     environment: release
     permissions:
-      contents: write
+      contents: write # Attach signed packages to the release.
     env:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=\"-Xmx6144m -XX:MaxMetaspaceSize=1024m\" -Dorg.gradle.caching=true"
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Nothing here pushes with git, so no token stays in .git/config.
           persist-credentials: false
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: "temurin"
           java-version: "17"
@@ -39,11 +46,10 @@ jobs:
         uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
+          package-manager-cache: false
           node-version: "20"
-          cache: "pnpm"
-          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
         env:
@@ -60,16 +66,6 @@ jobs:
           # memory (daemon killed mid-build on v1.13.0).
           printf 'org.gradle.workers.max=2\n' >> android/gradle.properties
 
-      - name: Cache Gradle packages
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-Wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
       - name: Make gradlew executable
         run: chmod +x SparkyFitnessMobile/android/gradlew
 
@@ -79,8 +75,11 @@ jobs:
 
       - name: Decode and setup keystore
         if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > SparkyFitnessMobile/android/app/sparky-fitness-release-key.keystore
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > SparkyFitnessMobile/android/app/sparky-fitness-release-key.keystore
           echo "Keystore created at: $(pwd)/SparkyFitnessMobile/android/app/sparky-fitness-release-key.keystore"
           ls -la SparkyFitnessMobile/android/app/sparky-fitness-release-key.keystore
 
@@ -109,14 +108,6 @@ jobs:
           cd SparkyFitnessMobile/android
           ./gradlew :app:assembleRelease --stacktrace
 
-      - name: Get APK path
-        if: github.event_name != 'pull_request'
-        id: apk
-        run: |
-          APK_PATH=$(find SparkyFitnessMobile/android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          echo "path=$APK_PATH" >> $GITHUB_OUTPUT
-          echo "name=$(basename $APK_PATH)" >> $GITHUB_OUTPUT
-
       - name: Build Release AAB
         if: github.event_name != 'pull_request'
         env:
@@ -127,14 +118,6 @@ jobs:
         run: |
           cd SparkyFitnessMobile/android
           ./gradlew :app:bundleRelease --stacktrace
-
-      - name: Get AAB path
-        if: github.event_name != 'pull_request'
-        id: aab
-        run: |
-          AAB_PATH=$(find SparkyFitnessMobile/android/app/build/outputs/bundle/release -name "*.aab" | head -n 1)
-          echo "path=$AAB_PATH" >> $GITHUB_OUTPUT
-          echo "name=$(basename $AAB_PATH)" >> $GITHUB_OUTPUT
 
       - name: Test Wear OS app
         if: github.event_name != 'pull_request'
@@ -160,19 +143,27 @@ jobs:
         id: version
         run: |
           VERSION=$(node -p "require('./SparkyFitnessMobile/package.json').version")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || exit 1
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Create Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', steps.version.outputs.version) }}
-          files: |
-            ${{ steps.apk.outputs.path }}
-            ${{ steps.aab.outputs.path }}
-            SparkyFitnessMobile/android/wearos/build/outputs/apk/release/wearos-release.apk
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+      - name: Attach signed packages
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', steps.version.outputs.version) }}
+        run: |
+          set -euo pipefail
+          files=(SparkyFitnessMobile/android/app/build/outputs/apk/release/*.apk
+                 SparkyFitnessMobile/android/app/build/outputs/bundle/release/*.aab
+                 SparkyFitnessMobile/android/wearos/build/outputs/apk/release/wearos-release.apk)
+          for file in "${files[@]}"; do test -s "$file"; done
+          # Only an explicit manual build may create a missing release.
+          # A failed API request must abort before any write.
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            existing=$(gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' --jq '.[].tag_name')
+            if ! grep -Fxq -- "$TAG" <<< "$existing"; then
+              gh release create --target "$GITHUB_SHA" --generate-notes -- "$TAG" "${files[@]}"
+              exit 0
+            fi
+          fi
+          gh release upload --clobber -- "$TAG" "${files[@]}"

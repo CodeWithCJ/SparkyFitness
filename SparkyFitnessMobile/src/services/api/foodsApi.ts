@@ -2,8 +2,10 @@ import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 import { postPayloadWithImages } from './imageUploadClient';
 import {
+  foodPhotoLookupResponseSchema,
   foodSourceRefreshResultSchema,
   type FoodHealthScore,
+  type FoodPhotoLookupResponse,
   type FoodSourceRefreshResult,
   type NutriScoreCategory,
 } from '@workspace/shared';
@@ -422,6 +424,11 @@ export interface UpdateFoodPayload {
   notes?: string | null;
   /** Same key-presence signal: omit to keep it, null to score as general. */
   nutri_score_category?: NutriScoreCategory | null;
+  /**
+   * The food's photos as stored paths or addresses; omit to keep them. A
+   * remote address is copied into the server's own storage after saving.
+   */
+  images?: string[];
 }
 
 /**
@@ -568,6 +575,22 @@ export const deleteFood = async (
     operation: 'delete food',
     method: 'DELETE',
   });
+};
+
+/**
+ * Looks up a picture on Open Food Facts for one of the person's own foods
+ * that has none (#3287). Nothing is saved; set it with `updateFood`.
+ */
+export const findOpenFoodFactsPhoto = async (
+  foodId: string
+): Promise<FoodPhotoLookupResponse> => {
+  const response = await apiFetch<unknown>({
+    endpoint: `/api/foods/${foodId}/open-food-facts-photo`,
+    serviceName: 'Foods API',
+    operation: 'find Open Food Facts photo',
+    method: 'GET',
+  });
+  return foodPhotoLookupResponseSchema.parse(response);
 };
 
 /**

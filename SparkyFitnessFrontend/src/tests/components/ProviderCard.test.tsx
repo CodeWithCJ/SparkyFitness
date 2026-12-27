@@ -103,7 +103,7 @@ describe('ProviderCard BLS catalog admin', () => {
   it('shows the bulk import button for the bls provider in admin mode', () => {
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -116,7 +116,7 @@ describe('ProviderCard BLS catalog admin', () => {
 
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -143,7 +143,7 @@ describe('ProviderCard BLS catalog admin', () => {
 
     renderAdminCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -158,7 +158,7 @@ describe('ProviderCard BLS catalog admin', () => {
   it('hides the bulk import button outside admin mode', () => {
     renderCard(
       linkedProvider('bls', {
-        provider_name: 'German Federal Food Code (Bundeslebensmittelschlüssel)',
+        provider_name: 'German Nutrient Database (BLS)',
         is_public: true,
       })
     );
@@ -195,6 +195,10 @@ describe('ProviderCard token expiry', () => {
       { fitbit_last_sync_at: lastSync, fitbit_token_expires: tokenExpires },
     ],
     ['oura', { oura_last_sync_at: lastSync, oura_token_expires: tokenExpires }],
+    [
+      'dexcom',
+      { dexcom_last_sync_at: lastSync, dexcom_token_expires: tokenExpires },
+    ],
     [
       'strava',
       { strava_last_sync_at: lastSync, strava_token_expires: tokenExpires },
@@ -265,6 +269,35 @@ describe('ProviderCard token expiry', () => {
       ).not.toBeInTheDocument();
     }
   );
+
+  it('tells a Personal API key connection that Garmin refused its key', () => {
+    renderCard(
+      linkedProvider('garmin_personal', {
+        garmin_connect_status: 'linked',
+        garmin_last_status_check: lastSync,
+        garmin_key_refused: true,
+      })
+    );
+
+    expect(
+      screen.getByText(/Garmin no longer accepts this Personal API key/)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Last Sync:/)).toBeInTheDocument();
+  });
+
+  it('shows no refused-key notice while the key works', () => {
+    renderCard(
+      linkedProvider('garmin_personal', {
+        garmin_connect_status: 'linked',
+        garmin_last_status_check: lastSync,
+        garmin_key_refused: false,
+      })
+    );
+
+    expect(
+      screen.queryByText(/no longer accepts this Personal API key/)
+    ).not.toBeInTheDocument();
+  });
 
   it('still shows the Polar token expiry', () => {
     renderCard(

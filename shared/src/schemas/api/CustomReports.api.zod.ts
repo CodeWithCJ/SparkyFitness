@@ -4,9 +4,11 @@ import {
   CUSTOM_REPORT_BUCKETS,
   CUSTOM_REPORT_CHART_TYPES,
   CUSTOM_REPORT_COLOR_COUNT,
+  CUSTOM_REPORT_MAX_MEDICATIONS,
   CUSTOM_REPORT_MAX_METRICS,
   CUSTOM_REPORT_MAX_POLY_ORDER,
   CUSTOM_REPORT_MAX_SMA_WINDOW,
+  customReportCategoriesUsed,
   customReportFormulaVariables,
   customReportMetricsUsed,
   CUSTOM_REPORT_MAX_SERIES,
@@ -39,6 +41,8 @@ export const customReportSeriesSchema = z.object({
   label: z.string().trim().min(1).max(60),
   source: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('metric'), metric: customReportMetricSchema }),
+    /** One of the person's own numeric measurement categories. */
+    z.object({ kind: z.literal('category'), categoryId: z.uuid() }),
     z.object({
       kind: z.literal('formula'),
       expression: z.string().trim().min(1).max(FORMULA_MAX_LENGTH),
@@ -86,6 +90,17 @@ export const customReportConfigSchema = z
         message: 'Duplicate tab placements are not allowed',
       })
       .optional(),
+    /**
+     * Medications whose start, dose changes and last dose are marked on the chart. On an
+     * update an omitted key keeps the stored list; an empty one clears it.
+     */
+    medicationIds: z
+      .array(z.uuid())
+      .max(CUSTOM_REPORT_MAX_MEDICATIONS)
+      .refine((arr) => new Set(arr).size === arr.length, {
+        message: 'Duplicate medications are not allowed',
+      })
+      .optional(),
   })
   .superRefine((config, ctx) => {
     const seen = new Set<string>();
@@ -125,7 +140,11 @@ export const customReportConfigSchema = z
         });
       }
     });
-    if (customReportMetricsUsed(config).length > CUSTOM_REPORT_MAX_METRICS) {
+    if (
+      customReportMetricsUsed(config).length +
+        customReportCategoriesUsed(config).length >
+      CUSTOM_REPORT_MAX_METRICS
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: `A report can read at most ${CUSTOM_REPORT_MAX_METRICS} metrics`,
@@ -159,24 +178,31 @@ export type CustomReportListResponse = z.infer<
   typeof customReportListResponseSchema
 >;
 
-/** `GET /api/v2/custom-reports/data?metrics=a,b&startDate=&endDate=` */
+const commaSeparated = z.string().transform((text) => [
+  ...new Set(
+    text
+      .split(',')
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+  ),
+]);
+
+/** `GET /api/v2/custom-reports/data?metrics=a,b&categories=id,id&startDate=&endDate=` */
 export const customReportDataQuerySchema = z
   .object({
-    metrics: z
-      .string()
-      .transform((text) => [
-        ...new Set(
-          text
-            .split(',')
-            .map((part) => part.trim())
-            .filter((part) => part.length > 0)
-        ),
-      ])
-      .pipe(
-        z.array(customReportMetricSchema).min(1).max(CUSTOM_REPORT_MAX_METRICS)
-      ),
+    metrics: commaSeparated
+      .prefault('')
+      .pipe(z.array(customReportMetricSchema).max(CUSTOM_REPORT_MAX_METRICS)),
+    /** The person's own measurement categories, by id. */
+    categories: commaSeparated
+      .pipe(z.array(z.uuid()).max(CUSTOM_REPORT_MAX_SERIES))
+      .optional(),
     startDate: z.iso.date(),
     endDate: z.iso.date(),
+  })
+  .refine((q) => q.metrics.length + (q.categories?.length ?? 0) > 0, {
+    message: 'Ask for at least one metric or category',
+    path: ['metrics'],
   })
   .refine((q) => q.startDate <= q.endDate, {
     message: 'startDate must not be after endDate',
@@ -198,6 +224,16 @@ export const customReportDataResponseSchema = z.object({
     customReportMetricSchema,
     z.record(z.iso.date(), z.number())
   ),
+  /** Each requested category's unit and values by day, as recorded. */
+  categories: z
+    .record(
+      z.uuid(),
+      z.object({
+        unit: z.string(),
+        days: z.record(z.iso.date(), z.number()),
+      })
+    )
+    .optional(),
 });
 export type CustomReportDataResponse = z.infer<
   typeof customReportDataResponseSchema

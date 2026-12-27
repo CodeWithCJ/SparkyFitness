@@ -272,6 +272,7 @@ describe('journal repository and service', () => {
     });
     expect(entry).toEqual({
       id: ENTRY_ID,
+      client_id: null,
       entry_date: '2026-12-15',
       entry_time: '08:30',
       category: 'general',
@@ -295,6 +296,7 @@ describe('journal repository and service', () => {
       'Felt strong today',
       ['Calm'],
       true,
+      null,
     ]);
     expect(sqlCalls()).toContain('COMMIT');
     expect(vi.mocked(getClient)).toHaveBeenCalledWith('user-1', 'auth-1');
@@ -888,6 +890,7 @@ describe('journal routes', () => {
     expect(res.body.entries).toEqual([
       {
         id: ENTRY_ID,
+        client_id: null,
         entry_date: '2026-12-15',
         entry_time: '08:30',
         category: 'general',
@@ -1103,6 +1106,7 @@ describe('journal routes', () => {
       '',
       [],
       false,
+      null,
     ]);
 
     const blank = await request(app)

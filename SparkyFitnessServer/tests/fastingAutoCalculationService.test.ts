@@ -18,6 +18,7 @@ vi.mock('../db/poolManager.js', () => ({
 vi.mock('../models/fastingRepository.js', () => ({
   default: {
     findFastNearStartTime: vi.fn(),
+    findCompletedFastEndingAfter: vi.fn().mockResolvedValue(null),
     createCompletedFast: vi.fn().mockResolvedValue({ id: 'fast-created' }),
     endFast: vi.fn().mockResolvedValue({ id: 'fast-ended' }),
     updateFast: vi.fn().mockResolvedValue({ id: 'fast-updated' }),
@@ -25,6 +26,7 @@ vi.mock('../models/fastingRepository.js', () => ({
     hasOverlappingFast: vi.fn().mockResolvedValue(false),
   },
   findFastNearStartTime: vi.fn(),
+  findCompletedFastEndingAfter: vi.fn().mockResolvedValue(null),
   createCompletedFast: vi.fn().mockResolvedValue({ id: 'fast-created' }),
   endFast: vi.fn().mockResolvedValue({ id: 'fast-ended' }),
   updateFast: vi.fn().mockResolvedValue({ id: 'fast-updated' }),
@@ -672,6 +674,74 @@ describe('fastingAutoCalculationService', () => {
         expect(fast?.is_eating_window).toBe(true);
         expect(fast?.eating_window_remaining_minutes).toBe(420); // 7 hours left of 8
         expect(fast?.start_time).toBe('2026-10-04T12:00:00.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not show a fast over hours a hand-started fast already covers', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-10-04T13:00:00Z'));
+      try {
+        const dinnerTime = new Date('2026-10-03T20:00:00Z');
+        const mockClient = {
+          query: vi.fn().mockResolvedValue({
+            rows: [
+              {
+                id: 'food-dinner',
+                entry_date: '2026-10-03',
+                entry_time: '20:00',
+                meal_default_time: null,
+                meal_timestamp: dinnerTime,
+                calories: 700,
+                food_name: 'Steak and Veggies',
+                meal_type_name: 'Dinner',
+              },
+            ],
+          }),
+          release: vi.fn(),
+        };
+        vi.mocked(getClient).mockResolvedValue(
+          mockClient as unknown as Awaited<ReturnType<typeof getClient>>
+        );
+
+        vi.mocked(
+          fastingPreferencesRepository.getFastingPreferences
+        ).mockResolvedValue({
+          id: 'pref-1',
+          user_id: 'user-123',
+          auto_calculate: true,
+          default_protocol: '16-8',
+          target_fasting_hours: 16.0,
+          target_eating_hours: 8.0,
+          calorie_threshold: 10,
+          pre_end_alert_minutes: 30,
+          eating_window_alert: false,
+          meal_duration_minutes: 0,
+          created_at: new Date(),
+          updated_at: new Date(),
+        });
+
+        // Started long before the last meal, so no fast starts near it.
+        vi.mocked(
+          fastingRepository.findCompletedFastEndingAfter
+        ).mockResolvedValueOnce({
+          id: 'manual-fast-id',
+          start_time: '2026-10-01T09:00:00.000Z',
+          end_time: '2026-10-04T12:00:00.000Z',
+          status: 'COMPLETED',
+        });
+
+        const fast = await getCurrentAutoFast('user-123', 'UTC');
+        expect(fast?.is_eating_window).toBe(true);
+        expect(fast?.start_time).toBe('2026-10-04T12:00:00.000Z');
+        expect(
+          fastingRepository.findCompletedFastEndingAfter
+        ).toHaveBeenCalledWith(
+          'user-123',
+          dinnerTime,
+          new Date('2026-10-04T13:00:00Z')
+        );
       } finally {
         vi.useRealTimers();
       }

@@ -120,3 +120,33 @@ class CaloriesLeftTileService : SparkyTileService() {
 
     override fun onClick() = openApp("diary")
 }
+
+/**
+ * Starts or ends a fast without opening the app, like the iOS controls. Greyed
+ * out while there is no login or fasting is turned off.
+ */
+abstract class FastingTileService(private val action: String) : SparkyTileService() {
+    override fun render(tile: Tile, context: Context) {
+        super.render(tile, context)
+        if (BackgroundWaterStore.load(this) == null || TrackerWidgetStore.fasting(this)?.state == "off") {
+            tile.state = Tile.STATE_UNAVAILABLE
+        }
+    }
+
+    override fun onClick() {
+        val change = Runnable {
+            enqueueFastingChange(applicationContext, action)
+            refresh()
+        }
+        // Writing to the account needs the phone unlocked, as opening it does.
+        if (isLocked) unlockAndRun(change) else change.run()
+    }
+}
+
+class StartFastTileService : FastingTileService(FASTING_START) {
+    override val labelRes = R.string.tile_start_fast
+}
+
+class EndFastTileService : FastingTileService(FASTING_END) {
+    override val labelRes = R.string.tile_end_fast
+}

@@ -55,6 +55,7 @@ import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
   chatApprovalResponsesReady,
   ASK_USER_TOOL_NAME,
+  readChatCoachMessage,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
@@ -67,6 +68,7 @@ import {
   useCoachesAvailable,
   useMarkCoachThreadRead,
 } from '../hooks/useCoaches';
+import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
 import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
 import SafeImage from '../components/SafeImage';
@@ -340,6 +342,12 @@ function MessageBubble({
       (part) => part.type === 'text' && part.text.trim().length > 0
     )
   );
+  const templateText = useCoachTemplateText();
+  const isCoachMessage = useAuiState(
+    (s) =>
+      s.message.role === 'assistant' &&
+      readChatCoachMessage(s.message.metadata) !== null
+  );
 
   const messageImageUris = useMemo(() => {
     if (!isUser || !messageAttachments) return [];
@@ -397,6 +405,8 @@ function MessageBubble({
         >
           {isThinking ? (
             <TypingIndicator />
+          ) : templateText ? (
+            <MarkdownMessage text={templateText} streaming={false} />
           ) : (
             <MessagePrimitive.Content
               // User text is plain (white on the accent bubble); assistant text
@@ -449,21 +459,27 @@ function MessageBubble({
         </ErrorPrimitive.Root>
 
         {/* Actions appear under every settled (non-running) assistant message:
-            Copy on all of them, Retry only on the latest reply. */}
+            Copy on all of them, Retry only on the latest non-coach reply (a
+            coach message answers a check-in, so asking the model to redo it
+            makes no sense). */}
         <MessagePrimitive.If running={false}>
           <View className="flex-row gap-4 mt-1.5 ml-1">
-            <MessagePrimitive.If last>
-              <ActionBarPrimitive.Reload>
-                <View className="flex-row items-center gap-1">
-                  <Icon name="sync" size={15} color={muted} />
-                  <Text className="text-text-secondary text-xs">
-                    {t('chat.retry', { defaultValue: 'Retry' })}
-                  </Text>
-                </View>
-              </ActionBarPrimitive.Reload>
-            </MessagePrimitive.If>
+            {!isCoachMessage && (
+              <MessagePrimitive.If last>
+                <ActionBarPrimitive.Reload>
+                  <View className="flex-row items-center gap-1">
+                    <Icon name="sync" size={15} color={muted} />
+                    <Text className="text-text-secondary text-xs">
+                      {t('chat.retry', { defaultValue: 'Retry' })}
+                    </Text>
+                  </View>
+                </ActionBarPrimitive.Reload>
+              </MessagePrimitive.If>
+            )}
             <ActionBarPrimitive.Copy
-              copyToClipboard={(text) => Clipboard.setString(text)}
+              copyToClipboard={(text) =>
+                Clipboard.setString(templateText ?? text)
+              }
             >
               {({ isCopied }) => (
                 <View className="flex-row items-center gap-1">
@@ -1268,7 +1284,7 @@ function Composer({
           <ComposerPrimitive.Send
             disabled={recording || voiceBusy || pickerBusy ? true : undefined}
           >
-            <View className="bg-accent-primary rounded-full w-10 h-10 items-center justify-center">
+            <View className="bg-accent-fill rounded-full w-10 h-10 items-center justify-center">
               <Icon name="arrow-up" size={20} color="#ffffff" />
             </View>
           </ComposerPrimitive.Send>
@@ -1277,7 +1293,7 @@ function Composer({
           <ComposerPrimitive.Cancel asChild>
             <Pressable
               onPress={onStop}
-              className="bg-accent-primary rounded-full w-10 h-10 items-center justify-center"
+              className="bg-accent-fill rounded-full w-10 h-10 items-center justify-center"
             >
               <Icon name="stop" size={18} color="#ffffff" />
             </Pressable>

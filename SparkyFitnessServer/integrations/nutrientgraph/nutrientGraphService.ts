@@ -10,6 +10,7 @@ import {
   buildSearchSummaryFood,
   hasCoreNutrition,
 } from '../foodProviders/per100gMapper.js';
+import { enrichRows } from '../foodProviders/enrichRows.js';
 import {
   detailCache,
   resolveCacheScope,
@@ -319,59 +320,16 @@ export async function searchNutrientGraph(
   const results = response.data?.results || [];
   const scope = `${resolveCacheScope(ctx)}:${lang}`;
 
-  const topResults = results.slice(0, 5);
-  const restResults = results.slice(5);
-
-  const enrichedTop: MappedProviderFood[] = await Promise.all(
-    topResults.map(async (item) => {
-      const cached = detailCache.get<MappedProviderFood>(
-        'nutrientgraph',
-        scope,
-        item.id
-      );
-      if (cached) {
-        return {
-          ...cached,
-          name: item.name || cached.name,
-        };
-      }
-      try {
-        const detail = await getNutrientGraphDetails(ctx, item.id);
-        if (detail) {
-          return {
-            ...detail,
-            name: item.name || detail.name,
-          };
-        }
-      } catch {
-        // Fall back to summary on error or rate limit
-      }
-      return buildSearchSummaryFood({
-        providerType: 'nutrientgraph',
-        externalId: item.id,
-        name: item.name,
-        brand: null,
-        calories:
-          typeof item.energy_kcal_per_100 === 'number'
-            ? item.energy_kcal_per_100
-            : undefined,
-      });
-    })
-  );
-
-  const restMapped = restResults.map((item) => {
+  const cachedFood = (item: NutrientGraphSearchItem) => {
     const cached = detailCache.get<MappedProviderFood>(
       'nutrientgraph',
       scope,
       item.id
     );
-    if (cached) {
-      return {
-        ...cached,
-        name: item.name || cached.name,
-      };
-    }
-    return buildSearchSummaryFood({
+    return cached && { ...cached, name: item.name || cached.name };
+  };
+  const summaryFood = (item: NutrientGraphSearchItem) =>
+    buildSearchSummaryFood({
       providerType: 'nutrientgraph',
       externalId: item.id,
       name: item.name,
@@ -381,9 +339,18 @@ export async function searchNutrientGraph(
           ? item.energy_kcal_per_100
           : undefined,
     });
-  });
 
-  const foods = [...enrichedTop, ...restMapped];
+  const foods: MappedProviderFood[] = await enrichRows(
+    results,
+    async (item) => {
+      const cached = cachedFood(item);
+      if (cached) return cached;
+      const detail = await getNutrientGraphDetails(ctx, item.id);
+      if (!detail) return summaryFood(item);
+      return { ...detail, name: item.name || detail.name };
+    },
+    (item) => cachedFood(item) ?? summaryFood(item)
+  );
 
   const hasMore = results.length === pageSize;
 

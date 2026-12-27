@@ -1,4 +1,5 @@
 import goalRepository from '../models/goalRepository.js';
+import { goalCascadeEnd } from '../utils/goalCascade.js';
 import weeklyGoalPlanRepository from '../models/weeklyGoalPlanRepository.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
@@ -1155,14 +1156,11 @@ async function manageGoalTimeline(authenticatedUserId: string, goalData: any) {
           goalPayload[field] = goalInForce?.[field] ?? null;
         }
       }
-      const startDate = new Date(p_start_date);
-      const endDate = new Date(startDate);
-      endDate.setMonth(endDate.getMonth() + 6);
       // Delete existing goals in the range to prevent conflicts and ensure clean slate
       await goalRepository.deleteGoalsInRange(
         authenticatedUserId,
         p_start_date,
-        format(endDate, 'yyyy-MM-dd')
+        goalCascadeEnd(p_start_date)
       );
       // Insert the new goal, which will act as the template for the cascade
       await goalRepository.upsertGoal(goalPayload);

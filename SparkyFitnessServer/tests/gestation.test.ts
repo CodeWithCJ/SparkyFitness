@@ -4,6 +4,7 @@ import {
   eddFromLmp,
   eddFromConception,
   contractionStats,
+  isWithinPregnancy,
   weightGainRange,
   babyWeek,
   checklistForWeek,
@@ -13,6 +14,22 @@ import {
   MED_SAFETY,
   type SharedContraction,
 } from '@workspace/shared';
+
+describe('isWithinPregnancy', () => {
+  // Due 2026-10-08, so counted from 2026-01-01.
+  it.each([
+    ['2025-12-31', null, false],
+    ['2026-01-01', null, true],
+    ['2026-10-22', null, true],
+    ['2026-10-23', null, false],
+    ['2026-09-30', '2026-09-30', true],
+    ['2026-10-01', '2026-09-30', false],
+  ])('on %s with end date %s is %s', (day, endedOn, expected) => {
+    expect(
+      isWithinPregnancy({ due_date: '2026-10-08', ended_on: endedOn }, day)
+    ).toBe(expected);
+  });
+});
 
 describe('eddFromLmp / eddFromConception', () => {
   it('adds 280 days to LMP', () => {

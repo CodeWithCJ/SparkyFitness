@@ -10,6 +10,8 @@ import { getActiveServerConfigId } from '../services/storage';
 import { drainOutbox } from '../offline/syncEngine';
 import { remindAboutLongWaitingUploads } from '../offline/waitingReminder';
 import { useServerConnection } from './useServerConnection';
+import { watchWellnessUploads } from '../offline/wellnessRefresh';
+import { queryClient } from './queryClient';
 
 /**
  * Keeps the phone ready for offline use. Mounted once at the app root.
@@ -32,6 +34,8 @@ export function useOfflineUploads(): void {
     const timer = setInterval(() => void refetch(), 30_000);
     return () => clearInterval(timer);
   }, [status, refetch]);
+
+  useEffect(() => watchWellnessUploads(queryClient), []);
 
   useEffect(() => {
     registerAllOutboxHandlers();

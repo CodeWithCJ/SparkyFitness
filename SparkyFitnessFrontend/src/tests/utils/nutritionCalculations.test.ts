@@ -1,8 +1,72 @@
 import {
   calculateFoodEntryNutrition,
   calculateNutrition,
+  getMealData,
+  getMealTotals,
 } from '@/utils/nutritionCalculations';
 import type { FoodEntry, FoodVariant } from '@/types/food';
+import type { FoodEntryMeal } from '@/types/meal';
+
+describe('diary meal cards', () => {
+  const system = {
+    id: 'system',
+    name: 'breakfast',
+    user_id: null,
+    sort_order: 10,
+  };
+  const custom = { ...system, id: 'custom', user_id: 'owner', sort_order: 11 };
+  const food: FoodEntry = {
+    id: 'oats',
+    entry_date: '2026-12-20',
+    meal_type: 'breakfast',
+    meal_type_id: system.id,
+    quantity: 100,
+    unit: 'g',
+    calories: 390,
+  };
+  const shake: FoodEntryMeal = {
+    id: 'shake',
+    user_id: 'owner',
+    entry_date: food.entry_date,
+    meal_type: 'breakfast',
+    meal_type_id: custom.id,
+    name: 'Shake',
+    foods: [],
+    calories: 663,
+  };
+
+  it('displays and totals only the rows copied by each same-named category', () => {
+    const types = [system, custom];
+    const first = getMealData(system, types, [food], [shake]);
+    const second = getMealData(custom, types, [food], [shake]);
+    expect(first.typeId).toBe(system.id);
+    expect(first.entries).toEqual([food]);
+    expect(getMealTotals(first.entries).calories).toBe(390);
+    expect(second.typeId).toBe(custom.id);
+    expect(second.entries).toEqual([shake]);
+    expect(getMealTotals(second.entries).calories).toBe(663);
+  });
+
+  it('keeps a renamed category tied to its ID even if the row still has the old name', () => {
+    const renamed = { ...custom, name: 'Brunch' };
+    const types = [system, renamed];
+    expect(getMealData(renamed, types, [], [shake]).entries).toEqual([shake]);
+    expect(getMealData(system, types, [], [shake]).entries).toEqual([]);
+  });
+
+  it('uses legacy names only when they identify a single category', () => {
+    const foods = [{ ...food, meal_type_id: undefined }];
+    const meals = [{ ...shake, meal_type_id: null }];
+    expect(getMealData(system, [system], foods, meals).entries).toEqual([
+      ...foods,
+      ...meals,
+    ]);
+    const hidden = { ...custom, is_visible: false };
+    const ambiguous = getMealData(system, [system, hidden], foods, meals);
+    expect(ambiguous.entries).toEqual([]);
+    expect(getMealTotals(ambiguous.entries).calories).toBe(0);
+  });
+});
 
 // Phase 2 (#1557/#1629): the old water_ml heuristic had four bugs — 'oz' was
 // treated as fluid (it's a weight ounce in the food vocabulary), 'liter' was

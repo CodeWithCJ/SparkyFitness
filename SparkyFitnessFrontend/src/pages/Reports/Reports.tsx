@@ -1,3 +1,4 @@
+import { useNutritionAverages } from '@/hooks/Reports/useNutritionAverages';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart3 } from 'lucide-react';
@@ -9,6 +10,7 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { FeatureRoute } from '@/components/FeatureRoute';
 import {
+  NUTRITION_MINIMUM_PERCENTAGES,
   withoutHiddenCategories,
   type CustomReportPlacement,
 } from '@workspace/shared';
@@ -16,8 +18,11 @@ import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useIsMobile } from '@/hooks/use-mobile';
 import ZoomableChart from '@/components/ZoomableChart';
 import ReportsControls from '@/pages/Reports/ReportsControls';
+import { DoctorReportButton } from '@/pages/Reports/DoctorReport/DoctorReportButton';
+import { YearInReviewButton } from '@/pages/Reports/YearInReview/YearInReviewButton';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
+  DERIVED_BODY_CHART_WIDGET_KEYS,
   generateReportsMeasurementsDefaultLayouts,
   useMeasurementChartWidgets,
 } from '@/pages/Reports/MeasurementChartsGrid';
@@ -51,7 +56,10 @@ import {
   useReportsData,
 } from '@/hooks/Reports/useReports';
 import { useFastingDataRange } from '@/hooks/Fasting/useFasting';
-import { useFirstMeasurementDay } from '@/hooks/CheckIn/useCheckIn';
+import {
+  useFirstMeasurementDay,
+  useLatestCheckInMeasurements,
+} from '@/hooks/CheckIn/useCheckIn';
 import { useMedicationMarks } from '@/hooks/Reports/useMedicationMarks';
 import { Checkbox } from '@/components/ui/checkbox';
 import type { Medication } from '@/types/medications';
@@ -67,6 +75,7 @@ import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
 import CustomReportsTab from '@/pages/Reports/CustomReports/CustomReportsTab';
+import { customReportWidgetKey } from '@/utils/dashboardLayout';
 import { CustomReportWidget } from '@/pages/Reports/CustomReports/CustomReportWidget';
 import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 
@@ -186,8 +195,11 @@ const Reports = () => {
 
   // Folded into `loading` below so the calorie chart never paints raw goals first and
   // then jumps once the balance lands.
-  const { data: calorieBalanceByDate, isLoading: calorieBalanceLoading } =
-    useCalorieBalanceRange(startDate, endDate, activeUserId);
+  const {
+    data: calorieBalanceByDate,
+    isLoading: calorieBalanceLoading,
+    isError: calorieBalanceError,
+  } = useCalorieBalanceRange(startDate, endDate, activeUserId);
 
   // Der globale Ladezustand
   const loading =
@@ -234,7 +246,12 @@ const Reports = () => {
       ? 'all'
       : selectedTable;
 
-  const { data: goalData } = useDailyGoalsRange(startDate, endDate, true, true);
+  const {
+    data: goalData,
+    isLoading: goalDataLoading,
+    isPlaceholderData: goalDataIsPlaceholder,
+    isError: goalDataError,
+  } = useDailyGoalsRange(startDate, endDate, true, true);
 
   const medicationMarks = useMedicationMarks({
     startDate,
@@ -242,6 +259,14 @@ const Reports = () => {
     medications: reportsData?.medications ?? NO_MEDICATIONS,
     active: activeTab === 'measurements',
   });
+
+  const { data: checkInAtRangeStart } = useLatestCheckInMeasurements(
+    startDate,
+    {
+      enabled: !!startDate && activeTab === 'measurements',
+      silent: true,
+    }
+  );
 
   const measurementChartWidgets = useMeasurementChartWidgets({
     // Pass the raw (possibly undefined) value so the hook's stable
@@ -253,6 +278,12 @@ const Reports = () => {
       ? Number(profile.target_weight)
       : null,
     targetBodyFatPercent: parseBodyFatGoal(profile?.target_body_fat_percentage),
+    gender:
+      profile?.gender === 'male' || profile?.gender === 'female'
+        ? profile.gender
+        : null,
+    dateOfBirth: profile?.date_of_birth ?? null,
+    heightBeforeRangeCm: checkInAtRangeStart?.height ?? null,
     startDate,
     endDate,
     customCategories,
@@ -264,7 +295,20 @@ const Reports = () => {
     (p) => p.view_group === 'report_chart' && p.platform === platform
   );
 
+  const averages = useNutritionAverages({
+    startDate,
+    endDate,
+    owner: activeUserId,
+    active: activeTab === 'charts',
+    today: formatDateInUserTimezone(new Date(), 'yyyy-MM-dd'),
+    points: nutritionData,
+    goals: goalData,
+    balances: calorieBalanceByDate,
+  });
+  const goalDataUnavailableForAverages =
+    averages.minimum > 0 && (goalDataError || calorieBalanceError);
   const nutritionReportWidgets = useNutritionChartWidgets({
+    includedDates: averages.included,
     startDate,
     endDate,
     userId: activeUserId,
@@ -279,7 +323,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('measurements'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -306,7 +350,7 @@ const Reports = () => {
     const pinned = customReports
       .filter((r) => r.config.placements?.includes('nutrition'))
       .map((report) => ({
-        key: `custom-report:${report.id}`,
+        key: customReportWidgetKey(report.id),
         title: report.name,
         icon: BarChart3,
         render: () => (
@@ -396,17 +440,82 @@ const Reports = () => {
     );
   };
 
+  const renderTrackingFilter = () => (
+    <label className="flex flex-wrap items-center gap-2">
+      {t(
+        'reports.trackingFilter',
+        'Exclude days logged below this share of their calorie goal'
+      )}
+      <select
+        className="rounded border bg-background px-2 py-1"
+        value={averages.minimum}
+        onChange={(event) => averages.setMinimum(Number(event.target.value))}
+      >
+        {NUTRITION_MINIMUM_PERCENTAGES.map((value) => (
+          <option key={value} value={value}>
+            {value ? `${value}%` : t('reports.trackingFilterOff', 'Off')}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   const renderActiveContent = () => {
     switch (activeTab) {
       case 'charts':
         return (
           <ChartErrorBoundary>
-            <WidgetGrid
-              pageKey="reports-nutrients"
-              widgets={combinedNutritionWidgets}
-              generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
-              defaultHidden={defaultHiddenNutrientKeys}
-            />
+            <div className="mb-4 space-y-2 text-sm">
+              {renderTrackingFilter()}
+              {goalDataUnavailableForAverages ? (
+                <p>
+                  {t(
+                    'reports.goalDataUnavailable',
+                    'Goal data unavailable. Turn the filter off to see charts using recorded calories.'
+                  )}
+                </p>
+              ) : (
+                <>
+                  <details>
+                    <summary className="cursor-pointer">
+                      {t(
+                        'reports.averagedDays',
+                        '{{included}} of {{total}} days averaged',
+                        {
+                          included: averages.included.size,
+                          total: averages.total,
+                        }
+                      )}
+                    </summary>
+                    <p>
+                      {t(
+                        'reports.excludedIntake',
+                        'Excluded days · Set Food to complete or partial in the diary to override the tracking estimate.'
+                      )}
+                    </p>
+                    <p className="max-h-32 overflow-auto text-muted-foreground">
+                      {averages.excluded.join(', ') || '—'}
+                    </p>
+                  </details>
+                  {averages.unavailable && (
+                    <p>
+                      {t(
+                        'reports.statusUnavailable',
+                        'Daily status unavailable. Using recorded calories only.'
+                      )}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            {!goalDataUnavailableForAverages && (
+              <WidgetGrid
+                pageKey="reports-nutrients"
+                widgets={combinedNutritionWidgets}
+                generateDefaultLayouts={generateReportsNutrientsDefaultLayouts}
+                defaultHidden={defaultHiddenNutrientKeys}
+              />
+            )}
           </ChartErrorBoundary>
         );
       case 'measurements':
@@ -436,6 +545,8 @@ const Reports = () => {
                 generateDefaultLayouts={
                   generateReportsMeasurementsDefaultLayouts
                 }
+                defaultHidden={DERIVED_BODY_CHART_WIDGET_KEYS}
+                hiddenByDefault={DERIVED_BODY_CHART_WIDGET_KEYS}
               />
             </ChartErrorBoundary>
             <ChartErrorBoundary>
@@ -687,6 +798,12 @@ const Reports = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare'}
+          action={
+            <>
+              <DoctorReportButton />
+              <YearInReviewButton />
+            </>
+          }
           allTimeStart={
             activeTab === 'measurements' ? firstMeasurementDay : null
           }
@@ -710,7 +827,9 @@ const Reports = () => {
             <CustomReportsTab startDate={startDate} endDate={endDate} />
           </ChartErrorBoundary>
         </div>
-      ) : loading ? (
+      ) : loading ||
+        (activeTab === 'charts' &&
+          (averages.pending || goalDataLoading || goalDataIsPlaceholder)) ? (
         <div>{t('reports.loadingReports', 'Loading reports...')}</div>
       ) : (
         <div className="w-full animate-in fade-in duration-500">

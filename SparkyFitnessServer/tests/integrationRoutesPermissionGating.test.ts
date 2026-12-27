@@ -10,7 +10,7 @@ import express from 'express';
 // and fails closed. When permission is denied the handler never runs, so the
 // integration services are mocked as inert.
 const { permissionState } = vi.hoisted(() => ({
-  permissionState: { allow: true },
+  permissionState: { allow: true, granted: null as string | null },
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -28,8 +28,8 @@ vi.mock('../middleware/authMiddleware.js', () => ({
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   default: vi.fn(
-    () => (_req: any, res: any, next: any) =>
-      permissionState.allow
+    (type: string) => (_req: any, res: any, next: any) =>
+      permissionState.allow && (permissionState.granted ?? type) === type
         ? next()
         : res.status(403).json({ error: 'Forbidden' })
   ),
@@ -42,6 +42,14 @@ vi.mock('../integrations/fitbit/fitbitService.js', () => ({ default: {} }));
 vi.mock('../services/fitbitService.js', () => ({ default: {} }));
 vi.mock('../integrations/oura/ouraService.js', () => ({ default: {} }));
 vi.mock('../services/ouraService.js', () => ({ default: {} }));
+vi.mock('../integrations/huawei/huaweiService.js', () => ({ default: {} }));
+vi.mock('../services/huaweiService.js', () => ({ default: {} }));
+vi.mock('../integrations/dexcom/dexcomService.js', () => ({
+  default: {},
+  DexcomLinkSupersededError: class extends Error {},
+  DexcomReauthRequiredError: class extends Error {},
+}));
+vi.mock('../services/dexcomService.js', () => ({ default: {} }));
 vi.mock('../integrations/polar/polarService.js', () => ({ default: {} }));
 vi.mock('../services/polarService.js', () => ({ default: {} }));
 vi.mock('../integrations/strava/stravaService.js', () => ({ default: {} }));
@@ -53,6 +61,8 @@ vi.mock('../services/corosService.js', () => ({ default: {} }));
 
 import fitbitRoutes from '../routes/fitbitRoutes.js';
 import ouraRoutes from '../routes/ouraRoutes.js';
+import huaweiRoutes from '../routes/huaweiRoutes.js';
+import dexcomRoutes from '../routes/dexcomRoutes.js';
 import polarRoutes from '../routes/polarRoutes.js';
 import stravaRoutes from '../routes/stravaRoutes.js';
 import withingsRoutes from '../routes/withingsRoutes.js';
@@ -68,6 +78,8 @@ function appWith(mountPath: string, router: express.Router) {
 const cases: Array<[string, express.Router]> = [
   ['/fitbit', fitbitRoutes],
   ['/oura', ouraRoutes],
+  ['/huawei', huaweiRoutes],
+  ['/dexcom', dexcomRoutes],
   ['/polar', polarRoutes],
   ['/strava', stravaRoutes],
   ['/withings', withingsRoutes],
@@ -76,6 +88,7 @@ const cases: Array<[string, express.Router]> = [
 
 beforeEach(() => {
   permissionState.allow = true;
+  permissionState.granted = null;
 });
 
 describe('integration routers reject switched-context delegates lacking diary access', () => {
@@ -94,6 +107,27 @@ describe('integration routers reject switched-context delegates lacking diary ac
       expect(res.statusCode).toBe(403);
     });
   }
+});
+
+describe('Huawei disconnect', () => {
+  it('refuses a switched delegate who has diary access', async () => {
+    permissionState.allow = true;
+    const res = await request(appWith('/huawei', huaweiRoutes))
+      .post('/huawei/disconnect')
+      .send({});
+    expect(res.statusCode).toBe(403);
+  });
+});
+
+describe('Dexcom sync', () => {
+  it('refuses a delegate who has the diary but not check-ins', async () => {
+    permissionState.granted = 'diary';
+    const app = appWith('/dexcom', dexcomRoutes);
+    const sync = await request(app).post('/dexcom/sync').send({});
+    expect(sync.statusCode).toBe(403);
+    const status = await request(app).get('/dexcom/status');
+    expect(status.statusCode).toBe(403);
+  });
 });
 
 // Account linking is self-only, so it must fail for a delegate even when the

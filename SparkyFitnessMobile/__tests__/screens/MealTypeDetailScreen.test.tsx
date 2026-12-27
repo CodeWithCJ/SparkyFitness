@@ -44,6 +44,10 @@ jest.mock('../../src/hooks', () => ({
   useMealTypes: jest.fn(),
 }));
 
+jest.mock('../../src/hooks/useMealCopy', () => ({
+  useMealCopy: () => ({ copy: jest.fn(), isPending: false }),
+}));
+
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: jest.fn(),
 }));
@@ -122,12 +126,15 @@ jest.mock('../../src/components/CopyMealSheet', () => {
   return {
     __esModule: true,
     default: ReactModule.forwardRef(
-      ({ move }: { move?: unknown }, ref: React.Ref<CopyMealSheetRef>) => {
+      (
+        { entries }: { entries?: unknown },
+        ref: React.Ref<CopyMealSheetRef>
+      ) => {
         ReactModule.useImperativeHandle(ref, () => ({
-          present: move ? mockPresentMealMove : jest.fn(),
-          dismiss: move ? mockDismissMealMove : mockDismissMealCopy,
+          present: entries ? mockPresentMealMove : jest.fn(),
+          dismiss: entries ? mockDismissMealMove : mockDismissMealCopy,
         }));
-        return <View testID={move ? 'move-sheet' : 'copy-sheet'} />;
+        return <View testID={entries ? 'move-sheet' : 'copy-sheet'} />;
       }
     ),
   };
@@ -314,6 +321,7 @@ describe('MealTypeDetailScreen', () => {
         nativeTitle: '1 selected',
         left: { kind: 'dismiss', accessibilityLabel: 'Cancel' },
         right: [
+          { kind: 'icon', accessibilityLabel: 'Copy' },
           { kind: 'icon', accessibilityLabel: 'Time' },
           { kind: 'icon', accessibilityLabel: 'Move' },
           { kind: 'icon', accessibilityLabel: 'Delete' },

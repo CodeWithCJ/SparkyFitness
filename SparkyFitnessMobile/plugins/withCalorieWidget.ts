@@ -10,6 +10,7 @@
 import {
   ConfigPlugin,
   withAndroidManifest,
+  withAppBuildGradle,
   withDangerousMod,
   withMainApplication,
 } from 'expo/config-plugins';
@@ -39,6 +40,16 @@ const WIDGET_RECEIVERS = [
     name: `${WIDGET_PACKAGE}.WaterWidgetReceiver`,
     label: '@string/sparky_water_widget_name',
     provider: '@xml/sparky_water_widget_info',
+  },
+  {
+    name: `${WIDGET_PACKAGE}.FastingWidgetReceiver`,
+    label: '@string/sparky_fasting_widget_name',
+    provider: '@xml/sparky_fasting_widget_info',
+  },
+  {
+    name: `${WIDGET_PACKAGE}.MedicationWidgetReceiver`,
+    label: '@string/sparky_medication_widget_name',
+    provider: '@xml/sparky_medication_widget_info',
   },
 ];
 
@@ -210,6 +221,23 @@ const withCalorieWidget: ConfigPlugin = (config) => {
     }
 
     config.modResults.contents = src;
+    return config;
+  });
+
+  // The medication widget cancels the reminders of a dose it has logged, which
+  // needs expo-notifications' scheduling store on the app's compile classpath.
+  config = withAppBuildGradle(config, (config) => {
+    // Expo ships the module prebuilt, so it is named by its Maven coordinates.
+    const { version } = require('expo-notifications/package.json') as {
+      version: string;
+    };
+    const dependency = `implementation 'host.exp.exponent:expo.modules.notifications:${version}'`;
+    if (!config.modResults.contents.includes(dependency)) {
+      config.modResults.contents = config.modResults.contents.replace(
+        /dependencies\s*\{/,
+        `dependencies {\n    ${dependency}`
+      );
+    }
     return config;
   });
 

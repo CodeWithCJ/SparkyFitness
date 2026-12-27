@@ -94,6 +94,7 @@ SparkyFitness 可与健康、营养和健身领域的外部平台、可穿戴设
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health**（未经测试）
 - **Amazfit / Zepp**（实验性，通过 ZeppBridge）
 
 ### 训练与活动追踪

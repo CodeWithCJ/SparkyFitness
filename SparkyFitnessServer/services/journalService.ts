@@ -81,6 +81,19 @@ async function getJournalEntries(
   });
 }
 
+/** A repeated offline create answers with the note it made the first time. */
+async function findReplayedJournalEntry(
+  userId: string,
+  authenticatedUserId: string | undefined,
+  clientId: string
+): Promise<JournalEntryResponse | null> {
+  return journalRepository.findJournalEntryByClientId(
+    userId,
+    authenticatedUserId,
+    clientId
+  );
+}
+
 async function createJournalEntry(
   userId: string,
   authenticatedUserId: string | undefined,
@@ -247,6 +260,7 @@ async function getJournalStats(
 
 export default {
   getJournalEntries,
+  findReplayedJournalEntry,
   createJournalEntry,
   updateJournalEntry,
   deleteJournalEntry,

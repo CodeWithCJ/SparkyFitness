@@ -297,10 +297,15 @@ export default function MfaSetupScreen({
         {step === 'recovery' && setup && (
           <>
             <Text className="text-base text-text-primary text-center">
-              {t('mfaSetup.doneIntro', {
-                defaultValue:
-                  'Two-step sign-in is on. Save your recovery codes: they are shown only once.',
-              })}
+              {setup.recoveryCodes.length > 0
+                ? t('mfaSetup.doneIntro', {
+                    defaultValue:
+                      'Two-step sign-in is on. Save your recovery codes: they are shown only once.',
+                  })
+                : t('mfaSetup.doneNoCodes', {
+                    defaultValue:
+                      'Two-step sign-in is on. Create recovery codes on the website under Account Security, so you can still sign in if you lose your authenticator.',
+                  })}
             </Text>
             {sessionNotSaved && (
               <ErrorBanner
@@ -310,33 +315,40 @@ export default function MfaSetupScreen({
                 })}
               />
             )}
-            <View className="bg-raised rounded-lg p-3" style={{ rowGap: 4 }}>
-              {setup.recoveryCodes.map((recoveryCode) => (
-                <Text
-                  key={recoveryCode}
-                  selectable
-                  className="text-base text-text-primary"
-                  style={{ fontFamily: MONOSPACE }}
+            {setup.recoveryCodes.length > 0 && (
+              <>
+                <View
+                  className="bg-raised rounded-lg p-3"
+                  style={{ rowGap: 4 }}
                 >
-                  {recoveryCode}
-                </Text>
-              ))}
-            </View>
-            <Button
-              variant="outline"
-              onPress={() =>
-                copy(
-                  setup.recoveryCodes.join('\n'),
-                  t('mfaSetup.codesCopied', {
-                    defaultValue: 'Recovery codes copied',
-                  })
-                )
-              }
-            >
-              {t('mfaSetup.copyCodes', {
-                defaultValue: 'Copy recovery codes',
-              })}
-            </Button>
+                  {setup.recoveryCodes.map((recoveryCode) => (
+                    <Text
+                      key={recoveryCode}
+                      selectable
+                      className="text-base text-text-primary"
+                      style={{ fontFamily: MONOSPACE }}
+                    >
+                      {recoveryCode}
+                    </Text>
+                  ))}
+                </View>
+                <Button
+                  variant="outline"
+                  onPress={() =>
+                    copy(
+                      setup.recoveryCodes.join('\n'),
+                      t('mfaSetup.codesCopied', {
+                        defaultValue: 'Recovery codes copied',
+                      })
+                    )
+                  }
+                >
+                  {t('mfaSetup.copyCodes', {
+                    defaultValue: 'Copy recovery codes',
+                  })}
+                </Button>
+              </>
+            )}
             <Button
               variant="primary"
               onPress={onDone}

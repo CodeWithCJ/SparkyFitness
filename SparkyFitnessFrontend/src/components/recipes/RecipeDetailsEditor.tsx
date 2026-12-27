@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { TagInput } from '@/components/ui/TagInput';
+import { TagInput, type TagInputProps } from '@/components/ui/TagInput';
 import {
   emptyStepDraft,
   type RecipeDraft,
@@ -16,6 +16,7 @@ import {
 interface RecipeDetailsEditorProps {
   value: RecipeDraft;
   onChange: (next: RecipeDraft) => void;
+  pendingTag: NonNullable<TagInputProps['pendingInput']>;
   /** Tags already used on the person's other meals, offered as suggestions. */
   tagSuggestions?: readonly string[];
 }
@@ -27,6 +28,7 @@ interface RecipeDetailsEditorProps {
 export const RecipeDetailsEditor: React.FC<RecipeDetailsEditorProps> = ({
   value,
   onChange,
+  pendingTag,
   tagSuggestions = [],
 }) => {
   const { t } = useTranslation();
@@ -111,6 +113,7 @@ export const RecipeDetailsEditor: React.FC<RecipeDetailsEditorProps> = ({
         <TagInput
           id="recipeTags"
           value={value.tags}
+          pendingInput={pendingTag}
           onChange={(tags) => onChange({ ...value, tags })}
           suggestions={tagSuggestions}
           placeholder={t(

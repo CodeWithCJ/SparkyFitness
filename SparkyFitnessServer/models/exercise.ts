@@ -3,16 +3,20 @@ import {
   DEFAULT_EXERCISE_LOAD_CONVENTION,
   deriveExerciseModality,
   type HealthActivityType,
+  isExerciseDistanceUnit,
   isExerciseLoadConvention,
   isExerciseModality,
   isHealthActivityType,
   normalizeBodyweightPercentage,
   resolveExerciseModality,
+  type ExerciseDistanceUnit,
 } from '@workspace/shared';
 import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import type { PoolClient } from 'pg';
 
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import { withClient } from '../db/clientScope.js';
+import { getDeletionImpactFamilyUsers } from './familyAccessRepository.js';
 import { log } from '../config/logging.js';
 import {
   clearCalorieLinksOfEntriesWithClient,
@@ -96,6 +100,20 @@ function healthActivityTypeWrite(value: unknown): {
     ? { provided: true, value }
     : { provided: false, value: null };
 }
+/**
+ * How a request's `distance_unit` (#4307) is written, like
+ * `healthActivityTypeWrite`: omitted or unknown keeps the stored value; null
+ * or '' clears it back to the account's unit.
+ */
+function distanceUnitWrite(value: unknown): {
+  provided: boolean;
+  value: ExerciseDistanceUnit | null;
+} {
+  if (value === null || value === '') return { provided: true, value: null };
+  return isExerciseDistanceUnit(value)
+    ? { provided: true, value }
+    : { provided: false, value: null };
+}
 async function getExerciseById(
   id: string,
   userId: string,
@@ -107,7 +125,7 @@ async function getExerciseById(
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention, created_at, updated_at
+              modality, health_activity_type, load_convention, distance_unit, created_at, updated_at
        FROM exercises WHERE id = $1`,
       [id]
     );
@@ -296,7 +314,7 @@ async function getExercisesWithPagination(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
              primary_muscles, secondary_muscles, instructions, category, images,
              calories_per_hour, description, user_id, is_custom, shared_with_public,
-             modality, health_activity_type, load_convention, created_at, updated_at
+             modality, health_activity_type, load_convention, distance_unit, created_at, updated_at
       FROM exercises
       WHERE ${whereClauses.join(' AND ')}
       ORDER BY ${orderClause}
@@ -528,7 +546,7 @@ async function searchExercises(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention
+              modality, health_activity_type, load_convention, distance_unit
        FROM exercises
        WHERE ${whereClauses.join(' AND ')}
        ORDER BY ${orderClause}
@@ -636,7 +654,7 @@ async function searchExercisesPaginated(
       SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, health_activity_type, load_convention
+              modality, health_activity_type, load_convention, distance_unit
        FROM exercises
        WHERE ${whereSql}
        ORDER BY ${orderClause}
@@ -707,6 +725,8 @@ interface ExerciseWriteData {
   load_convention?: unknown;
   /** Percentage of body weight moved for bodyweight_reps exercises (default 100). */
   bodyweight_percentage?: unknown;
+  /** Own distance unit (km, miles, m); null follows the account. */
+  distance_unit?: unknown;
 }
 
 async function createExercise(
@@ -725,9 +745,9 @@ async function createExercise(
         source, source_id, name, force, level, mechanic, equipment,
         primary_muscles, secondary_muscles, instructions, category, images,
         calories_per_hour, description, is_custom, user_id, shared_with_public,
-        modality, health_activity_type, load_convention, bodyweight_percentage, created_at, updated_at
+        modality, health_activity_type, load_convention, bodyweight_percentage, distance_unit, created_at, updated_at
       )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, now(), now())
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, now(), now())
        RETURNING *`,
       [
         exerciseData.source,
@@ -779,6 +799,7 @@ async function createExercise(
           exerciseData.bodyweight_percentage as
             string | number | null | undefined
         ),
+        distanceUnitWrite(exerciseData.distance_unit).value,
       ]
     );
     return result.rows[0];
@@ -835,6 +856,7 @@ async function updateExercise(
   const healthActivityTypeUpdate = healthActivityTypeWrite(
     updateData.health_activity_type
   );
+  const distanceUnitUpdate = distanceUnitWrite(updateData.distance_unit);
   const loadConvention = isExerciseLoadConvention(updateData.load_convention)
     ? updateData.load_convention
     : null;
@@ -885,8 +907,9 @@ async function updateExercise(
         health_activity_type = CASE WHEN $18::boolean THEN $19::text ELSE health_activity_type END,
         load_convention = COALESCE($20, load_convention),
         bodyweight_percentage = COALESCE($21, bodyweight_percentage),
+        distance_unit = CASE WHEN $22::boolean THEN $23::text ELSE distance_unit END,
         updated_at = now()
-      WHERE id = $22
+      WHERE id = $24
       RETURNING *`,
       [
         updateData.name,
@@ -927,6 +950,8 @@ async function updateExercise(
         // Like modality, an omitted or unrecognized value preserves the stored one.
         loadConvention,
         bodyweightPercentage,
+        distanceUnitUpdate.provided,
+        distanceUnitUpdate.value,
         id,
       ]
     );
@@ -977,7 +1002,7 @@ async function getRecentExercises(userId: any, limit: any) {
         e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
         e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
         e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-        e.modality, e.health_activity_type, e.load_convention, e.created_at, e.updated_at
+        e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       FROM exercise_entries ee
       JOIN exercises e ON ee.exercise_id = e.id
       WHERE ee.user_id = $1
@@ -985,7 +1010,7 @@ async function getRecentExercises(userId: any, limit: any) {
       GROUP BY e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
                e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
                e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-               e.modality, e.health_activity_type, e.load_convention, e.created_at, e.updated_at
+               e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       ORDER BY MAX(ee.entry_date) DESC, MAX(ee.created_at) DESC
       LIMIT $2`,
       [userId, limit]
@@ -1027,7 +1052,7 @@ async function getTopExercises(userId: any, limit: any) {
         e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
         e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
         e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-        e.modality, e.health_activity_type, e.load_convention, e.created_at, e.updated_at,
+        e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at,
         COUNT(ee.exercise_id) AS usage_count
       FROM exercise_entries ee
       JOIN exercises e ON ee.exercise_id = e.id
@@ -1036,7 +1061,7 @@ async function getTopExercises(userId: any, limit: any) {
       GROUP BY e.id, e.source, e.source_id, e.name, e.force, e.level, e.mechanic, e.equipment,
                e.primary_muscles, e.secondary_muscles, e.instructions, e.category, e.images,
                e.calories_per_hour, e.description, e.user_id, e.is_custom, e.shared_with_public,
-               e.modality, e.health_activity_type, e.load_convention, e.created_at, e.updated_at
+               e.modality, e.health_activity_type, e.load_convention, e.distance_unit, e.created_at, e.updated_at
       ORDER BY usage_count DESC
       LIMIT $2`,
       [userId, limit]
@@ -1085,7 +1110,7 @@ async function getExerciseBySourceAndSourceId(
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, load_convention, created_at, updated_at
+              modality, load_convention, distance_unit, created_at, updated_at
        FROM exercises WHERE source = $1 AND source_id = $2 AND user_id = $3`,
       [source, sourceId, userId]
     );
@@ -1104,125 +1129,93 @@ async function getExerciseBySourceAndSourceId(
   }
 }
 
-async function getExerciseDeletionImpact(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  exerciseId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any
-) {
-  const client = await getClient(authenticatedUserId);
-  const systemClient = await getSystemClient();
+interface ExerciseReferences {
+  guides?: string | number;
+  entries: string;
+  plans: string;
+  presets: string;
+}
+
+async function otherExerciseReferences(exerciseId: string, userId: string) {
+  const system: PoolClient = await getSystemClient();
   try {
-    const publicExerciseResult = await systemClient.query(
-      'SELECT shared_with_public FROM exercises WHERE id = $1',
-      [exerciseId]
+    const {
+      rows: [counts],
+    } = await system.query<ExerciseReferences>(
+      `SELECT
+         (SELECT count(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id != $2) AS entries,
+         (SELECT count(*) FROM workout_plan_template_assignments a
+            JOIN workout_plan_templates t ON a.template_id = t.id
+            WHERE a.exercise_id = $1 AND t.user_id != $2) AS plans,
+         (SELECT count(*) FROM workout_preset_exercises e
+            JOIN workout_presets p ON e.workout_preset_id = p.id
+            WHERE e.exercise_id = $1 AND p.user_id != $2) AS presets,
+         (SELECT count(*) FROM exercise_movement_guides WHERE exercise_id = $1 AND user_id != $2) AS guides`,
+      [exerciseId, userId]
     );
-    const isPubliclyShared =
-      publicExerciseResult.rows[0]?.shared_with_public || false;
-    const exerciseOwnerResult = await systemClient.query(
-      'SELECT user_id FROM exercises WHERE id = $1',
-      [exerciseId]
-    );
-    const exerciseOwnerId = exerciseOwnerResult.rows[0]?.user_id;
-    const currentUserReferencesQueries = [
-      client.query(
-        'SELECT COUNT(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id = $2',
-        [exerciseId, authenticatedUserId]
-      ),
-      client.query(
-        'SELECT COUNT(*) FROM workout_plan_template_assignments wpta JOIN workout_plan_templates wpt ON wpta.template_id = wpt.id WHERE wpta.exercise_id = $1 AND wpt.user_id = $2',
-        [exerciseId, authenticatedUserId]
-      ),
-      client.query(
-        'SELECT COUNT(*) FROM workout_preset_exercises wpe JOIN workout_presets wp ON wpe.workout_preset_id = wp.id WHERE wpe.exercise_id = $1 AND wp.user_id = $2',
-        [exerciseId, authenticatedUserId]
-      ),
-    ];
-    const currentUserReferencesResults = await Promise.all(
-      currentUserReferencesQueries
-    );
-    const currentUserExerciseEntriesCount = parseInt(
-      currentUserReferencesResults[0].rows[0].count,
-      10
-    );
-    const currentUserWorkoutPlansCount = parseInt(
-      currentUserReferencesResults[1].rows[0].count,
-      10
-    );
-    const currentUserWorkoutPresetsCount = parseInt(
-      currentUserReferencesResults[2].rows[0].count,
-      10
-    );
-    const currentUserReferences =
-      currentUserExerciseEntriesCount +
-      currentUserWorkoutPlansCount +
-      currentUserWorkoutPresetsCount;
-    const otherUserReferencesQueries = [
-      systemClient.query(
-        'SELECT COUNT(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id != $2',
-        [exerciseId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM workout_plan_template_assignments wpta JOIN workout_plan_templates wpt ON wpta.template_id = wpt.id WHERE wpta.exercise_id = $1 AND wpt.user_id != $2',
-        [exerciseId, authenticatedUserId]
-      ),
-      systemClient.query(
-        'SELECT COUNT(*) FROM workout_preset_exercises wpe JOIN workout_presets wp ON wpe.workout_preset_id = wp.id WHERE wpe.exercise_id = $1 AND wp.user_id != $2',
-        [exerciseId, authenticatedUserId]
-      ),
-    ];
-    const otherUserReferencesResults = await Promise.all(
-      otherUserReferencesQueries
-    );
-    const otherUserExerciseEntriesCount = parseInt(
-      otherUserReferencesResults[0].rows[0].count,
-      10
-    );
-    const otherUserWorkoutPlansCount = parseInt(
-      otherUserReferencesResults[1].rows[0].count,
-      10
-    );
-    const otherUserWorkoutPresetsCount = parseInt(
-      otherUserReferencesResults[2].rows[0].count,
-      10
-    );
-    const otherUserReferences =
-      otherUserExerciseEntriesCount +
-      otherUserWorkoutPlansCount +
-      otherUserWorkoutPresetsCount;
-    let familySharedUsers = [];
-    if (exerciseOwnerId === authenticatedUserId) {
-      const familyAccessResult = await client.query(
-        `SELECT fa.family_user_id
-         FROM family_access fa
-         WHERE fa.owner_user_id = $1
-           AND fa.is_active = TRUE
-           AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
-           AND (fa.access_permissions->>'diary')::boolean = TRUE`,
-        [authenticatedUserId]
-      );
-      familySharedUsers = familyAccessResult.rows.map(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (row: any) => row.family_user_id
-      );
-    }
-    return {
-      exerciseEntriesCount:
-        currentUserExerciseEntriesCount + otherUserExerciseEntriesCount,
-      workoutPlansCount:
-        currentUserWorkoutPlansCount + otherUserWorkoutPlansCount,
-      workoutPresetsCount:
-        currentUserWorkoutPresetsCount + otherUserWorkoutPresetsCount,
-      totalReferences: currentUserReferences + otherUserReferences,
-      currentUserReferences: currentUserReferences,
-      otherUserReferences: otherUserReferences,
-      isPubliclyShared: isPubliclyShared,
-      familySharedUsers: familySharedUsers,
-    };
+    return counts;
   } finally {
-    client.release();
-    systemClient.release();
+    system.release();
   }
+}
+
+async function getExerciseDeletionImpact(
+  exerciseId: string,
+  authenticatedUserId: string
+) {
+  const { own, isPubliclyShared, familySharedUsers } = await withClient(
+    { targetUserId: authenticatedUserId },
+    async (client) => {
+      const {
+        rows: [exercise],
+      } = await client.query<{
+        user_id: string | null;
+        shared_with_public: boolean;
+      }>('SELECT user_id, shared_with_public FROM exercises WHERE id = $1', [
+        exerciseId,
+      ]);
+      const {
+        rows: [own],
+      } = await client.query<ExerciseReferences>(
+        `SELECT
+           (SELECT count(*) FROM exercise_entries WHERE exercise_id = $1 AND user_id = $2) AS entries,
+           (SELECT count(*) FROM workout_plan_template_assignments a
+              JOIN workout_plan_templates t ON a.template_id = t.id
+              WHERE a.exercise_id = $1 AND t.user_id = $2) AS plans,
+           (SELECT count(*) FROM workout_preset_exercises e
+              JOIN workout_presets p ON e.workout_preset_id = p.id
+              WHERE e.exercise_id = $1 AND p.user_id = $2) AS presets`,
+        [exerciseId, authenticatedUserId]
+      );
+      return {
+        own,
+        isPubliclyShared: exercise?.shared_with_public ?? false,
+        familySharedUsers: await getDeletionImpactFamilyUsers(
+          client,
+          authenticatedUserId,
+          exercise?.user_id
+        ),
+      };
+    }
+  );
+  // Deletion uses this count to decide whether to hide the item. Read it
+  // last so it includes references committed while waiting for the app pool.
+  const other = await otherExerciseReferences(exerciseId, authenticatedUserId);
+  const references = (counts: ExerciseReferences) =>
+    Number(counts.entries) + Number(counts.plans) + Number(counts.presets);
+  const currentUserReferences = references(own);
+  // Someone else's saved movement guide keeps the exercise too.
+  const otherUserReferences = references(other) + Number(other.guides ?? 0);
+  return {
+    exerciseEntriesCount: Number(own.entries) + Number(other.entries),
+    workoutPlansCount: Number(own.plans) + Number(other.plans),
+    workoutPresetsCount: Number(own.presets) + Number(other.presets),
+    totalReferences: currentUserReferences + otherUserReferences,
+    currentUserReferences,
+    otherUserReferences,
+    isPubliclyShared,
+    familySharedUsers,
+  };
 }
 /**
  * Deletes only the current user's diary entries for an exercise. Backs the
@@ -1380,6 +1373,24 @@ async function deleteExerciseAndDependencies(
         )
         .filter(Boolean);
 
+      // A planned workout can be linked to a synced one; release that first.
+      const linkedResult = await client.query(
+        `
+        SELECT id FROM exercise_entries
+        WHERE exercise_id = $1
+          AND user_id = $2
+          AND entry_date >= $3
+          AND workout_plan_assignment_id IS NOT NULL
+          AND calorie_link_id IS NOT NULL
+      `,
+        [exerciseId, userId, today]
+      );
+      const linkedIds = linkedResult.rows.map((row: { id: string }) => row.id);
+      if (linkedIds.length > 0) {
+        await lockCalorieLinkParticipantsWithClient(client, userId, linkedIds);
+        await clearCalorieLinksOfEntriesWithClient(client, userId, linkedIds);
+      }
+
       await client.query(
         `
         DELETE FROM exercise_entries
@@ -1461,7 +1472,7 @@ async function findExerciseByNameAndUserId(name: any, userId: any) {
       `SELECT id, source, source_id, name, force, level, mechanic, equipment,
               primary_muscles, secondary_muscles, instructions, category, images,
               calories_per_hour, description, user_id, is_custom, shared_with_public,
-              modality, load_convention, created_at, updated_at
+              modality, load_convention, distance_unit, created_at, updated_at
        FROM exercises WHERE name = $1 AND (user_id = $2 OR shared_with_public = TRUE)`,
       [name, userId]
     );
@@ -1489,7 +1500,28 @@ export { getDistinctMuscleGroups };
 export { searchExercises };
 export { searchExercisesPaginated };
 export { createExercise };
+async function restoreExerciseModalityIfBodyweight(
+  id: string,
+  userId: string,
+  previousModality: string | null | undefined
+): Promise<boolean> {
+  if (!previousModality) return false;
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `UPDATE exercises
+       SET modality = $1, updated_at = NOW()
+       WHERE id = $2 AND user_id = $3 AND modality = 'bodyweight_reps'`,
+      [previousModality, id, userId]
+    );
+    return (result.rowCount ?? 0) > 0;
+  } finally {
+    client.release();
+  }
+}
+
 export { updateExercise };
+export { restoreExerciseModalityIfBodyweight };
 export { deleteExercise };
 export { getRecentExercises };
 export { getTopExercises };
@@ -1511,6 +1543,7 @@ export default {
   searchExercisesPaginated,
   createExercise,
   updateExercise,
+  restoreExerciseModalityIfBodyweight,
   fillEmptyMuscles,
   deleteExercise,
   getRecentExercises,

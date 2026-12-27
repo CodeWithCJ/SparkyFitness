@@ -16,11 +16,13 @@ export const SOURCE_BRAND_NAMES: Readonly<Record<string, string>> = {
   googlehealth: 'Google Health', // i18n-ignore
   garmin: 'Garmin', // i18n-ignore
   garmin_fit: 'Garmin', // i18n-ignore
+  garmin_personal: 'Garmin', // i18n-ignore
   coros_mcp: 'COROS', // i18n-ignore
   strava: 'Strava', // i18n-ignore
   fitbit: 'Fitbit', // i18n-ignore
   withings: 'Withings', // i18n-ignore
   zeppbridge: 'Zepp', // i18n-ignore
+  huawei: 'Huawei Health', // i18n-ignore
 };
 
 /**

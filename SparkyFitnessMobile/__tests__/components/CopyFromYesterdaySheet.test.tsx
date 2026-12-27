@@ -1,3 +1,15 @@
+import {
+  profileQueryKey,
+  serverConfigsQueryKey,
+} from '../../src/hooks/queryKeys';
+jest.mock('../../src/hooks/useProfile', () => ({
+  useProfile: () => ({
+    profile: { id: 'e94280b5-466d-4ae0-8acf-ab95d35c4c76' },
+  }),
+}));
+jest.mock('../../src/utils/ids', () => ({
+  newUuid: () => '3ccc0019-44b9-430d-a9b7-2a33740e4113',
+}));
 import React, { createRef } from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
@@ -6,10 +18,7 @@ import CopyFromYesterdaySheet, {
 } from '../../src/components/CopyFromYesterdaySheet';
 import { useCopyFromYesterday } from '../../src/hooks/useCopyFromYesterday';
 import { initializeI18n } from '../../src/localization/i18n';
-import {
-  copyAllFoodEntriesFromYesterday,
-  copyFoodEntriesFromYesterday,
-} from '../../src/services/api/foodEntriesApi';
+import { submitMealCopy } from '../../src/services/api/foodEntriesApi';
 import {
   createQueryWrapper,
   createTestQueryClient,
@@ -45,12 +54,12 @@ jest.mock('@gorhom/bottom-sheet', () => {
 });
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
-  copyAllFoodEntriesFromYesterday: jest.fn(),
-  copyFoodEntriesFromYesterday: jest.fn(),
+  submitMealCopy: jest.fn(),
+  canCopyMealsAtomically: async () => true,
 }));
 
 jest.mock('../../src/services/storage', () => ({
-  getActiveServerConfig: async () => null,
+  getActiveServerConfig: async () => ({ id: 's', url: 'test' }),
 }));
 
 let mockChoiceReady = true;
@@ -77,8 +86,12 @@ const useDailySummaryMock = require('../../src/hooks/useDailySummary')
   .useDailySummary as jest.Mock;
 
 const mealTypes = [
-  { id: 'breakfast-id', name: 'Breakfast', user_id: null },
-  { id: 'lunch-id', name: 'Lunch', user_id: null },
+  {
+    id: '0998ff4e-967f-4619-ad4c-0ce7882113ca',
+    name: 'Breakfast',
+    user_id: null,
+  },
+  { id: '38f40bbb-09ab-421d-917f-f58d1043f7b0', name: 'Lunch', user_id: null },
 ];
 
 function presentWithMutation() {
@@ -93,8 +106,15 @@ function presentWithMutation() {
       />
     );
   }
+  const client = createTestQueryClient();
+  client.setQueryData(profileQueryKey, {
+    id: 'e94280b5-466d-4ae0-8acf-ab95d35c4c76',
+  });
+  client.setQueryData(serverConfigsQueryKey, {
+    activeConfig: { id: 's', url: 'test' },
+  });
   const view = render(<Sheet />, {
-    wrapper: createQueryWrapper(createTestQueryClient()),
+    wrapper: createQueryWrapper(client),
   });
   act(() => ref.current?.present('2026-11-20'));
   fireEvent.press(view.getByLabelText('Lunch'));
@@ -107,9 +127,12 @@ describe('CopyFromYesterdaySheet', () => {
     mockRetry = undefined;
     await initializeI18n('en');
     jest.clearAllMocks();
+    jest
+      .mocked(submitMealCopy)
+      .mockResolvedValue({ copied: 1, skippedEmpty: 1, replayed: false });
     useMealTypesMock.mockReturnValue({
       mealTypes,
-      defaultMealTypeId: 'breakfast-id',
+      defaultMealTypeId: '0998ff4e-967f-4619-ad4c-0ce7882113ca',
     });
     // Source day has entries for Breakfast and Lunch; Dinner is absent.
     useDailySummaryMock.mockReturnValue({
@@ -131,6 +154,20 @@ describe('CopyFromYesterdaySheet', () => {
           expect.objectContaining({ type: 'success' })
         )
       );
+      expect(submitMealCopy).toHaveBeenCalledTimes(1);
+      expect(submitMealCopy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 'day',
+          sourceDate: '2026-11-19',
+          targetDate: '2026-11-20',
+          mealTypeIds:
+            action === 'Copy All' ? undefined : mealTypes.map((m) => m.id),
+        }),
+        expect.objectContaining({ id: 's' })
+      );
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ text1: 'Copied 1 · Skipped 1 empty' })
+      );
       expect(view.queryByText('Copy from yesterday')).toBeNull();
     }
   );
@@ -139,17 +176,7 @@ describe('CopyFromYesterdaySheet', () => {
     'keeps the sheet open and both meals checked when %s fails',
     async (action) => {
       const error = new Error('Copy failed');
-      if (action === 'Copy Selected') {
-        // Breakfast copies successfully before Lunch fails.
-        jest
-          .mocked(copyFoodEntriesFromYesterday)
-          .mockResolvedValueOnce(undefined)
-          .mockRejectedValueOnce(error);
-      } else {
-        jest
-          .mocked(copyAllFoodEntriesFromYesterday)
-          .mockRejectedValueOnce(error);
-      }
+      jest.mocked(submitMealCopy).mockRejectedValueOnce(error);
       const view = presentWithMutation();
       fireEvent.press(view.getByLabelText(action));
       await waitFor(() =>
@@ -186,14 +213,17 @@ describe('CopyFromYesterdaySheet', () => {
     expect(view.getByText('Lunch')).toBeTruthy();
     // The default meal (Breakfast) starts checked.
     expect(
-      view.getByTestId('copy-yesterday-meal-breakfast-id').props
-        .accessibilityState
+      view.getByTestId(
+        'copy-yesterday-meal-0998ff4e-967f-4619-ad4c-0ce7882113ca'
+      ).props.accessibilityState
     ).toEqual({
       checked: true,
       disabled: false,
     });
     expect(
-      view.getByTestId('copy-yesterday-meal-lunch-id').props.accessibilityState
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      ).props.accessibilityState
     ).toEqual({
       checked: false,
       disabled: false,
@@ -208,7 +238,11 @@ describe('CopyFromYesterdaySheet', () => {
     act(() => ref.current?.present('2026-11-20'));
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy).not.toHaveBeenCalled();
-    fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
+    fireEvent.press(
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      )
+    );
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy.mock.calls[0][0].mealIds).toHaveLength(2);
   });
@@ -223,7 +257,11 @@ describe('CopyFromYesterdaySheet', () => {
     fireEvent.press(view.getByText('Retry'));
     expect(mockRetry).toHaveBeenCalledTimes(1);
     expect(onCopy).not.toHaveBeenCalled();
-    fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
+    fireEvent.press(
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      )
+    );
     expect(view.queryByText('Retry')).toBeNull();
   });
 
@@ -238,7 +276,7 @@ describe('CopyFromYesterdaySheet', () => {
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy.mock.calls[0][0]).toEqual({
       kind: 'selected',
-      mealIds: ['breakfast-id'],
+      mealIds: ['0998ff4e-967f-4619-ad4c-0ce7882113ca'],
       targetDate: '2026-11-20',
       useCurrentTime: true,
     });
@@ -251,12 +289,19 @@ describe('CopyFromYesterdaySheet', () => {
     act(() => ref.current?.present('2026-11-20'));
 
     // Check Lunch in addition to the pre-checked Breakfast.
-    fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
+    fireEvent.press(
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      )
+    );
     fireEvent.press(view.getByLabelText('Copy Selected'));
 
     expect(onCopy.mock.calls[0][0]).toEqual({
       kind: 'selected',
-      mealIds: ['breakfast-id', 'lunch-id'],
+      mealIds: [
+        '0998ff4e-967f-4619-ad4c-0ce7882113ca',
+        '38f40bbb-09ab-421d-917f-f58d1043f7b0',
+      ],
       targetDate: '2026-11-20',
     });
   });
@@ -289,7 +334,11 @@ describe('CopyFromYesterdaySheet', () => {
     expect(
       view.getByText('There is nothing to copy from yesterday.')
     ).toBeTruthy();
-    expect(view.queryByTestId('copy-yesterday-meal-breakfast-id')).toBeNull();
+    expect(
+      view.queryByTestId(
+        'copy-yesterday-meal-0998ff4e-967f-4619-ad4c-0ce7882113ca'
+      )
+    ).toBeNull();
 
     // Both copy actions are disabled: nothing selected, nothing to copy all.
     fireEvent.press(view.getByLabelText('Copy Selected'));
@@ -315,7 +364,9 @@ describe('CopyFromYesterdaySheet', () => {
 
     fireEvent.press(view.getByRole('checkbox', { name: 'Lunch' }));
     fireEvent.press(view.getByLabelText('Copy Selected'));
-    expect(onCopy.mock.calls[0][0].mealIds).toEqual(['lunch-id']);
+    expect(onCopy.mock.calls[0][0].mealIds).toEqual([
+      '38f40bbb-09ab-421d-917f-f58d1043f7b0',
+    ]);
   });
 
   it('disables a single meal with no source entries while keeping the rest selectable', () => {
@@ -330,24 +381,31 @@ describe('CopyFromYesterdaySheet', () => {
 
     // Breakfast has source entries (and is the pre-checked default); Lunch does not.
     expect(
-      view.getByTestId('copy-yesterday-meal-breakfast-id').props
-        .accessibilityState
+      view.getByTestId(
+        'copy-yesterday-meal-0998ff4e-967f-4619-ad4c-0ce7882113ca'
+      ).props.accessibilityState
     ).toEqual({
       checked: true,
       disabled: false,
     });
     expect(
-      view.getByTestId('copy-yesterday-meal-lunch-id').props.accessibilityState
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      ).props.accessibilityState
     ).toEqual({
       checked: false,
       disabled: true,
     });
     // Pressing the disabled lunch does nothing; Copy Selected carries only Breakfast.
-    fireEvent.press(view.getByTestId('copy-yesterday-meal-lunch-id'));
+    fireEvent.press(
+      view.getByTestId(
+        'copy-yesterday-meal-38f40bbb-09ab-421d-917f-f58d1043f7b0'
+      )
+    );
     fireEvent.press(view.getByLabelText('Copy Selected'));
     expect(onCopy.mock.calls[0][0]).toEqual({
       kind: 'selected',
-      mealIds: ['breakfast-id'],
+      mealIds: ['0998ff4e-967f-4619-ad4c-0ce7882113ca'],
       useCurrentTime: true,
       targetDate: '2026-11-20',
     });
@@ -395,7 +453,11 @@ describe('CopyFromYesterdaySheet', () => {
 
     expect(view.getByText('Could not load yesterday’s meals.')).toBeTruthy();
     // The meal list is not shown and Copy All is blocked.
-    expect(view.queryByTestId('copy-yesterday-meal-breakfast-id')).toBeNull();
+    expect(
+      view.queryByTestId(
+        'copy-yesterday-meal-0998ff4e-967f-4619-ad4c-0ce7882113ca'
+      )
+    ).toBeNull();
     fireEvent.press(view.getByLabelText('Retry'));
     expect(refetch).toHaveBeenCalled();
   });

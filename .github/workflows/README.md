@@ -6,6 +6,31 @@ This directory contains all GitHub Actions workflows for the SparkyFitness proje
 
 ### CI/CD Workflows
 
+#### `zizmor.yml`
+
+GitHub uses `pull_request.paths` to start **Zizmor** only for changes to workflow YAML, files under `.github/actions/`, any `action.yml` or `action.yaml`, Zizmor configuration or `.github/scripts/zizmor.test.cjs`. This covers drafts and forks targeting any branch when opened, updated, reopened or marked ready. Unrelated PRs normally use no runner for this check.
+
+Keep this check optional while it uses path filters. [GitHub can leave skipped required checks pending](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#git-diff-comparisons) and only considers the first 3,000 changed files. For larger PRs, run the local audit below.
+
+The read-only job compares the proposed merge with its first parent. It verifies the Zizmor archive checksum and scans regular files from Git blobs offline. It runs no checked-out scripts or local actions. Repository configuration and inline ignores cannot suppress the check. Review changes to the check itself as part of the PR.
+
+To reproduce the findings locally, use Zizmor 1.33.1 from the repository root. Run the same command on the base to compare existing reports. The regression tests also need Git, Python 3, Node and the root tooling dependencies.
+
+```sh
+git ls-files -z '.github/workflows/*.yml' '.github/workflows/*.yaml' ':(glob)**/action.yml' ':(glob)**/action.yaml' |
+  xargs -0 zizmor --offline --no-config --no-ignores --strict-collection --persona auditor --
+node --test .github/scripts/zizmor.test.cjs
+```
+
+Follow the annotation to the affected line and the linked rule. The check compares the rule, path, YAML location and reported value, counting duplicates. In workflows and composite actions it ignores the step number, so inserting a step above an existing finding does not flag it again. Moving the finding to another job or changing the reported value still counts as new. It fails on new findings, malformed YAML or a scanner error. Removing an existing finding cannot offset a new one. When updating Zizmor, verify the release checksum, update the version and digest in both `zizmor.yml` and `pr-validation-tests.yml`, and run the regression tests.
+
+Two kinds of existing reports deserve special attention during review.
+
+- `dangerous-triggers` flags privileged events even for metadata-only jobs. PR and comment automation must keep policy code on the trusted base and treat PR content as data. Release consumers require a successful release run from this repository. Keep manual rebuilds separate.
+- `superfluous-actions` suggests using `gh pr create`. The pinned PR automation also maintains branches, updates existing PRs and returns the head SHA for guarded merges. Preserve these checks when changing it.
+
+---
+
 #### `ci-tests.yml`
 
 **Purpose**: Run automated tests for Frontend, Backend, Mobile, and Garmin components.
@@ -134,6 +159,18 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Triggers**: Manual workflow dispatch (`tag`, optional `previous_tag` and `target`)
 
+For a normal release, merge the Release Please PR and publish its draft. Run a manual draft from protected `main` and select the branch or commit to check with `target`. The manual workflow checks the target commit's application versions, `version.txt` and `.release-please-manifest.json` against the requested tag. It rejects existing tags and uses the checked commit SHA for both the notes and the draft, even if the target branch advances.
+
+For a four-part hotfix, run `pnpm run set-version v1.7.3.1` with the intended version and commit the changes first. Leave the two Release Please baseline files at their three-part version. A hotfix on a branch that predates Home Assistant can omit its manifest. When present, the manifest must match the hotfix version.
+
+The validator uses Mike Farah's `yq` v4 to check both top-level version fields in `helm/chart/Chart.yaml`. For example, `v1.7.3.1` requires `version: 1.7.3-1` and `appVersion: "v1.7.3.1"`. To check a committed candidate locally, run `node /path/to/main/.github/scripts/check-release-version.cjs v1.7.3.1` from the target checkout.
+
+**Maintenance branches**
+
+GitHub runs the workflow from the event ref. Before tagging a maintenance release, backport the guarded Docker workflows and validator, and make sure the branch's version script also updates the chart. Historical tags retain their original workflows. Do not approve rebuilds from tags without these checks.
+
+If a published release has incorrect versions, keep its tag and images intact. Reconcile the Release Please baseline with the published version, then cut a new patch release through the normal process.
+
 ---
 
 ### Deployment Workflows
@@ -142,7 +179,9 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Purpose**: Build and push the Docker images for a release
 
-**Triggers**: Release publication, and manual workflow dispatch. Its job runs in the `release` environment, so it waits for a maintainer's approval and can only run from `main` or a `v*` tag. A run from a tag names the images after that tag. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
+**Triggers**: Release publication and manual dispatch from a release tag. The job waits for a maintainer's approval in the `release` environment and builds the commit recorded by the event. Branch dispatches fail even when the branch still reports the same version. Only the newest release moves the `latest` tag, so approving an older release's run late, or dispatching an older tag, does not move it back.
+
+Before registry login, both Docker workflows verify versioned builds against the published GitHub release and resolve the Git tag to the checked-out commit. Drafts, missing releases, failed lookups and tags that no longer point to the checked-out event commit stop publication. Only the automatic publisher moves `latest` on refs with these checks.
 
 **Requires**: `DOCKER_USERNAME`, `DOCKER_PASSWORD` and `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -150,9 +189,9 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 #### `manual-docker-deploy.yml`
 
-**Purpose**: Manual Docker deployment workflow
+**Purpose**: Publish one or all images using a development tag such as `dev`, or rebuild a version from the corresponding Git tag. For example, to publish `v1.14.1` or `1.14.1`, dispatch from `v1.14.1`. The workflow rejects `latest`.
 
-**Triggers**: Manual workflow dispatch, from `main` or a `v*` tag only. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
+**Triggers**: Manual workflow dispatch, from `main` for development builds or a published `v*` tag for versioned builds. Its job runs in the `release` environment and waits for a maintainer's approval; a dispatch from any other branch fails before it can read the Docker Hub or GHCR credentials.
 
 ---
 
@@ -160,7 +199,7 @@ Config lives in `release-please-config.json`; the current version in `.release-p
 
 **Purpose**: Create Helm chart releases
 
-**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, and manual workflow dispatch (pushes a `0.0.0-dev` chart). It waits for the images rather than running on `release: published`, so the chart never points at image tags that do not exist yet. Its job runs in the `release` environment, so it waits for a maintainer's approval and a dispatch from a branch other than `main` cannot push a chart.
+**Triggers**: Completion of `Publish Docker Images` for an actual `release` event, and manual workflow dispatch (pushes a `0.0.0-dev` chart). For a release, it checks out the exact commit built by the successful publisher. Its job runs in the `release` environment, so it waits for a maintainer's approval and a dispatch from a branch other than `main` cannot push a chart.
 
 **Requires**: `GHCR_TOKEN` in the `release` environment. See [GHCR publishing](#ghcr-publishing).
 
@@ -189,7 +228,7 @@ Create the token at <https://github.com/settings/tokens/new?scopes=write:package
 - Lints the result against a fresh `getumbrel/umbrel-apps` checkout with `npm run lint:apps -- sparkyfitness --check-images`, in a separate, tokenless job — the App Store's own install/lint scripts never run in a job that can write to this repository
 - Opens a PR here on `umbrel/update-app-package`
 
-It runs after `Publish Docker Images` rather than on `release: published` because the package pins image digests, and those images do not exist until that workflow has pushed them. A `workflow_dispatch` re-run of `Publish Docker Images` (which rebuilds the current branch under the latest tag rather than a new release) is excluded, so a manual rebuild can't be mistaken for a new release.
+It runs after `Publish Docker Images` rather than on `release: published` because the package pins image digests, and those images do not exist until that workflow has pushed them. A `workflow_dispatch` re-run of `Publish Docker Images` (which rebuilds an existing tag) is excluded, so a manual rebuild can't be mistaken for a new release.
 
 Submitting to the App Store is a separate workflow (`umbrel-app-submit.yml`) that only runs once this PR is merged — that merge is the human review gate, not something this workflow bypasses by opening both PRs in the same run.
 
@@ -246,7 +285,7 @@ The initial App Store submission stays manual (see `umbrel/README.md`): `submiss
 
 **Purpose**: Create release assets for published releases
 
-**Triggers**: Release publication
+**Triggers**: Release publication or a manual upload to an existing release. The manual tag defaults to the selected ref. Check that the selected ref matches the intended release before replacing assets.
 
 ---
 
@@ -277,7 +316,7 @@ Six Weblate components. The mobile app has four because its surfaces use differe
 
 A mobile surface missing from the translations repo is skipped with a notice, so the workflow is safe to run before all the components exist; the push side seeds each English source on the first run. `pr-validation.yml` rejects a human PR that edits any non-`en` translation file.
 
-Only locales listed in `SparkyFitnessMobile/src/localization/localeRegistry.json` are shipped on mobile. Others sync in as translation candidates, are reported by the i18n audit as non-blocking diagnostics, and are never bundled. The widget resources are the exception to "sync in": Android compiles every `values-*` directory and the iOS widget target ships every `.lproj` folder, so those two surfaces are pulled for registered locales only and a candidate's widget arrives on the sync after it is registered.
+Only locales listed in `SparkyFitnessMobile/src/localization/localeRegistry.json` are shipped on mobile. Others sync in as translation candidates, are reported by the i18n audit as non-blocking diagnostics, and are never bundled. The widget resources are the exception to "sync in": Android compiles every `values-*` directory and the iOS widget target ships every `.lproj` folder, so those two surfaces are pulled for registered locales only and a candidate's widget arrives on the sync after it is registered. Never copy those files by hand when registering a language; `native-locales:check` reports them as waiting without failing.
 
 The workflow merges the English PR there itself, unless it deletes more than 300 lines: once a key leaves the English file, Weblate's cleanup add-on deletes its translations in every language, so a large deletion waits for a maintainer, and the run fails until someone merges it. The PR here is opened as the SparkyFitness-Sync GitHub App, so CI runs on it and `auto-merge-bot-prs.yml` merges it once CI passes. If it is still open when the release PR is ready, merge it first (see `release-please.yml` above). Every run rebuilds both branches, so fix a wrong translation in Weblate, not on the sync branch. The translations repository is treated as untrusted input: the run fails if the copy brings in anything but `.json`, `widget_strings.xml` and `Localizable.strings` files or any symbolic link, Prettier always uses this repository's config (a config file found next to a synced file would be code), and the app token is created only after those steps.
 
@@ -334,7 +373,7 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **Triggers**:
 
 - Every 15 minutes, at :07, :22, :37 and :52. GitHub runs schedules on a best-effort basis and delays or drops them under load, worst at the top of the hour, so a schedule alone can leave a status hours old.
-- When a `CI Tests`, `PR Checks` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
+- When a `CI Tests`, `PR Checks`, `GitHub Actions security` or `PR Review Activity` run on a pull request finishes (`workflow_run`). This run looks only at the open PRs whose head is that run's commit, found by head SHA because GitHub leaves `workflow_run.pull_requests` empty for fork PRs. `workflow_run` runs from the default branch with this workflow's permissions, so it can write the status on fork PRs too. The head SHA reaches the script through `env` and is checked to be a 40-character SHA.
 - Every push to `main`. A merge can leave other open PRs with merge conflicts, and no run on those PRs would notice, so this starts a sweep of all open PRs (the concurrency group is `pr-followup-all`, so a burst of pushes ends in one pending sweep). It does not depend on the schedule.
 - Manual workflow dispatch. The optional `dry_run` input reports what would happen without posting comments, updating statuses or converting PRs. The optional `pr_number` input checks only that PR.
 - Runs queue per target (`pr-followup-<pr_number | head SHA | all>`), so a pending run for one PR never replaces a pending run for another.
@@ -410,7 +449,7 @@ Each point below was tried, broke, or was ruled out. Change one only with a new 
 
 ### Testing Workflows Locally
 
-Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs`. They run in `pr-validation-tests.yml`.
+Install Mike Farah’s `yq` v4 for the release checks and the Zizmor version pinned in [zizmor.yml](zizmor.yml) for the security checks. Run the PR workflow regression tests with `pnpm install --filter . --frozen-lockfile --ignore-scripts` and `node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs .github/scripts/zizmor.test.cjs`. They run in `pr-validation-tests.yml`.
 
 You can test GitHub Actions locally using [act](https://github.com/nektos/act):
 

@@ -1,3 +1,4 @@
+import { serverMayBeDown } from '../utils/serverErrors';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, RefreshControl, ScrollView, Text, View } from 'react-native';
@@ -18,6 +19,7 @@ import MedicationChecklistCard from '../components/medications/MedicationCheckli
 import MedicationDayLog from '../components/medications/MedicationDayLog';
 import MedicationDoseListCard from '../components/medications/MedicationDoseListCard';
 import MedicationLogCalendar from '../components/medications/MedicationLogCalendar';
+import MedicationTimeGroupsCard from '../components/medications/MedicationTimeGroupsCard';
 import { useDeleteInjection } from '../hooks/useGlp1';
 import { useMedicationAdherence } from '../hooks/useMedicationAdherence';
 import { useDeleteMedicationEntry, useLogDose } from '../hooks/useMedications';
@@ -173,7 +175,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         if (entry.entry_type === 'injection') {
           deleteInjection.mutate(entry.id, options);
         } else {
-          deleteEntry.mutate(entry.id, options);
+          deleteEntry.mutate(entry, options);
         }
       };
       Alert.alert(
@@ -209,9 +211,13 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
   ) : adherence.isError ? (
     <View className="items-center justify-center p-8">
       <Text className="text-text-muted text-base text-center">
-        {t('medications.adherence.loadFailed', {
-          defaultValue: 'Failed to load adherence.',
-        })}
+        {serverMayBeDown(adherence.error)
+          ? t('medications.adherence.needsConnection', {
+              defaultValue: 'Connect to see older days.',
+            })
+          : t('medications.adherence.loadFailed', {
+              defaultValue: 'Failed to load adherence.',
+            })}
       </Text>
       <Button variant="link" onPress={() => void refetch()} className="mt-2">
         {t('medications.retry', { defaultValue: 'Retry' })}
@@ -240,6 +246,11 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         pointerEvents={adherence.isPlaceholderData ? 'none' : 'auto'}
         style={adherence.isPlaceholderData ? { opacity: 0.5 } : undefined}
       >
+        <MedicationTimeGroupsCard
+          dueDoses={dueDoses}
+          dose={dose}
+          historyKnown={dayEntries !== undefined}
+        />
         {cards.medications && (
           <MedicationDoseListCard
             title={
@@ -268,7 +279,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
             })}
             dueDoses={medicationDues}
             prnMedications={medicationPrns}
-            dayEntries={dayEntries}
+            dayEntries={dayEntries ?? []}
             dose={dose}
             isToday={isToday}
             onOpenMedication={openMedication}
@@ -302,7 +313,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
             })}
             dueDoses={supplementDues}
             prnMedications={supplementPrns}
-            dayEntries={dayEntries}
+            dayEntries={dayEntries ?? []}
             dose={dose}
             isToday={isToday}
             onOpenMedication={openMedication}
@@ -331,7 +342,7 @@ const MedicationAdherenceScreen: React.FC<MedicationAdherenceScreenProps> = ({
         description={t('medications.today.loggedActivityDescription', {
           defaultValue: "Everything you've taken or skipped on this date.",
         })}
-        entries={dayEntries}
+        entries={dayEntries ?? []}
         isLoading={adherence.isPlaceholderData}
         onEdit={handleEdit}
         onDelete={handleDelete}

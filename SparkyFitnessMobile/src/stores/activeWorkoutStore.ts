@@ -1,3 +1,5 @@
+import { sendWorkoutEvent } from '../services/api/workoutEventsApi';
+import { liveRepsFor, useLiveRepsStore } from './liveRepsStore';
 import i18n, { formatLocalizedNumber } from '../localization/i18n';
 import type { TFunction } from 'i18next';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -804,7 +806,11 @@ export interface ActiveWorkoutState {
       timeCapSeconds?: number | null;
     }
   ) => void;
-  startWorkoutAtSet: (session: PresetSessionResponse, setId: string) => void;
+  startWorkoutAtSet: (
+    session: PresetSessionResponse,
+    setId: string,
+    sourceServerConfigId?: string
+  ) => void;
   incrementIntervalRound: () => void;
   decrementIntervalRound: () => void;
   setIntervalReps: (reps: number) => void;
@@ -1019,12 +1025,12 @@ export interface ActiveWorkoutState {
   /**
    * An exercise's library settings were edited while a workout is running: the
    * workout copied them when the exercise was added, so refresh the copy.
-   * Today that is how weight and reps count (`load_convention`), which also
+   * Today that is its distance unit and how weight and reps count (`load_convention`), which also
    * decides whether the set menu offers left and right sides. A server that
    * does not send the setting (undefined) leaves the workout as it is.
    */
   refreshExerciseSettings: (
-    exercise: Pick<Exercise, 'id' | 'load_convention'>,
+    exercise: Pick<Exercise, 'id' | 'load_convention' | 'distance_unit'>,
     options?: { onlyIfMissing?: boolean }
   ) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
@@ -1600,6 +1606,15 @@ function adoptAssumedSetValues(
     historyForExercise(state.previousSessionSets, exercise.exercise_id),
     state
   )[setIndex];
+  // The watch's count is what the phone shows in grey, so log that.
+  const { sessionId, startedAt } = useActiveWorkoutStore.getState();
+  const reps =
+    liveRepsFor(
+      useLiveRepsStore.getState().reading,
+      sessionId,
+      startedAt,
+      setId
+    ) ?? assumed.reps;
   const patch: ActiveSetPatch = cardio
     ? {
         duration: target.duration ?? assumed.duration ?? null,
@@ -1618,10 +1633,10 @@ function adoptAssumedSetValues(
               distance: target.distance ?? assumed.distance ?? null,
             }
           : modality === 'reps_only'
-            ? { reps: target.reps ?? assumed.reps }
+            ? { reps: target.reps ?? reps }
             : {
                 weight: target.weight ?? assumed.weight,
-                reps: target.reps ?? assumed.reps,
+                reps: target.reps ?? reps,
               };
   if (Object.values(patch).every((v) => v == null)) return session;
 
@@ -2220,9 +2235,10 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalStatus: 'rx',
           intervalScalingNotes: '',
         });
+        sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
 
-      startWorkoutAtSet: (session, setId) => {
+      startWorkoutAtSet: (session, setId, sourceServerConfigId) => {
         cancelCurrentRestNotification(get().rest);
         const steps = buildStepsFromSession(session);
         const targetIndex = steps.findIndex((s) => s.setId === setId);
@@ -2296,7 +2312,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // Nor was it started from a preset this session — no update-preset
           // prompt on finish.
           sourcePresetId: null,
-          sourceServerConfigId: null,
+          sourceServerConfigId: sourceServerConfigId ?? null,
           workoutFormat: 'standard',
           timeCapSeconds: null,
           intervalPhases: [],
@@ -2311,6 +2327,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalStatus: 'rx',
           intervalScalingNotes: '',
         });
+        sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
 
       incrementIntervalRound: () => {
@@ -2647,6 +2664,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               : Date.now(),
         };
 
+        sendWorkoutEvent(
+          state,
+          'workout.set.completed',
+          completedSetIds[setId],
+          setId
+        );
         // PR detection runs against the pre-completion map (the candidate is
         // excluded internally). Sets logged within an interval/WOD session are saved as
         // exercise entry sets for record-keeping but excluded from individual lift PRs.
@@ -2718,6 +2741,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sessionRevision: state.sessionRevision + 1,
           hasUnsavedChanges: true,
         });
+        if (nextRest.state === 'resting') {
+          sendWorkoutEvent(
+            state,
+            'workout.rest.started',
+            completedSetIds[setId],
+            nextStep.setId
+          );
+        }
       },
 
       completeActiveSet: () => {
@@ -2735,6 +2766,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           rest.endsAt != null &&
           rest.endsAt <= Date.now();
         if (rest.state !== 'ready' && !restExpired) return false;
+        if (restExpired) get().markRestReady();
         get().completeSet(activeSetId);
         return true;
       },
@@ -2870,10 +2902,17 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const deltaMs = deltaSec * 1000;
 
         if (rest.state === 'resting' && rest.endsAt != null) {
+          const now = Date.now();
           const newEndsAt = rest.endsAt + deltaMs;
-          if (newEndsAt <= Date.now()) {
+          if (newEndsAt <= now) {
             // Shrunk past zero — same outcome as the countdown hitting zero.
             cancelCurrentRestNotification(rest);
+            sendWorkoutEvent(
+              state,
+              'workout.rest.completed',
+              Math.min(rest.endsAt, now),
+              state.activeSetId
+            );
             set({ rest: READY_REST });
             fireRestCompleteCue();
             return;
@@ -2902,6 +2941,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (rest.state === 'paused' && rest.pausedRemainingMs != null) {
           const newRemainingMs = rest.pausedRemainingMs + deltaMs;
           if (newRemainingMs <= 0) {
+            sendWorkoutEvent(
+              state,
+              'workout.rest.completed',
+              Date.now(),
+              state.activeSetId
+            );
             set({ rest: READY_REST });
             fireRestCompleteCue();
             return;
@@ -2932,6 +2977,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (AppState.currentState === 'active') {
           cancelCurrentRestNotification(rest);
         }
+        sendWorkoutEvent(
+          get(),
+          'workout.rest.completed',
+          rest.endsAt,
+          get().activeSetId
+        );
         set({ rest: READY_REST, restExpiredAt: Date.now() });
         fireRestCompleteCue();
       },
@@ -3042,6 +3093,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const endsRest =
           setId === state.activeSetId && state.rest.state !== 'ready';
         if (endsRest) cancelCurrentRestNotification(state.rest);
+        sendWorkoutEvent(state, 'workout.set.started', at, setId);
         set({
           setStartedAt: { ...state.setStartedAt, [setId]: at },
           ...(endsRest ? { rest: READY_REST } : {}),
@@ -3463,12 +3515,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const state = get();
         const session = state.session;
         if (!session || exercise.load_convention === undefined) return;
+        const distanceUnit = exercise.distance_unit ?? null;
         let changed = false;
         const exercises = session.exercises.map((e) => {
           const snapshot = e.exercise_snapshot;
           if (
             snapshot?.id !== exercise.id ||
-            snapshot.load_convention === exercise.load_convention ||
+            (snapshot.load_convention === exercise.load_convention &&
+              (snapshot.distance_unit ?? null) === distanceUnit) ||
             // A late answer to a fetch only fills a gap: a value the workout
             // got meanwhile (the exercise was edited) is newer.
             (options?.onlyIfMissing === true &&
@@ -3482,6 +3536,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             exercise_snapshot: {
               ...snapshot,
               load_convention: exercise.load_convention,
+              distance_unit: distanceUnit,
             },
           };
         });
@@ -3523,6 +3578,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
           load_convention: exercise.load_convention,
+          distance_unit: exercise.distance_unit ?? null,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,
@@ -3603,7 +3659,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const state = get();
         const session = state.session;
         if (!session) return;
-        if (!session.exercises.some((e) => e.id === entryId)) return;
+        const outgoing = session.exercises.find((e) => e.id === entryId);
+        if (!outgoing) return;
+        // The watch counted the old movement, not the new one.
+        useLiveRepsStore
+          .getState()
+          .drop(outgoing.sets.map((s) => String(s.id)));
 
         const snapshot: ExerciseSnapshotResponse = {
           id: exercise.id,
@@ -3611,6 +3672,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
           load_convention: exercise.load_convention,
+          distance_unit: exercise.distance_unit ?? null,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,

@@ -142,10 +142,10 @@ const RoutinesCard = ({ date }: RoutinesCardProps) => {
         ) : !data || data.routines.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             <Trans
-              i18nKey="routines.empty"
-              defaults="No routines yet. Mark a yes/no category as a routine in <link>Settings → Custom categories</link>."
+              i18nKey="routines.empty2"
+              defaults="No routines yet. Mark a yes/no category as a routine in <site>Settings → Custom categories</site>."
               components={{
-                link: (
+                site: (
                   <Link
                     to="/settings?section=custom-categories"
                     className="underline underline-offset-2"

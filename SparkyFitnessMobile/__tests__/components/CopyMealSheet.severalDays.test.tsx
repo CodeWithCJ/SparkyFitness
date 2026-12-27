@@ -1,6 +1,5 @@
 import React, { createRef } from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import Toast from 'react-native-toast-message';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../../src/components/CopyMealSheet';
@@ -79,20 +78,20 @@ describe('CopyMealSheet several days (#2920)', () => {
     expect(onCopyMany).toHaveBeenCalledWith([
       {
         sourceDate: '2026-05-15',
-        sourceMealType: 'Breakfast',
+        sourceMealType: 'breakfast-id',
         targetDate: '2026-05-16',
-        targetMealType: 'Breakfast',
+        targetMealType: 'breakfast-id',
       },
       {
         sourceDate: '2026-05-15',
-        sourceMealType: 'Breakfast',
+        sourceMealType: 'breakfast-id',
         targetDate: '2026-05-18',
-        targetMealType: 'Breakfast',
+        targetMealType: 'breakfast-id',
       },
     ]);
   });
 
-  it('checks hidden names before copying to any of the selected days', () => {
+  it('copies to the chosen ID despite a hidden namesake', () => {
     const onCopyMany = jest.fn();
     const ref = createRef<CopyMealSheetRef>();
     const view = render(
@@ -104,9 +103,13 @@ describe('CopyMealSheet several days (#2920)', () => {
     fireEvent.press(view.getByLabelText('Lunch'));
     fireEvent.press(view.getByLabelText('Copy to 3 days'));
 
-    expect(onCopyMany).not.toHaveBeenCalled();
-    expect(Toast.show).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'error', text1: "Can't copy meal" })
+    expect(onCopyMany).toHaveBeenCalledWith(
+      ['2026-05-15', '2026-05-16', '2026-05-18'].map((targetDate) => ({
+        sourceDate: '2026-05-15',
+        sourceMealType: 'breakfast-id',
+        targetMealType: 'lunch-id',
+        targetDate,
+      }))
     );
   });
 

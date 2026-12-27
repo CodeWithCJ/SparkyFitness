@@ -24,7 +24,7 @@ import {
 import Icon from './Icon';
 import { useMealTypes } from '../hooks/useMealTypes';
 import { useDailySummary } from '../hooks/useDailySummary';
-import { getLocalizedMealLabel } from '../constants/meals';
+import { getMealTypeLabels, entryMealTypeId } from '../utils/mealNutrition';
 import type { CopyFromYesterdayPayload } from '../hooks/useCopyFromYesterday';
 
 export interface CopyFromYesterdaySheetRef {
@@ -67,7 +67,11 @@ const CopyFromYesterdaySheet = forwardRef<
 
   const [isOpen, setIsOpen] = useState(false);
 
-  const { mealTypes, defaultMealTypeId } = useMealTypes();
+  const {
+    mealTypes,
+    allMealTypes = mealTypes,
+    defaultMealTypeId,
+  } = useMealTypes();
   // The source day is the day before the target, computed locally; the server
   // computes the same for the request.
   const sourceDate = targetDate ? addDays(targetDate, -1) : '';
@@ -81,17 +85,17 @@ const CopyFromYesterdaySheet = forwardRef<
     enabled: Boolean(sourceDate),
   });
 
-  // Which meal-type names have entries on the source day, so an empty meal can
-  // be greyed out. Loaded lazily: while it is still loading nothing is disabled.
-  const sourceMealNames = useMemo(() => {
-    const names = new Set<string>();
-    for (const entry of summary?.foodEntries ?? []) {
-      if (entry.meal_type) names.add(entry.meal_type);
-    }
-    return names;
-  }, [summary]);
-
-  const hasAnySourceEntries = sourceMealNames.size > 0;
+  const labels = getMealTypeLabels(mealTypes, t);
+  const sourceMealIds = useMemo(
+    () =>
+      new Set(
+        (summary?.foodEntries ?? []).map((entry) =>
+          entryMealTypeId(entry, allMealTypes)
+        )
+      ),
+    [summary, allMealTypes]
+  );
+  const hasAnySourceEntries = !!summary?.foodEntries?.length;
 
   useImperativeHandle(ref, () => ({
     present: (date: string) => {
@@ -132,26 +136,14 @@ const CopyFromYesterdaySheet = forwardRef<
 
   const renderBackdrop = useSheetBackdrop();
 
-  const displayMealType = useCallback(
-    (mealType: { name: string; user_id: string | null }) => {
-      if (mealType.user_id != null) return mealType.name;
-      const key =
-        mealType.name.toLowerCase() === 'snack'
-          ? 'snacks'
-          : mealType.name.toLowerCase();
-      return getLocalizedMealLabel(t, key);
-    },
-    [t]
-  );
-
   const isMealEnabled = useCallback(
-    (name: string) => (summaryLoading ? true : sourceMealNames.has(name)),
-    [summaryLoading, sourceMealNames]
+    (id: string) => summaryLoading || sourceMealIds.has(id),
+    [summaryLoading, sourceMealIds]
   );
 
   const toggleMeal = useCallback(
-    (mealId: string, name: string) => {
-      if (!isMealEnabled(name)) return;
+    (mealId: string) => {
+      if (!isMealEnabled(mealId)) return;
       setCheckedMealIds((prev) => {
         const next = new Set(prev);
         if (next.has(mealId)) {
@@ -168,7 +160,7 @@ const CopyFromYesterdaySheet = forwardRef<
   const checkedIds = useMemo(() => {
     const ids: string[] = [];
     for (const mealType of mealTypes) {
-      if (checkedMealIds.has(mealType.id) && isMealEnabled(mealType.name)) {
+      if (checkedMealIds.has(mealType.id) && isMealEnabled(mealType.id)) {
         ids.push(mealType.id);
       }
     }
@@ -275,19 +267,19 @@ const CopyFromYesterdaySheet = forwardRef<
               ) : (
                 <View className="mb-4">
                   {mealTypes.map((mealType) => {
-                    const enabled = isMealEnabled(mealType.name);
+                    const enabled = isMealEnabled(mealType.id);
                     const isChecked =
                       enabled && checkedMealIds.has(mealType.id);
                     return (
                       <TouchableOpacity
                         key={mealType.id}
                         accessibilityRole="checkbox"
-                        accessibilityLabel={displayMealType(mealType)}
+                        accessibilityLabel={labels.get(mealType.id)}
                         accessibilityState={{
                           checked: isChecked,
                           disabled: !enabled,
                         }}
-                        onPress={() => toggleMeal(mealType.id, mealType.name)}
+                        onPress={() => toggleMeal(mealType.id)}
                         activeOpacity={0.7}
                         testID={`copy-yesterday-meal-${mealType.id}`}
                         className="flex-row items-center px-4 py-3"
@@ -310,7 +302,7 @@ const CopyFromYesterdaySheet = forwardRef<
                           className="flex-1 text-base font-medium ml-3"
                           style={{ color: enabled ? textPrimary : textMuted }}
                         >
-                          {displayMealType(mealType)}
+                          {labels.get(mealType.id)}
                         </Text>
                       </TouchableOpacity>
                     );

@@ -28,8 +28,10 @@ export type OAuthStateProviderType =
   | 'coros_mcp'
   | 'strava'
   | 'oura'
+  | 'huawei'
   | 'fitbit'
-  | 'googlehealth';
+  | 'googlehealth'
+  | 'dexcom';
 
 /**
  * The slice of a `pg` client this module needs. Structural on purpose: it keeps

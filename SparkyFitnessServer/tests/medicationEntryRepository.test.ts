@@ -10,6 +10,7 @@ import { MedicationEntryReferenceError } from '../utils/medicationEntryErrors.js
 
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
+  signedInUserIdOr: vi.fn((userId: string) => userId),
 }));
 
 describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
@@ -43,6 +44,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
             dose_unit: 'tablet',
             is_supplement: true,
             nutrients,
+            strength_value: 500,
+            strength_unit: 'mg',
           },
         ],
       }) // medication lookup
@@ -61,16 +64,18 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
       expect.stringContaining('m.is_supplement, m.nutrients'),
       [medicationId, userId, null]
     );
-    // The INSERT must persist the snapshot as a JSON string in the last param.
+    // The INSERT must persist the snapshot as a JSON string, then the strength.
     const insertCall = mockClient.query.mock.calls.find((c: unknown[]) =>
       String(c[0]).includes('INSERT INTO medication_entries')
     );
     expect(insertCall).toBeDefined();
     expect(insertCall![0]).toContain('nutrients_snapshot');
     const insertParams = insertCall![1] as unknown[];
-    expect(insertParams[insertParams.length - 1]).toBe(
-      JSON.stringify(nutrients)
-    );
+    expect(insertParams.slice(-3)).toEqual([
+      JSON.stringify(nutrients),
+      500,
+      'mg',
+    ]);
     expect(result.id).toBe(entryId);
   });
 
@@ -102,7 +107,8 @@ describe('medicationEntryRepository.createEntry — nutrient snapshot', () => {
       String(c[0]).includes('INSERT INTO medication_entries')
     );
     const insertParams = insertCall![1] as unknown[];
-    expect(insertParams[insertParams.length - 1]).toBeNull();
+    // Nutrients, then a strength the medication does not have.
+    expect(insertParams.slice(-3)).toEqual([null, null, null]);
   });
 
   it('forces a supplement dose_amount_snapshot from the medication, ignoring a client-supplied value', async () => {
@@ -228,8 +234,10 @@ describe('medicationEntryRepository — references must belong to the caller', (
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // no governing terminal decision
       .mockResolvedValueOnce({ rows: [] }) // nearby synced-dose lookup
-      .mockResolvedValueOnce({ rows: [{ id: entryId }] });
+      .mockResolvedValueOnce({ rows: [] }) // bare-slot replay: no stored row yet
+      .mockResolvedValueOnce({ rows: [{ id: entryId }] }); // INSERT
 
     const result = await medicationEntryRepository.createEntry(userId, {
       medication_id: medicationId,
@@ -285,8 +293,12 @@ describe('medicationEntryRepository — references must belong to the caller', (
 
   it('refuses to move an entry onto a schedule of another medication', async () => {
     mockClient.query
+      .mockResolvedValueOnce({ rows: [{ medication_id: 'med-1' }] }) // lock-key pre-read
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [] }) // advisory lock
       .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // schedule not this entry's
-      .mockResolvedValueOnce({ rowCount: 1, rows: [{}] }); // entry exists
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{}] }) // entry exists
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     await expect(
       medicationEntryRepository.updateEntry(userId, entryId, {
@@ -302,8 +314,11 @@ describe('medicationEntryRepository — references must belong to the caller', (
 
   it('answers not-found for an unknown entry even with a schedule', async () => {
     mockClient.query
-      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
-      .mockResolvedValueOnce({ rowCount: 0, rows: [] });
+      .mockResolvedValueOnce({ rows: [] }) // lock-key pre-read: entry unknown
+      .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // schedule probe
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // entry existence
+      .mockResolvedValueOnce({ rows: [] }); // ROLLBACK
 
     await expect(
       medicationEntryRepository.updateEntry(userId, entryId, {

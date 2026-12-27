@@ -35,13 +35,13 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const [chrome, chromeBorder, tabActive, tabInactive, accentPrimary] =
+  const [chrome, chromeBorder, tabActive, tabInactive, accentFill] =
     useCSSVariable([
       '--color-chrome',
       '--color-chrome-border',
       '--color-tab-active',
       '--color-tab-inactive',
-      '--color-accent-primary',
+      '--color-accent-fill',
     ]) as [string, string, string, string, string];
 
   return (
@@ -99,7 +99,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = ({
                 activeOpacity={0.8}
                 className="w-14 h-14 rounded-full items-center justify-center -mt-5"
                 style={{
-                  backgroundColor: accentPrimary,
+                  backgroundColor: accentFill,
                   ...Platform.select({
                     ios: {
                       shadowColor: '#000',

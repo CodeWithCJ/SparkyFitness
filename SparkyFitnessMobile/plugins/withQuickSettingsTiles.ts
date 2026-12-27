@@ -35,6 +35,16 @@ const QUICK_SETTINGS_TILES = [
     label: '@string/tile_calories_left',
     icon: '@drawable/ic_tile_calories',
   },
+  {
+    name: `${TILE_PACKAGE}.StartFastTileService`,
+    label: '@string/tile_start_fast',
+    icon: '@drawable/ic_widget_fasting',
+  },
+  {
+    name: `${TILE_PACKAGE}.EndFastTileService`,
+    label: '@string/tile_end_fast',
+    icon: '@drawable/ic_widget_fasting',
+  },
 ];
 
 type ManifestApplication = AndroidConfig.Manifest.ManifestApplication;

@@ -182,7 +182,7 @@ function startRestTimer(
 
 const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
   const { t } = useTranslation();
-  const { weightUnit, timezone } = usePreferences();
+  const { weightUnit, distanceUnit, timezone } = usePreferences();
   // A resumed draft may carry a variation prompt from when it was on; the
   // current setting decides whether it shows (the draft itself is not touched).
   const { data: coachingSettings } = useWorkoutCoachingSettings();
@@ -1133,6 +1133,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         onReplaceExercise={setReplaceExerciseIndex}
         onAdaptiveDeclined={handleAdaptiveDeclined}
         weightUnit={weightUnit}
+        distanceUnit={distanceUnit}
       />
 
       {replaceExerciseIndex !== null && (

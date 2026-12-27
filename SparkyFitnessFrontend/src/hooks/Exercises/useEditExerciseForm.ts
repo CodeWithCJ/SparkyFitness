@@ -16,9 +16,11 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { useExerciseEquipmentLinkChoice } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  isExerciseDistanceUnit,
   isExerciseLoadConvention,
   loadConventionForModality,
   resolveExerciseModality,
+  type ExerciseDistanceUnit,
   type ExerciseLoadConvention,
   type ExerciseModality,
 } from '@workspace/shared';
@@ -55,6 +57,8 @@ export function useEditExerciseForm() {
     useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
   const [editExerciseLoadConvention, setEditExerciseLoadConvention] =
     useState<ExerciseLoadConvention>('total');
+  const [editExerciseDistanceUnit, setEditExerciseDistanceUnit] =
+    useState<ExerciseDistanceUnit | null>(null);
   const [
     editExerciseBodyweightPercentage,
     setEditExerciseBodyweightPercentage,
@@ -104,6 +108,11 @@ export function useEditExerciseForm() {
       isExerciseLoadConvention(exercise.load_convention)
         ? exercise.load_convention
         : 'total'
+    );
+    setEditExerciseDistanceUnit(
+      isExerciseDistanceUnit(exercise.distance_unit)
+        ? exercise.distance_unit
+        : null
     );
     setEditExerciseBodyweightPercentage(
       typeof exercise.bodyweight_percentage === 'number' &&
@@ -169,6 +178,7 @@ export function useEditExerciseForm() {
           editExerciseLoadConvention,
           editExerciseModality
         ),
+        distance_unit: editExerciseDistanceUnit,
         bodyweight_percentage: editExerciseBodyweightPercentage,
         calories_per_hour: convertEnergy(
           editExerciseCalories,
@@ -310,6 +320,8 @@ export function useEditExerciseForm() {
     setEditExerciseHealthActivityType,
     editExerciseLoadConvention,
     setEditExerciseLoadConvention,
+    editExerciseDistanceUnit,
+    setEditExerciseDistanceUnit,
     editExerciseBodyweightPercentage,
     setEditExerciseBodyweightPercentage,
     editExerciseCalories,

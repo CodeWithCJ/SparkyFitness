@@ -438,6 +438,7 @@ describe('Demo Mode Infrastructure', () => {
 
   it('seeds 120 days by default and returns the food entry count', async () => {
     const mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn().mockImplementation(async (sql: string) => {
         if (sql.includes('SELECT count(*)::int AS count')) {
           return { rows: [{ count: 543 }] };
@@ -634,6 +635,7 @@ describe('Demo Mode Infrastructure', () => {
 
   it('clamps the requested sample-data days to the supported range', async () => {
     const mockClient = {
+      getTransactionStatus: () => 'T',
       query: vi.fn().mockImplementation(async (sql: string) => {
         if (sql.includes('SELECT count(*)::int AS count')) {
           return { rows: [{ count: 0 }] };

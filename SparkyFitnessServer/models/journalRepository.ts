@@ -1,5 +1,6 @@
 import { getClient } from '../db/poolManager.js';
 import { lockSampleDataAccount } from '../utils/sampleDataLock.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
   JOURNAL_LIST_MAX_LIMIT,
   isDayString,
@@ -16,11 +17,13 @@ import {
   type UpdateJournalEntryRequest,
 } from '@workspace/shared';
 
+const CLIENT_ID_INDEX = 'idx_journal_entries_user_client_id';
+
 type DbClient = Awaited<ReturnType<typeof getClient>>;
 
 const JOURNAL_ENTRY_COLUMNS = `id, user_id, entry_date::text AS entry_date,
   to_char(entry_time, 'HH24:MI') AS entry_time, category, title, entry_text,
-  tags, is_draft, created_at, updated_at,
+  tags, is_draft, created_at, updated_at, client_id,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at_cursor`;
 
 const JOURNAL_PHOTO_COLUMNS = 'id, width, height, caption, created_at';
@@ -38,6 +41,7 @@ interface JournalEntryRow {
   created_at: string | Date;
   created_at_cursor?: string;
   updated_at: string | Date;
+  client_id?: string | null;
 }
 
 interface JournalPhotoRow {
@@ -91,6 +95,7 @@ function mapRow(
     photos,
     created_at: toIsoString(row.created_at),
     updated_at: toIsoString(row.updated_at),
+    client_id: row.client_id ?? null,
   };
 }
 
@@ -283,6 +288,30 @@ async function getJournalEntryById(
   }
 }
 
+/** The note an earlier request with the same client id created, if any. */
+async function findJournalEntryByClientId(
+  userId: string,
+  authenticatedUserId: string | undefined,
+  clientId: string,
+  held?: DbClient
+): Promise<JournalEntryResponse | null> {
+  const client = held ?? (await getClient(userId, authenticatedUserId));
+  try {
+    const result = await client.query(
+      `SELECT ${JOURNAL_ENTRY_COLUMNS}
+         FROM journal_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    const row = result.rows[0] as JournalEntryRow | undefined;
+    if (!row) return null;
+    const photos = await loadPhotosForEntries(client, [row.id]);
+    return mapRow(row, photos.get(row.id) ?? []);
+  } finally {
+    if (!held) client.release();
+  }
+}
+
 /**
  * Attaches the listed pictures to an entry, drops pictures no longer listed,
  * and returns the entry's current pictures plus the file paths to remove.
@@ -362,8 +391,8 @@ async function createJournalEntry(
     await lockSampleDataAccount(client, userId);
     const result = await client.query(
       `INSERT INTO journal_entries
-         (user_id, entry_date, entry_time, category, title, entry_text, tags, is_draft)
-       VALUES ($1, $2::date, $3::time, $4, $5, $6, $7::text[], $8)
+         (user_id, entry_date, entry_time, category, title, entry_text, tags, is_draft, client_id)
+       VALUES ($1, $2::date, $3::time, $4, $5, $6, $7::text[], $8, $9)
        RETURNING ${JOURNAL_ENTRY_COLUMNS}`,
       [
         userId,
@@ -374,6 +403,7 @@ async function createJournalEntry(
         input.entry_text,
         input.tags,
         input.is_draft,
+        input.client_id ?? null,
       ]
     );
     const entry = mapRow(result.rows[0] as JournalEntryRow);
@@ -387,6 +417,15 @@ async function createJournalEntry(
     return { ...entry, photos };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    if (input.client_id && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
+      const winner = await findJournalEntryByClientId(
+        userId,
+        authenticatedUserId,
+        input.client_id,
+        client
+      );
+      if (winner) return winner;
+    }
     throw error;
   } finally {
     client.release();
@@ -710,6 +749,7 @@ async function getJournalStats(
 }
 
 export default {
+  findJournalEntryByClientId,
   listJournalEntries,
   getJournalEntryById,
   createJournalEntry,

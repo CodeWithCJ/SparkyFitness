@@ -111,7 +111,11 @@ function isDue(row: OutboxRow, trigger: DrainTrigger, now: number): boolean {
 
 /** Uploads that change a day's food or water totals. */
 function affectsDaySummary(kind: string): boolean {
-  return kind.startsWith('food') || kind.startsWith('water');
+  return (
+    kind.startsWith('food') ||
+    kind.startsWith('water') ||
+    kind.startsWith('medication')
+  );
 }
 
 async function drainOnce(trigger: DrainTrigger): Promise<DrainSummary> {

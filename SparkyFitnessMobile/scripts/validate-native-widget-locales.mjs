@@ -161,19 +161,23 @@ export function validateNativeWidgetLocales({ root, registry }) {
     ...androidResult.findings,
     ...iosResult.findings,
   ];
+  // A newly registered locale has no widget files until the next translation
+  // sync brings them; until then both platforms show the English widget.
+  const pendingFindings = [];
   for (const locale of shipped) {
     if (!android.has(locale))
-      errors.push(
-        `Shipped locale ${locale} is missing Android widget ${androidDirForLocale(locale, source)}/widget_strings.xml`
+      pendingFindings.push(
+        `Shipped locale ${locale} has no Android widget ${androidDirForLocale(locale, source)}/widget_strings.xml yet`
       );
     if (!ios.has(locale))
-      errors.push(
-        `Shipped locale ${locale} is missing iOS widget ${locale}.lproj/Localizable.strings`
+      pendingFindings.push(
+        `Shipped locale ${locale} has no iOS widget ${locale}.lproj/Localizable.strings yet`
       );
   }
   return {
     errors,
     unregisteredFindings,
+    pendingFindings,
     androidCoverage: androidResult.coverage,
     iosCoverage: iosResult.coverage,
     androidDirForLocale,
@@ -201,6 +205,10 @@ function main() {
     console.log(
       `  ${locale}: ${coverage.translated}/${coverage.total} (${coverage.missing} missing)`
     );
+  if (result.pendingFindings.length) {
+    console.log('Waiting for the translation sync (non-blocking):');
+    for (const finding of result.pendingFindings) console.log(`  ${finding}`);
+  }
   if (result.unregisteredFindings.length) {
     console.log('Unregistered locale findings (non-blocking, not shipped):');
     for (const finding of result.unregisteredFindings)

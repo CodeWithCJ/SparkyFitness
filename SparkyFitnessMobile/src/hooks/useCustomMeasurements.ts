@@ -1,15 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import {
-  fetchCustomCategories,
-  fetchCustomMeasurementsByDate,
-  fetchLatestManualCustomEntriesOnOrBefore,
-  saveCustomMeasurement,
-  deleteCustomMeasurement,
   createCustomCategory,
   updateCustomCategory,
   deleteCustomCategory,
 } from '../services/api/measurementsApi';
+import {
+  readCustomCategories,
+  readCustomDay,
+  readLatestCustomEntries,
+} from '../offline/wellnessReads';
+import {
+  clearDailyCustomMeasurement,
+  saveDailyCustomMeasurement,
+} from '../offline/wellnessWrites';
 import {
   customCategoriesQueryKey,
   customMeasurementsRootQueryKey,
@@ -28,7 +32,7 @@ import type {
 export function useCustomCategories() {
   return useQuery({
     queryKey: customCategoriesQueryKey,
-    queryFn: fetchCustomCategories,
+    queryFn: readCustomCategories,
     staleTime: 1000 * 60 * 5,
   });
 }
@@ -99,10 +103,7 @@ export function useCustomMeasurementsByDate(
     queryKey: options?.byTimestamp
       ? [...customMeasurementsByDateQueryKey(date), 'timestamp']
       : customMeasurementsByDateQueryKey(date),
-    queryFn: () =>
-      options?.byTimestamp
-        ? fetchCustomMeasurementsByDate(date, true)
-        : fetchCustomMeasurementsByDate(date),
+    queryFn: () => readCustomDay(date, options?.byTimestamp),
     enabled: !!date && (options?.enabled ?? true),
     staleTime: 1000 * 60 * 1,
   });
@@ -132,7 +133,7 @@ export function useLatestManualCustomEntriesOnOrBefore(
     // The error is rethrown so React Query still records the failure.
     queryFn: async () => {
       try {
-        return await fetchLatestManualCustomEntriesOnOrBefore(date);
+        return await readLatestCustomEntries(date);
       } catch (error) {
         addLog(
           `Failed to load previous custom measurement values: ${
@@ -153,7 +154,7 @@ export function useSaveCustomMeasurement() {
 
   return useMutation({
     mutationFn: (payload: SaveCustomMeasurementPayload) =>
-      saveCustomMeasurement(payload),
+      saveDailyCustomMeasurement(payload),
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({
         queryKey: customMeasurementsByDateQueryKey(vars.entry_date),
@@ -177,8 +178,7 @@ export function useDeleteCustomMeasurement() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: ({ id, entryDate }: { id: string; entryDate: string }) =>
-      deleteCustomMeasurement(id),
+    mutationFn: clearDailyCustomMeasurement,
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({
         queryKey: customMeasurementsByDateQueryKey(vars.entryDate),

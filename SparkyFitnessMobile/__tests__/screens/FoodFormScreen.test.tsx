@@ -47,6 +47,7 @@ const mockNavigation = {
   setOptions: jest.fn(),
   goBack: jest.fn(),
   navigate: jest.fn(),
+  replace: jest.fn(),
   dispatch: jest.fn(),
   addListener: jest.fn(() => jest.fn()),
 } as any;
@@ -2501,6 +2502,54 @@ describe('FoodFormScreen', () => {
       type: 'POP',
       payload: { count: 2 },
     });
+  });
+
+  it('asks for the recipe amount after saving a food for a recipe import ingredient', async () => {
+    mockSaveFoodAsync.mockResolvedValue({
+      id: 'saved-food-1',
+      name: 'Custom Flour',
+      brand: null,
+      is_custom: true,
+      default_variant: {
+        id: 'saved-variant-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 340,
+        protein: 10,
+        carbs: 72,
+        fat: 1,
+      },
+    });
+    const recipeImportTarget = {
+      draftKey: 'recipe-draft',
+      ingredientId: 'flour',
+      quantity: 500,
+      unit: 'g',
+    };
+
+    const screen = renderScreen({
+      mode: 'create-food',
+      pickerMode: 'meal-builder',
+      returnDepth: 2,
+      recipeImportTarget,
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith('FoodEntryAdd', {
+        item: expect.objectContaining({
+          id: 'saved-food-1',
+          source: 'local',
+          variantId: 'saved-variant-1',
+        }),
+        pickerMode: 'meal-builder',
+        recipeImportTarget,
+        returnDepth: 2,
+      })
+    );
+    expect(mockSetPendingMealIngredientSelection).not.toHaveBeenCalled();
+    expect(navigation.dispatch).not.toHaveBeenCalled();
   });
 
   it('saves a custom food and returns it to the meal-plan editor', async () => {

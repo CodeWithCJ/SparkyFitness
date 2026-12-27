@@ -28,7 +28,13 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
 }));
 jest.mock('@/hooks/Settings/useWebFeatures', () => ({
-  useWebFeatures: () => ({ isShown: () => true }),
+  useWebFeatures: () => ({
+    isShown: () => true,
+    hiddenCustomCategories: new Set<string>(),
+  }),
+}));
+jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
+  useCustomCategories: () => ({ data: [] }),
 }));
 jest.mock('@/hooks/Reports/useCustomReports', () => ({
   ...jest.requireActual('@/hooks/Reports/useCustomReports'),
@@ -199,7 +205,8 @@ describe('CustomReportsTab', () => {
       ['protein', 'weight'],
       '2026-11-01',
       '2026-12-01',
-      true
+      true,
+      []
     );
   });
 
@@ -281,7 +288,8 @@ describe('CustomReportsTab', () => {
       ['protein', 'weight'],
       '2019-01-01',
       '2026-12-01',
-      false
+      false,
+      []
     );
   });
 });

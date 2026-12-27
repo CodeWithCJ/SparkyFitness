@@ -1,3 +1,8 @@
+import {
+  withClient,
+  withTransaction,
+  type DatabaseClient,
+} from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
@@ -45,7 +50,7 @@ interface ReviewedSourceEntry extends FoodEntryInput {
   food_entry_meal_id: string | null;
 }
 
-interface SourceMealContainer {
+export interface SourceMealContainer {
   id: string;
   meal_template_id: string | null;
   entry_time: string | null;
@@ -644,24 +649,24 @@ async function updateFoodEntry(
   snapshot: FoodEntrySnapshot | undefined,
   syncParentMeal?: { mealTypeId?: string; entryTime?: string }
 ) {
-  const client = await getClient(userId, actingUserId); // User-specific operation
   const snapshotData = snapshot ?? {};
   const shouldSyncParent =
     Boolean(syncParentMeal) &&
     (syncParentMeal?.mealTypeId !== undefined ||
       syncParentMeal?.entryTime !== undefined);
-  let mealTypeId = entryData.meal_type_id;
-  if (!mealTypeId && entryData.meal_type) {
-    // If we are updating the meal type and only have the name
-    const typeRes = await client.query(
-      'SELECT id FROM meal_types WHERE LOWER(name) = LOWER($1)',
-      [entryData.meal_type]
-    );
-    if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
-  }
-  try {
+  const scope = shouldSyncParent ? withTransaction : withClient;
+  const context = { targetUserId: userId, actorUserId: actingUserId };
+  return scope(context, async (client) => {
+    let mealTypeId = entryData.meal_type_id;
+    if (!mealTypeId && entryData.meal_type) {
+      // If we are updating the meal type and only have the name
+      const typeRes = await client.query(
+        'SELECT id FROM meal_types WHERE LOWER(name) = LOWER($1)',
+        [entryData.meal_type]
+      );
+      if (typeRes.rows.length > 0) mealTypeId = typeRes.rows[0].id;
+    }
     if (shouldSyncParent) {
-      await client.query('BEGIN');
       // Lock the parent meal before any component row to match the
       // parent-to-component lock order in foodEntryMealRepository.
       await client.query(
@@ -809,36 +814,20 @@ async function updateFoodEntry(
         parentSyncValues
       );
     }
-    if (shouldSyncParent) {
-      await client.query('COMMIT');
-    }
     return updatedRow;
-  } catch (error) {
-    if (shouldSyncParent) {
-      await client.query('ROLLBACK');
-    }
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 async function updateFoodEntryTime(
   entryId: string,
   userId: string,
   entryTime: string | null,
-  client?: PoolClient
+  client: DatabaseClient
 ) {
-  const ownClient = !client;
-  const activeClient = client ?? (await getClient(userId));
-  try {
-    const result = await activeClient.query(
-      'UPDATE food_entries SET entry_time = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
-      [entryTime, entryId, userId]
-    );
-    return result.rows[0] || null;
-  } finally {
-    if (ownClient) activeClient.release();
-  }
+  const result = await client.query(
+    'UPDATE food_entries SET entry_time = $1 WHERE id = $2 AND user_id = $3 RETURNING *',
+    [entryTime, entryId, userId]
+  );
+  return result.rows[0] || null;
 }
 
 async function getFoodEntriesByDate(userId: string, selectedDate: string) {
@@ -1055,7 +1044,7 @@ async function getFoodEntriesByDateRange(
 }
 async function getFoodEntryByDetails(
   userId: string,
-  foodId: string,
+  foodId: string | null,
   mealType: string,
   entryDate: string,
   variantId: string | null,
@@ -1609,7 +1598,7 @@ async function bulkCreateFoodEntries(
 ) {
   log(
     'info',
-    `bulkCreateFoodEntries in foodEntry.js: entriesData: ${JSON.stringify(entriesData)}, authenticatedUserId: ${authenticatedUserId}`
+    `bulkCreateFoodEntries: inserting ${entriesData.length} food entries`
   );
   // For bulk create, assuming all entries belong to the same user,
   // and the first entry's user_id can be used for RLS context.

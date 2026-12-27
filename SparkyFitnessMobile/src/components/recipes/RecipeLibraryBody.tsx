@@ -8,6 +8,7 @@ import {
   recipeTagChips,
   type RecipeLibraryFilter,
 } from '@workspace/shared';
+import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import Button from '../ui/Button';
 import Icon from '../Icon';
 import RouteChip from '../RouteChip';
@@ -15,6 +16,10 @@ import StatusView from '../StatusView';
 import ServerGate from '../ServerGate';
 import LibrarySearchBar from '../LibrarySearchBar';
 import { useActiveWorkoutBarPadding } from '../ActiveWorkoutBar';
+import {
+  useHideTabBarOnScroll,
+  useShowTabBarOnChange,
+} from '../../hooks/useHideTabBarOnScroll';
 import RecipeLibraryCard from './RecipeLibraryCard';
 import {
   useFavorites,
@@ -66,7 +71,9 @@ export default function RecipeLibraryBody({
   activeWorkoutBarContext = 'stack',
 }: RecipeLibraryBodyProps) {
   const { t } = useTranslation();
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const insets = useSafeAreaInsets();
+  const onTabBarScroll = useHideTabBarOnScroll();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding(
     activeWorkoutBarContext
   );
@@ -105,13 +112,19 @@ export default function RecipeLibraryBody({
   );
   const tagChips = useMemo(() => recipeTagChips(meals), [meals]);
   const filteredMeals = useMemo(
-    () => filterRecipeLibrary(ownedMeals, filter, mealToPerServingNutrition),
-    [ownedMeals, filter]
+    () =>
+      showRecipeBook
+        ? filterRecipeLibrary(ownedMeals, filter, mealToPerServingNutrition)
+        : ownedMeals,
+    [ownedMeals, filter, showRecipeBook]
   );
   const isLoading = isSearchActive
     ? isSearching && searchResults.length === 0
     : isMealsLoading;
   const isError = isSearchActive ? isSearchError : isMealsError;
+  useShowTabBarOnChange(
+    `${isLoading}|${isError}|${searchText}|${ownershipFilter}|${filterKey(filter)}`
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -147,7 +160,14 @@ export default function RecipeLibraryBody({
   ];
   const selectedKey = filterKey(filter);
 
-  const importCard = isConnected ? (
+  // The standalone Mealie ingredient importer also works with ordinary meals.
+  const importCard = !isConnected ? null : !showRecipeBook ? (
+    <Button variant="secondary" className="mx-4 my-2" onPress={onImportMealie}>
+      {t('recipes.library.importMealie', {
+        defaultValue: 'Import Mealie ingredients',
+      })}
+    </Button>
+  ) : (
     <View className="mx-4 mb-3 gap-2 rounded-xl bg-surface p-4 shadow-sm">
       <View className="flex-row items-center gap-2">
         <Icon name="sparkles" size={18} color={accentColor} />
@@ -176,12 +196,12 @@ export default function RecipeLibraryBody({
         </Button>
       </View>
     </View>
-  ) : null;
+  );
 
   const header = (
     <View>
       {importCard}
-      {meals.length > 0 ? (
+      {showRecipeBook && meals.length > 0 ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -205,7 +225,7 @@ export default function RecipeLibraryBody({
   );
 
   const renderEmpty = () => {
-    if (filter.kind !== 'all' && ownedMeals.length > 0) {
+    if (showRecipeBook && filter.kind !== 'all' && ownedMeals.length > 0) {
       return (
         <StatusView
           inline
@@ -313,10 +333,15 @@ export default function RecipeLibraryBody({
 
     return (
       <FlatList
+        onScroll={
+          activeWorkoutBarContext === 'tabs' ? onTabBarScroll : undefined
+        }
+        scrollEventThrottle={16}
         data={filteredMeals}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <RecipeLibraryCard
+            showRecipeBook={showRecipeBook}
             meal={item}
             isFavorite={favoriteMealIds.has(item.id)}
             onPress={() => onOpenMeal(item)}

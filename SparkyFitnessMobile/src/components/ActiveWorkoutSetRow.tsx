@@ -1,4 +1,5 @@
 import { LOG_LOCKED_OPACITY, useFocusLogLocked } from './focusLogLock';
+import { useLiveReps } from '../hooks/useLiveReps';
 import React, {
   useCallback,
   useEffect,
@@ -36,7 +37,6 @@ import {
   parseSignedDecimalInput,
 } from '../utils/numericInput';
 import {
-  distanceFromKm,
   weightFromKg,
   storedWeightInUnit,
   weightToKg,
@@ -73,6 +73,7 @@ import type { ActiveWorkoutMetricColumn } from '../stores/appPreferencesStore';
 import type {
   ExerciseModality,
   ExerciseRecentSessionSet,
+  ExerciseDistanceUnit,
 } from '@workspace/shared';
 
 export type SetRowState = 'done' | 'current' | 'upcoming';
@@ -87,7 +88,7 @@ export const RPE_TONE_VARS: Record<RpeTone, string> = {
 /** A stored distance (km) as the draft text of its cell, to two decimals. */
 function formatDistanceDraft(
   km: number,
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality: ExerciseModality
 ): string {
   return String(
@@ -198,7 +199,7 @@ interface ActiveWorkoutSetRowProps {
    */
   bodyWeightKg?: number | null;
   /** Display unit for the `duration_distance` view-mode distance cell. */
-  distanceUnit?: 'km' | 'miles';
+  distanceUnit?: ExerciseDistanceUnit;
   /**
    * Stable React render key for this row (from the store's `setRenderKeys`
    * map). Defaults to the set id. The accessory-handle registration is keyed
@@ -352,7 +353,7 @@ function ActiveWorkoutSetRow({
   metricColumn,
   weightUnit,
   previousSet,
-  assumed,
+  assumed: plannedAssumed,
   mode = 'live',
   onComplete,
   onUncomplete,
@@ -375,6 +376,16 @@ function ActiveWorkoutSetRow({
   focusLook = false,
   onRegisterAccessoryHandle,
 }: ActiveWorkoutSetRowProps) {
+  // The watch's count stands in for the planned reps until a number is typed.
+  const liveReps = useLiveReps(String(set.id));
+  const assumed =
+    liveReps != null
+      ? {
+          ...plannedAssumed,
+          weight: plannedAssumed?.weight ?? null,
+          reps: liveReps,
+        }
+      : plannedAssumed;
   const { t } = useTranslation();
   const CellInput = focusLook ? FocusCellInput : SetCellInput;
   const readOnly = mode === 'view';
@@ -453,6 +464,9 @@ function ActiveWorkoutSetRow({
       ? formatDistanceDraft(set.distance, distanceUnit, modality)
       : '';
   const [distanceDraft, setDistanceDraft] = useState(distanceSeedText);
+  // The unit the distance draft is written in. A late settings response can
+  // change the display unit under a pending edit, which must keep its meaning.
+  const [distanceDraftUnit, setDistanceDraftUnit] = useState(distanceUnit);
   // Whether the user typed in each value draft since it was last committed or
   // re-seeded. Only an edited draft is ever written back: while the row was
   // focused a value may have changed under it (a set edited on the watch), and
@@ -478,10 +492,14 @@ function ActiveWorkoutSetRow({
     setDurationDraft(text);
     setEdited((previous) => ({ ...previous, duration: true }));
   }, []);
-  const handleDistanceTyped = useCallback((text: string) => {
-    setDistanceDraft(text);
-    setEdited((previous) => ({ ...previous, distance: true }));
-  }, []);
+  const handleDistanceTyped = useCallback(
+    (text: string) => {
+      setDistanceDraft(text);
+      setDistanceDraftUnit(distanceUnit);
+      setEdited((previous) => ({ ...previous, distance: true }));
+    },
+    [distanceUnit]
+  );
   // The per-set effort input edits whichever effort metric the column shows:
   // RIR when the RIR column is picked, otherwise RPE. The draft, ref, focus
   // field ('rpe') and accessory-bar wiring are shared between the two.
@@ -565,7 +583,22 @@ function ActiveWorkoutSetRow({
     if (!kept.weight) setWeightDraft(fromStore.weight);
     if (!kept.reps) setRepsDraft(fromStore.reps);
     if (!kept.duration) setDurationDraft(fromStore.duration);
-    if (!kept.distance) setDistanceDraft(fromStore.distance);
+    if (!kept.distance) {
+      setDistanceDraft(fromStore.distance);
+    } else if (distanceDraftUnit !== distanceUnit) {
+      // Keep a pending edit's meaning when the display unit changed under it.
+      const typed = parseDecimalInput(distanceDraft);
+      if (!Number.isNaN(typed)) {
+        setDistanceDraft(
+          formatDistanceDraft(
+            setDistanceToKm(typed, distanceDraftUnit, modality),
+            distanceUnit,
+            modality
+          )
+        );
+      }
+    }
+    setDistanceDraftUnit(distanceUnit);
     setEdited({
       weight: kept.weight,
       reps: kept.reps,
@@ -1330,7 +1363,7 @@ function ActiveWorkoutSetRow({
       style={{ fontVariant: ['tabular-nums'] }}
     >
       {set.distance != null
-        ? formatLocalizedNumber(distanceFromKm(set.distance, distanceUnit), {
+        ? formatLocalizedNumber(setDistanceFromKm(set.distance, distanceUnit), {
             maximumFractionDigits: 2,
           })
         : '–'}

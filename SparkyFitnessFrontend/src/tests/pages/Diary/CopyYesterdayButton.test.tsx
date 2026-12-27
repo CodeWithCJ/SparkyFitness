@@ -39,7 +39,9 @@ function Shortcut({ date }: { date: string }) {
   );
 }
 it('edits future copies from the original toast after changing dates', () => {
-  mockCopy.mockImplementation((_payload, { onSuccess }) => onSuccess());
+  mockCopy.mockImplementation((_payload, { onSuccess }) =>
+    onSuccess({ title: 'Copied Breakfast from yesterday' })
+  );
   const view = render(<Shortcut date="2026-12-14" />);
   const start = () =>
     fireEvent.click(screen.getByTitle('Copy all from yesterday'));

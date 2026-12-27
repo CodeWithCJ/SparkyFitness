@@ -8,10 +8,14 @@ import type {
 
 export const getDailyCompleteness = (
   startDate: string,
-  endDate: string
+  endDate: string,
+  ownerUserId?: string
 ): Promise<DailyCompletenessResponse> =>
   apiCall('/v2/daily-completeness', {
     params: { startDate, endDate },
+    headers: ownerUserId
+      ? { 'x-on-behalf-of-user-id': ownerUserId }
+      : undefined,
   });
 
 export const setDailyCompleteness = (

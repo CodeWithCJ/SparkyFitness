@@ -19,12 +19,16 @@ interface OnBoardingFormProps extends OnBoardingProps {
   profileData?: Profile;
   weightData?: RecentCheckInMeasurementsResponse;
   heightData?: RecentCheckInMeasurementsResponse;
+  /** The feature choices loaded. False after a failed load or from a server
+   * older than Features, which cannot store an answer. */
+  canChooseTracking: boolean;
 }
 
 const CORE_INPUT_STEPS = 10;
-const FOOD_SOURCES_STEP = 11;
-const LOADING_STEP = 12;
-const PLAN_STEP = 13;
+const TRACKING_STEP = 11;
+const FOOD_SOURCES_STEP = 12;
+const LOADING_STEP = 13;
+const PLAN_STEP = 14;
 
 const FOOD_PROVIDER_TYPES_BEYOND_OFF = new Set([
   'nutritionix',
@@ -41,6 +45,7 @@ export const OnBoardingForm = ({
   profileData,
   weightData,
   heightData,
+  canChooseTracking,
 }: OnBoardingFormProps) => {
   const { t } = useTranslation();
   // Get preferences including algorithm settings
@@ -109,22 +114,38 @@ export const OnBoardingForm = ({
     );
   }
 
-  const lastInputStep =
-    showFoodSourcesStep === true ? FOOD_SOURCES_STEP : CORE_INPUT_STEPS;
+  // Follows the choices while the core questions are open. Where the user goes
+  // after them settles it for this run: a late answer cannot add the step, and
+  // a failed reload cannot drop it, not even after going back.
+  const [trackingStepSettled, setTrackingStepSettled] = useState<
+    boolean | null
+  >(null);
+  if (trackingStepSettled === null && step > CORE_INPUT_STEPS) {
+    setTrackingStepSettled(step === TRACKING_STEP);
+  }
+  const showTrackingStep = trackingStepSettled ?? canChooseTracking;
+
+  // The optional steps come after the core ones. Food sources is left out when
+  // the user already has a non-OFF food provider.
+  const inputSteps = [
+    ...Array.from({ length: CORE_INPUT_STEPS }, (_, index) => index + 1),
+    ...(showTrackingStep ? [TRACKING_STEP] : []),
+    ...(showFoodSourcesStep === true ? [FOOD_SOURCES_STEP] : []),
+  ];
+  const lastInputStep = inputSteps[inputSteps.length - 1] ?? CORE_INPUT_STEPS;
+  const inputPosition = inputSteps.indexOf(step) + 1;
 
   const nextStep = () =>
     setStep((prev) => {
-      // Skip the food-sources step when the user already has a non-OFF food provider.
-      if (prev === CORE_INPUT_STEPS && showFoodSourcesStep !== true) {
-        return LOADING_STEP;
-      }
-      return prev + 1;
+      const index = inputSteps.indexOf(prev);
+      if (index === -1) return prev;
+      return inputSteps[index + 1] ?? LOADING_STEP;
     });
   const prevStep = () =>
     setStep((prev) => {
       // Skip the auto-advancing loading screen when going back from the plan.
       if (prev === PLAN_STEP) return lastInputStep;
-      return Math.max(1, prev - 1);
+      return inputSteps[inputSteps.indexOf(prev) - 1] ?? 1;
     });
 
   useEffect(() => {
@@ -190,7 +211,7 @@ export const OnBoardingForm = ({
           <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
             <div
               className="h-full bg-green-500 transition-all duration-500 ease-out rounded-full"
-              style={{ width: `${(step / lastInputStep) * 100}%` }}
+              style={{ width: `${(inputPosition / inputSteps.length) * 100}%` }}
             />
           </div>
         )}

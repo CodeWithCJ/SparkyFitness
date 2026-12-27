@@ -58,6 +58,8 @@ const CheckIn = () => {
     customNotes,
     customValues,
     customPlaceholders,
+    derivedIndices,
+    hasRecordedBodyFat,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,
@@ -275,6 +277,9 @@ const CheckIn = () => {
           className="focus-visible:outline-none space-y-6"
         >
           <CheckInForm
+            derivedIndices={derivedIndices}
+            hasRecordedBodyFat={hasRecordedBodyFat}
+            activeUserId={currentUserId}
             bodyFatPercentage={bodyFatPercentage}
             boneMassKg={boneMassKg}
             bodyWaterPercentage={bodyWaterPercentage}

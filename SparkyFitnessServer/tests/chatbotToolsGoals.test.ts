@@ -121,6 +121,19 @@ describe('sparky_manage_goals', () => {
 
   // The cascade deletes the goals in the next six months before inserting the
   // new row, so a steps goal that is not passed on ends up empty.
+  it('set_goals reports the stored old and new values', async () => {
+    vi.mocked(goalService.getUserGoals)
+      .mockResolvedValueOnce({ protein: 192.5 } as never)
+      .mockResolvedValue({ protein: 150 } as never);
+    const result = await tools.sparky_manage_goals.execute!(
+      { action: 'set_goals', start_date: '2026-06-15', protein: 100 },
+      {} as never
+    );
+    expect(result).toBe(
+      '✅ Goals set successfully starting from 2026-06-15. Changed: Protein 192.5 g → 150 g.'
+    );
+  });
+
   it('set_goals keeps the steps goal', async () => {
     vi.mocked(goalService.manageGoalTimeline).mockResolvedValue({
       message: 'ok',

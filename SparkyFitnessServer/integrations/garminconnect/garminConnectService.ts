@@ -2,12 +2,15 @@ import {
   getMockDataSource,
   isMockCaptureEnabled,
 } from '../../utils/mockDataContext.js';
+import { randomUUID } from 'crypto';
 import http from 'http';
 import https from 'https';
 import { log } from '../../config/logging.js';
 import axios from 'axios';
 import type { AxiosResponse } from 'axios';
-import externalProviderRepository from '../../models/externalProviderRepository.js';
+import externalProviderRepository, {
+  type ExpectedGarminLink,
+} from '../../models/externalProviderRepository.js';
 import { encrypt, ENCRYPTION_KEY } from '../../security/encryption.js';
 import {
   GarminJwtPayload,
@@ -19,7 +22,16 @@ import {
   sealGarminMfaState,
   type GarminMfaState,
 } from './garminMfaState.js';
-import { addDays } from '@workspace/shared';
+import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
+import {
+  clearGarminPersonalApiCredentials,
+  getGarminConnection,
+  PersonalApiKeyRefusedError,
+  refreshPersonalApiToken,
+  saveGarminPersonalApiConnection,
+  type PersonalApiToken,
+} from '../../models/garminPersonalApiRepository.js';
 
 /** The Garmin service's login reply; a pending sign-in arrives unsealed. */
 interface GarminServiceLoginResponse {
@@ -46,11 +58,13 @@ const garminAxios = axios.create({
 async function postWithRetry<T = unknown>(
   url: string,
   data: unknown,
-  retries = 2
+  retries = 2,
+  beforeRetry?: () => Promise<unknown>
 ): Promise<AxiosResponse<T>> {
+  let payload = data;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      return await garminAxios.post<T>(url, data);
+      return await garminAxios.post<T>(url, payload);
     } catch (err: unknown) {
       const isTransient =
         axios.isAxiosError(err) &&
@@ -70,6 +84,9 @@ async function postWithRetry<T = unknown>(
           `[garminConnectService] Transient error calling ${url} (${err instanceof Error ? err.message : String(err)}). Retrying in ${delayMs}ms (attempt ${attempt + 1}/${retries})...`
         );
         await new Promise((resolve) => setTimeout(resolve, delayMs));
+        if (beforeRetry) {
+          payload = await beforeRetry();
+        }
         continue;
       }
       throw err;
@@ -116,13 +133,24 @@ function formatGarminMicroserviceError(error: unknown): {
   return { detail, errorData: errorData ?? codeDetail ?? detail };
 }
 
+/** A status an error of ours already carries, such as the read-only refusal. */
+function statusCodeOf(error: unknown): number | undefined {
+  if (error && typeof error === 'object' && 'statusCode' in error) {
+    const { statusCode } = error as { statusCode: unknown };
+    return typeof statusCode === 'number' ? statusCode : undefined;
+  }
+  return undefined;
+}
+
 /**
  * Rethrows a Garmin service failure with its message, keeping a 4xx status
  * (a wrong password or code is 401, Garmin's rate limit 429) so the error
  * handler answers with it instead of a 500.
  */
 function garminServiceError(message: string, error: unknown): Error {
-  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const status = axios.isAxiosError(error)
+    ? error.response?.status
+    : statusCodeOf(error);
   return Object.assign(
     new Error(message, { cause: error }),
     status !== undefined && status >= 400 && status < 500
@@ -187,36 +215,56 @@ async function garminResumeLogin(
   }
 }
 
+function decodeGarminDiToken(diToken: string): {
+  expiresAt: Date | null;
+  garminGuid: string | null;
+  decoded: boolean;
+} {
+  try {
+    const payloadBase64 = diToken.split('.')[1];
+    if (!payloadBase64) {
+      return { expiresAt: null, garminGuid: null, decoded: false };
+    }
+    const payloadJson = JSON.parse(
+      Buffer.from(payloadBase64, 'base64').toString('utf8')
+    ) as GarminJwtPayload;
+    return {
+      expiresAt: payloadJson.exp ? new Date(payloadJson.exp * 1000) : null,
+      garminGuid:
+        typeof payloadJson.garmin_guid === 'string' &&
+        payloadJson.garmin_guid.length > 0
+          ? payloadJson.garmin_guid
+          : null,
+      decoded: true,
+    };
+  } catch {
+    return { expiresAt: null, garminGuid: null, decoded: false };
+  }
+}
+
 async function prepareGarminTokens(
   userId: string,
-  tokensObj: GarminTokenPayload
+  tokensObj: GarminTokenPayload,
+  syntheticLinkToken?: string
 ) {
   if (!tokensObj.di_token) {
     throw new Error('Unexpected token structure: missing di_token.');
   }
 
-  let expiresAt: Date | null = null;
-  let externalUserId: string = `garmin_user_${userId}`;
-
-  try {
-    // JWTs themselves are always base64 encoded, so this split/decode stays
-    const payloadBase64 = tokensObj.di_token.split('.')[1];
-    const payloadJson = JSON.parse(
-      Buffer.from(payloadBase64, 'base64').toString('utf8')
-    ) as GarminJwtPayload;
-
-    if (payloadJson.exp) {
-      expiresAt = new Date(payloadJson.exp * 1000);
-    }
-    if (payloadJson.garmin_guid) {
-      externalUserId = payloadJson.garmin_guid;
-    }
-  } catch {
+  const { expiresAt, garminGuid, decoded } = decodeGarminDiToken(
+    tokensObj.di_token
+  );
+  if (!decoded) {
     log(
       'warn',
       `Failed to decode JWT payload from di_token for user ${userId}`
     );
   }
+  const externalUserId =
+    garminGuid ??
+    (syntheticLinkToken
+      ? `${syntheticGarminExternalUserId(userId)}_${syntheticLinkToken}`
+      : syntheticGarminExternalUserId(userId));
 
   log('debug', 'handleGarminTokens: Extracted Tokens', {
     di_client_id: tokensObj.di_client_id,
@@ -236,12 +284,22 @@ async function prepareGarminTokens(
   };
 }
 
+async function resetWaterPushForNewAccount(userId: string): Promise<void> {
+  // Loaded only here: this runs once, when the Garmin account changes.
+  const waterPushRepo =
+    await import('../../models/garminWaterPushRepository.js');
+  await waterPushRepo.setPushSetting(userId, false);
+  await waterPushRepo.clearPushes(userId);
+}
+
 async function handleGarminTokens(
   userId: string,
   tokensObj: GarminTokenPayload
 ) {
   try {
-    const tokens = await prepareGarminTokens(userId, tokensObj);
+    // Give each explicit login without a garmin_guid a distinct synthetic link
+    // id so an in-place relink never collides with a previous link's pin.
+    const tokens = await prepareGarminTokens(userId, tokensObj, randomUUID());
     const provider =
       await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
         userId,
@@ -259,12 +317,26 @@ async function handleGarminTokens(
 
     let savedProvider;
     if (provider && provider.id) {
+      if (
+        provider.external_user_id &&
+        tokens.external_user_id &&
+        provider.external_user_id !== tokens.external_user_id
+      ) {
+        // A different Garmin account: what was sent, and the opt-in to send,
+        // belonged to the old one. Done before the link changes, so a failure
+        // leaves the old link and a retry of the login does the reset again.
+        await resetWaterPushForNewAccount(userId);
+      }
       savedProvider =
         await externalProviderRepository.updateExternalDataProvider(
           provider.id,
           userId,
           updateData
         );
+      if (provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
+        // Signing in replaced a key connection: retire its key and token.
+        await clearGarminPersonalApiCredentials(userId);
+      }
       log('info', `Updated Garmin provider entry for user ${userId}.`);
     } else {
       savedProvider =
@@ -285,6 +357,98 @@ async function handleGarminTokens(
   }
 }
 
+export type GarminLinkStopReason = 'link_removed' | 'link_changed';
+
+/**
+ * Thrown when a pinned multi-batch Garmin send detects before the next batch
+ * that the caller's Garmin link was unlinked or replaced by another link.
+ */
+export class GarminLinkChangedError extends Error {
+  readonly reason: GarminLinkStopReason;
+  readonly statusCode = 409;
+
+  constructor(reason: GarminLinkStopReason) {
+    super(
+      reason === 'link_removed'
+        ? 'Garmin Connect account was unlinked while sending workouts.'
+        : 'Garmin Connect account changed while sending workouts.'
+    );
+    this.name = 'GarminLinkChangedError';
+    this.reason = reason;
+  }
+}
+
+export interface GarminLinkPin {
+  providerId: string;
+  /** Verified Garmin account id when known, else the stored fallback (or null). */
+  externalUserId: string | null;
+  /** Raw `external_user_id` column stored on the provider row. */
+  storedExternalUserId: string | null;
+  /** True when `externalUserId` is a real Garmin GUID, not null or synthetic `garmin_user_<userId>*`. */
+  hasVerifiedExternalUserId: boolean;
+}
+
+export interface GarminLinkSession {
+  pinned: GarminLinkPin | null;
+  /** Verified Garmin account id observed from a refreshed token before DB promotion, so conflicting later GUIDs fail closed. */
+  observedExternalUserId?: string;
+  /** Set if an accepted batch returned tokens for another verified Garmin account so remaining batches stop cleanly. */
+  abortedReason?: GarminLinkStopReason;
+}
+
+function syntheticGarminExternalUserId(userId: string): string {
+  return `garmin_user_${userId}`;
+}
+
+function isPerLinkSyntheticGarminExternalUserId(
+  userId: string,
+  externalUserId: string | null | undefined
+): externalUserId is string {
+  return (
+    typeof externalUserId === 'string' &&
+    externalUserId.startsWith(`${syntheticGarminExternalUserId(userId)}_`)
+  );
+}
+
+function isSyntheticGarminExternalUserId(
+  userId: string,
+  externalUserId: string
+): boolean {
+  const prefix = syntheticGarminExternalUserId(userId);
+  return externalUserId === prefix || externalUserId.startsWith(`${prefix}_`);
+}
+
+function isVerifiedGarminExternalUserId(
+  userId: string,
+  externalUserId: string | null | undefined
+): externalUserId is string {
+  return (
+    typeof externalUserId === 'string' &&
+    externalUserId.length > 0 &&
+    !isSyntheticGarminExternalUserId(userId, externalUserId)
+  );
+}
+
+function extractGarminGuidFromRawTokens(rawTokens: string): string | null {
+  try {
+    const parsed = JSON.parse(rawTokens) as Partial<GarminTokenPayload>;
+    if (typeof parsed?.di_token === 'string') {
+      return decodeGarminDiToken(parsed.di_token).garminGuid;
+    }
+  } catch {
+    // Non-JSON or opaque token strings carry no embedded GUID.
+  }
+  return null;
+}
+
+interface OwnGarminProviderSnapshot {
+  providerId: string;
+  externalUserId: string | null;
+  storedExternalUserId: string | null;
+  hasVerifiedExternalUserId: boolean;
+  tokens: string;
+}
+
 /**
  * Saves tokens the Garmin service refreshed while serving a request made with
  * sentTokens. Skips the save when newer tokens were stored in the meantime, so
@@ -293,22 +457,45 @@ async function handleGarminTokens(
 async function saveRefreshedGarminTokens(
   userId: string,
   sentTokens: string,
-  newTokens: GarminTokenPayload
-) {
+  newTokens: GarminTokenPayload,
+  expectedLink?: ExpectedGarminLink,
+  verifiedExternalUserId?: string
+): Promise<{
+  saved: boolean;
+  externalUserId: string;
+  tokensString: string;
+}> {
   try {
     const tokens = await prepareGarminTokens(userId, newTokens);
-    const saved =
-      await externalProviderRepository.replaceGarminTokensIfUnchanged(
-        userId,
-        sentTokens,
-        tokens
-      );
+    if (
+      verifiedExternalUserId &&
+      !isVerifiedGarminExternalUserId(userId, tokens.external_user_id)
+    ) {
+      tokens.external_user_id = verifiedExternalUserId;
+    }
+    const saved = expectedLink
+      ? await externalProviderRepository.replaceGarminTokensIfUnchanged(
+          userId,
+          sentTokens,
+          tokens,
+          expectedLink
+        )
+      : await externalProviderRepository.replaceGarminTokensIfUnchanged(
+          userId,
+          sentTokens,
+          tokens
+        );
     if (!saved) {
       log(
         'info',
         `Skipped saving refreshed Garmin tokens for user ${userId}: newer tokens were saved in the meantime.`
       );
     }
+    return {
+      saved,
+      externalUserId: tokens.external_user_id,
+      tokensString: JSON.stringify(newTokens),
+    };
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     log(
@@ -347,16 +534,240 @@ function getGarminDateChunks(
   return chunks;
 }
 
+/**
+ * The sign-in tokens, for what only the sign-in connection can do: sending
+ * workouts and courses to Garmin. The Personal API is read-only.
+ */
 async function getDecryptedGarminTokens(userId: string): Promise<string> {
   const provider =
     await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
       userId,
       'garmin'
     );
+  if (provider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
+    throw Object.assign(
+      new Error(
+        'Sending to Garmin needs the Garmin Connect (unofficial) sign-in. A Garmin Personal API key can only read data.'
+      ),
+      { statusCode: 409 }
+    );
+  }
   if (!provider || !provider.garth_dump) {
     throw new Error('Garmin tokens not found for this user.');
   }
   return provider.garth_dump;
+}
+
+/** What a data request sends the Garmin service to read with. */
+type GarminCredentials = { tokens: string } | { personal_api_token: string };
+
+// A token is traded again once it has less than an hour left, so one never
+// runs out halfway through a sync.
+const PERSONAL_API_TOKEN_MARGIN_MS = 60 * 60 * 1000;
+
+/** Trades a Personal API key for the 24-hour token Garmin issues. */
+async function exchangeGarminPersonalApiKey(
+  userId: string,
+  apiKey: string
+): Promise<PersonalApiToken> {
+  try {
+    const response = await postWithRetry<{
+      access_token?: string;
+      expires_at?: string;
+    }>(`${GARMIN_MICROSERVICE_URL}/auth/garmin/personal/token`, {
+      user_id: userId,
+      api_key: apiKey,
+    });
+    const expiresAt = new Date(response.data.expires_at ?? '');
+    if (!response.data.access_token || Number.isNaN(expiresAt.getTime())) {
+      throw new Error('The Garmin service returned no usable token.');
+    }
+    return { accessToken: response.data.access_token, expiresAt };
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    // The reply can echo the request; never log the key itself.
+    log(
+      'error',
+      `Error exchanging a Garmin Personal API key for user ${userId}:`,
+      errorData
+    );
+    throw garminServiceError(
+      `Garmin did not accept the Personal API key: ${detail}`,
+      error
+    );
+  }
+}
+
+/**
+ * Connects Garmin with a Personal API key. The key is checked by trading it
+ * for a token before anything is saved, and replaces a sign-in connection.
+ */
+async function connectGarminPersonalApi(userId: string, apiKey: string) {
+  const token = await exchangeGarminPersonalApiKey(userId, apiKey);
+  // Saving also drops the water-push opt-in and ledger of the previous
+  // connection, in the same transaction (see the repository).
+  const provider = await saveGarminPersonalApiConnection(userId, apiKey, token);
+  log('info', `Connected Garmin with a Personal API key for user ${userId}.`);
+  return provider;
+}
+
+async function getGarminCredentials(
+  userId: string,
+  forceNewToken = false
+): Promise<GarminCredentials> {
+  const connection = await getGarminConnection(userId);
+  if (!connection) {
+    throw new Error('Garmin tokens not found for this user.');
+  }
+  if (connection.providerType !== GARMIN_PERSONAL_PROVIDER_TYPE) {
+    if (!connection.garthDump) {
+      throw new Error('Garmin tokens not found for this user.');
+    }
+    return { tokens: connection.garthDump };
+  }
+  const token = await refreshPersonalApiToken(userId, async (stored) => {
+    const stillGood =
+      !forceNewToken &&
+      stored.accessToken &&
+      stored.tokenExpiresAt &&
+      stored.tokenExpiresAt.getTime() - Date.now() >
+        PERSONAL_API_TOKEN_MARGIN_MS;
+    if (stillGood) return null;
+    if (!stored.apiKey) {
+      throw new Error('The Garmin Personal API key is missing; connect again.');
+    }
+    try {
+      return await exchangeGarminPersonalApiKey(userId, stored.apiKey);
+    } catch (error: unknown) {
+      if (isRefusedKey(error)) {
+        throw new PersonalApiKeyRefusedError(
+          'Garmin no longer accepts this Personal API key; connect a new one.',
+          { cause: error }
+        );
+      }
+      throw error;
+    }
+  });
+  if (!token) {
+    throw new Error('Garmin tokens not found for this user.');
+  }
+  return { personal_api_token: token.accessToken };
+}
+
+/** Garmin turned the key down itself (401/403), not a network or rate-limit failure. */
+function isRefusedKey(error: unknown): boolean {
+  const status = statusCodeOf(error);
+  return status === 401 || status === 403;
+}
+
+function isAuthRejection(error: unknown): boolean {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  return status === 401 || status === 403;
+}
+
+/**
+ * Posts a data request with the person's Garmin credentials and keeps any
+ * sign-in tokens the service refreshed. A Personal API token can stop working
+ * before it expires (the key was deleted or replaced in Garmin Connect), so a
+ * refused one is traded for a new token once; a deleted key then fails there.
+ */
+async function postGarminData<T extends { new_tokens?: GarminTokenPayload }>(
+  userId: string,
+  path: string,
+  body: Record<string, unknown>
+): Promise<T> {
+  let credentials = await getGarminCredentials(userId);
+  const send = (current: GarminCredentials) =>
+    postWithRetry<T>(`${GARMIN_MICROSERVICE_URL}${path}`, {
+      user_id: userId,
+      ...body,
+      ...current,
+    });
+  let response: AxiosResponse<T>;
+  try {
+    response = await send(credentials);
+  } catch (error: unknown) {
+    if (!('personal_api_token' in credentials) || !isAuthRejection(error)) {
+      throw error;
+    }
+    credentials = await getGarminCredentials(userId, true);
+    response = await send(credentials);
+  }
+  if ('tokens' in credentials && response.data.new_tokens) {
+    log(
+      'info',
+      `Detected token refresh during a Garmin request (${path}) for user ${userId}. Updating...`
+    );
+    await saveRefreshedGarminTokens(
+      userId,
+      credentials.tokens,
+      response.data.new_tokens
+    );
+  }
+  return response.data;
+}
+
+function buildOwnGarminProviderSnapshot(
+  userId: string,
+  provider: {
+    id?: string;
+    user_id: string;
+    external_user_id?: string | null;
+    garth_dump?: string | null;
+  }
+): OwnGarminProviderSnapshot | null {
+  if (!provider.id || !provider.garth_dump) {
+    return null;
+  }
+  const storedExternalUserId =
+    typeof provider.external_user_id === 'string'
+      ? provider.external_user_id
+      : null;
+  const tokenGuid = extractGarminGuidFromRawTokens(provider.garth_dump);
+  const externalUserId = isVerifiedGarminExternalUserId(
+    userId,
+    storedExternalUserId
+  )
+    ? storedExternalUserId
+    : (tokenGuid ?? storedExternalUserId);
+  return {
+    providerId: String(provider.id),
+    externalUserId,
+    storedExternalUserId,
+    hasVerifiedExternalUserId: isVerifiedGarminExternalUserId(
+      userId,
+      externalUserId
+    ),
+    tokens: provider.garth_dump,
+  };
+}
+
+/**
+ * Reads link identity and decrypted credentials from the same owner-scoped
+ * Garmin provider snapshot so a public or shared provider owned by another
+ * account can never shadow the caller's own Garmin link.
+ */
+async function getOwnGarminProviderSnapshot(
+  userId: string
+): Promise<OwnGarminProviderSnapshot | null> {
+  const providers =
+    await externalProviderRepository.getExternalDataProvidersByUserId(
+      userId,
+      userId
+    );
+  const provider = providers.find(
+    (p: {
+      id?: string;
+      provider_name: string;
+      user_id: string;
+      external_user_id?: string | null;
+      garth_dump?: string | null;
+    }) => p.provider_name === 'garmin' && String(p.user_id) === String(userId)
+  );
+  if (!provider) {
+    return null;
+  }
+  return buildOwnGarminProviderSnapshot(userId, provider);
 }
 
 /**
@@ -364,19 +775,272 @@ async function getDecryptedGarminTokens(userId: string): Promise<string> {
  * so a public provider another account owns can never shadow it.
  */
 async function getOwnGarminTokens(userId: string): Promise<string> {
-  const providers =
-    await externalProviderRepository.getExternalDataProvidersByUserId(
-      userId,
-      userId
-    );
-  const provider = providers.find(
-    (p: { provider_name: string; user_id: string; garth_dump?: string }) =>
-      p.provider_name === 'garmin' && p.user_id === userId
-  );
-  if (!provider || !provider.garth_dump) {
+  const snapshot = await getOwnGarminProviderSnapshot(userId);
+  if (!snapshot) {
     throw new Error('Garmin tokens not found for this user.');
   }
-  return provider.garth_dump;
+  return snapshot.tokens;
+}
+
+async function pinOwnGarminProviderSnapshot(
+  userId: string
+): Promise<OwnGarminProviderSnapshot | null> {
+  const provider =
+    await externalProviderRepository.pinOwnGarminProviderSnapshot(
+      userId,
+      `${syntheticGarminExternalUserId(userId)}_${randomUUID()}`,
+      (storedExternalUserId, garthDump) =>
+        !isVerifiedGarminExternalUserId(userId, storedExternalUserId) &&
+        !isPerLinkSyntheticGarminExternalUserId(userId, storedExternalUserId) &&
+        !isVerifiedGarminExternalUserId(
+          userId,
+          extractGarminGuidFromRawTokens(garthDump)
+        )
+    );
+  if (!provider || String(provider.user_id) !== String(userId)) {
+    return null;
+  }
+  return buildOwnGarminProviderSnapshot(userId, provider);
+}
+
+/**
+ * Reads the caller's own Garmin provider snapshot under a row lock (promoting
+ * an unverified generic/null id atomically) and returns an already-pinned
+ * session when linked with stored tokens, or `null` when unlinked / missing tokens.
+ */
+async function pinGarminLinkSession(
+  userId: string
+): Promise<GarminLinkSession | null> {
+  const pinnedSnapshot = await pinOwnGarminProviderSnapshot(userId);
+  if (!pinnedSnapshot) {
+    return null;
+  }
+  return {
+    pinned: {
+      providerId: pinnedSnapshot.providerId,
+      externalUserId: pinnedSnapshot.externalUserId,
+      storedExternalUserId: pinnedSnapshot.storedExternalUserId,
+      hasVerifiedExternalUserId: pinnedSnapshot.hasVerifiedExternalUserId,
+    },
+  };
+}
+
+/**
+ * Pins the caller's Garmin link (`provider.id` + `external_user_id`) on the
+ * first batch (if not already pinned at route entry) and verifies on every
+ * batch and retry that the owner-scoped snapshot still belongs to that same link.
+ */
+async function resolvePinnedGarminSnapshot(
+  userId: string,
+  linkSession?: GarminLinkSession
+): Promise<OwnGarminProviderSnapshot> {
+  if (linkSession?.abortedReason) {
+    throw new GarminLinkChangedError(linkSession.abortedReason);
+  }
+  if (!linkSession) {
+    const snapshot = await getOwnGarminProviderSnapshot(userId);
+    if (!snapshot) {
+      throw new Error('Garmin tokens not found for this user.');
+    }
+    return snapshot;
+  }
+  if (!linkSession.pinned) {
+    const pinnedSnapshot = await pinOwnGarminProviderSnapshot(userId);
+    if (!pinnedSnapshot) {
+      throw new Error('Garmin tokens not found for this user.');
+    }
+    linkSession.pinned = {
+      providerId: pinnedSnapshot.providerId,
+      externalUserId: pinnedSnapshot.externalUserId,
+      storedExternalUserId: pinnedSnapshot.storedExternalUserId,
+      hasVerifiedExternalUserId: pinnedSnapshot.hasVerifiedExternalUserId,
+    };
+    return pinnedSnapshot;
+  }
+  const snapshot = await getOwnGarminProviderSnapshot(userId);
+  const pinned = linkSession.pinned;
+  if (!snapshot) {
+    throw new GarminLinkChangedError('link_removed');
+  }
+  if (snapshot.providerId !== pinned.providerId) {
+    throw new GarminLinkChangedError('link_changed');
+  }
+  // A per-link synthetic generation id (`garmin_user_<userId>_<uuid>`) stays
+  // fixed across CAS token refreshes and is replaced on explicit login/relink.
+  // Check it before the externalUserId-equality fast path so explicit same-GUID
+  // relinks are still rejected.
+  if (
+    isPerLinkSyntheticGarminExternalUserId(
+      userId,
+      pinned.storedExternalUserId
+    ) &&
+    snapshot.storedExternalUserId !== pinned.storedExternalUserId
+  ) {
+    throw new GarminLinkChangedError('link_changed');
+  }
+  if (snapshot.externalUserId !== pinned.externalUserId) {
+    if (
+      isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        pinned.storedExternalUserId
+      ) &&
+      snapshot.storedExternalUserId === pinned.storedExternalUserId
+    ) {
+      // If the same link generation learned its verified GUID from a refreshed
+      // token payload, promote the pin unless a different verified GUID was
+      // already observed earlier in this session.
+      if (
+        !pinned.hasVerifiedExternalUserId &&
+        snapshot.hasVerifiedExternalUserId
+      ) {
+        if (
+          linkSession.observedExternalUserId &&
+          snapshot.externalUserId !== linkSession.observedExternalUserId
+        ) {
+          throw new GarminLinkChangedError('link_changed');
+        }
+        pinned.externalUserId = snapshot.externalUserId;
+        pinned.hasVerifiedExternalUserId = true;
+        return snapshot;
+      }
+      // If a later same-link refresh omitted garmin_guid, keep the verified
+      // pin so subsequent batches continue while conflicting GUIDs still fail.
+      if (
+        pinned.hasVerifiedExternalUserId &&
+        !snapshot.hasVerifiedExternalUserId
+      ) {
+        return snapshot;
+      }
+    }
+    throw new GarminLinkChangedError('link_changed');
+  }
+  return snapshot;
+}
+
+/**
+ * Persists refreshed tokens for a batch sent with `snapshot`, rejecting any
+ * verified `garmin_guid` that conflicts with the pinned account. DB save errors
+ * are logged rather than failing a batch Garmin already accepted.
+ */
+async function saveBatchRefreshedGarminTokens(
+  userId: string,
+  snapshot: OwnGarminProviderSnapshot,
+  newTokens: GarminTokenPayload,
+  linkSession?: GarminLinkSession
+): Promise<void> {
+  const refreshedGuid = decodeGarminDiToken(newTokens.di_token).garminGuid;
+  const knownVerifiedExternalUserId = linkSession?.pinned
+    ?.hasVerifiedExternalUserId
+    ? linkSession.pinned.externalUserId
+    : linkSession?.observedExternalUserId;
+  if (
+    linkSession &&
+    knownVerifiedExternalUserId &&
+    refreshedGuid &&
+    refreshedGuid !== knownVerifiedExternalUserId
+  ) {
+    // Garmin already accepted this batch; refuse to persist or repin to the
+    // conflicting account and mark the session so remaining batches stop.
+    log(
+      'warn',
+      `Skipped saving refreshed Garmin tokens for user ${userId}: refreshed token belongs to a different Garmin account; stopping remaining batches.`
+    );
+    linkSession.abortedReason = 'link_changed';
+    return;
+  }
+  if (
+    linkSession?.pinned &&
+    !linkSession.pinned.hasVerifiedExternalUserId &&
+    isVerifiedGarminExternalUserId(userId, refreshedGuid)
+  ) {
+    // Remember the first verified GUID observed in this session even if DB
+    // promotion throws or CAS skips onto an unverified row, so a later
+    // conflicting GUID still fails closed.
+    linkSession.observedExternalUserId = refreshedGuid;
+  }
+  let saved: boolean;
+  try {
+    const saveResult = await saveRefreshedGarminTokens(
+      userId,
+      snapshot.tokens,
+      newTokens,
+      {
+        providerId: snapshot.providerId,
+        externalUserId: snapshot.storedExternalUserId,
+      },
+      snapshot.hasVerifiedExternalUserId && snapshot.externalUserId
+        ? snapshot.externalUserId
+        : undefined
+    );
+    saved = saveResult.saved;
+  } catch (saveError: unknown) {
+    log(
+      'error',
+      `Could not save refreshed Garmin tokens for user ${userId} after sending workouts:`,
+      saveError
+    );
+    return;
+  }
+  if (
+    !linkSession?.pinned ||
+    linkSession.pinned.hasVerifiedExternalUserId ||
+    !isVerifiedGarminExternalUserId(userId, refreshedGuid)
+  ) {
+    return;
+  }
+  if (saved) {
+    linkSession.pinned.externalUserId = refreshedGuid;
+    if (
+      !isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        linkSession.pinned.storedExternalUserId
+      )
+    ) {
+      linkSession.pinned.storedExternalUserId = refreshedGuid;
+    }
+    linkSession.pinned.hasVerifiedExternalUserId = true;
+    return;
+  }
+  // CAS skipped the write; reconcile against the current owner-scoped snapshot
+  // so we never advance past an unchanged row or ignore a conflicting GUID.
+  try {
+    const currentSnapshot = await getOwnGarminProviderSnapshot(userId);
+    if (!currentSnapshot) {
+      linkSession.abortedReason = 'link_removed';
+      return;
+    }
+    if (currentSnapshot.providerId !== linkSession.pinned.providerId) {
+      linkSession.abortedReason = 'link_changed';
+      return;
+    }
+    if (
+      isPerLinkSyntheticGarminExternalUserId(
+        userId,
+        linkSession.pinned.storedExternalUserId
+      ) &&
+      currentSnapshot.storedExternalUserId !==
+        linkSession.pinned.storedExternalUserId
+    ) {
+      linkSession.abortedReason = 'link_changed';
+      return;
+    }
+    if (currentSnapshot.hasVerifiedExternalUserId) {
+      if (currentSnapshot.externalUserId !== refreshedGuid) {
+        linkSession.abortedReason = 'link_changed';
+        return;
+      }
+      linkSession.pinned.externalUserId = currentSnapshot.externalUserId;
+      linkSession.pinned.storedExternalUserId =
+        currentSnapshot.storedExternalUserId;
+      linkSession.pinned.hasVerifiedExternalUserId = true;
+    }
+  } catch (readError: unknown) {
+    log(
+      'warn',
+      `Could not reconcile Garmin link snapshot for user ${userId} after skipped token save:`,
+      readError
+    );
+  }
 }
 
 /**
@@ -409,13 +1073,10 @@ async function fetchGarminHealthAndWellnessChunk(
   new_tokens?: GarminTokenPayload;
 }> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
-    const response = await postWithRetry<{
+    const result = await postGarminData<{
       data?: Record<string, Array<Record<string, unknown>>>;
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/data/health_and_wellness`, {
-      user_id: userId,
-      tokens,
+    }>(userId, '/data/health_and_wellness', {
       start_date: startDate,
       end_date: endDate,
       metric_types: metricTypes || [],
@@ -424,15 +1085,6 @@ async function fetchGarminHealthAndWellnessChunk(
       include_intraday_steps: true,
       ...mockDataPayload(),
     });
-
-    const result = response.data;
-    if (result.new_tokens) {
-      log(
-        'info',
-        `Detected token refresh during health sync chunk for user ${userId}. Updating...`
-      );
-      await saveRefreshedGarminTokens(userId, tokens, result.new_tokens);
-    }
     return {
       data: result.data || {},
       new_tokens: result.new_tokens,
@@ -465,30 +1117,23 @@ async function fetchGarminActivitiesAndWorkoutsChunk(
   new_tokens?: GarminTokenPayload;
 }> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
-    const response = await postWithRetry<{
+    const result = await postGarminData<{
       activities?: unknown[];
       workouts?: unknown[];
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/data/activities_and_workouts`, {
-      user_id: userId,
-      tokens,
+    }>(userId, '/data/activities_and_workouts', {
       start_date: startDate,
       end_date: endDate,
       activity_type: activityType,
       ...mockDataPayload(),
     });
-
-    const result = response.data;
-    if (result.new_tokens) {
-      log(
-        'info',
-        `Detected token refresh during activity sync chunk for user ${userId}. Updating...`
-      );
-      await saveRefreshedGarminTokens(userId, tokens, result.new_tokens);
-    }
+    const activities = Array.isArray(result.activities)
+      ? result.activities
+      : [];
     return {
-      activities: Array.isArray(result.activities) ? result.activities : [],
+      // Only a Personal API answer carries original files; a sign-in's
+      // activities pass through unchanged.
+      activities: expandPersonalApiActivities(activities, userId),
       workouts: Array.isArray(result.workouts) ? result.workouts : [],
       new_tokens: result.new_tokens,
     };
@@ -518,26 +1163,14 @@ async function fetchGarminNutritionDiaryChunk(
   new_tokens?: GarminTokenPayload;
 }> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
-    const response = await postWithRetry<{
+    const result = await postGarminData<{
       nutrition_data?: Array<Record<string, unknown>>;
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/data/nutrition_diary`, {
-      user_id: userId,
-      tokens,
+    }>(userId, '/data/nutrition_diary', {
       start_date: startDate,
       end_date: endDate,
       ...mockDataPayload(),
     });
-
-    const result = response.data;
-    if (result.new_tokens) {
-      log(
-        'info',
-        `Detected token refresh during nutrition sync chunk for user ${userId}. Updating...`
-      );
-      await saveRefreshedGarminTokens(userId, tokens, result.new_tokens);
-    }
     return {
       nutrition_data: Array.isArray(result.nutrition_data)
         ? result.nutrition_data
@@ -728,7 +1361,9 @@ interface CourseToSend {
  * expired Sparky session.
  */
 function garminIntegrationError(message: string, error: unknown): Error {
-  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const status = axios.isAxiosError(error)
+    ? error.response?.status
+    : statusCodeOf(error);
   if (status === 401 || status === 403) {
     return Object.assign(new Error(message, { cause: error }), {
       statusCode: 502,
@@ -795,18 +1430,11 @@ async function pushCourse(
  */
 async function fetchHeartRateZones(userId: string): Promise<unknown[]> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
-    const response = await postWithRetry<{
+    const result = await postGarminData<{
       zones?: unknown[];
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/data/heart_rate_zones`, {
-      user_id: userId,
-      tokens,
-    });
-    if (response.data.new_tokens) {
-      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
-    }
-    return response.data.zones ?? [];
+    }>(userId, '/data/heart_rate_zones', {});
+    return result.zones ?? [];
   } catch (error: unknown) {
     const { detail, errorData } = formatGarminMicroserviceError(error);
     log(
@@ -905,7 +1533,8 @@ async function pushRunWeek(
     activity: 'run' | 'walk';
     indoor?: boolean;
     steps: object[];
-  }[]
+  }[],
+  linkSession?: GarminLinkSession
 ): Promise<
   {
     date: string;
@@ -915,7 +1544,7 @@ async function pushRunWeek(
   }[]
 > {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
+    let snapshot = await resolvePinnedGarminSnapshot(userId, linkSession);
     const response = await postWithRetry<{
       results?: {
         date: string;
@@ -924,13 +1553,30 @@ async function pushRunWeek(
         replaced: boolean;
       }[];
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/workouts/push_run_week`, {
-      user_id: userId,
-      tokens,
-      workouts,
-    });
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/workouts/push_run_week`,
+      {
+        user_id: userId,
+        tokens: snapshot.tokens,
+        workouts,
+      },
+      2,
+      async () => {
+        snapshot = await resolvePinnedGarminSnapshot(userId, linkSession);
+        return {
+          user_id: userId,
+          tokens: snapshot.tokens,
+          workouts,
+        };
+      }
+    );
     if (response.data.new_tokens) {
-      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+      await saveBatchRefreshedGarminTokens(
+        userId,
+        snapshot,
+        response.data.new_tokens,
+        linkSession
+      );
     }
     return (response.data.results ?? []).map((result) => ({
       date: result.date,
@@ -939,6 +1585,9 @@ async function pushRunWeek(
       replaced: result.replaced,
     }));
   } catch (error: unknown) {
+    if (error instanceof GarminLinkChangedError) {
+      throw error;
+    }
     const { detail, errorData } = formatGarminMicroserviceError(error);
     log('error', `Error pushing run week for user ${userId}:`, errorData);
     throw garminServiceError(
@@ -1032,10 +1681,11 @@ export interface GarminStrengthPlanResult {
  */
 async function pushStrengthPlan(
   userId: string,
-  workouts: GarminStrengthPlanWorkout[]
+  workouts: GarminStrengthPlanWorkout[],
+  linkSession?: GarminLinkSession
 ): Promise<GarminStrengthPlanResult[]> {
   try {
-    const tokens = await getDecryptedGarminTokens(userId);
+    let snapshot = await resolvePinnedGarminSnapshot(userId, linkSession);
     const response = await postWithRetry<{
       results?: {
         name: string;
@@ -1045,13 +1695,30 @@ async function pushStrengthPlan(
         unmatched?: string[];
       }[];
       new_tokens?: GarminTokenPayload;
-    }>(`${GARMIN_MICROSERVICE_URL}/workouts/push_strength_plan`, {
-      user_id: userId,
-      tokens,
-      workouts,
-    });
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/workouts/push_strength_plan`,
+      {
+        user_id: userId,
+        tokens: snapshot.tokens,
+        workouts,
+      },
+      2,
+      async () => {
+        snapshot = await resolvePinnedGarminSnapshot(userId, linkSession);
+        return {
+          user_id: userId,
+          tokens: snapshot.tokens,
+          workouts,
+        };
+      }
+    );
     if (response.data.new_tokens) {
-      await saveRefreshedGarminTokens(userId, tokens, response.data.new_tokens);
+      await saveBatchRefreshedGarminTokens(
+        userId,
+        snapshot,
+        response.data.new_tokens,
+        linkSession
+      );
     }
     return (response.data.results ?? []).map((result) => ({
       name: result.name,
@@ -1061,6 +1728,9 @@ async function pushStrengthPlan(
       unmatched: result.unmatched ?? [],
     }));
   } catch (error: unknown) {
+    if (error instanceof GarminLinkChangedError) {
+      throw error;
+    }
     const { detail, errorData } = formatGarminMicroserviceError(error);
     log('error', `Error pushing strength plan for user ${userId}:`, errorData);
     throw garminServiceError(
@@ -1145,10 +1815,75 @@ async function pushWeighIns(
   }
 }
 
+export interface WaterChangeToSend {
+  date: string;
+  /** Millilitres to add to Garmin's total for the day; negative takes away. */
+  change_ml: number;
+}
+
+export interface WaterChangeResult {
+  date: string;
+  status: 'sent' | 'no_change' | 'partial';
+  /** For 'partial', only the part Garmin took before a later part failed. */
+  change_ml: number;
+}
+
+/**
+ * Adds each day's change to the person's Garmin hydration total. Garmin adds
+ * every log to the day, so the answer lists only the days it took; `error`
+ * says why the rest were not sent.
+ */
+async function pushWaterChanges(
+  userId: string,
+  entries: WaterChangeToSend[]
+): Promise<{ results: WaterChangeResult[]; error: string | null }> {
+  try {
+    const tokens = await getDecryptedGarminTokens(userId);
+    const response = await postWithRetry<{
+      results?: WaterChangeResult[];
+      error?: string | null;
+      new_tokens?: GarminTokenPayload;
+    }>(
+      `${GARMIN_MICROSERVICE_URL}/data/push_water`,
+      { user_id: userId, tokens, entries },
+      // A write is never retried: a repeat would add the water twice.
+      0
+    );
+    if (response.data.new_tokens) {
+      try {
+        await saveRefreshedGarminTokens(
+          userId,
+          tokens,
+          response.data.new_tokens
+        );
+      } catch (saveError: unknown) {
+        log(
+          'error',
+          `Could not save refreshed Garmin tokens for user ${userId} after sending water:`,
+          saveError
+        );
+      }
+    }
+    return {
+      results: response.data.results ?? [],
+      error: response.data.error ?? null,
+    };
+  } catch (error: unknown) {
+    const { detail, errorData } = formatGarminMicroserviceError(error);
+    log('error', `Error sending water for user ${userId}:`, errorData);
+    throw garminIntegrationError(
+      `Failed to send water to Garmin: ${detail}`,
+      error
+    );
+  }
+}
+
 export {
+  pinGarminLinkSession,
   garminLogin,
   garminResumeLogin,
   handleGarminTokens,
+  connectGarminPersonalApi,
   getGarminDateChunks,
   fetchGarminHealthAndWellnessChunk,
   fetchGarminActivitiesAndWorkoutsChunk,
@@ -1166,12 +1901,15 @@ export {
   checkGarminMicroserviceHealth,
   pushCourse,
   pushWeighIns,
+  pushWaterChanges,
 };
 
 export default {
+  pinGarminLinkSession,
   garminLogin,
   garminResumeLogin,
   handleGarminTokens,
+  connectGarminPersonalApi,
   getGarminDateChunks,
   fetchGarminHealthAndWellnessChunk,
   fetchGarminActivitiesAndWorkoutsChunk,
@@ -1189,4 +1927,5 @@ export default {
   checkGarminMicroserviceHealth,
   pushCourse,
   pushWeighIns,
+  pushWaterChanges,
 };

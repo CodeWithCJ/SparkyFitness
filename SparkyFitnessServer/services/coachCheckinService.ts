@@ -41,6 +41,11 @@ import {
   judgeCustomCoach,
   type ComposedCoachMessage,
 } from './coachMessageService.js';
+import {
+  compareLinkFacts,
+  findCoachCompareLink,
+  type CoachCompareLink,
+} from './coachCompareService.js';
 import { buildSuggestion } from './coachSuggestionService.js';
 import {
   describeWorkout,
@@ -51,7 +56,7 @@ import exerciseStatsService from './exerciseStatsService.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import type { CoachCheckInNowResponse } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { isShuttingDown } from '../utils/shutdownHooks.js';
+import { isShuttingDown, shutdownSignal } from '../utils/shutdownHooks.js';
 import { log } from '../config/logging.js';
 
 /** A check-in older than this when the job sees it is skipped (the server was
@@ -147,6 +152,8 @@ interface Planned {
   because: CoachBecause[];
   rule?: ReturnType<typeof evaluateCoachRules>[number]['rule'];
   judge?: boolean;
+  /** The link a patterns message is about. */
+  link?: CoachCompareLink;
 }
 
 const PRIORITY: Record<CoachRuleKind, number> = { outlook: 0, gap: 1, win: 2 };
@@ -197,6 +204,8 @@ async function send(
     kind: CoachNudgeKind;
     because: CoachBecause[];
     composed: ComposedCoachMessage;
+    /** Kept with the message whoever worded it, to know later what was said. */
+    keep?: Record<string, number | string>;
     suggestion?: Parameters<
       typeof aiCoachRepository.insertNudgeWithChatMessage
     >[1]['suggestion'];
@@ -220,7 +229,9 @@ async function send(
       because: details.because,
       source: details.composed.source,
       templateKey: details.composed.templateKey,
-      templateParams: details.composed.templateParams,
+      templateParams: details.keep
+        ? { ...details.composed.templateParams, ...details.keep }
+        : details.composed.templateParams,
       suggestion: details.suggestion,
       question: details.question,
       questionRef: details.questionRef,
@@ -264,7 +275,8 @@ async function deliver(
   signals: CoachSignalSnapshot,
   context: MessageContext,
   when: { day: string; slot: string; exerciseEntryId?: string | null },
-  extraFacts: Record<string, number | string> = {}
+  extraFacts: Record<string, number | string> = {},
+  dispatch?: { deadlineMs?: number; signal?: AbortSignal }
 ): Promise<boolean> {
   const { coach, rule } = planned;
   const common = {
@@ -275,6 +287,10 @@ async function deliver(
     ruleId: planned.ruleId,
     signals,
     ...context,
+    ...(dispatch?.deadlineMs !== undefined
+      ? { deadlineMs: dispatch.deadlineMs }
+      : {}),
+    ...(dispatch?.signal ? { signal: dispatch.signal } : {}),
   };
 
   if (planned.judge && coach.ai_rule) {
@@ -288,6 +304,10 @@ async function deliver(
       allergens: context.allergens,
       language: context.language,
       toolCategories: coach.tool_categories,
+      ...(dispatch?.deadlineMs !== undefined
+        ? { deadlineMs: dispatch.deadlineMs }
+        : {}),
+      ...(dispatch?.signal ? { signal: dispatch.signal } : {}),
     });
     if (!text) return false;
     return send(userId, coach, {
@@ -333,6 +353,10 @@ async function deliver(
     facts = { ...facts, verdict: outlook.verdict };
     subkey = outlook.verdict;
   }
+  if (planned.link) {
+    facts = { ...facts, ...compareLinkFacts(planned.link) };
+    subkey = planned.link.sign;
+  }
   if (rule?.suggest) {
     const built = await buildSuggestion(userId, tz, rule.suggest);
     facts = { ...facts, ...built.facts };
@@ -365,6 +389,7 @@ async function deliver(
     because,
     composed,
     suggestion,
+    ...(planned.link ? { keep: { sign: planned.link.sign } } : {}),
   });
 }
 
@@ -472,6 +497,33 @@ async function runCheckinForUser(
         dayOfWeek(slot.day) ===
         (typeof weekday === 'number' ? weekday : DEFAULT_WEEKDAY),
     }).filter((match) => !nudgeKeys.has(`${coach.id}:${match.ruleId}`));
+    if (coach.builtin_key === 'patterns') {
+      // Its rules only name the questions; Compare says if one has an answer.
+      const link =
+        matches.length > 0
+          ? await findCoachCompareLink(
+              userId,
+              coach.id,
+              matches.map((match) => match.ruleId),
+              slot.day,
+              (feature) =>
+                isFeatureEnabledAnywhere(feature, {
+                  choices: candidate.feature_choices,
+                  cycleEnabled: null,
+                })
+            )
+          : null;
+      if (link) {
+        planned.push({
+          coach,
+          ruleId: link.questionId,
+          kind: 'gap',
+          because: [],
+          link,
+        });
+      }
+      continue;
+    }
     // One message per coach per check-in: its most useful match.
     const best = [...matches].sort(
       (a, b) => PRIORITY[a.rule.kind ?? 'gap'] - PRIORITY[b.rule.kind ?? 'gap']
@@ -490,14 +542,39 @@ async function runCheckinForUser(
 
   let context: MessageContext | null = null;
   const deadline = Date.now() + USER_CHECKIN_AI_BUDGET_MS;
-  for (const item of planned) {
-    if (budget <= 0 || isShuttingDown() || Date.now() >= deadline) break;
+  for (let i = 0; i < planned.length; i++) {
+    const item = planned[i];
+    if (!item || budget <= 0 || isShuttingDown() || Date.now() >= deadline)
+      break;
     if (item.kind === 'win' && wins >= MAX_WINS_PER_DAY) continue;
     context ??= await loadMessageContext(userId);
-    const sent = await deliver(userId, tz, item, signals, context, {
-      day: slot.day,
-      slot: slot.time,
-    });
+    const nowMs = Date.now();
+    const remainingMs = deadline - nowMs;
+    if (isShuttingDown() || remainingMs <= 0) break;
+    // Divide the remaining check-in budget across all eligible items (not
+    // remaining message slots) so a judged/non-sending coach cannot consume the
+    // full remaining allowance when budget is 1 and starve later coaches.
+    const remainingEligible = planned
+      .slice(i)
+      .filter(
+        (entry) => !(entry.kind === 'win' && wins >= MAX_WINS_PER_DAY)
+      ).length;
+    const shareCount = Math.max(1, remainingEligible);
+    const itemDeadlineMs =
+      nowMs + Math.max(1, Math.floor(remainingMs / shareCount));
+    const sent = await deliver(
+      userId,
+      tz,
+      item,
+      signals,
+      context,
+      {
+        day: slot.day,
+        slot: slot.time,
+      },
+      {},
+      { deadlineMs: itemDeadlineMs, signal: shutdownSignal }
+    );
     if (sent) {
       budget -= 1;
       if (item.kind === 'win') wins += 1;
@@ -549,116 +626,218 @@ async function runWorkoutScanForUser(
   const since =
     claimed.since ??
     new Date(now.getTime() - FIRST_SCAN_LOOKBACK_MINUTES * 60_000);
-  const rows = await coachSignalRepository.getEntriesCreatedSince(
-    userId,
-    since
-  );
-  if (rows.length === 0) return;
-
-  const day = instantToDay(now, tz);
-  const { hour, minute } = instantHourMinute(now, tz);
-  const slot = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  const [sentToday, zones] = await Promise.all([
-    aiCoachRepository.countNudgesForDay(userId, day),
-    heartRateZoneService.resolveZonesForUser(userId),
-  ]);
-  let budget = candidate.max_messages_per_day - sentToday;
-  if (budget <= 0) return;
-
-  // One workout per logged session: its entries share a preset entry id.
-  const sessions = new Map<string, typeof rows>();
-  for (const row of rows) {
-    if (
-      isPassiveEntry({
-        name: row.exercise_name,
-        durationMinutes: row.duration_minutes,
-      }) ||
-      isUnfinishedPresetSession(row.session) ||
-      isPlannedEntryRow({
-        source: row.source ?? null,
-        edited: row.edited ?? false,
-        sets: row.sets ?? null,
-        session: row.session ?? null,
-      })
-    ) {
-      continue;
+  let completed = false;
+  let needsCursorRestore = false;
+  try {
+    const rows = await coachSignalRepository.getEntriesCreatedSince(
+      userId,
+      since
+    );
+    if (rows.length === 0) {
+      completed = true;
+      return;
     }
-    const key = row.exercise_preset_entry_id ?? row.id;
-    sessions.set(key, [...(sessions.get(key) ?? []), row]);
-  }
-  if (sessions.size === 0) return;
 
-  const alreadyNudged = await aiCoachRepository.findNudgedExerciseEntryIds(
-    userId,
-    [...sessions.keys()]
-  );
-
-  const matrix = await exerciseStatsService
-    .getPersonalRecordMatrix(userId)
-    .catch(() => null);
-  const prDays = new Set(
-    matrix
-      ? [
-          ...matrix.cardioPRs.map((item) => item.achievedAt.slice(0, 10)),
-          ...matrix.strength1RMs.map((item) => item.achievedAt.slice(0, 10)),
-        ]
-      : []
-  );
-  const context = await loadMessageContext(userId);
-  const freshAfter = now.getTime() - WORKOUT_FRESH_HOURS * 3_600_000;
-
-  for (const [sessionKey, entries] of sessions) {
-    if (budget <= 0 || isShuttingDown()) break;
-    if (alreadyNudged.has(sessionKey)) continue;
-    const first = entries[0];
-    if (!first) continue;
-    const workout = describeWorkout(first, tz, zones.floors);
-    if (
-      workout.start.getTime() < freshAfter ||
-      workout.start.getTime() > now.getTime() + 3_600_000
-    ) {
-      continue;
+    const day = instantToDay(now, tz);
+    const { hour, minute } = instantHourMinute(now, tz);
+    const slot = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+    const [sentToday, zones] = await Promise.all([
+      aiCoachRepository.countNudgesForDay(userId, day),
+      heartRateZoneService.resolveZonesForUser(userId),
+    ]);
+    let budget = candidate.max_messages_per_day - sentToday;
+    if (budget <= 0) {
+      completed = true;
+      return;
     }
-    const minutes = entries.reduce((sum, row) => sum + row.duration_minutes, 0);
-    const signals: CoachSignalSnapshot = {
-      workout_is_strength: workout.isStrength ? 1 : 0,
-      workout_is_cardio:
-        workout.isStrength || workout.sport === 'other' ? 0 : 1,
-      workout_duration_min: Math.round(minutes),
-      workout_hard: workout.hard ? 1 : 0,
-      workout_new_pr: prDays.has(first.entry_date.slice(0, 10)) ? 1 : 0,
-    };
-    const workoutDeadline = Date.now() + USER_CHECKIN_AI_BUDGET_MS;
-    for (const coach of coaches) {
-      if (budget <= 0 || Date.now() >= workoutDeadline) break;
-      const match = evaluateCoachRules(rulesOf(coach), signals, {
-        part: slotPartOf(slot),
-        afterWorkout: true,
-      })[0];
-      if (!match) continue;
-      const sent = await deliver(
-        userId,
-        tz,
-        {
-          coach,
-          ruleId: match.ruleId,
-          kind: match.rule.kind ?? 'gap',
-          because: match.because,
-          rule: match.rule,
-        },
-        signals,
-        context,
-        { day, slot, exerciseEntryId: sessionKey },
-        {
-          workout: first.exercise_name ?? 'workout',
-          workout_minutes: Math.round(minutes),
-        }
+
+    // One workout per logged session: its entries share a preset entry id.
+    const sessions = new Map<string, typeof rows>();
+    for (const row of rows) {
+      if (
+        isPassiveEntry({
+          name: row.exercise_name,
+          durationMinutes: row.duration_minutes,
+        }) ||
+        isUnfinishedPresetSession(row.session) ||
+        isPlannedEntryRow({
+          source: row.source ?? null,
+          edited: row.edited ?? false,
+          sets: row.sets ?? null,
+          session: row.session ?? null,
+        })
+      ) {
+        continue;
+      }
+      const key = row.exercise_preset_entry_id ?? row.id;
+      sessions.set(key, [...(sessions.get(key) ?? []), row]);
+    }
+    if (sessions.size === 0) {
+      completed = true;
+      return;
+    }
+
+    const alreadyNudged = await aiCoachRepository.findNudgedExerciseEntryIds(
+      userId,
+      [...sessions.keys()]
+    );
+
+    const matrix = await exerciseStatsService
+      .getPersonalRecordMatrix(userId)
+      .catch(() => null);
+    const prDays = new Set(
+      matrix
+        ? [
+            ...matrix.cardioPRs.map((item) => item.achievedAt.slice(0, 10)),
+            ...matrix.strength1RMs.map((item) => item.achievedAt.slice(0, 10)),
+          ]
+        : []
+    );
+    const context = await loadMessageContext(userId);
+    const freshAfter = now.getTime() - WORKOUT_FRESH_HOURS * 3_600_000;
+
+    const pendingWorkouts: {
+      sessionKey: string;
+      first: RecentExerciseRow;
+      minutes: number;
+      signals: CoachSignalSnapshot;
+      matches: {
+        coach: UserCoachRow;
+        match: ReturnType<typeof evaluateCoachRules>[number];
+      }[];
+    }[] = [];
+
+    for (const [sessionKey, entries] of sessions) {
+      if (alreadyNudged.has(sessionKey)) continue;
+      const first = entries[0];
+      if (!first) continue;
+      const workout = describeWorkout(first, tz, zones.floors);
+      if (
+        workout.start.getTime() < freshAfter ||
+        workout.start.getTime() > now.getTime() + 3_600_000
+      ) {
+        continue;
+      }
+      const minutes = entries.reduce(
+        (sum, row) => sum + row.duration_minutes,
+        0
       );
-      if (sent) {
-        budget -= 1;
-        // One message per workout, whichever coach spoke.
+      const signals: CoachSignalSnapshot = {
+        workout_is_strength: workout.isStrength ? 1 : 0,
+        workout_is_cardio:
+          workout.isStrength || workout.sport === 'other' ? 0 : 1,
+        workout_duration_min: Math.round(minutes),
+        workout_hard: workout.hard ? 1 : 0,
+        workout_new_pr: prDays.has(first.entry_date.slice(0, 10)) ? 1 : 0,
+      };
+      const matches = coaches
+        .map((coach) => ({
+          coach,
+          match: evaluateCoachRules(rulesOf(coach), signals, {
+            part: slotPartOf(slot),
+            afterWorkout: true,
+          })[0],
+        }))
+        .filter(
+          (
+            entry
+          ): entry is {
+            coach: UserCoachRow;
+            match: ReturnType<typeof evaluateCoachRules>[number];
+          } => entry.match !== undefined
+        );
+      if (matches.length > 0) {
+        pendingWorkouts.push({ sessionKey, first, minutes, signals, matches });
+      }
+    }
+
+    const scanDeadline = Date.now() + USER_CHECKIN_AI_BUDGET_MS;
+    let scanStopped = false;
+
+    for (let idx = 0; idx < pendingWorkouts.length; idx++) {
+      if (budget <= 0) break;
+      const remainingMs = scanDeadline - Date.now();
+      if (isShuttingDown() || remainingMs <= 0) {
+        needsCursorRestore = true;
         break;
       }
+      const pending = pendingWorkouts[idx]!;
+      const remainingWorkouts = Math.max(1, pendingWorkouts.length - idx);
+      const workoutTimeoutMs = Math.max(
+        1,
+        Math.floor(remainingMs / remainingWorkouts)
+      );
+      const workoutEnd = Date.now() + workoutTimeoutMs;
+
+      for (let c = 0; c < pending.matches.length; c++) {
+        if (budget <= 0) break;
+        const coachStartMs = Date.now();
+        if (isShuttingDown() || coachStartMs >= scanDeadline) {
+          scanStopped = true;
+          needsCursorRestore = true;
+          break;
+        }
+        const coachRemainingMs = workoutEnd - coachStartMs;
+        if (coachRemainingMs <= 0) {
+          // Only this workout's time share expired; restore the cursor for its
+          // unattempted coaches while continuing later workouts within the scan.
+          needsCursorRestore = true;
+          break;
+        }
+        const { coach, match } = pending.matches[c]!;
+        const coachDeadlineMs =
+          coachStartMs +
+          Math.max(
+            1,
+            Math.floor(coachRemainingMs / (pending.matches.length - c))
+          );
+        const sent = await deliver(
+          userId,
+          tz,
+          {
+            coach,
+            ruleId: match.ruleId,
+            kind: match.rule.kind ?? 'gap',
+            because: match.because,
+            rule: match.rule,
+          },
+          pending.signals,
+          context,
+          { day, slot, exerciseEntryId: pending.sessionKey },
+          {
+            workout: pending.first.exercise_name ?? 'workout',
+            workout_minutes: Math.round(pending.minutes),
+          },
+          { deadlineMs: coachDeadlineMs, signal: shutdownSignal }
+        );
+        if (sent) {
+          budget -= 1;
+          // One message per workout, whichever coach spoke.
+          break;
+        }
+        if (isShuttingDown()) {
+          scanStopped = true;
+          needsCursorRestore = true;
+          break;
+        }
+      }
+
+      if (scanStopped) break;
+    }
+
+    completed = true;
+  } finally {
+    // Restore the scan cursor if an error, shutdown, or budget expiry left
+    // unfinished workouts; already-saved workouts are skipped via
+    // findNudgedExerciseEntryIds.
+    if (!completed || needsCursorRestore) {
+      await aiCoachRepository.unclaimEventScan(userId, since).catch((error) => {
+        log(
+          'warn',
+          'Coach workout scan: failed to restore interrupted scan cursor',
+          error
+        );
+      });
     }
   }
 }
@@ -757,7 +936,7 @@ export async function runCheckinNow(
     max_messages_per_day: limit,
     paused_until: null,
     last_checkin_at: profile?.last_checkin_at ?? null,
-    feature_choices: null,
+    feature_choices: preferences?.feature_choices ?? null,
   };
   // Shows as the last check-in, and a scheduled slot already behind us is not
   // run again.

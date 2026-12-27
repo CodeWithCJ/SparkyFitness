@@ -1,3 +1,4 @@
+import type { ServerConfig } from '../storage';
 import {
   MOOD_MODEL_VERSION,
   MOOD_MODEL_VERSION_HEADER,
@@ -106,10 +107,12 @@ export const fetchMoodCheckinsForDate = async (
 };
 
 export const createMoodCheckin = async (
-  body: MoodCheckinCreateBody
+  body: MoodCheckinCreateBody,
+  serverConfig?: ServerConfig
 ): Promise<MoodEntry> =>
   normalizeMoodEntry(
     await apiFetch<RawMoodEntry>({
+      serverConfig,
       endpoint: '/api/mood',
       serviceName: SERVICE,
       operation: 'create mood check-in',
@@ -121,10 +124,12 @@ export const createMoodCheckin = async (
 
 export const updateMoodCheckin = async (
   id: string,
-  body: MoodCheckinUpdateBody
+  body: MoodCheckinUpdateBody,
+  serverConfig?: ServerConfig
 ): Promise<MoodEntry> =>
   normalizeMoodEntry(
     await apiFetch<RawMoodEntry>({
+      serverConfig,
       endpoint: `/api/mood/${encodeURIComponent(id)}`,
       serviceName: SERVICE,
       operation: 'update mood check-in',
@@ -134,8 +139,12 @@ export const updateMoodCheckin = async (
     })
   );
 
-export const deleteMoodCheckin = async (id: string): Promise<void> => {
+export const deleteMoodCheckin = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   await apiFetch<void>({
+    serverConfig,
     endpoint: `/api/mood/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'delete mood check-in',

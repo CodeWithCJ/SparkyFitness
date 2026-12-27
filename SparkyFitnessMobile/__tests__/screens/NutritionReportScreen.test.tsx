@@ -148,6 +148,41 @@ describe('NutritionReportScreen nutrient cards', () => {
     expect(getByTestId('nutrition-nutrient-iron')).toBeTruthy();
   });
 
+  it('shows a nutrient card for a period with only zero-calorie nutrient logs', () => {
+    const nutrientOnlyPoints = [
+      point('2026-10-05', {
+        calories: 0,
+        protein: 0,
+        carbs: 0,
+        fat: 0,
+        caffeine_mg: 80,
+      }),
+    ];
+    useAppPreferencesStore.setState({
+      shownReportNutrients: ['caffeine_mg'],
+    });
+    mockUseNutritionReport.mockReturnValue({
+      report: {
+        series: [],
+        goals: [null],
+        points: nutrientOnlyPoints,
+        previousPoints: [],
+        dayGoalSets: [{ caffeine_mg: 400 }],
+        insights: buildNutritionInsights(nutrientOnlyPoints, [], [null]),
+      },
+      isLoading: false,
+      isError: false,
+    });
+
+    const { getByTestId, queryByTestId, queryByText } = renderScreen();
+
+    expect(getByTestId('nutrition-nutrient-caffeine_mg')).toBeTruthy();
+    expect(queryByTestId('nutrition-average-calories')).toBeNull();
+    expect(
+      queryByText('No completed days with food logs in this period')
+    ).toBeNull();
+  });
+
   it('lists the picked nutrients, including custom ones, in Your nutrients', () => {
     useAppPreferencesStore.setState({
       shownReportNutrients: ['sodium', 'Creatine'],

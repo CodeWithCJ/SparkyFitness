@@ -60,7 +60,10 @@ export function CoachScheduleCard({ profile }: Props) {
   const isPaused = profile.paused_until !== null;
 
   return (
-    <section className="space-y-4 rounded-lg border p-4">
+    <section
+      id="coach-checkin-times"
+      className="space-y-4 rounded-lg border p-4"
+    >
       <div>
         <h3 className="text-sm font-semibold">
           {t('coaches.schedule.title', 'When coaches check in')}
@@ -153,7 +156,7 @@ export function CoachScheduleCard({ profile }: Props) {
         </Button>
       </div>
 
-      <div className="space-y-2 border-t pt-4">
+      <div id="coach-pause" className="space-y-2 border-t pt-4">
         <h4 className="text-sm font-semibold">
           {t('coaches.pause.title', 'Pause coaches')}
         </h4>

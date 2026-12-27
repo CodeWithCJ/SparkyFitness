@@ -68,6 +68,7 @@ import {
   unmatchedSummary,
   type NutrientRow,
 } from '../utils/supplements';
+import { serverMayBeDown } from '../utils/serverErrors';
 
 type MedicationFormScreenProps = RootStackScreenProps<'MedicationForm'>;
 
@@ -436,13 +437,17 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                   }),
           });
         },
-        onError: () =>
+        onError: (error) =>
           Alert.alert(
             t('common.error', { defaultValue: 'Error' }),
-            t('medications.supplement.labelFailed', {
-              defaultValue:
-                'Could not read the label. Check that an AI provider is set up and try again.',
-            })
+            serverMayBeDown(error)
+              ? t('offline.needsConnection', {
+                  defaultValue: 'This needs a connection.',
+                })
+              : t('medications.supplement.labelFailed', {
+                  defaultValue:
+                    'Could not read the label. Check that an AI provider is set up and try again.',
+                })
           ),
       });
     } catch {
@@ -512,13 +517,17 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
         }
         applyLookupProduct(product);
       },
-      onError: () =>
+      onError: (error) =>
         Alert.alert(
           t('common.error', { defaultValue: 'Error' }),
-          t('medications.supplement.lookupFailed', {
-            defaultValue:
-              'Could not reach the supplement label database. Try again later.',
-          })
+          serverMayBeDown(error)
+            ? t('offline.needsConnection', {
+                defaultValue: 'This needs a connection.',
+              })
+            : t('medications.supplement.lookupFailed', {
+                defaultValue:
+                  'Could not reach the supplement label database. Try again later.',
+              })
         ),
     });
     // The lookup runs once per scan; the nonce is what makes a scan new.
@@ -648,6 +657,8 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
       // Nutrients picked from the catalog need a custom nutrient to store the
       // amount against. Created now, not when picked, so cancelling leaves none.
       const resolvedNames: Record<string, string> = {};
+      // With no connection they are set up when the supplement uploads.
+      let catalog: Record<string, string> | undefined;
       if (isSupplement) {
         const catalogIds = catalogIdsToProvision(nutrientRows);
         if (catalogIds.length > 0) {
@@ -658,14 +669,23 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                 resolvedNames[entry.catalogId] = entry.name;
             }
           } catch (error) {
-            Alert.alert(
-              t('common.error', { defaultValue: 'Error' }),
-              t('medications.supplement.nutrientsFailed', {
-                defaultValue: 'Failed to set up the nutrients: {{error}}',
-                error: error instanceof Error ? error.message : String(error),
-              })
-            );
-            return;
+            if (!serverMayBeDown(error)) {
+              Alert.alert(
+                t('common.error', { defaultValue: 'Error' }),
+                t('medications.supplement.nutrientsFailed', {
+                  defaultValue: 'Failed to set up the nutrients: {{error}}',
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              );
+              return;
+            }
+            catalog = {};
+            for (const row of nutrientRows) {
+              if (row.catalogId && catalogIds.includes(row.catalogId)) {
+                catalog[row.catalogId] = row.label;
+                resolvedNames[row.catalogId] = row.label;
+              }
+            }
           }
         }
       }
@@ -786,6 +806,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
           updated = await updateMedication.mutateAsync({
             id: medicationId,
             body: { ...base, is_active: form.isActive },
+            catalog,
           });
         } catch (error) {
           const report = (warning: string | null) => {
@@ -855,6 +876,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
             ...base,
             is_active: form.isActive,
             ...(initialSchedules ? { schedules: initialSchedules } : {}),
+            ...(catalog ? { catalog } : {}),
           });
         } catch (error) {
           Alert.alert(

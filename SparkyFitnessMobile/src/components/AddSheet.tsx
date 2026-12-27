@@ -12,8 +12,12 @@ import {
   LayoutAnimation,
   ActivityIndicator,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
-import { BottomSheetModal } from '@gorhom/bottom-sheet';
+import {
+  BottomSheetModal,
+  type BottomSheetBackdropProps,
+} from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import { useTranslation } from 'react-i18next';
@@ -73,6 +77,7 @@ interface AddSheetProps {
   onAddProgressPhotos: () => void;
   onAskSparky: () => void;
   onAddJournal?: () => void;
+  onOpenSocial?: () => void;
   /** Starts the guided check-in. */
   onStartCheckIn?: () => void;
   onAddSymptoms?: () => void;
@@ -114,6 +119,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       onAddProgressPhotos,
       onAskSparky,
       onAddJournal,
+      onOpenSocial,
       onStartCheckIn,
       onAddSymptoms,
       onAddMood,
@@ -135,6 +141,14 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     // The camera cutout and status icons sit in the safe area on the Duo's
     // folded and unfolded-portrait poses; keep the sheet clear of them.
     const sheetInsets = useSafeAreaInsets();
+    // Follows the window, so a rotation with the sheet open gives it the new
+    // height instead of the one it was measured at (#4438).
+    const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+    const maxSheetHeight = Math.max(
+      windowHeight - sheetInsets.top - sheetInsets.bottom - 24,
+      0
+    );
+    const isLandscape = windowWidth > windowHeight;
     const side = useSideInsets();
     // Without a vertical bar the side insets are a notch: keep the content
     // clear of it as before. Beside a bar the sheet itself moves instead.
@@ -150,6 +164,26 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     const pendingInitialMenuRef = useRef<'exercise' | null>(null);
     const presentFrameRef = useRef<number | null>(null);
     const [showExerciseMenu, setShowExerciseMenu] = useState(false);
+    // The close that a rotation starts is not the person's: while it runs, a
+    // tap on the backdrop is theirs and must cancel the reopen.
+    const [isRotationReopening, setIsRotationReopening] = useState(false);
+    // A rotation with the sheet open can leave it at the height and position
+    // it had in the other orientation (cut off below the screen after going
+    // back to portrait). Opening the sheet measures it from scratch in either
+    // orientation, so close it and open it again, on the same menu. The close
+    // is a present that waits for the dismiss, as when a caller presents it
+    // while it is closing.
+    const wasLandscapeRef = useRef(isLandscape);
+    useEffect(() => {
+      if (wasLandscapeRef.current === isLandscape) return;
+      wasLandscapeRef.current = isLandscape;
+      if (!isOpenRef.current || isDismissingRef.current) return;
+      pendingPresentRef.current = true;
+      pendingInitialMenuRef.current = showExerciseMenu ? 'exercise' : null;
+      isDismissingRef.current = true;
+      setIsRotationReopening(true);
+      bottomSheetRef.current?.dismiss();
+    }, [isLandscape, showExerciseMenu]);
     const addMenuCards = useAppPreferencesStore((st) => st.addMenuCards);
     const addMenuOrder = useAppPreferencesStore((st) => st.addMenuOrder);
     const addMenuRowStyles = useAppPreferencesStore(
@@ -217,6 +251,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     }, [clearScheduledPresent]);
 
     const dismissSheet = useCallback(() => {
+      setIsRotationReopening(false);
       pendingPresentRef.current = false;
       pendingInitialMenuRef.current = null;
       isPresentingRef.current = false;
@@ -260,7 +295,23 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       };
     }, [clearScheduledPresent]);
 
-    const renderBackdrop = useSheetBackdrop();
+    const renderSheetBackdrop = useSheetBackdrop();
+    const renderBackdrop = useCallback(
+      (props: BottomSheetBackdropProps) => (
+        <>
+          {renderSheetBackdrop(props)}
+          {isRotationReopening ? (
+            <Pressable
+              testID="add-sheet-rotation-backdrop"
+              accessible={false}
+              style={StyleSheet.absoluteFill}
+              onPress={dismissSheet}
+            />
+          ) : null}
+        </>
+      ),
+      [renderSheetBackdrop, isRotationReopening, dismissSheet]
+    );
 
     const handleAction = useCallback(
       (action?: () => void) => {
@@ -277,6 +328,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
     );
 
     const handleDismiss = useCallback(() => {
+      setIsRotationReopening(false);
       isDismissingRef.current = false;
       isOpenRef.current = false;
       setIsOpen(false);
@@ -320,7 +372,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
           return;
         }
 
-        if (toIndex >= 0) {
+        if (toIndex >= 0 && !pendingPresentRef.current) {
           markOpen();
         }
       },
@@ -344,7 +396,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
 
     const handleChange = useCallback(
       (index: number) => {
-        if (index >= 0) {
+        if (index >= 0 && !pendingPresentRef.current) {
           markOpen();
         }
       },
@@ -652,6 +704,12 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
         icon: ADD_MENU_ITEM_ICONS.journal,
         onPress: onAddJournal,
       },
+      social: onOpenSocial && {
+        label: labelOf('social'),
+        hint: t('addSheet.socialHint', { defaultValue: 'Share' }),
+        icon: ADD_MENU_ITEM_ICONS.social,
+        onPress: onOpenSocial,
+      },
       wellness: onOpenCycle && {
         label: cycleLabel ?? labelOf('wellness'),
         icon: cycleIcon ?? ADD_MENU_ITEM_ICONS.wellness,
@@ -824,6 +882,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
       <BottomSheetModal
         ref={bottomSheetRef}
         enableDynamicSizing
+        maxDynamicContentSize={maxSheetHeight}
         topInset={sheetInsets.top}
         style={{
           marginLeft: side.left,
@@ -935,7 +994,7 @@ const AddSheet = React.forwardRef<AddSheetRef, AddSheetProps>(
                     defaultValue: 'Done',
                   })}
                   hitSlop={10}
-                  onPress={() => bottomSheetRef.current?.dismiss()}
+                  onPress={dismissSheet}
                 >
                   <Text
                     className="text-base font-semibold"

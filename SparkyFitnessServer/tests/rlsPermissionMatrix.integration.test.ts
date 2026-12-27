@@ -33,13 +33,13 @@
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import { readFileSync } from 'node:fs';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
 import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
 import {
-  copyFoodEntries,
   copyFoodEntriesFromUser,
   copyFoodEntriesToUser,
   copyReviewedFoodEntriesFromUser,
@@ -57,6 +57,7 @@ import {
   vi,
 } from 'vitest';
 import { getClient, getSystemClient, endPool } from '../db/poolManager.js';
+import { recordSeenSourcesWithClient } from '../models/measurementSourceRepository.js';
 import challengeRepository, {
   type QueuedMemberDays,
 } from '../models/challengeRepository.js';
@@ -214,6 +215,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     recipe_imports: 'owner',
     recipe_food_mappings: 'owner',
     garmin_weight_pushes: 'owner',
+    garmin_water_pushes: 'owner',
     intervals_nutrition_pushes: 'owner',
     health_appointments: 'owner',
     openfoodfacts_sync_queue: 'owner',
@@ -237,6 +239,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     plate_inventories: 'owner',
     plate_bars: 'owner',
     exercise_equipment_links: 'owner',
+    exercise_movement_guides: 'owner',
     custom_reports: 'owner',
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
@@ -246,16 +249,19 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     journal_entries: 'owner',
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
+    shopping_list_items: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
     workout_feedback: 'diary',
     food_entry_meals: 'diary',
+    meal_copy_operations: 'diary',
     food_favorites: 'diary',
     goal_presets: 'diary',
     meal_plans: 'diary',
     shoes: 'diary',
     bikes: 'diary',
+    workout_link_memories: 'diary',
     bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',
@@ -270,6 +276,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',
@@ -313,6 +320,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
@@ -334,6 +348,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // symptom_entries: symptom helpers plus a cycle-source carve-out, so it has
     // bespoke (pinned) policies rather than the generic generator's.
     symptom_entries: 'custom',
+    // Owner reads; diary and check-in delegates may only add.
+    measurement_sources_seen: 'custom',
     user_calorie_rule_history: 'custom',
     user_dashboard_layouts: 'custom',
     user_medication_display_preferences: 'custom',
@@ -367,6 +383,18 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Social: per-person audience rules (social.integration.test.ts).
+    social_profiles: 'custom',
+    social_follows: 'custom',
+    social_blocks: 'custom',
+    social_posts: 'custom',
+    social_post_attachments: 'custom',
+    social_post_photos: 'custom',
+    social_comments: 'custom',
+    social_likes: 'custom',
+    social_saves: 'custom',
+    social_notifications: 'custom',
+    social_reports: 'custom',
   };
 
   // Expected helper substrings for the generic-policy domains.
@@ -434,6 +462,64 @@ describe.runIf(RUN)('RLS permission matrix', () => {
           [linkedFoodId, 'g']
         );
         variantId = variant.rows[0].id;
+      } finally {
+        sys.release();
+      }
+    });
+
+    it('scopes an atomic copy receipt to the diary and attributes the entries to the delegate', async () => {
+      const request = {
+        client_id: randomUUID(),
+        kind: 'day' as const,
+        expectedOwnerId: OWNER,
+        sourceDate: '2026-10-16',
+        targetDate: '2026-10-17',
+      };
+      const sys = await getSystemClient();
+      try {
+        await sys.query(
+          `INSERT INTO food_entries (user_id,meal_type_id,quantity,unit,entry_date,food_name,
+            serving_size,serving_unit,calories,created_by_user_id)
+           VALUES ($1,$2,150,'g',$3,'Copy fixture',100,'g',165,$1)`,
+          [OWNER, mealTypeId, request.sourceDate]
+        );
+        await expect(
+          createOrReplayMealCopy(OWNER, D.reports, request)
+        ).rejects.toMatchObject({ code: '42501' });
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: false });
+        // A delegate can switch back to their own diary while the original
+        // response is in flight. A retry must never claim the key there.
+        await expect(
+          createOrReplayMealCopy(D.diary, D.diary, request)
+        ).rejects.toMatchObject({
+          statusCode: 409,
+          code: 'DIARY_OWNER_CHANGED',
+        });
+        const receipts = await sys.query(
+          'SELECT user_id FROM meal_copy_operations WHERE client_id = $1',
+          [request.client_id]
+        );
+        expect(receipts.rows).toEqual([{ user_id: OWNER }]);
+        expect(
+          await createOrReplayMealCopy(OWNER, D.diary, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        expect(
+          await createOrReplayMealCopy(OWNER, OWNER, request)
+        ).toMatchObject({ copied: 1, replayed: true });
+        // A separate request explicitly scoped to the other diary is valid.
+        expect(
+          await createOrReplayMealCopy(D.diary, D.diary, {
+            ...request,
+            expectedOwnerId: D.diary,
+          })
+        ).toMatchObject({ copied: 0, replayed: false });
+        const result = await sys.query(
+          'SELECT created_by_user_id FROM food_entries WHERE user_id=$1 AND entry_date=$2 AND meal_type_id=$3',
+          [OWNER, request.targetDate, mealTypeId]
+        );
+        expect(result.rows).toEqual([{ created_by_user_id: D.diary }]);
       } finally {
         sys.release();
       }
@@ -586,14 +672,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
 
       it('copies within the same diary', async () => {
-        await copyFoodEntries(
-          OWNER,
-          OWNER,
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
           sourceDate,
-          mealTypeId,
-          '2026-10-21',
-          mealTypeId
-        );
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
         await expectCopy(OWNER, mealTypeId, '2026-10-21');
       });
 
@@ -681,6 +769,38 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       } finally {
         client.release();
       }
+    });
+  });
+
+  it('lets diary and check-in delegates add a seen source, and only them', async () => {
+    const added: Partial<Record<DelegateKey, boolean>> = {};
+    for (const key of Object.keys(D) as DelegateKey[]) {
+      const client = await getClient(OWNER, D[key]);
+      try {
+        // Twice: a source already there must not fail a delegate either.
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        added[key] = true;
+        const read = await client.query(
+          'SELECT 1 FROM measurement_sources_seen'
+        );
+        expect(read.rows).toEqual([]);
+      } catch (error) {
+        expect(error).toMatchObject({ code: '42501' });
+        added[key] = false;
+      } finally {
+        client.release();
+      }
+    }
+    expect(added).toEqual({
+      diary: true,
+      checkin: true,
+      meds: false,
+      reports: false,
+      foodlib: false,
+      exlib: false,
+      none: false,
+      symptoms: false,
     });
   });
 

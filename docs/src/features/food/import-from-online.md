@@ -43,6 +43,10 @@ The national tables need no account. See [External Providers](/features/settings
 
 A barcode that finds nothing offers **Other sources**: the same barcode against every other provider, each with its source, name, brand and macros. Choosing another source imports that product as a new food, even when the barcode matches one you already have.
 
+## A photo for an older food
+
+A food you saved without a picture, but with a barcode, shows **This food has no photo** on its page in the mobile app. **Find a photo on Open Food Facts** looks the barcode up and shows the product's picture; nothing changes until you press **Use this photo** (**No thanks** leaves the food as it is). It needs Open Food Facts switched on in your providers, and only appears on your own foods.
+
 ## If it does not work
 
 **No foods found from the selected online provider** means that provider has no match for the words. Try the other words for the food, pick **All Providers**, or press **Custom Food** and type the values from the packet. A provider that fails is listed on its own, so it hides no other result.

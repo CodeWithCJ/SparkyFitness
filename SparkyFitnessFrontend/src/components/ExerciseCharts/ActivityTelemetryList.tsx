@@ -1,7 +1,12 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
 import ActivityReportVisualizer from '@/pages/Reports/ActivityReportVisualizer'; // Adjust path if needed
 import { providerLabel as resolveProviderLabel } from '@/utils/activityReportUtil';
 import { ExerciseProgressResponse } from '@workspace/shared';
+
+/** Each card loads its own details, so a long range is shown in steps. */
+const PAGE_SIZE = 10;
 
 interface ActivityTelemetryListProps {
   entries: ExerciseProgressResponse[];
@@ -17,6 +22,7 @@ export const ActivityTelemetryList = ({
   title,
 }: ActivityTelemetryListProps) => {
   const { t } = useTranslation();
+  const [shown, setShown] = useState(PAGE_SIZE);
 
   if (entries.length === 0) return null;
 
@@ -25,7 +31,7 @@ export const ActivityTelemetryList = ({
       <h2 className="text-2xl font-bold">
         {title || t('exerciseReportsDashboard.activityMaps', 'Activity Maps')}
       </h2>
-      {entries.map((entry) => {
+      {entries.slice(0, shown).map((entry) => {
         const provider = resolveProviderLabel(entry.provider_name);
         const displayLabel = provider
           ? provider.isTranslationKey
@@ -56,6 +62,20 @@ export const ActivityTelemetryList = ({
           </div>
         );
       })}
+      {entries.length > shown && (
+        <div className="flex justify-center">
+          <Button
+            variant="outline"
+            onClick={() => setShown((count) => count + PAGE_SIZE)}
+          >
+            {t(
+              'exerciseAnalytics.activityLogs.showMore',
+              'Show more workouts ({{count}} left)',
+              { count: entries.length - shown }
+            )}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };

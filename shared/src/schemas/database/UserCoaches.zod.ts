@@ -13,6 +13,7 @@ export const userCoachesSchema = z.object({
   settings: z.unknown(),
   enabled: z.boolean(),
   sort_order: z.number(),
+  write_mode: z.string().nullable(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
 });
@@ -30,6 +31,7 @@ export const userCoachesInitializerSchema = z.object({
   settings: z.unknown().optional(),
   enabled: z.boolean().optional(),
   sort_order: z.number().optional(),
+  write_mode: z.string().optional().nullable(),
   created_at: z.coerce.date().optional(),
   updated_at: z.coerce.date().optional(),
 });

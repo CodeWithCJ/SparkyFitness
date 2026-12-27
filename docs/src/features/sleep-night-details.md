@@ -10,6 +10,10 @@ Open a night from the Diary or the Dashboard in the mobile app to see its **Slee
 - **Naps that day**, **breathing variations** (Garmin's severity rating), and **skin temperature against your usual** when the biometrics card above has none.
 - **Training load the day before**, from the same load the training-load card uses, so a hard day sits next to the night after it.
 
+## Naps
+
+Naps recorded by your Garmin watch come in with the sync as their own sleep sessions, next to the night. Garmin does not split a nap into deep, light and REM, so a nap counts as time asleep without stages. Reports and the sleep score use the longest session of the day as the main sleep, which is normally the night; a nap longer than the night would be picked instead. The shorter sessions still add to the day's total.
+
 ## Overnight charts
 
 Heart rate, HRV, stress, Body Battery, breathing rate, SpO2 and movement, each on a bedtime-to-wake clock axis. **Press and hold** any chart to read every chart at that moment.

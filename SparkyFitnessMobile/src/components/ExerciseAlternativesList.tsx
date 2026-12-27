@@ -186,7 +186,7 @@ const ExerciseAlternativesList: React.FC<ExerciseAlternativesListProps> = ({
                 defaultValue: 'Replace with {{name}}',
                 name: item.name,
               })}
-              className="h-10 min-w-[84px] items-center justify-center rounded-full bg-accent-primary px-4"
+              className="h-10 min-w-[84px] items-center justify-center rounded-full bg-accent-fill px-4"
             >
               {importingId === item.id ? (
                 <ActivityIndicator size="small" color="#fff" />

@@ -72,7 +72,7 @@ function ActionButton({
       hitSlop={6}
       className={`rounded-lg border px-3 py-1.5 ${
         primary
-          ? 'bg-accent-primary border-accent-primary'
+          ? 'bg-accent-fill border-accent-fill'
           : selected
             ? 'bg-surface border-accent-primary'
             : 'bg-surface border-border-subtle'

@@ -1,6 +1,7 @@
 // pages/Exercises/AddCustomExerciseForm.tsx
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import ExerciseDistanceUnitField from './ExerciseDistanceUnitField';
 import ExerciseLoadConventionField from './ExerciseLoadConventionField';
 import BodyweightPercentageField from './BodyweightPercentageField';
 import { Input } from '@/components/ui/input';
@@ -55,6 +56,8 @@ export default function AddCustomExerciseForm({
     setNewExerciseHealthActivityType,
     newExerciseLoadConvention,
     setNewExerciseLoadConvention,
+    newExerciseDistanceUnit,
+    setNewExerciseDistanceUnit,
     newExerciseBodyweightPercentage,
     setNewExerciseBodyweightPercentage,
     newExerciseCalories,
@@ -187,6 +190,12 @@ export default function AddCustomExerciseForm({
         modality={newExerciseModality}
         value={newExerciseLoadConvention}
         onChange={setNewExerciseLoadConvention}
+      />
+      <ExerciseDistanceUnitField
+        id="distance-unit"
+        modality={newExerciseModality}
+        value={newExerciseDistanceUnit}
+        onChange={setNewExerciseDistanceUnit}
       />
       <BodyweightPercentageField
         id="bodyweight-percentage"

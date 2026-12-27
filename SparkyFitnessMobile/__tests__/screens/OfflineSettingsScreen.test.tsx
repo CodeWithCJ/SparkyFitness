@@ -212,7 +212,7 @@ describe('OfflineSettingsScreen', () => {
     // The intro no longer speaks of workouts alone.
     expect(
       getByText(
-        /Workouts, recorded runs and rides, food, meals, new foods and drinks/
+        /Workouts, recorded runs and rides, food, meals, new foods, drinks, medications, mood, journal entries, measurements and symptoms/
       )
     ).toBeTruthy();
   });

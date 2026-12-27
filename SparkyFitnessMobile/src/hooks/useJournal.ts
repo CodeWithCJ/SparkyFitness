@@ -6,16 +6,18 @@ import type {
   UpdateJournalEntryRequest,
 } from '@workspace/shared';
 import {
-  createJournalEntry,
-  deleteJournalEntry,
   deleteJournalPhoto,
-  fetchJournalEntries,
-  fetchJournalPrompts,
-  fetchJournalStats,
-  updateJournalEntry,
   updateJournalPrompts,
   uploadJournalPhoto,
 } from '../services/api/journalApi';
+import {
+  createJournalNote,
+  readJournalEntries,
+  readJournalPrompts,
+  readJournalStats,
+  removeJournalNote,
+  updateJournalNote,
+} from '../offline/journalOffline';
 import {
   journalListQueryKey,
   journalPromptsQueryKey,
@@ -36,7 +38,7 @@ export interface JournalFilters {
 export function useJournalEntries(filters: JournalFilters, enabled = true) {
   const query = useQuery({
     queryKey: journalListQueryKey(filters),
-    queryFn: () => fetchJournalEntries(filters),
+    queryFn: () => readJournalEntries(filters),
     enabled: enabled && Boolean(filters.startDate && filters.endDate),
   });
   return {
@@ -51,7 +53,7 @@ export function useJournalEntries(filters: JournalFilters, enabled = true) {
 export function useJournalStats(today: string, enabled = true) {
   const query = useQuery({
     queryKey: journalStatsQueryKey(today),
-    queryFn: () => fetchJournalStats(today),
+    queryFn: () => readJournalStats(today),
     enabled: enabled && Boolean(today),
   });
   return {
@@ -70,7 +72,7 @@ const useInvalidateJournal = () => {
 export function useJournalPrompts(enabled = true) {
   const query = useQuery({
     queryKey: journalPromptsQueryKey(),
-    queryFn: fetchJournalPrompts,
+    queryFn: readJournalPrompts,
     enabled,
   });
   return {
@@ -94,7 +96,7 @@ export function useUpdateJournalPrompts() {
 export function useCreateJournalEntry() {
   const invalidate = useInvalidateJournal();
   return useMutation({
-    mutationFn: (input: CreateJournalEntryRequest) => createJournalEntry(input),
+    mutationFn: (input: CreateJournalEntryRequest) => createJournalNote(input),
     onSuccess: () => {
       void invalidate();
     },
@@ -109,8 +111,8 @@ export function useUpdateJournalEntry() {
       patch,
     }: {
       id: string;
-      patch: UpdateJournalEntryRequest;
-    }) => updateJournalEntry(id, patch),
+      patch: UpdateJournalEntryRequest & CreateJournalEntryRequest;
+    }) => updateJournalNote(id, patch),
     onSuccess: () => {
       void invalidate();
     },
@@ -120,7 +122,7 @@ export function useUpdateJournalEntry() {
 export function useDeleteJournalEntry() {
   const invalidate = useInvalidateJournal();
   return useMutation({
-    mutationFn: (id: string) => deleteJournalEntry(id),
+    mutationFn: (id: string) => removeJournalNote(id),
     onSuccess: () => {
       void invalidate();
     },

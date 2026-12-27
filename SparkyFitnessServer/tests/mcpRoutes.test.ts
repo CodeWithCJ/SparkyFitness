@@ -15,6 +15,7 @@ import goalService from '../services/goalService.js';
 import goalRepository from '../models/goalRepository.js';
 import userRepository from '../models/userRepository.js';
 import foodEntryService from '../services/foodEntryService.js';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import foodRepository from '../models/foodRepository.js';
 import { REMOVED_ACTIONS, REMOVED_TOOLS } from '../ai/tools/toolAliases.js';
 import foodEntryMealRepository from '../models/foodEntryMealRepository.js';
@@ -23,6 +24,9 @@ import { MCP_TOOL_READ_ACCESS } from '../ai/mcp/toolAccess.js';
 
 // buildChatbotTools loads every domain builder; real foodEntryService trips on
 // a deep '@workspace/shared' subpath import at load and isn't exercised here.
+vi.mock('../services/mealCopyService', () => ({
+  createOrReplayMealCopy: vi.fn(),
+}));
 vi.mock('../services/foodEntryService', () => ({
   default: { getFoodEntriesByDateRange: vi.fn() },
 }));
@@ -110,7 +114,7 @@ const DEV_TOOL_NAMES = [
   'sparky_execute_read_only_sql',
 ];
 
-const TEST_USER = 'mcp-test-user';
+const TEST_USER = '00000000-0000-4000-b000-000000000001';
 // StreamableHTTP returns 406 unless Accept lists both content types and 415
 // unless Content-Type is application/json.
 const MCP_HEADERS = {
@@ -181,7 +185,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const tools = res.body.result.tools;
-    expect(tools).toHaveLength(56);
+    expect(tools).toHaveLength(57);
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual(
       EXPECTED_TOOL_NAMES
     );
@@ -544,7 +548,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(56);
+    expect(res.body.result.tools).toHaveLength(57);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).not.toContain(devTool);
     }
@@ -562,7 +566,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(61);
+    expect(res.body.result.tools).toHaveLength(62);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).toContain(devTool);
     }
@@ -580,7 +584,7 @@ describe('POST /mcp', () => {
 
     expect(res.status).toBe(200);
     const names = res.body.result.tools.map((t: { name: string }) => t.name);
-    expect(res.body.result.tools).toHaveLength(56);
+    expect(res.body.result.tools).toHaveLength(57);
     for (const devTool of DEV_TOOL_NAMES) {
       expect(names).not.toContain(devTool);
     }
@@ -792,6 +796,87 @@ describe('POST /mcp with a read-only API key (#2678)', () => {
     const failed =
       res.body.error !== undefined || res.body.result?.isError === true;
     expect(failed).toBe(true);
+  });
+
+  it.each([
+    { action: 'copy_from_yesterday', mealType: 'breakfast' },
+    { action: 'copy_from_yesterday', mealType: null },
+    { meal_typ: null },
+    { meal_typ: 'breakfast' },
+    { action: 'copy_from_yesterday', log_food: { food_name: 'Oats' } },
+  ])(
+    'rejects unknown copy fields before MCP can discard them: %j',
+    async (args) => {
+      const res = await callTool('Bearer valid', 'sparky_manage_food', {
+        source_date: '2026-06-09',
+        target_date: '2026-06-10',
+        ...args,
+      });
+      expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toContain('Unrecognized key');
+    }
+  );
+
+  it.each([
+    { meal_name: 'Dinner' },
+    { meal_id: TEST_USER },
+    { food_name: 'Oats' },
+    { food_id: TEST_USER },
+    { entry_id: TEST_USER },
+    { variant_id: 'external-id' },
+    { meal_type: 'breakfast', food_name: 'Oats' },
+  ])(
+    'rejects a copy with an unsupported selector instead of widening it: %j',
+    async (selector) => {
+      const res = await callTool('Bearer valid', 'sparky_manage_food', {
+        action: 'copy_from_yesterday',
+        ...selector,
+      });
+      expect(res.body.result.isError).toBe(true);
+      expect(res.body.result.content[0].text).toMatch(/^Error \[VALIDATION\]/);
+      expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes the copy UUID through MCP only for a key with write access', async () => {
+    const args = {
+      action: 'copy_from_yesterday',
+      source_date: '2026-06-09',
+      target_date: '2026-06-10',
+      meal_type: null,
+      meal_type_id: null,
+      client_id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    };
+    const denied = await callTool(
+      'Bearer readonly',
+      'sparky_manage_food',
+      args
+    );
+    expect(denied.body.result.isError).toBe(true);
+    expect(denied.body.result.content[0].text).toContain('READ_ONLY_API_KEY');
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+      copied: 2,
+      skippedEmpty: 0,
+      replayed: false,
+    });
+    const allowed = await callTool('Bearer valid', 'sparky_manage_food', args);
+    expect(allowed.body.result.content[0].text).toBe(
+      '✅ Copied 2 meal slots to 2026-06-10.'
+    );
+    expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+      TEST_USER,
+      TEST_USER,
+      {
+        kind: 'day',
+        expectedOwnerId: TEST_USER,
+        client_id: args.client_id,
+        sourceDate: args.source_date,
+        targetDate: args.target_date,
+      }
+    );
   });
 
   it('leaves write actions alone for a full-access key', async () => {

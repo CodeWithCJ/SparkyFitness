@@ -45,6 +45,7 @@ export type SleepTrendSeries = HealthTrendSeries<SleepTimelineDay> &
 /** The calories page's headline tile shows the window's average, same reasoning as sleep's. */
 export type CaloriesTrendSeries = HealthTrendSeries<CaloriesDataPoint> & {
   averageCalories: number | null;
+  includedDays?: boolean[];
   /** The resolved calorie goal for each day in the window, same order as `data`. */
   calorieGoals: (number | null)[];
 };
@@ -128,6 +129,7 @@ export function useHealthTrends({
   const {
     caloriesData,
     averageCalories,
+    includedDays,
     calorieGoals,
     isLoading: isCaloriesLoading,
     isError: isCaloriesError,
@@ -241,6 +243,7 @@ export function useHealthTrends({
     calories: {
       data: caloriesData,
       averageCalories,
+      includedDays,
       calorieGoals,
       isLoading: isCaloriesLoading,
       isError: isCaloriesError,

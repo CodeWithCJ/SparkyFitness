@@ -42,6 +42,7 @@ export const JournalEntrySchema = z.object({
   is_draft: z.boolean(),
   created_at: z.coerce.date(),
   updated_at: z.coerce.date(),
+  client_id: z.string().nullable(),
 });
 
 export const JournalEntryInitializerSchema = z.object({
@@ -56,6 +57,7 @@ export const JournalEntryInitializerSchema = z.object({
   is_draft: z.boolean().optional(),
   created_at: z.coerce.date().optional(),
   updated_at: z.coerce.date().optional(),
+  client_id: z.string().nullable().optional(),
 });
 
 export type JournalEntry = z.infer<typeof JournalEntrySchema>;

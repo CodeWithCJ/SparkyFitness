@@ -21,6 +21,11 @@ jest.mock('../../src/hooks/useSymptoms', () => ({
   useSymptomEntry: jest.fn(),
 }));
 
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({ getQueryData: () => undefined }),
+}));
+
 jest.mock('../../src/components/CalendarSheet', () => {
   const ReactModule = require('react');
   const { View } = require('react-native');
@@ -150,6 +155,32 @@ describe('SymptomLogScreen back-dating', () => {
       endEpisode: { mutateAsync: jest.fn(), isPending: false },
       removeEntry: { mutateAsync: jest.fn(), isPending: false },
     });
+  });
+
+  it('alphabetizes the chips within each symptom logging section', () => {
+    const screen = renderScreen();
+    const chips = screen.getAllByText(
+      /^(Acid Reflux \/ GERD|Bloating|Headache|Abdomen|Head|Lower back|Burning|Cramping|Throbbing|Aura|Confusion|Vomiting|Aged cheese|Alcohol|Poor sleep)$/
+    );
+
+    expect(chips.map((chip) => chip.props.children)).toEqual([
+      'Acid Reflux / GERD',
+      'Bloating',
+      'Headache',
+      'Vomiting',
+      'Abdomen',
+      'Head',
+      'Lower back',
+      'Burning',
+      'Cramping',
+      'Throbbing',
+      'Aura',
+      'Confusion',
+      'Vomiting',
+      'Aged cheese',
+      'Alcohol',
+      'Poor sleep',
+    ]);
   });
 
   it('offers a -1d chip that starts the episode a day ago and lets the server pick the day', async () => {

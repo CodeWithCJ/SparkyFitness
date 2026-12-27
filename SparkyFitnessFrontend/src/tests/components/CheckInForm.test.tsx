@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import type { CustomCategoriesResponse } from '@workspace/shared';
+import {
+  computeDerivedBodyIndices,
+  type CustomCategoriesResponse,
+} from '@workspace/shared';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { CheckInForm } from '@/pages/CheckIn/CheckInForm';
@@ -8,11 +11,20 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     // Mirrors the two call shapes used here: a plain default string, and an
     // options object carrying `defaultValue` plus interpolation values.
-    t: (_key: string, arg?: unknown) =>
-      typeof arg === 'string'
-        ? arg
-        : ((arg as { defaultValue?: string } | undefined)?.defaultValue ??
-          _key),
+    t: (_key: string, arg?: unknown, vars?: Record<string, unknown>) => {
+      const options = arg as
+        { defaultValue?: string; [key: string]: unknown } | undefined;
+      let str = typeof arg === 'string' ? arg : (options?.defaultValue ?? _key);
+      const values = vars ?? (typeof arg === 'object' ? options : undefined);
+      if (values) {
+        Object.entries(values).forEach(([name, value]) => {
+          if (name !== 'defaultValue') {
+            str = str.replace(`{{${name}}}`, String(value));
+          }
+        });
+      }
+      return str;
+    },
   }),
 }));
 
@@ -136,6 +148,232 @@ describe('CheckInForm', () => {
     expect(
       screen.queryByRole('button', { name: 'Use last' })
     ).not.toBeInTheDocument();
+  });
+
+  describe('derived body indices', () => {
+    beforeEach(() => {
+      localStorage.clear();
+    });
+
+    const indicesFor = (weightKg: number, waistCm: number) =>
+      computeDerivedBodyIndices({
+        weightKg,
+        heightCm: 175,
+        waistCm,
+        hipsCm: 98,
+        neckCm: 38,
+        gender: 'male',
+        ageYears: 35,
+      });
+
+    it('shows the BMI with its WHO category and the waist ratios', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          weight="70"
+          height="175"
+          waist="84"
+          hips="98"
+          neck="38"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+
+      expect(screen.getByTestId('derived-index-bmi')).toHaveTextContent(
+        '22.9 kg/m²'
+      );
+      expect(screen.getByTestId('derived-index-bmi')).toHaveTextContent(
+        'Normal'
+      );
+      expect(
+        screen.getByTestId('derived-index-waistToHeight')
+      ).toHaveTextContent('0.48');
+      expect(screen.getByTestId('derived-index-waistToHip')).toHaveTextContent(
+        'Reference below 0.90'
+      );
+      expect(
+        screen.getByTestId('derived-index-relativeFatMass')
+      ).toHaveTextContent('Estimate');
+      expect(
+        screen.getByTestId('derived-index-bodyFatEstimate')
+      ).toHaveTextContent('%');
+    });
+
+    it('recalculates when the weight or waist in the form changes', () => {
+      function StatefulDerivedForm() {
+        const [weight, setWeight] = useState('70');
+        const [waist, setWaist] = useState('84');
+        return (
+          <CheckInForm
+            {...defaultProps}
+            weight={weight}
+            setWeight={setWeight}
+            height="175"
+            waist={waist}
+            setWaist={setWaist}
+            hips="98"
+            neck="38"
+            derivedIndices={indicesFor(
+              parseFloat(weight) || 0,
+              parseFloat(waist) || 0
+            )}
+          />
+        );
+      }
+      render(<StatefulDerivedForm />);
+
+      expect(screen.getByTestId('derived-index-bmi')).toHaveTextContent(
+        '22.9 kg/m²'
+      );
+
+      const weightInput = screen.getByLabelText('Weight');
+      fireEvent.change(weightInput, { target: { value: '90' } });
+      fireEvent.blur(weightInput);
+      const waistInput = screen.getByLabelText('Waist');
+      fireEvent.change(waistInput, { target: { value: '96' } });
+      fireEvent.blur(waistInput);
+
+      // 90 kg at 175 cm is a BMI of 29.4 (overweight); waist 96/175 = 0.55.
+      expect(screen.getByTestId('derived-index-bmi')).toHaveTextContent(
+        '29.4 kg/m²'
+      );
+      expect(screen.getByTestId('derived-index-bmi')).toHaveTextContent(
+        'Overweight'
+      );
+      expect(
+        screen.getByTestId('derived-index-waistToHeight')
+      ).toHaveTextContent('0.55');
+    });
+
+    it('hides an index the person unticks, and keeps the choice across visits and people', () => {
+      const firstVisit = render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-a"
+          weight="70"
+          height="175"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'BMI' }));
+
+      expect(screen.queryByTestId('derived-index-bmi')).not.toBeInTheDocument();
+      expect(screen.getByTestId('derived-index-waistToHeight')).toBeVisible();
+
+      // Same person, later visit: the unticked index stays hidden.
+      firstVisit.unmount();
+      const secondVisit = render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-a"
+          weight="70"
+          height="175"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      expect(screen.queryByTestId('derived-index-bmi')).not.toBeInTheDocument();
+
+      // Another person on the same browser starts from the defaults.
+      secondVisit.unmount();
+      render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-b"
+          weight="70"
+          height="175"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
+    });
+
+    it('stores the hidden indices, so an index added later is shown', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          activeUserId="person-a"
+          derivedIndices={indicesFor(70, 84)}
+        />
+      );
+      fireEvent.click(screen.getByRole('checkbox', { name: 'BMI' }));
+
+      expect(
+        JSON.parse(
+          localStorage.getItem('sparky.hiddenDerivedBodyIndices.person-a') ?? ''
+        )
+      ).toEqual(['bmi']);
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'BMI' }));
+      expect(screen.getByTestId('derived-index-bmi')).toBeVisible();
+    });
+
+    it('shows the numeric BMI without its adult category in pregnancy', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          weight="70"
+          height="175"
+          derivedIndices={computeDerivedBodyIndices({
+            weightKg: 90,
+            heightCm: 175,
+            waistCm: 84,
+            gender: 'female',
+            ageYears: 30,
+            pregnant: true,
+          })}
+        />
+      );
+
+      const bmi = screen.getByTestId('derived-index-bmi');
+      expect(bmi).toHaveTextContent('29.4 kg/m²');
+      expect(bmi).not.toHaveTextContent('Overweight');
+    });
+
+    it('shows a note instead of the estimate when the day has a recorded body fat', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          derivedIndices={indicesFor(70, 84)}
+          hasRecordedBodyFat
+        />
+      );
+      expect(
+        screen.queryByTestId('derived-index-bodyFatEstimate')
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('derived-body-indices')).toHaveTextContent(
+        'This day already has a body fat value'
+      );
+      expect(screen.getByTestId('derived-index-relativeFatMass')).toBeVisible();
+
+      // Only the estimate left ticked: the note stands alone, not beside the
+      // hint to enter measurements.
+      for (const name of [
+        'BMI',
+        'Waist-to-height ratio',
+        'Waist-to-hip ratio',
+        'Relative Fat Mass',
+      ]) {
+        fireEvent.click(screen.getByRole('checkbox', { name }));
+      }
+      expect(screen.getByTestId('derived-body-indices')).not.toHaveTextContent(
+        'Enter weight and height'
+      );
+    });
+
+    it('shows no derived rows without computable inputs', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          derivedIndices={computeDerivedBodyIndices({})}
+        />
+      );
+
+      expect(screen.queryByTestId('derived-index-bmi')).not.toBeInTheDocument();
+      expect(screen.getByTestId('derived-body-indices')).toHaveTextContent(
+        'Enter weight and height'
+      );
+    });
   });
 
   it('hides "Use last" when there is no carried-forward value', () => {

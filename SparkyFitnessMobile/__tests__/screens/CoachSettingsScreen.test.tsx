@@ -1,3 +1,4 @@
+import type { ChatWriteMode } from '@workspace/shared';
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import CoachSettingsScreen from '../../src/screens/CoachSettingsScreen';
@@ -63,6 +64,11 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   }),
 }));
 
+let mockMainMode: string | undefined = 'ask_for_edit_delete';
+jest.mock('../../src/hooks/useChatWriteMode', () => ({
+  useChatWriteMode: () => ({ mode: mockMainMode, save: jest.fn() }),
+}));
+
 const mockUpdateBuiltin = jest.fn();
 let mockCoaches: unknown[] = [];
 let mockBuiltinPending = false;
@@ -117,6 +123,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   mockUpdateBuiltin.mockClear();
+  mockMainMode = 'ask_for_edit_delete';
   mockBuiltinPending = false;
 });
 
@@ -202,5 +209,40 @@ describe('CoachSettingsScreen coach settings', () => {
     renderScreen();
     expect(screen.queryByTestId('picker-Runs on')).toBeNull();
     expect(screen.queryByTestId('picker-Habit to focus on')).toBeNull();
+  });
+});
+
+describe('changes a coach may make', () => {
+  const coach = (writeMode?: ChatWriteMode | null) => ({
+    ...builtin('recovery', true),
+    ...(writeMode !== undefined ? { write_mode: writeMode } : {}),
+  });
+  const picker = () => screen.queryByTestId('picker-Changes to your data');
+
+  it('is left out on a server without the setting', () => {
+    mockCoaches = [coach()];
+    renderScreen();
+    expect(picker()).toBeNull();
+  });
+
+  it('saves the choice, and null for Same as Sparky', () => {
+    mockCoaches = [coach(null)];
+    renderScreen();
+    expect(picker()!.props.value).toBe('same');
+    picker()!.props.onSelect('read_only');
+    picker()!.props.onSelect('same');
+    expect(mockUpdateBuiltin.mock.calls).toEqual([
+      [{ key: 'recovery', body: { write_mode: 'read_only' } }],
+      [{ key: 'recovery', body: { write_mode: null } }],
+    ]);
+  });
+
+  it('explains the coach’s own choice, even when looser than the main one', () => {
+    mockMainMode = 'read_only';
+    mockCoaches = [coach('always_allow')];
+    renderScreen();
+    expect(
+      screen.getByText(/adds, changes and deletes right away/)
+    ).toBeTruthy();
   });
 });

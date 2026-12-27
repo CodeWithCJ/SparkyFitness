@@ -1,5 +1,11 @@
+import { listPostIdsOfUser, lockSocialUser } from './socialRepository.js';
+import { removePostPhotos } from '../services/social/photoService.js';
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import {
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
 import type { MenstruationStatus } from '@workspace/shared';
 import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
 import { isAccountBanned } from '../utils/accountBan.js';
@@ -68,10 +74,10 @@ async function findUserByEmail(email: string) {
     client.release();
   }
 }
-async function findUserById(userId: string) {
+async function findUserById(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for finding user by ID (authentication/admin)
-  try {
-    const result = await client.query(
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query(
       `SELECT u.id, u.email, u.role, u.created_at, p.full_name,
               tf.secret as mfa_secret,
               u.two_factor_enabled,
@@ -86,9 +92,7 @@ async function findUserById(userId: string) {
       [userId]
     );
     return result.rows[0];
-  } finally {
-    client.release();
-  }
+  });
 }
 /**
  * Loads only identity fields needed to establish an authenticated request.
@@ -305,16 +309,14 @@ async function updateUserEmail(userId: string, newEmail: string) {
     client.release();
   }
 }
-async function getUserRole(userId: string) {
+async function getUserRole(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for getting user role (admin check)
-  try {
-    const result = await client.query('SELECT role FROM "user" WHERE id = $1', [
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query('SELECT role FROM "user" WHERE id = $1', [
       userId,
     ]);
     return result.rows[0] ? result.rows[0].role : null;
-  } finally {
-    client.release();
-  }
+  });
 }
 async function updateUserRole(userId: string, role: string) {
   const client = await getSystemClient(); // System client for updating user role (admin operation)
@@ -499,7 +501,8 @@ async function getAllUsers(
         u.last_login_at,
         u.mfa_totp_enabled,
         u.mfa_email_enabled,
-        p.full_name
+        p.full_name,
+        public.is_restricted_child(u.id) AS is_child
       FROM "user" u
       LEFT JOIN profiles p ON u.id = p.id
     `;
@@ -522,6 +525,10 @@ async function deleteUser(userId: string) {
   const client = await getSystemClient(); // System client for deleting user (admin operation)
   try {
     await client.query('BEGIN'); // Start transaction for atomicity
+    // Their Social posts cascade with the account; the pictures are files. The
+    // lock keeps a post from being added between this read and the delete.
+    await lockSocialUser(client, userId, 'exclusive');
+    const socialPostIds = await listPostIdsOfUser(client, userId);
     // Everything the user owns goes with them. Diary entries belonging to other
     // users survive because the library foreign keys null their pointer instead
     // of cascading; the entry carries its own snapshot of name and nutrition.
@@ -530,6 +537,7 @@ async function deleteUser(userId: string) {
       [userId]
     );
     await client.query('COMMIT');
+    await removePostPhotos(socialPostIds);
     return result.rowCount > 0;
   } catch (error) {
     await client.query('ROLLBACK');

@@ -3,6 +3,10 @@ import {
   getSystemClient,
   signedInUserIdOr,
 } from '../db/poolManager.js';
+import {
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
 import { encrypt, decrypt, ENCRYPTION_KEY } from '../security/encryption.js';
 import { log } from '../config/logging.js';
 import {
@@ -93,11 +97,15 @@ async function upsertAiServiceSetting(
     client.release();
   }
 }
-async function getAiServiceSettingForBackend(id: string, userId: string) {
+async function getAiServiceSettingForBackend(
+  id: string,
+  userId: string,
+  options?: QueryDeadlineOptions
+) {
   const client = await getClient(userId); // User-specific operation
-  try {
+  return runReadOnlyWithDeadline(client, options, async (query) => {
     // Try to get setting (can be user-specific or global)
-    const result = await client.query(
+    const result = await query(
       'SELECT * FROM ai_service_settings WHERE id = $1 AND is_active = TRUE',
       [id]
     );
@@ -126,9 +134,7 @@ async function getAiServiceSettingForBackend(id: string, userId: string) {
       `Retrieved AI service setting ${id} (source: ${source}) for user ${userId}`
     );
     return { ...setting, api_key: decryptedApiKey, source };
-  } finally {
-    client.release();
-  }
+  });
 }
 // Decrypt-and-return a single setting WITHOUT the `is_active = TRUE` filter that
 // getAiServiceSettingForBackend applies — the connection test must work for an
@@ -244,18 +250,21 @@ async function getAiServiceSettingsByUserId(accountUserId: string) {
     client.release();
   }
 }
-async function getActiveAiServiceSetting(accountUserId: string) {
+async function getActiveAiServiceSetting(
+  accountUserId: string,
+  options?: QueryDeadlineOptions
+) {
   const userId = signedInUserIdOr(accountUserId);
   const client = await getClient(userId); // User-specific operation
-  try {
+  return runReadOnlyWithDeadline(client, options, async (query) => {
     // Priority 0: check if user has active_ai_service_id in user_preferences
-    const prefResult = await client.query(
+    const prefResult = await query(
       'SELECT active_ai_service_id FROM user_preferences WHERE user_id = $1',
       [userId]
     );
     if (prefResult.rows.length > 0 && prefResult.rows[0].active_ai_service_id) {
       const activeId = prefResult.rows[0].active_ai_service_id;
-      const settingResult = await client.query(
+      const settingResult = await query(
         `SELECT ai.id, ai.service_name, ai.service_type, ai.custom_url, ai.is_active, ai.model_name, ai.is_public, ai.system_prompt, ai.user_id, ai.chat_tool_profile, ai.reasoning_effort, ai.supports_audio_input, ai.request_timeout_seconds, u.name as creator_name
          FROM ai_service_settings ai
          LEFT JOIN public."user" u ON ai.user_id = u.id
@@ -274,7 +283,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
     }
 
     // Priority 1: User-specific active setting
-    const userResult = await client.query(
+    const userResult = await query(
       'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, request_timeout_seconds FROM ai_service_settings WHERE is_active = TRUE AND is_public = FALSE AND user_id = $1 ORDER BY created_at DESC LIMIT 1',
       [userId]
     );
@@ -287,7 +296,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
       return { ...setting, source: 'user' };
     }
     // Priority 2: Database global active setting
-    const globalResult = await client.query(
+    const globalResult = await query(
       'SELECT id, service_name, service_type, custom_url, is_active, model_name, is_public, system_prompt, user_id, chat_tool_profile, reasoning_effort, supports_audio_input, request_timeout_seconds FROM ai_service_settings WHERE is_active = TRUE AND is_public = TRUE ORDER BY created_at DESC LIMIT 1',
       []
     );
@@ -301,9 +310,7 @@ async function getActiveAiServiceSetting(accountUserId: string) {
     }
     log('debug', `No active AI service setting found for user ${userId}`);
     return null;
-  } finally {
-    client.release();
-  }
+  });
 }
 // Resolves the AI service to use for vision tasks (food-photo, label scan).
 // The existing active/default service is the text default; vision falls back to

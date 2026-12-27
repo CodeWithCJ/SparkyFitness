@@ -1,3 +1,5 @@
+import { useChatWriteMode } from '@/hooks/AI/useChatWriteMode';
+import { CoachWriteModeSelect } from './CoachWriteModeSelect';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, X } from 'lucide-react';
@@ -304,6 +306,12 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
     coach?.rules.rules.length ? coach.rules.rules : [newRule()]
   );
   const [aiRule, setAiRule] = useState(coach?.ai_rule ?? '');
+  const [writeMode, setWriteMode] = useState(coach?.write_mode ?? null);
+  // The coach can refresh while the dialog is open, so comparing with it would
+  // read a change made elsewhere as one made here.
+  const [writeModeEdited, setWriteModeEdited] = useState(false);
+  // Undefined on a server without the setting.
+  const { mode: mainMode } = useChatWriteMode();
 
   const canSave =
     name.trim().length > 0 &&
@@ -320,6 +328,9 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
       rules: { version: 1 as const, rules: mode === 'rules' ? rules : [] },
       ai_rule: mode === 'ai_judge' ? aiRule.trim() : null,
       enabled: coach?.enabled ?? true,
+      // Only when changed here, so an older draft cannot undo a stricter
+      // choice made elsewhere in the meantime.
+      ...(writeModeEdited ? { write_mode: writeMode } : {}),
     };
     const done = { onSuccess: () => onOpenChange(false) };
     if (coach?.id) update.mutate({ id: coach.id, body }, done);
@@ -393,6 +404,17 @@ export function CoachEditorDialog({ open, onOpenChange, coach }: Props) {
               })}
             </div>
           </div>
+
+          {(coach ? coach.write_mode !== undefined : mainMode) && (
+            <CoachWriteModeSelect
+              id="coach-write-mode"
+              value={writeMode}
+              onChange={(next) => {
+                setWriteMode(next);
+                setWriteModeEdited(true);
+              }}
+            />
+          )}
 
           <div className="space-y-2">
             <Label>{t('coaches.editor.when', 'When it should speak up')}</Label>

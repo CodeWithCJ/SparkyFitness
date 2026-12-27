@@ -9,6 +9,7 @@ import {
   buildSearchSummaryFood,
   hasCoreNutrition,
 } from '../foodProviders/per100gMapper.js';
+import { enrichRows } from '../foodProviders/enrichRows.js';
 import {
   detailCache,
   resolveCacheScope,
@@ -176,52 +177,24 @@ export async function searchFoodInfo(
 
   const items = Array.isArray(results) ? results : [];
   const scope = resolveCacheScope(ctx);
-  const topItems = items.slice(0, 5);
-  const restItems = items.slice(5);
+  const cachedFood = (item: FoodInfoSearchItem) =>
+    detailCache.get<MappedProviderFood>('food-info', scope, String(item.id));
+  const summaryFood = (item: FoodInfoSearchItem) =>
+    buildSearchSummaryFood({
+      providerType: 'food-info',
+      externalId: String(item.id),
+      name: item.description,
+      brand: null,
+    });
 
-  const enrichedTop: MappedProviderFood[] = await Promise.all(
-    topItems.map(async (item) => {
-      const idStr = String(item.id);
-      const cached = detailCache.get<MappedProviderFood>(
-        'food-info',
-        scope,
-        idStr
-      );
-      if (cached) return cached;
-      try {
-        const detail = await getFoodInfoDetails(ctx, idStr);
-        if (detail) return detail;
-      } catch {
-        // Fall back to summary
-      }
-      return buildSearchSummaryFood({
-        providerType: 'food-info',
-        externalId: idStr,
-        name: item.description,
-        brand: null,
-      });
-    })
+  const foods: MappedProviderFood[] = await enrichRows(
+    items,
+    async (item) =>
+      cachedFood(item) ??
+      (await getFoodInfoDetails(ctx, String(item.id))) ??
+      summaryFood(item),
+    (item) => cachedFood(item) ?? summaryFood(item)
   );
-
-  const restMapped = restItems.map((item) => {
-    const idStr = String(item.id);
-    const cached = detailCache.get<MappedProviderFood>(
-      'food-info',
-      scope,
-      idStr
-    );
-    return (
-      cached ||
-      buildSearchSummaryFood({
-        providerType: 'food-info',
-        externalId: idStr,
-        name: item.description,
-        brand: null,
-      })
-    );
-  });
-
-  const foods = [...enrichedTop, ...restMapped];
 
   return {
     foods,

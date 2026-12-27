@@ -333,6 +333,14 @@ router.post('/', async (req, res, next) => {
       });
     }
     const authenticatedUserId = req.authenticatedUserId || req.userId;
+    if (parsed.data.client_id) {
+      const stored = await journalService.findReplayedJournalEntry(
+        req.userId,
+        authenticatedUserId,
+        parsed.data.client_id
+      );
+      if (stored) return res.status(200).json(stored);
+    }
     const entry = await journalService.createJournalEntry(
       req.userId,
       authenticatedUserId,

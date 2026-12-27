@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import type { MealCopyRequest } from '@workspace/shared';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import meals from '../models/foodEntryMealRepository.js';
-import { getFoodEntriesByDate } from '../models/foodEntry.js';
+import { deleteFoodEntry, getFoodEntriesByDate } from '../models/foodEntry.js';
 import { getClient } from '../db/poolManager.js';
 import {
-  copyFoodEntries,
   getFoodEntryMealWithComponents,
   updateFoodEntryMeal,
 } from '../services/foodEntryService.js';
@@ -44,7 +44,10 @@ describe.runIf(configured)('same-account meal copies', () => {
     await pool.query(`CREATE SCHEMA ${schema}`);
     await pool.query(`
       CREATE TABLE food_entry_meals (LIKE public.food_entry_meals INCLUDING DEFAULTS);
-      CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS);
+      -- Copy the production CHECKs too. In particular, a NULL serving size
+      -- is valid but turning it into zero must fail here just as it does in production.
+      CREATE TABLE food_entries (LIKE public.food_entries INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+      CREATE TABLE meal_copy_operations (LIKE public.meal_copy_operations INCLUDING ALL);
       CREATE TABLE meal_types (LIKE public.meal_types INCLUDING DEFAULTS);
       CREATE TABLE user_meal_visibilities (LIKE public.user_meal_visibilities);
       CREATE TABLE foods (LIKE public.foods INCLUDING DEFAULTS);
@@ -83,8 +86,20 @@ describe.runIf(configured)('same-account meal copies', () => {
     }
   });
 
-  const copy = (targetDate = '2026-10-02') =>
-    copyFoodEntries(owner, owner, '2026-10-01', type, targetDate, type);
+  const meal = (targetDates = ['2026-10-02']) => ({
+    kind: 'meal' as const,
+    sourceDate: '2026-10-01',
+    client_id: randomUUID(),
+    expectedOwnerId: owner,
+    sourceMealTypeId: type,
+    targetMealTypeId: type,
+    targetDates,
+    useCurrentTime: false,
+  });
+  const batch = (selection: MealCopyRequest) =>
+    createOrReplayMealCopy(owner, owner, selection);
+  const defaultMeal = meal();
+  const copy = () => batch(defaultMeal);
   const groups = async () =>
     (
       await pool.query<{
@@ -123,7 +138,11 @@ describe.runIf(configured)('same-account meal copies', () => {
       group_quantity: index + 1,
     }));
     expect(await entries()).toEqual(expectedEntries);
-    expect(await retry()).toEqual([]);
+    expect(await retry()).toEqual({
+      copied: 1,
+      skippedEmpty: 0,
+      replayed: true,
+    });
     expect(await entries()).toEqual(expectedEntries);
     expect(await groups()).toEqual(rows);
   }
@@ -148,21 +167,16 @@ describe.runIf(configured)('same-account meal copies', () => {
     try {
       vi.setSystemTime(new Date('2026-10-03T03:44:13Z'));
       const copyNow = () =>
-        copyFoodEntries(
-          owner,
-          owner,
-          '2026-10-01',
-          type,
-          '2026-10-02',
-          type,
-          true,
-          'America/Los_Angeles'
-        );
+        batch({
+          ...defaultMeal,
+          useCurrentTime: true,
+          copyTimezone: 'America/Los_Angeles',
+        });
       // A failed attempt must leave no group behind even if the next copy
       // uses a different clock minute and cannot match the earlier time.
       await checkRollback(copyNow);
       vi.advanceTimersByTime(60_000);
-      expect(await copyNow()).toHaveLength(2);
+      expect(await copyNow()).toMatchObject({ copied: 1, replayed: false });
       const { rows } = await pool.query(`
         SELECT m.entry_time AS group_time, e.entry_time AS food_time
         FROM food_entries e JOIN food_entry_meals m ON m.id = e.food_entry_meal_id
@@ -177,6 +191,18 @@ describe.runIf(configured)('same-account meal copies', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('preserves unknown and fractional serving sizes in meal copies', async () => {
+    await pool.query(`
+      UPDATE food_entries SET serving_size = CASE WHEN quantity = 2 THEN 2.5 END
+    `);
+    await copy();
+    const { rows } = await pool.query(`
+      SELECT serving_size::float8 FROM food_entries
+      WHERE entry_date = '2026-10-02' ORDER BY quantity
+    `);
+    expect(rows).toEqual([{ serving_size: null }, { serving_size: 2.5 }]);
   });
 
   it('copies stored allergens and traces, preserving empty lists and the legacy null fallback', async () => {
@@ -452,69 +478,519 @@ describe.runIf(configured)('same-account meal copies', () => {
 
   it('rolls back groups when the food insert fails', async () => {
     await checkRollback();
-    expect(await copy()).toHaveLength(2);
+    expect(await copy()).toMatchObject({ copied: 1, replayed: false });
     await checkCopyAndRetry();
   });
 
-  it('appends after a matching group committed between BEGIN and the destination read', async () => {
-    const read = meals.getFoodEntryMealsByDate;
-    vi.spyOn(meals, 'getFoodEntryMealsByDate').mockImplementationOnce(
-      async (...args) => {
-        // This independent diary write does not take the copy lock.
-        await pool.query(
-          `
+  it('preserves cooked weights and keeps matching existing groups separate', async () => {
+    await pool.query(
+      'UPDATE food_entries SET cooked_quantity = 300 WHERE quantity = 1'
+    );
+    await pool.query(
+      `
         INSERT INTO food_entry_meals
           (user_id, entry_date, name, created_by_user_id, updated_by_user_id,
            meal_type_id, entry_time, quantity, unit)
         VALUES ($1, '2026-10-02', 'Shake', $1, $1, $2, '08:00', 1, 'cup')`,
-          [owner, type]
-        );
-        return read(...args);
-      }
+      [owner, type]
     );
-    expect(await copy()).toHaveLength(2);
-    await checkCopyAndRetry();
+    await copy();
+    expect(await groups()).toHaveLength(3);
+    const { rows } = await pool.query(`
+      SELECT cooked_quantity::int AS weight FROM food_entries
+      WHERE entry_date = '2026-10-02' ORDER BY quantity`);
+    expect(rows).toEqual([{ weight: 300 }, { weight: null }]);
   });
 
-  it.each(['2026-10-02', '20261002'])(
-    'serializes a second copy targeting %s while the first has uncommitted groups',
-    async (secondDate) => {
-      // SHARE lets both calls read the source but holds the first bulk INSERT
-      // after group creation. Without serialization both inserts reach the gate.
-      const gate = await pool.connect();
-      const running: Promise<unknown[]>[] = [];
-      const waitForBlocked = (count: number) =>
-        vi.waitFor(
-          async () => {
-            const result = await pool.query(
-              `
-        SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE application_name = $1 AND cardinality(pg_blocking_pids(pid)) > 0`,
-              [schema]
-            );
-            expect(result.rows[0].n).toBe(count);
-          },
-          { timeout: 4000 }
-        );
+  it('serializes independent copies into the same destination', async () => {
+    // SHARE lets both calls read the source but holds the first bulk INSERT
+    // after group creation. Without serialization both inserts reach the gate.
+    const gate = await pool.connect();
+    const running: ReturnType<typeof batch>[] = [];
+    const waitForWriter = (lock: 'relation' | 'advisory', blocker: number) =>
+      vi.waitFor(
+        async () => {
+          const { rows } = await pool.query<{ pid: number }>(
+            `SELECT l.pid
+             FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+             WHERE a.application_name = $1 AND NOT l.granted
+               AND l.locktype = $2
+               AND (l.locktype <> 'relation' OR l.relation = 'food_entries'::regclass)
+               AND $3::int = ANY(pg_blocking_pids(l.pid))`,
+            [schema, lock, blocker]
+          );
+          expect(rows).toHaveLength(1);
+          return rows[0]!.pid;
+        },
+        { timeout: 4000 }
+      );
+    const startCopy = () => {
+      const pending = batch(meal());
+      running.push(pending);
+      // Report a rejection through the awaited results even if the gate is closed.
+      void pending.catch(() => {});
+    };
+    try {
+      await gate.query('BEGIN');
+      await gate.query('LOCK TABLE food_entries IN SHARE MODE');
+      const { rows } = await gate.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid'
+      );
+      startCopy();
+      const firstWriter = await waitForWriter('relation', rows[0]!.pid);
+      startCopy();
+      // Without the destination lock both writers wait directly on the gate.
+      await waitForWriter('advisory', firstWriter);
+    } finally {
+      await gate.query('ROLLBACK');
+      gate.release();
+      await Promise.allSettled(running);
+    }
+    const results = await Promise.all(running);
+    expect(results.map((result) => result.replayed)).toEqual([false, false]);
+    expect(await groups()).toHaveLength(4);
+    expect(await entries()).toHaveLength(4);
+  }, 15000);
+
+  describe('atomic selections', () => {
+    const day = (mealTypeIds?: string[]) => ({
+      kind: 'day' as const,
+      sourceDate: '2026-10-01',
+      targetDate: '2026-10-02',
+      client_id: randomUUID(),
+      expectedOwnerId: owner,
+      mealTypeIds,
+    });
+    const destination = async () =>
+      (
+        await pool.query(`
+        SELECT (SELECT count(*)::int FROM food_entries WHERE entry_date <> '2026-10-01') AS foods,
+               (SELECT count(*)::int FROM food_entry_meals WHERE entry_date <> '2026-10-01') AS groups,
+               (SELECT count(*)::int FROM meal_copy_operations) AS receipts
+    `)
+      ).rows[0];
+    async function addType() {
+      const id = randomUUID();
+      await pool.query(
+        "INSERT INTO meal_types (id,name,user_id) VALUES ($1,'Breakfast',$2)",
+        [id, owner]
+      );
+      return id;
+    }
+
+    it('copies 3 and then 8 breakfast rows an hour apart and deletes only 3 copies', async () => {
+      const { rows } = await pool.query<{ id: string }>(
+        `
+        INSERT INTO food_entries (user_id,meal_type_id,entry_date,food_id,unit,quantity,entry_time)
+        SELECT $1,$2,'2026-10-01',$3,'g',n,'06:30' FROM generate_series(1,13) n RETURNING id`,
+        [owner, type, foods[0]]
+      );
+      const ids = rows.map((row) => row.id);
+      const selection = {
+        kind: 'entries' as const,
+        client_id: randomUUID(),
+        expectedOwnerId: owner,
+        sourceDate: '2026-10-01',
+        targetDate: '2026-10-02',
+        targetMealTypeId: type,
+        useCurrentTime: true,
+        copyTimezone: 'America/Los_Angeles',
+        foodEntryIds: ids.slice(0, 3),
+        loggedMealIds: [],
+      };
+      vi.useFakeTimers({ toFake: ['Date'] });
       try {
-        await gate.query('BEGIN');
-        await gate.query('LOCK TABLE food_entries IN SHARE MODE');
-        for (const targetDate of ['2026-10-02', secondDate]) {
-          const pending = copy(targetDate);
-          running.push(pending);
-          // Report a rejection through the awaited results even if the gate is closed.
-          void pending.catch(() => {});
-          await waitForBlocked(running.length);
+        vi.setSystemTime(new Date('2026-10-02T17:45:00Z'));
+        expect((await batch(selection)).copied).toBe(3);
+        vi.advanceTimersByTime(3600000);
+        expect(
+          (
+            await batch({
+              ...selection,
+              foodEntryIds: ids.slice(0, 3).reverse(),
+            })
+          ).replayed
+        ).toBe(true);
+        const next = { ...selection, foodEntryIds: ids.slice(3, 11) };
+        await expect(batch(next)).rejects.toMatchObject({ statusCode: 409 });
+        expect((await batch({ ...next, client_id: randomUUID() })).copied).toBe(
+          8
+        );
+        expect(
+          (
+            await pool.query(`SELECT entry_time,array_agg(quantity::int ORDER BY quantity) AS amounts
+            FROM food_entries WHERE entry_date='2026-10-02' GROUP BY entry_time ORDER BY entry_time`)
+          ).rows
+        ).toEqual([
+          { entry_time: '10:45:00', amounts: [1, 2, 3] },
+          { entry_time: '11:45:00', amounts: [4, 5, 6, 7, 8, 9, 10, 11] },
+        ]);
+        expect(await destination()).toEqual({
+          foods: 11,
+          groups: 0,
+          receipts: 2,
+        });
+        const mistakes = await pool.query<{ id: string }>(`
+          SELECT id FROM food_entries WHERE entry_date='2026-10-02'
+          AND quantity IN (2, 5, 9)`);
+        for (const row of mistakes.rows) {
+          expect(await deleteFoodEntry(row.id, owner)).toBe(true);
         }
+        const remaining = await pool.query(`
+          SELECT array_agg(quantity::int ORDER BY quantity) AS amounts
+          FROM food_entries WHERE entry_date='2026-10-02'`);
+        expect(remaining.rows[0].amounts).toEqual([1, 3, 4, 6, 7, 8, 10, 11]);
+        const originals = await pool.query(`
+          SELECT id FROM food_entries WHERE entry_date='2026-10-01'
+          AND food_entry_meal_id IS NULL ORDER BY quantity`);
+        expect(originals.rows).toEqual(rows);
       } finally {
-        await gate.query('ROLLBACK');
-        gate.release();
-        await Promise.allSettled(running);
+        vi.useRealTimers();
       }
-      const results = await Promise.all(running);
-      expect(results.map((rows) => rows.length)).toEqual([2, 0]);
-      await checkCopyAndRetry();
-    },
-    15000
-  );
+    });
+
+    it.each([
+      ['2026-10-01', '2026-10-03'],
+      ['2026-10-03', '2026-10-03'],
+      ['2026-10-03', '2026-10-01'],
+    ])(
+      'rejects a logged meal from %s when its parent is on October 1 and its second ingredient is on %s',
+      async (sourceDate, secondDate) => {
+        const {
+          rows: [parent],
+        } = await pool.query<{ id: string }>(
+          'SELECT id FROM food_entry_meals LIMIT 1'
+        );
+        await pool.query(
+          `UPDATE food_entries
+              SET food_entry_meal_id = $1,
+                  entry_date = CASE WHEN food_id = $2 THEN $3::date ELSE $4::date END`,
+          [parent.id, foods[1], secondDate, sourceDate]
+        );
+        const {
+          rows: [standalone],
+        } = await pool.query<{ id: string }>(
+          `INSERT INTO food_entries (user_id, meal_type_id, entry_date, food_id, unit, quantity)
+           VALUES ($1, $2, $3, $4, 'g', 10) RETURNING id`,
+          [owner, type, sourceDate, foods[0]]
+        );
+        const selection = {
+          kind: 'entries' as const,
+          client_id: randomUUID(),
+          expectedOwnerId: owner,
+          sourceDate,
+          targetDate: '2026-10-02',
+          targetMealTypeId: type,
+          useCurrentTime: false,
+          foodEntryIds: [standalone.id],
+          loggedMealIds: [parent.id],
+        };
+        const before = await destination();
+        await expect(batch(selection)).rejects.toMatchObject({
+          statusCode: 409,
+        });
+        expect(await destination()).toEqual(before);
+
+        // Repair the source and retry the same key. The failed batch must not
+        // have committed either the standalone food or a success receipt.
+        await pool.query(
+          'UPDATE food_entry_meals SET entry_date = $1 WHERE id = $2',
+          [sourceDate, parent.id]
+        );
+        await pool.query(
+          'UPDATE food_entries SET entry_date = $1 WHERE food_entry_meal_id = $2',
+          [sourceDate, parent.id]
+        );
+        expect(await batch(selection)).toEqual({
+          copied: 2,
+          skippedEmpty: 0,
+          replayed: false,
+        });
+        expect((await batch(selection)).replayed).toBe(true);
+        const result = await pool.query(`
+        SELECT count(*)::int AS foods, count(food_entry_meal_id)::int AS ingredients
+        FROM food_entries WHERE entry_date = '2026-10-02'`);
+        expect(result.rows).toEqual([{ foods: 3, ingredients: 2 }]);
+      }
+    );
+
+    it('requires complete logged meals and rolls back a missing or mismatched selection', async () => {
+      const {
+        rows: [group],
+      } = await pool.query(
+        'SELECT id,food_entry_meal_id FROM food_entries LIMIT 1'
+      );
+      await pool.query('UPDATE food_entries SET food_entry_meal_id=$1', [
+        group.food_entry_meal_id,
+      ]);
+      const selection = {
+        kind: 'entries' as const,
+        client_id: randomUUID(),
+        expectedOwnerId: owner,
+        sourceDate: '2026-10-01',
+        targetDate: '2026-10-02',
+        targetMealTypeId: type,
+        useCurrentTime: false,
+        foodEntryIds: [],
+        loggedMealIds: [group.food_entry_meal_id],
+      };
+      for (const change of [
+        { foodEntryIds: [group.id] },
+        { foodEntryIds: [randomUUID()] },
+        { sourceDate: '2026-10-03' },
+      ]) {
+        await expect(batch({ ...selection, ...change })).rejects.toMatchObject({
+          statusCode: 409,
+        });
+      }
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      expect((await batch(selection)).copied).toBe(1);
+      expect(await destination()).toEqual({ foods: 2, groups: 1, receipts: 1 });
+    });
+
+    it('rejects a changed diary even before the first meal copy reaches the server', async () => {
+      await expect(
+        batch({ ...meal(), expectedOwnerId: randomUUID() })
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        code: 'DIARY_OWNER_CHANGED',
+      });
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+    });
+
+    it('preserves linked and retired food snapshots across three days and a replay', async () => {
+      // A retained diary entry can have a stale variant after its food is
+      // deleted. Both entries still carry the labels recorded at log time.
+      const variant = randomUUID();
+      await pool.query(`UPDATE food_entries SET food_id = NULL, calories = 120, serving_size = NULL,
+        allergens = ARRAY['milk'], traces = ARRAY[]::text[] WHERE quantity = 1`);
+      await pool.query(
+        `UPDATE food_entries SET variant_id = $1, calories = 200, serving_size = 2.5,
+          allergens = ARRAY['soy', 'wheat'], traces = ARRAY['sesame'] WHERE quantity = 2`,
+        [variant]
+      );
+
+      const dates = ['2026-10-02', '2026-10-03', '2026-10-04'];
+      const selection = meal(dates);
+      const expected = dates.flatMap((day) => [
+        {
+          day,
+          food_id: null,
+          variant_id: null,
+          calories: 120,
+          serving_size: null,
+          allergens: ['milk'],
+          traces: [],
+        },
+        {
+          day,
+          food_id: foods[1],
+          variant_id: variant,
+          calories: 200,
+          serving_size: 2.5,
+          allergens: ['soy', 'wheat'],
+          traces: ['sesame'],
+        },
+      ]);
+      for (const replayed of [false, true]) {
+        expect(await batch(selection)).toEqual({
+          copied: 3,
+          skippedEmpty: 0,
+          replayed,
+        });
+        const { rows } = await pool.query(`
+          SELECT entry_date::text AS day, food_id, variant_id, calories::int,
+                 serving_size::float8, allergens, traces
+          FROM food_entries WHERE entry_date <> '2026-10-01'
+          ORDER BY entry_date, quantity
+        `);
+        expect(rows).toEqual(expected);
+        expect(await destination()).toEqual({
+          foods: 6,
+          groups: 6,
+          receipts: 1,
+        });
+      }
+    });
+
+    it('rolls back the last of 31 days including all groups and the receipt, then retries', async () => {
+      const selection = meal(
+        Array.from(
+          { length: 31 },
+          (_, i) => '2026-12-' + String(i + 1).padStart(2, '0')
+        )
+      );
+      await pool.query(
+        "ALTER TABLE food_entries ADD CONSTRAINT reject_last CHECK(entry_date <> '2026-12-31')"
+      );
+      await expect(batch(selection)).rejects.toThrow(/reject_last/);
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      await pool.query('ALTER TABLE food_entries DROP CONSTRAINT reject_last');
+      expect(await batch(selection)).toEqual({
+        copied: 31,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({
+        foods: 62,
+        groups: 62,
+        receipts: 1,
+      });
+      expect(
+        await batch({
+          ...selection,
+          targetDates: [...selection.targetDates].reverse(),
+        })
+      ).toEqual({ copied: 31, skippedEmpty: 0, replayed: true });
+      expect(await destination()).toEqual({
+        foods: 62,
+        groups: 62,
+        receipts: 1,
+      });
+    }, 30_000);
+
+    it('rolls back if the second populated meal fails, keeping same-name categories distinct on retry', async () => {
+      const other = await addType();
+      await pool.query(
+        `INSERT INTO food_entries (user_id,meal_type_id,entry_date,unit,quantity,food_id)
+        VALUES ($1,$2,'2026-10-01','cup',2,$3)`,
+        [owner, other, foods[0]]
+      );
+      const selection = day([type, other]);
+      const last = [type, other].sort()[1];
+      await pool.query(
+        `ALTER TABLE food_entries ADD CONSTRAINT reject_second CHECK(entry_date <> '2026-10-02' OR meal_type_id <> '${last}')`
+      );
+      await expect(batch(selection)).rejects.toThrow(/reject_second/);
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      await pool.query(
+        'ALTER TABLE food_entries DROP CONSTRAINT reject_second'
+      );
+      expect(await batch(selection)).toEqual({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({ foods: 3, groups: 2, receipts: 1 });
+      const result = await pool.query(
+        "SELECT meal_type_id, variant_id FROM food_entries WHERE entry_date='2026-10-02' AND food_entry_meal_id IS NULL"
+      );
+      expect(result.rows).toEqual([{ meal_type_id: other, variant_id: null }]);
+      expect(await batch(day())).toEqual({
+        copied: 2,
+        skippedEmpty: 0,
+        replayed: false,
+      });
+      expect(await destination()).toEqual({ foods: 6, groups: 4, receipts: 2 });
+    });
+
+    it('counts valid empty meals and replays the original counts after the source changes', async () => {
+      const other = await addType();
+      const selection = day([other, type]);
+      expect(await batch(selection)).toEqual({
+        copied: 1,
+        skippedEmpty: 1,
+        replayed: false,
+      });
+      const empty = day([other]);
+      expect(await batch(empty)).toEqual({
+        copied: 0,
+        skippedEmpty: 1,
+        replayed: false,
+      });
+      await pool.query(
+        'UPDATE food_entries SET meal_type_id=$1 WHERE entry_date=$2',
+        [other, selection.sourceDate]
+      );
+      expect(await batch(empty)).toEqual({
+        copied: 0,
+        skippedEmpty: 1,
+        replayed: true,
+      });
+      await pool.query('DELETE FROM meal_types WHERE id=$1', [type]);
+      expect(await batch({ ...selection, mealTypeIds: [type, other] })).toEqual(
+        { copied: 1, skippedEmpty: 1, replayed: true }
+      );
+      expect(await destination()).toEqual({ foods: 2, groups: 2, receipts: 2 });
+    });
+
+    it('distinguishes an unknown meal from an empty one and a changed request from a retry', async () => {
+      await expect(batch(day([type, randomUUID()]))).rejects.toMatchObject({
+        statusCode: 400,
+      });
+      await expect(
+        batch({ ...meal(), targetMealTypeId: randomUUID() })
+      ).rejects.toMatchObject({ statusCode: 400 });
+      expect(await destination()).toEqual({ foods: 0, groups: 0, receipts: 0 });
+      const selection = meal();
+      await batch(selection);
+      await expect(
+        batch({ ...selection, targetDates: ['2026-11-01'] })
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(await destination()).toEqual({ foods: 2, groups: 2, receipts: 1 });
+    });
+
+    it('keeps the original minute on replay and creates a new serving for a new key', async () => {
+      const selection = {
+        ...meal(),
+        useCurrentTime: true,
+        copyTimezone: 'America/Los_Angeles',
+      };
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-10-02T17:45:00Z'));
+        await batch(selection);
+        vi.advanceTimersByTime(60_000);
+        expect((await batch(selection)).replayed).toBe(true);
+        await batch({ ...selection, client_id: randomUUID() });
+        const { rows } =
+          await pool.query(`SELECT m.entry_time, e.entry_time AS food_time
+        FROM food_entries e JOIN food_entry_meals m ON e.food_entry_meal_id=m.id
+        WHERE e.entry_date='2026-10-02' ORDER BY e.entry_time`);
+        expect(rows).toEqual(
+          ['10:45:00', '10:45:00', '10:46:00', '10:46:00'].map((time) => ({
+            entry_time: time,
+            food_time: time,
+          }))
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps 100 g and 170 g shakes distinct at the same time, even with a matching food and variant', async () => {
+      await pool.query('DELETE FROM food_entries WHERE quantity=2');
+      await pool.query('UPDATE food_entries SET quantity=100');
+      await batch(meal());
+      await pool.query(
+        "UPDATE food_entries SET quantity=170 WHERE entry_date='2026-10-01'"
+      );
+      const request = meal();
+      await batch(request);
+      await batch(request);
+      const { rows } =
+        await pool.query(`SELECT count(DISTINCT food_entry_meal_id)::int AS groups, sum(quantity)::int AS grams
+        FROM food_entries WHERE entry_date='2026-10-02'`);
+      expect(rows).toEqual([{ groups: 2, grams: 270 }]);
+    });
+
+    it('serializes concurrent retries and independent copies in opposite date order', async () => {
+      const selection = meal(['2026-10-02', '2026-10-03']);
+      const reversed = {
+        ...selection,
+        targetDates: [...selection.targetDates].reverse(),
+      };
+      const results = await Promise.all([
+        batch(selection),
+        batch(reversed),
+        batch({ ...reversed, client_id: randomUUID() }),
+      ]);
+      expect(results.map((r) => r.replayed).sort()).toEqual([
+        false,
+        false,
+        true,
+      ]);
+      expect(await destination()).toEqual({ foods: 8, groups: 8, receipts: 2 });
+    });
+  });
 });

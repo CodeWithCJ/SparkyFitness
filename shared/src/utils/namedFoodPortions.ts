@@ -357,3 +357,15 @@ export function canAddFoodUnit({
   if (!saved || !ownerId || !viewerId) return true;
   return ownerId === viewerId;
 }
+
+/**
+ * An amount in a new unit, restated in a unit the food already has, for someone
+ * who may not add units to it. `factor` is how many of the existing unit make
+ * one of the new one.
+ */
+export function quantityInExistingUnit(
+  quantity: number,
+  factor: number
+): number {
+  return Math.round(quantity * factor * 1000) / 1000;
+}

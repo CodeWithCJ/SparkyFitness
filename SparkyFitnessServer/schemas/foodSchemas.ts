@@ -3,7 +3,11 @@ import {
   NormalizedFoodSchema,
   barcodeLookupResponseSchema,
 } from '@workspace/shared';
-export { FoodVariantSchema, NormalizedFoodSchema } from '@workspace/shared';
+export {
+  FoodVariantSchema,
+  NormalizedFoodSchema,
+  mealCopyRequestSchema,
+} from '@workspace/shared';
 export type { FoodVariant, NormalizedFood } from '@workspace/shared';
 export const PaginationSchema = z.object({
   // Some providers (e.g. Open Food Facts' legacy cgi/search.pl endpoint) report

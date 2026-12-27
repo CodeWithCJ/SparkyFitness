@@ -53,6 +53,8 @@ import {
   SafeLibraryHub,
   SafeRecipeImport,
   SafeRecipeSourceImport,
+  SafeCookMode,
+  SafeShoppingList,
   SafeMealPlans,
   SafeImmunizationForm,
   SafeImmunizationImport,
@@ -63,6 +65,12 @@ import {
   SafeLabResultAdd,
   SafeLabResultDetail,
   SafeLabResults,
+  SafeSocial,
+  SafeSocialPost,
+  SafeSocialComposer,
+  SafeSocialProfile,
+  SafeSocialPeople,
+  SafeSocialNotifications,
   SafeChallenges,
   SafeChallengeDetail,
   SafeChallengeJoin,
@@ -152,6 +160,9 @@ import {
   SafeBikeDetail,
   SafeBikeComponentForm,
   SafePlateInventory,
+  SafeRepCamera,
+  SafeMovementGuide,
+  SafeMovementReview,
   SafeMachines,
   SafeMachineForm,
   SafeAiSettings,
@@ -188,6 +199,7 @@ import {
   SafeExerciseStatistics,
   SafeDailyScoresDetail,
   SafeReports,
+  SafeYearInReview,
   SafeNutritionReport,
   SafeSleepAnalytics,
   SafeMoodReport,
@@ -261,7 +273,9 @@ import ImmunizationReminderReconciler from './src/components/ImmunizationReminde
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
+import TrackerWidgetSync from './src/components/TrackerWidgetSync';
 import MfaRequirementGate from './src/components/MfaRequirementGate';
+import SeasonalLayer from './src/components/seasonal/SeasonalLayer';
 import SymptomNudgeReconciler from './src/components/SymptomNudgeReconciler';
 import ChallengeWeekNotificationReconciler from './src/components/ChallengeWeekNotificationReconciler';
 import { useNativeIOSTabsActive, useNativeIOSHeadersActive } from './src/services/nativeTabBarPreference';
@@ -487,6 +501,7 @@ function AppContent() {
     handleRecordActivity,
     handleAskSparky,
     handleAddJournal,
+    handleOpenSocial,
     handleOpenCycle,
     handleSyncHealthData,
     handleAddSheetDismissWithoutAction,
@@ -589,6 +604,8 @@ function AppContent() {
         RecipeImport: 'meals/import-mealie',
         // The Android calorie and macro widgets' fasting shortcut.
         FastingDetail: 'fasting',
+        // The medication widgets.
+        MedicationsList: 'medications',
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         // Tapping the workout Live Activity opens its associated URL.
@@ -751,6 +768,22 @@ function AppContent() {
             options={createStackScreenOptions(t('recipeImport.title', { defaultValue: 'Import recipe ingredients' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="ShoppingList"
+            component={SafeShoppingList}
+            options={createStackScreenOptions(
+              t('shoppingList.title', { defaultValue: 'Shopping list' }),
+              { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) }
+            )}
+          />
+          <Stack.Screen
+            name="CookMode"
+            component={SafeCookMode}
+            options={createStackScreenOptions(t('recipes.cook.title', { defaultValue: 'Cook' }), {
+              presentation: 'fullScreenModal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
             name="RecipeSourceImport"
             component={SafeRecipeSourceImport}
             options={createStackScreenOptions(t('recipes.import.title', { defaultValue: 'Import a recipe' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -891,6 +924,36 @@ function AppContent() {
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),
             })}
+          />
+          <Stack.Screen
+            name="Social"
+            component={SafeSocial}
+            options={createStackScreenOptions(t('social.title', { defaultValue: 'Social' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPost"
+            component={SafeSocialPost}
+            options={createStackScreenOptions(t('social.comments', { defaultValue: 'Comments' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialComposer"
+            component={SafeSocialComposer}
+            options={createStackScreenOptions(t('social.composer.title', { defaultValue: 'New post' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialProfile"
+            component={SafeSocialProfile}
+            options={createStackScreenOptions(t('social.yourProfile', { defaultValue: 'Your profile' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialPeople"
+            component={SafeSocialPeople}
+            options={createStackScreenOptions(t('social.people', { defaultValue: 'People' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="SocialNotifications"
+            component={SafeSocialNotifications}
+            options={createStackScreenOptions(t('social.notifications', { defaultValue: 'Notifications' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="Challenges"
@@ -1216,6 +1279,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.customReports', { defaultValue: 'Custom charts' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
+            name="YearInReview"
+            component={SafeYearInReview}
+            options={createStackScreenOptions(t('screens.yearInReview', { defaultValue: 'Year in Review' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="CustomReportEdit"
             component={SafeCustomReportEdit}
             options={createStackScreenOptions(t('customReports.edit.editTitle', { defaultValue: 'Edit report' }), { headerBackButtonDisplayMode: 'minimal' })}
@@ -1520,6 +1588,21 @@ function AppContent() {
             name="BikeComponentForm"
             component={SafeBikeComponentForm}
             options={createStackScreenOptions(t('bikes.components', { defaultValue: 'Components' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="RepCamera"
+            component={SafeRepCamera}
+            options={createStackScreenOptions(t('repCounting.camera.title', { defaultValue: 'Count reps' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementGuide"
+            component={SafeMovementGuide}
+            options={createStackScreenOptions(t('repCounting.guide.title', { defaultValue: 'Movement guide' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="MovementReview"
+            component={SafeMovementReview}
+            options={createStackScreenOptions(t('repCounting.review.title', { defaultValue: 'Review movement' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="PlateInventory"
@@ -1841,6 +1924,7 @@ function AppContent() {
           onRecordActivity={handleRecordActivity}
           onAskSparky={handleAskSparky}
           onAddJournal={handleAddJournal}
+          onOpenSocial={handleOpenSocial}
           onStartCheckIn={handleStartCheckIn}
           onOpenCycle={handleOpenCycle}
           cycleLabel={cycleSheetLabel}
@@ -1884,6 +1968,7 @@ function AppContent() {
         />
         </HorizontalInsetsFrame>
         <ActiveWorkoutBar />
+        <SeasonalLayer />
         <ActiveWorkoutKeepAwake />
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />
@@ -1891,6 +1976,7 @@ function AppContent() {
         <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />
+        <TrackerWidgetSync />
         <SymptomNudgeReconciler />
         <ChallengeWeekNotificationReconciler />
         <SafeAreaToast />

@@ -22,7 +22,7 @@ Garmin Connect is a source of data for SparkyFitness, and it can also receive yo
 
 - Every night, the weight (and body fat, when you have one) from your check-ins for the last three days.
 - A day goes once. If you change the weight afterwards, the new value is sent again.
-- Water, blood pressure and activity names are not sent.
+- Blood pressure and activity names are not sent. Water has its own switch: see [Send water to Garmin Connect](/features/settings/garmin-water-push).
 
 ## No duplicates
 

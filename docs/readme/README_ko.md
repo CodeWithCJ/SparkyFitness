@@ -94,6 +94,7 @@ SparkyFitness는 건강, 영양, 피트니스 분야의 외부 플랫폼, 웨어
 - **Oura**
 - **Withings**
 - **COROS**
+- **Huawei Health** (미검증)
 - **Amazfit / Zepp** (실험적, ZeppBridge 사용)
 
 ### 운동 및 활동 추적

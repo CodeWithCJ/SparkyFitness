@@ -13,6 +13,7 @@ import { saveActiveWorkoutSession } from './useActiveWorkoutAutosave';
 import { queryClient } from './queryClient';
 import {
   exerciseEquipmentLinksQueryKey,
+  featureChoicesQueryKey,
   gymMachinesQueryKey,
   plateInventoryQueryKey,
 } from './queryKeys';
@@ -47,6 +48,7 @@ function watchPlanStructureKey(plan: WatchWorkoutStartPayload): string {
       exercise.imageCount ?? null,
       exercise.muscle ?? null,
       exercise.perSide ?? false,
+      exercise.countReps ?? false,
       exercise.sets.map((set) => [
         set.setId,
         set.setType,
@@ -243,7 +245,8 @@ export function useWatchPlanSync(
           event.type === 'updated' &&
           (root === plateInventoryQueryKey[0] ||
             root === gymMachinesQueryKey[0] ||
-            root === exerciseEquipmentLinksQueryKey[0])
+            root === exerciseEquipmentLinksQueryKey[0] ||
+            root === featureChoicesQueryKey[0])
         ) {
           sync(useActiveWorkoutStore.getState());
         }

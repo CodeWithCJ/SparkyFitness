@@ -43,6 +43,8 @@ import { type User } from '../../api/Admin/userManagementService';
 import { useUsers } from '@/hooks/Admin/useUsers';
 import { useAuthSettings } from '@/hooks/Auth/useAuth';
 import { useDebounce } from '@/hooks/useDebounce';
+import { usePasswordConfirm } from '@/components/Account/PasswordConfirmDialog';
+import { AccountInvites } from '@/pages/Admin/AccountInvites';
 import { parseSearchTerms } from '@workspace/shared';
 
 import {
@@ -69,6 +71,8 @@ const UserManagement: React.FC = () => {
   const [accordionOpen, setAccordionOpen] = useState<string[]>([]);
   const [selectedUserIds, setSelectedUserIds] = useState<string[]>([]);
   const [bulkRunning, setBulkRunning] = useState(false);
+
+  const { askPassword, passwordDialog } = usePasswordConfirm();
 
   // Queries & Mutations
   const debouncedSearchTerm = useDebounce(searchTerm, 500);
@@ -138,7 +142,7 @@ const UserManagement: React.FC = () => {
     );
   };
 
-  const handleDeleteUser = (userId: string) => {
+  const handleDeleteUser = async (userId: string) => {
     if (
       !window.confirm(
         t(
@@ -149,7 +153,9 @@ const UserManagement: React.FC = () => {
     )
       return;
 
-    deleteUser(userId);
+    const currentPassword = await askPassword();
+    if (currentPassword === null) return;
+    deleteUser({ userId, currentPassword });
   };
 
   const handleResetPassword = (userId: string, userName: string) => {
@@ -187,7 +193,7 @@ const UserManagement: React.FC = () => {
     updateStatus({ userId, isActive: newCheckedState, userName: displayName });
   };
 
-  const handleToggleUserRole = (
+  const handleToggleUserRole = async (
     userId: string,
     userName: string,
     currentRole: string
@@ -204,7 +210,9 @@ const UserManagement: React.FC = () => {
     )
       return;
 
-    updateRole({ userId, role: newRole });
+    const currentPassword = await askPassword();
+    if (currentPassword === null) return;
+    updateRole({ userId, role: newRole, currentPassword });
   };
 
   const handleSeedSampleData = (userId: string, userName: string) => {
@@ -253,8 +261,9 @@ const UserManagement: React.FC = () => {
   const runBulk = async (
     confirmKey: string,
     confirmDefault: string,
-    action: (user: User) => Promise<unknown>,
-    excludeId?: string
+    action: (user: User, currentPassword: string) => Promise<unknown>,
+    excludeId?: string,
+    needsPassword = false
   ) => {
     if (bulkRunning) return;
     const targets = excludeId
@@ -268,12 +277,20 @@ const UserManagement: React.FC = () => {
     )
       return;
 
+    // Asked once for the whole run.
+    let currentPassword = '';
+    if (needsPassword) {
+      const typed = await askPassword();
+      if (typed === null) return;
+      currentPassword = typed;
+    }
+
     setBulkRunning(true);
     const processed: string[] = [];
     try {
       for (const user of targets) {
         try {
-          await action(user);
+          await action(user, currentPassword);
           processed.push(user.id);
         } catch {
           // The hook shows the error toast; keep the loop going for the rest.
@@ -321,7 +338,14 @@ const UserManagement: React.FC = () => {
     runBulk(
       'admin.userManagement.bulkResetMfaConfirm',
       'Reset MFA for {{count}} users? Each one signs in with a password only next time.',
-      (user) => resetMfaAsync({ userId: user.id, userName: user.full_name })
+      (user, currentPassword) =>
+        resetMfaAsync({
+          userId: user.id,
+          userName: user.full_name,
+          currentPassword,
+        }),
+      undefined,
+      true
     );
 
   const handleBulkSetActive = (isActive: boolean) =>
@@ -344,13 +368,15 @@ const UserManagement: React.FC = () => {
     runBulk(
       'admin.userManagement.bulkDeleteConfirm',
       'Delete {{count}} users and all their data? This cannot be undone. This leaves out your own account.',
-      (user) => deleteUserAsync(user.id),
+      (user, currentPassword) =>
+        deleteUserAsync({ userId: user.id, currentPassword }),
       // Deleting your own account ends the session, and the rest of the run
       // would fail with a 401. A single account can still be deleted alone.
-      currentUser?.id
+      currentUser?.id,
+      true
     );
 
-  const handleResetMfa = (userId: string, userName: string) => {
+  const handleResetMfa = async (userId: string, userName: string) => {
     if (
       !window.confirm(
         t('admin.userManagement.resetMfaConfirm', {
@@ -361,7 +387,9 @@ const UserManagement: React.FC = () => {
     )
       return;
 
-    resetMfa({ userId, userName });
+    const currentPassword = await askPassword();
+    if (currentPassword === null) return;
+    resetMfa({ userId, userName, currentPassword });
   };
 
   const handleSortChange = (column: keyof User) => {
@@ -399,7 +427,7 @@ const UserManagement: React.FC = () => {
         return String(valA).localeCompare(String(valB));
       };
 
-      const result = compare(aValue, bValue);
+      const result = compare(aValue ?? false, bValue ?? false);
       return sortOrder === 'asc' ? result : -result;
     });
 
@@ -435,8 +463,12 @@ const UserManagement: React.FC = () => {
           {t('admin.userManagement.title', 'User Management')}
         </AccordionTrigger>
         <AccordionContent className="p-4 pt-0 space-y-6">
+          {passwordDialog}
           <Card className="w-full mx-auto">
             <CardContent>
+              <div className="mt-3">
+                <AccountInvites askPassword={askPassword} />
+              </div>
               <div className="mt-3 relative mb-4">
                 <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -679,7 +711,17 @@ const UserManagement: React.FC = () => {
                               </>
                             )}
                           </TableCell>
-                          <TableCell>{user.email}</TableCell>
+                          <TableCell>
+                            {user.email}
+                            {user.is_child && (
+                              <span className="ml-2 rounded bg-muted px-2 py-1 text-xs">
+                                {t(
+                                  'admin.userManagement.childAccount',
+                                  'Child account'
+                                )}
+                              </span>
+                            )}
+                          </TableCell>
                           <TableCell>
                             <Switch
                               checked={user.role === 'admin'}

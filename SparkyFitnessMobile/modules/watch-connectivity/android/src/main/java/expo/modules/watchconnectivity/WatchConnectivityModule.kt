@@ -11035,6 +11035,17 @@ internal object WatchConnectivityHub {
           HeartRateRememberResult.RETRY_LATER -> return RouteOutcome.REJECTED
         }
       }
+      "liveReps" -> {
+        val reps = asDouble(payload["reps"]) ?: return RouteOutcome.CONSUMED
+        mod?.emitEvent(
+          "onLiveReps",
+          mapOf(
+            "sessionId" to (payload["sessionId"] as? String ?: ""),
+            "setId" to (payload["setId"] as? String ?: ""),
+            "reps" to reps
+          )
+        )
+      }
       "liveHeartRate" -> {
         val bpm = asDouble(payload["bpm"]) ?: return RouteOutcome.CONSUMED
         val at = asDouble(payload["at"]) ?: return RouteOutcome.CONSUMED
@@ -12063,6 +12074,7 @@ class WatchConnectivityModule : Module() {
       "onSetTimerStopped",
       "onHeartRateBatch",
       "onLiveHeartRate",
+      "onLiveReps",
       "onWorkoutEffort",
       "onWorkoutStop",
       "onWorkoutDiscard",

@@ -12,6 +12,8 @@ import { clearServerConfigCache } from '../../src/services/storage';
 import { clearBackgroundWater } from '../../src/services/backgroundWater';
 import { clearAndroidWidgetSnapshots } from '../../src/services/androidWidgetSyncService';
 import { addLog } from '../../src/services/LogService';
+import { endFastingActivity } from '../../src/services/fastingLiveActivity';
+import { clearIosTrackerWidgetSnapshots } from '../../src/services/trackerWidgetStorage';
 import {
   cancelChallengeWeekNotifications,
   dismissDeliveredChallengeWeekNotifications,
@@ -60,6 +62,14 @@ jest.mock('../../src/services/backgroundWater', () => ({
 
 jest.mock('../../src/services/androidWidgetSyncService', () => ({
   clearAndroidWidgetSnapshots: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('../../src/services/fastingLiveActivity', () => ({
+  endFastingActivity: jest.fn(),
+}));
+
+jest.mock('../../src/services/trackerWidgetStorage', () => ({
+  clearIosTrackerWidgetSnapshots: jest.fn(),
 }));
 
 jest.mock('../../src/services/LogService', () => ({
@@ -277,6 +287,9 @@ describe('useAuth', () => {
     // the previous account cannot be pushed again behind it.
     expect(clearAndroidWidgetSnapshots).toHaveBeenCalledTimes(1);
     expect(queriesLeftAtClear).toBe(0);
+    // Medicine names and the fasting timer must not outlive the account.
+    expect(clearIosTrackerWidgetSnapshots).toHaveBeenCalledTimes(1);
+    expect(endFastingActivity).toHaveBeenCalledTimes(1);
   });
 
   test('a failed widget snapshot clear is logged and the rest still runs', async () => {

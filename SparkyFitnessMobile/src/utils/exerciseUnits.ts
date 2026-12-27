@@ -11,6 +11,7 @@ export {
   warmupInventoryForExerciseUnit,
 } from '@workspace/shared';
 export type {
+  AccountDistanceUnit,
   ExerciseDistanceUnit,
   ExerciseUnitKind,
   ExerciseUnitOverride,

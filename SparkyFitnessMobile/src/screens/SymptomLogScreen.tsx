@@ -1,4 +1,8 @@
 import { useRef, useState } from 'react';
+import { serverMayBeDown } from '../utils/serverErrors';
+import { accountGeneration } from '../offline/accountGeneration';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import {
   View,
   Text,
@@ -9,6 +13,8 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import { useCSSVariable } from 'uniwind';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { FooterSaveBar } from '../components/FormScreenChrome';
@@ -39,6 +45,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import {
   getBuiltInSymptomLabels,
+  getSymptomNameLabel,
+  sortBySymptomLabel,
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import {
@@ -46,11 +54,11 @@ import {
   buildSymptomChoices,
   definitionBodyFromChoice,
   slugifySymptomName,
-  sortSymptomChoices,
   type SymptomChoice,
   type SymptomScaleType,
   type SymptomImpact,
   type CreateSymptomEntryBody,
+  CreateSymptomDefinitionBody,
 } from '@workspace/shared';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SymptomLog'>;
@@ -60,10 +68,13 @@ const BRISTOL_TYPES = [1, 2, 3, 4, 5, 6, 7] as const;
 
 export default function SymptomLogScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const tr = (label: string) =>
     translateBuiltInSymptomLabel(builtInLabels, label);
+  const labelFor = (choice: SymptomChoice) =>
+    getSymptomNameLabel(builtInLabels, choice.name, choice.displayName);
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const { entryId, date } = route.params || {};
 
@@ -75,7 +86,14 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
 
   const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
   // The same list the web offers: hidden symptoms left out, one chip each.
-  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
+  const choices = sortBySymptomLabel(
+    buildSymptomChoices(definitions),
+    labelFor,
+    locale,
+    (choice) => choice.isPinned
+  );
+  const sortOptions = (items: readonly string[]) =>
+    sortBySymptomLabel(items, tr, locale);
   const { entries } = useSymptomEntriesDetailed({
     fromDate: targetDate,
     toDate: targetDate,
@@ -320,6 +338,9 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   };
 
   const saveEntry = async () => {
+    const startedUnder = accountGeneration();
+    // The definition and the log go to the server the screen is showing.
+    const serverConfig = serverOnScreen(queryClient) ?? undefined;
     if (!symptomName.trim()) {
       Alert.alert(
         t('common.error', { defaultValue: 'Error' }),
@@ -344,6 +365,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
     // A built-in becomes a saved definition the first time it is logged, as on
     // the web, so the entry can point at it.
     let entrySymptomId = symptomId;
+    let definition: CreateSymptomDefinitionBody | undefined;
     if (!entrySymptomId && !existingEntry && selectedChoice) {
       entrySymptomId = selectedChoice.definitionId;
       // Saving a built-in overwrites a saved definition of the same name, so
@@ -360,13 +382,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
         return;
       }
       if (!entrySymptomId) {
+        const body = definitionBodyFromChoice(selectedChoice);
         try {
-          const def = await saveDefinition.mutateAsync(
-            definitionBodyFromChoice(selectedChoice)
-          );
-          entrySymptomId = def.id;
-        } catch {
-          return;
+          const saved = await saveDefinition.mutateAsync({
+            ...body,
+            quietWhenUnreachable: true,
+            ...(serverConfig && { serverConfig }),
+          });
+          entrySymptomId = saved.id;
+        } catch (error) {
+          if (!serverMayBeDown(error)) return;
+          // Saved along with the log once the server can be reached.
+          definition = body;
         }
       }
     }
@@ -419,10 +446,18 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
       })),
     };
 
+    const queuedBefore = queuedCount();
     if (existingEntry) {
       await updateEntry.mutateAsync({ id: existingEntry.id, body: payload });
+      toastIfKeptOnPhone(queuedBefore, t);
     } else {
-      await logEntry.mutateAsync(payload);
+      await logEntry.mutateAsync({
+        ...payload,
+        ...(definition && { definition, queueOnly: true }),
+        startedUnder,
+        ...(serverConfig && { serverConfig }),
+      });
+      toastIfKeptOnPhone(queuedBefore, t);
     }
     navigation.goBack();
   };
@@ -636,7 +671,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                           selected ? 'text-white' : 'text-text-primary'
                         }`}
                       >
-                        {tr(choice.displayName)}
+                        {labelFor(choice)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -837,7 +872,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.qualities', { defaultValue: 'Pain Qualities' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.quality.map((q) => {
+                {sortOptions(BUILT_IN_OPTIONS.quality).map((q) => {
                   const isSelected = qualities.includes(q);
                   return (
                     <TouchableOpacity
@@ -872,7 +907,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.associated.map((item) => {
+                {sortOptions(BUILT_IN_OPTIONS.associated).map((item) => {
                   const isSelected = associatedSymptoms.includes(item);
                   return (
                     <TouchableOpacity
@@ -911,7 +946,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.triggers', { defaultValue: 'Triggers' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.trigger.map((trig) => {
+                {sortOptions(BUILT_IN_OPTIONS.trigger).map((trig) => {
                   const isSelected = triggers.includes(trig);
                   return (
                     <TouchableOpacity

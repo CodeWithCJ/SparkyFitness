@@ -226,6 +226,10 @@ router.put('/display-preferences', async (req, res, next) => {
  *                 type: string
  *                 format: date-time
  *                 description: Version 2 only. When the check-in happened; defaults to now, or to local noon of entry_date when that is not today.
+ *               client_id:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Version 2 only. Replay key; a repeat answers 200 with the check-in it first created.
  *     responses:
  *       201:
  *         description: Mood entry created or updated successfully.
@@ -308,6 +312,13 @@ async function createCheckin(req: express.Request, res: express.Response) {
   if (!hasMoodContent(input)) {
     return res.status(400).json({ message: EMPTY_CHECKIN_MESSAGE });
   }
+  if (body.client_id) {
+    const stored = await moodRepository.findCheckinByClientId(
+      req.userId,
+      body.client_id
+    );
+    if (stored) return res.status(200).json(stored);
+  }
   const placed = await placeCheckin(
     req.userId,
     body.entry_date,
@@ -316,6 +327,7 @@ async function createCheckin(req: express.Request, res: express.Response) {
   const created = await moodRepository.createCheckin(req.userId, {
     ...input,
     ...placed,
+    clientId: body.client_id,
   });
   res.status(201).json(created);
 }

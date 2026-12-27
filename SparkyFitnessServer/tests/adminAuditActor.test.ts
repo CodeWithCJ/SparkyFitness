@@ -68,6 +68,21 @@ vi.mock('../services/demoSeedService.js', () => ({
   removeSampleDataForUser: vi.fn(),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+// The password re-check has its own tests; here it passes.
+vi.mock('../utils/accountSecurity.js', () => ({
+  requireFreshProof: vi.fn(),
+}));
+vi.mock('../models/accountRepository.js', () => ({
+  findIdentityById: vi.fn(),
+}));
+vi.mock('../services/accountInviteService.js', () => ({
+  createInvite: vi.fn(),
+  listOpenInvites: vi.fn(),
+  revokeInvite: vi.fn(),
+}));
+vi.mock('../services/emailService.js', () => ({
+  isSmtpConfigured: vi.fn().mockReturnValue(true),
+}));
 vi.mock('../utils/adminCheck.js', () => ({
   resolveIsAdmin: vi.fn().mockResolvedValue(true),
   resolveIsAdminByUserId: vi.fn().mockResolvedValue(true),

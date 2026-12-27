@@ -15,7 +15,9 @@
     "symptoms": "Síntomas",
     "sparkyFitnessV": "SparkyFitness v{{version}}",
     "labs": "Resultados de laboratorio",
-    "challenges": "Desafíos"
+    "challenges": "Desafíos",
+    "immunizations": "Vacunas",
+    "journal": "Diario"
   },
   "aboutDialog": {
     "title": "Sobre SparkyFitness",
@@ -45,9 +47,7 @@
     "nodeJs": "Node.js",
     "express": "Express",
     "postgreSQL": "PostgreSQL",
-    "applicationVersion2": "Versión de la aplicación: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Únete a nuestra comunidad en Discord: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Para obtener más información, visita el <link>GitHub repository</link>.."
+    "applicationVersion2": "Versión de la aplicación: <strong>{{version}}</strong>"
   },
   "exercise": {
     "title": "Ejercicios",
@@ -1008,7 +1008,6 @@
       "addDialogTitle": "Añadir acceso familiar",
       "familyMemberEmail": "Correo electrónico del familiar",
       "emailPlaceholder": "Introduce el correo electrónico del familiar",
-      "accountHint": "Obtendrán acceso una vez que creen una cuenta en SparkyFitness (si aún no tienen una)",
       "accessPermissions": "Permisos de acceso",
       "canManageDiary": "Puede gestionar el diario",
       "canManageDiaryHelp": "Permite al delegado registrar comidas, entrenamientos, agua y objetivos en tu nombre. Los registros de bienestar (sueño, estado de ánimo, ayuno) están bloqueados. Otorga acceso al perfil en modo de solo lectura.",
@@ -1083,8 +1082,7 @@
         "serverDisabled": "El administrador de este servidor ha desactivado las contribuciones a Open Food Facts.",
         "serverGateHelp": "Este interruptor del servidor habilita las contribuciones manuales. Cada usuario debe previsualizar y confirmar un producto y su propia foto antes de publicar. Las credenciales globales son una alternativa opcional para los usuarios sin cuenta personal.",
         "serverGateLabel": "Permitir contribuciones a Open Food Facts en este servidor",
-        "sharedDataWarning": "Solo son válidos los datos que hayas introducido a partir del envase físico. Open Food Facts publica los datos estructurados bajo la ODbL y la Database Contents License, y tus propias fotos bajo CC BY-SA. Cada contribución requiere confirmar por separado los derechos de los datos y los de la foto.",
-        "onlyDataYouEnteredFrom": "Solo se admiten datos que hayas introducido a partir de envases físicos. Open Food Facts publica datos estructurados bajo las licencias ODbL y Database Contents License, y tus propias fotografías bajo CC BY-SA. Cada contribución requiere confirmaciones independientes de los derechos sobre los datos y las fotografías. <link>Contributor terms</link>"
+        "sharedDataWarning": "Solo son válidos los datos que hayas introducido a partir del envase físico. Open Food Facts publica los datos estructurados bajo la ODbL y la Database Contents License, y tus propias fotos bajo CC BY-SA. Cada contribución requiere confirmar por separado los derechos de los datos y los de la foto."
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ API no oficial: Úsala bajo tu propio riesgo",
@@ -1765,10 +1763,7 @@
       "enable": "Activar",
       "enterCode": "Introduce el código de 6 dígitos",
       "enterPassword": "Introduce la contraseña",
-      "generateNewCodes": "Generar nuevos códigos de recuperación",
       "passwordRequired": "Introduce la contraseña de tu cuenta para modificar los ajustes de seguridad.",
-      "recoveryCodesTitle": "Códigos de recuperación",
-      "saveCodesWarning": "IMPORTANTE: Guarda estos códigos en un lugar seguro. No se volverán a mostrar.",
       "scanQr": "Escanea el código QR con tu aplicación de autenticación e introduce el código generado para verificar.",
       "title": "Autenticación de múltiples factores (MFA)",
       "totp": "Aplicación de autenticación (TOTP)",
@@ -1776,8 +1771,6 @@
       "totpEnabled": "La aplicación de autenticación está activada actualmente.",
       "verificationCode": "Código de verificación",
       "verify": "Verificar y activar",
-      "yourRecoveryCodes": "Tus códigos de recuperación",
-      "recoveryCodesInfo": "Los códigos de recuperación se pueden usar para acceder a tu cuenta si pierdes el acceso a tus métodos principales de MFA.",
       "passwordSsoHint": "Déjalo en blanco si inicias sesión con SSO."
     },
     "passkey": {
@@ -1790,7 +1783,10 @@
       "title": "Claves de acceso",
       "unnamed": "Clave de acceso sin nombre",
       "yourPasskeys": "Tus claves de acceso registradas",
-      "addedOn2": "Añadido el {{format}}"
+      "addedOn2": "Añadido el {{format}}",
+      "reauth": {
+        "continue": "Continuar"
+      }
     },
     "tabs": {
       "developerIntegrations": "Desarrollador e integraciones",
@@ -2043,26 +2039,12 @@
       "daily": "Diariamente",
       "selectRegion": "Selecciona una región",
       "activateThisProvider": "Activar este proveedor",
-      "openFoodFactsIsA2": "Open Food Facts es una base de datos impulsada por la comunidad que admite la localización. Sparky consulta automáticamente los productos en el idioma activo de tu configuración de SparkyFitness. Para más información, visita el <link>Portal de Open Food Facts</link> o descubre más sobre la compatibilidad de idiomas en la <link2>Wiki de traducciones de Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Nota: Para Fatsecret, necesitas configurar la lista blanca de <strong>tu IP pública</strong> en tu cuenta de desarrollador de Fatsecret. Este proceso puede tardar hasta 24 horas.",
       "yazioIntegrationUsesAnUnofficial": "La integración con YAZIO utiliza una <strong>API no oficial y no documentada</strong> que no está proporcionada ni respaldada por YAZIO. Usarla puede conllevar el <strong2>riesgo de que cancelen tu cuenta de YAZIO</strong2>. La API también podría <strong3>dejar de funcionar en cualquier momento</strong3> sin previo aviso si YAZIO cambia su backend.",
       "forMoreInformationClientCredentials2": "Para más información y credenciales de cliente, consulta <1>saganos/yazio_public_api</1>.",
-      "getYourAppIDAnd2": "Obtén tu App ID y App Key desde el <link>Portal de Desarrolladores de Nutritionix</link>.",
-      "getYourClientIDAnd2": "Obtén tu Client ID y Client Secret desde el <link>Panel de la plataforma Fatsecret</link>, en <strong>REST API OAuth 2.0 Credentials</strong> (no en OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Obtén tu clave API desde la <link>Guía de la API de USDA FoodData Central</link>.",
-      "withingsIntegrationUsesOAuth2You2": "La integración con Withings utiliza OAuth2. Se te redirigirá a Withings para autorizar el acceso tras añadir el proveedor.<br/>En tu <link>Panel de Desarrollador de Withings</link>, debes configurar tu URL de callback como:",
       "noteGarminConnectIntegrationIs2": "Nota: La integración con Garmin Connect solo se ha probado con algunas métricas. Asegúrate de que tu Docker Compose esté actualizado para incluir la sección de Garmin.<br/>Sparky Fitness no almacena tu correo ni contraseña de Garmin. Solo se utilizan durante el inicio de sesión para obtener tokens seguros.",
-      "fitbitIntegrationUsesOAuth2You2": "La integración con Fitbit utiliza OAuth2. Se te redirigirá a Fitbit para autorizar el acceso tras añadir el proveedor.<br/>En tu <link>Panel de Desarrollador de Fitbit</link>, debes configurar tu URL de callback como:",
-      "ouraIntegrationUsesOAuth2You2": "La integración con Oura utiliza OAuth2. Se te redirigirá a Oura para autorizar el acceso tras añadir el proveedor.<br/>En tu <link>Portal de Desarrolladores de Oura</link>, debes configurar tu URL de callback como:",
-      "stravaIntegrationUsesOAuth2You2": "La integración con Strava utiliza OAuth2. Se te redirigirá a Strava para autorizar el acceso tras añadir o actualizar el proveedor.<br/>En tu <link>Panel de la API de Strava</link>, debes configurar tu \"Authorization Callback Domain\" como:",
-      "googleHealthIntegrationUsesOAuth22": "La integración con Google Health utiliza OAuth2. Después de guardar, pulsa en <strong>Conectar</strong> en la tarjeta del proveedor para autorizar el acceso.<br/>En tu <link>Google Cloud Console</link>, tu cliente de aplicación web OAuth 2.0 debe tener esta URL de callback:",
       "generateAnAPIKeyIn2": "Genera una clave API en la app de Liftosaur: Ajustes > Claves API (empieza por <span>lftsk_</span>). Se requiere una suscripción a Liftosaur Pro para usar la API de Liftosaur.",
       "theSwissFoodCompositionDatabase2": "La API de la Base de Datos de Composición de Alimentos de Suiza es gratuita, pública y no requiere credenciales. Los idiomas compatibles para búsquedas y etiquetas de valores nutricionales son <strong>inglés (en)</strong>, <strong2>alemán (de)</strong2>, <strong3>francés (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Si tu idioma activo en SparkyFitness no es compatible, las consultas de la API se realizarán en inglés por defecto. Para más detalles, consulta el portal oficial en <link>Swiss Food Composition Database</link>.",
-      "theCanadianNutrientFileCNF2": "El Archivo Canadiense de Nutrientes (CNF) contiene información publicada por Health Canada bajo la <link>Licencia de Gobierno Abierto – Canadá</link>. Es gratuito, público y no requiere credenciales. Los idiomas compatibles son <strong>inglés (en)</strong> y <strong2>francés (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Para más detalles, consulta el portal oficial en <link>Canadian Nutrient File (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "El proveedor Free Exercise DB es público, gratuito y no requiere credenciales. Obtiene datos de ejercicios directamente desde el repositorio comunitario en <link>yuhonas/free-exercise-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "El proveedor wger es público, gratuito y no requiere credenciales. Obtiene datos de entrenamientos y ejercicios directamente del sitio web oficial <link>wger Project Website</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(aún no probado)</span>",
       "mainlandChinaMcpcnCorosCom": "China continental (mcpcn.coros.com) <span>(aún no probado)</span>",
       "ensureLocalUrl": "Asegúrate también de que tu URL local sea correcta si estás haciendo pruebas locales.",
@@ -2109,7 +2091,6 @@
       "passwordIsRequired": "La contraseña es obligatoria.",
       "scanQRCodeToVerify": "Escanea el código QR para verificar.",
       "totpDisabled": "TOTP desactivado.",
-      "backupCodesGenerated": "Códigos de respaldo generados.",
       "failedToPerformAction": "No se pudo realizar la acción",
       "totpVerifiedAndEnabled": "¡TOTP verificado y activado!",
       "failedToVerifyTOTP": "Error al verificar TOTP: {{message}}",
@@ -2148,11 +2129,7 @@
       "updated": "{{updated}} actualizados",
       "howToImproveThis": "¿Cómo mejorar esto?",
       "helpImproveThisIntegrationBy": "¡Ayuda a mejorar esta integración compartiendo datos de prueba anonimizados!",
-      "supportedLanguagesEnglishEnGerman": "Idiomas compatibles: <strong>inglés (en)</strong>, <strong2>alemán (de)</strong2>, <strong3>francés (fr)</strong3> e <strong4>italiano (it)</strong4>. Se usará inglés por defecto si tu idioma activo no es compatible. <link>Swiss Food Composition Database</link>",
       "importingCatalogFoods": "Importando catálogo: {{processed}} / {{total}} alimentos",
-      "fetchesExerciseDataDirectlyFrom2": "Obtiene datos de ejercicios directamente desde el repositorio comunitario en <link>yuhonas/free-exercise-db on GitHub</link>.",
-      "theWgerProviderIsPublic2": "El proveedor wger es público, gratuito y no requiere credenciales. Obtiene datos de entrenamientos y ejercicios directamente del sitio web oficial <link>wger Project Website</link>.",
-      "forMoreDetailsOrTo2": "Para obtener más información o gestionar tu integración, visita <link>{{label}}</link>.",
       "lastSync2": "Última sincronización: {{value}}",
       "tokenExpires2": "El token caduca: {{value}}",
       "noteFromCodewithCJIDon": "<strong>Nota de CodewithCJ:</strong> No tengo ningún dispositivo o suscripción de {{provider_name}}.",
@@ -2192,18 +2169,9 @@
       "getYourAPIKeyFrom": "Obtén tu clave de API en Ajustes de Hevy > Clave de API.",
       "syncEntireHistoryOnConnect": "Sincronizar todo el historial al conectar",
       "selectRegion": "Selecciona una región",
-      "openFoodFactsIsA2": "Open Food Facts es una base de datos comunitaria que admite localización. Sparky busca productos automáticamente en el idioma activo de tu configuración de SparkyFitness. Para más información, visita el <link>Portal de Open Food Facts</link> o consulta la compatibilidad de idiomas en la <link2>Wiki de traducciones de Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Esta integración utiliza OAuth2. Se te redirigirá al proveedor para autorizar el acceso después de añadirlo o actualizarlo.<br/>En tu <link>{{dashboard}}</link>, debes configurar tu URL de redirección (callback) como:",
-      "stravaIntegrationUsesOAuth2You2": "La integración con Strava utiliza OAuth2. Se te redirigirá a Strava para autorizar el acceso después de añadir o actualizar el proveedor.<br/>En tu <link>Panel de API de Strava</link>, debes configurar tu \"Authorization Callback Domain\" como:",
       "noteGarminConnectIntegrationIs2": "Nota: La integración con Garmin Connect solo está probada con unas pocas métricas. Asegúrate de actualizar tu Docker Compose para incluir la sección de Garmin.<br/>Sparky Fitness no almacena tu correo ni contraseña de Garmin. Solo se utilizan durante el inicio de sesión para obtener tokens seguros.",
       "generateAnAPIKeyIn2": "Genera una clave de API en la app Liftosaur: Ajustes > Claves de API (comienza con <span>lftsk_</span>). Se requiere una suscripción a Liftosaur Pro para utilizar su API.",
-      "getYourAppIDAnd2": "Obtén tu ID y Clave de la app en el <link>Portal de desarrolladores de Nutritionix</link>.",
-      "noteForFatsecretYouNeed2": "Nota: Para Fatsecret, necesitas incluir <strong>tu IP pública</strong> en la lista blanca de tu cuenta de desarrollador. Este proceso puede tardar hasta 24 horas.<br/>Obtén tu ID y Secreto de cliente en el <link>Panel de la plataforma Fatsecret</link>, bajo <strong2>REST API OAuth 2.0 Credentials</strong2> (no el Consumer Key/Secret de OAuth 1.0).",
-      "getYourAPIKeyFrom3": "Obtén tu clave de API en la <link>Guía de la API de USDA FoodData Central</link>.",
       "theSwissFoodCompositionDatabase2": "La API de Swiss Food Composition Database es gratuita, pública y no requiere credenciales. Los idiomas compatibles para búsquedas y etiquetas de valores nutricionales son <strong>inglés (en)</strong>, <strong2>alemán (de)</strong2>, <strong3>francés (fr)</strong3> e <strong4>italiano (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Si tu idioma activo en SparkyFitness no es compatible, las consultas a la API se harán en inglés de forma predeterminada. Para más detalles, visita el portal oficial en <link>Swiss Food Composition Database</link>.",
-      "theFreeExerciseDBProvider2": "El proveedor Free Exercise DB es público, gratuito y no requiere credenciales. Obtiene los datos de ejercicios directamente del repositorio de la comunidad en <link>yuhonas/free-exercise-db en GitHub</link>.",
-      "theWgerProviderIsPublic2": "El proveedor wger es público, gratuito y no requiere credenciales. Obtiene datos de entrenamientos y ejercicios directamente del <link>sitio web oficial del proyecto wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(aún no probado)</span>",
       "mainlandChinaMcpcnCorosCom": "China continental (mcpcn.coros.com) <span>(aún no probado)</span>",
       "ensureLocalUrl": "Asegúrate también de que tu URL local sea correcta si estás haciendo pruebas en local.",
@@ -3184,7 +3152,6 @@
     "copyFamilyToSuccess": "Entradas copiadas a la familia con éxito.",
     "copySourceTitleFamily": "Origen (Familia)",
     "copySourceTitleSelf": "Origen (Tú)",
-    "copySuccess": "Entradas copiadas con éxito.",
     "copyTargetTitleFamily": "Destino (Familia)",
     "copyTargetTitleSelf": "Destino (Tú)",
     "deleteError": "Error al eliminar la entrada.",
@@ -3828,7 +3795,6 @@
     "deleteMealPlanKeepsPastHistoryHint": "Este alimento se usa en tus planes de comidas. Al eliminarlo se quitarán de tu diario las comidas planificadas futuras, conservando el historial ya registrado.",
     "deleteWithHistory": "Eliminar incluyendo el historial",
     "failedToRefreshFoodFromSource": "No se pudieron actualizar los datos de los alimentos desde la fuente.",
-    "foodRefreshedFromSource": "Datos de los alimentos actualizados desde la fuente. Revisa y guarda para aplicar.",
     "manual": "Manual"
   },
   "mealManagement": {
@@ -5259,7 +5225,8 @@
     "abv": "Graduación alcohólica (%)",
     "alcohol": "Alcohol",
     "caffeine": "Cafeína",
-    "waterContent": "Contenido de agua"
+    "waterContent": "Contenido de agua",
+    "addedSugars": "Azúcares añadidos"
   },
   "calculationSettings": {
     "showNetCarbs": "Mostrar carbohidratos netos (carboh menos fibra)",
@@ -5547,7 +5514,8 @@
     "showAllRows": "Mostrar todas las filas ({{count}})",
     "filterMissingDefault": "Mostrar valor predeterminado faltante ({{count}})",
     "reparsePendingTitle": "Por favor, espera",
-    "reparsePendingDescription": "Aún se está procesando un cambio de formato. Inténtalo de nuevo en un momento."
+    "reparsePendingDescription": "Aún se está procesando un cambio de formato. Inténtalo de nuevo en un momento.",
+    "categoryUnset": "No definido"
   },
   "foods": {
     "providerVerified": "Alimentos verificados",
@@ -5591,6 +5559,18 @@
       "editMeal": "Editar {{name}}",
       "addMealToPlan": "Añadir {{name}} al plan de comidas",
       "editQuantityFor": "Editar la cantidad de {{name}}."
+    },
+    "healthScore": {
+      "nutriScoreProvider": "Nutri-Score {{grade}} (de Open Food Facts)",
+      "nutriScoreComputed": "Nutri-Score {{grade}} (calculado a partir de sus nutrientes)",
+      "warnings": {
+        "calories": "Alto en calorías",
+        "sugars": "Alto en azúcares",
+        "added_sugars": "Alto en azúcares añadidos",
+        "saturated_fat": "Alto en grasas saturadas",
+        "trans_fat": "Alto en grasas trans",
+        "sodium": "Alto en sodio"
+      }
     }
   },
   "medications": {
@@ -5645,7 +5625,9 @@
       "reset": "Restablecer",
       "custom": "Personalizado",
       "clear": "Borrar",
-      "inactive": "Inactivo"
+      "inactive": "Inactivo",
+      "appleHealth": "Apple Health",
+      "appleHealthHint": "Importado de Apple Health. Los cambios aquí no se reflejarán en Apple Health."
     },
     "today": {
       "noIntake": "Hoy aún no se ha registrado ninguna entrada.",
@@ -6280,6 +6262,10 @@
       "qid": "4 veces al día (QID)",
       "prn": "Según sea necesario",
       "custom": "Personalizado"
+    },
+    "stock": {
+      "servings": "porciones",
+      "units": "unidades"
     }
   },
   "layout": {
@@ -6319,7 +6305,13 @@
     "skinTemp": "Temperatura de la piel",
     "trainingLoad": "Carga de entrenamiento",
     "weekly": "semanal",
-    "low2": "(bajo: {{val}})"
+    "low2": "(bajo: {{val}})",
+    "race5k": "5K",
+    "race10k": "10K",
+    "raceMarathon": "Maratón",
+    "bpmUnit": "lpm",
+    "enduranceScore": "Resistencia",
+    "hillScore": "Colina"
   },
   "food": {
     "imagesReorderHint": "Arrastra para reordenar. La primera imagen se utilizará como miniatura.",
@@ -7413,6 +7405,9 @@
       "unknownScopeDescription": "Solicitar el permiso «{{scope}}».",
       "unverifiedClient": "Aplicación no verificada",
       "unverifiedClientDescription": "SparkyFitness no ha verificado la identidad de esta aplicación. Su nombre y sitio web fueron proporcionados por la propia aplicación."
+    },
+    "mfaSetupRequired": {
+      "continue": "Continuar"
     }
   },
   "copied": "¡Copiado!",
@@ -9827,8 +9822,7 @@
     "donTShowAgainFor": "No volver a mostrar para esta versión",
     "published2": "Publicado: {{value}}",
     "iAcknowledgeThatThisRelease2": "Reconozco que esta versión contiene un <span>CAMBIO DECISIVO</span> y he leído los cambios.",
-    "toConfirmYouUnderstandPlease2": "Para confirmar que lo entiendes, escribe <strong>BREAKING</strong> a continuación:",
-    "viewOnGitHub2": "Ver en GitHub: <link>{{htmlUrl}}</link>"
+    "toConfirmYouUnderstandPlease2": "Para confirmar que lo entiendes, escribe <strong>BREAKING</strong> a continuación:"
   },
   "oidcCallback": {
     "completingSecureLogin": "Completando inicio de sesión seguro...",
@@ -10311,7 +10305,8 @@
     "loading": "Comprobando en otras fuentes…",
     "alternativesFailed": "No se han podido cargar otras fuentes.",
     "noAlternatives": "No hay más fuentes disponibles.",
-    "useSource": "Usar esta fuente"
+    "useSource": "Usar esta fuente",
+    "codeNotLinked": "Este código aún no está enlazado a un alimento. Agrega un alimento con este código, o agrégalo a uno de tus alimentos, y el próximo escaneo lo encontrará."
   },
   "numericInput": {
     "mathHint": "Soporta +, -, *, / y paréntesis, p. ej. 30*5.",
@@ -11242,7 +11237,7 @@
     "removeIngredient": "Quitar {{name}}",
     "columnActions": "Acciones",
     "columnIngredient": "Ingrediente de receta",
-    "confirmAllSuggested": "Confirmar todas las sugerencias",
+    "confirmAllSuggested": "Confirmar todo lo sugerido",
     "hideAlternatives": "Ocultar otras coincidencias",
     "ingredientCount_one": "{{count}} ingrediente",
     "ingredientCount_other": "{{count}} ingredientes",
@@ -11262,7 +11257,8 @@
     "columnMatched": "Comida y cantidad adecuada",
     "weightHelpLabel": "Peso cocinado aproximado",
     "matchingProgress": "Coincidente {{done}}/{{total}}…",
-    "suggestingProgress": "Sugerido {{done}}/{{total}}…"
+    "suggestingProgress": "Sugerido {{done}}/{{total}}…",
+    "syncAddedSugars": "Azúcares añadidos"
   },
   "healthActivityTypes": {
     "american_football": "Fútbol americano",
@@ -11978,7 +11974,7 @@
         }
       },
       "weekly_review": {
-        "weekly": "Tu semana: cumpliste tu objetivo aproximadamente el {{followed_target_percent}}% del tiempo a lo largo de {{days_logged}} días registrados."
+        "weekly": "Tu semana: cumpliste tu objetivo aproximadamente el {{average_intake_percent_of_target}}% del tiempo a lo largo de {{days_logged}} días registrados."
       },
       "training": {
         "weekly_plan_review": "Una mirada semanal a tu plan de entrenamiento.",
@@ -12156,5 +12152,18 @@
       "save": "No se pudo guardar la lectura.",
       "delete": "No se pudo eliminar la lectura."
     }
+  },
+  "mealTypes": {
+    "defaultLabel": "{{name}} (por defecto)",
+    "customLabel": "{{name}} (personalizado)"
+  },
+  "mealCopy": {
+    "retryTitle": "¿Reintentar la copia original?",
+    "now": "Usar la hora actual",
+    "times": "Mantener las horas originales",
+    "new": "Iniciar nueva copia",
+    "refreshDiary": "Actualiza tu diario antes de iniciar una nueva copia.",
+    "all": "Todas las comidas",
+    "uncertain": "Copia no confirmada. Verifica tu diario o reintenta la copia original."
   }
 }

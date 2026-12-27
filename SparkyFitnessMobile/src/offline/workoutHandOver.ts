@@ -75,7 +75,13 @@ export async function queueActiveWorkoutForUpload(options: {
   const snapshot = { ...state, session: state.session };
   try {
     const serverConfigId = await getActiveServerConfigId();
-    if (!serverConfigId) return null;
+    if (
+      !serverConfigId ||
+      (snapshot.sourceServerConfigId != null &&
+        snapshot.sourceServerConfigId !== serverConfigId)
+    ) {
+      return null;
+    }
     const db = await getOfflineDb();
     const userId = await signedInUserId(db, serverConfigId);
     // Whose it is must be known: a row nobody owns would be shown to, and

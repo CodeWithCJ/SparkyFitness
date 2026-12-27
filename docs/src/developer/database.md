@@ -66,15 +66,22 @@ Quick reference of all tables by domain and purpose. For detailed security tier,
 
 ### Authentication & Identity (Tier 1: Owner-Only)
 
-| Table          | Purpose                                     |
-| -------------- | ------------------------------------------- |
-| `user`         | Account identity, password hash, email      |
-| `session`      | Active authentication sessions              |
-| `api_key`      | User-generated API keys for external access |
-| `passkey`      | Passwordless login credentials              |
-| `two_factor`   | 2FA recovery codes and secrets              |
-| `verification` | Email verification tokens                   |
-| `account`      | Auth credentials and email accounts         |
+| Table                       | Purpose                                       |
+| --------------------------- | --------------------------------------------- |
+| `user`                      | Account identity, password hash, email        |
+| `session`                   | Active authentication sessions                |
+| `api_key`                   | User-generated API keys for external access   |
+| `passkey`                   | Passwordless login credentials                |
+| `two_factor`                | 2FA recovery codes and secrets                |
+| `verification`              | Email verification tokens                     |
+| `account_invites`           | Admin invites (token hash, expiry)            |
+| `account_recovery_codes`    | Hashed one-time recovery codes                |
+| `account_recovery_contacts` | Trusted contact per user                      |
+| `account_recovery_requests` | Contact-started resets and their wait         |
+| `account_security_events`   | Account history                               |
+| `child_accounts`            | Child accounts and the day parent access ends |
+| `child_account_parents`     | Parents of a child account                    |
+| `account`                   | Auth credentials and email accounts           |
 
 ### MCP OAuth (System-Only)
 
@@ -100,6 +107,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `food_variants`                  | Serving size options for foods                                         |
 | `food_entries`                   | Logged meals/calories for the day                                      |
 | `food_entry_meals`               | Meal details associated with logged entries                            |
+| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                       |
 | `meals`                          | Custom meal templates                                                  |
 | `meal_foods`                     | Ingredients assigned to meals                                          |
 | `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                  |
@@ -121,15 +129,18 @@ These tables are managed by Better Auth and are not exposed through family shari
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `exercises`                         | Custom exercises created by user                                                                                                                   |
 | `exercise_entries`                  | Logged exercises for the day                                                                                                                       |
+| `workout_link_memories`             | Workout links to make again after a re-sync                                                                                                        |
 | `exercise_preset_entries`           | Logged workout presets for the day                                                                                                                 |
 | `exercise_entry_sets`               | Reps, weights, and sets completed                                                                                                                  |
 | `exercise_entry_activity_details`   | Heart rate, distance, activity data                                                                                                                |
 | `shoes`                             | Running-shoe inventory with retirement mileage; linked from `exercise_entries.shoe_id`                                                             |
+| `shopping_list_items`               | A person's shopping list, one line per thing to buy, merged by food or name and unit (owner-only)                                                  |
 | `bikes`                             | Bike inventory with distance and moving time from linked rides; linked from `exercise_entries.bike_id`                                             |
 | `bike_components`                   | Per-bike components with install date, expected life and wear; replaced parts stay as retired history                                              |
 | `plate_inventories`                 | Bars and plates a person owns, for the plate calculator (one row per user)                                                                         |
 | `plate_bars`                        | One row per bar of a plate inventory, keyed by user and bar id, so exercises can link to a bar                                                     |
 | `exercise_equipment_links`          | The bar or plate-loaded machine a person uses for an exercise (one per user and exercise)                                                          |
+| `exercise_movement_guides`          | A person's own movement guide per exercise for camera rep counting (joint, side, view, ranges; never video)                                        |
 | `gym_machines`                      | Gym machines with number and settings; linked from `workout_preset_exercises.machine_id`                                                           |
 | `action_tags`                       | NFC tags: a random tag code plus the saved action a tap runs (owner-only)                                                                          |
 | `exercise_entry_laps`               | Lap split intervals for workouts                                                                                                                   |
@@ -146,26 +157,28 @@ These tables are managed by Better Auth and are not exposed through family shari
 
 ### Measurements & Health (Tier 1/3: Owner-Only or Delegate-Write)
 
-| Table                       | Purpose                                                                                                                                                                                                                                                              |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check_in_measurements`     | Weight, body composition, BMR, circumference measurements, and resting heart rate                                                                                                                                                                                    |
-| `check_in_photos`           | Progress photos                                                                                                                                                                                                                                                      |
-| `custom_measurements`       | User-defined custom measurement types                                                                                                                                                                                                                                |
-| `custom_categories`         | User-defined measurement categories. A yes/no category can be a routine (`is_routine` plus schedule, group, notes and reminder columns)                                                                                                                              |
-| `water_intake`              | Total water logged for the day                                                                                                                                                                                                                                       |
-| `water_intake_entries`      | Individual logged water cups                                                                                                                                                                                                                                         |
-| `water_containers`          | Configured container sizes                                                                                                                                                                                                                                           |
-| `daily_completeness_status` | Explicit per-day confirmations for Food, Drinks, Medication and Supplements (`complete`, `complete_none`, `partial`); unconfirmed days are derived from logged entries                                                                                               |
-| `journal_entries`           | Owner-only journal notes with a title, entry time, Markdown text, entry type (standard keys `reflection`, `fitness`, `nutrition`, `wellness`, `general` or a custom name), tags and draft flag, never shared with family delegates and separate from symptom entries |
-| `journal_entry_photos`      | Owner-only private pictures placed inside journal notes (file path and saved display size)                                                                                                                                                                           |
-| `journal_user_settings`     | Owner-only journal settings: custom reflection prompts (`journal_prompts`, null uses the built-in defaults) for the Journal editor; never shared or delegated                                                                                                        |
-| `sleep_entries`             | Sleep logs (bedtime, wake time). `sleep_score` is only what a device reported; `sparky_sleep_score` is Sparky's own score for every night                                                                                                                            |
-| `sleep_entry_stages`        | Sleep stage breakdowns (REM, Deep, Light)                                                                                                                                                                                                                            |
-| `sleep_need_calculations`   | AI sleep need calculations                                                                                                                                                                                                                                           |
-| `daily_sleep_need`          | Sleep goals calculated for the day                                                                                                                                                                                                                                   |
-| `health_metric_samples`     | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature, blood glucose, steps per interval. One JSONB-bucketed row per user/metric/day/provider (not one row per sample)                                            |
-| `vitals_entries`            | Blood pressure, blood glucose, temperature, and pulse logs                                                                                                                                                                                                           |
-| `daily_health_metrics`      | Daily automated wearable summary, scores, and source-timed total calories                                                                                                                                                                                            |
+| Table                          | Purpose                                                                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check_in_measurements`        | Weight, body composition, BMR, circumference measurements, and resting heart rate                                                                                                                                                                                    |
+| `check_in_measurement_sources` | The source of each check-in value                                                                                                                                                                                                                                    |
+| `measurement_sources_seen`     | Synced sources that have sent body measurements or daily Active Calories                                                                                                                                                                                             |
+| `check_in_photos`              | Progress photos                                                                                                                                                                                                                                                      |
+| `custom_measurements`          | User-defined custom measurement types                                                                                                                                                                                                                                |
+| `custom_categories`            | User-defined measurement categories. A yes/no category can be a routine (`is_routine` plus schedule, group, notes and reminder columns)                                                                                                                              |
+| `water_intake`                 | Total water logged for the day                                                                                                                                                                                                                                       |
+| `water_intake_entries`         | Individual logged water cups                                                                                                                                                                                                                                         |
+| `water_containers`             | Configured container sizes                                                                                                                                                                                                                                           |
+| `daily_completeness_status`    | Explicit per-day confirmations for Food, Drinks, Medication and Supplements (`complete`, `complete_none`, `partial`); unconfirmed days are derived from logged entries                                                                                               |
+| `journal_entries`              | Owner-only journal notes with a title, entry time, Markdown text, entry type (standard keys `reflection`, `fitness`, `nutrition`, `wellness`, `general` or a custom name), tags and draft flag, never shared with family delegates and separate from symptom entries |
+| `journal_entry_photos`         | Owner-only private pictures placed inside journal notes (file path and saved display size)                                                                                                                                                                           |
+| `journal_user_settings`        | Owner-only journal settings: custom reflection prompts (`journal_prompts`, null uses the built-in defaults) for the Journal editor; never shared or delegated                                                                                                        |
+| `sleep_entries`                | Sleep logs (bedtime, wake time). `sleep_score` is only what a device reported; `sparky_sleep_score` is Sparky's own score for every night                                                                                                                            |
+| `sleep_entry_stages`           | Sleep stage breakdowns (REM, Deep, Light)                                                                                                                                                                                                                            |
+| `sleep_need_calculations`      | AI sleep need calculations                                                                                                                                                                                                                                           |
+| `daily_sleep_need`             | Sleep goals calculated for the day                                                                                                                                                                                                                                   |
+| `health_metric_samples`        | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature, blood glucose, steps per interval. One JSONB-bucketed row per user/metric/day/provider (not one row per sample)                                            |
+| `vitals_entries`               | Blood pressure, blood glucose, temperature, and pulse logs                                                                                                                                                                                                           |
+| `daily_health_metrics`         | Daily automated wearable summary, scores, and source-timed total calories                                                                                                                                                                                            |
 
 ### Fasting, Mood, Medications, & Symptoms (Tier 1/3: Owner-Only or Delegate-Write)
 
@@ -194,6 +207,24 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `symptom_entry_photos`       | Photos attached to a symptom entry                                                                                                                                                                                                                                                                                         |
 | `symptom_free_days`          | Explicit "no symptoms today" markers                                                                                                                                                                                                                                                                                       |
 
+### Social (Tier 2: Audience-Checked)
+
+Access rules are in [Database Security Tiers](/developer/database-security-tiers); leaving Social removes the profile and what it posted but keeps blocks, mutes and reports, and deleting the account removes all of them.
+
+| Table                     | Purpose                                                        |
+| ------------------------- | -------------------------------------------------------------- |
+| `social_profiles`         | Who joined Social: handle, display name, bio, default audience |
+| `social_follows`          | Follows and pending follow requests                            |
+| `social_blocks`           | Blocked and muted people                                       |
+| `social_posts`            | Posts and re-shares                                            |
+| `social_post_attachments` | Shared meal, food or workout snapshots                         |
+| `social_post_photos`      | Photos of a post                                               |
+| `social_comments`         | Comments and one level of replies                              |
+| `social_likes`            | Likes on posts and comments                                    |
+| `social_saves`            | Saved posts                                                    |
+| `social_notifications`    | The notification list                                          |
+| `social_reports`          | Reported posts, comments and people                            |
+
 ### Challenges (Tier 2: Member-Read, Server-Write)
 
 Written only by the server (owner pool) after `services/challengeService.ts` has checked membership or the host role; members read them through `is_challenge_member(challenge_id)`. Family delegation never applies.
@@ -219,6 +250,7 @@ Written only by the server (owner pool) after `services/challengeService.ts` has
 | `pregnancies`                | Pregnancy records (due date, status)                                                                                                                                                                                                              |
 | `run_programs`               | A person's run program, their place in it, its Diary schedule, goal date, adjustments to it and which diary entries its workouts were done as                                                                                                     |
 | `run_goals`                  | A person's weekly running distance target and the race they are counting down to                                                                                                                                                                  |
+| `garmin_water_pushes`        | How much water this app has added to Garmin Connect's hydration total for each day, one row per user per day, so only the change is sent and the Garmin sync can take it back off Garmin's total                                                  |
 | `garmin_weight_pushes`       | The weight and body fat last sent to Garmin Connect for each day, one row per user per day, so a weigh-in is sent once and a changed value is sent again                                                                                          |
 | `intervals_nutrition_pushes` | The daily nutrition totals (kcal, protein, carbohydrates, fat) last accepted by Intervals.icu for each day, one row per user per day, so pushing and removal only touch values SparkyFitness wrote                                                |
 | `custom_run_programs`        | A person's own run or walk plans: a name, the activity and an ordered list of workouts, each a list of timed steps. Starting one copies it into `run_programs`                                                                                    |

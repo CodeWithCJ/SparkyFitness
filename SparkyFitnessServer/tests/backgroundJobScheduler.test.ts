@@ -39,6 +39,9 @@ vi.mock('../models/sleepScoreRepository.js', () => ({
 vi.mock('../integrations/garminconnect/garminWeightPush.js', () => ({
   runNightlyWeightPush: vi.fn(),
 }));
+vi.mock('../integrations/garminconnect/garminWaterPush.js', () => ({
+  runScheduledWaterPush: vi.fn(),
+}));
 vi.mock('../integrations/intervals/intervalsNutritionPush.js', () => ({
   runNightlyNutritionPush: mocks.intervalsPush,
 }));
@@ -84,6 +87,20 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '25 * * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'garmin-water-push',
+        noOverlap: true,
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '40 3 * * *',
+      expect.any(Function),
+      expect.objectContaining({ name: 'social-photo-sweep' })
+    );
     // Challenges: score queue every minute, nightly catch-up, hourly finalise.
     expect(mocks.schedule).toHaveBeenCalledWith(
       '* * * * *',
@@ -127,7 +144,15 @@ describe('scheduleBackgroundJobs', () => {
         distributed: true,
       })
     );
-    expect(mocks.schedule).toHaveBeenCalledTimes(10);
+    expect(mocks.schedule).toHaveBeenCalledWith(
+      '30 3 * * *',
+      expect.any(Function),
+      expect.objectContaining({
+        name: 'account-history-cleanup',
+        distributed: true,
+      })
+    );
+    expect(mocks.schedule).toHaveBeenCalledTimes(13);
   });
 
   it('waits for Open Food Facts setup before starting the remaining jobs', async () => {

@@ -13,6 +13,8 @@ import {
   DEFAULT_COMPARE_SPAN,
   isAskable,
   knownCompareQuestions,
+  offeredInMode,
+  questionForMode,
   type CompareSpanMode,
   timingOf,
 } from '@workspace/shared';
@@ -29,6 +31,7 @@ import CompareAnswerCard from '../components/compare/CompareAnswerCard';
 import CompareChart from '../components/compare/CompareChart';
 import CompareChecksCard from '../components/compare/CompareChecksCard';
 import CompareSinceRows from '../components/compare/CompareSinceRows';
+import CompareSinceMedication from '../components/compare/CompareSinceMedication';
 import CompareSinceCard from '../components/compare/CompareSinceCard';
 import CompareSinceChart from '../components/compare/CompareSinceChart';
 import type { CustomRange } from '../utils/trendRange';
@@ -44,6 +47,8 @@ interface AnswerState {
   serverTooOld: boolean;
   refetch: () => void;
 }
+
+const NO_QUESTION: Partial<CompareQuestion> = {};
 
 const questionKey = (q: CompareQuestion) => `${q.a}|${q.b}|${q.choice}`;
 
@@ -75,6 +80,8 @@ const CompareReportScreen: React.FC<CompareReportScreenProps> = () => {
     b: CompareMetricKey;
     line: number;
   } | null>(null);
+  // "Since a medication" is its own question: one side is not a metric.
+  const [asksMedication, setAsksMedication] = useState(false);
   const today = useTodayOnFocus();
 
   const mode: CompareMode = question.choice
@@ -97,8 +104,10 @@ const CompareReportScreen: React.FC<CompareReportScreenProps> = () => {
   );
   const addRecent = useAppPreferencesStore((s) => s.addCompareRecentQuestion);
 
-  const paired = useCompare(question, window);
-  const since = useCompareSince(question, habitStart, line);
+  // Nothing is asked of the two metrics while the medication question is open.
+  const asked = asksMedication ? NO_QUESTION : question;
+  const paired = useCompare(asked, window);
+  const since = useCompareSince(asked, habitStart, line);
 
   // The since rows keep the last answer for this pair while a new start or
   // line loads, so the suggested start and the line do not flicker away.
@@ -210,9 +219,36 @@ const CompareReportScreen: React.FC<CompareReportScreenProps> = () => {
     </>
   );
 
+  if (asksMedication) {
+    return (
+      <ReportScreenLayout header={header}>
+        <CompareSinceMedication
+          initialOutcome={
+            question.b && offeredInMode(question.b, 'since')
+              ? question.b
+              : undefined
+          }
+          today={today}
+          onChangeTiming={(choice, b) => {
+            setAsksMedication(false);
+            const a = question.a === b ? undefined : question.a;
+            setQuestion(
+              questionForMode({ a, b, choice }, timingOf(choice).mode)
+            );
+          }}
+          renderState={renderState}
+        />
+      </ReportScreenLayout>
+    );
+  }
+
   return (
     <ReportScreenLayout header={header}>
-      <CompareSentence question={question} onChange={setQuestion} />
+      <CompareSentence
+        question={question}
+        onChange={setQuestion}
+        onPickMedication={() => setAsksMedication(true)}
+      />
       {mode === 'since' ? null : (
         <View className="mt-3">
           <CompareSpanControl

@@ -2,6 +2,7 @@ import express from 'express';
 import { promises as fsp } from 'fs';
 import path from 'path';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { parseLibraryDeleteMode } from '../utils/libraryDeleteMode.js';
 import { resolveUploadPathWithinRoot } from '../utils/uploadsPath.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import {
@@ -10,7 +11,9 @@ import {
   foodSourceRefreshResultSchema,
   foodSourceSyncOptionsRequestSchema,
 } from '@workspace/shared';
+import { z } from 'zod';
 import foodService from '../services/foodService.js';
+import { findOpenFoodFactsPhoto } from '../services/foodCoreService.js';
 import foodRepository from '../models/foodRepository.js';
 import foodSourceSyncService from '../services/foodSourceSyncService.js';
 import labelScanService, {
@@ -29,6 +32,10 @@ import {
   AllergenSyncAlreadyRunningError,
   backfillOffAllergens,
 } from '../utils/backfillAllergens.js';
+import {
+  HouseholdVariantReconcileAlreadyRunningError,
+  reconcileOffHouseholdVariants,
+} from '../utils/reconcileOffHouseholdVariants.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import {
   INVALID_BARCODE_MESSAGE,
@@ -48,6 +55,7 @@ const barcodeLookupRateLimiter = createUserRateLimiter(60, 60_000);
 const foodUpdateRateLimiter = createUserRateLimiter(60, 60_000);
 const foodCreateRateLimiter = createUserRateLimiter(60, 60_000);
 const foodImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const foodPhotoLookupRateLimiter = createUserRateLimiter(30, 60_000);
 
 const enforceFoodCreateRateLimit: express.RequestHandler = (req, res, next) => {
   const retryAfter = foodCreateRateLimiter.hit(
@@ -1033,9 +1041,15 @@ router.post(
           code: 'INVALID_REQUEST',
         });
       }
-      const { frameWidthCm, frameHeightCm, cameraDistanceCm } =
-        scaleResult.data;
+      const {
+        frameWidthCm,
+        frameHeightCm,
+        cameraDistanceCm,
+        tiltDegrees,
+        imageNumber,
+      } = scaleResult.data;
       if (
+        (imageNumber !== undefined && imageNumber > photoImages.length) ||
         frameWidthCm > MAX_SCALE_DIMENSION_CM ||
         frameHeightCm > MAX_SCALE_DIMENSION_CM ||
         (cameraDistanceCm !== undefined &&
@@ -1050,6 +1064,8 @@ router.post(
         frameWidthCm,
         frameHeightCm,
         ...(cameraDistanceCm !== undefined ? { cameraDistanceCm } : {}),
+        ...(tiltDegrees !== undefined ? { tiltDegrees } : {}),
+        ...(imageNumber !== undefined ? { imageNumber } : {}),
       };
     }
 
@@ -1262,6 +1278,72 @@ router.put(
  *       404:
  *         description: Food not found.
  */
+/**
+ * @swagger
+ * /foods/{id}/open-food-facts-photo:
+ *   get:
+ *     summary: Find a picture on Open Food Facts for a food without one
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Looks the food up on Open Food Facts by its Open Food Facts id or
+ *       barcode and returns the product picture, if it has one. Nothing is
+ *       saved; set the picture with PUT /foods/{id}. Only for the person's own
+ *       foods, and only while an Open Food Facts source is switched on.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *         required: true
+ *     responses:
+ *       200:
+ *         description: >
+ *           `status` is found, not_found, no_barcode, has_photo or
+ *           unavailable; `image_url` is set only when found.
+ *       403:
+ *         description: The food belongs to someone else.
+ *       404:
+ *         description: Food not found.
+ *       429:
+ *         description: Too many lookups.
+ */
+// codeql[js/missing-rate-limiting] foodPhotoLookupRateLimiter (createUserRateLimiter) bounds per-user lookups; CodeQL only recognizes express-rate-limit.
+router.get(
+  '/:id/open-food-facts-photo',
+  authenticate,
+  async (req, res, next) => {
+    const retryAfter = foodPhotoLookupRateLimiter.hit(
+      req.authenticatedUserId ?? req.userId
+    );
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      return res
+        .status(429)
+        .json({ error: 'Too many photo lookups. Please try again shortly.' });
+    }
+    const { id } = req.params;
+    if (!z.string().uuid().safeParse(id).success) {
+      return res.status(404).json({ error: 'Food not found.' });
+    }
+    try {
+      const result = await findOpenFoodFactsPhoto(
+        req.authenticatedUserId ?? req.userId,
+        id
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      if (message?.startsWith('Forbidden')) {
+        return res.status(403).json({ error: message });
+      }
+      if (message === 'Food not found.') {
+        return res.status(404).json({ error: message });
+      }
+      next(error);
+    }
+  }
+);
 router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
   const { id } = req.params;
   if (!id) {
@@ -1311,16 +1393,11 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  *           diary entries are preserved. delete_with_history - also delete the
  *           caller's own diary entries. Another user's diary is never touched;
  *           if anyone else still references the food it is hidden instead.
- *       - in: query
- *         name: forceDelete
- *         schema:
- *           type: boolean
- *         description: Deprecated alias for mode=delete_with_history.
  *     responses:
  *       200:
  *         description: Food deleted successfully.
  *       400:
- *         description: Food ID is required.
+ *         description: Missing food ID, invalid mode or retired delete parameter.
  *       403:
  *         description: User does not have permission to delete this food.
  *       404:
@@ -1328,24 +1405,17 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  */
 router.delete('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
-  const { mode, forceDelete, currentClientDate } = req.query;
+  const { currentClientDate } = req.query;
   if (!id) {
     return res.status(400).json({ error: 'Food ID is required.' });
   }
+  const parsed = parseLibraryDeleteMode(req.query);
+  if ('error' in parsed) return res.status(400).json(parsed);
   try {
-    // `forceDelete=true` is the pre-mode spelling of delete_with_history; keep
-    // honouring it so an older client upgrading mid-release behaves the same.
-    const requestedMode =
-      mode ?? (forceDelete === 'true' ? 'delete_with_history' : 'delete');
-    if (!foodService.isFoodDeleteMode(requestedMode)) {
-      return res.status(400).json({
-        error: 'mode must be one of: hide, delete, delete_with_history.',
-      });
-    }
     const result = await foodService.deleteFood(
       req.userId,
       id,
-      requestedMode,
+      parsed.mode,
       typeof currentClientDate === 'string' ? currentClientDate : undefined
     );
     // Based on the result status, return appropriate messages and status codes
@@ -1663,5 +1733,52 @@ router.post('/sync-allergens', authenticate, async (req, res, next) => {
     next(error);
   }
 });
+
+/**
+ * @swagger
+ * /foods/reconcile-off-household-variants:
+ *   post:
+ *     summary: Repair legacy Open Food Facts household servings
+ *     tags: [Nutrition & Meals]
+ *     description: >
+ *       Finds household-serving variants of Open Food Facts foods whose stored
+ *       per-serving values are an exact copy of the food's 100 g basis (the
+ *       pre-#3433 mapper bug), re-fetches each product by barcode, and rescales
+ *       only variants the current data still maps at a different serving
+ *       weight, using the values the user saved. Variants it cannot prove
+ *       affected are left untouched and counted; diary entries are never
+ *       modified.
+ *     responses:
+ *       200:
+ *         description: >
+ *           Counts for this run: candidates, repaired, alreadyConsistent,
+ *           ambiguous, fetchFailed, updateFailed.
+ *       409:
+ *         description: A reconciliation is already running for this user.
+ */
+router.post(
+  '/reconcile-off-household-variants',
+  authenticate,
+  async (req, res, next) => {
+    // Owner-only: the reconciliation rewrites the food library, and a
+    // switched-profile delegate cannot write it (the modify policy is
+    // owner-only), so the run would be fetches and updateFailed noise for
+    // someone else's library.
+    if (!req.authenticatedUserId || req.userId !== req.authenticatedUserId) {
+      return res.status(403).json({
+        error: "Reconciliation runs on the signed-in user's own foods.",
+      });
+    }
+    try {
+      const result = await reconcileOffHouseholdVariants(req.userId);
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof HouseholdVariantReconcileAlreadyRunningError) {
+        return res.status(409).json({ error: error.message });
+      }
+      next(error);
+    }
+  }
+);
 
 export default router;

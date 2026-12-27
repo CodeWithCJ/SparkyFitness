@@ -1,6 +1,9 @@
+import { HttpApiError } from '@/api/api';
 import {
   linkFitbitAccount,
   linkOuraAccount,
+  linkHuaweiAccount,
+  linkDexcomAccount,
   linkGoogleHealthAccount,
   linkPolarFlowAccount,
   linkCorosAccount,
@@ -18,6 +21,7 @@ import {
   testZeppBridge,
   ZeppBridgeSyncResult,
   loginGarmin,
+  connectGarminPersonalApi,
   GarminLoginPayload,
 } from '@/api/Integrations/integrations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,8 +38,14 @@ import {
   handleDisconnectFitbit,
   handleManualSyncFitbit,
   handleConnectOura,
+  handleConnectHuawei,
   handleDisconnectOura,
+  handleDisconnectHuawei,
   handleManualSyncOura,
+  handleManualSyncHuawei,
+  handleConnectDexcom,
+  handleDisconnectDexcom,
+  handleManualSyncDexcom,
   handleConnectPolar,
   handleDisconnectPolar,
   handleManualSyncPolar,
@@ -98,6 +108,53 @@ export const useLinkOuraMutation = () => {
       successMessage: t(
         'integrations.ouraLinkSuccess',
         'Oura account successfully linked!'
+      ),
+    },
+  });
+};
+
+export const useLinkHuaweiMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkHuaweiAccount,
+    onSuccess: invalidate,
+    meta: {
+      errorMessage: t(
+        'integrations.huaweiLinkError',
+        'Failed to link Huawei Health account.'
+      ),
+      successMessage: t(
+        'integrations.huaweiLinkSuccess',
+        'Huawei Health account successfully linked!'
+      ),
+    },
+  });
+};
+
+/**
+ * True when the Dexcom callback was refused because an earlier callback already
+ * claimed its state, not because the link was cancelled meanwhile. Pages route
+ * on this instead of importing the API error class directly.
+ */
+export const isDexcomLinkAlreadyClaimedError = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.code === 'DEXCOM_LINK_REPEATED';
+
+export const useLinkDexcomMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkDexcomAccount,
+    onSuccess: invalidate,
+    meta: {
+      // DexcomCallback toasts real failures itself and stays quiet on a
+      // repeated callback, whose link an earlier one already claimed.
+      silentError: true,
+      successMessage: t(
+        'integrations.dexcomLinkSuccess',
+        'Dexcom account successfully linked!'
       ),
     },
   });
@@ -554,6 +611,31 @@ export const useLoginGarminMutation = () => {
   });
 };
 
+export const useConnectGarminPersonalApiMutation = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (apiKey: string) => connectGarminPersonalApi(apiKey),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      return queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'integrations.garminPersonalApiConnectError',
+        'Garmin did not accept this Personal API key.'
+      ),
+      successMessage: t(
+        'integrations.garminLoginSuccess',
+        'Garmin connected successfully.'
+      ),
+    },
+  });
+};
+
 export const useConnectWithingsMutation = () => {
   return useMutation({
     mutationFn: handleConnectWithings,
@@ -592,6 +674,9 @@ export const useDisconnectGarminMutation = () => {
     mutationFn: handleDisconnectGarmin,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      void queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };
@@ -647,9 +732,27 @@ export const useConnectOuraMutation = () => {
   });
 };
 
+export const useConnectHuaweiMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectHuawei,
+  });
+};
+
 export const useDisconnectOuraMutation = () => {
   return useMutation({
     mutationFn: handleDisconnectOura,
+  });
+};
+
+export const useDisconnectHuaweiMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: handleDisconnectHuawei,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
   });
 };
 
@@ -661,6 +764,59 @@ export const useManualSyncOuraMutation = () => {
       handleManualSyncOura(startDate, endDate, mock),
     onSuccess: () => {
       invalidateSyncData();
+    },
+  });
+};
+
+export const useManualSyncHuaweiMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncHuawei(startDate, endDate, mock),
+    // A sync that failed part way may still have saved data.
+    onSettled: () => {
+      invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+  });
+};
+
+export const useConnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectDexcom,
+  });
+};
+
+export const useDisconnectDexcomMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: handleDisconnectDexcom,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
+  });
+};
+
+export const useManualSyncDexcomMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncDexcom(startDate, endDate, mock),
+    // A sync that failed part way may still have saved readings, and a refused
+    // token leaves the card needing Connect, so both refresh on any outcome.
+    onSettled: () => {
+      invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };

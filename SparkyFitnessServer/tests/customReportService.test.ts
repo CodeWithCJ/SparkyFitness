@@ -15,7 +15,6 @@ vi.mock('../services/compareService.js', () => ({
 vi.mock('../models/customReportMetricsRepository.js', () => ({
   getWaterDays: vi.fn(),
   getBodyMeasurementDays: vi.fn(),
-  getBloodPressureDays: vi.fn(),
 }));
 vi.mock('../services/heartRateZoneService.js', () => ({
   default: {
@@ -204,14 +203,14 @@ describe('getCustomReportData', () => {
     expect(result.metrics.fiber).toEqual({ '2026-11-12': 18 });
   });
 
-  it('reads water, body measurements and blood pressure from their own readers', async () => {
+  it('reads water and body measurements from their own readers, and blood pressure as Compare does', async () => {
     vi.mocked(metricsRepo.getWaterDays).mockResolvedValue({
       '2026-11-11': 1800,
     });
     vi.mocked(metricsRepo.getBodyMeasurementDays).mockImplementation(
       async (_u, column) => ({ '2026-11-12': column === 'waist' ? 92 : 24.5 })
     );
-    vi.mocked(metricsRepo.getBloodPressureDays).mockImplementation(
+    vi.mocked(compareService.loadMetricDays).mockImplementation(
       async (_u, part) => ({ '2026-11-13': part === 'systolic' ? 121 : 79 })
     );
     const result = await getCustomReportData('u1', {

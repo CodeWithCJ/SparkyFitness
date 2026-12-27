@@ -130,6 +130,41 @@ $$;
 
 
 --
+-- Name: can_repost_social_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.can_repost_social_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id
+      AND p.is_repost = FALSE
+      AND (p.user_id = authenticated_user_id()
+        OR (p.audience = 'public'
+          AND public.social_post_row_visible(p.user_id, p.audience, p.hidden_at)))
+  );
+$$;
+
+
+--
+-- Name: can_view_social_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.can_view_social_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id
+      AND public.social_post_row_visible(p.user_id, p.audience, p.hidden_at)
+  );
+$$;
+
+
+--
 -- Name: check_family_access(uuid, uuid, text); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -314,7 +349,7 @@ BEGIN
     p_admin_user_id, 'NIH Dietary Supplement Label Database', 'dsld', TRUE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
 
-  -- German Federal Food Code (Bundeslebensmittelschlüssel). A file import has nothing to search
+  -- German Nutrient Database (BLS). A file import has nothing to search
   -- until data goes live, so it ships disabled; the first completed import
   -- activates the row (services/blsBulkImportService.ts). On a name conflict only an
   -- existing BLS row is made public: an unrelated provider the administrator
@@ -322,7 +357,7 @@ BEGIN
   INSERT INTO public.external_data_providers (
     user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
   ) VALUES (
-    p_admin_user_id, 'German Federal Food Code (Bundeslebensmittelschlüssel)', 'bls', FALSE, TRUE, now(), now()
+    p_admin_user_id, 'German Nutrient Database (BLS)', 'bls', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'bls';
 END;
@@ -600,6 +635,8 @@ CREATE FUNCTION public.exercises_used_by_other_accounts(p_exercise_ids uuid[]) R
       OR EXISTS (SELECT 1 FROM public.workout_plan_template_assignments a
                    JOIN public.workout_plan_templates t ON t.id = a.template_id
                   WHERE a.exercise_id = x.id AND t.user_id <> x.user_id)
+      OR EXISTS (SELECT 1 FROM public.exercise_movement_guides g
+                  WHERE g.exercise_id = x.id AND g.user_id <> x.user_id)
     )
   ORDER BY x.id;
 $$;
@@ -689,6 +726,8 @@ CREATE FUNCTION public.foods_used_by_other_accounts(p_food_ids uuid[]) RETURNS S
                   WHERE w.linked_food_id = f.id AND w.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.food_favorites fav
                   WHERE fav.food_id = f.id AND fav.user_id <> f.user_id)
+      OR EXISTS (SELECT 1 FROM public.shopping_list_items sl
+                  WHERE sl.food_id = f.id AND sl.user_id <> f.user_id)
       OR EXISTS (SELECT 1 FROM public.action_tags tag
                   WHERE tag.action->>'type' = 'food'
                     AND lower(tag.action->>'food_id') = f.id::text
@@ -1088,6 +1127,73 @@ CREATE FUNCTION public.is_owner_only_custom_category(category_uuid uuid) RETURNS
     ),
     true
   );
+$$;
+
+
+--
+-- Name: is_restricted_child(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.is_restricted_child(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.child_accounts c
+    JOIN public.child_account_parents p ON p.child_user_id = c.child_user_id
+    WHERE c.child_user_id = p_user_id AND c.ends_at > now() AND p.status = 'active'
+  );
+$$;
+
+
+--
+-- Name: keep_child_calorie_floor(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_calorie_floor() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF public.is_restricted_child(NEW.user_id) THEN
+    NEW.calorie_safety_floor_mode := 'standard';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: keep_child_date_of_birth(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_date_of_birth() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.date_of_birth IS DISTINCT FROM OLD.date_of_birth
+     AND public.authenticated_user_id() = NEW.id
+     AND public.is_restricted_child(NEW.id) THEN
+    NEW.date_of_birth := OLD.date_of_birth;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: keep_child_non_admin(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.keep_child_non_admin() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.role = 'admin' AND OLD.role IS DISTINCT FROM 'admin'
+     AND public.is_restricted_child(NEW.id) THEN
+    NEW.role := OLD.role;
+  END IF;
+  RETURN NEW;
+END;
 $$;
 
 
@@ -1683,6 +1789,23 @@ $$;
 
 
 --
+-- Name: set_medication_strength_changed_at(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_medication_strength_changed_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NEW.strength_value IS DISTINCT FROM OLD.strength_value
+     OR NEW.strength_unit IS DISTINCT FROM OLD.strength_unit THEN
+    NEW.strength_changed_at := now();
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: set_openfoodfacts_backfill_on_global_enable(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1806,6 +1929,202 @@ COMMENT ON FUNCTION public.sf_volume_unit_to_ml(unit text) IS 'Food serving unit
 
 
 --
+-- Name: social_allows_open_follow(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_allows_open_follow(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_profiles
+    WHERE user_id = p_user_id AND open_follow
+  );
+$$;
+
+
+--
+-- Name: social_avatar_url(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_avatar_url(p_user_id uuid) RETURNS text
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT pr.avatar_url FROM public.profiles pr
+  WHERE pr.id = p_user_id
+    AND public.social_is_member(p_user_id)
+    AND NOT public.social_is_blocked(p_user_id);
+$$;
+
+
+--
+-- Name: social_comment_total(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_comment_total(p_post_id uuid) RETURNS integer
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT COUNT(*)::int FROM public.social_comments c
+  WHERE c.post_id = p_post_id AND public.can_view_social_post(p_post_id);
+$$;
+
+
+--
+-- Name: social_follow_counts(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_follow_counts(p_user_id uuid) RETURNS TABLE(follower_count integer, following_count integer)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT
+    (SELECT COUNT(*)::int FROM public.social_follows
+      WHERE followee_id = p_user_id AND status = 'accepted'),
+    (SELECT COUNT(*)::int FROM public.social_follows
+      WHERE follower_id = p_user_id AND status = 'accepted')
+  WHERE p_user_id = authenticated_user_id()
+     OR (public.social_is_member(authenticated_user_id())
+         AND public.social_is_member(p_user_id)
+         AND NOT public.social_is_blocked(p_user_id));
+$$;
+
+
+--
+-- Name: social_guard_moderation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_guard_moderation() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+BEGIN
+  IF NULLIF(current_setting('app.authenticated_user_id', true), '') IS NOT NULL
+     AND ((TG_OP = 'INSERT' AND NEW.hidden_at IS NOT NULL)
+          OR (TG_OP = 'UPDATE' AND NEW.hidden_at IS DISTINCT FROM OLD.hidden_at)) THEN
+    RAISE EXCEPTION 'hidden_at is set by moderation only' USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: social_has_family_grant(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_has_family_grant(p_owner uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.family_access fa
+    WHERE fa.owner_user_id = p_owner
+      AND fa.family_user_id = authenticated_user_id()
+      AND fa.is_active = TRUE
+      AND (fa.access_end_date IS NULL OR fa.access_end_date > now())
+      -- Compared as text: the owner writes this JSON, and a cast would let a
+      -- stray value fail other people's queries.
+      -- The child's link to a parent always includes it, also one made by a
+      -- server older than Social, which wrote no key. The link the other way
+      -- (parent as owner) does not: it is not the parent sharing their posts.
+      AND ((fa.is_parent_link AND public.social_is_child(fa.owner_user_id))
+           OR fa.access_permissions ->> 'can_view_social' = 'true')
+  );
+$$;
+
+
+--
+-- Name: social_is_blocked(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_blocked(p_other uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_blocks b
+    WHERE b.kind = 'block'
+      AND ((b.user_id = authenticated_user_id() AND b.target_id = p_other)
+        OR (b.user_id = p_other AND b.target_id = authenticated_user_id()))
+  );
+$$;
+
+
+--
+-- Name: social_is_child(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_child(p_user_id uuid) RETURNS boolean
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+DECLARE
+  result boolean := FALSE;
+BEGIN
+  IF to_regprocedure('public.is_restricted_child(uuid)') IS NOT NULL THEN
+    EXECUTE 'SELECT public.is_restricted_child($1)' INTO result USING p_user_id;
+  END IF;
+  RETURN COALESCE(result, FALSE);
+END;
+$_$;
+
+
+--
+-- Name: social_is_member(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_is_member(p_user_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (SELECT 1 FROM public.social_profiles WHERE user_id = p_user_id);
+$$;
+
+
+--
+-- Name: social_owns_post(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_owns_post(p_post_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.social_posts p
+    WHERE p.id = p_post_id AND p.user_id = authenticated_user_id()
+  );
+$$;
+
+
+--
+-- Name: social_post_row_visible(uuid, text, timestamp with time zone); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  SELECT CASE
+    WHEN p_author = authenticated_user_id() THEN TRUE
+    WHEN p_hidden_at IS NOT NULL THEN FALSE
+    WHEN NOT public.social_is_member(authenticated_user_id()) THEN FALSE
+    WHEN public.social_is_blocked(p_author) THEN FALSE
+    WHEN p_audience = 'family' THEN public.social_has_family_grant(p_author)
+    WHEN p_audience IN ('public', 'followers') THEN
+      NOT public.social_is_child(p_author)
+      AND (p_audience = 'public' OR EXISTS (
+        SELECT 1 FROM public.social_follows f
+        WHERE f.follower_id = authenticated_user_id()
+          AND f.followee_id = p_author
+          AND f.status = 'accepted'))
+    ELSE FALSE
+  END;
+$$;
+
+
+--
 -- Name: trigger_set_timestamp(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1919,6 +2238,85 @@ CREATE TABLE public.account (
 --
 
 COMMENT ON TABLE public.account IS 'Better Auth account table - stores credentials and OIDC links';
+
+
+--
+-- Name: account_invites; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_invites (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    email text NOT NULL,
+    token_hash text NOT NULL,
+    email_sent boolean DEFAULT false NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    accepted_at timestamp with time zone,
+    revoked_at timestamp with time zone
+);
+
+
+--
+-- Name: account_recovery_codes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_codes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    code_hash text NOT NULL,
+    used_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: account_recovery_contacts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_contacts (
+    user_id uuid NOT NULL,
+    contact_user_id uuid,
+    contact_email text NOT NULL,
+    wait_days integer DEFAULT 7 NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT account_recovery_contacts_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text]))),
+    CONSTRAINT account_recovery_contacts_wait_days_check CHECK ((wait_days = ANY (ARRAY[3, 7, 14])))
+);
+
+
+--
+-- Name: account_recovery_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_recovery_requests (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    contact_user_id uuid NOT NULL,
+    status text DEFAULT 'waiting'::text NOT NULL,
+    available_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    resolved_at timestamp with time zone,
+    CONSTRAINT account_recovery_requests_status_check CHECK ((status = ANY (ARRAY['waiting'::text, 'cancelled'::text, 'completed'::text])))
+);
+
+
+--
+-- Name: account_security_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.account_security_events (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    actor_user_id uuid,
+    event_type text NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL,
+    event_day date DEFAULT ((now() AT TIME ZONE 'UTC'::text))::date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
 
 
 --
@@ -2298,6 +2696,33 @@ CREATE TABLE public.challenges (
 
 
 --
+-- Name: check_in_measurement_sources; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.check_in_measurement_sources (
+    check_in_measurement_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    field text NOT NULL,
+    source text NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: TABLE check_in_measurement_sources; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.check_in_measurement_sources IS 'The source (manual, Withings, garmin, ...) of each value in check_in_measurements. No row means the source is unknown.';
+
+
+--
+-- Name: COLUMN check_in_measurement_sources.field; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.check_in_measurement_sources.field IS 'The check_in_measurements column the source wrote.';
+
+
+--
 -- Name: check_in_measurements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2347,6 +2772,35 @@ CREATE TABLE public.check_in_photos (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT check_in_photos_type_check CHECK (((photo_type)::text = ANY ((ARRAY['front'::character varying, 'back'::character varying, 'side'::character varying])::text[])))
+);
+
+
+--
+-- Name: child_account_parents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.child_account_parents (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    child_user_id uuid NOT NULL,
+    parent_user_id uuid,
+    parent_email text NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    CONSTRAINT child_account_parents_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text])))
+);
+
+
+--
+-- Name: child_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.child_accounts (
+    child_user_id uuid NOT NULL,
+    ends_at timestamp with time zone NOT NULL,
+    dob_editable_until timestamp with time zone NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -2861,11 +3315,13 @@ CREATE TABLE public.exercise_entries (
     calorie_link_role text,
     bike_id uuid,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
+    link_supplies text[],
     CONSTRAINT chk_exercise_entries_calorie_link_resolution CHECK (((calorie_link_resolution IS NULL) OR (calorie_link_resolution = ANY (ARRAY['sparkyfitness'::text, 'synced'::text, 'higher'::text, 'lower'::text, 'average'::text, 'custom'::text])))),
     CONSTRAINT chk_exercise_entries_calories_applied CHECK (((calories_applied IS NULL) OR (calories_applied >= (0)::numeric))),
     CONSTRAINT chk_exercise_entries_workout_effort CHECK (((workout_effort IS NULL) OR ((workout_effort >= 1) AND (workout_effort <= 10)))),
     CONSTRAINT exercise_entries_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercise_entries_hr_source_check CHECK (((hr_source IS NULL) OR (hr_source = ANY (ARRAY['watch'::text, 'headphones'::text])))),
+    CONSTRAINT exercise_entries_link_supplies_check CHECK ((link_supplies <@ ARRAY['exercises'::text, 'route'::text, 'heart_rate'::text])),
     CONSTRAINT exercise_entries_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
 );
 
@@ -3109,6 +3565,28 @@ ALTER SEQUENCE public.exercise_entry_sets_id_seq OWNED BY public.exercise_entry_
 
 
 --
+-- Name: exercise_movement_guides; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.exercise_movement_guides (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    exercise_id uuid NOT NULL,
+    source character varying(10) NOT NULL,
+    view character varying(10) NOT NULL,
+    guide jsonb NOT NULL,
+    reps_taught integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_by_user_id uuid,
+    updated_by_user_id uuid,
+    CONSTRAINT exercise_movement_guides_guide_check CHECK ((jsonb_typeof(guide) = 'object'::text)),
+    CONSTRAINT exercise_movement_guides_source_check CHECK (((source)::text = ANY ((ARRAY['camera'::character varying, 'watch'::character varying])::text[]))),
+    CONSTRAINT exercise_movement_guides_view_check CHECK (((view)::text = ANY ((ARRAY['front'::character varying, 'side'::character varying, 'diagonal'::character varying, 'wrist'::character varying])::text[])))
+);
+
+
+--
 -- Name: exercise_preset_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3192,6 +3670,7 @@ CREATE TABLE public.exercises (
     health_activity_type text,
     load_convention text DEFAULT 'total'::text NOT NULL,
     bodyweight_percentage numeric(5,2) DEFAULT 100 NOT NULL,
+    distance_unit text,
     CONSTRAINT exercises_bodyweight_percentage_check CHECK (((bodyweight_percentage > (0)::numeric) AND (bodyweight_percentage <= (200)::numeric))),
     CONSTRAINT exercises_health_activity_type_format_check CHECK (((health_activity_type IS NULL) OR (health_activity_type ~ '^[a-z][a-z_]{1,39}$'::text))),
     CONSTRAINT exercises_modality_check CHECK ((modality = ANY (ARRAY['weight_reps'::text, 'reps_only'::text, 'bodyweight_reps'::text, 'weight_duration'::text, 'weight_distance'::text, 'duration'::text, 'duration_distance'::text])))
@@ -3210,6 +3689,13 @@ COMMENT ON COLUMN public.exercises.health_activity_type IS 'Apple Health / Healt
 --
 
 COMMENT ON COLUMN public.exercises.load_convention IS 'How logged weight and reps count toward volume: total, per_hand (weight is one of two dumbbells) or per_side (reps are per side).';
+
+
+--
+-- Name: COLUMN exercises.distance_unit; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercises.distance_unit IS 'Unit this exercise''s distance is typed and shown in: km, miles or m. NULL = the account''s distance unit. Stored distances stay in km.';
 
 
 --
@@ -3296,7 +3782,7 @@ CREATE TABLE public.external_provider_types (
 CREATE TABLE public.family_access (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     owner_user_id uuid NOT NULL,
-    family_user_id uuid NOT NULL,
+    family_user_id uuid,
     family_email text NOT NULL,
     access_permissions jsonb DEFAULT '{"can_manage_diary": false, "can_view_food_library": false, "can_view_exercise_library": false}'::jsonb NOT NULL,
     access_start_date timestamp with time zone DEFAULT now() NOT NULL,
@@ -3305,7 +3791,8 @@ CREATE TABLE public.family_access (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     status text DEFAULT 'pending'::text,
-    CONSTRAINT family_access_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'active'::text, 'inactive'::text])))
+    is_parent_link boolean DEFAULT false NOT NULL,
+    CONSTRAINT family_access_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text, 'active'::text, 'inactive'::text])))
 );
 
 
@@ -3914,6 +4401,18 @@ COMMENT ON COLUMN public.foods.nutri_score_category IS 'Which Nutri-Score algori
 
 
 --
+-- Name: garmin_water_pushes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.garmin_water_pushes (
+    user_id uuid NOT NULL,
+    entry_date date NOT NULL,
+    water_ml numeric(10,3) NOT NULL,
+    pushed_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: garmin_weight_pushes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3950,6 +4449,10 @@ CREATE TABLE public.global_settings (
     enable_version_check boolean DEFAULT true NOT NULL,
     enable_magic_link_login boolean DEFAULT true NOT NULL,
     enable_challenges boolean DEFAULT true NOT NULL,
+    enable_child_accounts boolean DEFAULT false NOT NULL,
+    enable_social boolean DEFAULT true NOT NULL,
+    social_blocked_words text,
+    social_report_contact text,
     CONSTRAINT single_row_check CHECK ((id = 1))
 );
 
@@ -4142,8 +4645,16 @@ CREATE TABLE public.injection_entries (
     source character varying(50) DEFAULT 'manual'::character varying NOT NULL,
     custom_fields jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid
 );
+
+
+--
+-- Name: COLUMN injection_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.injection_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -4177,9 +4688,17 @@ CREATE TABLE public.journal_entries (
     is_draft boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    client_id uuid,
     CONSTRAINT journal_entries_category_check CHECK (((char_length(btrim(category)) >= 1) AND (char_length(btrim(category)) <= 40))),
     CONSTRAINT journal_entries_content_check CHECK (((char_length(btrim(title)) > 0) OR (char_length(btrim(entry_text)) > 0)))
 );
+
+
+--
+-- Name: COLUMN journal_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.journal_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -4371,6 +4890,19 @@ COMMENT ON COLUMN public.lab_results.source IS 'How the result got here: manual,
 --
 
 COMMENT ON COLUMN public.lab_results.report_id IS 'The imported report this result came from. NULL for results entered by hand. Deleting the report deletes the result.';
+
+
+--
+-- Name: meal_copy_operations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.meal_copy_operations (
+    user_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    request_hash text,
+    copied integer DEFAULT 0 NOT NULL,
+    skipped_empty integer DEFAULT 0 NOT NULL
+);
 
 
 --
@@ -4588,6 +5120,23 @@ COMMENT ON COLUMN public.meals.notes IS 'Owner-authored markdown reference note 
 
 
 --
+-- Name: measurement_sources_seen; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.measurement_sources_seen (
+    user_id uuid NOT NULL,
+    source text NOT NULL
+);
+
+
+--
+-- Name: TABLE measurement_sources_seen; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.measurement_sources_seen IS 'Synced sources (Withings, garmin, ...) that have sent a body measurement or daily Active Calories, kept or not. Steps alone do not count: they are never ranked.';
+
+
+--
 -- Name: medication_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -4610,6 +5159,9 @@ CREATE TABLE public.medication_entries (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     nutrients_snapshot jsonb,
     source_id text,
+    client_id uuid,
+    strength_value_snapshot numeric,
+    strength_unit_snapshot character varying(20),
     CONSTRAINT medication_entries_nutrients_snapshot_is_object CHECK (((nutrients_snapshot IS NULL) OR (jsonb_typeof(nutrients_snapshot) = 'object'::text)))
 );
 
@@ -4626,6 +5178,27 @@ COMMENT ON COLUMN public.medication_entries.nutrients_snapshot IS 'Per-dose nutr
 --
 
 COMMENT ON COLUMN public.medication_entries.source_id IS 'Provider-stable record id for an imported dose (e.g. Apple Health dose event uuid). Re-syncing the same sample updates this row. NULL for a dose logged by hand or by an API client.';
+
+
+--
+-- Name: COLUMN medication_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_value_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_value_snapshot IS 'Strength of one unit when the dose was logged, copied by the server from the medication. NULL when not known.';
+
+
+--
+-- Name: COLUMN medication_entries.strength_unit_snapshot; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medication_entries.strength_unit_snapshot IS 'Unit of strength_value_snapshot, such as mg.';
 
 
 --
@@ -4785,6 +5358,13 @@ CREATE TABLE public.medications (
     is_supplement boolean DEFAULT false NOT NULL,
     nutrients jsonb DEFAULT '{}'::jsonb NOT NULL,
     source_id text,
+    stock_quantity numeric,
+    stock_counted_at timestamp with time zone,
+    stock_units_per_dose numeric,
+    low_stock_threshold numeric,
+    low_stock_days integer,
+    refill_ids uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+    strength_changed_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT medications_nutrients_is_object CHECK ((jsonb_typeof(nutrients) = 'object'::text))
 );
 
@@ -4801,6 +5381,20 @@ COMMENT ON COLUMN public.medications.nutrients IS 'Fixed-key and custom nutrient
 --
 
 COMMENT ON COLUMN public.medications.source_id IS 'Provider-stable record id for an imported medication (e.g. Apple Health medication concept identifier). NULL for a row made in SparkyFitness.';
+
+
+--
+-- Name: COLUMN medications.refill_ids; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.refill_ids IS 'Client-minted keys of recent stock refills, newest first, so a repeated upload is not added twice.';
+
+
+--
+-- Name: COLUMN medications.strength_changed_at; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.medications.strength_changed_at IS 'When strength_value or strength_unit last changed, set by a trigger.';
 
 
 --
@@ -4851,11 +5445,19 @@ CREATE TABLE public.mood_entries (
     focus_value smallint,
     entry_timestamp timestamp with time zone DEFAULT now() NOT NULL,
     source text DEFAULT 'manual'::text NOT NULL,
+    client_id uuid,
     CONSTRAINT mood_entries_energy_value_range CHECK (((energy_value IS NULL) OR ((energy_value >= 1) AND (energy_value <= 5)))),
     CONSTRAINT mood_entries_focus_value_range CHECK (((focus_value IS NULL) OR ((focus_value >= 1) AND (focus_value <= 5)))),
     CONSTRAINT mood_entries_has_content CHECK (((mood_value IS NOT NULL) OR (energy_value IS NOT NULL) OR (focus_value IS NOT NULL) OR ((notes IS NOT NULL) AND (notes ~ '\S'::text)) OR (array_to_string(mood_tags, ''::text) ~ '\S'::text))),
     CONSTRAINT mood_entries_known_source CHECK ((source = ANY (ARRAY['manual'::text, 'garmin'::text, 'import'::text])))
 );
+
+
+--
+-- Name: COLUMN mood_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mood_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -5631,6 +6233,26 @@ CREATE TABLE public.shoes (
 
 
 --
+-- Name: shopping_list_items; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.shopping_list_items (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(200) NOT NULL,
+    quantity numeric(12,3),
+    unit character varying(40),
+    checked boolean DEFAULT false NOT NULL,
+    food_id uuid,
+    meal_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT shopping_list_items_name_check CHECK ((char_length(btrim((name)::text)) > 0)),
+    CONSTRAINT shopping_list_items_quantity_check CHECK (((quantity IS NULL) OR ((quantity > (0)::numeric) AND (quantity < (1000000)::numeric))))
+);
+
+
+--
 -- Name: sleep_entries; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5754,6 +6376,198 @@ COMMENT ON TABLE public.sleep_need_calculations IS 'History of sleep need calcul
 
 
 --
+-- Name: social_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_blocks (
+    user_id uuid NOT NULL,
+    target_id uuid NOT NULL,
+    kind text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_blocks_kind_check CHECK ((kind = ANY (ARRAY['block'::text, 'mute'::text]))),
+    CONSTRAINT social_blocks_self_check CHECK ((user_id <> target_id))
+);
+
+
+--
+-- Name: social_comments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_comments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    parent_id uuid,
+    client_id uuid,
+    body text NOT NULL,
+    edited_at timestamp with time zone,
+    hidden_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_comments_body_check CHECK (((char_length(body) >= 1) AND (char_length(body) <= 1000)))
+);
+
+
+--
+-- Name: social_follows; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_follows (
+    follower_id uuid NOT NULL,
+    followee_id uuid NOT NULL,
+    status text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    accepted_at timestamp with time zone,
+    CONSTRAINT social_follows_self_check CHECK ((follower_id <> followee_id)),
+    CONSTRAINT social_follows_status_check CHECK ((status = ANY (ARRAY['pending'::text, 'accepted'::text])))
+);
+
+
+--
+-- Name: social_likes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_likes (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    comment_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: social_notifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_notifications (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    type text NOT NULL,
+    post_id uuid,
+    comment_id uuid,
+    read_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_notifications_type_check CHECK ((type = ANY (ARRAY['follow_request'::text, 'follow'::text, 'follow_accepted'::text, 'post_like'::text, 'comment_like'::text, 'comment'::text, 'reply'::text, 'mention'::text, 'repost'::text])))
+);
+
+
+--
+-- Name: social_post_attachments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_post_attachments (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    "position" smallint DEFAULT 0 NOT NULL,
+    kind text NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_post_attachments_kind_check CHECK ((kind = ANY (ARRAY['food'::text, 'meal'::text, 'workout'::text, 'day'::text])))
+);
+
+
+--
+-- Name: social_post_photos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_post_photos (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    post_id uuid NOT NULL,
+    "position" smallint DEFAULT 0 NOT NULL,
+    file_name text NOT NULL,
+    thumbnail_name text NOT NULL,
+    width integer NOT NULL,
+    height integer NOT NULL,
+    alt_text text,
+    attachment_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_post_photos_alt_check CHECK (((alt_text IS NULL) OR (char_length(alt_text) <= 300)))
+);
+
+
+--
+-- Name: social_posts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_posts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    client_id uuid,
+    audience text NOT NULL,
+    body text DEFAULT ''::text NOT NULL,
+    place_name text,
+    place_latitude double precision,
+    place_longitude double precision,
+    is_repost boolean DEFAULT false NOT NULL,
+    repost_of uuid,
+    edited_at timestamp with time zone,
+    hidden_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_posts_audience_check CHECK ((audience = ANY (ARRAY['public'::text, 'followers'::text, 'family'::text, 'private'::text]))),
+    CONSTRAINT social_posts_body_check CHECK ((char_length(body) <= 5000)),
+    CONSTRAINT social_posts_place_name_check CHECK (((place_name IS NULL) OR (char_length(place_name) <= 120))),
+    CONSTRAINT social_posts_place_point_check CHECK ((((place_latitude IS NULL) AND (place_longitude IS NULL)) OR ((place_name IS NOT NULL) AND ((place_latitude >= ('-90'::integer)::double precision) AND (place_latitude <= (90)::double precision)) AND ((place_longitude >= ('-180'::integer)::double precision) AND (place_longitude <= (180)::double precision)))))
+);
+
+
+--
+-- Name: social_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_profiles (
+    user_id uuid NOT NULL,
+    handle text NOT NULL,
+    display_name text NOT NULL,
+    bio text,
+    default_audience text DEFAULT 'followers'::text NOT NULL,
+    open_follow boolean DEFAULT false NOT NULL,
+    hide_nutrition boolean DEFAULT false NOT NULL,
+    accepted_rules_at timestamp with time zone DEFAULT now() NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_profiles_audience_check CHECK ((default_audience = ANY (ARRAY['public'::text, 'followers'::text, 'family'::text, 'private'::text]))),
+    CONSTRAINT social_profiles_bio_check CHECK (((bio IS NULL) OR (char_length(bio) <= 300))),
+    CONSTRAINT social_profiles_display_name_check CHECK (((char_length(display_name) >= 1) AND (char_length(display_name) <= 60))),
+    CONSTRAINT social_profiles_handle_check CHECK ((handle ~ '^[a-z0-9_]{3,30}$'::text))
+);
+
+
+--
+-- Name: social_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_reports (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    reporter_id uuid NOT NULL,
+    target_user_id uuid NOT NULL,
+    post_id uuid,
+    comment_id uuid,
+    reason text NOT NULL,
+    details text,
+    content_excerpt text,
+    status text DEFAULT 'open'::text NOT NULL,
+    resolved_by uuid,
+    resolved_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT social_reports_details_check CHECK (((details IS NULL) OR (char_length(details) <= 1000))),
+    CONSTRAINT social_reports_reason_check CHECK ((reason = ANY (ARRAY['spam'::text, 'harassment'::text, 'hate'::text, 'violence'::text, 'sexual'::text, 'self_harm'::text, 'other'::text]))),
+    CONSTRAINT social_reports_status_check CHECK ((status = ANY (ARRAY['open'::text, 'resolved'::text, 'dismissed'::text])))
+);
+
+
+--
+-- Name: social_saves; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.social_saves (
+    user_id uuid NOT NULL,
+    post_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: sparky_chat_history; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5840,9 +6654,17 @@ CREATE TABLE public.symptom_entries (
     peak_severity numeric,
     severity_timeline jsonb DEFAULT '[]'::jsonb NOT NULL,
     impact_timeline jsonb DEFAULT '[]'::jsonb NOT NULL,
+    client_id uuid,
     CONSTRAINT symptom_entries_episode_order_check CHECK (((ended_at IS NULL) OR (started_at IS NULL) OR (ended_at >= started_at))),
     CONSTRAINT symptom_entries_impact_check CHECK (((impact IS NULL) OR ((impact)::text = ANY ((ARRAY['none'::character varying, 'mild'::character varying, 'moderate'::character varying, 'severe'::character varying])::text[]))))
 );
+
+
+--
+-- Name: COLUMN symptom_entries.client_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.symptom_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
 
 
 --
@@ -6034,11 +6856,13 @@ CREATE TABLE public.user_coaches (
     sort_order smallint DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    write_mode text,
     CONSTRAINT chk_user_coaches_ai_rule CHECK (((mode <> 'ai_judge'::text) OR (ai_rule IS NOT NULL))),
     CONSTRAINT chk_user_coaches_builtin_key CHECK (((builtin_key IS NULL) OR (builtin_key ~ '^[a-z][a-z0-9_]{0,39}$'::text))),
     CONSTRAINT chk_user_coaches_kind CHECK ((((builtin_key IS NOT NULL) AND (name IS NULL) AND (mode = 'rules'::text)) OR ((builtin_key IS NULL) AND (name IS NOT NULL)))),
     CONSTRAINT chk_user_coaches_lengths CHECK ((((name IS NULL) OR ((length(name) >= 1) AND (length(name) <= 40))) AND ((instructions IS NULL) OR (length(instructions) <= 1000)) AND ((ai_rule IS NULL) OR (length(ai_rule) <= 500)))),
-    CONSTRAINT chk_user_coaches_mode CHECK ((mode = ANY (ARRAY['rules'::text, 'ai_judge'::text])))
+    CONSTRAINT chk_user_coaches_mode CHECK ((mode = ANY (ARRAY['rules'::text, 'ai_judge'::text]))),
+    CONSTRAINT user_coaches_write_mode_check CHECK ((write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text])))
 );
 
 
@@ -6513,6 +7337,9 @@ CREATE TABLE public.user_preferences (
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
     running_critical_power_watts integer,
     garmin_push_weight boolean DEFAULT false NOT NULL,
+    garmin_push_water boolean DEFAULT false NOT NULL,
+    chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
+    measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -6532,6 +7359,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_calorie_safety_floor_value_check CHECK (((calorie_safety_floor_value >= 800) AND (calorie_safety_floor_value <= 5000))),
     CONSTRAINT user_preferences_carb_display_basis_check CHECK ((carb_display_basis = ANY (ARRAY['total'::text, 'excluding_fiber'::text]))),
     CONSTRAINT user_preferences_chart_scale_mode_check CHECK ((chart_scale_mode = ANY (ARRAY['time'::text, 'point'::text]))),
+    CONSTRAINT user_preferences_chat_write_mode_check CHECK ((chat_write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text]))),
     CONSTRAINT user_preferences_default_food_quantity_mode_check CHECK ((default_food_quantity_mode = ANY (ARRAY['current'::text, 'serving'::text, 'last_used'::text, 'blank'::text]))),
     CONSTRAINT user_preferences_default_food_serving_unit_check CHECK ((default_food_serving_unit = ANY (ARRAY['metric'::text, 'imperial'::text]))),
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
@@ -6815,6 +7643,13 @@ COMMENT ON COLUMN public.user_preferences.variation_suggestions_enabled IS 'Show
 --
 
 COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runner''s own critical power in watts (50 to 600), the base of the five running power zones. NULL = estimate from the run.';
+
+
+--
+-- Name: COLUMN user_preferences.measurement_source_priority; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.measurement_source_priority IS 'Sources of body measurements and daily Active Calories, highest first. A lower source does not replace a higher one''s value for the day. Empty: the last write wins.';
 
 
 --
@@ -7235,6 +8070,24 @@ COMMENT ON COLUMN public.workout_feedback.pain_note IS 'Free-text pain/discomfor
 
 
 --
+-- Name: workout_link_memories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workout_link_memories (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    surviving_entry_id uuid NOT NULL,
+    source text NOT NULL,
+    source_ids text[] NOT NULL,
+    entry_date date NOT NULL,
+    resolution text NOT NULL,
+    custom_calories numeric,
+    surviving_supplies text[],
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: workout_plan_assignment_sets; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7249,8 +8102,16 @@ CREATE TABLE public.workout_plan_assignment_sets (
     rest_time integer,
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    distance numeric
 );
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.distance; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.distance IS 'Target distance in km; meaningful on duration_distance and weight_distance sets.';
 
 
 --
@@ -7776,11 +8637,59 @@ ALTER TABLE ONLY auth.users
 
 
 --
+-- Name: account_invites account_invites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_invites account_invites_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_token_hash_key UNIQUE (token_hash);
+
+
+--
 -- Name: account account_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.account
     ADD CONSTRAINT account_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_codes account_recovery_codes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_codes
+    ADD CONSTRAINT account_recovery_codes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: account_security_events account_security_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_pkey PRIMARY KEY (id);
 
 
 --
@@ -7912,6 +8821,14 @@ ALTER TABLE ONLY public.challenges
 
 
 --
+-- Name: check_in_measurement_sources check_in_measurement_sources_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_pkey PRIMARY KEY (check_in_measurement_id, field);
+
+
+--
 -- Name: check_in_measurements check_in_measurements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7933,6 +8850,22 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_date_type_unique UNIQUE (user_id, entry_date, photo_type);
+
+
+--
+-- Name: child_account_parents child_account_parents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: child_accounts child_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_pkey PRIMARY KEY (child_user_id);
 
 
 --
@@ -8176,11 +9109,35 @@ ALTER TABLE public.exercise_entry_sets
 
 
 --
+-- Name: exercise_movement_guides exercise_movement_guides_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_unique UNIQUE (user_id, exercise_id, source, view);
+
+
+--
 -- Name: exercise_preset_entries exercise_preset_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.exercise_preset_entries
     ADD CONSTRAINT exercise_preset_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: exercises exercises_distance_unit_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercises
+    ADD CONSTRAINT exercises_distance_unit_check CHECK ((distance_unit = ANY (ARRAY['km'::text, 'miles'::text, 'm'::text]))) NOT VALID;
 
 
 --
@@ -8360,6 +9317,14 @@ ALTER TABLE ONLY public.foods
 
 
 --
+-- Name: garmin_water_pushes garmin_water_pushes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_water_pushes
+    ADD CONSTRAINT garmin_water_pushes_pkey PRIMARY KEY (user_id, entry_date);
+
+
+--
 -- Name: garmin_weight_pushes garmin_weight_pushes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8504,6 +9469,14 @@ ALTER TABLE ONLY public.lab_results
 
 
 --
+-- Name: meal_copy_operations meal_copy_operations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_copy_operations
+    ADD CONSTRAINT meal_copy_operations_pkey PRIMARY KEY (user_id, client_id);
+
+
+--
 -- Name: meal_foods meal_foods_amounts_finite_nonnegative; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8565,6 +9538,14 @@ ALTER TABLE ONLY public.meal_types
 
 ALTER TABLE ONLY public.meals
     ADD CONSTRAINT meals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: measurement_sources_seen measurement_sources_seen_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_sources_seen
+    ADD CONSTRAINT measurement_sources_seen_pkey PRIMARY KEY (user_id, source);
 
 
 --
@@ -8992,6 +9973,14 @@ ALTER TABLE ONLY public.shoes
 
 
 --
+-- Name: shopping_list_items shopping_list_items_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: sleep_entries sleep_entries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9013,6 +10002,94 @@ ALTER TABLE ONLY public.sleep_entry_stages
 
 ALTER TABLE ONLY public.sleep_need_calculations
     ADD CONSTRAINT sleep_need_calculations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_blocks social_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_pkey PRIMARY KEY (user_id, target_id, kind);
+
+
+--
+-- Name: social_comments social_comments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_follows social_follows_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_pkey PRIMARY KEY (follower_id, followee_id);
+
+
+--
+-- Name: social_likes social_likes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_notifications social_notifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_post_attachments social_post_attachments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_attachments
+    ADD CONSTRAINT social_post_attachments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_post_photos social_post_photos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_posts social_posts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_profiles social_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_profiles
+    ADD CONSTRAINT social_profiles_pkey PRIMARY KEY (user_id);
+
+
+--
+-- Name: social_reports social_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: social_saves social_saves_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_pkey PRIMARY KEY (user_id, post_id);
 
 
 --
@@ -9536,6 +10613,22 @@ ALTER TABLE ONLY public.workout_feedback
 
 
 --
+-- Name: workout_link_memories workout_link_memories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workout_link_memories workout_link_memories_survivor_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_survivor_key UNIQUE (surviving_entry_id);
+
+
+--
 -- Name: workout_plan_assignment_sets workout_plan_assignment_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -9663,6 +10756,41 @@ CREATE INDEX idx_magic_link_token ON auth.users USING btree (magic_link_token);
 
 
 --
+-- Name: account_recovery_codes_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX account_recovery_codes_user_idx ON public.account_recovery_codes USING btree (user_id);
+
+
+--
+-- Name: account_recovery_contacts_email_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_recovery_contacts_email_idx ON public.account_recovery_contacts USING btree (user_id, lower(contact_email));
+
+
+--
+-- Name: account_recovery_requests_waiting_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_recovery_requests_waiting_idx ON public.account_recovery_requests USING btree (user_id) WHERE (status = 'waiting'::text);
+
+
+--
+-- Name: account_security_events_daily_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX account_security_events_daily_idx ON public.account_security_events USING btree (user_id, actor_user_id, event_type, event_day) WHERE (event_type = ANY (ARRAY['account_opened'::text, 'admin_signed_in'::text]));
+
+
+--
+-- Name: account_security_events_user_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX account_security_events_user_idx ON public.account_security_events USING btree (user_id, created_at DESC);
+
+
+--
 -- Name: check_in_measurements_user_date_unique; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -9670,10 +10798,31 @@ CREATE UNIQUE INDEX check_in_measurements_user_date_unique ON public.check_in_me
 
 
 --
+-- Name: child_account_parents_email_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX child_account_parents_email_idx ON public.child_account_parents USING btree (child_user_id, lower(parent_email));
+
+
+--
+-- Name: child_account_parents_parent_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX child_account_parents_parent_idx ON public.child_account_parents USING btree (parent_user_id);
+
+
+--
 -- Name: custom_categories_user_name_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX custom_categories_user_name_key ON public.custom_categories USING btree (user_id, name);
+
+
+--
+-- Name: exercise_movement_guides_exercise_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX exercise_movement_guides_exercise_idx ON public.exercise_movement_guides USING btree (exercise_id);
 
 
 --
@@ -9856,6 +11005,13 @@ CREATE UNIQUE INDEX idx_challenges_invite_code_hash ON public.challenges USING b
 --
 
 CREATE INDEX idx_challenges_owner ON public.challenges USING btree (owner_user_id);
+
+
+--
+-- Name: idx_check_in_measurement_sources_user_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_check_in_measurement_sources_user_source ON public.check_in_measurement_sources USING btree (user_id, source);
 
 
 --
@@ -10321,6 +11477,13 @@ CREATE INDEX idx_injection_entries_medication_id ON public.injection_entries USI
 
 
 --
+-- Name: idx_injection_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_injection_entries_user_client_id ON public.injection_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
 -- Name: idx_injection_entries_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10339,6 +11502,13 @@ CREATE INDEX idx_journal_entries_tags ON public.journal_entries USING gin (tags)
 --
 
 CREATE INDEX idx_journal_entries_user_category_date ON public.journal_entries USING btree (user_id, category, entry_date DESC);
+
+
+--
+-- Name: idx_journal_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_journal_entries_user_client_id ON public.journal_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -10454,6 +11624,13 @@ CREATE INDEX idx_medication_entries_medication_id ON public.medication_entries U
 
 
 --
+-- Name: idx_medication_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_medication_entries_user_client_id ON public.medication_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
 -- Name: idx_medication_entries_user_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10556,6 +11733,13 @@ CREATE UNIQUE INDEX idx_mindfulness_sessions_user_external ON public.mindfulness
 --
 
 CREATE INDEX idx_mindfulness_sessions_user_start ON public.mindfulness_sessions USING btree (user_id, start_time);
+
+
+--
+-- Name: idx_mood_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_mood_entries_user_client_id ON public.mood_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -10832,6 +12016,13 @@ CREATE INDEX idx_shoes_user_status ON public.shoes USING btree (user_id, status)
 
 
 --
+-- Name: idx_shopping_list_items_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_shopping_list_items_user_id ON public.shopping_list_items USING btree (user_id);
+
+
+--
 -- Name: idx_sleep_entries_entry_date; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10888,6 +12079,83 @@ CREATE INDEX idx_sleep_need_calc_user ON public.sleep_need_calculations USING bt
 
 
 --
+-- Name: idx_social_blocks_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_blocks_target ON public.social_blocks USING btree (target_id, kind);
+
+
+--
+-- Name: idx_social_comments_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_comments_post ON public.social_comments USING btree (post_id, created_at, id);
+
+
+--
+-- Name: idx_social_follows_followee; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_follows_followee ON public.social_follows USING btree (followee_id, status);
+
+
+--
+-- Name: idx_social_notifications_actor; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_notifications_actor ON public.social_notifications USING btree (actor_id, user_id, type);
+
+
+--
+-- Name: idx_social_notifications_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_notifications_user ON public.social_notifications USING btree (user_id, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_post_attachments_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_post_attachments_post ON public.social_post_attachments USING btree (post_id, "position");
+
+
+--
+-- Name: idx_social_post_photos_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_post_photos_post ON public.social_post_photos USING btree (post_id, "position");
+
+
+--
+-- Name: idx_social_posts_author; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_author ON public.social_posts USING btree (user_id, created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_posts_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_recent ON public.social_posts USING btree (created_at DESC, id DESC);
+
+
+--
+-- Name: idx_social_posts_repost; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_posts_repost ON public.social_posts USING btree (repost_of) WHERE (repost_of IS NOT NULL);
+
+
+--
+-- Name: idx_social_reports_status; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_social_reports_status ON public.social_reports USING btree (status, created_at DESC);
+
+
+--
 -- Name: idx_sparky_chat_history_created_at; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10927,6 +12195,13 @@ CREATE INDEX idx_symptom_entries_medication_id ON public.symptom_entries USING b
 --
 
 CREATE INDEX idx_symptom_entries_ongoing ON public.symptom_entries USING btree (user_id) WHERE ((started_at IS NOT NULL) AND (ended_at IS NULL));
+
+
+--
+-- Name: idx_symptom_entries_user_client_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_symptom_entries_user_client_id ON public.symptom_entries USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
 
 
 --
@@ -11140,6 +12415,13 @@ CREATE INDEX idx_wie_food_entry_meal_id ON public.water_intake_entries USING btr
 
 
 --
+-- Name: idx_workout_link_memories_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_workout_link_memories_user ON public.workout_link_memories USING btree (user_id);
+
+
+--
 -- Name: idx_workout_plan_assignments_template_session; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11224,10 +12506,52 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 
 
 --
+-- Name: uq_external_data_providers_user_dexcom; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_user_dexcom ON public.external_data_providers USING btree (user_id) WHERE (provider_type = 'dexcom'::text);
+
+
+--
 -- Name: uq_fitness_tests_exercise_entry; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_fitness_tests_exercise_entry ON public.fitness_tests USING btree (exercise_entry_id) WHERE (exercise_entry_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_comments_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_comments_client ON public.social_comments USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_likes_comment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_likes_comment ON public.social_likes USING btree (comment_id, user_id) WHERE (comment_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_likes_post; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_likes_post ON public.social_likes USING btree (post_id, user_id) WHERE (comment_id IS NULL);
+
+
+--
+-- Name: uq_social_posts_client; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_posts_client ON public.social_posts USING btree (user_id, client_id) WHERE (client_id IS NOT NULL);
+
+
+--
+-- Name: uq_social_profiles_handle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_social_profiles_handle ON public.social_profiles USING btree (handle);
 
 
 --
@@ -11298,6 +12622,27 @@ CREATE TRIGGER cleanup_openfoodfacts_queue_on_preference_delete AFTER DELETE ON 
 --
 
 CREATE TRIGGER ensure_first_user_is_admin BEFORE INSERT ON public."user" FOR EACH ROW EXECUTE FUNCTION public.set_first_user_as_admin();
+
+
+--
+-- Name: user_preferences keep_child_calorie_floor; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_calorie_floor BEFORE INSERT OR UPDATE ON public.user_preferences FOR EACH ROW EXECUTE FUNCTION public.keep_child_calorie_floor();
+
+
+--
+-- Name: profiles keep_child_date_of_birth; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_date_of_birth BEFORE UPDATE OF date_of_birth ON public.profiles FOR EACH ROW EXECUTE FUNCTION public.keep_child_date_of_birth();
+
+
+--
+-- Name: user keep_child_non_admin; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER keep_child_non_admin BEFORE UPDATE OF role ON public."user" FOR EACH ROW EXECUTE FUNCTION public.keep_child_non_admin();
 
 
 --
@@ -11424,6 +12769,13 @@ CREATE TRIGGER record_calorie_rule_change_on_insert AFTER INSERT ON public.user_
 --
 
 CREATE TRIGGER seed_global_providers_on_first_admin AFTER INSERT OR UPDATE OF role ON public."user" FOR EACH ROW EXECUTE FUNCTION public.seed_global_providers_for_first_admin();
+
+
+--
+-- Name: medications set_medication_strength_changed_at_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER set_medication_strength_changed_at_trigger BEFORE UPDATE ON public.medications FOR EACH ROW EXECUTE FUNCTION public.set_medication_strength_changed_at();
 
 
 --
@@ -11630,6 +12982,20 @@ CREATE TRIGGER set_user_nutrient_display_preferences_updated_at BEFORE UPDATE ON
 
 
 --
+-- Name: social_comments social_guard_moderation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER social_guard_moderation BEFORE INSERT OR UPDATE ON public.social_comments FOR EACH ROW EXECUTE FUNCTION public.social_guard_moderation();
+
+
+--
+-- Name: social_posts social_guard_moderation; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER social_guard_moderation BEFORE INSERT OR UPDATE ON public.social_posts FOR EACH ROW EXECUTE FUNCTION public.social_guard_moderation();
+
+
+--
 -- Name: two_factor trg_sync_mfa_totp; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11823,6 +13189,70 @@ CREATE TRIGGER update_workout_preset_exercises_timestamp BEFORE UPDATE ON public
 --
 
 CREATE TRIGGER update_workout_presets_timestamp BEFORE UPDATE ON public.workout_presets FOR EACH ROW EXECUTE FUNCTION public.update_timestamp();
+
+
+--
+-- Name: account_invites account_invites_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_invites
+    ADD CONSTRAINT account_invites_created_by_fkey FOREIGN KEY (created_by) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: account_recovery_codes account_recovery_codes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_codes
+    ADD CONSTRAINT account_recovery_codes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_contact_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_contact_user_id_fkey FOREIGN KEY (contact_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_contacts account_recovery_contacts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_contacts
+    ADD CONSTRAINT account_recovery_contacts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_contact_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_contact_user_id_fkey FOREIGN KEY (contact_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_recovery_requests account_recovery_requests_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_recovery_requests
+    ADD CONSTRAINT account_recovery_requests_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: account_security_events account_security_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: account_security_events account_security_events_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.account_security_events
+    ADD CONSTRAINT account_security_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -12034,6 +13464,22 @@ ALTER TABLE ONLY public.challenges
 
 
 --
+-- Name: check_in_measurement_sources check_in_measurement_sources_check_in_measurement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_check_in_measurement_id_fkey FOREIGN KEY (check_in_measurement_id) REFERENCES public.check_in_measurements(id) ON DELETE CASCADE;
+
+
+--
+-- Name: check_in_measurement_sources check_in_measurement_sources_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.check_in_measurement_sources
+    ADD CONSTRAINT check_in_measurement_sources_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: check_in_measurements check_in_measurements_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12071,6 +13517,38 @@ ALTER TABLE ONLY public.check_in_photos
 
 ALTER TABLE ONLY public.check_in_photos
     ADD CONSTRAINT check_in_photos_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_account_parents child_account_parents_child_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_child_user_id_fkey FOREIGN KEY (child_user_id) REFERENCES public.child_accounts(child_user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_account_parents child_account_parents_parent_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_account_parents
+    ADD CONSTRAINT child_account_parents_parent_user_id_fkey FOREIGN KEY (parent_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_accounts child_accounts_child_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_child_user_id_fkey FOREIGN KEY (child_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: child_accounts child_accounts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.child_accounts
+    ADD CONSTRAINT child_accounts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public."user"(id) ON DELETE SET NULL;
 
 
 --
@@ -12375,6 +13853,38 @@ ALTER TABLE ONLY public.exercise_entry_laps
 
 ALTER TABLE ONLY public.exercise_entry_sets
     ADD CONSTRAINT exercise_entry_sets_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES public."user"(id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_exercise_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_exercise_id_fkey FOREIGN KEY (exercise_id) REFERENCES public.exercises(id) ON DELETE CASCADE;
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_updated_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_updated_by_user_id_fkey FOREIGN KEY (updated_by_user_id) REFERENCES public."user"(id);
+
+
+--
+-- Name: exercise_movement_guides exercise_movement_guides_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.exercise_movement_guides
+    ADD CONSTRAINT exercise_movement_guides_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -12706,6 +14216,14 @@ ALTER TABLE ONLY public.foods
 
 
 --
+-- Name: garmin_water_pushes garmin_water_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.garmin_water_pushes
+    ADD CONSTRAINT garmin_water_pushes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: garmin_weight_pushes garmin_weight_pushes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12962,6 +14480,14 @@ ALTER TABLE ONLY public.lab_results
 
 
 --
+-- Name: meal_copy_operations meal_copy_operations_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_copy_operations
+    ADD CONSTRAINT meal_copy_operations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: meal_foods meal_foods_child_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13071,6 +14597,14 @@ ALTER TABLE ONLY public.meal_types
 
 ALTER TABLE ONLY public.meals
     ADD CONSTRAINT meals_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: measurement_sources_seen measurement_sources_seen_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_sources_seen
+    ADD CONSTRAINT measurement_sources_seen_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -13674,6 +15208,30 @@ ALTER TABLE ONLY public.shoes
 
 
 --
+-- Name: shopping_list_items shopping_list_items_food_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_food_id_fkey FOREIGN KEY (food_id) REFERENCES public.foods(id) ON DELETE SET NULL;
+
+
+--
+-- Name: shopping_list_items shopping_list_items_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_meal_id_fkey FOREIGN KEY (meal_id) REFERENCES public.meals(id) ON DELETE SET NULL;
+
+
+--
+-- Name: shopping_list_items shopping_list_items_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.shopping_list_items
+    ADD CONSTRAINT shopping_list_items_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: sleep_entries sleep_entries_created_by_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13735,6 +15293,222 @@ ALTER TABLE ONLY public.sleep_entry_stages
 
 ALTER TABLE ONLY public.sleep_need_calculations
     ADD CONSTRAINT sleep_need_calculations_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_blocks social_blocks_target_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_target_id_fkey FOREIGN KEY (target_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_blocks social_blocks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_blocks
+    ADD CONSTRAINT social_blocks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_comments social_comments_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_comments
+    ADD CONSTRAINT social_comments_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_follows social_follows_followee_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_followee_id_fkey FOREIGN KEY (followee_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_follows social_follows_follower_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_follows
+    ADD CONSTRAINT social_follows_follower_id_fkey FOREIGN KEY (follower_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_likes social_likes_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_likes
+    ADD CONSTRAINT social_likes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_notifications social_notifications_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_notifications
+    ADD CONSTRAINT social_notifications_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_attachments social_post_attachments_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_attachments
+    ADD CONSTRAINT social_post_attachments_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_photos social_post_photos_attachment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_attachment_id_fkey FOREIGN KEY (attachment_id) REFERENCES public.social_post_attachments(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_post_photos social_post_photos_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_post_photos
+    ADD CONSTRAINT social_post_photos_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_posts social_posts_repost_of_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_repost_of_fkey FOREIGN KEY (repost_of) REFERENCES public.social_posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_posts social_posts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_posts
+    ADD CONSTRAINT social_posts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_profiles social_profiles_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_profiles
+    ADD CONSTRAINT social_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_reports social_reports_comment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES public.social_comments(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_reporter_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_reports social_reports_resolved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_resolved_by_fkey FOREIGN KEY (resolved_by) REFERENCES public."user"(id) ON DELETE SET NULL;
+
+
+--
+-- Name: social_reports social_reports_target_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_reports
+    ADD CONSTRAINT social_reports_target_user_id_fkey FOREIGN KEY (target_user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_saves social_saves_post_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_post_id_fkey FOREIGN KEY (post_id) REFERENCES public.social_posts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: social_saves social_saves_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.social_saves
+    ADD CONSTRAINT social_saves_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -14258,6 +16032,22 @@ ALTER TABLE ONLY public.workout_feedback
 
 
 --
+-- Name: workout_link_memories workout_link_memories_surviving_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_surviving_entry_id_fkey FOREIGN KEY (surviving_entry_id) REFERENCES public.exercise_entries(id) ON DELETE CASCADE;
+
+
+--
+-- Name: workout_link_memories workout_link_memories_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workout_link_memories
+    ADD CONSTRAINT workout_link_memories_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: workout_plan_assignment_sets workout_plan_assignment_sets_assignment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14354,6 +16144,36 @@ ALTER TABLE ONLY system.food_catalog_items
 
 
 --
+-- Name: account_invites; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_invites ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_codes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_codes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_contacts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_contacts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_recovery_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_recovery_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: account_security_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.account_security_events ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: action_tags; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14377,6 +16197,13 @@ CREATE POLICY admin_only_insert ON public.admin_activity_logs FOR INSERT WITH CH
 --
 
 CREATE POLICY admin_only_modify ON public.custom_food_source_config USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+
+--
+-- Name: account_invites admin_only_select; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY admin_only_select ON public.account_invites FOR SELECT USING (public.is_admin());
 
 
 --
@@ -14488,6 +16315,12 @@ ALTER TABLE public.challenge_score_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.challenges ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: check_in_measurement_sources; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.check_in_measurement_sources ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: check_in_measurements; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14498,6 +16331,18 @@ ALTER TABLE public.check_in_measurements ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.check_in_photos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: child_account_parents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.child_account_parents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: child_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.child_accounts ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: coach_nudges; Type: ROW SECURITY; Schema: public; Owner: -
@@ -14597,10 +16442,59 @@ CREATE POLICY delete_policy ON public.external_data_providers FOR DELETE USING (
 
 
 --
+-- Name: family_access delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.family_access FOR DELETE USING (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link)));
+
+
+--
 -- Name: food_entries delete_policy; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY delete_policy ON public.food_entries FOR DELETE USING (public.has_diary_access(user_id));
+
+
+--
+-- Name: social_comments delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_comments FOR DELETE USING (((user_id = public.authenticated_user_id()) OR public.social_owns_post(post_id)));
+
+
+--
+-- Name: social_follows delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_follows FOR DELETE USING (((public.authenticated_user_id() = follower_id) OR (public.authenticated_user_id() = followee_id)));
+
+
+--
+-- Name: social_likes delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_likes FOR DELETE USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_notifications delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_notifications FOR DELETE USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = actor_id)));
+
+
+--
+-- Name: social_posts delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_posts FOR DELETE USING ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_profiles delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY delete_policy ON public.social_profiles FOR DELETE USING ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -14737,6 +16631,12 @@ ALTER TABLE public.exercise_entry_laps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.exercise_entry_sets ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: exercise_movement_guides; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.exercise_movement_guides ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: exercise_preset_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14833,6 +16733,12 @@ ALTER TABLE public.food_variants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.foods ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: garmin_water_pushes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.garmin_water_pushes ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: garmin_weight_pushes; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14885,7 +16791,7 @@ CREATE POLICY insert_policy ON public.external_data_providers FOR INSERT WITH CH
 -- Name: family_access insert_policy; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY insert_policy ON public.family_access FOR INSERT WITH CHECK ((public.authenticated_user_id() = owner_user_id));
+CREATE POLICY insert_policy ON public.family_access FOR INSERT WITH CHECK (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link) AND (NOT public.is_restricted_child(owner_user_id))));
 
 
 --
@@ -14897,6 +16803,62 @@ CREATE POLICY insert_policy ON public.food_entries FOR INSERT WITH CHECK ((publi
   WHERE (f.id = food_entries.food_id)))) OR ((meal_id IS NOT NULL) AND (EXISTS ( SELECT 1
    FROM public.meals m
   WHERE (m.id = food_entries.meal_id)))) OR ((food_id IS NULL) AND (meal_id IS NULL) AND (variant_id IS NULL)))));
+
+
+--
+-- Name: measurement_sources_seen insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.measurement_sources_seen FOR INSERT WITH CHECK ((public.has_diary_access(user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: social_comments insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_comments FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND public.can_view_social_post(post_id)));
+
+
+--
+-- Name: social_follows insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_follows FOR INSERT WITH CHECK (((follower_id = public.authenticated_user_id()) AND public.social_is_member(follower_id) AND public.social_is_member(followee_id) AND (NOT public.social_is_blocked(followee_id)) AND (NOT public.social_is_child(follower_id)) AND (NOT public.social_is_child(followee_id)) AND ((status = 'pending'::text) OR public.social_allows_open_follow(followee_id))));
+
+
+--
+-- Name: social_likes insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_likes FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND public.can_view_social_post(post_id)));
+
+
+--
+-- Name: social_notifications insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_notifications FOR INSERT WITH CHECK (((actor_id = public.authenticated_user_id()) AND (user_id <> actor_id) AND (NOT public.social_is_blocked(user_id))));
+
+
+--
+-- Name: social_posts insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_posts FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND public.social_is_member(user_id) AND ((audience = ANY (ARRAY['family'::text, 'private'::text])) OR (NOT public.social_is_child(user_id))) AND ((repost_of IS NULL) OR public.can_repost_social_post(repost_of))));
+
+
+--
+-- Name: social_profiles insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_profiles FOR INSERT WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_reports insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY insert_policy ON public.social_reports FOR INSERT WITH CHECK (((reporter_id = public.authenticated_user_id()) AND (status = 'open'::text)));
 
 
 --
@@ -14954,6 +16916,12 @@ ALTER TABLE public.lab_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lab_results ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: meal_copy_operations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_copy_operations ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: meal_foods; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -14988,6 +16956,12 @@ ALTER TABLE public.meal_types ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.meals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurement_sources_seen; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.measurement_sources_seen ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: medication_entries; Type: ROW SECURITY; Schema: public; Owner: -
@@ -15037,6 +17011,13 @@ CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_ac
 --
 
 CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: check_in_measurement_sources modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.check_in_measurement_sources USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
 
 
 --
@@ -15171,13 +17152,6 @@ CREATE POLICY modify_policy ON public.exercises USING ((public.authenticated_use
 
 
 --
--- Name: family_access modify_policy; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY modify_policy ON public.family_access USING ((public.authenticated_user_id() = owner_user_id)) WITH CHECK ((public.authenticated_user_id() = owner_user_id));
-
-
---
 -- Name: fasting_logs modify_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15270,6 +17244,13 @@ CREATE POLICY modify_policy ON public.lab_reports USING (((public.authenticated_
 --
 
 CREATE POLICY modify_policy ON public.lab_results USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: meal_copy_operations modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.meal_copy_operations USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -15418,6 +17399,20 @@ CREATE POLICY modify_policy ON public.sleep_entry_stages USING (((public.authent
 --
 
 CREATE POLICY modify_policy ON public.sleep_need_calculations USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
+
+
+--
+-- Name: social_post_attachments modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.social_post_attachments USING (public.social_owns_post(post_id)) WITH CHECK (public.social_owns_post(post_id));
+
+
+--
+-- Name: social_post_photos modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.social_post_photos USING (public.social_owns_post(post_id)) WITH CHECK (public.social_owns_post(post_id));
 
 
 --
@@ -15583,6 +17578,13 @@ CREATE POLICY modify_policy ON public.workout_feedback USING (public.has_diary_a
   WHERE ((epe.id = workout_feedback.exercise_preset_entry_id) AND (epe.user_id = workout_feedback.user_id))))) OR ((exercise_entry_id IS NOT NULL) AND (EXISTS ( SELECT 1
    FROM public.exercise_entries ee
   WHERE ((ee.id = workout_feedback.exercise_entry_id) AND (ee.user_id = workout_feedback.user_id))))))));
+
+
+--
+-- Name: workout_link_memories modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.workout_link_memories USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
 
 
 --
@@ -15780,6 +17782,13 @@ CREATE POLICY owner_policy ON public.cycles USING ((user_id = public.authenticat
 
 
 --
+-- Name: exercise_movement_guides owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.exercise_movement_guides USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: fitness_tests owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -15819,6 +17828,13 @@ CREATE POLICY owner_policy ON public.food_source_sync_job_items USING ((user_id 
 --
 
 CREATE POLICY owner_policy ON public.food_source_sync_jobs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: garmin_water_pushes owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.garmin_water_pushes USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -15971,6 +17987,27 @@ CREATE POLICY owner_policy ON public.run_goals USING ((user_id = public.authenti
 --
 
 CREATE POLICY owner_policy ON public.run_programs USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: shopping_list_items owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.shopping_list_items USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_blocks owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.social_blocks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_saves owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.social_saves USING ((user_id = public.authenticated_user_id())) WITH CHECK (((user_id = public.authenticated_user_id()) AND public.can_view_social_post(post_id)));
 
 
 --
@@ -16152,6 +18189,34 @@ CREATE POLICY select_exercise_preset_entry_linked_policy ON public.exercise_entr
 
 
 --
+-- Name: account_recovery_codes select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_codes FOR SELECT USING ((public.authenticated_user_id() = user_id));
+
+
+--
+-- Name: account_recovery_contacts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_contacts FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = contact_user_id)));
+
+
+--
+-- Name: account_recovery_requests select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_recovery_requests FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = contact_user_id)));
+
+
+--
+-- Name: account_security_events select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.account_security_events FOR SELECT USING ((public.authenticated_user_id() = user_id));
+
+
+--
 -- Name: bike_components select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16208,6 +18273,13 @@ CREATE POLICY select_policy ON public.challenges FOR SELECT USING (public.is_cha
 
 
 --
+-- Name: check_in_measurement_sources select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.check_in_measurement_sources FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
 -- Name: check_in_measurements select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16219,6 +18291,20 @@ CREATE POLICY select_policy ON public.check_in_measurements FOR SELECT USING (pu
 --
 
 CREATE POLICY select_policy ON public.check_in_photos FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: child_account_parents select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.child_account_parents FOR SELECT USING (((public.authenticated_user_id() = child_user_id) OR (public.authenticated_user_id() = parent_user_id)));
+
+
+--
+-- Name: child_accounts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.child_accounts FOR SELECT USING ((public.authenticated_user_id() = child_user_id));
 
 
 --
@@ -16449,6 +18535,13 @@ CREATE POLICY select_policy ON public.lab_results FOR SELECT USING (public.has_c
 
 
 --
+-- Name: meal_copy_operations select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.meal_copy_operations FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
 -- Name: meal_foods select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16483,6 +18576,13 @@ CREATE POLICY select_policy ON public.meal_types FOR SELECT USING (((user_id IS 
 --
 
 CREATE POLICY select_policy ON public.meals FOR SELECT USING (public.has_library_access_with_public(user_id, is_public, ARRAY['can_view_food_library'::text, 'can_manage_diary'::text]));
+
+
+--
+-- Name: measurement_sources_seen select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.measurement_sources_seen FOR SELECT USING ((public.authenticated_user_id() = user_id));
 
 
 --
@@ -16588,6 +18688,71 @@ CREATE POLICY select_policy ON public.sleep_entry_stages FOR SELECT USING (publi
 --
 
 CREATE POLICY select_policy ON public.sleep_need_calculations FOR SELECT USING (public.has_checkin_read_access(user_id));
+
+
+--
+-- Name: social_comments select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_comments FOR SELECT USING ((public.can_view_social_post(post_id) AND ((user_id = public.authenticated_user_id()) OR ((hidden_at IS NULL) AND (NOT public.social_is_blocked(user_id))))));
+
+
+--
+-- Name: social_follows select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_follows FOR SELECT USING (((public.authenticated_user_id() = follower_id) OR (public.authenticated_user_id() = followee_id)));
+
+
+--
+-- Name: social_likes select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_likes FOR SELECT USING ((public.can_view_social_post(post_id) AND (NOT public.social_is_blocked(user_id))));
+
+
+--
+-- Name: social_notifications select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_notifications FOR SELECT USING (((public.authenticated_user_id() = user_id) OR (public.authenticated_user_id() = actor_id)));
+
+
+--
+-- Name: social_post_attachments select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_post_attachments FOR SELECT USING (public.can_view_social_post(post_id));
+
+
+--
+-- Name: social_post_photos select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_post_photos FOR SELECT USING (public.can_view_social_post(post_id));
+
+
+--
+-- Name: social_posts select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_posts FOR SELECT USING (public.social_post_row_visible(user_id, audience, hidden_at));
+
+
+--
+-- Name: social_profiles select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_profiles FOR SELECT USING (((user_id = public.authenticated_user_id()) OR (EXISTS ( SELECT 1
+   FROM public.social_blocks b
+  WHERE ((b.user_id = public.authenticated_user_id()) AND (b.target_id = social_profiles.user_id) AND ((b.kind = 'block'::text) OR (NOT public.social_is_blocked(b.target_id)))))) OR (public.social_is_member(public.authenticated_user_id()) AND (NOT public.social_is_blocked(user_id)) AND ((NOT public.social_is_child(user_id)) OR public.social_has_family_grant(user_id)))));
+
+
+--
+-- Name: social_reports select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.social_reports FOR SELECT USING ((reporter_id = public.authenticated_user_id()));
 
 
 --
@@ -16752,6 +18917,13 @@ CREATE POLICY select_policy ON public.workout_feedback FOR SELECT USING (public.
 
 
 --
+-- Name: workout_link_memories select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.workout_link_memories FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
 -- Name: workout_plan_templates select_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -16790,6 +18962,12 @@ CREATE POLICY select_policy ON public.workout_presets FOR SELECT USING (public.h
 ALTER TABLE public.shoes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: shopping_list_items; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.shopping_list_items ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: sleep_entries; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -16806,6 +18984,72 @@ ALTER TABLE public.sleep_entry_stages ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.sleep_need_calculations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_blocks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_blocks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_comments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_comments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_follows; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_follows ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_likes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_likes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_notifications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_notifications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_post_attachments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_post_attachments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_post_photos; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_post_photos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_posts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_posts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_reports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_reports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: social_saves; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.social_saves ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: sparky_chat_history; Type: ROW SECURITY; Schema: public; Owner: -
@@ -16845,10 +19089,52 @@ CREATE POLICY update_policy ON public.external_data_providers FOR UPDATE USING (
 
 
 --
+-- Name: family_access update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.family_access FOR UPDATE USING (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link))) WITH CHECK (((public.authenticated_user_id() = owner_user_id) AND (NOT is_parent_link) AND ((NOT is_active) OR (NOT public.is_restricted_child(owner_user_id)))));
+
+
+--
 -- Name: food_entries update_policy; Type: POLICY; Schema: public; Owner: -
 --
 
 CREATE POLICY update_policy ON public.food_entries FOR UPDATE USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: social_comments update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_comments FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_follows update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_follows FOR UPDATE USING ((followee_id = public.authenticated_user_id())) WITH CHECK ((followee_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_notifications update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_notifications FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: social_posts update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_posts FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK (((user_id = public.authenticated_user_id()) AND ((audience = ANY (ARRAY['family'::text, 'private'::text])) OR (NOT public.social_is_child(user_id)))));
+
+
+--
+-- Name: social_profiles update_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY update_policy ON public.social_profiles FOR UPDATE USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -17008,6 +19294,12 @@ ALTER TABLE public.weekly_goal_plans ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.workout_feedback ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: workout_link_memories; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_link_memories ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: workout_plan_assignment_sets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -17083,6 +19375,20 @@ GRANT ALL ON FUNCTION public.calculate_mid_sleep(sleep_start_ts bigint, sleep_en
 --
 
 GRANT ALL ON FUNCTION public.can_access_user_data(target_user_id uuid, permission_type text, auth_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION can_repost_social_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.can_repost_social_post(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION can_view_social_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.can_view_social_post(p_post_id uuid) TO sparky_app;
 
 
 --
@@ -17380,6 +19686,34 @@ GRANT ALL ON FUNCTION public.is_owner_only_custom_category(category_uuid uuid) T
 
 
 --
+-- Name: FUNCTION is_restricted_child(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.is_restricted_child(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_calorie_floor(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_calorie_floor() TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_date_of_birth(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_date_of_birth() TO sparky_app;
+
+
+--
+-- Name: FUNCTION keep_child_non_admin(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.keep_child_non_admin() TO sparky_app;
+
+
+--
 -- Name: FUNCTION manage_goal_timeline(p_user_id uuid, p_start_date date, p_calories numeric, p_protein numeric, p_carbs numeric, p_fat numeric, p_water_goal integer, p_saturated_fat numeric, p_polyunsaturated_fat numeric, p_monounsaturated_fat numeric, p_trans_fat numeric, p_cholesterol numeric, p_sodium numeric, p_potassium numeric, p_dietary_fiber numeric, p_sugars numeric, p_vitamin_a numeric, p_vitamin_c numeric, p_calcium numeric, p_iron numeric); Type: ACL; Schema: public; Owner: -
 --
 
@@ -17478,6 +19812,13 @@ GRANT ALL ON FUNCTION public.set_first_user_as_admin() TO sparky_app;
 
 
 --
+-- Name: FUNCTION set_medication_strength_changed_at(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.set_medication_strength_changed_at() TO sparky_app;
+
+
+--
 -- Name: FUNCTION set_openfoodfacts_backfill_on_global_enable(); Type: ACL; Schema: public; Owner: -
 --
 
@@ -17524,6 +19865,83 @@ GRANT ALL ON FUNCTION public.sf_try_numeric(txt text) TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.sf_volume_unit_to_ml(unit text) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_allows_open_follow(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_allows_open_follow(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_avatar_url(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_avatar_url(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_comment_total(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_comment_total(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_follow_counts(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_follow_counts(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_guard_moderation(); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_guard_moderation() TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_has_family_grant(p_owner uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_has_family_grant(p_owner uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_blocked(p_other uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_blocked(p_other uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_child(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_child(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_is_member(p_user_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_is_member(p_user_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_owns_post(p_post_id uuid); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_owns_post(p_post_id uuid) TO sparky_app;
+
+
+--
+-- Name: FUNCTION social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone); Type: ACL; Schema: public; Owner: -
+--
+
+GRANT ALL ON FUNCTION public.social_post_row_visible(p_author uuid, p_audience text, p_hidden_at timestamp with time zone) TO sparky_app;
 
 
 --
@@ -17594,6 +20012,41 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE auth.users TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account TO sparky_app;
+
+
+--
+-- Name: TABLE account_invites; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_invites TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_codes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_codes TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_contacts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_contacts TO sparky_app;
+
+
+--
+-- Name: TABLE account_recovery_requests; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_recovery_requests TO sparky_app;
+
+
+--
+-- Name: TABLE account_security_events; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.account_security_events TO sparky_app;
 
 
 --
@@ -17709,6 +20162,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.challenges TO sparky_app;
 
 
 --
+-- Name: TABLE check_in_measurement_sources; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_measurement_sources TO sparky_app;
+
+
+--
 -- Name: TABLE check_in_measurements; Type: ACL; Schema: public; Owner: -
 --
 
@@ -17720,6 +20180,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_measurements TO spark
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.check_in_photos TO sparky_app;
+
+
+--
+-- Name: TABLE child_account_parents; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.child_account_parents TO sparky_app;
+
+
+--
+-- Name: TABLE child_accounts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.child_accounts TO sparky_app;
 
 
 --
@@ -17884,6 +20358,13 @@ GRANT SELECT,USAGE ON SEQUENCE public.exercise_entry_sets_id_seq TO sparky_app;
 
 
 --
+-- Name: TABLE exercise_movement_guides; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.exercise_movement_guides TO sparky_app;
+
+
+--
 -- Name: TABLE exercise_preset_entries; Type: ACL; Schema: public; Owner: -
 --
 
@@ -18000,6 +20481,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.food_variants TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.foods TO sparky_app;
+
+
+--
+-- Name: TABLE garmin_water_pushes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.garmin_water_pushes TO sparky_app;
 
 
 --
@@ -18122,6 +20610,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.lab_results TO sparky_app;
 
 
 --
+-- Name: TABLE meal_copy_operations; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_copy_operations TO sparky_app;
+
+
+--
 -- Name: TABLE meal_foods; Type: ACL; Schema: public; Owner: -
 --
 
@@ -18161,6 +20656,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meal_types TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.meals TO sparky_app;
+
+
+--
+-- Name: TABLE measurement_sources_seen; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.measurement_sources_seen TO sparky_app;
 
 
 --
@@ -18465,6 +20967,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.shoes TO sparky_app;
 
 
 --
+-- Name: TABLE shopping_list_items; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.shopping_list_items TO sparky_app;
+
+
+--
 -- Name: TABLE sleep_entries; Type: ACL; Schema: public; Owner: -
 --
 
@@ -18483,6 +20992,83 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sleep_entry_stages TO sparky_a
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.sleep_need_calculations TO sparky_app;
+
+
+--
+-- Name: TABLE social_blocks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_blocks TO sparky_app;
+
+
+--
+-- Name: TABLE social_comments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_comments TO sparky_app;
+
+
+--
+-- Name: TABLE social_follows; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_follows TO sparky_app;
+
+
+--
+-- Name: TABLE social_likes; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_likes TO sparky_app;
+
+
+--
+-- Name: TABLE social_notifications; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_notifications TO sparky_app;
+
+
+--
+-- Name: TABLE social_post_attachments; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_post_attachments TO sparky_app;
+
+
+--
+-- Name: TABLE social_post_photos; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_post_photos TO sparky_app;
+
+
+--
+-- Name: TABLE social_posts; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_posts TO sparky_app;
+
+
+--
+-- Name: TABLE social_profiles; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_profiles TO sparky_app;
+
+
+--
+-- Name: TABLE social_reports; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_reports TO sparky_app;
+
+
+--
+-- Name: TABLE social_saves; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.social_saves TO sparky_app;
 
 
 --
@@ -18763,6 +21349,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.weekly_goal_plans TO sparky_ap
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_feedback TO sparky_app;
+
+
+--
+-- Name: TABLE workout_link_memories; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.workout_link_memories TO sparky_app;
 
 
 --

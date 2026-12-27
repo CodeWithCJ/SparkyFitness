@@ -53,7 +53,7 @@ import {
   getDeviceTimezone,
 } from '../../utils/dateUtils';
 import { formatTimeLabel } from '../../utils/entryTimeDisplay';
-import { parseOptional } from '../../types/foodInfo';
+import { foodItemToFoodInfo, parseOptional } from '../../types/foodInfo';
 import {
   applyExplicitSharing,
   createFoodVariant,
@@ -966,6 +966,17 @@ export function CreateFoodMode({
         isSavingRef.current = true;
         if (portionDraft.length === 0 && !savedFoodRef.current)
           saveEquivalentsAsync(savedFood.id, normalizedData);
+        if (params.recipeImportTarget) {
+          // The serving entered here is not the recipe's amount: that is
+          // confirmed on the add screen, as for a food picked from search.
+          navigation.replace('FoodEntryAdd', {
+            item: foodItemToFoodInfo(savedFood),
+            pickerMode,
+            recipeImportTarget: params.recipeImportTarget,
+            returnDepth,
+          });
+          return;
+        }
         const ingredient = buildMealIngredientDraftFromSavedFood(
           savedFood,
           parseDecimalInput(data.servingSize) || 0,

@@ -91,6 +91,7 @@ export const exerciseEntriesSchema = z.object({
   calorie_link_id: z.string().nullable().optional(),
   calorie_link_resolution: z.string().nullable().optional(),
   calorie_link_role: z.string().nullable().optional(),
+  link_supplies: z.array(z.string()).nullable().optional(),
   shoe_id: z.string().nullable().optional(),
   bike_id: z.string().nullable().optional(),
   steps: z.number().nullable().optional(),
@@ -98,6 +99,7 @@ export const exerciseEntriesSchema = z.object({
   watch_telemetry_observed_at: z.date().nullable().optional(),
   watch_duration_minutes: z.number().nullable().optional(),
   manual_fields: z.array(z.string()).nullable().optional(),
+  bodyweight_percentage: z.number().optional(),
 });
 
 export const exerciseEntriesInitializerSchema = z.object({
@@ -184,6 +186,7 @@ export const exerciseEntriesInitializerSchema = z.object({
   calorie_link_id: z.string().optional().nullable(),
   calorie_link_resolution: z.string().optional().nullable(),
   calorie_link_role: z.string().optional().nullable(),
+  link_supplies: z.array(z.string()).optional().nullable(),
   shoe_id: z.string().optional().nullable(),
   bike_id: z.string().optional().nullable(),
   steps: z.number().optional().nullable(),
@@ -191,6 +194,7 @@ export const exerciseEntriesInitializerSchema = z.object({
   watch_telemetry_observed_at: z.date().optional().nullable(),
   watch_duration_minutes: z.number().optional().nullable(),
   manual_fields: z.array(z.string()).nullable().optional(),
+  bodyweight_percentage: z.number().optional().nullable(),
 });
 
 export const exerciseEntriesMutatorSchema =

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { Card, CardContent } from '@/components/ui/card';
-import { Eye, EyeOff, Copy, RefreshCw, Lock } from 'lucide-react';
+import { RefreshCw, Lock } from 'lucide-react';
 import { authClient } from '@/lib/auth-client';
 import { toast } from '@/hooks/use-toast';
 import { log, type UserLoggingLevel } from '@/utils/logging';
@@ -44,8 +44,7 @@ const MFASettings = ({
   const queryClient = useQueryClient();
   const [totpLoading, setTotpLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
-  const [backupLoading, setBackupLoading] = useState(false);
-  const loading = totpLoading || emailLoading || backupLoading;
+  const loading = totpLoading || emailLoading;
   const { data: session, refetch } = authClient.useSession();
 
   const { mutateAsync: toggleEmailMfa } = useToggleEmailMfaMutation();
@@ -54,17 +53,10 @@ const MFASettings = ({
   const [emailMfaEnabled, setEmailMfaEnabled] = useState(false);
   const [otpAuthUrl, setOtpAuthUrl] = useState<string | null>(null);
   const [totpCode, setTotpCode] = useState('');
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
-  const [showRecoveryCodes, setShowRecoveryCodes] = useState(false);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [pendingAction, setPendingAction] = useState<
-    | 'enableTotp'
-    | 'disableTotp'
-    | 'enableEmail'
-    | 'disableEmail'
-    | 'generateBackup'
-    | null
+    'enableTotp' | 'disableTotp' | 'enableEmail' | 'disableEmail' | null
   >(null);
 
   useOnChange([session], () => {
@@ -91,7 +83,6 @@ const MFASettings = ({
 
     if (pendingAction?.includes('Totp')) setTotpLoading(true);
     else if (pendingAction?.includes('Email')) setEmailLoading(true);
-    else if (pendingAction === 'generateBackup') setBackupLoading(true);
 
     try {
       switch (pendingAction) {
@@ -108,7 +99,6 @@ const MFASettings = ({
             throw new Error('Expected a TOTP enrolment response.');
           }
           setOtpAuthUrl(enableRes.data.totpURI);
-          setRecoveryCodes(enableRes.data.backupCodes);
           toast({
             title: t('common.success', 'Success'),
             description: t(
@@ -152,23 +142,6 @@ const MFASettings = ({
           await refetch();
           break;
         }
-        case 'generateBackup': {
-          const backupRes = await authClient.twoFactor.generateBackupCodes({
-            password: confirmPassword,
-          });
-          if (backupRes.error) throw backupRes.error;
-          setRecoveryCodes(backupRes.data.backupCodes);
-          setShowRecoveryCodes(true);
-          toast({
-            title: t('common.success', 'Success'),
-            description: t(
-              'settings.mfaSettings.backupCodesGenerated',
-              'Backup codes generated.'
-            ),
-          });
-          await refetch();
-          break;
-        }
       }
       setShowPasswordPrompt(false);
       setConfirmPassword(''); // Clear password after use
@@ -189,7 +162,6 @@ const MFASettings = ({
     } finally {
       setTotpLoading(false);
       setEmailLoading(false);
-      setBackupLoading(false);
     }
   };
 
@@ -259,20 +231,9 @@ const MFASettings = ({
     }
   };
 
-  const copyRecoveryCodes = () => {
-    navigator.clipboard.writeText(recoveryCodes.join('\n'));
-    toast({
-      title: t('settings.mfaSettings.copied', 'Copied'),
-      description: t(
-        'settings.mfaSettings.recoveryCodesCopiedToClipboard',
-        'Recovery codes copied to clipboard.'
-      ),
-    });
-  };
-
   return (
     <div className="space-y-6">
-      <h3 className="text-lg font-medium">
+      <h3 id="multi-factor-authentication" className="text-lg font-medium">
         {t('settings.mfa.title', 'Multi-Factor Authentication (MFA)')}
       </h3>
 
@@ -502,82 +463,12 @@ const MFASettings = ({
 
       <Separator />
 
-      {/* Recovery Codes Section */}
-      <h3 className="text-lg font-medium">
-        {t('settings.mfa.recoveryCodesTitle', 'Recovery Codes')}
-      </h3>
-      <Card>
-        <CardContent className="p-4 space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {t(
-              'settings.mfa.recoveryCodesInfo',
-              'Recovery codes can be used to access your account if you lose access to your primary MFA methods.'
-            )}
-          </p>
-          <Button
-            onClick={() => {
-              setPendingAction('generateBackup');
-              setShowPasswordPrompt(true);
-            }}
-            disabled={backupLoading || showPasswordPrompt}
-          >
-            {backupLoading ? (
-              <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4 mr-2" />
-            )}
-            {t('settings.mfa.generateNewCodes', 'Generate New Recovery Codes')}
-          </Button>
-          {recoveryCodes.length > 0 && (
-            <div className="space-y-2 border-t pt-4">
-              <div className="flex items-center space-x-2">
-                <Label>
-                  {t('settings.mfa.yourRecoveryCodes', 'Your Recovery Codes')}
-                </Label>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowRecoveryCodes(!showRecoveryCodes)}
-                  className="h-auto p-1"
-                  type="button"
-                >
-                  {showRecoveryCodes ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={copyRecoveryCodes}
-                  className="h-auto p-1"
-                  type="button"
-                >
-                  <Copy className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="border rounded-md p-3 bg-muted font-mono text-sm">
-                {showRecoveryCodes ? (
-                  <div className="grid grid-cols-2 gap-1">
-                    {recoveryCodes.map((code, index) => (
-                      <p key={index}>{code}</p>
-                    ))}
-                  </div>
-                ) : (
-                  <p>********************</p>
-                )}
-              </div>
-              <p className="text-sm text-red-500 font-medium">
-                {t(
-                  'settings.mfa.saveCodesWarning',
-                  'IMPORTANT: Save these codes in a safe place. They will not be shown again.'
-                )}
-              </p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <p className="text-sm text-muted-foreground">
+        {t(
+          'settings.mfa.recoveryCodesMoved',
+          'Create recovery codes under Account Security, so you can still sign in if you lose your authenticator.'
+        )}
+      </p>
     </div>
   );
 };

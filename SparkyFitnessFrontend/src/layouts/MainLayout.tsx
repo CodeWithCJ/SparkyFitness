@@ -46,7 +46,9 @@ import { useHiddenWebTabs } from '@/hooks/Settings/useHiddenWebTabs';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { visibleModuleTabs } from '@/constants/webTabs';
 import { useChallengesAvailable } from '@/hooks/Challenges/useChallenges';
+import { useSocialStatus } from '@/hooks/Social/useSocial';
 import { cn } from '@/lib/utils';
+import { AccountNoticeBanner } from '@/components/Account/AccountNoticeBanner';
 import { getGridClassNormal } from '@/utils/layout';
 
 const SHOW_SPONSOR_BUTTON = true;
@@ -101,6 +103,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({
   const { hidden: hiddenWebTabs } = useHiddenWebTabs();
   // Challenges show while the admin switch is on, on the owner's own account.
   const { available: challengesAvailable } = useChallengesAvailable();
+  const socialStatus = useSocialStatus();
+  const socialAvailable = socialStatus.data?.enabled === true;
   const moduleTabs = useMemo(
     () =>
       visibleModuleTabs(
@@ -108,9 +112,17 @@ const MainLayout: React.FC<MainLayoutProps> = ({
         hiddenWebTabs,
         isFeatureOn,
         cycleSettings,
-        challengesAvailable
+        challengesAvailable,
+        socialAvailable
       ),
-    [t, hiddenWebTabs, isFeatureOn, cycleSettings, challengesAvailable]
+    [
+      t,
+      hiddenWebTabs,
+      isFeatureOn,
+      cycleSettings,
+      challengesAvailable,
+      socialAvailable,
+    ]
   );
 
   const handleSignOut = async () => {
@@ -605,6 +617,8 @@ const MainLayout: React.FC<MainLayoutProps> = ({
             ))}
           </div>
         </nav>
+
+        <AccountNoticeBanner showRequests={!isActingOnBehalf} />
 
         <div className="pb-16 sm:pb-0">
           {/* Don't mount a disallowed page while the redirect effect runs, or it

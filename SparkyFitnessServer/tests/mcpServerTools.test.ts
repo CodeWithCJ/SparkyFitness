@@ -33,6 +33,7 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
+  getReadOnlyChatTools,
   getTrustedChatTools,
   mcpServerListErrorCode,
   listToolsForAdmin,
@@ -764,6 +765,8 @@ describe('which tools chat gets', () => {
         ['mcp_shop__whoami', { readOnly: false }],
       ])
     );
+    // The untrusted server's echo says it is read-only too; that is not enough.
+    expect(getReadOnlyChatTools(copied)).toEqual(new Set(['mcp_shop__echo']));
   });
 
   it('keeps going when the servers cannot be looked up', async () => {

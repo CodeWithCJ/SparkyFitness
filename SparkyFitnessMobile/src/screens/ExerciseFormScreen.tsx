@@ -34,12 +34,15 @@ import {
   guessHealthActivityType,
   HEALTH_ACTIVITY_TYPES,
   type HealthActivityType,
+  isCardioModality,
+  isExerciseDistanceUnit,
   isExerciseLoadConvention,
   isExerciseModality,
   isBodyweightModality,
   isHealthActivityType,
   loadConventionForModality,
   normalizeBodyweightPercentage,
+  type ExerciseDistanceUnit,
   type ExerciseLoadConvention,
   type ExerciseModality,
   CANONICAL_MUSCLES,
@@ -162,6 +165,8 @@ interface ExerciseFormState {
   healthActivityType: string;
   /** How logged weight and reps count toward volume (#3157). */
   loadConvention: ExerciseLoadConvention;
+  /** Own distance unit (#4307), or `ACCOUNT_DISTANCE_UNIT` to follow the account. */
+  distanceUnit: string;
   /** Percentage of body weight moved for bodyweight_reps (#2929). */
   bodyweightPercentageText: string;
   caloriesPerHourText: string;
@@ -174,6 +179,12 @@ interface ExerciseFormState {
   force: string | null;
   mechanic: string | null;
 }
+
+const ACCOUNT_DISTANCE_UNIT = 'account';
+
+/** The unit to save: null follows the account. */
+const savedDistanceUnit = (value: string): ExerciseDistanceUnit | null =>
+  isExerciseDistanceUnit(value) ? value : null;
 
 /**
  * The volume counting the form shows and saves: a per-hand choice made before
@@ -363,6 +374,40 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
     }));
   }, [state.modality, localizeOption]);
 
+  // Only an exercise that logs a time and a distance has a unit to choose.
+  const distanceUnitOptions = useMemo(
+    () =>
+      isExerciseModality(state.modality) && isCardioModality(state.modality)
+        ? [
+            {
+              label: t('workout.exerciseDistanceUnit.account', {
+                defaultValue: 'Same as my settings',
+              }),
+              value: ACCOUNT_DISTANCE_UNIT,
+            },
+            {
+              label: t('workout.exerciseDistanceUnit.km', {
+                defaultValue: 'Kilometers (km)',
+              }),
+              value: 'km',
+            },
+            {
+              label: t('workout.exerciseDistanceUnit.miles', {
+                defaultValue: 'Miles (mi)',
+              }),
+              value: 'miles',
+            },
+            {
+              label: t('workout.exerciseDistanceUnit.m', {
+                defaultValue: 'Meters (m)',
+              }),
+              value: 'm',
+            },
+          ]
+        : [],
+    [state.modality, t]
+  );
+
   // Only an exercise that logs a weight against reps has volume to count, and a
   // bodyweight exercise has no pair of dumbbells.
   const loadConventionOptions = useMemo(() => {
@@ -494,6 +539,17 @@ const ExerciseFormBody: React.FC<ExerciseFormBodyProps> = ({
             (loadConvention) =>
               isExerciseLoadConvention(loadConvention) &&
               setState((prev) => ({ ...prev, loadConvention }))
+          )
+        : null}
+
+      {distanceUnitOptions.length > 0
+        ? renderPicker(
+            t('workout.exerciseDistanceUnit.label', {
+              defaultValue: 'Distance unit',
+            }),
+            distanceUnitOptions,
+            state.distanceUnit,
+            (distanceUnit) => setState((prev) => ({ ...prev, distanceUnit }))
           )
         : null}
 
@@ -791,6 +847,8 @@ const buildCreatePayload = (
   if (effectiveLoadConvention(state) !== 'total') {
     payload.load_convention = effectiveLoadConvention(state);
   }
+  const distanceUnit = savedDistanceUnit(state.distanceUnit);
+  if (distanceUnit) payload.distance_unit = distanceUnit;
   if (
     state.modality &&
     isBodyweightModality(state.modality as ExerciseModality)
@@ -826,6 +884,7 @@ const formStateFromExercise = (
     ? exercise.health_activity_type
     : AUTOMATIC_HEALTH_ACTIVITY_TYPE,
   loadConvention: exercise.load_convention ?? 'total',
+  distanceUnit: exercise.distance_unit ?? ACCOUNT_DISTANCE_UNIT,
   bodyweightPercentageText: String(exercise.bodyweight_percentage ?? 100),
   caloriesPerHourText:
     exercise.calories_per_hour > 0 ? String(exercise.calories_per_hour) : '',
@@ -866,6 +925,7 @@ const CreateExerciseMode: React.FC<CreateExerciseModeProps> = ({
           modalityManuallySet: false,
           healthActivityType: AUTOMATIC_HEALTH_ACTIVITY_TYPE,
           loadConvention: 'total',
+          distanceUnit: ACCOUNT_DISTANCE_UNIT,
           bodyweightPercentageText: '100',
           caloriesPerHourText: '',
           description: '',
@@ -1022,6 +1082,10 @@ const buildEditPayload = (
   }
   if (effectiveLoadConvention(state) !== (initial.load_convention ?? 'total')) {
     payload.load_convention = effectiveLoadConvention(state);
+  }
+  const nextDistanceUnit = savedDistanceUnit(state.distanceUnit);
+  if (nextDistanceUnit !== (initial.distance_unit ?? null)) {
+    payload.distance_unit = nextDistanceUnit;
   }
   if (
     state.modality &&
