@@ -3721,6 +3721,7 @@
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
       "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
       "garminPersonalApiKeyRefused": "Garmin no longer accepts this key",
+      "garminPersonalApiStatusUnavailable": "Garmin connection status is unavailable right now",
       "connectedToGarminWithApiKey": "Connected to Garmin with a Personal API key",
       "garminPersonalApiKeyReplace": "The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again."
     },

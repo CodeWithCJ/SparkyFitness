@@ -76,6 +76,7 @@ export const EditProviderForm = ({
           </Label>
           <Input
             value={editData.provider_name || ''}
+            disabled={provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE}
             onChange={(e) =>
               setEditData((prev) => ({
                 ...prev,
@@ -841,10 +842,16 @@ export const EditProviderForm = ({
                   'settings.editProviderForm.garminPersonalApiKeyRefused',
                   'Garmin no longer accepts this key'
                 )
-              : t(
-                  'settings.editProviderForm.connectedToGarminWithApiKey',
-                  'Connected to Garmin with a Personal API key'
-                )}
+              : provider.garmin_connect_status !== 'connected' &&
+                  provider.garmin_connect_status !== 'linked'
+                ? t(
+                    'settings.editProviderForm.garminPersonalApiStatusUnavailable',
+                    'Garmin connection status is unavailable right now'
+                  )
+                : t(
+                    'settings.editProviderForm.connectedToGarminWithApiKey',
+                    'Connected to Garmin with a Personal API key'
+                  )}
           </span>
           <p className="text-sm text-muted-foreground mt-2">
             {t(

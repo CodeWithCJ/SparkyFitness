@@ -26,6 +26,6 @@ The key only reads data, so **Send to Garmin** for workouts isn't offered while 
 
 ## Privacy
 
-The connection belongs only to you, and family access never sees it. The key is encrypted at rest.
+The connection belongs only to you. Family access never receives the key or any credentials, and the key is encrypted at rest.
 
 Next step: [External Providers](/features/settings/external-providers).

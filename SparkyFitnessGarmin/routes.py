@@ -307,7 +307,7 @@ async def garmin_personal_api_token(request_data: PersonalApiTokenRequest):
     if IS_CN:
         raise HTTPException(status_code=400, detail=PERSONAL_API_CN_MESSAGE)
     try:
-        token = await asyncio.to_thread(exchange_api_key, request_data.api_key)
+        token = await safe_garmin_call(exchange_api_key, request_data.api_key)
         logger.info(
             f"Exchanged a Garmin Personal API key for user {request_data.user_id}."
         )
@@ -2171,6 +2171,8 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
         raise HTTPException(status_code=429, detail=f"Garmin rate limit hit: {e}")
     except GarminConnectConnectionError as e:
         raise HTTPException(status_code=500, detail=f"Garmin connection error: {e}")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"An unexpected error occurred: {e}"
@@ -2431,6 +2433,8 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
         raise HTTPException(status_code=429, detail=f"Garmin rate limit hit: {e}")
     except GarminConnectConnectionError as e:
         raise HTTPException(status_code=500, detail=f"Garmin connection error: {e}")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"An unexpected error occurred: {e}"
@@ -2522,6 +2526,8 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
         raise HTTPException(status_code=429, detail=f"Garmin rate limit hit: {e}")
     except GarminConnectConnectionError as e:
         raise HTTPException(status_code=500, detail=f"Garmin connection error: {e}")
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500, detail=f"An unexpected error occurred: {e}"
