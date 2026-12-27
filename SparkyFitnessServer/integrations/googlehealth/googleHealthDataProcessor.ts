@@ -800,6 +800,12 @@ async function processGoogleSleep(
           null,
           restless.length > 0 ? { restless } : null
         );
+        if (restless.length > 0) {
+          log(
+            'info',
+            `Upserted ${restless.length} restless moments for entry ${result.id}.`
+          );
+        }
       } catch (error: unknown) {
         log(
           'error',
