@@ -1598,7 +1598,6 @@
       "exercise": "Oefening",
       "workoutPreset": "Trainingsvoorinstelling",
       "exerciseRoutine": "Oefeningsschema",
-      "browse": "Bladeren",
       "foods": "Voedingsmiddelen",
       "meals": "Maaltijden",
       "exercises": "Oefeningen",
@@ -5799,13 +5798,9 @@
     "numberOfBabies": "Aantal baby's"
   },
   "foodEntryCopy": {
-    "success": "Maaltijd gekopieerd",
     "failed": "Kopiëren van maaltijd mislukt",
     "foodSuccess": "Voeding gekopieerd",
-    "foodFailed": "Voeding kopiëren mislukt",
-    "successDays_one": "Maaltijd gekopieerd naar {{count}} dag",
-    "successDays_other": "Maaltijd gekopieerd naar {{count}} dagen",
-    "failedDaysList": "Niet gekopieerd: {{days}}"
+    "foodFailed": "Voeding kopiëren mislukt"
   },
   "foodDelete": {
     "failed": "Verwijderen van voedingsmiddel mislukt",
@@ -9703,7 +9698,6 @@
     "journalOptional": "Dagboek (optioneel)",
     "journalPlaceholder": "Gedachten of gevoelens die u wilt toevoegen?",
     "reminderOfferTitle": "Dagelijks herinneren?",
-    "reminderOfferBody": "Krijg elke avond een herinnering om in te checken. U kunt de tijd wijzigen of meer toevoegen via Instellingen → App-instellingen → Meldingen.",
     "reminderOfferAccept": "Herinner mij",
     "ratingsUnsupported": "Uw server slaat energie en focus nog niet op. Werk SparkyFitness bij om ze te bewaren.",
     "loggingForDate": "Registreren voor {{date}}",
