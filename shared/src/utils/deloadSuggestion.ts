@@ -10,6 +10,7 @@ import { isWarmupSetType } from './dropSetCalculator.ts';
 import {
   bodyWeightOnDay,
   effectiveLoadKg,
+  ONE_REP_MAX_MAX_REPS,
   effortAdjustedOneRepMaxKg,
 } from './exerciseLoad.ts';
 import type { MuscleEntry } from './exerciseMuscleAggregates.ts';
@@ -43,8 +44,6 @@ const SCORE_OTHER = 1;
 /** A main lift is one trained in at least this many of the trend weeks. */
 export const MAIN_LIFT_MIN_WEEKS = 3;
 export const MAIN_LIFT_COUNT = 4;
-/** Epley is only trusted up to about this many reps. */
-const E1RM_MAX_REPS = 12;
 /** A new weekly best must beat the earlier best by this much to be progress. */
 export const E1RM_PROGRESS_TOLERANCE = 0.01;
 /** Estimated 1RM this far below its peak counts as dropping, not stalled. */
@@ -182,7 +181,7 @@ function collectLifts(
         bodyWeightKg,
         entry.bodyweight_percentage
       );
-      if (reps <= 0 || reps > E1RM_MAX_REPS || loadKg <= 0) continue;
+      if (reps <= 0 || reps > ONE_REP_MAX_MAX_REPS || loadKg <= 0) continue;
       const rpe = effortOf(set);
       const bucket = lift.byWeek.get(weekStart) ?? [];
       bucket.push({

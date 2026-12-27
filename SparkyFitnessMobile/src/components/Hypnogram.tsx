@@ -1,5 +1,5 @@
 import { Canvas, RoundedRect } from '@shopify/react-native-skia';
-import type { RecordZone } from '@workspace/shared';
+import { restlessSpansInWindow, type RecordZone } from '@workspace/shared';
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -9,6 +9,7 @@ import {
   isPlottedSleepStage,
   laneForStageType,
   SLEEP_STAGE_LANES,
+  type RestlessSegment,
   type SleepStageEvent,
 } from '../types/sleep';
 import { usePreferences } from '../hooks/usePreferences';
@@ -162,6 +163,40 @@ export const getHypnogramWindow = (
   };
 };
 
+/**
+ * Lays restless spans out on the stages' own timeline. They are not stages (they overlap
+ * them), so they never widen the window; anything outside it is left out.
+ */
+export const buildRestlessSegments = (
+  restless: RestlessSegment[],
+  stages: SleepStageEvent[],
+  bounds: HypnogramBounds
+): { x: number; width: number }[] => {
+  const window = getHypnogramWindow(stages);
+  if (!window || window.endMs <= window.startMs || bounds.width <= 0) return [];
+  const pixelsPerMs = bounds.width / (window.endMs - window.startMs);
+
+  return restlessSpansInWindow(restless, window.startMs, window.endMs).map(
+    ({ startMs, endMs }) => ({
+      x: (startMs - window.startMs) * pixelsPerMs,
+      width: Math.max(MIN_SEGMENT_WIDTH, (endMs - startMs) * pixelsPerMs),
+    })
+  );
+};
+
+/** Restless seconds inside the stage window: what the chart draws and the total shows. */
+export const restlessSecondsInStages = (
+  restless: RestlessSegment[] | null | undefined,
+  stages: SleepStageEvent[]
+): number => {
+  const window = getHypnogramWindow(stages);
+  if (!window) return 0;
+  return restlessSpansInWindow(restless, window.startMs, window.endMs).reduce(
+    (sum, span) => sum + (span.endMs - span.startMs) / 1000,
+    0
+  );
+};
+
 const LANE_HEIGHT = 22;
 const LANE_GAP = 4;
 const SEGMENT_RADIUS = 3;
@@ -170,8 +205,9 @@ const SEGMENT_RADIUS = 3;
  * Drawn from the existing categorical palette rather than new `--color-sleep-*` tokens,
  * because `--color-cat-*` is already defined and tuned across Light, Dark, and AMOLED.
  */
-const LANE_COLOR_VARIABLES: Record<HypnogramLane, string> = {
+const LANE_COLOR_VARIABLES: Record<HypnogramLane | 'restless', string> = {
   awake: '--color-cat-orange',
+  restless: '--color-cat-amber',
   asleep: '--color-cat-slate',
   rem: '--color-cat-violet',
   light: '--color-cat-blue',
@@ -181,6 +217,8 @@ const LANE_COLOR_VARIABLES: Record<HypnogramLane, string> = {
 
 interface HypnogramProps {
   stages: SleepStageEvent[];
+  /** Restless spans, drawn in their own lane under Awake on nights that have them. */
+  restless?: RestlessSegment[] | null;
   /**
    * The wall clock the axis labels are read against — the session's recording zone, from
    * `resolveSleepZone`. Null renders them on the device's clock.
@@ -194,12 +232,20 @@ interface HypnogramProps {
  * A thin shell over `buildHypnogramSegments` — this component measures the available
  * width, picks theme colours, and draws. It contains no layout arithmetic.
  */
-const Hypnogram: React.FC<HypnogramProps> = ({ stages, zone }) => {
+const Hypnogram: React.FC<HypnogramProps> = ({ stages, restless, zone }) => {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
   const [chartWidth, setChartWidth] = useState(0);
 
-  const visibleLanes = useMemo(() => hypnogramLanesToShow(stages), [stages]);
+  const hasRestless = restlessSecondsInStages(restless, stages) > 0;
+  const visibleLanes = useMemo(
+    () =>
+      hypnogramLanesToShow(stages).flatMap(
+        (lane): (HypnogramLane | 'restless')[] =>
+          lane === 'awake' && hasRestless ? [lane, 'restless'] : [lane]
+      ),
+    [stages, hasRestless]
+  );
   const chartHeight = visibleLanes.length * (LANE_HEIGHT + LANE_GAP);
 
   const laneColors = useCSSVariable(
@@ -210,6 +256,11 @@ const Hypnogram: React.FC<HypnogramProps> = ({ stages, zone }) => {
     () => buildHypnogramSegments(stages, { width: chartWidth }),
     [stages, chartWidth]
   );
+  const restlessSegments = useMemo(
+    () => buildRestlessSegments(restless ?? [], stages, { width: chartWidth }),
+    [restless, stages, chartWidth]
+  );
+  const restlessLane = visibleLanes.indexOf('restless');
 
   const hasPlottedStages = stages.some((stage) =>
     isPlottedSleepStage(stage.stage_type)
@@ -277,6 +328,17 @@ const Hypnogram: React.FC<HypnogramProps> = ({ stages, zone }) => {
                 />
               );
             })}
+            {restlessSegments.map((segment, index) => (
+              <RoundedRect
+                key={`restless-${index}`}
+                x={segment.x}
+                y={restlessLane * (LANE_HEIGHT + LANE_GAP)}
+                width={segment.width}
+                height={LANE_HEIGHT}
+                r={Math.min(SEGMENT_RADIUS, segment.width / 2)}
+                color={laneColors[restlessLane]}
+              />
+            ))}
           </Canvas>
         </View>
       </View>

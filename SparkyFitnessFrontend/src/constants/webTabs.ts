@@ -147,6 +147,8 @@ export function choiceFeatureLabel(
       return t('routines.title', 'Routines');
     case 'social':
       return webTabLabel(t, 'social');
+    case 'repCounting':
+      return t('settings.features.repCounting.title', 'Rep counting');
     case 'seasonal':
       return t('settings.features.seasonal.title', 'Seasonal effects');
   }

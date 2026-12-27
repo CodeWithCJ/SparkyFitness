@@ -513,6 +513,8 @@ export type RootStackParamList = {
         selectedExercise?: Exercise;
         selectionNonce?: number;
         skipDraftLoad?: boolean;
+        /** Adds exercises to a synced workout as a linked logged one. */
+        addToSynced?: { entryId: string; name: string };
       }
     | undefined;
   ActivityAdd:
@@ -625,6 +627,16 @@ export type RootStackParamList = {
   BikeDetail: { bikeId: string };
   BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
+  RepCamera: {
+    exerciseId?: string;
+    exerciseName: string;
+    /** The active workout's exercise to log the set against. */
+    entryId?: string;
+    /** Recording a guide rather than a set. */
+    teach?: boolean;
+  };
+  MovementGuide: { exerciseId: string; exerciseName: string };
+  MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
   FoodSettings: SettingsTargetParams;
@@ -723,6 +735,8 @@ export type FoodPhotoFlowParamList = {
     initialWeightUnit?: 'g' | 'oz';
     /** ARKit table-plane scale measured when the photo was captured (#3131). */
     scaleContext?: FoodPhotoScaleContext;
+    /** Taken with the AR camera, but the table could not be measured. */
+    scaleMissing?: boolean;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };

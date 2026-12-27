@@ -3,7 +3,7 @@ import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import {
   exerciseDistanceUnit,
   exerciseWeightUnit,
-  type ExerciseDistanceUnit,
+  type AccountDistanceUnit,
   type ExerciseUnitKind,
   type ExerciseWeightUnit,
 } from '../utils/exerciseUnits';
@@ -11,10 +11,10 @@ import {
 export interface LiveExerciseUnits {
   /** The unit this exercise is shown and typed in (the workout's switch, else preference). */
   weightUnit: ExerciseWeightUnit;
-  distanceUnit: ExerciseDistanceUnit;
+  distanceUnit: AccountDistanceUnit;
   /** The account preferences, for the plate inventory and the global store unit. */
   preferredWeightUnit: ExerciseWeightUnit;
-  preferredDistanceUnit: ExerciseDistanceUnit;
+  preferredDistanceUnit: AccountDistanceUnit;
   /** Which kinds differ from the preference right now. */
   switched: { weight: boolean; distance: boolean };
   toggle: (kind: ExerciseUnitKind) => void;
@@ -27,7 +27,7 @@ export interface LiveExerciseUnits {
 export function useLiveExerciseUnits(
   entryId: string,
   preferredWeightUnit: ExerciseWeightUnit,
-  preferredDistanceUnit: ExerciseDistanceUnit = 'km'
+  preferredDistanceUnit: AccountDistanceUnit = 'km'
 ): LiveExerciseUnits {
   const units = useActiveWorkoutStore((s) => s.exerciseUnits);
   const switchExerciseUnit = useActiveWorkoutStore((s) => s.switchExerciseUnit);

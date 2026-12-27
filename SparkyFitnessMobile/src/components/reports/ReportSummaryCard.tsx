@@ -31,12 +31,15 @@ const ReportSummaryCard: React.FC<{
           <Text className="text-text-secondary text-sm flex-1 mr-3">
             {row.label}
           </Text>
-          <View className="items-end">
+          {/* Held to part of the row, so a long hint wraps and never squeezes the label. */}
+          <View className="items-end max-w-[60%]">
             <Text className="text-text-primary text-sm font-semibold">
               {row.value}
             </Text>
             {row.hint ? (
-              <Text className="text-text-muted text-xs mt-0.5">{row.hint}</Text>
+              <Text className="text-text-muted text-xs mt-0.5 text-right">
+                {row.hint}
+              </Text>
             ) : null}
           </View>
           {row.onPress ? (

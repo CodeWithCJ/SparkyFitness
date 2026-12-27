@@ -28,6 +28,29 @@ export const EXERCISE_TREND_PERIOD_COUNT = 12;
 export const EXERCISE_TREND_ALL_HISTORY_START = '1970-01-01';
 
 /**
+ * Whether a progress row is only planned (the shared `isPlannedEntryRow`). A
+ * response missing `edited` or `session` (both optional in the contract) says
+ * nothing about the row, so it is not treated as planned.
+ */
+export function isPlannedProgressEntry(
+  entry: Pick<
+    ExerciseProgressResponse,
+    'provider_name' | 'sets' | 'edited' | 'session'
+  >
+): boolean {
+  return (
+    entry.edited !== undefined &&
+    entry.session !== undefined &&
+    isPlannedEntryRow({
+      source: entry.provider_name,
+      edited: entry.edited,
+      sets: entry.sets,
+      session: entry.session,
+    })
+  );
+}
+
+/**
  * The sets of an entry that count toward a trend: none while the entry is only
  * planned (the shared `isPlannedEntryRow`, the rule challenges score by: a
  * prefilled plan row counts once it is started, ticked, finished or edited),
@@ -42,16 +65,7 @@ export function countedTrendSets(
     'provider_name' | 'sets' | 'edited' | 'session' | 'modality' | 'category'
   >
 ): ProgressSet[] {
-  const planned =
-    entry.edited !== undefined &&
-    entry.session !== undefined &&
-    isPlannedEntryRow({
-      source: entry.provider_name,
-      edited: entry.edited,
-      sets: entry.sets,
-      session: entry.session,
-    });
-  if (planned) return [];
+  if (isPlannedProgressEntry(entry)) return [];
   const needsWeight = !isBodyweightModality(
     resolveExerciseModality(entry.modality, entry.category)
   );
@@ -176,6 +190,9 @@ export function buildExerciseTrend(
       weekStartsOn
     );
     const value = trendValueKg(entry, sets, metric);
+    // An entry with only long sets has no estimated 1RM; skip it rather than
+    // plot a zero that reads as a collapse.
+    if (metric === 'estimated1RM' && value <= 0) continue;
     const previous = byPeriod.get(key);
     byPeriod.set(
       key,

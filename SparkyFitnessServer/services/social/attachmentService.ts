@@ -1,3 +1,7 @@
+import {
+  coveredByLinkedSyncSql,
+  linkedCopySql,
+} from '../../utils/exerciseLoadSql.js';
 /**
  * Builds the frozen snapshot a post shows. The client names a diary entry and
  * what to reveal; every number comes from the database, read as the author and
@@ -342,7 +346,12 @@ async function day(
   }
   if (request.show_exercise) {
     const { rows } = await db.query(
-      `SELECT COALESCE(SUM(duration_minutes), 0) AS minutes, COUNT(*)::int AS count
+      `SELECT COALESCE(SUM(duration_minutes) FILTER (
+                WHERE NOT ${coveredByLinkedSyncSql('exercise_entries', 'duration_minutes')}
+              ), 0) AS minutes,
+              COUNT(*) FILTER (
+                WHERE NOT ${linkedCopySql('exercise_entries')}
+              )::int AS count
          FROM public.exercise_entries
         WHERE user_id = $1 AND entry_date = $2
           AND exercise_name IS DISTINCT FROM 'Active Calories'`,

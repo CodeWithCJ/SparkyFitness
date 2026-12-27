@@ -109,12 +109,12 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
       ),
     [summary?.foodEntries, mealTypeId, mealTypeName, allMealTypes]
   );
-  const moveSheetRef = useRef<CopyMealSheetRef>(null);
+  const destinationSheetRef = useRef<CopyMealSheetRef>(null);
   const diarySelection = useDiaryEntrySelection({
     date,
     entries,
     enabled: isConnected,
-    moveSheetRef,
+    destinationSheetRef,
     timeSheetRef,
   });
   const { cancelSelection } = diarySelection;
@@ -291,6 +291,16 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
     : null;
   const header = useScreenHeader({
     title: selectionHeader?.title,
+    // The custom header normally centers its title over the entire bar.
+    // Keep the count between Close and the four actions on narrow phones.
+    center: selectionHeader ? (
+      <Text
+        className="self-stretch ml-10 mr-40 text-sm font-semibold text-text-primary"
+        numberOfLines={1}
+      >
+        {selectionHeader.title}
+      </Text>
+    ) : undefined,
     nativeTitle:
       selectionHeader?.title ??
       mealLabel ??
@@ -394,9 +404,9 @@ const MealTypeDetailScreen: React.FC<MealTypeDetailScreenProps> = ({
         onCopyMany={(payloads) => void copyMealToDays(payloads)}
       />
       <CopyMealSheet
-        ref={moveSheetRef}
+        ref={destinationSheetRef}
         isPending={diarySelection.isPending}
-        move={diarySelection.move}
+        entries={diarySelection.destination}
       />
       <TimeSheet
         ref={timeSheetRef}

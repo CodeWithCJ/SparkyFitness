@@ -28,7 +28,7 @@ import {
   getMealTypeLabels,
   entryMealTypeId,
 } from '../utils/mealNutrition';
-import { formatDateLabel } from '../utils/dateUtils';
+import { formatDateLabel, getTodayDate } from '../utils/dateUtils';
 import { useCalendarPresentation } from '../utils/calendarLocalization';
 import {
   MEAL_COPY_MAX_DAYS as MAX_COPY_DAYS,
@@ -76,16 +76,22 @@ export interface CopyMealSheetRef {
   dismiss: () => void;
 }
 
-interface MoveMealAction {
-  onConfirm: (date: string, mealTypeId: string) => void;
+interface DiaryEntryAction {
+  kind: 'move' | 'copy';
+  count: number;
+  onConfirm: (
+    date: string,
+    mealTypeId: string,
+    useCurrentTime: boolean
+  ) => void;
   onDismiss: () => void;
   isDestinationDisabled: (date: string, mealTypeId: string) => boolean;
 }
 
 type CopyMealSheetProps = { isPending?: boolean } & (
-  | { move: MoveMealAction; onCopy?: never; onCopyMany?: never }
+  | { entries: DiaryEntryAction; onCopy?: never; onCopyMany?: never }
   | {
-      move?: never;
+      entries?: never;
       /**
        * `targetMealTypeId` is the picked meal type's id, for single-food copies;
        * `quickTarget` is the quick choice behind the date, if one was used.
@@ -103,7 +109,9 @@ type CopyMealSheetProps = { isPending?: boolean } & (
 );
 
 const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
-  ({ isPending = false, onCopy, onCopyMany, move }, ref) => {
+  ({ isPending = false, onCopy, onCopyMany, entries }, ref) => {
+    const move = entries?.kind === 'move';
+    const copyEntries = entries?.kind === 'copy';
     const { t, i18n: translationI18n } = useTranslation();
     const dateLocale = translationI18n.language.startsWith('pl')
       ? 'pl-PL'
@@ -190,7 +198,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
     );
 
     const canCopySeveralDays =
-      onCopyMany != null && !move && source != null && !source.singleFood;
+      onCopyMany != null && source != null && !source.singleFood;
     const isSeveralDays = canCopySeveralDays && severalDays;
     const sourceId =
       source &&
@@ -217,7 +225,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
     const applyQuickTarget = useCallback(
       (target: QuickTarget) => {
-        const today = localDateToDay(new Date());
+        const today = getTodayDate();
         setTargetDate(target === 'tomorrow' ? addDays(today, 1) : today);
         // "Now" also picks the meal for the current time of day; Today and
         // Tomorrow keep the meal already chosen.
@@ -255,6 +263,9 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       : '';
     const needsChoice = !move && !source?.singleFood && !isSeveralDays;
     const waitingForChoice = needsChoice && !copyTime.visible;
+    // Now overrides the saved date-copy setting for this copy only.
+    const useCurrentTime =
+      (copyEntries && quickTarget === 'now') || copyTime.enabled;
     // A hidden meal can still be the source. Check the destination against
     // the visible choices on each render in case the list changes while open.
     const targetType = mealTypes.find((mt) => mt.id === targetMealTypeId);
@@ -263,11 +274,11 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       waitingForChoice ||
       !source ||
       !targetType ||
-      (!move && !source.singleFood && !sourceId) ||
+      (!entries && !source.singleFood && !sourceId) ||
       (isSeveralDays ? severalDayTargets.length === 0 : !targetDate) ||
-      (move
-        ? move.isDestinationDisabled(targetDate, targetType.id)
-        : // Only a single food can be copied back into the same slot.
+      (entries
+        ? entries.isDestinationDisabled(targetDate, targetType.id)
+        : // A whole meal cannot be copied back into the same slot.
           !isSeveralDays &&
           !source.singleFood &&
           source.date === targetDate &&
@@ -275,8 +286,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
 
     const handleCopy = useCallback(() => {
       if (actionDisabled) return;
-      if (move) {
-        move.onConfirm(targetDate, targetType.id);
+      // Now follows the device clock through midnight. Choosing a calendar
+      // date clears the shortcut, even if the current-time switch stays on.
+      const copyDate = quickTarget === 'now' ? getTodayDate() : targetDate;
+      if (entries) {
+        entries.onConfirm(
+          copyDate,
+          targetType.id,
+          copyEntries && useCurrentTime
+        );
         return;
       }
 
@@ -287,7 +305,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
           {
             sourceDate: source.date,
             sourceMealType: source.mealTypeName,
-            targetDate,
+            targetDate: copyDate,
             targetMealType: targetType.name,
           },
           { targetMealTypeId: targetType.id, quickTarget }
@@ -330,7 +348,9 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
       onCopyMany,
       isSeveralDays,
       severalDayTargets,
-      move,
+      entries,
+      copyEntries,
+      useCurrentTime,
       quickTarget,
     ]);
 
@@ -354,8 +374,8 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
         ref={bottomSheetRef}
         style={sheetStyle}
         enableDynamicSizing
-        onDismiss={move?.onDismiss}
-        enablePanDownToClose={!move || !isPending}
+        onDismiss={entries?.onDismiss}
+        enablePanDownToClose={!entries || !isPending}
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}
         containerComponent={sheetContainer}
@@ -372,15 +392,20 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                       ? t('diarySelection.moveTitle', {
                           defaultValue: 'Move entries',
                         })
-                      : source.singleFood
-                        ? t('copyMeal.foodTitle', {
-                            defaultValue: 'Copy food: {{food}}',
-                            food: source.singleFood.foodName,
+                      : copyEntries
+                        ? t('diarySelection.copyTitle', {
+                            defaultValue: 'Copy {{count}} entries',
+                            count: entries.count,
                           })
-                        : t('copyMeal.title', {
-                            defaultValue: 'Copy meal: {{meal}}',
-                            meal: sourceTitle,
-                          })}
+                        : source.singleFood
+                          ? t('copyMeal.foodTitle', {
+                              defaultValue: 'Copy food: {{food}}',
+                              food: source.singleFood.foodName,
+                            })
+                          : t('copyMeal.title', {
+                              defaultValue: 'Copy meal: {{meal}}',
+                              meal: sourceTitle,
+                            })}
                   </Text>
                   <Text className="text-text-secondary text-sm mt-1 text-center">
                     {t('copyMeal.sourceDate', {
@@ -419,9 +444,10 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                     isSeveralDays ? 'hidden' : ''
                   }`}
                 >
-                  {/* Single foods have a separate Now shortcut. */}
+                  {/* Individual foods and selected rows can go straight to Now. */}
                   {QUICK_TARGETS.filter(
-                    (target) => source.singleFood || target !== 'now'
+                    (target) =>
+                      source.singleFood || copyEntries || target !== 'now'
                   ).map((target) => {
                     const isSelected = quickTarget === target;
                     const label = quickTargetLabel(target);
@@ -553,7 +579,15 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                 </View>
 
                 {needsChoice && (
-                  <CopyTimeToggle {...copyTime} shortcut={shortcut} />
+                  <CopyTimeToggle
+                    {...copyTime}
+                    enabled={useCurrentTime}
+                    change={(enabled) => {
+                      if (quickTarget === 'now') setQuickTarget(null);
+                      copyTime.change(enabled);
+                    }}
+                    shortcut={shortcut}
+                  />
                 )}
                 <Button
                   variant="primary"
@@ -563,7 +597,7 @@ const CopyMealSheet = forwardRef<CopyMealSheetRef, CopyMealSheetProps>(
                 >
                   {isPending ? pendingLabel : actionLabel}
                 </Button>
-                {move && (
+                {entries && (
                   <Button
                     variant="ghost"
                     onPress={() => bottomSheetRef.current?.dismiss()}

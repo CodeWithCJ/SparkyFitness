@@ -709,7 +709,6 @@
       "exercise": "Cvik",
       "workoutPreset": "Předvolba tréninku",
       "exerciseRoutine": "Cvičební rutina",
-      "browse": "Procházet",
       "foods": "Potraviny",
       "meals": "Jídla",
       "mealPlans": "Jídelníčky",
@@ -5891,7 +5890,6 @@
     "numberOfBabies": "Počet dětí"
   },
   "foodEntryCopy": {
-    "success": "Jídlo zkopírováno",
     "failed": "Jídlo se nepodařilo zkopírovat",
     "foodSuccess": "Jídlo bylo zkopírováno",
     "foodFailed": "Jídlo se nepodařilo zkopírovat"
@@ -8845,7 +8843,6 @@
     "journalOptional": "Deník (volitelné)",
     "journalPlaceholder": "Nějaké myšlenky nebo pocity, které byste chtěli přidat?",
     "reminderOfferTitle": "Připomínat denně?",
-    "reminderOfferBody": "Každý večer vám pošleme připomínku k check-inu. Čas můžete změnit nebo přidat další v Nastavení → Nastavení aplikace → Oznámení.",
     "reminderOfferAccept": "Připomínat",
     "ratingsUnsupported": "Váš server zatím neukládá energii a soustředění. Pro jejich uchování aktualizujte SparkyFitness.",
     "loggingForDate": "Zapisujete na {{date}}",

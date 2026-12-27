@@ -197,3 +197,69 @@ export const compareSinceResponseSchema = z.object({
   result: compareSinceResultSchema,
 });
 export type CompareSinceResponse = z.infer<typeof compareSinceResponseSchema>;
+
+/** Has the outcome changed since a medication started, changed dose or stopped? */
+export const compareSinceMedicationQuerySchema = z
+  .object({
+    mode: z.literal('sinceMedication'),
+    medicationId: z.string().uuid(),
+    b: metricKey.describe('The outcome'),
+    habitStart: dayString
+      .optional()
+      .describe(
+        "The day to compare around; when omitted, the medication's start or its latest change"
+      ),
+    line: z.coerce.number().finite().optional(),
+  })
+  .superRefine((q, ctx) => {
+    if (!offeredInMode(q.b, 'since')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['b'],
+        message: `${q.b} is not offered in since mode; it drifts too slowly to tell a change from its own wandering`,
+      });
+    }
+  });
+export type CompareSinceMedicationQuery = z.infer<
+  typeof compareSinceMedicationQuerySchema
+>;
+
+export const compareSinceMedicationResponseSchema = z.object({
+  mode: z.literal('sinceMedication'),
+  medication: z.object({
+    id: z.string(),
+    name: z.string(),
+    marks: z
+      .array(
+        z.object({
+          date: dayString,
+          kind: z.enum(['start', 'change', 'stop']),
+          dose: z.string().nullable(),
+        })
+      )
+      .describe(
+        'The days in the last 730 days on which it started, changed dose or stopped, oldest first'
+      ),
+    earlierMarks: z
+      .array(
+        z.object({
+          date: dayString,
+          kind: z.enum(['start', 'change', 'stop']),
+          dose: z.string().nullable(),
+        })
+      )
+      .optional()
+      .describe(
+        'The same days before those 730, which cannot be picked as a start but can fall in the before stretch'
+      ),
+  }),
+  outcome: metricSeries,
+  result: compareSinceResultSchema,
+});
+export type CompareSinceMedicationResponse = z.infer<
+  typeof compareSinceMedicationResponseSchema
+>;
+
+/** A before and since answer, whichever began on the start day: a habit or a medication. */
+export type CompareAnySinceResponse =
+  CompareSinceResponse | CompareSinceMedicationResponse;

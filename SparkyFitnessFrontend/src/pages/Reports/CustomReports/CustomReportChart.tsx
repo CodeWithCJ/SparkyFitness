@@ -11,10 +11,13 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  customReportMarkDay,
   customReportTrend,
   type CustomReportConfig,
   type CustomReportRow,
+  type MedicationDoseMark,
 } from '@workspace/shared';
+import { MedicationMarkLines } from '@/components/MedicationMarkLines';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
@@ -23,6 +26,9 @@ import {
   getTimeXAxisProps,
   prepareTimeChartData,
 } from '@/utils/chartUtils';
+import { placeMedicationMarks } from '@/utils/medicationMarks';
+import { CustomReportMarkList } from './CustomReportMedicationMarks';
+import { useMarkLabel } from '@/hooks/Reports/useMarkLabel';
 import { seriesColor, seriesKey, trendKey } from './customReportPalette';
 
 interface ChartRow {
@@ -35,7 +41,11 @@ interface CustomReportChartProps {
   rows: readonly CustomReportRow[];
   /** The unit text of each series by id, empty for a formula. */
   unitById: Readonly<Record<string, string>>;
+  /** Days a chosen medication started, changed dose or stopped. */
+  medicationMarks?: readonly MedicationDoseMark[];
 }
+
+const NO_MARKS: readonly MedicationDoseMark[] = [];
 
 /** Round an axis bound outward to two significant figures, so ticks read as clean numbers. */
 const roundBound = (value: number, direction: 'down' | 'up'): number => {
@@ -57,8 +67,18 @@ export function CustomReportChart({
   config,
   rows,
   unitById,
+  medicationMarks = NO_MARKS,
 }: CustomReportChartProps) {
-  const { chartScaleMode, formatDateInUserTimezone } = usePreferences();
+  const { chartScaleMode, firstDayOfWeek, formatDateInUserTimezone } =
+    usePreferences();
+  const markLabel = useMarkLabel();
+  const placedMarks = React.useMemo(
+    () =>
+      placeMedicationMarks(medicationMarks, (day) =>
+        customReportMarkDay(day, rows, config.bucket, firstDayOfWeek)
+      ),
+    [medicationMarks, rows, config.bucket, firstDayOfWeek]
+  );
 
   const chartRows = React.useMemo(() => {
     const trends = new Map(
@@ -133,128 +153,137 @@ export function CustomReportChart({
   };
 
   return (
-    <div className="h-80 min-w-0" data-testid="custom-report-chart">
-      <ResponsiveContainer
-        width="100%"
-        height="100%"
-        minWidth={0}
-        minHeight={0}
-        debounce={100}
-      >
-        <ComposedChart data={chartRows}>
-          <CartesianGrid strokeDasharray="3 3" />
-          <YearBoundaryLines points={chartRows} mode={chartScaleMode} />
-          <XAxis
-            {...getTimeXAxisProps({
-              chartScaleMode,
-              formatDate: formatDateInUserTimezone,
-            })}
-          />
-          <YAxis
-            yAxisId="left"
-            domain={domainFor('left')}
-            tickFormatter={(value) => formatNumber(value)}
-            width={56}
-          />
-          {hasRight && (
+    <div className="space-y-2">
+      <div className="h-80 min-w-0" data-testid="custom-report-chart">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          minWidth={0}
+          minHeight={0}
+          debounce={100}
+        >
+          <ComposedChart data={chartRows}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <YearBoundaryLines points={chartRows} mode={chartScaleMode} />
+            <MedicationMarkLines
+              points={chartRows}
+              marks={placedMarks}
+              mode={chartScaleMode}
+              labelOf={markLabel}
+            />
+            <XAxis
+              {...getTimeXAxisProps({
+                chartScaleMode,
+                formatDate: formatDateInUserTimezone,
+              })}
+            />
             <YAxis
-              yAxisId="right"
-              orientation="right"
-              domain={domainFor('right')}
+              yAxisId="left"
+              domain={domainFor('left')}
               tickFormatter={(value) => formatNumber(value)}
               width={56}
             />
-          )}
-          <Tooltip content={renderTooltip} />
-          {config.series.map((series) => {
-            const common = {
-              yAxisId: series.axis,
-              dataKey: seriesKey(series.id),
-              name: series.label,
-              stroke: seriesColor(series.color),
-              isAnimationActive: false,
-            } as const;
-            if (series.chart === 'bar') {
-              return (
-                <Bar
-                  key={series.id}
-                  {...common}
-                  fill={seriesColor(series.color)}
-                  maxBarSize={getTimeAwareMaxBarSize(chartScaleMode) ?? 28}
-                />
-              );
-            }
-            const showDot =
-              series.showMarkers !== undefined
-                ? series.showMarkers
-                : rows.length <= 40;
-            if (series.chart === 'area') {
-              return (
-                <Area
-                  key={series.id}
-                  {...common}
-                  fill={seriesColor(series.color)}
-                  fillOpacity={0.2}
-                  dot={showDot}
-                  connectNulls={false}
-                  type="monotone"
-                />
-              );
-            }
-            if (series.chart === 'scatter') {
+            {hasRight && (
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                domain={domainFor('right')}
+                tickFormatter={(value) => formatNumber(value)}
+                width={56}
+              />
+            )}
+            <Tooltip content={renderTooltip} />
+            {config.series.map((series) => {
+              const common = {
+                yAxisId: series.axis,
+                dataKey: seriesKey(series.id),
+                name: series.label,
+                stroke: seriesColor(series.color),
+                isAnimationActive: false,
+              } as const;
+              if (series.chart === 'bar') {
+                return (
+                  <Bar
+                    key={series.id}
+                    {...common}
+                    fill={seriesColor(series.color)}
+                    maxBarSize={getTimeAwareMaxBarSize(chartScaleMode) ?? 28}
+                  />
+                );
+              }
+              const showDot =
+                series.showMarkers !== undefined
+                  ? series.showMarkers
+                  : rows.length <= 40;
+              if (series.chart === 'area') {
+                return (
+                  <Area
+                    key={series.id}
+                    {...common}
+                    fill={seriesColor(series.color)}
+                    fillOpacity={0.2}
+                    dot={showDot}
+                    connectNulls={false}
+                    type="monotone"
+                  />
+                );
+              }
+              if (series.chart === 'scatter') {
+                return (
+                  <Line
+                    key={series.id}
+                    {...common}
+                    stroke="transparent"
+                    strokeWidth={0}
+                    dot={{
+                      r: 3.5,
+                      fill: seriesColor(series.color),
+                      strokeWidth: 0,
+                    }}
+                    activeDot={{ r: 5 }}
+                    connectNulls={false}
+                  />
+                );
+              }
               return (
                 <Line
                   key={series.id}
                   {...common}
-                  stroke="transparent"
-                  strokeWidth={0}
-                  dot={{
-                    r: 3.5,
-                    fill: seriesColor(series.color),
-                    strokeWidth: 0,
-                  }}
-                  activeDot={{ r: 5 }}
+                  type={
+                    series.chart === 'smooth'
+                      ? 'monotone'
+                      : series.chart === 'step'
+                        ? 'stepAfter'
+                        : 'linear'
+                  }
+                  strokeWidth={2}
+                  dot={showDot}
                   connectNulls={false}
                 />
               );
-            }
-            return (
-              <Line
-                key={series.id}
-                {...common}
-                type={
-                  series.chart === 'smooth'
-                    ? 'monotone'
-                    : series.chart === 'step'
-                      ? 'stepAfter'
-                      : 'linear'
-                }
-                strokeWidth={2}
-                dot={showDot}
-                connectNulls={false}
-              />
-            );
-          })}
-          {config.series
-            .filter((series) => series.trend)
-            .map((series) => (
-              <Line
-                key={`${series.id}-trend`}
-                yAxisId={series.axis}
-                dataKey={trendKey(series.id)}
-                name={`${series.label} (trend)`}
-                stroke={seriesColor(series.color)}
-                strokeWidth={1.5}
-                strokeDasharray="6 4"
-                dot={false}
-                connectNulls
-                legendType="none"
-                activeDot={false}
-                isAnimationActive={false}
-              />
-            ))}
-        </ComposedChart>
-      </ResponsiveContainer>
+            })}
+            {config.series
+              .filter((series) => series.trend)
+              .map((series) => (
+                <Line
+                  key={`${series.id}-trend`}
+                  yAxisId={series.axis}
+                  dataKey={trendKey(series.id)}
+                  name={`${series.label} (trend)`}
+                  stroke={seriesColor(series.color)}
+                  strokeWidth={1.5}
+                  strokeDasharray="6 4"
+                  dot={false}
+                  connectNulls
+                  legendType="none"
+                  activeDot={false}
+                  isAnimationActive={false}
+                />
+              ))}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <CustomReportMarkList marks={medicationMarks} />
     </div>
   );
 }

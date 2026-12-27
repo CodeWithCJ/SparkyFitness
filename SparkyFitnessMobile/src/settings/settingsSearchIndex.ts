@@ -129,6 +129,9 @@ export function buildSettingsSearchIndex(
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
     }),
+    repCounting: t('featureSettings.repCounting.title', {
+      defaultValue: 'Rep counting (beta)',
+    }),
   };
 
   const entries: (SettingsSearchEntry | false)[] = [

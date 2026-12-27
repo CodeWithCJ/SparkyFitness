@@ -7,17 +7,34 @@ const entryIdsSchema = z
   .transform((ids) => [...new Set(ids)])
   .default([]);
 
+const diarySelection = {
+  sourceDate: diaryDaySchema,
+  foodEntryIds: entryIdsSchema,
+  loggedMealIds: entryIdsSchema,
+};
+
+function hasSelection(body: {
+  foodEntryIds: string[];
+  loggedMealIds: string[];
+}) {
+  return body.foodEntryIds.length + body.loggedMealIds.length > 0;
+}
+
+export const deleteDiaryEntriesBodySchema = z
+  .strictObject(diarySelection)
+  .refine(hasSelection, { message: 'Select at least one entry to delete.' });
+
+export type DeleteDiaryEntriesBody = z.infer<
+  typeof deleteDiaryEntriesBodySchema
+>;
+
 export const moveDiaryEntriesBodySchema = z
   .strictObject({
-    sourceDate: diaryDaySchema,
+    ...diarySelection,
     targetDate: diaryDaySchema,
     targetMealTypeId: z.uuid(),
-    foodEntryIds: entryIdsSchema,
-    loggedMealIds: entryIdsSchema,
   })
-  .refine((body) => body.foodEntryIds.length + body.loggedMealIds.length > 0, {
-    message: 'Select at least one entry to move.',
-  });
+  .refine(hasSelection, { message: 'Select at least one entry to move.' });
 
 export type MoveDiaryEntriesBody = z.infer<typeof moveDiaryEntriesBodySchema>;
 

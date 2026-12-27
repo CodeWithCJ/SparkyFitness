@@ -2,6 +2,7 @@ import {
   supportsMealCopies,
   type MealCopyRequest,
   type LastCookedFoodEntry,
+  type DeleteDiaryEntriesBody,
   type MoveDiaryEntriesBody,
   type LastCookedFoodEntryResponse,
   type CopyReviewedFoodEntriesFromUserPayload,
@@ -225,6 +226,21 @@ export const deleteFoodEntry = async (
   });
 };
 
+export async function deleteDiaryEntries(
+  body: DeleteDiaryEntriesBody,
+  serverConfig: ServerConfig
+): Promise<void> {
+  await apiFetch<void>({
+    endpoint: '/api/food-entries/delete-selected',
+    serviceName: 'Food Entries API',
+    operation: 'delete selected diary entries',
+    method: 'POST',
+    body,
+    logResponseBody: false,
+    serverConfig,
+  });
+}
+
 export async function moveDiaryEntries(
   body: MoveDiaryEntriesBody,
   serverConfig: ServerConfig
@@ -239,7 +255,10 @@ export async function moveDiaryEntries(
   });
 }
 
-export const canCopyMealsAtomically = (serverConfig: ServerConfig) =>
+export const canCopyMealsAtomically = (
+  serverConfig: ServerConfig,
+  requireEntries = false
+) =>
   supportsMealCopies(
     () =>
       apiFetch<unknown>({
@@ -252,7 +271,8 @@ export const canCopyMealsAtomically = (serverConfig: ServerConfig) =>
     (error) =>
       error instanceof ApiError && error.statusCode === 404
         ? error.body
-        : undefined
+        : undefined,
+    requireEntries
   );
 export const submitMealCopy = (
   body: MealCopyRequest,

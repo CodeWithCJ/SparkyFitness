@@ -5,14 +5,10 @@ import {
   lockWaterAggregates,
   recomputeWaterAggregate,
 } from './measurementRepository.js';
-import { ValidationError } from '../utils/errors.js';
-
-function selectionChanged() {
-  return Object.assign(
-    new Error('One or more selected entries changed. Refresh the diary.'),
-    { statusCode: 409 }
-  );
-}
+import {
+  DiarySelectionChangedError,
+  ValidationError,
+} from '../utils/errors.js';
 
 async function moveLinkedWaterEntries(
   client: PoolClient,
@@ -60,7 +56,7 @@ async function moveLinkedWaterEntries(
       linked.map((entry) => entry.source),
     ]
   );
-  if (moved.rowCount !== linked.length) throw selectionChanged();
+  if (moved.rowCount !== linked.length) throw new DiarySelectionChangedError();
 
   for (const { entryDate, source } of totals.values()) {
     await recomputeWaterAggregate(client, userId, actorId, entryDate, source);
@@ -140,7 +136,8 @@ export async function moveDiaryEntries(
            AND (entry_date = $6::date OR (entry_date = $1 AND meal_type_id = $2))`,
         moveValues
       );
-      if (meals.rowCount !== loggedMealIds.length) throw selectionChanged();
+      if (meals.rowCount !== loggedMealIds.length)
+        throw new DiarySelectionChangedError();
     }
 
     const { rows } = await client.query<{
@@ -160,7 +157,8 @@ export async function moveDiaryEntries(
     const standaloneCount = rows.filter(
       (row) => row.food_entry_meal_id === null
     ).length;
-    if (standaloneCount !== foodEntryIds.length) throw selectionChanged();
+    if (standaloneCount !== foodEntryIds.length)
+      throw new DiarySelectionChangedError();
 
     if (sourceDate !== targetDate && rows.length > 0) {
       await moveLinkedWaterEntries(

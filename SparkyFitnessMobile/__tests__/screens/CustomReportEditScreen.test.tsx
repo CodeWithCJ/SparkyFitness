@@ -16,6 +16,20 @@ interface ListState {
   reports: CustomReportResponse[];
   isLoading: boolean;
 }
+const MED = '46741981-1314-482b-9ef2-222bce625d5c';
+let mockMedications: { id: string; name: string; display_name: null }[] = [];
+const CATEGORY = '7b0f3c52-1d3e-4c1f-8a51-5a1a53c0a111';
+const mockHidden = new Set<string>();
+const mockCategories = [
+  {
+    id: CATEGORY,
+    name: 'Peak flow',
+    display_name: null,
+    measurement_type: 'L/min',
+    frequency: 'Daily',
+    data_type: 'numeric',
+  },
+];
 let mockList: ListState;
 const mockSave = jest.fn();
 const mockRemove = jest.fn();
@@ -33,7 +47,16 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: () => false,
 }));
 jest.mock('../../src/hooks/useMobileFeatures', () => ({
-  useMobileFeatures: () => ({ isEnabled: () => true }),
+  useMobileFeatures: () => ({
+    isEnabled: () => true,
+    hiddenCustomCategories: mockHidden,
+  }),
+}));
+jest.mock('../../src/hooks/useCustomMeasurements', () => ({
+  useCustomCategories: () => ({ data: mockCategories }),
+}));
+jest.mock('../../src/hooks/useMedications', () => ({
+  useMedications: () => ({ data: mockMedications }),
 }));
 jest.mock('../../src/hooks/useCustomReports', () => ({
   useCustomReportList: () => mockList,
@@ -122,11 +145,42 @@ beforeEach(() => {
   __resetAppPreferencesStoreForTests();
   mockList = { reports: [report], isLoading: false };
   mockAddMetric = 'weight';
+  mockMedications = [];
   mockSave.mockResolvedValue(report);
   mockRemove.mockResolvedValue(undefined);
 });
 
 describe('CustomReportEditScreen: new report', () => {
+  it("adds one of the person's own measurements, and says when the server is too old for it", async () => {
+    mockSave.mockRejectedValueOnce(
+      new ApiError(
+        'bad',
+        400,
+        JSON.stringify({ error: 'Invalid request body' })
+      )
+    );
+    mockAddMetric = `category:${CATEGORY}`;
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-report-name'), 'Lungs');
+    fireEvent.press(screen.getByTestId('custom-report-add-metric'));
+    fireEvent.press(screen.getByLabelText('save-bar'));
+    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
+    expect(mockSave.mock.calls[0][0].body.config.series[0]).toMatchObject({
+      id: 'peak_flow',
+      label: 'Peak flow',
+      source: { kind: 'category', categoryId: CATEGORY },
+    });
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'error',
+          text2:
+            'Your server does not know something in this report. Update it and try again.',
+        })
+      )
+    );
+  });
+
   it('saves a name, the bucket and an added metric', async () => {
     const screen = renderScreen();
     fireEvent.changeText(screen.getByTestId('custom-report-name'), ' Mine ');
@@ -341,5 +395,45 @@ describe('CustomReportEditScreen: editing', () => {
   it('has no delete for a new report', () => {
     const screen = renderScreen();
     expect(screen.queryByTestId('custom-report-delete')).toBeNull();
+  });
+});
+
+describe('CustomReportEditScreen: medication marks', () => {
+  beforeEach(() => {
+    mockMedications = [{ id: MED, name: 'Lisinopril', display_name: null }];
+  });
+  const flip = (screen: ReturnType<typeof renderScreen>, on: boolean) =>
+    fireEvent(
+      screen.getByTestId(`custom-report-medication-${MED}`),
+      'valueChange',
+      on
+    );
+  const sentIds = () => mockSave.mock.calls[0][0].body.config.medicationIds;
+
+  it('saves a chosen medication and says when the server is too old to keep it', async () => {
+    const screen = renderScreen(report.id);
+    flip(screen, true);
+    fireEvent.press(screen.getByLabelText('save-bar'));
+    await waitFor(() => expect(goBack).toHaveBeenCalled());
+    expect(sentIds()).toEqual([MED]);
+    // `report`, the mocked answer, has no medicationIds.
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text2: 'Update your server to mark medication changes.',
+      })
+    );
+  });
+
+  it('sends an empty list when the last one is switched off', async () => {
+    const marked = {
+      ...report,
+      config: { ...report.config, medicationIds: [MED] },
+    };
+    mockList = { reports: [marked], isLoading: false };
+    const screen = renderScreen(report.id);
+    flip(screen, false);
+    fireEvent.press(screen.getByLabelText('save-bar'));
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+    expect(sentIds()).toEqual([]);
   });
 });

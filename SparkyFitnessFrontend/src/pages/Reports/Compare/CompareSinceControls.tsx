@@ -4,7 +4,7 @@ import {
   COMPARE_METRICS,
   compareDays,
   type CompareMetricKey,
-  type CompareSinceResponse,
+  type CompareAnySinceResponse,
   dayToPickerDate,
   localDateToDay,
   sinceLineOptions,
@@ -28,8 +28,8 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { compareValueText, metricName } from './compareCopy';
 
 interface CompareSinceControlsProps {
-  /** The latest answer for this habit and outcome, kept while a new start or line loads. */
-  response: CompareSinceResponse | undefined;
+  /** The latest answer for this habit or medication and outcome, kept while a new start or line loads. */
+  response: CompareAnySinceResponse | undefined;
   outcome: CompareMetricKey;
   today: string;
   /** The day the person picked; null until they pick one. */
