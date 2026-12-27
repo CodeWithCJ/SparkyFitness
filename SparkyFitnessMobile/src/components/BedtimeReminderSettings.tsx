@@ -23,6 +23,7 @@ import {
 } from '../services/api/preferencesApi';
 import { accountGeneration } from '../offline/accountGeneration';
 import { getActiveServerConfigId } from '../services/storage';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import { syncBedtimeReminders } from '../services/bedtimeReminderService';
 import { requestNotificationPermission } from '../services/notifications';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
@@ -64,9 +65,15 @@ const BedtimeReminderSettings: React.FC = () => {
     try {
       // The account the save belongs to, taken before the request goes out.
       const generation = accountGeneration();
-      const serverConfigId = await getActiveServerConfigId().catch(() => null);
+      const serverConfig = serverOnScreen(queryClient);
+      const serverConfigId =
+        serverConfig?.id ?? (await getActiveServerConfigId().catch(() => null));
       if (accountGeneration() !== generation) return;
-      const saved = await updatePreferences({ target_bedtime: time });
+      // The request goes to the server the screen shows.
+      const data = { target_bedtime: time };
+      const saved = serverConfig
+        ? await updatePreferences(data, serverConfig)
+        : await updatePreferences(data);
       // An older answer must not replace a newer save's.
       if (accountGeneration() !== generation || save !== latestSave.current) {
         return;
