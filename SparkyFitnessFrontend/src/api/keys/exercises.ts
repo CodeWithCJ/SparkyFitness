@@ -1,3 +1,4 @@
+import type { SessionAdjustmentRequest } from '@workspace/shared';
 import { ExerciseOwnershipFilter } from '@/types/exercises';
 
 export const exerciseKeys = {
@@ -154,4 +155,14 @@ export const exerciseEntryKeys = {
 export const assetKeys = {
   all: ['assets'] as const,
   svg: (filename: string) => [...assetKeys.all, 'svg', filename] as const,
+};
+
+/** Recovery labels corrected by hand for today; kept in this browser. */
+export const recoveryCorrectionsKeys = {
+  forUser: (userId?: string) => ['recoveryCorrections', userId] as const,
+};
+
+export const sessionAdjustmentKeys = {
+  forRequest: (userId: string | null, request: SessionAdjustmentRequest) =>
+    ['sessionAdjustment', userId, request] as const,
 };

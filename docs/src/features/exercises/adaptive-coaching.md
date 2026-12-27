@@ -8,6 +8,7 @@ SparkyFitness helps during and after a workout, not only when you plan it. It do
 - **How did it feel?** feedback after a workout: **Too easy**, the middle choice or **Too hard**, plus pain or discomfort.
 - **Adaptive suggestions** that use that feedback for the next session, and always say why.
 - **Muscle recovery**: which muscles are fresh, recovering or tired today, from your lifting and running.
+- **Adjust today's workout**: swap or skip an exercise for a tired muscle, or fit the workout into the time you have.
 - **Variation hints** when an accessory exercise shows up in almost every workout.
 - **Plan weight changes** in the AI assistant: proposed changes to the planned weights of your workout plan, each with its reason, applied only when you agree.
 - **Run review** in the AI assistant: a read of your recent running (runs per week, weekly distance, pace against the period before, training load and recovery), explained in plain language.
@@ -123,15 +124,48 @@ The recovery card shows how rested each muscle is right now. It looks at your la
 | **Tired** | Worked hard and recently |
 | **From lifting** / **From running** | What tired the muscle most |
 | **Today**, **Yesterday**, **2 days ago** | When you last trained it |
+| A label in the list | Tap it to say how the muscle feels: **Fresh**, **Recovering** or **Tired**. It then reads **Set by you for today**. |
+| **Use the estimate** | In the same menu after you set a label: goes back to the app's own |
 | **Not counted** | Exercises with no known muscle. Set their muscles in the exercise library to count them. |
 
 - Only working sets count, not warm-ups. A set logged at RPE 9 or higher counts for more, and one at RPE 7 or lower for less. A muscle the exercise trains second counts for half.
 - Runs count towards your quads, hamstrings, glutes and calves, more for longer and harder ones. Other cardio is not counted.
 - Planned workouts you have not done yet are not counted.
+- A label you set stays on that phone or browser and lasts until the end of the day. You can't set one while acting for someone else.
 
 ::: tip An estimate, not a rule
-The labels are a rough guide from what you logged. They don't know how you slept or how sore you feel, and they change nothing in your workouts.
+The labels are a rough guide from what you logged. They don't know how you slept or how sore you feel, and nothing in your workouts changes unless you accept it.
 :::
+
+---
+
+## Adjust today's workout
+
+![Suggested for today, in the diary's plan banner: one exercise swapped for another, with the reason](/screenshots/exercises/cards/adjust-todays-workout.png)
+
+Before you start a planned workout, the app checks it against your muscle recovery. If an exercise works a tired muscle, it suggests another one or leaves it out, and says why. Your saved workout and plan never change.
+
+| Platform | Where |
+| :--- | :--- |
+| **Web** | The plan banner in the Diary, or Exercises → a workout preset's **⋯** menu → **Adjust for today** |
+| **Mobile** | The plan banner in the Diary, or a workout preset above **Start workout** |
+
+| On the card | What it does |
+| :--- | :--- |
+| **Suggested for today** | Each change with its reason, such as "Glutes: still tired from lifting" |
+| **Use this** | Takes the changes for this workout only |
+| **Keep my plan** | Hides them; the workout starts as planned |
+| **Undo** | After **Use this**: takes back one change and keeps the others |
+| **Short on time?** | Pick **20**, **30**, **45** or **60 min**. Exercises are left out from the end until it fits, and the card shows about how long is left. |
+| **I have time** | Goes back to the full workout |
+
+- The first two exercises are your main lifts. They only change when their muscle is tired, never to save time. A lift that adds weight every session, such as a 5x5, is never changed.
+- A replacement works only fresh muscles, uses equipment already in the workout, and comes from your plan's other workouts first, then from what you logged in the last 90 days.
+- At least three exercises stay in. If the workout still takes longer than you have, the card says so.
+- After the workout, **Update preset?** leaves these changes out and only offers the ones you made yourself.
+- You won't see the card for interval, WOD, Tabata or EMOM workouts, on days with several workouts in one session, without a connection, for a workout started on the watch, or with **Adaptive suggestions** turned off.
+
+The [AI assistant](/features/mcp-server) can tell you the same: ask "How should I adjust today's workout?" It only suggests; it changes nothing.
 
 ---
 

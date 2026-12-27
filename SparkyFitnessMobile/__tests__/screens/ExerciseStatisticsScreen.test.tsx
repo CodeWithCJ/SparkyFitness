@@ -64,8 +64,13 @@ jest.mock('../../src/hooks/useStrengthVolume', () => ({
 }));
 
 const mockRecovery = jest.fn();
+const mockSetCorrection = jest.fn();
 jest.mock('../../src/hooks/useMuscleRecovery', () => ({
-  useMuscleRecovery: () => ({ data: mockRecovery() }),
+  useMuscleRecovery: () => ({
+    data: mockRecovery(),
+    corrections: { chest: 'fresh' },
+    setCorrection: mockSetCorrection,
+  }),
 }));
 
 const mockTrainingLoad = jest.fn();
@@ -167,6 +172,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('uniwind', () => ({
+  useUniwind: () => ({ theme: 'light' }),
   useCSSVariable: (keys: string | string[]) =>
     Array.isArray(keys) ? keys.map(() => '#111827') : '#111827',
 }));
@@ -446,12 +452,17 @@ describe('ExerciseStatisticsScreen', () => {
     fireEvent.press(screen.getByText('Muscle Recovery'));
 
     const quads = within(screen.getByTestId('recovery-row-quadriceps'));
-    expect(quads.getByText('Tired')).toBeTruthy();
+    // The label itself, then the open picker's options.
+    expect(quads.getAllByText('Tired').length).toBeGreaterThan(0);
     expect(quads.getByText('Today')).toBeTruthy();
     expect(quads.getByText(/From running/)).toBeTruthy();
     const chest = within(screen.getByTestId('recovery-row-chest'));
-    expect(chest.getByText('Fresh')).toBeTruthy();
+    expect(chest.getAllByText('Fresh').length).toBeGreaterThan(0);
     expect(chest.getByText('Yesterday')).toBeTruthy();
+    expect(chest.getByText(/Set by you for today/)).toBeTruthy();
+    expect(quads.queryByText(/Set by you/)).toBeNull();
+    fireEvent.press(quads.getByText('Recovering'));
+    expect(mockSetCorrection).toHaveBeenCalledWith('quadriceps', 'recovering');
     expect(screen.getByText('Sled thing')).toBeTruthy();
     expect(screen.getByText('Unknown')).toBeTruthy();
   });

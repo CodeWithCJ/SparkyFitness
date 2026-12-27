@@ -43,6 +43,28 @@ describe('describePresetChanges', () => {
     ]);
   });
 
+  it("leaves out the suggested changes and keeps the lifter's own", () => {
+    const session = {
+      exercises: [
+        exercise('bench', 'Bench Press', 4),
+        exercise('shrug', 'Shrug', 3),
+      ],
+    } as unknown as PresetSessionResponse;
+    const preset = {
+      exercises: [
+        presetExercise('bench', 'Bench Press', 3),
+        presetExercise('calf', 'Calf Raise', 3),
+        presetExercise('dips', 'Dips', 3),
+      ],
+    } as unknown as WorkoutPreset;
+    expect(
+      describePresetChanges(session, preset, t, {}, [
+        { position: 1, replacementExerciseId: 'shrug' },
+        { position: 2, replacementExerciseId: null },
+      ])
+    ).toEqual(['Bench Press 4 sets, was 3.']);
+  });
+
   it('is empty when the structure matches', () => {
     const session = {
       exercises: [exercise('bench', 'Bench Press', 3)],

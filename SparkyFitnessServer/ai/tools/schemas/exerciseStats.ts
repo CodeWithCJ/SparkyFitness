@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SESSION_MINUTES_MAX, SESSION_MINUTES_MIN } from '@workspace/shared';
 import { optionalDateSchema } from './common.js';
 
 // Trailing window accepted by training_review and run_review.
@@ -13,6 +14,7 @@ export const EXERCISE_STATS_ACTIONS = [
   'training_review',
   'run_review',
   'vo2_max_review',
+  'session_adjustment',
 ] as const;
 
 const intervalSchema = z.enum([
@@ -114,6 +116,19 @@ const strengthVolumeSchema = z
   })
   .strict();
 
+const sessionAdjustmentSchema = z
+  .object({
+    action: z.literal('session_adjustment'),
+    workout_preset_id: z.coerce.number().int().positive().optional(),
+    minutes: z.coerce
+      .number()
+      .int()
+      .min(SESSION_MINUTES_MIN)
+      .max(SESSION_MINUTES_MAX)
+      .optional(),
+  })
+  .strict();
+
 export const exerciseStatsSchema = z.discriminatedUnion('action', [
   statsSummarySchema,
   queryActivitiesSchema,
@@ -123,6 +138,7 @@ export const exerciseStatsSchema = z.discriminatedUnion('action', [
   trainingReviewSchema,
   runReviewSchema,
   vo2MaxReviewSchema,
+  sessionAdjustmentSchema,
 ]);
 
 export type ExerciseStatsInput = z.infer<typeof exerciseStatsSchema>;
@@ -139,4 +155,6 @@ export const exerciseStatsInput = z.object({
   page: z.coerce.number().int().optional(),
   page_size: z.coerce.number().int().optional(),
   window_days: z.coerce.number().int().optional(),
+  workout_preset_id: z.coerce.number().int().optional(),
+  minutes: z.coerce.number().int().optional(),
 });

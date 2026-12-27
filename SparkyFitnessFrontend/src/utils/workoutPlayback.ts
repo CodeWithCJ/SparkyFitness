@@ -1,4 +1,5 @@
 import {
+  adjustSession,
   calculateDropSetWeightsKg,
   calculateRampedWeightKg,
   findDropSetBaseIndex,
@@ -27,6 +28,7 @@ import {
   type PlateInventoryConfig,
   type PresetExerciseMachine,
   type PresetSessionResponse,
+  type SessionAdjustmentChange,
   type SetTargetExercise,
   type UpdatePresetSessionRequest,
   type WorkoutFormat,
@@ -664,6 +666,26 @@ export function createWorkoutPlaybackDraftFromPreset(
   );
 
   return draft;
+}
+
+/** A saved workout with the suggested changes the person accepted. */
+export function adjustPreset(
+  preset: WorkoutPreset,
+  accepted: readonly SessionAdjustmentChange[]
+): WorkoutPreset {
+  if (accepted.length === 0) return preset;
+  return {
+    ...preset,
+    exercises: adjustSession(
+      preset.exercises,
+      accepted.map((change) => ({
+        ...change,
+        // The presets API sends the same rows, which this app types looser.
+        replacement: change.replacement as unknown as
+          WorkoutPreset['exercises'][number] | null,
+      }))
+    ).exercises,
+  };
 }
 
 export function createWorkoutPlaybackRouteState(

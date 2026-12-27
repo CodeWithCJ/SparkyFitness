@@ -13,6 +13,10 @@ import {
 } from '../services/workoutCoachingService.js';
 import { getWorkoutCoachingSignals } from '../services/adaptiveWorkoutService.js';
 import { getMuscleRecovery } from '../services/muscleRecoveryService.js';
+import {
+  PlannedWorkoutNotFoundError,
+  getSessionAdjustment,
+} from '../services/sessionAdjustmentService.js';
 import workoutCoachingRoutes from '../routes/v2/workoutCoachingRoutes.js';
 
 vi.mock('../services/workoutCoachingService.js', () => {
@@ -33,6 +37,10 @@ vi.mock('../services/adaptiveWorkoutService.js', () => ({
 vi.mock('../services/muscleRecoveryService.js', () => ({
   getMuscleRecovery: vi.fn(),
 }));
+vi.mock('../services/sessionAdjustmentService.js', () => {
+  class PlannedWorkoutNotFoundError extends Error {}
+  return { PlannedWorkoutNotFoundError, getSessionAdjustment: vi.fn() };
+});
 const deniedPermissions = new Set<string>();
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   default:
@@ -300,5 +308,70 @@ describe('muscle recovery', () => {
     const res = await request(app).get('/v2/workout-coaching/recovery');
     expect(res.status).toBe(403);
     expect(getMuscleRecovery).not.toHaveBeenCalled();
+  });
+});
+
+describe('session adjustment', () => {
+  const url = '/v2/workout-coaching/session-adjustment';
+  const adjustment = {
+    available: true,
+    changes: [
+      {
+        position: 2,
+        exercise_id: 'x',
+        exercise_name: 'Calf Raise',
+        kind: 'skip' as const,
+        reason: 'muscle_tired' as const,
+        muscle: 'calves' as const,
+        cause: 'running' as const,
+        replacement: null,
+      },
+    ],
+    fits_time: null,
+    estimated_minutes: 45,
+  };
+
+  it("passes on today's corrections and returns the suggestions", async () => {
+    actor.authenticatedUserId = 'delegate-1';
+    vi.mocked(getSessionAdjustment).mockResolvedValue(adjustment);
+    const body = {
+      workout_preset_id: 3,
+      minutes: 30,
+      corrections: { calves: 'tired' },
+    };
+    const res = await request(app).post(url).send(body);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(adjustment);
+    expect(getSessionAdjustment).toHaveBeenCalledWith(
+      'owner-1',
+      'delegate-1',
+      body
+    );
+  });
+
+  it('needs the diary permission', async () => {
+    deniedPermissions.add('diary');
+    const res = await request(app).post(url).send({ workout_preset_id: 3 });
+    expect(res.status).toBe(403);
+    expect(getSessionAdjustment).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{}],
+    [{ workout_preset_id: 3, workout_plan_assignment_id: 4 }],
+    [{ workout_preset_id: 3, minutes: 1 }],
+    [{ workout_preset_id: 3, corrections: { wings: 'tired' } }],
+  ])('refuses %j', async (body) => {
+    const res = await request(app).post(url).send(body);
+    expect(res.status).toBe(400);
+    expect(getSessionAdjustment).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a workout that is not there', async () => {
+    vi.mocked(getSessionAdjustment).mockRejectedValue(
+      new PlannedWorkoutNotFoundError()
+    );
+    const res = await request(app).post(url).send({ workout_preset_id: 3 });
+    expect(res.status).toBe(404);
   });
 });

@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  CANONICAL_MUSCLES,
+  type WorkoutPresetExerciseResponse,
+} from '@workspace/shared';
+import {
+  getActivePlanPresetIds,
+  getExerciseFacts,
+  getPerformedExercises,
+  getPlannedSessionContext,
+  type PerformedExerciseRow,
+} from '../models/sessionAdjustmentRepository.js';
+import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackRepository.js';
+import workoutPresetRepository from '../models/workoutPresetRepository.js';
+import { loadMuscleRecovery } from '../services/muscleRecoveryService.js';
+import {
+  PlannedWorkoutNotFoundError,
+  getSessionAdjustment,
+} from '../services/sessionAdjustmentService.js';
+
+vi.mock('../models/sessionAdjustmentRepository.js');
+vi.mock('../models/workoutFeedbackRepository.js', () => ({
+  getAdaptiveSuggestionsSetting: vi.fn(),
+}));
+vi.mock('../models/workoutPlanTemplateRepository.js', () => ({ default: {} }));
+vi.mock('../models/workoutPresetRepository.js', () => ({
+  default: { getWorkoutPresetById: vi.fn() },
+}));
+vi.mock('../services/exerciseAlternativesService.js', () => ({
+  ALTERNATIVES_RECENCY_DAYS: 90,
+}));
+vi.mock('../services/muscleRecoveryService.js', () => ({
+  loadMuscleRecovery: vi.fn(),
+}));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn(async () => 'America/New_York'),
+}));
+
+const NOW = new Date('2026-12-21T02:00:00Z');
+const MUSCLES: Record<string, string> = {
+  bench: 'chest',
+  row: 'middle back',
+  calf: 'calves',
+  curl: 'biceps',
+  shrug: 'traps',
+  press: 'shoulders',
+};
+
+function exercise(name: string, id: number): WorkoutPresetExerciseResponse {
+  return {
+    id,
+    exercise_id: name,
+    exercise_name: name,
+    image_url: null,
+    category: 'strength',
+    modality: 'weight_reps',
+    superset_group: null,
+    equipment: ['barbell'],
+    sets: [1, 2, 3].map((n) => ({
+      id: n,
+      set_number: n,
+      set_type: 'normal',
+      reps: 8,
+      weight: 50,
+      duration: null,
+      distance: null,
+      rest_time: 90,
+      notes: null,
+    })),
+  };
+}
+
+const presets: Record<number, object> = {
+  1: {
+    id: 1,
+    workout_format: 'standard',
+    exercises: ['bench', 'row', 'calf', 'curl'].map(exercise),
+  },
+  2: { id: 2, workout_format: 'standard', exercises: ['press'].map(exercise) },
+  3: { id: 3, workout_format: 'emom', exercises: ['bench'].map(exercise) },
+};
+
+function performed(
+  overrides: Partial<PerformedExerciseRow> = {}
+): PerformedExerciseRow {
+  return {
+    id: 'shrug',
+    name: 'shrug',
+    category: 'strength',
+    modality: 'weight_reps',
+    primary_muscles: ['traps'],
+    equipment: ['barbell'],
+    source: 'Sparky',
+    edited: true,
+    session: null,
+    sets: [
+      {
+        set_type: 'normal',
+        reps: 12,
+        weight: 70,
+        duration: null,
+        distance: null,
+        rest_time: 60,
+        completed_at: null,
+        started_at: null,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const adjust = (request: Parameters<typeof getSessionAdjustment>[2]) =>
+  getSessionAdjustment('owner-1', 'delegate-1', request, NOW);
+
+describe('getSessionAdjustment', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(getPlannedSessionContext).mockResolvedValue({
+      workout_preset_id: 1,
+      session_assignments: 1,
+      plan_preset_ids: [1, 2],
+    });
+    vi.mocked(getActivePlanPresetIds).mockResolvedValue([]);
+    vi.mocked(getPerformedExercises).mockResolvedValue([]);
+    vi.mocked(getExerciseFacts).mockImplementation(async (_u, _a, ids) =>
+      ids.map((id) => ({
+        id,
+        category: 'strength',
+        modality: 'weight_reps',
+        primary_muscles: [MUSCLES[id] ?? ''],
+        equipment: ['barbell'],
+      }))
+    );
+    vi.mocked(workoutPresetRepository.getWorkoutPresetById).mockImplementation(
+      async (id) => presets[Number(id)]
+    );
+    vi.mocked(loadMuscleRecovery).mockResolvedValue({
+      recovery: {
+        muscles: CANONICAL_MUSCLES.map((muscle) => ({
+          muscle,
+          label: muscle === 'calves' ? 'tired' : 'fresh',
+          last_trained_date: null,
+          cause: muscle === 'calves' ? 'running' : null,
+        })),
+        unknown_exercises: [],
+      },
+      entries: [],
+    });
+  });
+
+  it("swaps in an exercise from the plan's other workout, with its sets", async () => {
+    vi.mocked(getPerformedExercises).mockResolvedValue([performed()]);
+    const result = await adjust({ workout_plan_assignment_id: 9 });
+    expect(result.changes).toHaveLength(1);
+    expect(result.changes[0]).toMatchObject({
+      position: 2,
+      kind: 'replace',
+      replacement: { exercise_id: 'press', sets: [{ reps: 8 }, {}, {}] },
+    });
+  });
+
+  it('uses the last performance for one from the diary', async () => {
+    vi.mocked(getPerformedExercises).mockResolvedValue([
+      performed(),
+      performed({ sets: [] }),
+    ]);
+    const result = await adjust({ workout_preset_id: 1 });
+    expect(result.changes[0]?.replacement).toMatchObject({
+      exercise_id: 'shrug',
+      sets: [{ set_number: 1, reps: 12, weight: 70 }],
+    });
+    expect(getPerformedExercises).toHaveBeenCalledWith(
+      'owner-1',
+      'delegate-1',
+      '2026-09-21',
+      '2026-12-20'
+    );
+  });
+
+  it('does not count a prefilled plan row as something done', async () => {
+    vi.mocked(getPerformedExercises).mockResolvedValue([
+      performed({
+        edited: false,
+        source: 'Workout Plan',
+        session: {
+          source: 'Workout Plan',
+          finished_at: null,
+          edited: false,
+          has_plan_assignment: true,
+          sets: [],
+        },
+      }),
+    ]);
+    const result = await adjust({ workout_preset_id: 1 });
+    expect(result.changes[0]?.kind).toBe('skip');
+  });
+
+  it("applies today's corrections", async () => {
+    const result = await adjust({
+      workout_preset_id: 1,
+      corrections: { calves: 'fresh' },
+    });
+    expect(result).toMatchObject({ available: true, changes: [] });
+  });
+
+  it.each([
+    [
+      'the setting is off',
+      () => vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(false),
+    ],
+    [
+      'the session has several assignments',
+      () =>
+        vi.mocked(getPlannedSessionContext).mockResolvedValue({
+          workout_preset_id: 1,
+          session_assignments: 2,
+          plan_preset_ids: [1],
+        }),
+    ],
+    [
+      'the assignment is a single exercise',
+      () =>
+        vi.mocked(getPlannedSessionContext).mockResolvedValue({
+          workout_preset_id: null,
+          session_assignments: 1,
+          plan_preset_ids: [],
+        }),
+    ],
+    [
+      'the workout is an EMOM',
+      () =>
+        vi.mocked(getPlannedSessionContext).mockResolvedValue({
+          workout_preset_id: 3,
+          session_assignments: 1,
+          plan_preset_ids: [3],
+        }),
+    ],
+  ])('suggests nothing when %s', async (_label, arrange) => {
+    arrange();
+    expect(
+      await adjust({ workout_plan_assignment_id: 9, minutes: 10 })
+    ).toEqual({
+      available: false,
+      changes: [],
+      fits_time: null,
+      estimated_minutes: null,
+    });
+  });
+
+  it('reports a workout or assignment that is not there', async () => {
+    await expect(adjust({ workout_preset_id: 44 })).rejects.toBeInstanceOf(
+      PlannedWorkoutNotFoundError
+    );
+    vi.mocked(getPlannedSessionContext).mockResolvedValue(null);
+    await expect(
+      adjust({ workout_plan_assignment_id: 9 })
+    ).rejects.toBeInstanceOf(PlannedWorkoutNotFoundError);
+  });
+});

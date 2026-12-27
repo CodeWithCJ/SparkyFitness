@@ -7,6 +7,7 @@ import { AppState } from 'react-native';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
+  type AppliedSessionChange,
   type ExerciseEntryResponse,
   type ExerciseEntrySetResponse,
   type ExerciseModality,
@@ -763,6 +764,11 @@ export interface ActiveWorkoutState {
    */
   sourcePresetId: number | null;
   sourceServerConfigId: string | null;
+  /**
+   * The suggested changes (a tired muscle, short on time) this workout was
+   * started with. "Update preset?" leaves them out. Persisted with the link.
+   */
+  sessionChanges: AppliedSessionChange[];
 
   /** Interval / WOD format configuration & tracking */
   workoutFormat: WorkoutFormat;
@@ -802,6 +808,7 @@ export interface ActiveWorkoutState {
       exerciseConfigs?: LiveExerciseConfig[];
       sourcePresetId?: number;
       sourceServerConfigId?: string;
+      sessionChanges?: AppliedSessionChange[];
       workoutFormat?: WorkoutFormat;
       timeCapSeconds?: number | null;
     }
@@ -1195,6 +1202,7 @@ const initialData: Pick<
   | 'exerciseUnits'
   | 'sourcePresetId'
   | 'sourceServerConfigId'
+  | 'sessionChanges'
   | 'workoutFormat'
   | 'timeCapSeconds'
   | 'intervalPhases'
@@ -1251,6 +1259,7 @@ const initialData: Pick<
   exerciseUnits: {},
   sourcePresetId: null,
   sourceServerConfigId: null,
+  sessionChanges: [],
   workoutFormat: 'standard',
   timeCapSeconds: null,
   intervalPhases: [],
@@ -2221,6 +2230,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           declinedAdaptive: {},
           sourcePresetId: opts?.sourcePresetId ?? null,
           sourceServerConfigId: opts?.sourceServerConfigId ?? null,
+          sessionChanges: opts?.sessionChanges ?? [],
           workoutFormat,
           timeCapSeconds,
           intervalPhases,
@@ -2313,6 +2323,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           // prompt on finish.
           sourcePresetId: null,
           sourceServerConfigId: sourceServerConfigId ?? null,
+          sessionChanges: [],
           workoutFormat: 'standard',
           timeCapSeconds: null,
           intervalPhases: [],
@@ -4533,6 +4544,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         // The preset link feeds the finish prompt; survives a cold start.
         sourcePresetId: state.sourcePresetId,
         sourceServerConfigId: state.sourceServerConfigId,
+        sessionChanges: state.sessionChanges,
         workoutFormat: state.workoutFormat,
         timeCapSeconds: state.timeCapSeconds,
         intervalPhases: state.intervalPhases,

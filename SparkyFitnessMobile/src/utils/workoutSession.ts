@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { exerciseWeightUnit } from './exerciseUnits';
 import type {
+  AppliedSessionChange,
   ExerciseEntrySetRequest,
   ExerciseEntrySetResponse,
   ExerciseModality,
@@ -45,6 +46,7 @@ import {
   resolveAssumedSetValues,
   resolveLiveAssumedSetValues,
   buildPresetStartExercises,
+  undoSessionAdjustment,
   makeDefaultStartSet as makeSharedDefaultStartSet,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
@@ -2722,6 +2724,8 @@ export function buildPresetUpdateExercises(
      * so a lifter who just loaded more weight is not asked about it.
      */
     structureOnly?: boolean;
+    /** Suggested changes the workout was started with; put back first. */
+    sessionChanges?: readonly AppliedSessionChange[];
   }
 ): WorkoutPresetExercisePayload[] | null {
   // An exercise whose library row has been deleted cannot go into a preset at
@@ -2909,14 +2913,20 @@ export function buildPresetUpdateExercises(
     }
   );
 
+  const performed = undoSessionAdjustment(
+    fromSession,
+    fromPreset,
+    opts.sessionChanges ?? []
+  ).map((exercise, index) => ({ ...exercise, sort_order: index }));
+
   const equivalent =
-    fromSession.length === fromPreset.length &&
-    fromSession.every((exercise, i) =>
+    performed.length === fromPreset.length &&
+    performed.every((exercise, i) =>
       opts.structureOnly
         ? canonicalExerciseStructureEqual(exercise, fromPreset[i])
         : canonicalExercisesEqual(exercise, fromPreset[i])
     );
-  return equivalent ? null : fromSession;
+  return equivalent ? null : performed;
 }
 
 /** The heart-rate figures a workout can show, or null when it carries none. */

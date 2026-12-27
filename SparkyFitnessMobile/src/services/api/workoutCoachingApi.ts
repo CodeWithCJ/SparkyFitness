@@ -1,5 +1,7 @@
 import type {
   MuscleRecoveryResponse,
+  SessionAdjustmentRequest,
+  SessionAdjustmentResponse,
   UpdateWorkoutSessionFeedbackRequest,
   WorkoutCoachingSettings,
   WorkoutCoachingSettingsUpdate,
@@ -116,4 +118,16 @@ export const fetchMuscleRecovery = async (): Promise<MuscleRecoveryResponse> =>
     endpoint: '/api/v2/workout-coaching/recovery',
     serviceName: 'Workout Coaching API',
     operation: 'fetch muscle recovery',
+  });
+
+/** Suggested changes to a planned workout. The server saves nothing. */
+export const fetchSessionAdjustment = async (
+  request: SessionAdjustmentRequest
+): Promise<SessionAdjustmentResponse> =>
+  apiFetch<SessionAdjustmentResponse>({
+    endpoint: '/api/v2/workout-coaching/session-adjustment',
+    serviceName: 'Workout Coaching API',
+    operation: 'fetch session adjustment',
+    method: 'POST',
+    body: request,
   });

@@ -101,6 +101,45 @@ describe('MuscleGroupRecoveryTracker', () => {
 
     expect(container.querySelector('path.recovery-fresh')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Quadriceps · Tired' }));
-    expect(screen.getByRole('status')).toHaveTextContent('Quadriceps · Tired');
+    expect(screen.getByRole('status')).toHaveTextContent(/Quadriceps\s*Tired/);
+  });
+
+  it('lets the person set a label, and only them', async () => {
+    const onCorrect = jest.fn();
+    const props = {
+      recoveryData: { Chest: '2026-09-22' },
+      recovery: {
+        muscles: [
+          {
+            muscle: 'chest' as const,
+            label: 'tired' as const,
+            last_trained_date: '2026-09-22',
+            cause: null,
+          },
+        ],
+        unknown_exercises: [],
+      },
+      corrections: { chest: 'tired' as const },
+    };
+    const { rerender } = render(
+      <MuscleGroupRecoveryTracker {...props} onCorrect={onCorrect} />
+    );
+    expect(screen.getByText('Set by you for today')).toBeInTheDocument();
+    const open = () =>
+      fireEvent.keyDown(
+        within(screen.getByRole('listitem')).getByRole('button'),
+        { key: 'Enter' }
+      );
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Fresh' }));
+    expect(onCorrect).toHaveBeenCalledWith('chest', 'fresh');
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Use the estimate' }));
+    expect(onCorrect).toHaveBeenCalledWith('chest', null);
+
+    rerender(<MuscleGroupRecoveryTracker {...props} corrections={{}} />);
+    expect(
+      within(screen.getByRole('listitem')).queryByRole('button')
+    ).not.toBeInTheDocument();
   });
 });

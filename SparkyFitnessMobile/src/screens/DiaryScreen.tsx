@@ -7,12 +7,15 @@ import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
+  adjustSession,
   hasSupplementNutrition,
   isCardioModality,
   isRawSeriesCategory,
   resolveExerciseModality,
+  type AppliedSessionChange,
   type ExerciseSessionResponse,
   type PresetSessionExerciseRequest,
+  type SessionAdjustmentChange,
 } from '@workspace/shared';
 import React, {
   useCallback,
@@ -515,7 +518,8 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const handleStartPlanAssignment = useCallback(
     async (
       targetPlan: WorkoutPlanTemplate,
-      assignment: WorkoutPlanAssignment
+      assignment: WorkoutPlanAssignment,
+      acceptedChanges: SessionAdjustmentChange[]
     ) => {
       if (!targetPlan) return;
 
@@ -532,6 +536,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
       // Positional with startExercises: the preset's progression/ramp
       // settings, which the server session doesn't carry.
       const startConfigs: LiveExerciseConfig[] = [];
+      let sessionChanges: AppliedSessionChange[] = [];
 
       for (let i = 0; i < sessionAssignments.length; i++) {
         const a = sessionAssignments[i]!;
@@ -547,7 +552,13 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             }
           }
           if (preset && preset.exercises) {
-            preset.exercises.forEach((ex) => {
+            // Suggestions only exist for a session of one preset.
+            const { exercises, applied } = adjustSession(
+              preset.exercises,
+              sessionAssignments.length === 1 ? acceptedChanges : []
+            );
+            sessionChanges = applied;
+            exercises.forEach((ex) => {
               const modality = resolveExerciseModality(
                 ex.modality,
                 ex.category
@@ -635,6 +646,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         exercises: startExercises,
         exerciseConfigs: startConfigs,
         sourcePresetId: singlePresetId,
+        sessionChanges,
         workoutPlanAssignmentId: assignment.id
           ? Number(assignment.id)
           : undefined,

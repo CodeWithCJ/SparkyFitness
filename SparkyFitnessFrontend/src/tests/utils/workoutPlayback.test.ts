@@ -12,6 +12,7 @@ import {
 import type { WorkoutPreset } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import {
+  adjustPreset,
   addDropSetsToWorkoutExercise,
   setWorkoutAdaptiveDeclined,
   addWorkoutSetToExercise,
@@ -1516,5 +1517,48 @@ describe('resolveDraftExerciseTargets (#4172)', () => {
     );
     // Progression is due, so the working sets went up.
     expect(web.engineIncrementKg).toBe(2.5);
+  });
+});
+
+describe('adjustPreset', () => {
+  const lift = (id: string): WorkoutPreset['exercises'][number] =>
+    ({ exercise_id: id, exercise_name: id, sets: [] }) as never;
+  const preset = {
+    id: '1',
+    name: 'Push',
+    exercises: ['a', 'b', 'c', 'd'].map(lift),
+  } as WorkoutPreset;
+
+  it('starts from the accepted changes and leaves the saved preset alone', () => {
+    const base = {
+      reason: 'muscle_tired' as const,
+      muscle: 'calves' as const,
+      cause: null,
+    };
+    const adjusted = adjustPreset(preset, [
+      {
+        ...base,
+        position: 1,
+        exercise_id: 'b',
+        exercise_name: 'b',
+        kind: 'replace',
+        replacement: lift('z') as never,
+      },
+      {
+        ...base,
+        position: 2,
+        exercise_id: 'c',
+        exercise_name: 'c',
+        kind: 'skip',
+        replacement: null,
+      },
+    ]);
+    expect(adjusted.exercises.map((e) => e.exercise_id)).toEqual([
+      'a',
+      'z',
+      'd',
+    ]);
+    expect(preset.exercises).toHaveLength(4);
+    expect(adjustPreset(preset, [])).toBe(preset);
   });
 });

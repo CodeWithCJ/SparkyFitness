@@ -1,3 +1,4 @@
+import type { SessionAdjustmentRequest } from '@workspace/shared';
 import type {
   CompareParams,
   CompareSinceParams,
@@ -501,6 +502,15 @@ export const strengthVolumeQueryKey = (today: string) =>
   [...strengthVolumeRootQueryKey, today] as const;
 
 export const muscleRecoveryQueryKey = ['muscleRecovery'] as const;
+
+/** Labels corrected by hand for today; kept on this phone only. */
+export const recoveryCorrectionsQueryKey = (userId: string | undefined) =>
+  ['recoveryCorrections', userId] as const;
+
+export const sessionAdjustmentRootQueryKey = ['sessionAdjustment'] as const;
+
+export const sessionAdjustmentQueryKey = (request: SessionAdjustmentRequest) =>
+  [...sessionAdjustmentRootQueryKey, request] as const;
 
 export const trainingLoadRootQueryKey = ['trainingLoad'] as const;
 

@@ -83,6 +83,16 @@ jest.mock('../../src/services/workoutDraftService', () => ({
   clearDraft: jest.fn(),
 }));
 
+const mockFetchSessionAdjustment = jest.fn();
+jest.mock('../../src/services/api/workoutCoachingApi', () => ({
+  ...jest.requireActual('../../src/services/api/workoutCoachingApi'),
+  fetchSessionAdjustment: (request: unknown) =>
+    mockFetchSessionAdjustment(request),
+}));
+jest.mock('../../src/hooks/useRecoveryCorrections', () => ({
+  useRecoveryCorrections: () => ({ corrections: {}, setCorrection: jest.fn() }),
+}));
+
 const mockNavigation = {
   setOptions: jest.fn(),
   navigate: jest.fn(),
@@ -175,6 +185,7 @@ describe('WorkoutPresetDetailScreen', () => {
       refetch: jest.fn(),
     } as any);
     mockLoadActiveDraft.mockResolvedValue(null);
+    mockFetchSessionAdjustment.mockRejectedValue(new Error('offline'));
     mockUseStartLiveWorkout.mockReturnValue({
       startLiveWorkout,
       isStarting: false,
@@ -301,10 +312,82 @@ describe('WorkoutPresetDetailScreen', () => {
       exercises: buildPresetStartExercisesPayload(preset),
       exerciseConfigs: buildPresetLiveExerciseConfigs(preset),
       sourcePresetId: 7,
+      sessionChanges: [],
       workoutFormat: 'standard',
       timeCapSeconds: null,
     });
     expect(navigation.navigate).not.toHaveBeenCalled();
+  });
+
+  it('starts with the suggested changes the person took, minus one undone', async () => {
+    const lift = (n: number) => ({
+      id: n,
+      exercise_id: `ex-${n}`,
+      exercise_name: `Lift ${n}`,
+      category: 'Strength',
+      superset_group: null,
+      image_url: null,
+      sets: [buildSet()],
+    });
+    const change = (position: number) => ({
+      position,
+      exercise_id: `ex-${position + 1}`,
+      exercise_name: `Lift ${position + 1}`,
+      reason: 'muscle_tired' as const,
+      muscle: 'calves' as const,
+      cause: 'running' as const,
+    });
+    mockFetchSessionAdjustment.mockResolvedValue({
+      available: true,
+      changes: [
+        { ...change(1), kind: 'replace', replacement: lift(9) },
+        { ...change(2), kind: 'skip', replacement: null },
+        { ...change(3), kind: 'skip', replacement: null },
+      ],
+      fits_time: null,
+      estimated_minutes: 45,
+    });
+    const screen = renderScreen(
+      buildPreset({ exercises: [1, 2, 3, 4, 5].map(lift) as never })
+    );
+    await screen.findByText('Lift 2 → Lift 9');
+    expect(
+      screen.getAllByText('Calves: still tired from running')
+    ).toHaveLength(3);
+    fireEvent.press(screen.getByText('Use this'));
+    fireEvent.press(screen.getByLabelText('Undo change to Lift 4'));
+    fireEvent.press(screen.getByText('Start workout'));
+
+    const started = startLiveWorkout.mock.calls[0][0];
+    expect(
+      started.exercises.map((e: { exercise_id: string }) => e.exercise_id)
+    ).toEqual(['ex-1', 'ex-9', 'ex-4', 'ex-5']);
+    expect(started.exerciseConfigs).toHaveLength(4);
+    expect(started.sourcePresetId).toBe(7);
+    expect(started.sessionChanges).toEqual([
+      { position: 1, replacementExerciseId: 'ex-9' },
+      { position: 2, replacementExerciseId: null },
+    ]);
+  });
+
+  it('starts as planned while suggestions are out of reach', async () => {
+    const screen = renderScreen(
+      buildPreset({
+        exercises: [
+          {
+            id: 'pe-1',
+            exercise_id: 'ex-1',
+            exercise_name: 'Bench Press',
+            image_url: null,
+            sets: [buildSet()],
+          },
+        ],
+      })
+    );
+    await waitFor(() => expect(mockFetchSessionAdjustment).toHaveBeenCalled());
+    expect(screen.queryByTestId('session-adjustment-card')).toBeNull();
+    fireEvent.press(screen.getByText('Start workout'));
+    expect(startLiveWorkout).toHaveBeenCalledTimes(1);
   });
 
   it('duplicates the preset (available even though the fixture profile does not own it) into a private copy with the original exercises/sets and progression settings', async () => {

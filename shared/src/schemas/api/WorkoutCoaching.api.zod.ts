@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CANONICAL_MUSCLES } from '../../constants/exerciseTaxonomy.ts';
+import { workoutPresetExerciseResponseSchema } from './WorkoutPresets.api.zod.ts';
 import {
   WORKOUT_FEEDBACK_PAIN_NOTE_MAX_LENGTH,
   workoutFeedbackDifficultySchema,
@@ -243,4 +244,67 @@ export const muscleRecoveryResponseSchema = z.object({
 });
 export type MuscleRecoveryResponse = z.infer<
   typeof muscleRecoveryResponseSchema
+>;
+
+export const SESSION_MINUTES_MIN = 10;
+export const SESSION_MINUTES_MAX = 300;
+
+/**
+ * `POST /v2/workout-coaching/session-adjustment`. Names the planned session by
+ * its plan assignment, or by the saved workout when it is started on its own.
+ */
+export const sessionAdjustmentRequestSchema = z
+  .object({
+    workout_preset_id: z.number().int().positive().optional(),
+    workout_plan_assignment_id: z.number().int().positive().optional(),
+    /** The time the person has. Left out: the session is not shortened. */
+    minutes: z
+      .number()
+      .int()
+      .min(SESSION_MINUTES_MIN)
+      .max(SESSION_MINUTES_MAX)
+      .optional(),
+    /** Labels the person corrected for today, kept on their device. */
+    corrections: z
+      .partialRecord(z.enum(CANONICAL_MUSCLES), muscleRecoveryLabelSchema)
+      .optional(),
+  })
+  .refine(
+    (body) =>
+      (body.workout_preset_id === undefined) !==
+      (body.workout_plan_assignment_id === undefined),
+    'Send either workout_preset_id or workout_plan_assignment_id'
+  );
+export type SessionAdjustmentRequest = z.infer<
+  typeof sessionAdjustmentRequestSchema
+>;
+
+export const sessionAdjustmentChangeSchema = z.object({
+  /** Index of the exercise in the saved workout. */
+  position: z.number().int().min(0),
+  exercise_id: z.string(),
+  exercise_name: z.string(),
+  kind: z.enum(['replace', 'skip']),
+  reason: z.enum(['muscle_tired', 'short_on_time']),
+  /** The tired muscle and what tired it; null for time. */
+  muscle: z.enum(CANONICAL_MUSCLES).nullable(),
+  cause: muscleRecoveryCauseSchema.nullable(),
+  /** The exercise to do instead, in the shape of a saved workout's. */
+  replacement: workoutPresetExerciseResponseSchema.nullable(),
+});
+export type SessionAdjustmentChange = z.infer<
+  typeof sessionAdjustmentChangeSchema
+>;
+
+/** Suggestions only; the server saves nothing. */
+export const sessionAdjustmentResponseSchema = z.object({
+  /** False when this session is never adjusted or the setting is off. */
+  available: z.boolean(),
+  changes: z.array(sessionAdjustmentChangeSchema),
+  /** Whether the changed session fits the time asked for; null when none was. */
+  fits_time: z.boolean().nullable(),
+  estimated_minutes: z.number().nullable(),
+});
+export type SessionAdjustmentResponse = z.infer<
+  typeof sessionAdjustmentResponseSchema
 >;

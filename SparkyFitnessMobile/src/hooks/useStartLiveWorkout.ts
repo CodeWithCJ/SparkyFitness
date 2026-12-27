@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {
+  AppliedSessionChange,
   CreatePresetSessionRequest,
   FeatureChoicesResponse,
   GetPlateInventoryResponse,
@@ -161,6 +162,8 @@ export interface StartLiveWorkoutArgs {
    * flow can offer to update the preset. Omit for empty starts.
    */
   sourcePresetId?: number;
+  /** Accepted suggested changes to the preset; see `sessionChanges` in the store. */
+  sessionChanges?: AppliedSessionChange[];
   /** Plan assignment id if starting from a workout plan session. */
   workoutPlanAssignmentId?: number;
   workoutFormat?: WorkoutFormat;
@@ -1150,6 +1153,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
       exercises,
       exerciseConfigs,
       sourcePresetId,
+      sessionChanges,
       workoutPlanAssignmentId,
       workoutFormat,
       timeCapSeconds,
@@ -1334,6 +1338,7 @@ export function useStartLiveWorkout(navigation: StartLiveWorkoutNavigation): {
           ),
           sourcePresetId,
           sourceServerConfigId: serverConfig.id,
+          sessionChanges,
           workoutFormat,
           timeCapSeconds,
         });

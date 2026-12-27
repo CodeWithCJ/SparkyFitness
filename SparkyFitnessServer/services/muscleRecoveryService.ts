@@ -46,15 +46,16 @@ function toRecoveryEntry(row: MuscleRecoveryRow): RecoveryEntry {
 }
 
 /**
- * How recovered each muscle is right now. This only loads the diary; the rules
- * are the shared `utils/muscleRecovery.ts`. A plan-prefilled workout nobody
- * has started is not work done.
+ * How recovered each muscle is right now, and the diary entries it was read
+ * from. This only loads the diary; the rules are the shared
+ * `utils/muscleRecovery.ts`. A plan-prefilled workout nobody has started is
+ * not work done.
  */
-export async function getMuscleRecovery(
+export async function loadMuscleRecovery(
   userId: string,
   authenticatedUserId: string,
   now: Date = new Date()
-): Promise<MuscleRecoveryResponse> {
+): Promise<{ recovery: MuscleRecoveryResponse; entries: RecoveryEntry[] }> {
   const timezone = await loadUserTimezone(userId);
   const today = instantToDay(now, timezone);
   const [rows, zones] = await Promise.all([
@@ -66,8 +67,23 @@ export async function getMuscleRecovery(
     ),
     heartRateZoneService.resolveZonesForUser(userId),
   ]);
-  return computeMuscleRecovery(
-    rows.filter((row) => !isPlannedEntryRow(row)).map(toRecoveryEntry),
-    { now, timezone, zoneFloors: zones.floors }
-  );
+  const entries = rows
+    .filter((row) => !isPlannedEntryRow(row))
+    .map(toRecoveryEntry);
+  return {
+    recovery: computeMuscleRecovery(entries, {
+      now,
+      timezone,
+      zoneFloors: zones.floors,
+    }),
+    entries,
+  };
+}
+
+export async function getMuscleRecovery(
+  userId: string,
+  authenticatedUserId: string,
+  now: Date = new Date()
+): Promise<MuscleRecoveryResponse> {
+  return (await loadMuscleRecovery(userId, authenticatedUserId, now)).recovery;
 }

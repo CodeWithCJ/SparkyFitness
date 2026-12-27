@@ -373,6 +373,7 @@ export * from './utils/exerciseMuscleAggregates.ts';
 export * from './utils/trainingConsistency.ts';
 export * from './utils/muscleVolume.ts';
 export * from './utils/muscleRecovery.ts';
+export * from './utils/sessionAdjustment.ts';
 export * from './utils/deloadSuggestion.ts';
 export * from './utils/trainingReview.ts';
 export * from './utils/runReview.ts';

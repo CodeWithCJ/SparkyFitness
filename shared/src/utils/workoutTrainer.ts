@@ -97,7 +97,12 @@ export function setsForMinutes(minutes: number): number {
 
 /** About how long a session takes, to the nearest five minutes. */
 export function estimateSessionMinutes(session: WorkoutSplitSession): number {
-  const sets = session.exercises.reduce((sum, e) => sum + e.sets, 0);
+  return estimateMinutesForSets(
+    session.exercises.reduce((sum, e) => sum + e.sets, 0)
+  );
+}
+
+export function estimateMinutesForSets(sets: number): number {
   return Math.round((WARMUP_MINUTES + sets * MINUTES_PER_SET) / 5) * 5;
 }
 

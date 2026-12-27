@@ -718,6 +718,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
               <MuscleRecoveryPanel
                 rows={recoveryRows}
                 recovery={recovery.data}
+                corrections={recovery.corrections}
+                onCorrect={recovery.setCorrection}
                 figure={figure}
               />
             </CollapsibleSection>

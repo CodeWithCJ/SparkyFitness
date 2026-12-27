@@ -2,6 +2,13 @@ import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { MuscleBodyFigure } from '@/components/ExerciseCharts/MuscleBodyFigure';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
@@ -14,6 +21,8 @@ import {
   isDayString,
   muscleRecoveryList,
   todayInZone,
+  type CanonicalMuscle,
+  type MuscleRecoveryCorrections,
   type MuscleRecoveryLabel,
   type MuscleRecoveryResponse,
 } from '@workspace/shared';
@@ -24,6 +33,13 @@ interface MuscleGroupRecoveryTrackerProps {
   } | null;
   /** Today's labels; without them the card lists the last trained days only. */
   recovery?: MuscleRecoveryResponse;
+  /** The labels set by hand for today; already part of `recovery`. */
+  corrections?: MuscleRecoveryCorrections;
+  /** Missing while acting for someone else: the labels are then read-only. */
+  onCorrect?: (
+    muscle: CanonicalMuscle,
+    label: MuscleRecoveryLabel | null
+  ) => void;
 }
 
 const LABEL_DOT: Record<MuscleRecoveryLabel, string> = {
@@ -71,7 +87,86 @@ const RecoveryDot = ({ label }: { label: MuscleRecoveryLabel | null }) => (
   />
 );
 
-const RecoveryFigure = ({ recovery }: { recovery: MuscleRecoveryResponse }) => {
+type RecoveryLabelControl = Pick<
+  MuscleGroupRecoveryTrackerProps,
+  'corrections' | 'onCorrect'
+>;
+
+/** A muscle's label; the person can set their own for today. */
+const RecoveryLabel = ({
+  muscle,
+  label,
+  corrections = {},
+  onCorrect,
+}: RecoveryLabelControl & {
+  muscle: string;
+  label: MuscleRecoveryLabel | null;
+}) => {
+  const { t } = useTranslation();
+  const content = (
+    <>
+      <RecoveryDot label={label} />
+      {labelText(t, label)}
+    </>
+  );
+  if (!onCorrect || !isCanonicalMuscle(muscle)) {
+    return (
+      <span className="flex items-center gap-1.5 text-foreground">
+        {content}
+      </span>
+    );
+  }
+  const corrected = corrections[muscle] !== undefined;
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          className="flex items-center gap-1.5 rounded text-foreground underline decoration-dotted underline-offset-4"
+          aria-label={t(
+            'muscleGroupRecovery.changeLabel',
+            '{{muscle}}: {{label}}. Change for today',
+            { muscle: localizeMuscle(t, muscle), label: labelText(t, label) }
+          )}
+        >
+          {content}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>
+            {t(
+              'muscleGroupRecovery.correctTitle',
+              '{{muscle}}: how rested today?',
+              { muscle: localizeMuscle(t, muscle) }
+            )}
+          </DropdownMenuLabel>
+          {LABELS.map((option) => (
+            <DropdownMenuItem
+              key={option}
+              onClick={() => onCorrect(muscle, option)}
+            >
+              <span className="flex items-center gap-1.5">
+                <RecoveryDot label={option} />
+                {labelText(t, option)}
+              </span>
+            </DropdownMenuItem>
+          ))}
+          {corrected && (
+            <DropdownMenuItem onClick={() => onCorrect(muscle, null)}>
+              {t('muscleGroupRecovery.useEstimate', 'Use the estimate')}
+            </DropdownMenuItem>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {corrected && (
+        <span>{t('muscleGroupRecovery.setByYou', 'Set by you for today')}</span>
+      )}
+    </>
+  );
+};
+
+const RecoveryFigure = ({
+  recovery,
+  ...control
+}: RecoveryLabelControl & { recovery: MuscleRecoveryResponse }) => {
   const { t } = useTranslation();
   // The report can be a family member's, so the figure is the viewed user's.
   const { activeUserId } = useActiveUser();
@@ -100,9 +195,17 @@ const RecoveryFigure = ({ recovery }: { recovery: MuscleRecoveryResponse }) => {
       {pickedKey ? (
         <div
           role="status"
-          className="mt-3 rounded-full border bg-popover px-3 py-1.5 text-sm shadow-md"
+          className="mt-3 flex items-center gap-2 rounded-full border bg-popover px-3 py-1.5 text-sm shadow-md"
         >
-          {describeMuscle(pickedKey).label}
+          {localizeMuscle(t, pickedKey)}
+          <RecoveryLabel
+            muscle={pickedKey}
+            label={
+              recovery.muscles.find((row) => row.muscle === pickedKey)?.label ??
+              null
+            }
+            {...control}
+          />
         </div>
       ) : (
         <p className="mt-3 text-[10px] text-muted-foreground">
@@ -124,6 +227,8 @@ const RecoveryFigure = ({ recovery }: { recovery: MuscleRecoveryResponse }) => {
 const MuscleGroupRecoveryTracker = ({
   recoveryData,
   recovery,
+  corrections,
+  onCorrect,
 }: MuscleGroupRecoveryTrackerProps) => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
@@ -156,7 +261,13 @@ const MuscleGroupRecoveryTracker = ({
           </p>
         ) : (
           <>
-            {recovery && <RecoveryFigure recovery={recovery} />}
+            {recovery && (
+              <RecoveryFigure
+                recovery={recovery}
+                corrections={corrections}
+                onCorrect={onCorrect}
+              />
+            )}
             <ul className="space-y-2">
               {rows.map((row) => (
                 <li
@@ -168,10 +279,12 @@ const MuscleGroupRecoveryTracker = ({
                   </span>
                   <span className="flex flex-wrap items-center justify-end gap-x-2 text-sm text-muted-foreground">
                     {recovery && (
-                      <span className="flex items-center gap-1.5 text-foreground">
-                        <RecoveryDot label={row.label} />
-                        {labelText(t, row.label)}
-                      </span>
+                      <RecoveryLabel
+                        muscle={row.muscle}
+                        label={row.label}
+                        corrections={corrections}
+                        onCorrect={onCorrect}
+                      />
                     )}
                     {row.cause && (
                       <span>

@@ -2,13 +2,17 @@ import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { Pressable, Text, View } from 'react-native';
-import type {
-  BodyFigure,
-  MuscleRecoveryLabel,
-  MuscleRecoveryResponse,
+import {
+  isCanonicalMuscle,
+  type BodyFigure,
+  type CanonicalMuscle,
+  type MuscleRecoveryCorrections,
+  type MuscleRecoveryLabel,
+  type MuscleRecoveryResponse,
 } from '@workspace/shared';
 import { localizeExerciseTaxonomyValue } from '../../localization/exerciseTaxonomy';
 import type { MuscleRecoveryRow } from '../../utils/exerciseStats';
+import BottomSheetPicker, { type PickerOption } from '../BottomSheetPicker';
 import MuscleFigure from './MuscleFigure';
 
 const RECOVERY_COLORS: Record<MuscleRecoveryLabel, string> = {
@@ -61,10 +65,65 @@ const Dot: React.FC<{ label: MuscleRecoveryLabel | null }> = ({ label }) => (
   />
 );
 
+type Choice = MuscleRecoveryLabel | 'estimate';
+
+/** Sets a muscle's label for today, or goes back to the estimate. */
+const RecoveryLabelPicker: React.FC<{
+  muscle: string;
+  label: MuscleRecoveryLabel | null;
+  corrected: boolean;
+  onCorrect: (label: MuscleRecoveryLabel | null) => void;
+}> = ({ muscle, label, corrected, onCorrect }) => {
+  const { t } = useTranslation();
+  const options: PickerOption<Choice>[] = [
+    {
+      label: t('exerciseStatistics.recovery.useEstimate', {
+        defaultValue: 'Use the estimate',
+      }),
+      value: 'estimate',
+    },
+    ...LABELS.map((value) => ({ label: labelText(t, value), value })),
+  ];
+  return (
+    <BottomSheetPicker<Choice>
+      value={corrected && label ? label : 'estimate'}
+      options={options}
+      title={t('exerciseStatistics.recovery.correctTitle', {
+        defaultValue: '{{muscle}}: how rested today?',
+        muscle,
+      })}
+      onSelect={(choice) => onCorrect(choice === 'estimate' ? null : choice)}
+      renderTrigger={({ onPress }) => (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${muscle} · ${labelText(t, label)}`}
+          accessibilityHint={t('exerciseStatistics.recovery.correctHint', {
+            defaultValue: 'Changes the label for today',
+          })}
+          hitSlop={8}
+          className="flex-row items-center active:opacity-70"
+        >
+          <Dot label={label} />
+          <Text className="text-text-primary text-sm underline">
+            {labelText(t, label)}
+          </Text>
+        </Pressable>
+      )}
+    />
+  );
+};
+
 interface MuscleRecoveryPanelProps {
   rows: readonly MuscleRecoveryRow[];
   /** Today's labels; without them only the last trained days are listed. */
   recovery: MuscleRecoveryResponse | undefined;
+  /** The labels set by hand for today; already part of `recovery`. */
+  corrections: MuscleRecoveryCorrections;
+  onCorrect: (
+    muscle: CanonicalMuscle,
+    label: MuscleRecoveryLabel | null
+  ) => void;
   figure: BodyFigure;
 }
 
@@ -72,6 +131,8 @@ interface MuscleRecoveryPanelProps {
 const MuscleRecoveryPanel: React.FC<MuscleRecoveryPanelProps> = ({
   rows,
   recovery,
+  corrections,
+  onCorrect,
   figure,
 }) => {
   const { t } = useTranslation();
@@ -88,6 +149,20 @@ const MuscleRecoveryPanel: React.FC<MuscleRecoveryPanelProps> = ({
   );
   const muscleName = (muscle: string) =>
     localizeExerciseTaxonomyValue(t, 'muscle', muscle);
+  const labelPicker = (muscle: string, label: MuscleRecoveryLabel | null) =>
+    isCanonicalMuscle(muscle) ? (
+      <RecoveryLabelPicker
+        muscle={muscleName(muscle)}
+        label={label}
+        corrected={corrections[muscle] !== undefined}
+        onCorrect={(next) => onCorrect(muscle, next)}
+      />
+    ) : (
+      <View className="flex-row items-center">
+        <Dot label={label} />
+        <Text className="text-text-primary text-sm">{labelText(t, label)}</Text>
+      </View>
+    );
   const pickedLabel =
     recovery?.muscles.find((row) => row.muscle === picked)?.label ?? null;
   const notCounted = recovery?.unknown_exercises ?? [];
@@ -115,16 +190,15 @@ const MuscleRecoveryPanel: React.FC<MuscleRecoveryPanelProps> = ({
             })}
           />
           {picked ? (
-            <Pressable
-              onPress={() => setPicked(null)}
-              accessibilityRole="button"
+            <View
               accessibilityLiveRegion="polite"
-              className="mt-3 rounded-full border border-border-subtle bg-raised px-3 py-1.5"
+              className="mt-3 flex-row items-center gap-2 rounded-full border border-border-subtle bg-raised px-3 py-1.5"
             >
               <Text className="text-sm text-text-primary">
-                {`${muscleName(picked)} · ${labelText(t, pickedLabel)}`}
+                {muscleName(picked)}
               </Text>
-            </Pressable>
+              {labelPicker(picked, pickedLabel)}
+            </View>
           ) : null}
           <View className="flex-row items-center mt-3 gap-4">
             {LABELS.map((label) => (
@@ -141,7 +215,6 @@ const MuscleRecoveryPanel: React.FC<MuscleRecoveryPanelProps> = ({
       {rows.map((row, index) => (
         <View
           key={row.muscle}
-          accessible
           testID={`recovery-row-${row.muscle}`}
           className={`flex-row justify-between items-center py-2.5 ${
             index === rows.length - 1 ? '' : 'border-b border-border-subtle'
@@ -151,17 +224,18 @@ const MuscleRecoveryPanel: React.FC<MuscleRecoveryPanelProps> = ({
             {muscleName(row.muscle)}
           </Text>
           <View className="items-end">
-            {recovery ? (
-              <View className="flex-row items-center">
-                <Dot label={row.label} />
-                <Text className="text-text-primary text-sm">
-                  {labelText(t, row.label)}
-                </Text>
-              </View>
-            ) : null}
+            {recovery ? labelPicker(row.muscle, row.label) : null}
             <Text
               className={`text-text-secondary ${recovery ? 'text-xs' : 'text-sm'}`}
             >
+              {isCanonicalMuscle(row.muscle) && corrections[row.muscle] ? (
+                <Text>
+                  {t('exerciseStatistics.recovery.setByYou', {
+                    defaultValue: 'Set by you for today',
+                  })}
+                  {' · '}
+                </Text>
+              ) : null}
               {row.cause ? (
                 <Text>
                   {row.cause === 'running'

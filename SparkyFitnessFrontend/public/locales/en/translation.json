@@ -2044,7 +2044,9 @@
     "presets": "presets",
     "startWorkout": "Start Workout",
     "emptyPresetError": "Cannot start or log a workout preset with no exercises.",
-    "stats": "Stats"
+    "stats": "Stats",
+    "adjustForToday": "Adjust for today",
+    "adjustForTodayHint": "Suggestions for tired muscles or a shorter workout show here. Changes apply to this workout only."
   },
   "workoutPlansManager": {
     "garminError": "Could not send the plan to Garmin Connect.",
@@ -7386,7 +7388,11 @@
     "notCountedHint": "These exercises have no known muscle. Set their muscles in the exercise library to count them.",
     "today": "Today",
     "yesterday": "Yesterday",
-    "daysAgo": "{{count}} days ago"
+    "daysAgo": "{{count}} days ago",
+    "changeLabel": "{{muscle}}: {{label}}. Change for today",
+    "correctTitle": "{{muscle}}: how rested today?",
+    "useEstimate": "Use the estimate",
+    "setByYou": "Set by you for today"
   },
   "prProgressionChart": {
     "title": "Personal Record Progression",
@@ -15097,5 +15103,26 @@
     "export": {
       "title": "Export recording"
     }
+  },
+  "sessionAdjustment": {
+    "title": "Suggested for today",
+    "acceptedTitle": "Changed for this workout",
+    "replace": "{{name}} → {{replacement}}",
+    "skip": "Skip {{name}}",
+    "reasons": {
+      "time": "To fit your time",
+      "tired": "{{muscle}}: still tired",
+      "tiredRunning": "{{muscle}}: still tired from running",
+      "tiredLifting": "{{muscle}}: still tired from lifting"
+    },
+    "undoFor": "Undo change to {{name}}",
+    "use": "Use this",
+    "keep": "Keep my plan",
+    "shortOnTime": "Short on time?",
+    "fullTime": "I have time",
+    "tooLong": "Even shortened, this takes about {{minutes}} minutes.",
+    "fits": "About {{minutes}} minutes with this plan.",
+    "minutes": "{{minutes}} min",
+    "undo": "Undo"
   }
 }
