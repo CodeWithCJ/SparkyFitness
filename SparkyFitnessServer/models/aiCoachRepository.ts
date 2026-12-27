@@ -1,6 +1,6 @@
 import type { ChatWriteMode } from '@workspace/shared';
 import { randomUUID } from 'node:crypto';
-import { withTransaction } from '../db/clientScope.js';
+import { withClient, withTransaction } from '../db/clientScope.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
 import type {
   CoachBecause,
@@ -322,25 +322,19 @@ async function getLastSignsByRule(
   coachId: string,
   afterDay: string
 ): Promise<Map<string, string>> {
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
+  return withClient({ targetUserId: userId }, async (client) => {
+    // By send time: after a timezone change a newer message can have an
+    // earlier local day.
+    const result = await client.query<{ rule_key: string; sign: string }>(
       `SELECT DISTINCT ON (rule_key) rule_key, template_params->>'sign' AS sign
        FROM coach_nudges
        WHERE user_id = $1 AND coach_id = $2 AND local_day > $3
          AND template_params->>'sign' IS NOT NULL
-       ORDER BY rule_key, local_day DESC, created_at DESC`,
+       ORDER BY rule_key, created_at DESC`,
       [userId, coachId, afterDay]
     );
-    return new Map(
-      result.rows.map((row: { rule_key: string; sign: string }) => [
-        row.rule_key,
-        row.sign,
-      ])
-    );
-  } finally {
-    client.release();
-  }
+    return new Map(result.rows.map((row) => [row.rule_key, row.sign]));
+  });
 }
 
 /** Rules that already spoke on this local day, as `coachId:ruleKey`. */

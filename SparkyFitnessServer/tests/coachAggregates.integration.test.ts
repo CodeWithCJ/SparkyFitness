@@ -12,7 +12,8 @@
  * The coach signals for steps, mood and symptoms read only the person's own
  * manual entries up to today.
  *
- * Two "did not help" on different questions that overlap both mute theirs.
+ * Two "did not help" on different questions that overlap both mute theirs, and
+ * the direction a question last reported goes by send time, not local day.
  *
  * Skipped unless a test database is reachable.
  */
@@ -22,6 +23,7 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
+import aiCoachRepository from '../models/aiCoachRepository.js';
 import coachRepository from '../models/coachRepository.js';
 import coachSignalRepository from '../models/coachSignalRepository.js';
 import compareRepository from '../models/compareRepository.js';
@@ -507,10 +509,11 @@ describe.runIf(RUN)('coach signals for steps, mood and symptoms', () => {
   });
 });
 
-describe.runIf(RUN)('overlapping feedback on two coach questions', () => {
+describe.runIf(RUN)('Patterns coach feedback and history', () => {
   let db: pg.Client;
   let gate: pg.Client;
   const userId = randomUUID();
+  let coachId: string;
 
   beforeAll(async () => {
     db = ownerClient();
@@ -521,6 +524,13 @@ describe.runIf(RUN)('overlapping feedback on two coach questions', () => {
       'INSERT INTO public."user" (id, email, email_verified) VALUES ($1, $2, true)',
       [userId, `coach-mute-${userId}@example.test`]
     );
+    coachId = (
+      await db.query(
+        `INSERT INTO public.user_coaches (user_id, builtin_key, enabled)
+         VALUES ($1, 'patterns', true) RETURNING id`,
+        [userId]
+      )
+    ).rows[0].id as string;
   });
 
   afterAll(async () => {
@@ -533,14 +543,7 @@ describe.runIf(RUN)('overlapping feedback on two coach questions', () => {
     }
   });
 
-  it('keeps both mutes', async () => {
-    const coachId = (
-      await db.query(
-        `INSERT INTO public.user_coaches (user_id, builtin_key, enabled)
-         VALUES ($1, 'patterns', true) RETURNING id`,
-        [userId]
-      )
-    ).rows[0].id as string;
+  it('keeps both mutes when they overlap', async () => {
     const addNudge = async (ruleKey: string) =>
       (
         await db.query(
@@ -569,5 +572,27 @@ describe.runIf(RUN)('overlapping feedback on two coach questions', () => {
       ['steps_mood', false],
       ['steps_sleep', false],
     ]);
+  });
+
+  it('takes the direction sent last, not the one with the latest local day', async () => {
+    // Sent in Tokyo, then in Los Angeles, where it was still the day before.
+    for (const [localDay, sentAt, sign] of [
+      ['2026-11-26', '2026-11-25T23:00:00Z', 'positive'],
+      ['2026-11-25', '2026-11-26T02:00:00Z', 'negative'],
+    ]) {
+      await db.query(
+        `INSERT INTO public.coach_nudges
+           (user_id, coach_id, local_day, checkin_slot, rule_key, source,
+            chat_message_id, template_params, created_at)
+         VALUES ($1, $2, $3, '08:00', 'sleep_mood', 'template', $4, $5, $6)`,
+        [userId, coachId, localDay, randomUUID(), { sign }, sentAt]
+      );
+    }
+    const signs = await aiCoachRepository.getLastSignsByRule(
+      userId,
+      coachId,
+      '2026-09-01'
+    );
+    expect(signs).toEqual(new Map([['sleep_mood', 'negative']]));
   });
 });

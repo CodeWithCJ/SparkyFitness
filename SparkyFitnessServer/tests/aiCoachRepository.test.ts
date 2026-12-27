@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  client: { query: vi.fn(), release: vi.fn() },
+  client: {
+    query: vi.fn(),
+    release: vi.fn(),
+    getTransactionStatus: () => 'I',
+  },
 }));
 
 vi.mock('../db/poolManager.js', () => ({
