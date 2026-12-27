@@ -739,6 +739,26 @@ describe('bmrHandler.handleBatch', () => {
     expect(outcomes[0].status).toBe('success');
   });
 
+  // Each spelling must work on its own. A canonical bmr entry in the
+  // same batch would already have triggered the timezone lookup.
+  it.each(['resting_energy', 'BasalMetabolicRate', 'basal_metabolic_rate'])(
+    'skips current-day Garmin %s while accepting instantaneous rates',
+    async (type) => {
+      const today = todayInZone('UTC');
+      const outcomes = await bmrHandler.handleBatch!(
+        [
+          prepared({ type, value: '1050', source: 'Garmin' }, today),
+          prepared({ type, value: '1650', source: 'Health Connect' }, today),
+        ],
+        ctx
+      );
+      expect(outcomes.map((outcome) => outcome.status)).toEqual([
+        'skipped',
+        'success',
+      ]);
+    }
+  );
+
   it('refuses an in-progress day only for sources that accumulate', async () => {
     // Garmin's bmrKilocalories is a running daily total, so a value read before
     // the day ends is only part of it. HealthKit stamps each fully-elapsed day
