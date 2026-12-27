@@ -18,6 +18,21 @@ const RideStepList = ({ steps }: { steps: readonly IntervalStep[] }) => {
   const estimate = useCyclingFtpEstimate();
   const ftp = resolveCyclingFtp(setWatts, estimate);
 
+  const stepName = (step: IntervalStep): string => {
+    if (step.kind === 'warmup') {
+      return t('trainingPrograms.card.stepWarmup', 'Warm up');
+    }
+    if (step.kind === 'cooldown') {
+      return t('trainingPrograms.card.stepCooldown', 'Cool down');
+    }
+    if (step.kind === 'recovery') {
+      return t('trainingPrograms.card.stepEasy', 'Easy');
+    }
+    return step.effort === 'tempo'
+      ? t('trainingPrograms.card.stepTempo', 'Tempo')
+      : t('trainingPrograms.card.stepHard', 'Hard');
+  };
+
   return (
     <ul className="text-sm space-y-1" data-testid="ride-step-list">
       {steps.map((step, index) => {
@@ -27,6 +42,8 @@ const RideStepList = ({ steps }: { steps: readonly IntervalStep[] }) => {
         return (
           <li key={index} className="flex justify-between gap-4">
             <span>
+              <span className="font-medium">{stepName(step)}</span>
+              {' · '}
               {watts
                 ? t(
                     'trainingPrograms.card.stepTargetWatts',

@@ -305,7 +305,9 @@ const TrainingProgramCard = ({
                 </h4>
                 <div className="space-y-2">
                   <Label>
-                    {t('trainingPrograms.card.runDays', 'Run days')}
+                    {status.program.activity === 'ride'
+                      ? t('trainingPrograms.card.rideDays', 'Ride days')
+                      : t('trainingPrograms.card.runDays', 'Run days')}
                   </Label>
                   <div className="flex flex-wrap gap-2">
                     {Array.from({ length: 7 }, (_, day) => {
