@@ -114,6 +114,21 @@ describe.skipIf(!reachable)('custom report categories (PostgreSQL)', () => {
     });
   });
 
+  it('reads a value the driver wrote with an exponent', async () => {
+    const tiny = await addCategory(userId, 'mg/L', 'numeric');
+    await addValue(userId, tiny, '2026-02-01', '1e-7');
+    await addValue(userId, tiny, '2026-02-02', '2.5E+3');
+    await addValue(userId, tiny, '2026-02-03', '1e');
+    expect(
+      await getCustomCategoryDays(userId, [tiny], '2026-02-01', '2026-02-28')
+    ).toEqual({
+      [tiny]: {
+        unit: 'mg/L',
+        days: { '2026-02-01': 1e-7, '2026-02-02': 2500 },
+      },
+    });
+  });
+
   it("leaves out someone else's, text and uncertain-unit categories", async () => {
     const theirs = await addCategory(otherId, 'L/min', 'numeric');
     await addValue(otherId, theirs, '2026-01-02', '300');

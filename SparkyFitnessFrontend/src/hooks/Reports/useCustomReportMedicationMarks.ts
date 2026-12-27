@@ -1,13 +1,13 @@
 import { useMemo } from 'react';
 import {
   medicationDoseMarks,
-  todayInZone,
   type CustomReportConfig,
   type MedicationDoseMark,
 } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useMedicationEntries, useMedications } from '@/hooks/useMedications';
+import { useToday } from '@/hooks/useToday';
 
 const NO_MARKS: MedicationDoseMark[] = [];
 
@@ -23,6 +23,7 @@ export function useCustomReportMedicationMarks(
   endDate: string
 ): MedicationDoseMark[] {
   const { timezone } = usePreferences();
+  const today = useToday(timezone);
   const { isShown } = useWebFeatures();
   const ids = config.medicationIds;
   const wanted = isShown('medications') && ids !== undefined && ids.length > 0;
@@ -37,7 +38,7 @@ export function useCustomReportMedicationMarks(
     return medicationDoseMarks(
       entries.filter((entry) => chosen.has(entry.medication_id)),
       medications.filter((medication) => chosen.has(medication.id)),
-      { today: todayInZone(timezone) }
+      { today }
     ).filter((mark) => mark.date >= startDate && mark.date <= endDate);
-  }, [wanted, ids, medications, entries, timezone, startDate, endDate]);
+  }, [wanted, ids, medications, entries, today, startDate, endDate]);
 }

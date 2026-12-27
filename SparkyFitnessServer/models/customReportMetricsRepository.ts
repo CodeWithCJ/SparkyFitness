@@ -168,7 +168,7 @@ export async function getCustomCategoryDays(
     userId,
     `SELECT cc.id, cc.measurement_type AS unit, cc.data_type,
             TO_CHAR(cm.entry_date, 'YYYY-MM-DD') AS day,
-            AVG(CASE WHEN BTRIM(cm.value) ~ '^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)$'
+            AVG(CASE WHEN BTRIM(cm.value) ~ '^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][-+]?[0-9]{1,3})?$'
                      THEN BTRIM(cm.value)::numeric END) AS value
        FROM custom_categories cc
        LEFT JOIN custom_measurements cm

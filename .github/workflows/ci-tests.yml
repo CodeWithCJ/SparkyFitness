@@ -213,6 +213,8 @@ jobs:
               - 'SparkyFitnessServer/middleware/onBehalfOfMiddleware.ts'
               - 'SparkyFitnessServer/utils/actForUser.ts'
               - 'SparkyFitnessServer/utils/permissionUtils.ts'
+              - 'SparkyFitnessServer/tests/medicationStrengthSnapshot.integration.test.ts'
+              - 'SparkyFitnessServer/tests/customReportCategories.integration.test.ts'
               - 'SparkyFitnessServer/services/authService.ts'
               - 'SparkyFitnessServer/package.json'
               - '.github/workflows/ci-tests.yml'

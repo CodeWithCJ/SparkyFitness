@@ -131,7 +131,7 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
     expect(await strengthOf(later.id)).toEqual({ value: 20, unit: 'mg' });
   });
 
-  it('fills an unknown strength when a logged dose joins an imported one', async () => {
+  it('leaves an unknown strength unknown when a logged dose joins an imported one', async () => {
     await setStrength(null, null);
     const imported = await medicationEntryRepository.upsertSyncedEntry(userId, {
       medication_id: medicationId,
@@ -157,7 +157,34 @@ describe.skipIf(!reachable)('dose strength snapshot (PostgreSQL)', () => {
       entry_date: '2026-02-01',
     });
     expect(merged.id).toBe(imported.id);
-    expect(await strengthOf(imported.id)).toEqual({ value: 5, unit: 'mg' });
+    expect(await strengthOf(imported.id)).toEqual({ value: null, unit: null });
+  });
+
+  it('gives a snoozed dose the strength of the day it is taken', async () => {
+    const scheduleId = randomUUID();
+    await db.query(
+      `INSERT INTO medication_schedules (id, medication_id, user_id, schedule_type_id, time_of_day)
+       VALUES ($1, $2, $3, 'daily', '08:00')`,
+      [scheduleId, medicationId, userId]
+    );
+    await setStrength(10, 'mg');
+    const snoozed = await medicationEntryRepository.createEntry(userId, {
+      medication_id: medicationId,
+      schedule_id: scheduleId,
+      status: 'snoozed',
+      taken_at: '2026-03-01T08:00:00Z',
+      entry_date: '2026-03-01',
+    });
+    expect(await strengthOf(snoozed.id)).toEqual({ value: 10, unit: 'mg' });
+    await setStrength(20, 'mg');
+    const taken = await medicationEntryRepository.createEntry(userId, {
+      medication_id: medicationId,
+      schedule_id: scheduleId,
+      status: 'taken',
+      entry_date: '2026-03-01',
+    });
+    expect(taken.id).toBe(snoozed.id);
+    expect(await strengthOf(taken.id)).toEqual({ value: 20, unit: 'mg' });
   });
 
   it('keeps report markers an older app leaves out and clears them on request', async () => {

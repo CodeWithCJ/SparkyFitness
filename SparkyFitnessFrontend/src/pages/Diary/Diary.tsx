@@ -451,7 +451,8 @@ const Diary = () => {
   const hasRoutines =
     routinesEnabled && (routinesData?.routines.length ?? 0) > 0;
   // The person's own; the hook asks for nothing while acting for someone else.
-  const { data: customReports } = useCustomReportList();
+  const { data: customReports, isLoading: customReportsLoading } =
+    useCustomReportList();
   const myChallenges = useMemo(
     () =>
       challengesAvailable
@@ -464,7 +465,9 @@ const Diary = () => {
   // visible meal type, then exercise. Keys match buildWidgetKeys() so the saved
   // grid layout reconciles cleanly against the user's current meal types.
   const widgets: DiaryWidget[] = useMemo(() => {
-    if (!effectiveGoals) return [];
+    // Saved report tiles are kept only while the registry knows them, so the layout waits
+    // for the report list rather than saving over them.
+    if (!effectiveGoals || customReportsLoading) return [];
     const list: DiaryWidget[] = [
       {
         key: 'energy',
@@ -675,6 +678,7 @@ const Diary = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     effectiveGoals,
+    customReportsLoading,
     summaryData?.calorieBalance,
     calorieGoalPreference,
     visibleMealTypes,

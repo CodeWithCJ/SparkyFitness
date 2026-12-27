@@ -496,9 +496,17 @@ export function CustomReportBuilderDialog({
     if (!series || series.source.kind === 'formula') return;
     const source = customReportSourceOf(key);
     // A series still named after its old metric follows the new pick.
-    const followsMetric = series.label === sourceLabel(series.source);
+    const oldLabel = sourceLabel(series.source);
+    const followsMetric =
+      oldLabel !== null && series.label === oldLabel.slice(0, 60);
     const taken = config.series.filter((_, i) => i !== index).map((s) => s.id);
-    const followsId = series.id === sourceSeriesId(series.source);
+    // An id a formula names stays, or that formula would lose its variable.
+    const named = new RegExp(`(?<![\\w.])${series.id}(?![\\w.])`);
+    const usedByFormula = config.series.some(
+      (s) => s.source.kind === 'formula' && named.test(s.source.expression)
+    );
+    const followsId =
+      series.id === sourceSeriesId(series.source) && !usedByFormula;
     updateSeries(index, {
       source,
       ...(followsMetric

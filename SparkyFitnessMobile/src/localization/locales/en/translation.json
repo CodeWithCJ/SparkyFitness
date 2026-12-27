@@ -12557,6 +12557,7 @@
       "alreadyChangingDate": "⚠ {{metric}} was already moving this way before that date.",
       "medicationCaveat": "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
       "noMedications": "Add a medication and log its doses to use this.",
+      "medicationsFailed": "Couldn't load your medications.",
       "otherChanges": "The days compared also include: {{changes}}. The averages mix more than one dose.",
       "startLabel": "Since",
       "startTitle": "Start date",

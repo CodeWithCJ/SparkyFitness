@@ -64,6 +64,37 @@ describe('tablet strength', () => {
     ).toEqual(['2026-01-01 start 1 tablet', '2026-04-01 change 20 mg']);
   });
 
+  it('does not give a changed tablet count the strength last known', () => {
+    expect(
+      read([
+        dose('2026-01-01', 1, 10),
+        dose('2026-02-01', 2),
+        dose('2026-03-01', 1, 20),
+      ])
+    ).toEqual([
+      '2026-01-01 start 10 mg',
+      '2026-02-01 change 2 tablet',
+      '2026-03-01 change 20 mg',
+    ]);
+  });
+
+  it('keeps the strength known while the tablet count stays', () => {
+    expect(
+      read([dose('2026-01-01', 1, 10), dose('2026-02-01', 1)])
+    ).toEqual(['2026-01-01 start 10 mg']);
+  });
+
+  it('orders two doses of a day whose times are dates', () => {
+    const at = (iso: string) => ({ taken_at: new Date(iso) as never });
+    expect(
+      read([
+        dose('2026-01-01', 1, 10, at('2026-01-01T20:00:00Z')),
+        dose('2026-01-01', 1, 10, at('2026-01-01T08:00:00Z')),
+        dose('2026-02-01', 1, 20),
+      ])
+    ).toEqual(['2026-01-01 start 10 mg', '2026-02-01 change 20 mg']);
+  });
+
   it('ignores the strength of a dose given in milligrams', () => {
     const mg = { dose_unit_snapshot: 'mg' };
     expect(

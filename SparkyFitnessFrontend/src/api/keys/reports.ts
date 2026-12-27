@@ -103,6 +103,7 @@ export const reportKeys = {
       query.line ?? null,
       { userId },
     ] as const,
+  compareSinceMedicationAll: ['reports', 'compareSinceMedication'] as const,
   compareSinceMedication: (
     query: CompareSinceMedicationQuery,
     userId?: string

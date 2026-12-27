@@ -48,7 +48,12 @@ const CompareSinceMedication: React.FC<CompareSinceMedicationProps> = ({
   renderState,
 }) => {
   const { t } = useTranslation();
-  const { data: medications, isLoading: medicationsLoading } = useMedications();
+  const {
+    data: medications,
+    isLoading: medicationsLoading,
+    isError: medicationsFailed,
+    refetch: refetchMedications,
+  } = useMedications();
   const [medicationId, setMedicationId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState(initialOutcome);
   // A start belongs to its medication and a line to its outcome's scale.
@@ -84,7 +89,11 @@ const CompareSinceMedication: React.FC<CompareSinceMedicationProps> = ({
     `${markChangeText(mark, t)} · ${formatDateWithYear(mark.date)}`;
   const shownStart = habitStart ?? kept?.result.start ?? null;
   const others = answer.data
-    ? otherMarksCompared(answer.data.medication.marks, answer.data.result)
+    ? otherMarksCompared(
+        answer.data.medication.marks,
+        answer.data.result,
+        answer.data.medication.earlierMarks
+      )
     : [];
 
   const renderAnswer = () => {
@@ -160,6 +169,24 @@ const CompareSinceMedication: React.FC<CompareSinceMedicationProps> = ({
           t('compareReport.sentence.changed', { defaultValue: 'changed?' })
         )}
       </View>
+      {medicationsFailed && !medications ? (
+        <View className="mt-2 items-start">
+          <Text className="text-sm text-text-muted">
+            {t('compareReport.since.medicationsFailed', {
+              defaultValue: "Couldn't load your medications.",
+            })}
+          </Text>
+          <TouchableOpacity
+            onPress={() => refetchMedications()}
+            accessibilityRole="button"
+            className="mt-2 px-4 py-2 rounded-lg bg-raised"
+          >
+            <Text className="text-accent-primary text-sm font-semibold">
+              {t('compareReport.screen.retry', { defaultValue: 'Retry' })}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       {!medicationsLoading && medications?.length === 0 ? (
         <Text className="text-sm text-text-muted mt-2">
           {t('compareReport.since.noMedications', {

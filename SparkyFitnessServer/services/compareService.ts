@@ -25,6 +25,7 @@ import {
   instantHourMinute,
   instantHourMinuteInZone,
   medicationDoseMarks,
+  medicationEarlierMarks,
   medicationSinceMarks,
   resolveRecordZone,
   sampleSd,
@@ -282,11 +283,9 @@ export async function getCompareSinceMedication(
     userId,
     { medicationId }
   );
-  const marks = medicationSinceMarks(
-    medicationDoseMarks(entries, [medication], { today }),
-    medication.id,
-    today
-  );
+  const doseMarks = medicationDoseMarks(entries, [medication], { today });
+  const marks = medicationSinceMarks(doseMarks, medication.id, today);
+  const earlierMarks = medicationEarlierMarks(doseMarks, medication.id, today);
   const suggestedStart = suggestedMedicationStart(marks);
   const start = query.habitStart ?? suggestedStart;
 
@@ -321,6 +320,7 @@ export async function getCompareSinceMedication(
       id: medication.id,
       name: medication.display_name || medication.name,
       marks,
+      earlierMarks,
     },
     outcome: {
       key: query.b,

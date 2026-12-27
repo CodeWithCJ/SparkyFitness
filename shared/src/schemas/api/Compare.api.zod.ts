@@ -240,6 +240,18 @@ export const compareSinceMedicationResponseSchema = z.object({
       .describe(
         'The days in the last 730 days on which it started, changed dose or stopped, oldest first'
       ),
+    earlierMarks: z
+      .array(
+        z.object({
+          date: dayString,
+          kind: z.enum(['start', 'change', 'stop']),
+          dose: z.string().nullable(),
+        })
+      )
+      .optional()
+      .describe(
+        'The same days before those 730, which cannot be picked as a start but can fall in the before stretch'
+      ),
   }),
   outcome: metricSeries,
   result: compareSinceResultSchema,

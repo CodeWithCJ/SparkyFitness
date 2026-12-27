@@ -24,6 +24,8 @@ interface CustomReportMarkLinesProps {
   bounds: { left: number; right: number; top: number; bottom: number };
   font: SkFont;
   color: string;
+  /** Name each medication on its line, where no list below the chart does. */
+  withNames?: boolean;
 }
 
 const DASH = [8, 4];
@@ -38,6 +40,7 @@ export const CustomReportMarkLines: React.FC<CustomReportMarkLinesProps> = ({
   bounds,
   font,
   color,
+  withNames = false,
 }) => {
   const { t } = useTranslation();
   const laidOut = useMemo(
@@ -46,12 +49,12 @@ export const CustomReportMarkLines: React.FC<CustomReportMarkLinesProps> = ({
         marks.map(({ x, mark }) => ({
           date: mark.date,
           x: xScale(x),
-          label: markLabel(mark, false, t),
+          label: markLabel(mark, withNames, t),
         })),
         { x: bounds.left, width: bounds.right - bounds.left },
         (label) => font.measureText(label).width
       ),
-    [marks, xScale, bounds, font, t]
+    [marks, xScale, bounds, font, t, withNames]
   );
   return (
     <>

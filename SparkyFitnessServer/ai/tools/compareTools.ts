@@ -655,7 +655,7 @@ function renderSinceMedication(
   lines.push(
     `- Compared around: ${result.start}${mark ? ` (${MARK_WORDS[mark.kind]})` : ''}`
   );
-  const others = otherMarksCompared(marks, result);
+  const others = otherMarksCompared(marks, result, medication.earlierMarks);
   if (others.length > 0) {
     lines.push(
       `- Caution: the days compared also include ${others.map(markText).join('; ')}, so they mix more than one dose.`

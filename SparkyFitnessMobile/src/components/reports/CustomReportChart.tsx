@@ -208,6 +208,7 @@ const CustomReportChart: React.FC<CustomReportChartProps> = ({
                     bounds={chartBounds}
                     font={font}
                     color={markColor}
+                    withNames={compact}
                   />
                 )}
                 {config.series.map((series) => {

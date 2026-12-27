@@ -145,21 +145,38 @@ function doseText(dose: Dose): string | null {
   return strength ? `${taken} (${strength})` : taken;
 }
 
-/** What a dose leaves unsaid is taken from the one before it. */
-const carriedOver = (current: Dose, previous: Dose | null): Dose =>
-  previous === null
-    ? current
-    : {
-        ...(current.amount === null
-          ? { amount: previous.amount, unit: previous.unit }
-          : { amount: current.amount, unit: current.unit }),
-        ...(current.strength === null
-          ? { strength: previous.strength, strengthUnit: previous.strengthUnit }
-          : {
-              strength: current.strength,
-              strengthUnit: current.strengthUnit,
-            }),
-      };
+/**
+ * What a dose leaves unsaid is taken from the one before it. An unknown strength is only
+ * carried over while the amount taken stays the same: two tablets are not two of the last
+ * strength known for one.
+ */
+function carriedOver(current: Dose, previous: Dose | null): Dose {
+  if (previous === null) return current;
+  const amount =
+    current.amount === null
+      ? { amount: previous.amount, unit: previous.unit }
+      : { amount: current.amount, unit: current.unit };
+  const sameTaken =
+    current.amount === null ||
+    (previous.amount !== null &&
+      sameAmount(current.amount, previous.amount) &&
+      sameUnit(current.unit, previous.unit));
+  const strength =
+    current.strength !== null || !sameTaken
+      ? { strength: current.strength, strengthUnit: current.strengthUnit }
+      : { strength: previous.strength, strengthUnit: previous.strengthUnit };
+  return { ...amount, ...strength };
+}
+
+/** A taken time as text; a database row carries a Date, a serialized one a string. */
+const takenStamp = (value: unknown): string =>
+  value instanceof Date
+    ? Number.isNaN(value.getTime())
+      ? ''
+      : value.toISOString()
+    : typeof value === 'string'
+      ? value
+      : '';
 
 const dayOf = (value: string | null | undefined): string | null =>
   value ? value.slice(0, 10) : null;
@@ -229,7 +246,7 @@ export function medicationDoseMarks(
     const doses = (byMedication.get(medicationId) ?? []).sort(
       (a, b) =>
         a.entry_date.localeCompare(b.entry_date) ||
-        (a.taken_at ?? '').localeCompare(b.taken_at ?? '')
+        takenStamp(a.taken_at).localeCompare(takenStamp(b.taken_at))
     );
     const name =
       medication?.display_name ||

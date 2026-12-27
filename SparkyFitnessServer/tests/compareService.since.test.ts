@@ -377,6 +377,7 @@ describe('getCompareSinceMedication', () => {
         { date: STARTED, kind: 'start', dose: '10 mg' },
         { date: CHANGED, kind: 'change', dose: '20 mg' },
       ],
+      earlierMarks: [],
     });
     expect(answer.result).toMatchObject({
       status: 'ok',
@@ -388,6 +389,40 @@ describe('getCompareSinceMedication', () => {
     expect(otherMarksCompared(answer.medication.marks, answer.result)).toEqual([
       { date: CHANGED, kind: 'change', dose: '20 mg' },
     ]);
+  });
+
+  it('reads doses the way the database returns them, two on one day', async () => {
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([
+      {
+        ...dose(STARTED, 10),
+        taken_at: new Date(`${STARTED}T20:00:00Z`),
+      },
+      {
+        ...dose(STARTED, 10),
+        taken_at: new Date(`${STARTED}T08:00:00Z`),
+      },
+      dose(CHANGED, 20),
+    ] as never);
+    const answer = await ask();
+    expect(answer.medication.marks.map((m) => m.kind)).toEqual([
+      'start',
+      'change',
+    ]);
+  });
+
+  it('keeps a start older than the pickable days for the days compared', async () => {
+    const OLD_START = addDays(TODAY, -800);
+    const OLD_CHANGE = addDays(TODAY, -600);
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([dose(OLD_CHANGE, 20), dose(OLD_START, 10)]);
+    const answer = await ask(OLD_CHANGE);
+    expect(answer.medication.earlierMarks).toEqual([
+      { date: OLD_START, kind: 'start', dose: '10 mg' },
+    ]);
+    expect(answer.medication.marks.map((m) => m.date)).toEqual([OLD_CHANGE]);
   });
 
   it('compares around a dose change when that day is picked', async () => {

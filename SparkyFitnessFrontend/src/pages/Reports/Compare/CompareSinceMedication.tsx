@@ -90,7 +90,11 @@ export const CompareSinceMedication = ({
     `${changeText(mark)} · ${formatDateInUserTimezone(mark.date, 'PP')}`;
   const shownStart = habitStart ?? kept?.result.start ?? null;
   const others = answer.data
-    ? otherMarksCompared(answer.data.medication.marks, answer.data.result)
+    ? otherMarksCompared(
+        answer.data.medication.marks,
+        answer.data.result,
+        answer.data.medication.earlierMarks
+      )
     : [];
 
   return (

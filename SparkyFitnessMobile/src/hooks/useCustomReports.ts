@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   useMutation,
   useQueries,
@@ -172,6 +172,17 @@ export function useCustomReportMedicationMarks({
     })),
     combine: combineDoses,
   });
+  // The doses are kept as read until told otherwise, so a correction made elsewhere is
+  // read again when the screen is back in front, as the report's own rows are.
+  const queryClient = useQueryClient();
+  const refetchDoses = useCallback(() => {
+    for (const medicationId of ids) {
+      void queryClient.refetchQueries({
+        queryKey: medicationDoseHistoryQueryKey(medicationId),
+      });
+    }
+  }, [queryClient, ids]);
+  useRefetchOnFocus(refetchDoses, wanted);
 
   return useMemo(() => {
     if (!wanted || !medications || !entries) return NO_MARKS;

@@ -278,7 +278,9 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
           // consumed sample id stays in custom_fields so a later re-sync still
           // recognises this dose after the person moves it. A field the request
           // omits keeps its stored value; the imported snapshots and nutrients
-          // win when they already exist.
+          // win when they already exist. The strength is never filled in: the
+          // import's time stays, and the medication's strength now is not the
+          // one that dose was taken at.
           const updated = await client.query(
             `UPDATE medication_entries SET
                status = $2,
@@ -293,15 +295,6 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
                dose_amount_snapshot = COALESCE(dose_amount_snapshot, $9),
                dose_unit_snapshot = COALESCE(dose_unit_snapshot, $10),
                nutrients_snapshot = COALESCE(nutrients_snapshot, $11::jsonb),
-               -- Taken as a pair, so a value never sits beside another unit.
-               strength_value_snapshot = CASE
-                 WHEN strength_value_snapshot IS NULL THEN $17::numeric
-                 ELSE strength_value_snapshot
-               END,
-               strength_unit_snapshot = CASE
-                 WHEN strength_value_snapshot IS NULL THEN $18::varchar
-                 ELSE strength_unit_snapshot
-               END,
                client_id = COALESCE($13::uuid, client_id),
                updated_at = NOW()
               WHERE id = $1 AND user_id = $3
@@ -333,8 +326,6 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               duplicate.status,
               takenAt.toISOString(),
               data.entry_date ?? null,
-              strengthValueSnapshot,
-              strengthUnitSnapshot,
             ]
           );
           if (updated.rows[0]) {
@@ -432,6 +423,17 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
             `UPDATE medication_entries
                 SET status = $2,
                     taken_at = COALESCE($3::timestamptz, NOW()),
+                    -- A dose taken now has the strength of now, not the one the
+                    -- snooze saw; a skipped one keeps it. A pair, so a value
+                    -- never sits beside another unit.
+                    strength_value_snapshot = CASE
+                      WHEN $7::boolean AND $8::numeric IS NOT NULL THEN $8::numeric
+                      ELSE strength_value_snapshot
+                    END,
+                    strength_unit_snapshot = CASE
+                      WHEN $7::boolean AND $8::numeric IS NOT NULL THEN $9::varchar
+                      ELSE strength_unit_snapshot
+                    END,
                     updated_at = NOW()
                WHERE id = $1 AND user_id = $4 AND status = 'snoozed'
                  AND entry_date = COALESCE($5::date, CURRENT_DATE)
@@ -444,6 +446,9 @@ async function createEntry(userId: string, data: CreateMedicationEntryBody) {
               userId,
               data.entry_date ?? null,
               data.schedule_id,
+              requestedStatus === 'taken',
+              strengthValueSnapshot,
+              strengthUnitSnapshot,
             ]
           );
           if (completed.rows[0]) {
