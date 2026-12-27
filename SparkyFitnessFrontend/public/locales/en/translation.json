@@ -395,6 +395,34 @@
       "clear": "Clear"
     }
   },
+  "runnerRoutines": {
+    "add": "Add",
+    "added": "Added. Find it under your presets.",
+    "after_run": {
+      "description": "Calf, hamstring, quad and hip flexor stretches, 30 seconds a side, for after any run.",
+      "name": "After a run"
+    },
+    "before_run": {
+      "description": "Leg swings, walking lunges, ankle circles and high knees to get moving before any run.",
+      "name": "Before a run"
+    },
+    "inPresets": "In your presets",
+    "intro": "Short mobility and strength routines. Each one is saved as a preset you can change.",
+    "minutes": "{{minutes}} min",
+    "notes": {
+      "alternate": "Alternate sides: one set left, the next right.",
+      "ankles": "One set for each ankle.",
+      "calfRaise": "Dumbbells are optional. Rise and lower slowly.",
+      "legSwings": "One set for each leg. Hold on to something and swing the leg forward and back.",
+      "lunges": "20 steps in total, 10 for each leg.",
+      "stepUp": "10 for each leg. Pause on one leg at the top to work your balance."
+    },
+    "strength_balance": {
+      "description": "Bridges, side planks, calf raises and step-ups. Two days a week, not before a hard run.",
+      "name": "Runner's strength and balance"
+    },
+    "title": "For runners"
+  },
   "workoutLaps": {
     "title": "Workout Split Intervals & Laps",
     "lapsCount": "{{count}} Laps",

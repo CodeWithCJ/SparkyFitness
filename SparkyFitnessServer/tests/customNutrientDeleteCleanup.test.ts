@@ -10,12 +10,6 @@ import customNutrientService from '../services/customNutrientService.js';
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
 }));
-vi.mock('../utils/timezoneLoader.js', () => ({
-  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
-}));
-vi.mock('../services/nutrientDisplayPreferenceService.js', () => ({
-  default: { removeNutrientFromAllViews: vi.fn().mockResolvedValue(undefined) },
-}));
 
 // Deleting a custom nutrient must also scrub the supplement stores (medications.nutrients
 // always; medication_entries.nutrients_snapshot only when history is purged) — mirroring how
@@ -30,7 +24,7 @@ describe('customNutrientService.deleteCustomNutrient — supplement JSONB cleanu
   beforeEach(() => {
     mockClient = createMockDbClient();
     mockClient.query.mockImplementation((sql: string) =>
-      String(sql).includes('SELECT name FROM user_custom_nutrients')
+      String(sql).includes('DELETE FROM user_custom_nutrients')
         ? Promise.resolve({ rows: [{ name: nutrientName }] })
         : Promise.resolve({ rows: [] })
     );
@@ -45,6 +39,24 @@ describe('customNutrientService.deleteCustomNutrient — supplement JSONB cleanu
         String(c[0]).includes(needle) &&
         (needle2 === undefined || String(c[0]).includes(needle2))
     );
+
+  it('rolls back instead of cleaning up goals in UTC on a timezone query failure', async () => {
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT timezone FROM user_preferences')) {
+        throw new Error('timezone query failed');
+      }
+      return { rows: [{ name: nutrientName }] };
+    });
+
+    await expect(
+      customNutrientService.deleteCustomNutrient(userId, id)
+    ).rejects.toThrow('timezone query failed');
+    expect(getClient).toHaveBeenCalledTimes(1);
+    expect(findQuery('user_nutrient_display_preferences')).toBeDefined();
+    expect(findQuery('UPDATE user_goals')).toBeUndefined();
+    expect(mockClient.query).toHaveBeenLastCalledWith('ROLLBACK');
+    expect(mockClient.release).toHaveBeenCalledTimes(1);
+  });
 
   it('scrubs medications.nutrients (always) and medication_entries snapshots (history purge) when deleteAllHistory is true', async () => {
     const ok = await customNutrientService.deleteCustomNutrient(
