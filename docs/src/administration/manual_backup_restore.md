@@ -58,10 +58,10 @@ This process is for situations where the SparkyFitness application or its Docker
 ### Steps:
 
 1.  **Stop SparkyFitness Services:**
-    Navigate to the directory containing your `docker-compose.yml` file and stop the SparkyFitness services.
+    Navigate to the directory containing your `docker-compose.yml` file and stop the server and the frontend. The database keeps running, since the steps below connect to it.
 
     ```bash
-    docker compose down
+    docker compose stop sparkyfitness-server sparkyfitness-frontend
     ```
 
 2.  **Identify and Access the Backup Volume:**
@@ -107,26 +107,27 @@ This process is for situations where the SparkyFitness application or its Docker
 
     *   **Clear PostgreSQL Database:**
         You need to drop and recreate the database. You can use a temporary PostgreSQL client container.
-        First, get the database connection details from your `docker-compose.yml` or `.env` file (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME).
+        First, get the database connection details from your `docker-compose.yml` or `.env` file (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME). The client container joins the Compose network so it can reach `sparkyfitness-db` by name: find it with `docker network ls`, usually `<folder>_sparkyfitness-network`, named after the folder holding `docker-compose.yml`. For an external database, set `DB_HOST` to its address and leave out `--network ${DB_NETWORK}` in the commands below.
 
         ```bash
         # Example: Replace with your actual DB details
-        DB_HOST="sparkyfitness-db" # Or localhost if connecting directly to host DB
+        DB_NETWORK="sparkyfitness_sparkyfitness-network"
+        DB_HOST="sparkyfitness-db"
         DB_PORT="5432"
         DB_USER="sparkyfitness"
         DB_PASSWORD="your_db_password"
         DB_NAME="sparkyfitness"
 
         # Drop database
-        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest dropdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
+        docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest dropdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
 
         # Create database
-        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
+        docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
         ```
         **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead, which leaves the database empty for the load. That also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list them; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
 
         ```bash
-        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c "
+        docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c "
           SELECT 'database ' || d.datname FROM pg_database d, aclexplode(d.datacl) a
            WHERE a.grantee = to_regrole(current_user) AND d.datdba <> to_regrole(current_user)
              AND pg_has_role(current_user, a.grantor, 'USAGE')
@@ -143,24 +144,23 @@ This process is for situations where the SparkyFitness application or its Docker
         If it lists anything, stop here and ask your database administrator to restore the backup or to grant those privileges again afterwards. If it lists nothing, clear the database:
 
         ```bash
-        docker run --rm -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
+        docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
         ```
-
-        *Note: If your `sparkyfitness-db` container is not running, you might need to start it temporarily or adjust `DB_HOST` to `localhost` if PostgreSQL is directly accessible on the host.*
 
 6.  **Restore Database from Dump:**
     Use the `psql` command to restore the database from the extracted `.sql.gz` file.
 
     ```bash
     # Example: Replace with your actual DB details and backup file name
+    DB_NETWORK="sparkyfitness_sparkyfitness-network"
     DB_HOST="sparkyfitness-db"
     DB_PORT="5432"
     DB_USER="sparkyfitness"
     DB_PASSWORD="your_db_password"
     DB_NAME="sparkyfitness"
-    DB_DUMP_FILE="/var/lib/docker/volumes/sparkyfitness_server_backup_data/_data/sparkyfitness_db_backup_YYYYMMDD_HHMMSS.sql.gz"
+    DB_DUMP_FILE="/var/lib/docker/volumes/sparkyfitness_server_backup_data/_data/sparkyfitness_db_backup_YYYYMMDD_HHMMSS.sql.gz" # read on the host by gunzip
 
-    gunzip -c ${DB_DUMP_FILE} | docker run --rm -i -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME}
+    gunzip -c ${DB_DUMP_FILE} | docker run --rm -i --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME}
     ```
 
     The load carries on past a failed statement, since a backup holds a few that only a superuser may run. Without `CREATEDB`, add `--echo-errors` to the `psql` command, so each error shows the statement that failed, and read them before going on: failures of ownership changes (`ALTER … OWNER TO`), of `GRANT` and `REVOKE` for roles the user cannot act for or that do not exist here, and of `COMMENT ON SCHEMA public`, `CREATE EXTENSION IF NOT EXISTS pg_stat_statements` and `COMMENT ON EXTENSION` are expected. Any other error, such as on a `CREATE TABLE`, `COPY` or `ADD CONSTRAINT`, means the data is incomplete: restore no uploads and delete nothing, fix the cause and repeat from step 5.
