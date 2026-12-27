@@ -255,25 +255,26 @@ const RunProgramWorkoutScreen: React.FC<Props> = ({ navigation, route }) => {
               })}
             </Text>
           </View>
-          <View className="flex-1 bg-surface rounded-xl p-3">
-            <Text className="text-text-muted text-xs">
-              {status.program.activity === 'ride'
-                ? t('runPrograms.detail.rideTime', { defaultValue: 'Riding' })
-                : status.program.activity === 'walk'
+          {/* A ride is all riding, so the total says it. */}
+          {status.program.activity !== 'ride' ? (
+            <View className="flex-1 bg-surface rounded-xl p-3">
+              <Text className="text-text-muted text-xs">
+                {status.program.activity === 'walk'
                   ? t('runPrograms.detail.briskTime', {
                       defaultValue: 'Brisk walking',
                     })
                   : t('runPrograms.detail.runTime', {
                       defaultValue: 'Running',
                     })}
-            </Text>
-            <Text className="text-text-primary text-lg font-bold">
-              {t('runPrograms.calendarScreen.minutes', {
-                minutes: runMinutes(workout.plan),
-                defaultValue: '{{minutes}} min',
-              })}
-            </Text>
-          </View>
+              </Text>
+              <Text className="text-text-primary text-lg font-bold">
+                {t('runPrograms.calendarScreen.minutes', {
+                  minutes: runMinutes(workout.plan),
+                  defaultValue: '{{minutes}} min',
+                })}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         {item.rating != null ? (

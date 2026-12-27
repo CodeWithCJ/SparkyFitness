@@ -11443,8 +11443,7 @@
       "jump": "Make this the next workout",
       "workoutTitleRide": "Week {{week}}, ride {{ride}}",
       "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
-      "stepTarget": "Heart rate zone {{zone}}",
-      "rideTime": "Riding"
+      "stepTarget": "Heart rate zone {{zone}}"
     },
     "custom": {
       "workoutNumber": "Workout {{number}}",
