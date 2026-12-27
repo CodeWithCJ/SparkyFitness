@@ -199,10 +199,9 @@ export function detectTrainingConflicts(
   const ids = (list: readonly PlanSlot[]) => list.map((slot) => slot.id);
   const demandingOn = (day: string): PlanSlot[] => {
     const here = days.get(day);
+    if (!here) return [];
     // A hard long run sits in both lists, so count it once.
-    return here
-      ? [...new Set([...here.long, ...here.hard, ...here.legs])]
-      : [];
+    return [...new Set([...here.long, ...here.hard, ...here.legs])];
   };
 
   const conflicts: TrainingConflict[] = [];
