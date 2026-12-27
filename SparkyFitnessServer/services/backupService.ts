@@ -1053,15 +1053,30 @@ async function removeStaleUploadStaging() {
 
 /**
  * Moves the current uploads into `retired` and the restored ones into place,
- * entry by entry, leaving request staging alone.
+ * entry by entry, leaving request staging alone. `holding` is asked before
+ * each entry: once the restore lock is lost another restore may be moving
+ * the same folders, so the move stops where it is.
  */
-async function swapUploads(staged: string, retired: string) {
+async function swapUploads(
+  staged: string,
+  retired: string,
+  holding: () => Promise<boolean>
+) {
   await fsp.mkdir(retired, { recursive: true });
-  const retire = async (entry: string) =>
-    fsp.rename(
+  const underLock = async () => {
+    if (!(await holding())) {
+      throw new Error(
+        'the connection holding the restore lock was lost during the move'
+      );
+    }
+  };
+  const retire = async (entry: string) => {
+    await underLock();
+    return fsp.rename(
       path.join(UPLOADS_BASE_DIR, entry),
       path.join(retired, `${entry}-${randomBytes(4).toString('hex')}`)
     );
+  };
   for (const entry of await fsp.readdir(UPLOADS_BASE_DIR)) {
     if (entry !== UPLOAD_STAGING_DIR) await retire(entry);
   }
@@ -1069,6 +1084,7 @@ async function swapUploads(staged: string, retired: string) {
     // A request staging directory in the archive is never restored.
     if (entry === UPLOAD_STAGING_DIR) continue;
     const target = path.join(UPLOADS_BASE_DIR, entry);
+    await underLock();
     try {
       await fsp.rename(path.join(staged, entry), target);
     } catch (error) {
@@ -1483,10 +1499,10 @@ async function restoreHoldingLock(
       );
     }
     try {
-      await swapUploads(staged, retiredUploads);
+      await swapUploads(staged, retiredUploads, () => stillHolds(client));
     } catch (error) {
       throw new Error(
-        `The database was restored, but moving the uploads failed. The restored uploads are in ${staged}, the previous ones in ${retiredUploads}.`,
+        `The database was restored, but moving the uploads failed (${describeError(error)}). The restored uploads are in ${staged}, the previous ones in ${retiredUploads}.`,
         { cause: error }
       );
     }
@@ -1541,7 +1557,12 @@ export {
   skipStatementsThisInstallCannotRun,
 };
 export { ensureBackupDirectory };
-export { assertOnlyFilesAndDirectories, loadDump, psqlKnowsRestrict };
+export {
+  assertOnlyFilesAndDirectories,
+  loadDump,
+  psqlKnowsRestrict,
+  swapUploads,
+};
 export { executeCommand };
 export { BACKUP_DIR };
 export { UPLOADS_BASE_DIR };

@@ -746,6 +746,38 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     expect(await databases()).toEqual([DB_NAME, LOOKALIKE]);
   }, 60_000);
 
+  it('stops moving the uploads at the next entry once the lock is lost', async () => {
+    await resetLive();
+    const staged = fs.mkdtempSync(path.join(root, 'staged-'));
+    const retired = path.join(root, `retired-${Date.now()}`);
+    fs.mkdirSync(path.join(staged, 'food_images'));
+    fs.writeFileSync(path.join(staged, 'food_images', 'new.jpg'), 'new');
+    fs.mkdirSync(path.join(uploads, 'profiles'), { recursive: true });
+    const before = fs.readdirSync(uploads).sort();
+    // Held for the first entry only, as when the lock's connection drops
+    // during the move.
+    let asked = 0;
+    const holding = async () => ++asked === 1;
+
+    await expect(
+      backupService.swapUploads(staged, retired, holding)
+    ).rejects.toThrow(/restore lock was lost/);
+
+    // One entry was retired, the rest left where they were.
+    expect(fs.readdirSync(retired)).toHaveLength(1);
+    expect(fs.readdirSync(uploads).sort()).toHaveLength(before.length - 1);
+    expect(fs.readdirSync(staged)).toEqual(['food_images']);
+    for (const entry of fs.readdirSync(retired)) {
+      fs.renameSync(
+        path.join(retired, entry),
+        path.join(uploads, entry.replace(/-[0-9a-f]{8}$/, ''))
+      );
+    }
+    fs.rmSync(path.join(uploads, 'profiles'), { recursive: true });
+    fs.rmSync(staged, { recursive: true });
+    fs.rmSync(retired, { recursive: true });
+  });
+
   describe('without CREATEDB', () => {
     beforeAll(async () => {
       await admin.query(`ALTER ROLE ${OWNER} NOCREATEDB`);
