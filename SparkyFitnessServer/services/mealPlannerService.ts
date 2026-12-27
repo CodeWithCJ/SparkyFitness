@@ -333,7 +333,7 @@ export async function logPlannerLine(
     });
     const loggedId = logged?.id ? String(logged.id) : null;
     if (!loggedId) throw new Error('The meal was not logged.');
-    let marked = false;
+    let marked: boolean;
     try {
       marked = await markPlannerRowLogged(
         userId,
@@ -375,7 +375,7 @@ export async function logPlannerLine(
     );
     const loggedId = entry?.id ? String(entry.id) : null;
     if (!loggedId) throw new Error('The food was not logged.');
-    let marked = false;
+    let marked: boolean;
     try {
       marked = await markPlannerRowLogged(
         userId,
