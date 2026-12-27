@@ -13,8 +13,11 @@ const allOn = () => true;
 const mindfulnessOff = (key: FeatureKey) => key !== 'mindfulness';
 
 describe('Compare metrics of an optional feature (#3487)', () => {
-  it('ties the meditation group to mindfulness', () => {
-    expect(COMPARE_GROUP_FEATURES).toEqual({ meditation: 'mindfulness' });
+  it('ties a group to its feature', () => {
+    expect(COMPARE_GROUP_FEATURES).toEqual({
+      meditation: 'mindfulness',
+      bloodPressure: 'bloodPressure',
+    });
   });
 
   it('offers every metric while every feature is on', () => {

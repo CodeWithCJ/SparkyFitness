@@ -14,8 +14,8 @@ export type ArScaleHint = 'findTable' | 'tiltDown' | 'moveHigher';
 
 /** Closer than this, food standing above the table looks much larger. */
 const MIN_DISTANCE_CM = 20;
-/** Past this angle from straight down the table is rarely found. */
-const MAX_TILT_DEGREES = 50;
+/** Past this there is no scale: `maxTiltDegrees` in ArFoodCameraView.swift. */
+const MAX_TILT_DEGREES = 30;
 
 /** What the person should do to get a better measurement, if anything. */
 export function arScaleHint(

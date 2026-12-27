@@ -131,6 +131,28 @@ describe('FoodPhotoEstimateReviewScreen', () => {
     navigation.getParent.mockReturnValue(parentNavigation);
   });
 
+  it('shows the size a scaled photo was judged from', () => {
+    const estimate = buildEstimate();
+    Object.assign(estimate.items[0], {
+      length_cm: 12.04,
+      width_cm: 8,
+      height_cm: 3.5,
+    });
+    const screen = renderScreen(estimate);
+    fireEvent.press(screen.getByLabelText('Edit Greek yogurt'));
+    expect(
+      screen.getByText(
+        'Size judged from the table scale: 12 × 8 cm, 3.5 cm high'
+      )
+    ).toBeTruthy();
+  });
+
+  it('shows no size for a photo without a table scale', () => {
+    const screen = renderScreen(buildEstimate());
+    fireEvent.press(screen.getByLabelText('Edit Greek yogurt'));
+    expect(screen.queryByText(/Size judged from/)).toBeNull();
+  });
+
   /**
    * The screen now opens on the editable ingredient list. These cases cover the
    * single-food path, so they switch to "One food" first.

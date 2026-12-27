@@ -56,11 +56,17 @@ export const deleteCustomReport = async (id: string): Promise<void> => {
 export const getCustomReportData = async (
   metrics: readonly CustomReportMetricKey[],
   startDate: string,
-  endDate: string
+  endDate: string,
+  categories: readonly string[] = []
 ): Promise<CustomReportDataResponse> => {
   const response = await apiCall('/v2/custom-reports/data', {
     method: 'GET',
-    params: { metrics: metrics.join(','), startDate, endDate },
+    params: {
+      metrics: metrics.join(','),
+      ...(categories.length > 0 ? { categories: categories.join(',') } : {}),
+      startDate,
+      endDate,
+    },
   });
   return customReportDataResponseSchema.parse(response);
 };

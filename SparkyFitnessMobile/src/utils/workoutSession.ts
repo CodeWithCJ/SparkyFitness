@@ -17,6 +17,7 @@ import type {
   LiveAssumeSources,
   LiveExerciseConfig,
   PlannedSetValues,
+  ExerciseDistanceUnit,
 } from '@workspace/shared';
 import {
   mergeLinkedSessions,
@@ -46,6 +47,11 @@ import {
   resolveLiveAssumedSetValues,
   buildPresetStartExercises,
   makeDefaultStartSet as makeSharedDefaultStartSet,
+  exerciseDistanceDecimals,
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  exerciseDistanceUnitLabel,
+  epleyOneRepMaxKg,
 } from '@workspace/shared';
 import type { IconName } from '../components/Icon';
 // Type-only, so the store's runtime import of this module stays acyclic.
@@ -551,6 +557,18 @@ export function parseSetWeight(
     : parseDecimalInput(value);
 }
 
+/**
+ * The unit a form exercise's distance text is in: the exercise's own (#4307),
+ * else the one it was switched to on the form (#4049), else the account's.
+ */
+export function draftDistanceUnit(
+  exercise:
+    Pick<WorkoutDraftExercise, 'ownDistanceUnit' | 'distanceUnit'> | undefined,
+  preferred: 'km' | 'miles'
+): ExerciseDistanceUnit {
+  return exercise?.ownDistanceUnit ?? exercise?.distanceUnit ?? preferred;
+}
+
 export function buildExercisesPayload(
   exercises: WorkoutDraftExercise[],
   weightUnit: 'kg' | 'lbs',
@@ -574,7 +592,7 @@ export function buildExercisesPayload(
 
     // An exercise switched on the form (#4049) was typed in its own unit.
     const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
-    const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
+    const exerciseDistanceUnit = draftDistanceUnit(exercise, distanceUnit);
     const sets = exercise.sets.map((set, setIndex) => {
       const weight = parseSetWeight(set.weight, modality);
       const reps = parseInt(set.reps, 10);
@@ -641,14 +659,17 @@ export function quantizeSetWeightKg(kg: number): number {
   return Math.round(kg * 100) / 100;
 }
 
-/** Epley estimated one-rep max. Returns 0 when weight or reps are missing/zero. */
+/**
+ * Epley estimated one-rep max. Returns 0 when weight or reps are missing/zero,
+ * or the set is too long to estimate from (#3544).
+ */
 export function epley1RmKg(
   weightKg: number | null,
   reps: number | null
 ): number {
   if (weightKg == null || reps == null || weightKg <= 0 || reps <= 0) return 0;
   if (reps === 1) return weightKg;
-  return weightKg * (1 + reps / 30);
+  return epleyOneRepMaxKg(weightKg, reps);
 }
 
 /** Estimated weight liftable for `targetReps`, derived from the Epley 1RM. */
@@ -844,13 +865,15 @@ export function modalityStoresDistance(modality: ExerciseModality): boolean {
 /**
  * A set's distance in the unit it is edited and shown in: metres (yards when
  * the app shows miles) for weight-and-distance carries, km or miles for
- * everything else. Storage is always km.
+ * everything else, or the exercise's own unit (#4307), which can be metres.
+ * Storage is always km.
  */
 export function setDistanceFromKm(
   km: number,
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): number {
+  if (distanceUnit === 'm') return exerciseDistanceFromKm(km, 'm');
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceFromKm(km, distanceUnit)
     : distanceFromKm(km, distanceUnit);
@@ -859,9 +882,10 @@ export function setDistanceFromKm(
 /** Inverse of `setDistanceFromKm`. */
 export function setDistanceToKm(
   value: number,
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): number {
+  if (distanceUnit === 'm') return exerciseDistanceToKm(value, 'm');
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceToKm(value, distanceUnit)
     : distanceToKm(value, distanceUnit);
@@ -869,14 +893,13 @@ export function setDistanceToKm(
 
 /** Short unit label matching `setDistanceFromKm`. */
 export function setDistanceUnitLabel(
-  distanceUnit: 'km' | 'miles',
+  distanceUnit: ExerciseDistanceUnit,
   modality?: ExerciseModality | null
 ): string {
+  if (distanceUnit === 'm') return 'm';
   return modality != null && isWeightDistanceModality(modality)
     ? carryDistanceUnitLabel(distanceUnit)
-    : distanceUnit === 'miles'
-      ? 'mi'
-      : 'km';
+    : exerciseDistanceUnitLabel(distanceUnit);
 }
 
 /**
@@ -1052,11 +1075,14 @@ export function draftExerciseToCardExercise(
     ...(exercise.bodyweightPercentage != null
       ? { bodyweight_percentage: exercise.bodyweightPercentage }
       : {}),
+    ...(exercise.ownDistanceUnit
+      ? { distance_unit: exercise.ownDistanceUnit }
+      : {}),
   };
   const modality = resolveSnapshotModality(snapshot);
   // An exercise switched on the form (#4049) was typed in its own unit.
   weightUnit = exercise.weightUnit ?? weightUnit;
-  distanceUnit = exercise.distanceUnit ?? distanceUnit;
+  const ownUnit = draftDistanceUnit(exercise, distanceUnit);
   return {
     id: exercise.clientId,
     exercise_id: exercise.exerciseId,
@@ -1096,7 +1122,7 @@ export function draftExerciseToCardExercise(
         duration: set.duration ?? null,
         distance: isNaN(distance)
           ? null
-          : setDistanceToKm(distance, distanceUnit, modality),
+          : setDistanceToKm(distance, ownUnit, modality),
         editWeightText: set.weight,
         editRepsText: set.reps,
         editDistanceText: set.distance ?? '',
@@ -1160,7 +1186,7 @@ export function formatRecentSessionSet(
   weightUnit: 'kg' | 'lbs',
   t: TFunction,
   modality?: ExerciseModality,
-  distanceUnit: 'km' | 'miles' = 'km'
+  distanceUnit: ExerciseDistanceUnit = 'km'
 ): string {
   const prefix = isWarmupSetType(set.setType) ? 'W ' : '';
   if (modality != null && isDurationModality(modality)) {
@@ -1172,10 +1198,10 @@ export function formatRecentSessionSet(
     if (seconds != null) parts.push(formatDurationSeconds(seconds));
     if (isCardioModality(modality) && set.distance != null) {
       const dist = formatLocalizedNumber(
-        distanceFromKm(set.distance, distanceUnit),
-        { maximumFractionDigits: 2 }
+        setDistanceFromKm(set.distance, distanceUnit),
+        { maximumFractionDigits: exerciseDistanceDecimals(distanceUnit) }
       );
-      parts.push(`${dist} ${distanceUnit === 'miles' ? 'mi' : 'km'}`);
+      parts.push(`${dist} ${setDistanceUnitLabel(distanceUnit)}`);
     }
     return parts.length > 0 ? `${prefix}${parts.join(' · ')}` : '–';
   }
@@ -2332,7 +2358,7 @@ export function buildPresetExercisesPayload(
         category: exercise.exerciseCategory,
       });
       const exerciseWeightUnit = exercise.weightUnit ?? weightUnit;
-      const exerciseDistanceUnit = exercise.distanceUnit ?? distanceUnit;
+      const exerciseDistanceUnit = draftDistanceUnit(exercise, distanceUnit);
       return {
         exercise_id: exercise.exerciseId,
         image_url: exercise.images[0] ?? null,

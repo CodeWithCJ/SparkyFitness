@@ -44,6 +44,7 @@ import {
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
+import ExerciseDistanceUnitField from '@/pages/Exercises/ExerciseDistanceUnitField';
 import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
 import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
@@ -93,6 +94,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
         exerciseToEdit.health_activity_type
       ),
       load_convention: exerciseToEdit.load_convention ?? 'total',
+      distance_unit: exerciseToEdit.distance_unit ?? null,
       bodyweight_percentage: exerciseToEdit.bodyweight_percentage ?? 100,
       calories_per_hour: exerciseToEdit.calories_per_hour || 0,
       description: exerciseToEdit.description || '',
@@ -279,6 +281,15 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
             )}
             value={formData.load_convention ?? 'total'}
             onChange={(val) => handleFieldChange('load_convention', val)}
+          />
+          <ExerciseDistanceUnitField
+            id="diary-distance-unit"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={formData.distance_unit ?? null}
+            onChange={(val) => handleFieldChange('distance_unit', val)}
           />
           <BodyweightPercentageField
             id="diary-bodyweight-percentage"

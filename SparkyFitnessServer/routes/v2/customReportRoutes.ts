@@ -79,9 +79,15 @@ router.get('/', async (req, res, next) => {
  *     parameters:
  *       - in: query
  *         name: metrics
- *         required: true
  *         schema: {type: string}
- *         description: Comma separated metric keys
+ *         description: Comma separated metric keys (at least one metric or category)
+ *       - in: query
+ *         name: categories
+ *         schema: {type: string}
+ *         description: >
+ *           Comma separated ids of the person's own numeric measurement categories, at
+ *           most 6. One that is not theirs, holds text, or is kept in lbs or inches is
+ *           left out.
  *       - in: query
  *         name: startDate
  *         required: true
@@ -92,7 +98,7 @@ router.get('/', async (req, res, next) => {
  *         schema: {type: string, format: date}
  *     responses:
  *       200:
- *         description: "{ metrics: { <key>: { <YYYY-MM-DD>: number } } }"
+ *         description: "{ metrics: { <key>: { <YYYY-MM-DD>: number } }, categories?: { <id>: { unit, days: { <YYYY-MM-DD>: number } } } }"
  *       400:
  *         description: Unknown metric, bad dates or a range over 1830 days
  *       403:
@@ -180,6 +186,9 @@ router.post('/', async (req, res, next) => {
  * /v2/custom-reports/{id}:
  *   put:
  *     summary: Replace a custom report's name and definition
+ *     description: >
+ *       An omitted `config.medicationIds` leaves the stored medication markers as they
+ *       are; an empty list clears them.
  *     tags: [Wellness & Metrics]
  *     security:
  *       - cookieAuth: []

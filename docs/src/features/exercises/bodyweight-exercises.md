@@ -33,7 +33,7 @@ The diary shows a weighted set as `+20` so it reads as a change to your body wei
 The load a bodyweight set moves is your body weight plus the set's weight:
 
 - At 80 kg, a +20 kg dip moves **100 kg** and a −30 kg assisted pull-up moves **50 kg**.
-- Volume is that load × reps. Estimated 1RM (Epley) and weight PRs use the same load.
+- Volume is that load × reps. Estimated 1RM (Epley) and weight PRs use the same load. Sets of more than 12 reps have no estimated 1RM, for any exercise, because the formula reads far too high there.
 - Your body weight is the latest check-in weight on or before the workout day, or the earliest one after it if you had not weighed in yet.
 - With no body weight recorded at all, only the added weight counts, and an assisted set adds nothing rather than a negative number.
 

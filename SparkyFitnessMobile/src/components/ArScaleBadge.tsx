@@ -2,6 +2,7 @@ import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { ArScaleStatus } from '../../modules/ar-food-camera';
+import { describeArScale } from '../services/arScaleLog';
 import { usePreferences } from '../hooks/usePreferences';
 import { arScaleHint, formatArLength } from '../utils/arScaleLabel';
 
@@ -67,17 +68,12 @@ const ArScaleBadge: React.FC<Props> = ({ active, status, onToggle }) => {
                 })}
         </Text>
       </TouchableOpacity>
-      {ready &&
-      status?.frameWidthCm != null &&
-      status.frameHeightCm != null &&
-      status.cameraDistanceCm != null ? (
+      {ready && status?.cameraDistanceCm != null ? (
         <Text className="text-white text-xs mt-1 bg-black/55 rounded-full px-3 py-1 overflow-hidden">
-          {t('foodScan.photo.arScaleFrame', {
-            defaultValue:
-              '{{width}} × {{height}} {{unit}} · {{distance}} {{unit}} away',
+          {/* Not the photo's size: it covers more than the preview shows. */}
+          {t('foodScan.photo.arScaleDistance', {
+            defaultValue: '{{distance}} {{unit}} away',
             distance: formatArLength(status.cameraDistanceCm, unit),
-            width: formatArLength(status.frameWidthCm, unit),
-            height: formatArLength(status.frameHeightCm, unit),
             unit: unit === 'inches' ? 'in' : 'cm',
           })}
         </Text>
@@ -85,6 +81,11 @@ const ArScaleBadge: React.FC<Props> = ({ active, status, onToggle }) => {
       {hintText ? (
         <Text className="text-white text-xs text-center mt-1 bg-black/55 rounded-full px-3 py-1 overflow-hidden">
           {hintText}
+        </Text>
+      ) : null}
+      {__DEV__ && active && status ? (
+        <Text className="text-white text-xs text-center mt-1 bg-black/55 rounded-lg px-3 py-1 overflow-hidden">
+          {describeArScale(status)}
         </Text>
       ) : null}
     </>
