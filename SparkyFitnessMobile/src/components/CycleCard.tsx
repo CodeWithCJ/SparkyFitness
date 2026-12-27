@@ -20,18 +20,10 @@ import { localizeBabyWeek } from '../utils/pregnancyContentLocalization';
 import { formatLocalizedNumber } from '../localization';
 import CycleRing from './wellness/CycleRing';
 import { useWellnessTokens } from './wellness/theme/wellnessTokens';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-type CycleCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 
 interface CycleCardProps {
-  navigation: CycleCardNavigation;
+  navigation: DashboardNavigation;
 }
 
 function getModeTitle(

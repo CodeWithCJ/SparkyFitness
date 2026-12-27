@@ -2,9 +2,6 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity, Pressable } from 'react-native';
 import { useCSSVariable } from 'uniwind';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
 import Icon from './Icon';
 import { getAppLocale } from '../localization';
@@ -16,15 +13,10 @@ import {
 } from '../hooks/useSymptoms';
 import { useNowMs, useToday } from '../hooks/useDeviceClock';
 import { addDays } from '../utils/dateUtils';
-import type { RootStackParamList, TabParamList } from '../types/navigation';
-
-type SymptomsCardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
->;
+import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
 
 interface SymptomsCardProps {
-  navigation: SymptomsCardNavigation;
+  navigation: DashboardNavigation;
   date?: string;
 }
 

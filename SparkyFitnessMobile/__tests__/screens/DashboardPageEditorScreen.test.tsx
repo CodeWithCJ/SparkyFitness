@@ -1,7 +1,14 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DashboardPageEditorScreen from '../../src/screens/DashboardPageEditorScreen';
 import DashboardPagesScreen from '../../src/screens/DashboardPagesScreen';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -17,10 +24,24 @@ let mockPrevent: {
 };
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => true,
   usePreventRemove: (enabled: boolean, show: typeof mockPrevent.show) => {
     mockPrevent = { enabled, show };
   },
 }));
+jest.mock('../../src/hooks/useDashboardCards', () => {
+  const { Text, View } = jest.requireActual('react-native');
+  return {
+    useDashboardCards: () => ({
+      renderCard: ({ cardKey }: { cardKey: string }) =>
+        cardKey === 'hydration' ? (
+          <View style={{ height: 245 }} testID="hydration-card-view">
+            <Text>1,250 ml</Text>
+          </View>
+        ) : null,
+    }),
+  };
+});
 jest.mock('../../src/hooks/useScreenHeader', () => {
   const { Pressable, Text } = jest.requireActual('react-native');
   return {
@@ -70,7 +91,15 @@ const wrap = (component: React.ReactNode) =>
         insets: { top: 0, bottom: 0, left: 0, right: 0 },
       }}
     >
-      {component}
+      <QueryClientProvider
+        client={
+          new QueryClient({
+            defaultOptions: { queries: { enabled: false } },
+          })
+        }
+      >
+        {component}
+      </QueryClientProvider>
     </SafeAreaProvider>
   );
 const editor = (pageId?: string) =>
@@ -103,7 +132,10 @@ describe('Dashboard page editing', () => {
         includeHiddenElements: true,
       })
     ).toBeDisabled();
+    fireEvent.changeText(screen.getByLabelText('Search cards'), 'Caffeine');
+    expect(screen.getByText('Auto-hide')).toBeOnTheScreen();
     fireEvent.changeText(screen.getByLabelText('Search cards'), 'Hydration');
+    expect(screen.queryByText('Auto-hide')).toBeNull();
     fireEvent.press(screen.getByText('Hydration'));
     expect(prefs().dashboardLayout.pages).toHaveLength(1);
     await act(async () => {
@@ -142,6 +174,30 @@ describe('Dashboard page editing', () => {
     expect(prefs().dashboardLayout).toBe(before);
   });
 
+  it('keeps a self-hiding card in the grid and restores its preview when it renders', () => {
+    prefs().updateDashboardLayout((layout) => ({
+      ...layout,
+      pages: [{ ...layout.pages[0], cards: [newDashboardCard('hydration')] }],
+    }));
+    editor('home');
+
+    const preview = screen.getByTestId('hydration-card-view', {
+      includeHiddenElements: true,
+    });
+    const grid = within(screen.getByTestId('dashboard-editor-grid'));
+
+    fireEvent(preview, 'layout', { nativeEvent: { layout: { height: 0 } } });
+    expect(
+      grid.getByText(/^of .* ml$/, { includeHiddenElements: true })
+    ).toBeOnTheScreen();
+    expect(grid.getByRole('button', { name: 'Hydration' })).toBeOnTheScreen();
+
+    fireEvent(preview, 'layout', { nativeEvent: { layout: { height: 245 } } });
+    expect(
+      grid.queryByText(/^of .* ml$/, { includeHiddenElements: true })
+    ).toBeNull();
+  });
+
   it('moves cards through editor accessibility actions and keeps placement out of settings', async () => {
     prefs().updateDashboardLayout((layout) => ({
       ...layout,
@@ -157,6 +213,20 @@ describe('Dashboard page editing', () => {
       nativeEvent: { layout: { width: 360 } },
     });
 
+    expect(
+      screen.getByTestId('hydration-card-view', { includeHiddenElements: true })
+    ).toHaveStyle({ height: 245 });
+    const grid = within(screen.getByTestId('dashboard-editor-grid'));
+    expect(
+      grid.getByText('Protein', { includeHiddenElements: true })
+    ).toBeOnTheScreen();
+    expect(
+      grid.queryByText(/sample data/i, { includeHiddenElements: true })
+    ).toBeNull();
+    expect(
+      grid.queryByText('Auto-hide', { includeHiddenElements: true })
+    ).toBeNull();
+
     const card = screen.getByRole('button', { name: 'Hydration' });
     expect(card.props.accessibilityActions).toEqual([
       { name: 'down', label: 'Move down' },
@@ -164,6 +234,13 @@ describe('Dashboard page editing', () => {
     fireEvent(card, 'accessibilityAction', {
       nativeEvent: { actionName: 'down' },
     });
+    fireEvent(
+      grid.getByRole('button', { name: 'Nutrients' }),
+      'accessibilityAction',
+      {
+        nativeEvent: { actionName: 'up' },
+      }
+    );
     expect(prefs().dashboardLayout.pages[0].cards[0].row).toBe(0);
     fireEvent.press(card);
     expect(screen.queryByText('Move down')).toBeNull();
@@ -175,6 +252,7 @@ describe('Dashboard page editing', () => {
     expect(prefs().dashboardLayout.pages[0].cards).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ cardKey: 'hydration', row: 2 }),
+        expect.objectContaining({ cardKey: 'macros', row: 0 }),
       ])
     );
   });

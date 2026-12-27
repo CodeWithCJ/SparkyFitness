@@ -1,21 +1,16 @@
 import { lazy, type ComponentType } from 'react';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
-import type { CompositeNavigationProp } from '@react-navigation/native';
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { TFunction } from 'i18next';
 import type { z } from 'zod';
 import type { FeatureKey } from '@workspace/shared';
 import type { IconName } from '../../Icon';
-import type {
-  RootStackParamList,
-  TabParamList,
-} from '../../../types/navigation';
+import type { RootStackParamList } from '../../../types/navigation';
 
 export type DashboardSize = { columnSpan: number; rowSpan: number };
-export type DashboardNavigation = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Dashboard'>,
-  NativeStackNavigationProp<RootStackParamList>
+export type DashboardNavigation = Pick<
+  NativeStackNavigationProp<RootStackParamList>,
+  'navigate'
 >;
 type DashboardDependency =
   'summary' | 'preferences' | 'nutrition' | 'water' | 'trends';
@@ -57,6 +52,7 @@ export type DashboardCardMetadata = {
   maxSize?: DashboardSize;
   heightMode?: 'intrinsic' | 'grid';
   isNew?: boolean;
+  hidesWithoutData?: boolean;
   offline?: boolean;
   singlePage?: boolean;
 };

@@ -24,6 +24,7 @@ interface DateNavigatorProps {
   skipTopInset?: boolean;
   skipHorizontalPadding?: boolean;
   compact?: boolean;
+  reduceBottomPadding?: boolean;
   action?: {
     icon: IconName;
     accessibilityLabel: string;
@@ -53,6 +54,7 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
   skipTopInset,
   skipHorizontalPadding,
   compact,
+  reduceBottomPadding,
   action,
   dateControls,
 }) => {
@@ -130,7 +132,7 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
       style={{ paddingTop, paddingHorizontal: skipHorizontalPadding ? 0 : 16 }}
       className={`flex-row items-center ${
         hasHeader ? 'justify-between' : 'justify-end'
-      } ${compact ? 'pb-0' : 'pb-5'}`}
+      } ${compact ? 'pb-0' : reduceBottomPadding ? 'pb-2.5' : 'pb-5'}`}
     >
       {hasHeader ? (
         <View className="flex-row items-center">

@@ -145,6 +145,15 @@ export default function DashboardCardPicker({
                               })}
                         </Text>
                       </View>
+                      {definition.hidesWithoutData && (
+                        <View className="rounded-full bg-control px-2 py-0.5">
+                          <Text className="text-xs text-text-secondary">
+                            {t('dashboardPages.autoHideBadge', {
+                              defaultValue: 'Auto-hide',
+                            })}
+                          </Text>
+                        </View>
+                      )}
                       {definition.isNew && (
                         <Text className="rounded-full bg-accent-primary/15 px-2 text-xs text-text-link">
                           {t('dashboardPages.newCard', { defaultValue: 'New' })}

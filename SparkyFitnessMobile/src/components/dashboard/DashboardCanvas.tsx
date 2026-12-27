@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -21,7 +22,6 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
-import Svg, { Defs, Path, Pattern, Rect } from 'react-native-svg';
 import { dashboardCardDefinition } from '../../constants/dashboardCards';
 import {
   DASHBOARD_COLUMNS,
@@ -32,7 +32,8 @@ import {
   type DashboardCardInstance,
 } from '../../utils/dashboardLayout';
 import { useDiscreetMode } from '../../hooks/useDiscreetMode';
-import DashboardCardPreview from './DashboardCardPreview';
+import { renderDashboardCardExample } from './dashboardCardExamples';
+import DashboardGrid, { type DashboardGridBand } from './DashboardGrid';
 
 function cardPlacementActions(
   card: DashboardCardInstance,
@@ -102,6 +103,7 @@ function cardPlacementActions(
 
 function CardDragSurface({
   children,
+  renderExample,
   title,
   selected,
   resizable,
@@ -114,6 +116,7 @@ function CardDragSurface({
   onPress,
 }: {
   children: ReactNode;
+  renderExample: () => ReactNode;
   title: string;
   selected: boolean;
   resizable: boolean;
@@ -126,6 +129,12 @@ function CardDragSurface({
   onPress: () => void;
 }) {
   const { t } = useTranslation();
+  const [contentIsEmpty, setContentIsEmpty] = useState(false);
+  const showEmptyPreview = children == null || (!resizable && contentIsEmpty);
+  const sample = showEmptyPreview ? renderExample() : null;
+  const dragHint = t('dashboardPages.dragCardHint', {
+    defaultValue: 'Touch and hold, then drag to move this card.',
+  });
   const pan = (resize: boolean) =>
     Gesture.Pan()
       // Holding the card distinguishes moving it from scrolling the canvas.
@@ -140,14 +149,55 @@ function CardDragSurface({
         else onCancel();
       });
   return (
-    <>
+    <View className={resizable ? 'flex-1' : undefined}>
+      {children != null && (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          className={resizable ? 'flex-1' : undefined}
+          onLayout={
+            resizable
+              ? undefined
+              : (event) => {
+                  setContentIsEmpty(event.nativeEvent.layout.height === 0);
+                }
+          }
+        >
+          {children}
+        </View>
+      )}
+      {showEmptyPreview &&
+        (sample != null ? (
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className={resizable ? 'flex-1' : undefined}
+          >
+            {sample}
+          </View>
+        ) : (
+          <View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            className={`justify-center gap-1 rounded-xl border border-dashed border-border bg-surface px-4 py-4 ${resizable ? 'flex-1' : 'mb-3 min-h-24'}`}
+          >
+            <Text className="font-semibold text-text-primary">{title}</Text>
+          </View>
+        ))}
+      {selected && (
+        <View
+          pointerEvents="none"
+          className="absolute inset-0 rounded-xl border-2 border-dashed border-accent-primary"
+        />
+      )}
       <GestureDetector gesture={pan(false)}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={title}
-          accessibilityHint={t('dashboardPages.dragCardHint', {
-            defaultValue: 'Touch and hold, then drag to move this card.',
-          })}
+          accessibilityHint={dragHint}
           accessibilityState={{ selected }}
           accessibilityActions={actions.map(({ name, label }) => ({
             name,
@@ -158,9 +208,8 @@ function CardDragSurface({
             if (action) onPlace(action.target);
           }}
           onPress={onPress}
-          className="flex-1 justify-center overflow-hidden rounded-xl px-3 pt-2"
+          className="absolute inset-0 rounded-xl"
         >
-          {children}
           <View
             pointerEvents="none"
             className="absolute inset-x-0 top-1.5 items-center"
@@ -196,7 +245,7 @@ function CardDragSurface({
           </Pressable>
         </GestureDetector>
       )}
-    </>
+    </View>
   );
 }
 
@@ -204,6 +253,7 @@ type Drag = {
   card: DashboardCardInstance;
   resize: boolean;
   initialScroll: number;
+  anchorY: number;
   dx: number;
   dy: number;
   pointerY: number;
@@ -212,12 +262,18 @@ type Drag = {
 export default function DashboardCanvas({
   allCards,
   cards,
+  date,
+  wide,
+  renderCard,
   selected,
   onSelect,
   onCommit,
 }: {
   allCards: DashboardCardInstance[];
   cards: DashboardCardInstance[];
+  date: string;
+  wide: boolean;
+  renderCard: (card: DashboardCardInstance) => ReactNode;
   selected?: string;
   onSelect: (id: string, openSettings: boolean) => void;
   onCommit: (card: DashboardCardInstance) => void;
@@ -225,7 +281,12 @@ export default function DashboardCanvas({
   const { t } = useTranslation();
   const { discreetMode } = useDiscreetMode();
   const [width, setWidth] = useState(0);
-  const [proposal, setProposal] = useState<DashboardCardInstance>();
+  const [proposal, setProposal] = useState<{
+    card: DashboardCardInstance;
+    top: number;
+  }>();
+  const bands = useRef(new Map<number, DashboardGridBand>());
+  const contentHeight = useRef(0);
   const scroll = useRef<ScrollViewInstance>(null);
   const viewport = useRef<ComponentRef<typeof View>>(null);
   const bounds = useRef({ y: 0, height: 0 });
@@ -233,7 +294,38 @@ export default function DashboardCanvas({
   const drag = useRef<Drag | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const columnWidth = width / DASHBOARD_COLUMNS;
-  const rows = Math.max(4, gridEnd(allCards) + 3);
+  const endRow = gridEnd(allCards);
+  const trailingHeight = 3 * DASHBOARD_ROW_HEIGHT;
+  const onBandLayout = useCallback(
+    (start: number, band?: DashboardGridBand) => {
+      if (band) bands.current.set(start, band);
+      else bands.current.delete(start);
+    },
+    []
+  );
+  const getBands = () =>
+    [...bands.current.values()].filter(({ layout }) => layout.height > 0);
+  const gridHeight = () =>
+    getBands().reduce(
+      (height, { layout }) => Math.max(height, layout.y + layout.height),
+      0
+    );
+  const topForRow = (row: number) => {
+    const band = getBands().find(({ start, end }) => row >= start && row < end);
+    if (band)
+      return (
+        band.layout.y +
+        (band.intrinsicRows ? 0 : (row - band.start) * DASHBOARD_ROW_HEIGHT)
+      );
+    if (row >= endRow)
+      return gridHeight() + (row - endRow) * DASHBOARD_ROW_HEIGHT;
+    // A row reserved by a turned-off feature may have no visible band.
+    const next = getBands().filter(({ start }) => start > row);
+    return next.reduce(
+      (top, { layout }) => Math.min(top, layout.y),
+      gridHeight()
+    );
+  };
   const placementActions = useMemo(
     () =>
       Object.fromEntries(
@@ -241,28 +333,60 @@ export default function DashboardCanvas({
       ),
     [cards, allCards, t]
   );
-  const [guide, accent, danger] = useCSSVariable([
-    '--color-border-strong',
+  const [accent, danger] = useCSSVariable([
     '--color-accent-primary',
     '--color-icon-danger',
-  ]) as [string, string, string];
+  ]) as [string, string];
   useEffect(() => () => clearInterval(timer.current), []);
-  const snap = (current: Drag) =>
-    snapDashboardCard(
+  const snap = (current: Drag) => {
+    const intrinsic =
+      dashboardCardDefinition(current.card.cardKey).heightMode === 'intrinsic';
+    const dy = current.dy + scrollY.current - current.initialScroll;
+    const candidate = snapDashboardCard(
       current.card,
-      current.dx,
-      current.dy + scrollY.current - current.initialScroll,
+      intrinsic ? 0 : current.dx,
+      dy,
       columnWidth,
       DASHBOARD_ROW_HEIGHT,
       current.resize
     );
+    if (current.resize || dy === 0) return candidate;
+
+    // Intrinsic cards consume one logical row at whatever height they render.
+    // Fixed-size sections and empty grid space still snap in 96 dp steps.
+    const y = Math.min(current.anchorY + dy, gridHeight() + trailingHeight - 1);
+    if (y < 0) return { ...candidate, row: 0 };
+    const band = getBands().find(
+      ({ layout }) => y >= layout.y && y < layout.y + layout.height
+    );
+    if (band?.intrinsicRows) {
+      const row =
+        dy > 0
+          ? band.intrinsicRows[band.intrinsicRows.length - 1]
+          : band.intrinsicRows[0];
+      return { ...candidate, row };
+    }
+    const row = band
+      ? band.start + Math.floor((y - band.layout.y) / DASHBOARD_ROW_HEIGHT)
+      : endRow +
+        Math.floor(Math.max(0, y - gridHeight()) / DASHBOARD_ROW_HEIGHT);
+    return { ...candidate, row };
+  };
+  const updateProposal = (current: Drag) => {
+    const card = snap(current);
+    setProposal({ card, top: topForRow(card.row) });
+  };
   const cancel = () => {
     clearInterval(timer.current);
     drag.current = undefined;
     setProposal(undefined);
   };
   const start = (card: DashboardCardInstance, resize: boolean) => {
+    if (!width || drag.current) return;
     onSelect(card.id, false);
+    const band = getBands().find(({ intrinsicRows }) =>
+      intrinsicRows?.includes(card.row)
+    );
     viewport.current?.measureInWindow((_x, y, _w, height) => {
       bounds.current = { y, height };
     });
@@ -270,6 +394,8 @@ export default function DashboardCanvas({
       card,
       resize,
       initialScroll: scrollY.current,
+      anchorY:
+        topForRow(card.row) + (band?.layout.height ?? DASHBOARD_ROW_HEIGHT) / 2,
       dx: 0,
       dy: 0,
       pointerY: 0,
@@ -287,14 +413,14 @@ export default function DashboardCanvas({
       const next = Math.max(
         0,
         Math.min(
-          rows * DASHBOARD_ROW_HEIGHT - height + 32,
+          contentHeight.current - height,
           scrollY.current + direction * 13
         )
       );
       if (direction && next !== scrollY.current) {
         scrollY.current = next;
         scroll.current?.scrollTo({ y: next, animated: false });
-        setProposal(snap(current));
+        updateProposal(current);
       }
     }, 24);
   };
@@ -304,7 +430,7 @@ export default function DashboardCanvas({
     current.dx = event.translationX;
     current.dy = event.translationY;
     current.pointerY = event.absoluteY;
-    setProposal(snap(current));
+    updateProposal(current);
   };
   const end = (event: PanGestureHandlerEventPayload) => {
     const current = drag.current;
@@ -324,126 +450,82 @@ export default function DashboardCanvas({
     }
     cancel();
   };
-  const cardStyle = (card: DashboardCardInstance) => ({
-    position: 'absolute' as const,
-    top: card.row * DASHBOARD_ROW_HEIGHT + 4,
-    left: card.column * columnWidth + 4,
-    width: Math.max(0, card.columnSpan * columnWidth - 8),
-    height: card.rowSpan * DASHBOARD_ROW_HEIGHT - 8,
-  });
+  const renderedCards = new Map(
+    cards.map((card) => [card.id, renderCard(card)])
+  );
+  const titleFor = (card: DashboardCardInstance) =>
+    card.cardKey === 'cycle' && discreetMode
+      ? t('dashboardSettings.wellness', { defaultValue: 'Wellness' })
+      : dashboardCardDefinition(card.cardKey).title(t);
+  const place = (card: DashboardCardInstance) => {
+    onSelect(card.id, false);
+    onCommit(card);
+  };
   return (
     <View ref={viewport} collapsable={false} className="flex-1">
       <ScrollView
         ref={scroll}
         scrollEnabled={!proposal}
         contentContainerStyle={{ padding: 16 }}
+        onContentSizeChange={(_width, height) => {
+          contentHeight.current = height;
+        }}
         onScroll={(event) => {
           scrollY.current = event.nativeEvent.contentOffset.y;
-          if (drag.current) setProposal(snap(drag.current));
+          if (drag.current) updateProposal(drag.current);
         }}
         scrollEventThrottle={16}
       >
         <View
           testID="dashboard-editor-grid"
-          className="rounded-xl overflow-hidden"
-          style={{ height: rows * DASHBOARD_ROW_HEIGHT }}
           onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         >
-          {width > 0 && (
-            <>
-              <Svg
-                width={width}
-                height={rows * DASHBOARD_ROW_HEIGHT}
-                pointerEvents="none"
-              >
-                <Defs>
-                  <Pattern
-                    id="dashboardGrid"
-                    width={columnWidth}
-                    height={DASHBOARD_ROW_HEIGHT}
-                    patternUnits="userSpaceOnUse"
-                  >
-                    <Path
-                      d={`M${columnWidth},0 H0 V${DASHBOARD_ROW_HEIGHT}`}
-                      fill="none"
-                      stroke={guide}
-                      strokeWidth={1}
-                      strokeDasharray="3 4"
-                    />
-                  </Pattern>
-                </Defs>
-                <Rect
-                  width={width}
-                  height={rows * DASHBOARD_ROW_HEIGHT}
-                  fill="url(#dashboardGrid)"
-                />
-              </Svg>
-              {cards.map((card) => {
-                const definition = dashboardCardDefinition(card.cardKey);
-                const title =
-                  card.cardKey === 'cycle' && discreetMode
-                    ? t('dashboardSettings.wellness', {
-                        defaultValue: 'Wellness',
-                      })
-                    : definition.title(t);
-                return (
-                  <View
-                    key={card.id}
-                    style={cardStyle(card)}
-                    className={
-                      selected === card.id
-                        ? 'rounded-xl border-2 border-dashed border-accent-primary bg-surface'
-                        : 'rounded-xl border border-border bg-surface'
-                    }
-                  >
-                    <CardDragSurface
-                      title={title}
-                      selected={selected === card.id}
-                      resizable={definition.heightMode === 'grid'}
-                      actions={placementActions[card.id]}
-                      onPlace={(target) => {
-                        onSelect(card.id, false);
-                        onCommit(target);
-                      }}
-                      onStart={(resize) => start(card, resize)}
-                      onMove={move}
-                      onEnd={end}
-                      onCancel={cancel}
-                      onPress={() => onSelect(card.id, true)}
-                    >
-                      {definition.Preview ? (
-                        <DashboardCardPreview
-                          cardKey={card.cardKey}
-                          settings={card.settings}
-                        />
-                      ) : (
-                        <View className="flex-row items-center gap-3">
-                          <View className="h-12 w-12">
-                            <DashboardCardPreview cardKey={card.cardKey} />
-                          </View>
-                          <Text
-                            className="text-text-primary font-semibold flex-1"
-                            numberOfLines={2}
-                          >
-                            {title}
-                          </Text>
-                        </View>
-                      )}
-                    </CardDragSurface>
-                  </View>
-                );
-              })}
-              {proposal && (
-                <View
-                  pointerEvents="none"
-                  className="border-2 rounded-xl bg-accent-primary/10"
-                  style={{
-                    ...cardStyle(proposal),
-                    borderColor: canPlace(proposal, allCards) ? accent : danger,
-                  }}
-                />
-              )}
-            </>
+          <DashboardGrid
+            cards={allCards}
+            wide={wide}
+            onBandLayout={onBandLayout}
+            renderCard={(card) => {
+              if (!renderedCards.has(card.id)) return null;
+              const resizable =
+                dashboardCardDefinition(card.cardKey).heightMode === 'grid';
+              return (
+                <CardDragSurface
+                  title={titleFor(card)}
+                  renderExample={() => renderDashboardCardExample(card, date)}
+                  selected={selected === card.id}
+                  resizable={resizable}
+                  actions={placementActions[card.id]}
+                  onPlace={place}
+                  onStart={(resize) => start(card, resize)}
+                  onMove={move}
+                  onEnd={end}
+                  onCancel={cancel}
+                  onPress={() => onSelect(card.id, true)}
+                >
+                  {renderedCards.get(card.id)}
+                </CardDragSurface>
+              );
+            }}
+          />
+          <View style={{ height: trailingHeight }} />
+          {proposal && (
+            <View
+              pointerEvents="none"
+              className="absolute border-2 rounded-xl bg-accent-primary/10"
+              style={{
+                top: proposal.top,
+                left: proposal.card.column * columnWidth,
+                width: Math.max(0, proposal.card.columnSpan * columnWidth - 8),
+                height:
+                  dashboardCardDefinition(proposal.card.cardKey).heightMode ===
+                  'grid'
+                    ? proposal.card.rowSpan * DASHBOARD_ROW_HEIGHT - 8
+                    : 4,
+                borderColor: canPlace(proposal.card, allCards)
+                  ? accent
+                  : danger,
+              }}
+            />
           )}
         </View>
       </ScrollView>

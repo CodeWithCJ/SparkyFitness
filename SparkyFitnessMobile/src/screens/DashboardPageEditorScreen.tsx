@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import {
+  Alert,
+  Pressable,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import {
   usePreventRemove,
   type NavigationAction,
@@ -13,6 +19,7 @@ import DashboardCardPicker from '../components/dashboard/DashboardCardPicker';
 import DashboardCardSettings from '../components/dashboard/DashboardCardSettings';
 import DashboardIdentitySheet from '../components/dashboard/DashboardIdentitySheet';
 import { DashboardIcon } from '../components/dashboard/DashboardPageBar';
+import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import Button from '../components/ui/Button';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
@@ -21,6 +28,7 @@ import {
   dashboardCardDefinition,
   type DashboardInstanceKey,
 } from '../constants/dashboardCards';
+import { useDashboardCards } from '../hooks/useDashboardCards';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useServerConnection } from '../hooks/useServerConnection';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -29,6 +37,7 @@ import {
   deleteDashboardImage,
 } from '../services/dashboardImages';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
+import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
   canPlace,
@@ -48,7 +57,9 @@ export default function DashboardPageEditorScreen({
 }: RootStackScreenProps<'DashboardPageEditor'>) {
   const { t } = useTranslation();
   const { isEnabled } = useMobileFeatures();
-  const { isConnected } = useServerConnection();
+  const { isConnected, status } = useServerConnection();
+  const selectedDate = useDiaryDateStore((state) => state.selectedDate);
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const activeWorkoutPadding = useActiveWorkoutBarPadding('stack');
   const accent = useCSSVariable('--color-text-link') as string;
@@ -89,6 +100,14 @@ export default function DashboardPageEditorScreen({
   const visibleCards = page.cards.filter(({ cardKey }) =>
     isShownByFeature(dashboardCardDefinition(cardKey).feature, isEnabled)
   );
+  const { renderCard } = useDashboardCards({
+    cards: visibleCards,
+    selectedDate,
+    isConnected,
+    isOffline: status === 'unreachable',
+    isFeatureOn: isEnabled,
+    navigation,
+  });
   const selectedCard = visibleCards.find((card) => card.id === selected);
   const destinations = base
     .filter((item) => item.id !== page.id)
@@ -274,6 +293,9 @@ export default function DashboardPageEditorScreen({
       <DashboardCanvas
         allCards={page.cards}
         cards={visibleCards}
+        date={selectedDate}
+        wide={width >= DASHBOARD_TWO_COLUMN_MIN_WIDTH}
+        renderCard={renderCard}
         selected={selected}
         onCommit={modifyCard}
         onSelect={(id, settings) => {

@@ -121,19 +121,48 @@ const RoutineRow: React.FC<RoutineRowProps> = ({
  * can still tick one off. Hidden while the Routines feature is off or the
  * person has no routines.
  */
+const NO_ROUTINES: readonly RoutineItem[] = [];
+
 const RoutinesCard: React.FC<RoutinesCardProps> = ({
   selectedDate,
   variant = 'card',
 }) => {
-  const { t } = useTranslation();
   const { isEnabled } = useMobileFeatures();
   const featureOn = isEnabled('routines');
   const { data } = useRoutinesForDay(selectedDate, featureOn);
   const { mutate: setRoutineDone, isPending } = useSetRoutineDone();
+
+  return (
+    <RoutinesCardView
+      routines={featureOn ? (data?.routines ?? NO_ROUTINES) : NO_ROUTINES}
+      variant={variant}
+      isPending={isPending}
+      onToggle={(routine) =>
+        setRoutineDone({
+          routineId: routine.id,
+          date: selectedDate,
+          done: routine.done !== true,
+        })
+      }
+    />
+  );
+};
+
+export function RoutinesCardView({
+  routines,
+  variant = 'card',
+  isPending = false,
+  onToggle,
+}: {
+  routines: readonly RoutineItem[];
+  variant?: RoutinesCardProps['variant'];
+  isPending?: boolean;
+  onToggle?: (routine: RoutineItem) => void;
+}) {
+  const { t } = useTranslation();
   const [showNotDue, setShowNotDue] = useState(false);
   const [openNotes, setOpenNotes] = useState<ReadonlySet<string>>(new Set());
 
-  const routines = useMemo(() => data?.routines ?? [], [data]);
   const due = useMemo(
     () => routines.filter((routine) => routine.due),
     [routines]
@@ -143,7 +172,7 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
     [routines]
   );
 
-  if (!featureOn || routines.length === 0) return null;
+  if (routines.length === 0) return null;
 
   const groupOf = (routine: RoutineItem): string =>
     routine.routine_group?.trim() ?? '';
@@ -153,14 +182,6 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
       if (a === '') return 1;
       if (b === '') return -1;
       return a.localeCompare(b);
-    });
-  };
-
-  const toggle = (routine: RoutineItem) => {
-    setRoutineDone({
-      routineId: routine.id,
-      date: selectedDate,
-      done: routine.done !== true,
     });
   };
 
@@ -185,7 +206,7 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
           key={routine.id}
           routine={routine}
           disabled={isPending}
-          onToggle={() => toggle(routine)}
+          onToggle={() => onToggle?.(routine)}
           notesOpen={openNotes.has(routine.id)}
           onToggleNotes={() => toggleNotes(routine.id)}
         />
@@ -256,6 +277,6 @@ const RoutinesCard: React.FC<RoutinesCardProps> = ({
       ) : null}
     </View>
   );
-};
+}
 
 export default RoutinesCard;

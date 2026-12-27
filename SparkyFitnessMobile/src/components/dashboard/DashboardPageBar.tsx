@@ -100,7 +100,7 @@ export default function DashboardPageBar({
   if (pages.length < 2) return null;
   return (
     <View
-      className="mx-4 my-2 rounded-full bg-surface overflow-hidden"
+      className="mx-4 mt-1 mb-2 rounded-full bg-surface overflow-hidden"
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
     >
       <ScrollView

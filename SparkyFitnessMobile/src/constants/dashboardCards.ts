@@ -15,6 +15,7 @@ type CatalogEntry = DashboardCardMetadata &
 const catalog = [
   {
     key: 'calorieRing',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.calorieRing', { defaultValue: 'Calorie Summary' }),
     description: (t) =>
@@ -53,6 +54,7 @@ const catalog = [
   },
   {
     key: 'exercise',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.exercise', { defaultValue: 'Exercise Progress' }),
     description: (t) =>
@@ -66,6 +68,7 @@ const catalog = [
   },
   {
     key: 'trainingLoad',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.trainingLoad', { defaultValue: 'Training Load' }),
     description: (t) =>
@@ -92,6 +95,7 @@ const catalog = [
   },
   {
     key: 'caffeine',
+    hidesWithoutData: true,
     title: (t) => t('dashboardSettings.caffeine', { defaultValue: 'Caffeine' }),
     description: (t) =>
       t('dashboardSettings.caffeineSubtitle', {
@@ -103,6 +107,7 @@ const catalog = [
   },
   {
     key: 'bloodAlcohol',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.bloodAlcohol', {
         defaultValue: 'Blood Alcohol Estimate',
@@ -130,6 +135,7 @@ const catalog = [
   },
   {
     key: 'cycle',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.cyclePregnancy', {
         defaultValue: 'Cycle & Pregnancy',
@@ -145,6 +151,7 @@ const catalog = [
   },
   {
     key: 'medications',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.medications', { defaultValue: 'Medications' }),
     description: (t) =>
@@ -236,6 +243,7 @@ const catalog = [
   },
   {
     key: 'routines',
+    hidesWithoutData: true,
     title: (t) => t('dashboardSettings.routines', { defaultValue: 'Routines' }),
     description: (t) =>
       t('dashboardSettings.routinesSubtitle', {
@@ -248,6 +256,7 @@ const catalog = [
   },
   {
     key: 'labResults',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.labResults', { defaultValue: 'Lab Results' }),
     description: (t) =>
@@ -261,6 +270,7 @@ const catalog = [
   },
   {
     key: 'challenges',
+    hidesWithoutData: true,
     title: (t) =>
       t('dashboardSettings.challenges', { defaultValue: 'Challenges' }),
     description: (t) =>
