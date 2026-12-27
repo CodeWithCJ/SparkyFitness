@@ -1,3 +1,7 @@
+import {
+  type DiarySelection,
+  rowKey,
+} from '@/hooks/Diary/useDiarySelectionActions';
 import { CopyYesterdayButton } from './CopyYesterdayButton';
 import { type CopyTimeChoice } from './CopyTimeToggle';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -230,6 +234,8 @@ const EntryThumbnail = ({
 };
 
 interface MealCardProps {
+  selection?: DiarySelection;
+  onSelectionChange?: (value: DiarySelection) => void;
   meal: {
     typeId: string;
     name: string;
@@ -268,6 +274,8 @@ interface MealCardProps {
 }
 
 const MealCard = ({
+  selection,
+  onSelectionChange,
   meal,
   totals,
   onFoodSelect,
@@ -510,7 +518,20 @@ const MealCard = ({
                 </span>
               </div>
             </div>
-            <div className="flex flex-wrap gap-2 sm:gap-4 justify-end">
+            <div
+              hidden={!!selection?.rows}
+              className="flex flex-wrap gap-2 sm:gap-4 justify-end"
+            >
+              {onSelectionChange && meal.entries.length > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    onSelectionChange({ rows: new Map(), busy: false })
+                  }
+                >
+                  {t('diarySelection.select', 'Select')}
+                </Button>
+              )}
               <Dialog
                 open={isFoodSearchOpen}
                 onOpenChange={handleFoodSearchOpenChange}
@@ -653,13 +674,38 @@ const MealCard = ({
               {meal.entries.map((item) => {
                 // Changed entry to item
                 const entryNutrition = getEntryNutrition(item);
-                const isFoodEntryMeal = 'foods' in item && 'entry_date' in item; // More robust check for FoodEntryMeal
+                const isFoodEntryMeal = Array.isArray(item.foods);
                 const isFoodEntry = !isFoodEntryMeal;
                 const isFromMealPlan =
                   isFoodEntry && (item as FoodEntry).meal_plan_template_id;
                 const entryName = isFoodEntryMeal
                   ? (item as FoodEntryMeal).name
                   : (item as FoodEntry).food_name;
+                const key = rowKey(item.id, isFoodEntryMeal);
+                const checkbox = selection?.rows && onSelectionChange && (
+                  <label className="absolute -left-12 top-1 z-10 flex size-10 cursor-pointer items-center justify-center">
+                    <Checkbox
+                      className="size-5 bg-background"
+                      aria-label={t('diarySelection.selectEntry', {
+                        defaultValue: 'Select {{name}}',
+                        name: entryName ?? meal.name,
+                      })}
+                      disabled={selection.busy}
+                      checked={selection.rows.has(key)}
+                      onCheckedChange={(checked) => {
+                        const rows = new Map(selection.rows);
+                        if (checked === true)
+                          rows.set(key, {
+                            id: item.id,
+                            meal: isFoodEntryMeal,
+                            typeId: meal.typeId,
+                          });
+                        else rows.delete(key);
+                        onSelectionChange({ rows, busy: false });
+                      }}
+                    />
+                  </label>
+                );
                 const entryDescription = isFoodEntryMeal
                   ? (item as FoodEntryMeal).description
                   : (item as FoodEntry).brand_name;
@@ -759,10 +805,12 @@ const MealCard = ({
                         entryIsHighlighted && 'border-2 border-blue-500'
                       )}
                     >
-                      <span
-                        className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
-                        aria-hidden="true"
-                      />
+                      {checkbox || (
+                        <span
+                          className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
+                          aria-hidden="true"
+                        />
+                      )}
                       <span
                         className="absolute -left-[23px] top-6 h-px w-[23px] bg-border"
                         aria-hidden="true"
@@ -881,7 +929,10 @@ const MealCard = ({
                         </div>
                       )}
 
-                      <div className="mt-3 flex items-center gap-2 border-t pt-2">
+                      <div
+                        hidden={!!selection?.rows}
+                        className="mt-3 flex items-center gap-2 border-t pt-2"
+                      >
                         <Button
                           size="icon"
                           variant="ghost"
@@ -947,10 +998,12 @@ const MealCard = ({
                       entryIsHighlighted && 'border-2 border-blue-500'
                     )}
                   >
-                    <span
-                      className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
-                      aria-hidden="true"
-                    />
+                    {checkbox || (
+                      <span
+                        className="absolute -left-[33px] top-5 h-2.5 w-2.5 rounded-full border-2 border-primary bg-background transition-colors group-hover:bg-primary"
+                        aria-hidden="true"
+                      />
+                    )}
                     <span
                       className="absolute -left-[23px] top-6 h-px w-[23px] bg-border"
                       aria-hidden="true"
@@ -1032,7 +1085,10 @@ const MealCard = ({
                         />
                       )}
                     </div>
-                    <div className="flex items-center space-x-2">
+                    <div
+                      hidden={!!selection?.rows}
+                      className="flex items-center space-x-2"
+                    >
                       <Button
                         size="sm"
                         variant="ghost"

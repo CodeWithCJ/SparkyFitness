@@ -269,73 +269,6 @@ router.use(checkPermissionMiddleware('diary'));
  */
 /**
  * @swagger
- * /exercise-entries/by-date:
- *   get:
- *     summary: Get exercise entries by selected date
- *     tags: [Fitness & Workouts]
- *     description: Retrieves a list of all exercise entries for a specific date, passed as a query parameter.
- *     security:
- *       - cookieAuth: []
- *     parameters:
- *       - in: query
- *         name: selectedDate
- *         required: true
- *         schema:
- *           type: string
- *           format: date
- *         description: The date to retrieve exercise entries for (YYYY-MM-DD).
- *     responses:
- *       200:
- *         description: A list of exercise entries for the specified date.
- *         content:
- *           application/json:
- *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/ExerciseEntry'
- *       400:
- *         description: Selected date parameter is missing.
- *       403:
- *         description: User does not have permission to access this resource.
- *       500:
- *         description: Failed to fetch exercise entries.
- */
-router.get('/by-date', authenticate, async (req, res, next) => {
-  const { selectedDate } = req.query;
-  if (!selectedDate) {
-    return res.status(400).json({ error: 'Selected date is required.' });
-  }
-  try {
-    const { userId } = req.query; // Check for userId param
-
-    const targetUserId = userId || req.userId;
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await { canAccessUserData }.canAccessUserData(
-        userId,
-        'diary',
-
-        req.userId
-      ); // Permission check
-      if (!hasPermission) return res.status(403).json({ error: 'Forbidden' });
-    }
-    const entries = await exerciseService.getExerciseEntriesByDate(
-      req.userId,
-      targetUserId,
-      selectedDate
-    );
-    res.status(200).json(entries);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    next(error);
-  }
-});
-/**
- * @swagger
  * /exercise-entries:
  *   post:
  *     summary: Create a new exercise entry
@@ -848,6 +781,8 @@ router.get('/history/:exerciseId', authenticate, async (req, res, next) => {
  */
 router.get('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
+  // Let the retired date lookup fall through to 404 instead of treating it as a malformed entry ID.
+  if (id.toLowerCase() === 'by-date') return next('route');
   const uuidRegex =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   if (!id || !uuidRegex.test(id)) {
