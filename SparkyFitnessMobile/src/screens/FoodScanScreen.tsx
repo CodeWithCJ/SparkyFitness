@@ -917,7 +917,14 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       if (pickerLock.current) return;
       pickerLock.current = true;
       try {
+        const session = cameraSessionRef.current;
+        // A slow still can land after the user left Photo mode or the camera
+        // restarted; it must not touch the new session.
+        const stale = () =>
+          session !== cameraSessionRef.current ||
+          scanModeRef.current !== 'photo';
         const captured = await captureArFoodPhoto(logArCaptureError);
+        if (stale()) return;
         if (!captured) {
           // The AR session could not provide a frame: fall back to the
           // standard camera so the user can still take the photo.
@@ -926,15 +933,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           showCaptureError();
           return;
         }
-        // A slow still can land after the user switched to Barcode or Label.
-        if (scanModeRef.current !== 'photo') return;
         logArCapture(captured.scaleMetadata);
         const prepared = await downscaleFoodPhoto({
           uri: captured.imageUri,
         }).catch(() => ({ uri: captured.imageUri }));
         // Mark seen even if user retakes — the intro shouldn't reappear later.
         await markFoodPhotoIntroSeen();
-        if (scanModeRef.current !== 'photo') return;
+        if (stale()) return;
         const scaleContext = scaleMetadataToContext(captured.scaleMetadata);
         navigation.replace('FoodPhotoFlow', {
           screen: 'Improve',

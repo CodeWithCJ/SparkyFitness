@@ -917,7 +917,7 @@ async function estimateFoodPhotoNutrition(
   if (!parsed.success) {
     log(
       'error',
-      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Raw response: ${result.text.slice(0, 2000)}`,
+      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Response length: ${result.text.length} characters`,
       parsed.error.issues
     );
     return {

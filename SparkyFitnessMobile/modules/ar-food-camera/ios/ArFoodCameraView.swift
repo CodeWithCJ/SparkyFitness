@@ -495,6 +495,8 @@ public class ArFoodCameraView: ExpoView, ARSCNViewDelegate {
     else { return nil }
     let transform = frame.camera.transform
     let drop = transform.columns.3.y - steady.height
+    // The table height may have been read from further away than the limit.
+    guard drop <= maxTableDistanceMetres else { return nil }
     return drop > 0 ? drop / transform.columns.2.y : nil
   }
 
