@@ -260,7 +260,7 @@ it("shows each current schedule's own dose, not the medication default", async (
     },
   ];
   const dialog = await open();
-  const row = dialog.getByRole('row', { name: /^Lisinopril 20 mg/ });
+  const row = await dialog.findByRole('row', { name: /^Lisinopril 20 mg/ });
   // s1 overrides the default of 1; the schedules that ended are not current.
   expect(within(row).getByText('2 tablet (40 mg)')).toBeInTheDocument();
   expect(within(row).queryByText(/1 tablet/)).not.toBeInTheDocument();
@@ -271,7 +271,7 @@ it('falls back to the default dose when a current schedule has none', async () =
     { ...LISINOPRIL, schedules: [{ id: 's1', dose_amount: null }] },
   ];
   const dialog = await open();
-  const row = dialog.getByRole('row', { name: /^Lisinopril 20 mg/ });
+  const row = await dialog.findByRole('row', { name: /^Lisinopril 20 mg/ });
   expect(within(row).getByText('1 tablet (20 mg)')).toBeInTheDocument();
 });
 
