@@ -178,6 +178,7 @@ const CompareSinceMedication: React.FC<CompareSinceMedicationProps> = ({
           </Text>
           <TouchableOpacity
             onPress={() => refetchMedications()}
+            activeOpacity={0.7}
             accessibilityRole="button"
             className="mt-2 px-4 py-2 rounded-lg bg-raised"
           >
