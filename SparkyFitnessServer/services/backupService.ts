@@ -14,7 +14,7 @@ import { resetPool } from '../db/poolManager.js';
 import type { PoolClient } from 'pg';
 import { applyMigrations } from '../utils/dbMigrations.js';
 import { applyRlsPolicies } from '../utils/applyRlsPolicies.js';
-import { SCHEMA_INITIALIZATION_LOCK } from '../utils/initializeDatabase.js';
+import { SCHEMA_INITIALIZATION_LOCK } from '../db/schemaLock.js';
 import {
   liveDatabaseId,
   openOwnerClient,

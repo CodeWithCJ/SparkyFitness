@@ -8,12 +8,7 @@ import {
   retryOnConnectionError,
   type ConnectRetryOptions,
 } from '../db/connectRetry.js';
-
-/**
- * Held while migrations and policies are applied, by a boot and by a restore
- * in place upgrading the live database, so two never apply the same one.
- */
-export const SCHEMA_INITIALIZATION_LOCK = 'sparkyfitness:schema-initialization';
+import { SCHEMA_INITIALIZATION_LOCK } from '../db/schemaLock.js';
 
 // Long enough to ride out a database restart or primary switchover while this
 // instance boots, short enough that a database that is really gone still ends

@@ -1267,7 +1267,7 @@ exit $code
       const booting = new pg.Client({ ...target, database: DB_NAME });
       await booting.connect();
       const { SCHEMA_INITIALIZATION_LOCK } =
-        await import('../utils/initializeDatabase.js');
+        await import('../db/schemaLock.js');
       await booting.query('SELECT pg_advisory_lock(hashtext($1))', [
         SCHEMA_INITIALIZATION_LOCK,
       ]);
