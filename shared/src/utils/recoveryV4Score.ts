@@ -12,7 +12,7 @@ export function recoveryHeartCore(hrvZ: number, rhrZ: number): number {
   return Math.floor(50 + (25 * (6 * hrvZ + 4 * rhrZ)) / 10 + 0.5);
 }
 
-/** Recovery V4 1.4 with the upstream Python model's prepared components. */
+/** Port of the PR author's original Recovery V4 1.4 Python model. The port is contributed under this repository's license. */
 export function recoveryV4Score({
   hrvZ,
   rhrZ,
@@ -32,4 +32,24 @@ export function recoveryV4Score({
   if (!Number.isFinite(score)) return null;
 
   return Math.floor(Math.min(100, Math.max(0, score)) + 0.5);
+}
+
+/** A night awaiting its first sync should stay pending. */
+export function morningNeedsSevenNightFallback(
+  row:
+    | {
+        status?: string;
+        source?: string | null;
+        missing?: readonly string[];
+      }
+    | undefined,
+  morningScore: number | null | undefined
+): boolean {
+  return (
+    morningScore == null &&
+    (row?.status === 'learning' ||
+      (row?.source != null &&
+        (row.missing?.some((metric) => metric === 'hrv' || metric === 'rhr') ??
+          false)))
+  );
 }

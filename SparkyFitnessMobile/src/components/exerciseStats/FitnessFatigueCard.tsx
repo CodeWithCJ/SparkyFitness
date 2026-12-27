@@ -9,6 +9,7 @@ import type {
 } from '@workspace/shared';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
+import { weeklyRecoveryWarning } from '../../utils/dailyScoreCopy';
 
 interface FitnessFatigueCardProps {
   data: FitnessFatigueResponse | undefined;
@@ -201,17 +202,9 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
               })
             : levelText(readiness.level)}
         </Text>
-        {(readiness.warnings ?? []).map((warning) => (
-          <Text key={warning} className="text-text-warning text-sm mb-2">
-            {warning === 'respiration'
-              ? t('exerciseStatistics.fitness.trendWarning.respiration', {
-                  defaultValue:
-                    'Your breathing rate last night was well above your usual. This limits the 7-night score.',
-                })
-              : t('exerciseStatistics.fitness.trendWarning.skinTemperature', {
-                  defaultValue:
-                    'Your skin temperature has been well above your usual two nights running. This limits the 7-night score.',
-                })}
+        {readiness.warnings?.map((warning) => (
+          <Text key={warning} className="text-text-secondary text-sm mb-2">
+            {weeklyRecoveryWarning(t, warning)}
           </Text>
         ))}
         {readiness.overreachingPattern ? (

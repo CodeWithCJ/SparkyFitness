@@ -420,6 +420,63 @@ export function prepareRecoveryV4Nights(
   });
 }
 
+const sleepColumns = `SELECT n.id, n.entry_date AS date, n.source, n.bedtime, n.wake_time,
+              n.avg_overnight_hrv AS hrv, n.resting_heart_rate AS rhr,
+              n.average_respiration_value AS resp, n.average_spo2_value AS spo2,
+              n.deep_sleep_seconds, n.light_sleep_seconds, n.rem_sleep_seconds,
+              n.awake_sleep_seconds, n.sleep_score, n.avg_sleep_stress,
+              n.body_battery_change,
+              COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) AS sleep_seconds,
+              GREATEST(n.created_at, n.updated_at, stage.changed_at) AS changed_at,
+              stage.stages`;
+const sleepStages = `LEFT JOIN LATERAL (
+         SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
+           'kind', stage_type, 'start', start_time, 'end', end_time
+         )) AS stages, MAX(GREATEST(created_at, updated_at)) AS changed_at
+         FROM sleep_entry_stages
+         WHERE user_id = $1 AND entry_id = n.id
+       ) stage ON TRUE`;
+const validSleep = `n.wake_time > n.bedtime AND n.wake_time <= CURRENT_TIMESTAMP
+         AND EXTRACT(EPOCH FROM (n.wake_time - n.bedtime)) <= 86400
+         AND COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) BETWEEN 1 AND 86400`;
+const sleepOrder =
+  'n.entry_date, n.source, sleep_seconds DESC, n.bedtime, n.id';
+
+/** Find the newest complete HealthKit day before loading its stages and wrist samples. */
+export async function getLatestAppleHealthObservations(
+  userId: string,
+  start: string,
+  end: string
+) {
+  return withClient({ targetUserId: userId }, async (client) => {
+    const { rows } = await client.query<SleepRow & { samples: unknown }>(
+      `WITH latest AS (
+         SELECT n.entry_date
+         FROM sleep_entries n
+         WHERE n.user_id = $1 AND n.entry_date BETWEEN $2::date AND $3::date
+           AND LOWER(n.source) = 'healthkit' AND ${validSleep}
+           -- Shorter anchors round to zero minutes. Keep small fragments in the outer query.
+           AND COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) >= 30
+           AND n.wake_time - n.bedtime >= INTERVAL '30 seconds'
+         ORDER BY n.entry_date DESC
+         LIMIT 1
+       )
+       ${sleepColumns}, wrist.samples
+       FROM latest
+       JOIN sleep_entries n ON n.entry_date = latest.entry_date AND n.user_id = $1
+       ${sleepStages}
+       LEFT JOIN health_metric_samples wrist
+         ON wrist.user_id = n.user_id AND wrist.entry_date = n.entry_date
+           AND wrist.metric = 'skin_temperature' AND wrist.source_provider = 'healthkit'
+       WHERE LOWER(n.source) = 'healthkit' AND ${validSleep}
+       ORDER BY ${sleepOrder}`,
+      [userId, start, end]
+    );
+    const first = rows[0];
+    return first ? prepareRecoveryV4Nights(rows, [first]) : [];
+  });
+}
+
 /**
  * Read the main night per day and provider using the regular request RLS
  * context. Night-specific respiratory rate and oxygen come from its anchor
@@ -432,28 +489,12 @@ export async function getRecoveryV4Nights(
 ): Promise<RecoveryV4NightObservation[]> {
   return withClient({ targetUserId: userId }, async (client) => {
     const { rows } = await client.query<SleepRow>(
-      `SELECT n.id, n.entry_date AS date, n.source, n.bedtime, n.wake_time,
-              n.avg_overnight_hrv AS hrv, n.resting_heart_rate AS rhr,
-              n.average_respiration_value AS resp, n.average_spo2_value AS spo2,
-              n.deep_sleep_seconds, n.light_sleep_seconds, n.rem_sleep_seconds,
-              n.awake_sleep_seconds, n.sleep_score, n.avg_sleep_stress,
-              n.body_battery_change,
-              COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) AS sleep_seconds,
-              GREATEST(n.created_at, n.updated_at, stage.changed_at) AS changed_at,
-              stage.stages
+      `${sleepColumns}
        FROM sleep_entries n
-       LEFT JOIN LATERAL (
-         SELECT JSONB_AGG(JSONB_BUILD_OBJECT(
-           'kind', stage_type, 'start', start_time, 'end', end_time
-         )) AS stages, MAX(GREATEST(created_at, updated_at)) AS changed_at
-         FROM sleep_entry_stages
-         WHERE user_id = $1 AND entry_id = n.id
-       ) stage ON TRUE
+       ${sleepStages}
        WHERE n.user_id = $1 AND n.entry_date BETWEEN $2::date AND $3::date
-         AND n.wake_time > n.bedtime AND n.wake_time <= CURRENT_TIMESTAMP
-         AND EXTRACT(EPOCH FROM (n.wake_time - n.bedtime)) <= 86400
-         AND COALESCE(n.time_asleep_in_seconds, n.duration_in_seconds) BETWEEN 1 AND 86400
-       ORDER BY n.entry_date, n.source, sleep_seconds DESC, n.bedtime, n.id`,
+         AND ${validSleep}
+       ORDER BY ${sleepOrder}`,
       [userId, start, end]
     );
     if (!rows.length) return [];

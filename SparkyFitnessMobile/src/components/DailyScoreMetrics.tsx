@@ -5,8 +5,10 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { convertTemperature } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 
+import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
 import { formatLocalizedNumber, useAppLocale } from '../localization';
 import type { MorningRecoveryDay } from '../services/api/reportsApi';
 import { formatShortDate } from '../utils/dateUtils';
@@ -85,8 +87,8 @@ function DailyScoreMetrics({ metrics }: { metrics: DailyScoreMetric[] }) {
 }
 
 const badgeByStage = {
-  1: { icon: 'chevron-double-down', surface: 'bg-bg-danger-subtle', size: 24 },
-  2: { icon: 'chevron-down', surface: 'bg-bg-warning', size: 17 },
+  1: { icon: 'chevron-double-down', surface: 'bg-control', size: 24 },
+  2: { icon: 'chevron-down', surface: 'bg-control', size: 17 },
   3: { icon: 'checkmark', surface: 'bg-bg-info', size: 13 },
   4: { icon: 'chevron-up', surface: 'bg-bg-success', size: 17 },
   5: { icon: 'chevron-double-up', surface: 'bg-bg-success', size: 24 },
@@ -104,14 +106,12 @@ function RecoveryStatusOverview({
 }) {
   const { t } = useTranslation();
   const { width, fontScale } = useWindowDimensions();
-  const [neutral, severe, mild, normal, favorable] = useCSSVariable([
+  const [neutral, normal, favorable] = useCSSVariable([
     '--color-text-secondary',
-    '--color-text-danger-subtle',
-    '--color-text-warning',
     '--color-text-info',
     '--color-text-success',
-  ]) as [string, string, string, string, string];
-  const colors = [neutral, severe, mild, normal, favorable, favorable];
+  ]) as [string, string, string];
+  const colors = [neutral, neutral, neutral, normal, favorable, favorable];
   const effectiveWidth = (availableWidth ?? width) / fontScale;
   const columns =
     effectiveWidth >= 342
@@ -189,6 +189,11 @@ export function RecoveryScoreMetrics({
 }) {
   const { t } = useTranslation();
   const locale = useAppLocale();
+  const temperatureUnit = useTemperatureUnit();
+  const temperatureUnitLabel =
+    temperatureUnit === 'fahrenheit'
+      ? t('sleep.fahrenheitUnit', { defaultValue: '°F' })
+      : t('sleep.celsiusUnit', { defaultValue: '°C' });
   const fixed = day?.morning.state === 'fixed' ? day.morning.point : undefined;
   const inputs = recoveryMeasurementInputs(day);
   const latest =
@@ -253,9 +258,12 @@ export function RecoveryScoreMetrics({
           : undefined;
       const lateValue = late ? normalize(latest?.[key]) : undefined;
       const format = (number: number) => {
-        const output = formatLocalizedNumber(number, {
-          maximumFractionDigits: 1,
-        });
+        const output = formatLocalizedNumber(
+          key === 'wrist'
+            ? convertTemperature(number, temperatureUnit)
+            : number,
+          { maximumFractionDigits: 1 }
+        );
         switch (key) {
           case 'hrv':
             return t('dailyScores.measurementMs', {
@@ -268,9 +276,10 @@ export function RecoveryScoreMetrics({
               value: output,
             });
           case 'wrist':
-            return t('dailyScores.measurementCelsius', {
-              defaultValue: '{{value}} °C',
+            return t('dailyScores.measurementTemperature', {
+              defaultValue: '{{value}} {{unit}}',
               value: output,
+              unit: temperatureUnitLabel,
             });
           case 'resp':
             return t('dailyScores.measurementBreaths', {

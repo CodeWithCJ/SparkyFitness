@@ -49,7 +49,15 @@ jest.mock('recharts', () => ({
 
 type RecoveryQuery = ReturnType<typeof useRecoveryV4>;
 type RecoveryData = NonNullable<RecoveryQuery['data']>;
-const point: RecoveryData['rows'][number] = {
+type RecoveryRow = RecoveryData['rows'][number];
+const historical = {
+  state: 'historical',
+  score: null,
+  fixedAt: null,
+  readyAt: null,
+} satisfies RecoveryRow['morning'];
+
+const point = {
   date: '2000-01-03',
   score: 0,
   status: 'ok',
@@ -69,7 +77,7 @@ const point: RecoveryData['rows'][number] = {
     resp: 14.5,
     spo2: 0.96,
   },
-};
+} satisfies NonNullable<RecoveryRow['morning']['point']>;
 
 function successfulRecoveryQuery(
   rows: RecoveryData['rows'],
@@ -94,12 +102,7 @@ it('keeps a zero score and labels recalculated history', () => {
   mockRecoveryData([
     {
       ...point,
-      morning: {
-        state: 'historical',
-        score: null,
-        fixedAt: null,
-        readyAt: null,
-      },
+      morning: historical,
     },
   ]);
   render(<RecoveryV4Panel end={point.date} userId="test-user" />);
@@ -122,7 +125,7 @@ it.each([
 ] as const)(
   'uses the fixed morning in the %i-day history when %s returns it first',
   (days, fixedResponse) => {
-    const earlier = { ...point, date: '2000-01-02' };
+    const earlier = { ...point, date: '2000-01-02', morning: historical };
     const provisional: RecoveryData['rows'][number] = {
       ...point,
       score: 32,
@@ -190,7 +193,7 @@ it.each([
 );
 
 it('keeps the morning score and measurements when expanded history fails', () => {
-  const recent = mockRecoveryData([point]);
+  const recent = mockRecoveryData([{ ...point, morning: historical }]);
   jest
     .mocked(useRecoveryV4)
     .mockImplementation((_end, days) =>
@@ -283,7 +286,7 @@ it('keeps the fixed score from another range and uses the freshest recalculation
 
 it('shows only the saved night inputs when later data differs and labels mixed history', () => {
   mockRecoveryData([
-    { ...point, date: '2000-01-01' },
+    { ...point, date: '2000-01-01', morning: historical },
     {
       ...point,
       date: '2000-01-02',

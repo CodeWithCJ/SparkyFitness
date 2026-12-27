@@ -1,7 +1,7 @@
-import { z } from 'zod';
 import {
   adaptiveTdeeRangeResponseSchema,
-  recoveryNightInputsSchema,
+  recoveryV4ResponseSchema,
+  type RecoveryV4Response,
   type AdaptiveTdeeRangeResponse,
   type DailyScoresRangeResponse,
   type DailyScoresResponse,
@@ -115,33 +115,23 @@ export const fetchDailyScoresRange = (
     operation: 'fetch daily scores range',
   });
 
-// The app displays both the saved morning and the latest calculation.
-const recoveryScore = z.number().min(0).max(100).nullable();
-const recoveryPointMeasurements = z.object({
-  source: z.string().nullable().optional(),
-  nightInputs: recoveryNightInputsSchema.optional(),
-});
-const morningRecoveryResponseSchema = z.object({
-  rows: z
-    .array(
-      recoveryPointMeasurements.extend({
-        date: z.iso.date(),
-        score: recoveryScore,
-        status: z.enum(['ok', 'learning', 'noData']).optional(),
-        morning: z.object({
-          state: z.enum(['fixed', 'provisional', 'historical']),
-          score: recoveryScore,
-          fixedAt: z.iso.datetime({ offset: true }).nullable(),
-          point: recoveryPointMeasurements.optional(),
-        }),
-      })
-    )
-    .max(30),
-});
+type RecoveryRow = RecoveryV4Response['rows'][number];
+type Morning = RecoveryRow['morning'];
 
-export type MorningRecoveryDay = z.infer<
-  typeof morningRecoveryResponseSchema
->['rows'][number];
+// Dashboard and details only depend on this subset of the shared response.
+export type MorningRecoveryDay = Pick<
+  RecoveryRow,
+  'date' | 'score' | 'nightInputs'
+> &
+  Partial<
+    Pick<RecoveryRow, 'source' | 'status' | 'missing' | 'referenceNights'>
+  > & {
+    morning: Pick<Morning, 'state' | 'score' | 'fixedAt'> & {
+      point?: Partial<
+        Pick<NonNullable<Morning['point']>, 'source' | 'nightInputs'>
+      >;
+    };
+  };
 
 export async function fetchMorningRecovery(
   end: string,
@@ -157,7 +147,7 @@ export async function fetchMorningRecovery(
       logResponseBody: false,
       signal,
     });
-    return morningRecoveryResponseSchema.parse(response).rows;
+    return recoveryV4ResponseSchema.parse(response).rows;
   } catch (error) {
     if (error instanceof ApiError && error.statusCode === 404) return null;
     throw error;

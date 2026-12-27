@@ -107,3 +107,35 @@ it('does not pick up a new candidate after shutdown begins', async () => {
   expect(finalize).toHaveBeenCalledTimes(1);
   expect(getSystemClient).toHaveBeenCalledTimes(1);
 });
+
+it('groups failures by a safe reason without including database messages or account IDs', async () => {
+  const { runRecoveryV4MorningJob } =
+    await import('../services/recoveryV4MorningJob.js');
+  query.mockResolvedValueOnce({ rows: [first, second] });
+  finalize.mockRejectedValue(
+    Object.assign(new Error('Sensitive details'), {
+      code: '42501',
+      detail: first.user_id,
+    })
+  );
+  await runRecoveryV4MorningJob();
+  expect(log).toHaveBeenCalledExactlyOnceWith(
+    'warn',
+    '[CRON] Recovery V4 morning finalization failed for 2 candidate(s): database permission denied.'
+  );
+});
+
+it('classifies a failed candidate scan without disclosing database details', async () => {
+  const { runRecoveryV4MorningJob } =
+    await import('../services/recoveryV4MorningJob.js');
+  query.mockRejectedValueOnce(
+    Object.assign(new Error(first.user_id), { code: '42P01' })
+  );
+  await runRecoveryV4MorningJob();
+  expect(release).toHaveBeenCalledOnce();
+  expect(finalize).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledExactlyOnceWith(
+    'error',
+    '[CRON] Recovery V4 morning candidate scan failed: database table missing.'
+  );
+});

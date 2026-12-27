@@ -40,8 +40,10 @@ import {
   morningRecoverySubLabel,
   recoverySubLabel,
   recoveryTitle,
+  shouldShowWeeklyRecovery,
   sleepAssessment,
   strainSubLabel,
+  weeklyRecoveryWarning,
   type DailyScoreTone,
 } from '../utils/dailyScoreCopy';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -240,22 +242,11 @@ const WeeklyRecoveryDetails: React.FC<WeeklyRecoveryDetailsProps> = ({
           />
         );
       })}
-      {recovery.readiness.warnings?.includes('respiration') ? (
-        <Text className="text-sm text-text-secondary mb-2">
-          {t('exerciseStatistics.fitness.trendWarning.respiration', {
-            defaultValue:
-              'Your breathing rate last night was well above your usual. This limits the 7-night score.',
-          })}
+      {recovery.readiness.warnings?.map((warning) => (
+        <Text key={warning} className="text-sm text-text-secondary mb-2">
+          {weeklyRecoveryWarning(t, warning)}
         </Text>
-      ) : null}
-      {recovery.readiness.warnings?.includes('skinTemperature') ? (
-        <Text className="text-sm text-text-secondary mb-2">
-          {t('exerciseStatistics.fitness.trendWarning.skinTemperature', {
-            defaultValue:
-              'Your skin temperature has been well above your usual two nights running. This limits the 7-night score.',
-          })}
-        </Text>
-      ) : null}
+      ))}
       {recovery.readiness.overreachingPattern ? (
         <Text className="text-sm text-text-secondary mb-2">
           {t('exerciseStatistics.fitness.overreaching', {
@@ -318,7 +309,12 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const [weeklyOpen, setWeeklyOpen] = useState(false);
   const numberOfDays = trendRange === '7d' ? 7 : 30;
   const morning = useMorningRecovery(date, 7, tab === 'recovery');
-  const useLegacyRecovery = morning.isFuture || morning.isUnsupported;
+  const morningDay = morning.rows?.find((row) => row.date === date);
+  const useLegacyRecovery = shouldShowWeeklyRecovery(
+    scores?.recovery.score ?? null,
+    morningDay,
+    morning
+  );
   const useMorningTrend = tab === 'recovery' && !useLegacyRecovery;
   const expandedMorning = useMorningRecovery(
     date,
@@ -326,7 +322,6 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     useMorningTrend && trendRange === '30d'
   );
   const morningHistory = trendRange === '7d' ? morning : expandedMorning;
-  const morningDay = morning.rows?.find((row) => row.date === date);
   const snapshot =
     morningDay?.morning.state === 'fixed'
       ? morningDay.morning.point

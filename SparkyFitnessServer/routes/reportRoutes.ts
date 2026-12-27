@@ -6,7 +6,7 @@ import express, {
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import {
-  finalizeNativeRecoveryV4,
+  getLatestAppleHealthNight,
   getNativeRecoveryV4,
 } from '../services/recoveryV4Service.js';
 import reportService from '../services/reportService.js';
@@ -17,6 +17,8 @@ import {
   DAILY_SCORES_RANGE_MAX_DAYS,
   daysBetween,
   isDayString,
+  latestAppleHealthNightSchema,
+  recoveryV4ResponseSchema,
   MAX_TRAINING_CALENDAR_DAYS,
   trainingCalendarQuerySchema,
   trainingConsistencyQuerySchema,
@@ -55,6 +57,17 @@ const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 // A range scores up to a month of days, so it gets a smaller budget.
 const dailyScoresRangeRateLimiter = createUserRateLimiter(20, 60_000);
 const recoveryV4RateLimiter = createUserRateLimiter(20, 60_000);
+const appleHealthNightRateLimiter = createUserRateLimiter(20, 60_000);
+
+function isReportOwner(req: Request, targetUserId: string) {
+  return (
+    req.authenticatedUserId === req.userId &&
+    (!req.originalUserId || req.originalUserId === req.authenticatedUserId) &&
+    targetUserId === req.authenticatedUserId &&
+    !req.isImpersonatedSession
+  );
+}
+
 /**
  * @swagger
  * /reports:
@@ -519,81 +532,77 @@ router.get('/recovery-v4', authenticate, async (req, res, next) => {
   }
   try {
     if (!(await ensureReportsPermission(req, res, targetUserId))) return;
-    const ownerView =
-      req.authenticatedUserId === req.userId &&
-      targetUserId === req.authenticatedUserId &&
-      !req.isImpersonatedSession;
     const result = await getNativeRecoveryV4(targetUserId, days, end, {
-      ownerView,
-      mayFinalize: ownerView && !req.apiKeyReadOnly,
+      ownerView: isReportOwner(req, targetUserId),
     });
     if (!result) {
       return res
         .status(400)
         .json({ error: 'End date cannot be in the future.' });
     }
-    return res.json(result);
+    return res.json(recoveryV4ResponseSchema.parse(result));
   } catch (error) {
     next(error);
   }
 });
 /**
  * @swagger
- * /reports/recovery-v4/finalize:
- *   post:
- *     summary: Save the current owner's ready Recovery V4 morning result once
+ * /reports/apple-health-night:
+ *   get:
+ *     summary: Get the owner's latest Apple Health night in an inclusive date range
  *     tags: [AI & Insights]
  *     security:
  *       - cookieAuth: []
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [date]
- *             properties:
- *               date: { type: 'string', format: 'date' }
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: end
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
  *     responses:
  *       200:
- *         description: Fixed or provisional status and optional readiness time.
+ *         description: Latest Apple Health wake date and measurements, or null.
  *       400:
- *         description: The requested wake day must be the current local day.
+ *         description: Invalid or reversed date range.
  *       403:
- *         description: Only the authenticating diary owner may finalize.
+ *         description: Apple Health measurements are only available to the owner.
  */
-// codeql[js/missing-rate-limiting] recoveryV4RateLimiter is the user-scoped limiter.
-router.post('/recovery-v4/finalize', authenticate, async (req, res, next) => {
+// codeql[js/missing-rate-limiting] appleHealthNightRateLimiter is the user-scoped limiter.
+router.get('/apple-health-night', authenticate, async (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   const actorId = req.authenticatedUserId;
   if (!actorId)
     return res.status(401).json({ error: 'Authentication required.' });
-  if (req.userId !== actorId || req.isImpersonatedSession || req.apiKeyReadOnly)
+  const query = z
+    .object({
+      start: z.string().refine(isDayString),
+      end: z.string().refine(isDayString),
+      userId: z.uuid().optional(),
+    })
+    .safeParse(req.query);
+  if (!query.success || query.data.start > query.data.end)
+    return res.status(400).json({ error: 'Invalid report date range.' });
+  const { start, end, userId } = query.data;
+  if (!isReportOwner(req, userId ?? actorId))
     return res
       .status(403)
-      .json({ error: 'Only the diary owner may finalize Recovery V4.' });
-
-  const retryAfter = recoveryV4RateLimiter.hit(actorId);
+      .json({ error: 'Only the owner can view Apple Health measurements.' });
+  const retryAfter = appleHealthNightRateLimiter.hit(actorId);
   if (retryAfter > 0) {
     res.set('Retry-After', String(retryAfter));
     return res
       .status(429)
       .json({ error: 'Too many requests. Please try again later.' });
   }
-  const input = z
-    .strictObject({ date: z.string().refine(isDayString) })
-    .safeParse(req.body);
-  if (!input.success || Object.keys(req.query).length)
-    return res
-      .status(400)
-      .json({ error: 'A valid local wake date is required.' });
   try {
-    const result = await finalizeNativeRecoveryV4(actorId, input.data.date);
-    if (!result)
-      return res
-        .status(400)
-        .json({ error: 'Only the current local day can be finalized.' });
-    return res.json(result);
+    const night = await getLatestAppleHealthNight(actorId, start, end);
+    return res.json(latestAppleHealthNightSchema.parse(night));
   } catch (error) {
     next(error);
   }

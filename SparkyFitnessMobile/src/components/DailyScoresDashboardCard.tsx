@@ -10,7 +10,11 @@ import { useCSSVariable } from 'uniwind';
 import type { CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { dailyScoreStage, type DailyScoresResponse } from '@workspace/shared';
+import {
+  dailyScoreStage,
+  sourceDisplayName,
+  type DailyScoresResponse,
+} from '@workspace/shared';
 
 import Icon from './Icon';
 import DailyScoreSummary from './DailyScoreSummary';
@@ -27,6 +31,7 @@ import {
   morningRecoverySubLabel,
   recoverySubLabel,
   recoveryTitle,
+  shouldShowWeeklyRecovery,
   sleepAssessment,
   strainSubLabel,
   type DailyScoreTone,
@@ -58,12 +63,23 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   const strainColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.strain) as string;
   const sleepColor = useCSSVariable(DAILY_SCORE_COLOR_VARS.sleep) as string;
   const { recovery, strain, sleep } = scores;
-  const useLegacyRecovery = morning.isFuture || morning.isUnsupported;
-  const morningDay = useLegacyRecovery
-    ? undefined
-    : morning.rows?.find((row) => row.date === scores.date);
+  const morningDay = morning.rows?.find((row) => row.date === scores.date);
+  const useLegacyRecovery = shouldShowWeeklyRecovery(
+    recovery.score,
+    morningDay,
+    morning
+  );
   const morningScore = morningRecoveryScore(morningDay);
   const morningLabel = morningRecoverySubLabel(t, morningDay, morning);
+
+  const sleepSource =
+    sleep.score === null
+      ? null
+      : sleep.scoreSource === 'device'
+        ? sleep.source
+          ? sourceDisplayName(sleep.source)
+          : t('dailyScores.device', { defaultValue: 'Your device' })
+        : t('dailyScores.sparkyScore', { defaultValue: 'Sparky score' });
 
   const { width, fontScale } = useWindowDimensions();
   const [contentWidth, setContentWidth] = useState(0);
@@ -140,6 +156,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
 
       <View className={inline ? 'flex-row gap-1' : 'gap-1'}>
         {cards.map((card) => {
+          const source = card.key === 'sleep' ? sleepSource : null;
           const stage = dailyScoreStage(card.value, card.key);
           const stageText =
             stage === null
@@ -173,7 +190,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
                     : `${t('dailyScores.scoreOutOf100', {
                         defaultValue: '{{score}} out of 100',
                         score: formatLocalizedNumber(Math.round(card.value)),
-                      })}, ${card.sub}, ${stageDescription}`,
+                      })}, ${card.sub}, ${stageDescription}${source ? `, ${source}` : ''}`,
               }}
               className={`min-h-11 min-w-0 rounded-xl border border-border-subtle px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1' : ''}`}
             >
@@ -190,6 +207,13 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
                 vertical={inline}
                 navigable={!inline && Boolean(onPressDetails)}
               />
+              {source && (
+                <Text
+                  className={`mt-1 text-xs text-text-secondary ${inline ? 'text-center' : ''}`}
+                >
+                  {source}
+                </Text>
+              )}
               {stage !== null && (
                 <View
                   importantForAccessibility="no-hide-descendants"
@@ -218,10 +242,16 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
         })}
       </View>
       <RecoveryScoreMetrics
-        day={morningDay}
+        day={useLegacyRecovery ? undefined : morningDay}
         availableWidth={availableWidth}
         onOpen={onPressDetails ? () => onPressDetails('recovery') : undefined}
       />
+      <Text className="mt-1 text-xs text-text-secondary">
+        {t('dailyScores.disclaimer', {
+          defaultValue:
+            'Each score is measured against your own history. A guide, not a medical measurement.',
+        })}
+      </Text>
     </View>
   );
 };

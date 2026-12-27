@@ -117,14 +117,19 @@ test('explains a warning cap and the overreaching pattern', () => {
       data={response({
         score: 69,
         level: 'moderate',
-        warnings: ['skinTemperature'],
+        warnings: ['skinTemperature', 'respiration'],
         overreachingPattern: true,
       })}
       isLoading={false}
       isError={false}
     />
   );
-  expect(screen.getByText(/two nights running/)).toBeTruthy();
+  expect(
+    screen.getByText(/two nights running.*it is not a diagnosis/)
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/breathing rate.*it is not a diagnosis/)
+  ).toBeTruthy();
   expect(screen.getByText(/sign of overreaching/)).toBeTruthy();
 });
 

@@ -128,7 +128,11 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
                 : t(
                     'fitnessFatigue.trendWarning.skinTemperature',
                     'Your skin temperature has been well above your usual two nights running. This limits the 7-night score.'
-                  )}
+                  )}{' '}
+              {t(
+                'fitnessFatigue.trendWarningDisclaimer',
+                'It is not a diagnosis.'
+              )}
             </p>
           ))}
           {readiness.overreachingPattern ? (

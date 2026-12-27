@@ -190,17 +190,28 @@ describe('native Recovery V4', () => {
   });
 });
 
-it('retains the independent Apple Health observation when Garmin supplies the score', () => {
-  const end = '2024-02-29';
-  const [point] = calculateNativeRecoveryV4(end, 1, [
-    { date: end, source: 'HealthKit', hrv: 64, rhr: 49, sleepMinutes: 420 },
-    { date: end, source: 'Garmin', hrv: 55, rhr: 54, sleepMinutes: 430 },
-  ]);
-  expect(point?.source).toBe('Garmin');
-  expect(point?.appleHealthNight).toEqual({
-    hrv: 64,
-    rhr: 49,
-    sleepMinutes: 420,
-    wrist: null,
+it('distinguishes a resting-heart-rate-only night from a missing sync', () => {
+  const withings = night(0, { source: 'Withings', hrv: null });
+  expect(lastScore([withings])).toMatchObject({
+    source: 'Withings',
+    status: 'noData',
+    score: null,
+    missing: ['hrv'],
+    measurements: { hrv: null, rhr: 48 },
+  });
+  expect(lastScore([])).toMatchObject({
+    source: null,
+    status: 'noData',
+    score: null,
+    missing: ['sleep', 'hrv', 'rhr'],
+  });
+});
+
+it('is still learning after 28 nights including the trend buffer', () => {
+  expect(lastScore(history().slice(0, 28))).toMatchObject({
+    status: 'learning',
+    score: null,
+    referenceNights: 20,
+    missing: ['reference'],
   });
 });

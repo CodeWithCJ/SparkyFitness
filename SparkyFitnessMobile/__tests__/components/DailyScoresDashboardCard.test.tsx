@@ -12,6 +12,7 @@ import DailyScoresDashboardCard, {
 } from '../../src/components/DailyScoresDashboardCard';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { useMorningRecovery } from '../../src/hooks/useMorningRecovery';
+import { useTemperatureUnit } from '../../src/hooks/useTemperatureUnit';
 import { RecoveryScoreMetrics } from '../../src/components/DailyScoreMetrics';
 import { initializeI18n } from '../../src/localization/i18n';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
@@ -40,6 +41,10 @@ jest.mock('../../src/hooks/useDailyScores', () => ({
 
 jest.mock('../../src/hooks/useMorningRecovery', () => ({
   useMorningRecovery: jest.fn(),
+}));
+
+jest.mock('../../src/hooks/useTemperatureUnit', () => ({
+  useTemperatureUnit: jest.fn(() => 'celsius'),
 }));
 
 const legacyMorning = {
@@ -134,7 +139,13 @@ describe('DailyScoresView', () => {
     expect(screen.getByText('Strain')).toBeTruthy();
     expect(screen.getByTestId('daily-score-card-sleep')).toBeTruthy();
     expect(screen.getByText('Restorative')).toBeTruthy();
-    expect(screen.queryByText('Oura')).toBeNull();
+    expect(screen.getByText('Oura')).toBeTruthy();
+    expect(screen.getByText(/A guide, not a medical measurement/)).toBeTruthy();
+    expect(
+      screen.getByTestId('daily-score-card-sleep')
+    ).toHaveAccessibilityValue({
+      text: /Restorative.*Oura/,
+    });
     expect(screen.getByText('Details')).toBeTruthy();
     expect(screen.queryByText('Cardio')).toBeNull();
     expect(screen.queryByText('40 pts')).toBeNull();
@@ -338,6 +349,12 @@ describe('DailyScoresView', () => {
       const badge = screen.getByTestId(`vital-status-${status}`);
       expect(within(badge).getByTestId(`icon-${icon}`)).toBeTruthy();
     }
+    expect(screen.getByTestId('vital-status-resp-2').props.className).toContain(
+      'bg-control'
+    );
+    expect(
+      screen.getByTestId('vital-status-wrist-1').props.className
+    ).toContain('bg-control');
     fireEvent.press(
       screen.getByRole('button', { name: 'Open vital measurements' })
     );
@@ -455,9 +472,97 @@ describe('DailyScoresView', () => {
 
   it.each([
     ['historical', 'learning', 'Learning'],
-    ['historical', 'noData', 'No data'],
     ['provisional', 'learning', 'Learning'],
-  ] as const)('shows %s recovery with %s as %s', (state, status, label) => {
+  ] as const)(
+    'keeps %s recovery in learning when no weekly score exists',
+    (state, status, label) => {
+      render(
+        <DailyScoresView
+          scores={scores({
+            recovery: {
+              score: null,
+              status: 'learning',
+              readiness: {
+                score: null,
+                level: 'noData',
+                factors: {},
+                weakest: null,
+              },
+            },
+          })}
+          morning={{
+            ...legacyMorning,
+            isUnsupported: false,
+            rows: [
+              {
+                date: '2026-11-02',
+                score: null,
+                status,
+                morning: { state, score: null, fixedAt: null },
+              },
+            ],
+          }}
+        />
+      );
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+  );
+
+  it.each([
+    {
+      status: 'noData',
+      source: 'Withings',
+      missing: ['hrv'],
+      referenceNights: 0,
+    },
+    {
+      status: 'learning',
+      source: 'healthkit',
+      missing: ['reference'],
+      referenceNights: 20,
+    },
+  ] as const)(
+    'shows the 7-night score when morning recovery cannot score $source',
+    (night) => {
+      const { recovery } = scores();
+      render(
+        <DailyScoresView
+          scores={scores(
+            night.source === 'Withings'
+              ? {
+                  recovery: {
+                    ...recovery,
+                    readiness: {
+                      ...recovery.readiness,
+                      factors: { restingHeartRate: 80 },
+                    },
+                  },
+                }
+              : {}
+          )}
+          morning={{
+            ...legacyMorning,
+            isUnsupported: false,
+            rows: [
+              {
+                ...night,
+                missing: [...night.missing],
+                date: '2026-11-02',
+                score: null,
+                morning: { state: 'provisional', score: null, fixedAt: null },
+              },
+            ],
+          }}
+        />
+      );
+      const card = within(screen.getByTestId('daily-score-card-recovery'));
+      expect(card.getByText('72')).toBeTruthy();
+      expect(card.getByText('7-night recovery')).toBeTruthy();
+      expect(card.queryByText('Morning recovery')).toBeNull();
+    }
+  );
+
+  it('waits for morning sync when no sleep source has arrived', () => {
     render(
       <DailyScoresView
         scores={scores()}
@@ -468,14 +573,52 @@ describe('DailyScoresView', () => {
             {
               date: '2026-11-02',
               score: null,
-              status,
-              morning: { state, score: null, fixedAt: null },
+              status: 'noData',
+              source: null,
+              missing: ['sleep', 'hrv', 'rhr'],
+              morning: { state: 'provisional', score: null, fixedAt: null },
             },
           ],
         }}
       />
     );
-    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.getByText('Awaiting data')).toBeTruthy();
+    expect(screen.queryByText('72')).toBeNull();
+  });
+
+  it('uses the temperature preference for both saved wrist measurements and their reference', () => {
+    jest.mocked(useTemperatureUnit).mockReturnValueOnce('fahrenheit');
+    render(
+      <RecoveryScoreMetrics
+        detailed
+        day={{
+          date: '2026-11-02',
+          source: 'healthkit',
+          score: 45,
+          morning: {
+            state: 'fixed',
+            score: 45,
+            fixedAt: null,
+            point: {
+              source: 'healthkit',
+              nightInputs: {
+                wakeAt: '2026-11-02T06:00:00Z',
+                sleepMinutes: 459,
+                hrv: 55,
+                rhr: 60,
+                wrist: 34.2,
+                resp: null,
+                spo2: null,
+                ranges: { wrist: { low: 33.2, high: 33.8 } },
+              },
+            },
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('93.6 °F')).toBeTruthy();
+    expect(screen.getByText('91.8 °F – 92.8 °F')).toBeTruthy();
+    expect(screen.getByText('Above usual range')).toBeTruthy();
   });
 
   it('reports a morning request failure without substituting the weekly score', () => {
@@ -489,7 +632,7 @@ describe('DailyScoresView', () => {
     expect(screen.queryByText('72')).toBeNull();
   });
 
-  it('shows the sleep assessment when Sparky supplies the score', () => {
+  it('labels the sleep assessment when Sparky supplies the score', () => {
     render(
       <DailyScoresView
         morning={legacyMorning}
@@ -508,7 +651,7 @@ describe('DailyScoresView', () => {
       />
     );
     expect(screen.getByText('Solid night')).toBeTruthy();
-    expect(screen.queryByText('Sparky score')).toBeNull();
+    expect(screen.getByText('Sparky score')).toBeTruthy();
   });
 });
 

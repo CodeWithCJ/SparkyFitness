@@ -11697,6 +11697,7 @@
       "respiration": "Your breathing rate last night was well above your usual. This limits the 7-night score.",
       "skinTemperature": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score."
     },
+    "trendWarningDisclaimer": "It is not a diagnosis.",
     "loadFailed": "Failed to load readiness and form.",
     "fitness": "Fitness",
     "fatigue": "Fatigue",
@@ -11820,7 +11821,8 @@
     "weeklyRecovery": {
       "title": "Recovery over the last 7 nights",
       "description": "This compares the last seven nights with your usual range. It provides context for your morning score.",
-      "outOf100": "Seven-night score · out of 100"
+      "outOf100": "Seven-night score · out of 100",
+      "shortTitle": "7-night score"
     },
     "loadFailed": "Failed to load daily scores.",
     "recovery": "Recovery",

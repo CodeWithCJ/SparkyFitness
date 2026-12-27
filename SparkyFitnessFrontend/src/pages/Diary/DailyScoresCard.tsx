@@ -8,6 +8,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   sourceDisplayName,
+  morningNeedsSevenNightFallback,
   todayInZone,
   dailyScoreStage,
   type DailyScoresResponse,
@@ -56,6 +57,7 @@ interface MorningRecovery {
   loading: boolean;
   failed?: boolean;
   future?: boolean;
+  useWeeklyIfAvailable?: boolean;
   inputs?: RecoveryMeasurements;
   latest?: RecoveryMeasurements;
 }
@@ -379,6 +381,9 @@ export const DailyScoresView = ({
     morningRecovery?.score != null ||
     morningRecovery?.status === 'learning' ||
     hasRecoveryReadings(morningRecovery?.inputs);
+  const showMorning =
+    morningRecovery != null &&
+    !(morningRecovery.useWeeklyIfAvailable && recovery.score !== null);
   const sleepMinutes = morningRecovery?.inputs?.sleepMinutes;
   const rw = recoveryWords(t, recovery);
   const sw = strainWords(t, strain);
@@ -415,22 +420,25 @@ export const DailyScoresView = ({
     {
       tone: 'recovery',
       icon: Heart,
-      title: morningRecovery
+      title: showMorning
         ? t('dailyScores.morningRecovery.title', 'Morning recovery')
         : t('dailyScores.recovery', 'Recovery'),
-      value: morningRecovery ? morningRecovery.score : recovery.score,
-      label: morningRecovery
+      value: showMorning ? morningRecovery.score : recovery.score,
+      label: showMorning
         ? morningLabel()
         : recovery.score === null
           ? rw.label
           : morningRecoveryAssessment(t, recovery.score),
-      qualifier:
-        morningRecovery?.state === 'provisional' &&
-        morningRecovery.score != null
+      qualifier: showMorning
+        ? morningRecovery.state === 'provisional' &&
+          morningRecovery.score !== null
           ? t('dailyScores.morningRecovery.provisional', 'Provisional')
+          : undefined
+        : recovery.score !== null
+          ? t('dailyScores.weeklyRecovery.shortTitle', '7-night score')
           : undefined,
       heading: t('dailyScores.recoveryContributors', 'Recovery contributors'),
-      metrics: !morningRecovery
+      metrics: !showMorning
         ? recoveryMetrics
         : sleepMinutes != null
           ? [
@@ -520,7 +528,7 @@ export const DailyScoresView = ({
               heading={c.heading}
               metrics={c.metrics}
               shortTitle={
-                c.tone === 'recovery' && morningRecovery
+                c.tone === 'recovery' && showMorning
                   ? t('dailyScores.recovery', 'Recovery')
                   : undefined
               }
@@ -531,7 +539,7 @@ export const DailyScoresView = ({
             />
           ))}
         </div>
-        {morningRecovery?.inputs && (
+        {showMorning && morningRecovery.inputs && (
           <RecoveryVitals
             overview
             inputs={morningRecovery.inputs}
@@ -554,7 +562,7 @@ export const DailyScoresView = ({
           breakdownTrigger.current.focus();
         }}
         sourceName={sourceName}
-        prioritizeMorning={Boolean(morningRecovery)}
+        prioritizeMorning={showMorning}
         visible={cards.map(({ tone }) => tone)}
         userId={userId}
       />
@@ -578,6 +586,7 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
   const state = overnight?.morning?.state;
   const value =
     state === 'fixed' ? overnight?.morning?.score : overnight?.score;
+  const useWeeklyIfAvailable = morningNeedsSevenNightFallback(overnight, value);
 
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
@@ -601,6 +610,7 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
                 score: value ?? null,
                 state,
                 status: overnight?.status,
+                useWeeklyIfAvailable,
                 loading: morning.isLoading,
                 failed: morning.isError,
                 inputs:

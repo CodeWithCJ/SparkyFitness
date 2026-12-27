@@ -9,6 +9,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { convertTemperature } from '@workspace/shared';
 import type { RecoveryMeasurements } from '@/hooks/Reports/useRecoveryV4';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { cn } from '@/lib/utils';
@@ -36,7 +37,7 @@ export default function RecoveryMeasurements({
   onOpen,
 }: Props) {
   const { t, i18n } = useTranslation();
-  const { formatDate } = usePreferences();
+  const { formatDate, temperatureUnit } = usePreferences();
   const heading = useId();
   const Heading = overview ? 'h4' : 'h3';
   const formatter = new Intl.NumberFormat(i18n?.language, {
@@ -62,7 +63,7 @@ export default function RecoveryMeasurements({
       icon: Thermometer,
       short: t('dailyScores.morningRecovery.wristShort', 'Wrist temp.'),
       label: t('dailyScores.recoveryV4.fields.wrist', 'Wrist temperature'),
-      unit: ' °C',
+      unit: temperatureUnit === 'fahrenheit' ? ' °F' : ' °C',
     },
     {
       key: 'resp',
@@ -196,6 +197,12 @@ export default function RecoveryMeasurements({
               ? latest?.dailyFallback?.[key]
               : undefined;
           const lateValue = lateFallback ? normalize(latest?.[key]) : undefined;
+          const formatNumber = (amount: number) =>
+            formatter.format(
+              key === 'wrist'
+                ? convertTemperature(amount, temperatureUnit)
+                : amount
+            );
           const format = (amount: number) =>
             key === 'sleepMinutes' && amount >= 60
               ? t('dailyScores.morningRecovery.sleepDurationCompact', {
@@ -203,7 +210,7 @@ export default function RecoveryMeasurements({
                   hours: formatter.format(Math.floor(amount / 60)),
                   minutes: formatter.format(Math.floor(amount % 60)),
                 })
-              : `${formatter.format(amount)}${unit}`;
+              : `${formatNumber(amount)}${unit}`;
           const dailyLabel = (date: string) =>
             t(
               'dailyScores.morningRecovery.dailyAverage',
@@ -288,7 +295,7 @@ export default function RecoveryMeasurements({
               )}
               {overview && inputs?.ranges && band && (
                 <p className="hidden text-xs tabular-nums text-muted-foreground @min-[40rem]/vitals:block">
-                  {formatter.format(band.low)}–{formatter.format(band.high)}
+                  {formatNumber(band.low)}–{formatNumber(band.high)}
                   {unit}
                 </p>
               )}

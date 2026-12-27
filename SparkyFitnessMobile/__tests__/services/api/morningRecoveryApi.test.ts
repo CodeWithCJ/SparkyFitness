@@ -8,14 +8,33 @@ jest.mock('../../../src/services/api/apiClient', () => ({
 
 const mockApiFetch = jest.mocked(apiFetch);
 
+const point = {
+  date: '2026-11-02',
+  score: 40,
+  status: 'ok',
+  core: 40,
+  sleepLoss: null,
+  vitalLoss: 0,
+  feelingDelta: 0,
+  referenceNights: 38,
+  source: 'HealthKit',
+  missing: [],
+};
+
+const response = (rows: unknown[]) => ({ end: point.date, days: 7, rows });
+
 describe('fetchMorningRecovery', () => {
   it('reads the requested day and keeps the original fixed score', async () => {
     const row = {
-      date: '2026-11-02',
-      score: 40,
-      morning: { state: 'fixed', score: 38, fixedAt: '2026-11-02T08:30:00Z' },
+      ...point,
+      morning: {
+        state: 'fixed',
+        score: 38,
+        fixedAt: '2026-11-02T08:30:00Z',
+        readyAt: null,
+      },
     };
-    mockApiFetch.mockResolvedValueOnce({ rows: [row] });
+    mockApiFetch.mockResolvedValueOnce(response([row]));
     await expect(fetchMorningRecovery('2026-11-02', 7)).resolves.toEqual([row]);
     expect(mockApiFetch).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -32,12 +51,17 @@ describe('fetchMorningRecovery', () => {
 
   it('keeps the learning status when there is no calculated score yet', async () => {
     const row = {
-      date: '2026-11-02',
+      ...point,
       score: null,
       status: 'learning',
-      morning: { state: 'historical', score: null, fixedAt: null },
+      morning: {
+        state: 'historical',
+        score: null,
+        fixedAt: null,
+        readyAt: null,
+      },
     };
-    mockApiFetch.mockResolvedValueOnce({ rows: [row] });
+    mockApiFetch.mockResolvedValueOnce(response([row]));
     await expect(fetchMorningRecovery('2026-11-02', 7)).resolves.toEqual([row]);
   });
 
@@ -54,18 +78,18 @@ describe('fetchMorningRecovery', () => {
       dailyFallback: { resp: { date: '2026-11-01' } },
     };
     const row = {
-      date: '2026-11-02',
-      score: 40,
+      ...point,
       source: 'HealthKit',
       nightInputs: { ...savedInputs, spo2: 97 },
       morning: {
         state: 'fixed',
         score: 38,
         fixedAt: '2026-11-02T08:30:00Z',
-        point: { source: 'HealthKit', nightInputs: savedInputs },
+        readyAt: null,
+        point: { ...point, score: 38, nightInputs: savedInputs },
       },
     };
-    mockApiFetch.mockResolvedValueOnce({ rows: [row] });
+    mockApiFetch.mockResolvedValueOnce(response([row]));
     await expect(fetchMorningRecovery('2026-11-02', 7)).resolves.toEqual([row]);
   });
 
@@ -76,15 +100,20 @@ describe('fetchMorningRecovery', () => {
   });
 
   it('rejects malformed or out-of-range scores', async () => {
-    mockApiFetch.mockResolvedValueOnce({
-      rows: [
+    mockApiFetch.mockResolvedValueOnce(
+      response([
         {
-          date: '2026-11-02',
+          ...point,
           score: 120,
-          morning: { state: 'provisional', score: 120, fixedAt: null },
+          morning: {
+            state: 'provisional',
+            score: 120,
+            fixedAt: null,
+            readyAt: null,
+          },
         },
-      ],
-    });
+      ])
+    );
     await expect(fetchMorningRecovery('2026-11-02', 7)).rejects.toThrow();
   });
 });

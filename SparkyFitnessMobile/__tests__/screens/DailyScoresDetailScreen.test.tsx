@@ -376,13 +376,16 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText('Recalculated')).toBeTruthy();
   });
 
-  it('distinguishes a historical day still building its reference', () => {
+  it('keeps the existing 7-night score when 28 nights are insufficient for morning recovery', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       rows: [
         {
           date: '2026-11-02',
           score: null,
           status: 'learning',
+          source: 'healthkit',
+          referenceNights: 20,
+          missing: ['reference'],
           morning: { state: 'historical', score: null, fixedAt: null },
         },
       ],
@@ -397,7 +400,35 @@ describe('DailyScoresDetailScreen', () => {
         route={{ ...props.route, params: { date: '2026-11-02' } }}
       />
     );
-    expect(screen.getByText('Learning')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '7-night recovery' })).toBeTruthy();
+    expect(screen.getByText('97')).toBeTruthy();
+    expect(screen.queryByText('Learning')).toBeNull();
+    expect(useDailyScoresRange).toHaveBeenLastCalledWith('2026-11-02', 7, true);
+  });
+
+  it('keeps weekly breathing and temperature warnings descriptive', () => {
+    const scores = sampleScores();
+    jest.mocked(useDailyScores).mockReturnValue({
+      scores: {
+        ...scores,
+        recovery: {
+          ...scores.recovery,
+          readiness: {
+            ...scores.recovery.readiness,
+            warnings: ['respiration', 'skinTemperature'],
+          },
+        },
+      },
+      isLoading: false,
+      isError: false,
+    });
+    render(<DailyScoresDetailScreen {...props} />);
+    expect(
+      screen.getByText(/Your breathing rate .* it is not a diagnosis/)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/Your skin temperature .* it is not a diagnosis/)
+    ).toBeTruthy();
   });
 
   it('reveals fixed and recalculated daily values without requiring a chart gesture', () => {

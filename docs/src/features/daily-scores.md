@@ -36,7 +36,7 @@ The score is provisional while sleep data syncs. The server can fix it at least 
 
 ## Recovery over the last 7 nights
 
-This trend appears in the recovery details and exercise reports. It is also shown as a clearly labelled fallback when connected to an older server.
+This trend appears in the recovery details and exercise reports. When a seven-night score is available, the overview labels it as a fallback on older servers, while Morning Recovery is learning, or when the synced night lacks HRV or resting heart rate. While sleep data is still syncing, the morning card can show that it is awaiting data.
 
 | Part | Weight | Judged against |
 | --- | --- | --- |

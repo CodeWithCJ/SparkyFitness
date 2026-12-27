@@ -18,7 +18,10 @@ import sleepRepository, {
   deleteSleepEntry,
   deleteSleepStageEventsByEntryId,
 } from '../models/sleepRepository.js';
-import { getRecoveryV4Nights } from '../models/recoveryV4Repository.js';
+import {
+  getLatestAppleHealthObservations,
+  getRecoveryV4Nights,
+} from '../models/recoveryV4Repository.js';
 import { processSleepEntry } from '../services/measurementService.js';
 
 const userId = randomUUID();
@@ -156,6 +159,32 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
 
     await importStages(changed, 42);
     expect(await night()).toMatchObject({ hrv: 42, sleepMinutes: 480 });
+  });
+
+  it('limits the Apple Health lookup to the last matching night in the requested period', async () => {
+    await importStages(stages);
+    const lookup = (start: string, end: string) =>
+      withFixedActor(userId, () =>
+        getLatestAppleHealthObservations(userId, start, end)
+      );
+    const inserted = await db.query<{ id: string }>(
+      `INSERT INTO public.sleep_entries
+         (user_id, entry_date, source, bedtime, wake_time, duration_in_seconds)
+       VALUES ($1, '2026-03-03', 'HealthKit', '2026-03-03T06:00Z', '2026-03-03T06:00:15Z', 15),
+              ($1, '2026-03-04', 'Garmin', '2026-03-03T22:00Z', '2026-03-04T06:00Z', 28800) RETURNING id`,
+      [userId]
+    );
+    try {
+      expect(await lookup(addDays(day, -1825), addDays(day, 2))).toMatchObject([
+        { date: day, hrv: 48, rhr: 51, sleepMinutes: 480 },
+      ]);
+      expect(await lookup(addDays(day, -1825), addDays(day, -1))).toEqual([]);
+    } finally {
+      await db.query(
+        'DELETE FROM public.sleep_entries WHERE user_id = $1 AND id = ANY($2::uuid[])',
+        [userId, inserted.rows.map(({ id }) => id)]
+      );
+    }
   });
 
   it('rolls back both stages and biometrics when storing the merged totals fails', async () => {

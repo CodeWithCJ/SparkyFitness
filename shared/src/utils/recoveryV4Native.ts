@@ -18,13 +18,6 @@ export interface NativeRecoveryNight {
   focus?: number | null;
 }
 
-interface NightObservation {
-  sleepMinutes: number;
-  hrv: number | null;
-  rhr: number | null;
-  wrist: number | null;
-}
-
 export interface NativeRecoveryPoint {
   date: string;
   score: number | null;
@@ -33,7 +26,6 @@ export interface NativeRecoveryPoint {
   sleepLoss: number | null;
   vitalLoss: number;
   feelingDelta: number;
-  appleHealthNight?: NightObservation;
   referenceNights: number;
   source: string | null;
   missing: string[];
@@ -324,19 +316,6 @@ export function calculateNativeRecoveryV4(
         source: night?.source ?? null,
         missing: [],
       };
-      const appleNight = [...sources.entries()]
-        .filter(([source]) => source.toLowerCase() === 'healthkit')
-        .map(([, byDate]) => byDate.get(date))
-        .filter((entry) => entry !== undefined)
-        .sort((a, b) => duration(b) - duration(a))[0];
-      if (appleNight) {
-        point.appleHealthNight = {
-          sleepMinutes: duration(appleNight),
-          hrv: within(appleNight.hrv, Number.MIN_VALUE, Infinity) ?? null,
-          rhr: within(appleNight.rhr, Number.MIN_VALUE, Infinity) ?? null,
-          wrist: vitalValue(appleNight, 'wrist') ?? null,
-        };
-      }
       if (!night) return { ...point, missing: ['sleep', 'hrv', 'rhr'] };
 
       const byDate = sources.get(night.source)!;

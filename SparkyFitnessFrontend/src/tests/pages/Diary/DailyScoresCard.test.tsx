@@ -6,11 +6,21 @@ import {
   within,
 } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import type { DailyScoresResponse } from '@workspace/shared';
-import { DailyScoresView } from '@/pages/Diary/DailyScoresCard';
+import {
+  addDays,
+  calculateNativeRecoveryV4,
+  todayInZone,
+  type DailyScoresResponse,
+} from '@workspace/shared';
+import DailyScoresCard, {
+  DailyScoresView,
+} from '@/pages/Diary/DailyScoresCard';
+import { useDailyScores } from '@/hooks/Reports/useReports';
+import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
 
+jest.mock('@/hooks/Reports/useReports', () => ({ useDailyScores: jest.fn() }));
 jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
-  useRecoveryV4: () => ({
+  useRecoveryV4: jest.fn(() => ({
     data: {
       rows: [
         {
@@ -30,10 +40,15 @@ jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
         },
       ],
     },
-  }),
+  })),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
-  usePreferences: () => ({ formatDate: String, formatTime: String }),
+  usePreferences: () => ({
+    formatDate: String,
+    formatTime: String,
+    timezone: 'UTC',
+    temperatureUnit: 'fahrenheit',
+  }),
 }));
 jest.mock('recharts', () => ({ ResponsiveContainer: () => null }));
 
@@ -483,12 +498,13 @@ it('shows a compact row of scores, reported vitals, and desktop contributions', 
           hrv: 46,
           rhr: 62,
           sleepMinutes: 404,
-          wrist: null,
+          wrist: 36.5,
           resp: 14.5,
           spo2: 96,
           ranges: {
             hrv: { low: 44, high: 59 },
             rhr: { low: 54, high: 60 },
+            wrist: { low: 36, high: 37 },
             spo2: { low: 97, high: 100 },
           },
           dailyFallback: { resp: { date: '2026-11-01' } },
@@ -503,13 +519,130 @@ it('shows a compact row of scores, reported vitals, and desktop contributions', 
     expect(column.parentElement).toHaveClass('grid-cols-3');
     expect(footer).toHaveClass('hidden', '@min-[48rem]/scores:block');
   }
-  expect(vitals.getAllByRole('term')).toHaveLength(4);
-  for (const label of ['46 ms', '62 bpm', '14.5 / min', '96%', 'Day avg.']) {
+  expect(vitals.getAllByRole('term')).toHaveLength(5);
+  for (const label of [
+    '46 ms',
+    '62 bpm',
+    '97.7 °F',
+    '96.8–98.6 °F',
+    '14.5 / min',
+    '96%',
+    'Day avg.',
+  ]) {
     expect(vitals.getByText(label)).toBeInTheDocument();
   }
-  expect(vitals.getByText('In range')).toHaveClass('sr-only');
+  expect(vitals.getAllByText('In range')).toHaveLength(2);
+  for (const range of vitals.getAllByText('In range'))
+    expect(range).toHaveClass('sr-only');
   fireEvent.click(vitals.getByRole('button', { name: 'Vitals' }));
   expect(
     screen.getByRole('tab', { name: 'Recovery', selected: true })
   ).toBeInTheDocument();
+});
+
+it.each([
+  { source: 'withings', hrv: null, nights: 40, status: 'noData' },
+  { source: 'garmin', hrv: 55, nights: 28, status: 'learning' },
+])(
+  'shows the 7-night score when $source has $nights nights and morning status $status',
+  ({ source, hrv, nights, status }) => {
+    const end = todayInZone('UTC');
+    const rows = calculateNativeRecoveryV4(
+      end,
+      7,
+      Array.from({ length: nights }, (_, index) => ({
+        date: addDays(end, -index),
+        source,
+        hrv,
+        rhr: 49,
+        sleepMinutes: 440,
+      }))
+    ).map(({ measurements, ...row }) => ({
+      ...row,
+      nightInputs: measurements && {
+        ...measurements,
+        wakeAt: `${row.date}T08:30:00Z`,
+      },
+    }));
+    expect(rows.at(-1)).toMatchObject({ status, score: null });
+    const result = data({ date: end });
+    jest.mocked(useDailyScores).mockReturnValueOnce({
+      data:
+        hrv == null
+          ? {
+              ...result,
+              recovery: {
+                ...result.recovery,
+                readiness: {
+                  ...result.recovery.readiness,
+                  factors: { restingHeartRate: 80, sleep: 75 },
+                },
+              },
+            }
+          : result,
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useDailyScores>);
+    jest.mocked(useRecoveryV4).mockReturnValueOnce({
+      data: { end, days: 7, rows },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useRecoveryV4>);
+    render(<DailyScoresCard date={end} userId="subject" />);
+    const recovery = within(screen.getByTestId('score-card-recovery'));
+    expect(recovery.getByText('72')).toBeVisible();
+    expect(
+      screen.queryByRole('region', { name: 'Vitals' })
+    ).not.toBeInTheDocument();
+    expect(
+      recovery.getByText('7-night score', { selector: 'span:not(.sr-only *)' })
+    ).toBeVisible();
+    fireEvent.click(
+      recovery.getByRole('button', { name: 'View Recovery breakdown' })
+    );
+    const detail = within(screen.getByRole('dialog'));
+    expect(detail.getByText('72')).toBeVisible();
+    expect(detail.getByText('Seven-night score · out of 100')).toBeVisible();
+  }
+);
+
+it('keeps the morning score pending until a sleep night arrives', () => {
+  const end = todayInZone('UTC');
+  const rows = calculateNativeRecoveryV4(end, 7, []);
+  jest.mocked(useDailyScores).mockReturnValueOnce({
+    data: data({ date: end }),
+    isLoading: false,
+    isError: false,
+  } as ReturnType<typeof useDailyScores>);
+  jest.mocked(useRecoveryV4).mockReturnValueOnce({
+    data: { end, days: 7, rows },
+    isLoading: false,
+    isError: false,
+  } as ReturnType<typeof useRecoveryV4>);
+  render(<DailyScoresCard date={end} userId="subject" />);
+  const recovery = within(screen.getByTestId('score-card-recovery'));
+  expect(recovery.getByText('Morning score pending')).toBeVisible();
+  expect(recovery.queryByText('72')).not.toBeInTheDocument();
+});
+
+it('labels breathing and skin temperature warnings as non-diagnostic in recovery details', () => {
+  const result = data();
+  render(
+    <DailyScoresView
+      data={{
+        ...result,
+        recovery: {
+          ...result.recovery,
+          readiness: {
+            ...result.recovery.readiness,
+            warnings: ['respiration', 'skinTemperature'],
+          },
+        },
+      }}
+    />
+  );
+  fireEvent.click(
+    screen.getByRole('button', { name: 'View Recovery breakdown' })
+  );
+  expect(screen.getAllByText(/It is not a diagnosis\./)).toHaveLength(2);
 });

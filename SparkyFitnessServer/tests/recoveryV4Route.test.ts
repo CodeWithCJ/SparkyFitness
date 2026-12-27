@@ -5,13 +5,13 @@ import express from 'express';
 
 const {
   getNativeRecoveryV4,
-  finalizeNativeRecoveryV4,
+  getLatestAppleHealthNight,
   canAccessUserData,
   owner,
   otherUser,
 } = vi.hoisted(() => ({
   getNativeRecoveryV4: vi.fn(),
-  finalizeNativeRecoveryV4: vi.fn(),
+  getLatestAppleHealthNight: vi.fn(),
   canAccessUserData: vi.fn(),
   owner: 'aaaabbbb-cccc-4ddd-8eee-ffff00001111',
   otherUser: 'bbbbcccc-dddd-4eee-8fff-000011112222',
@@ -19,7 +19,7 @@ const {
 
 vi.mock('../services/recoveryV4Service.js', () => ({
   getNativeRecoveryV4,
-  finalizeNativeRecoveryV4,
+  getLatestAppleHealthNight,
 }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
@@ -33,6 +33,7 @@ vi.mock('../middleware/authMiddleware.js', () => ({
     }
     req.userId = req.get('x-test-delegate') ? otherUser : owner;
     req.isImpersonatedSession = req.get('x-test-impersonation') === 'true';
+    if (req.get('x-test-original')) req.originalUserId = otherUser;
     req.apiKeyReadOnly = req.get('x-test-read-only') === 'true';
     req.authenticatedUserId = owner;
     next();
@@ -60,6 +61,7 @@ const point = {
   referenceNights: 38,
   source: 'HealthKit',
   missing: ['resp'],
+  morning: { state: 'historical', score: null, fixedAt: null, readyAt: null },
 };
 
 beforeEach(() => {
@@ -68,9 +70,7 @@ beforeEach(() => {
     days: 7,
     rows: [point],
   });
-  finalizeNativeRecoveryV4
-    .mockReset()
-    .mockResolvedValue({ state: 'fixed', readyAt: null });
+  getLatestAppleHealthNight.mockReset().mockResolvedValue(null);
   canAccessUserData.mockReset().mockResolvedValue(false);
 });
 
@@ -82,7 +82,6 @@ describe('native Recovery V4 report', () => {
     expect(response.body.rows[0]).toEqual(point);
     expect(getNativeRecoveryV4).toHaveBeenCalledWith(owner, 7, undefined, {
       ownerView: true,
-      mayFinalize: true,
     });
   });
 
@@ -94,7 +93,6 @@ describe('native Recovery V4 report', () => {
       .expect(200);
     expect(getNativeRecoveryV4).toHaveBeenCalledWith(owner, 90, '2024-02-29', {
       ownerView: true,
-      mayFinalize: true,
     });
   });
 
@@ -126,7 +124,6 @@ describe('native Recovery V4 report', () => {
       .expect(200);
     expect(getNativeRecoveryV4).toHaveBeenCalledWith(otherUser, 30, undefined, {
       ownerView: false,
-      mayFinalize: false,
     });
   });
 
@@ -142,43 +139,103 @@ describe('native Recovery V4 report', () => {
   });
 });
 
-describe('Recovery V4 morning finalization', () => {
-  const finalize = url + '/finalize';
-  it('only accepts the current diary context and forwards the expected date', async () => {
+it('leaves morning finalization to the scheduled job', async () => {
+  await request(app)
+    .post(url + '/finalize')
+    .set('x-test-actor', owner)
+    .send({ date: point.date })
+    .expect(404);
+});
+
+describe('latest Apple Health night', () => {
+  const appleUrl = '/api/reports/apple-health-night';
+  const range = { start: '2019-03-01', end: point.date };
+
+  it('uses one call across five years and strips internal fields', async () => {
+    const night = {
+      date: point.date,
+      measurements: { sleepMinutes: 432, hrv: 53, rhr: 47, wrist: null },
+    };
+    getLatestAppleHealthNight.mockResolvedValue({ ...night, userId: owner });
     const result = await request(app)
-      .post(finalize)
+      .get(appleUrl)
       .set('x-test-actor', owner)
-      .send({ date: point.date });
-    expect(result.status).toBe(200);
-    expect(result.body).toEqual({ state: 'fixed', readyAt: null });
-    expect(finalizeNativeRecoveryV4).toHaveBeenCalledWith(owner, point.date);
+      .set('x-test-read-only', 'true')
+      .query({ ...range, userId: owner })
+      .expect(200);
+    expect(result.headers['cache-control']).toBe('private, no-store');
+    expect(result.body).toEqual(night);
+    expect(getLatestAppleHealthNight).toHaveBeenCalledExactlyOnceWith(
+      owner,
+      range.start,
+      range.end
+    );
+    expect(getNativeRecoveryV4).not.toHaveBeenCalled();
   });
 
-  it.each(['x-test-delegate', 'x-test-impersonation', 'x-test-read-only'])(
-    'rejects a caller with %s',
-    async (header) => {
+  it('returns null when the selected period has no matching night', async () => {
+    const result = await request(app)
+      .get(appleUrl)
+      .set('x-test-actor', owner)
+      .query({ start: point.date, end: point.date })
+      .expect(200);
+    expect(result.body).toBeNull();
+  });
+
+  it('requires the real owner even when reports access is granted', async () => {
+    canAccessUserData.mockResolvedValue(true);
+    await request(app).get(appleUrl).query(range).expect(401);
+    await request(app)
+      .get(appleUrl)
+      .set('x-test-actor', owner)
+      .query({ ...range, userId: otherUser })
+      .expect(403);
+    for (const header of [
+      'x-test-delegate',
+      'x-test-impersonation',
+      'x-test-original',
+    ]) {
       await request(app)
-        .post(finalize)
+        .get(appleUrl)
         .set('x-test-actor', owner)
         .set(header, 'true')
-        .send({ date: point.date })
+        .query({ ...range, userId: owner })
         .expect(403);
-      expect(finalizeNativeRecoveryV4).not.toHaveBeenCalled();
     }
-  );
+    expect(getLatestAppleHealthNight).not.toHaveBeenCalled();
+  });
 
-  it('does not accept an alternate owner or a stale day', async () => {
+  it.each([
+    { start: '2023-02-29', end: point.date },
+    { end: point.date },
+    { start: '2025-01-01', end: point.date },
+  ])('rejects invalid input %s', async (query) => {
     await request(app)
-      .post(finalize)
+      .get(appleUrl)
       .set('x-test-actor', owner)
-      .send({ date: point.date, userId: otherUser })
+      .query(query)
       .expect(400);
-    expect(finalizeNativeRecoveryV4).not.toHaveBeenCalled();
-    finalizeNativeRecoveryV4.mockResolvedValue(null);
-    await request(app)
-      .post(finalize)
-      .set('x-test-actor', owner)
-      .send({ date: point.date })
-      .expect(400);
+    expect(getLatestAppleHealthNight).not.toHaveBeenCalled();
+  });
+
+  it('keeps the rate limit independent of Recovery', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120000);
+    try {
+      for (let i = 0; i < 20; i++) {
+        await request(app)
+          .get(appleUrl)
+          .set('x-test-actor', owner)
+          .query(range)
+          .expect(200);
+      }
+      await request(app)
+        .get(appleUrl)
+        .set('x-test-actor', owner)
+        .query(range)
+        .expect(429);
+      await request(app).get(url).set('x-test-actor', owner).expect(200);
+    } finally {
+      now.mockRestore();
+    }
   });
 });

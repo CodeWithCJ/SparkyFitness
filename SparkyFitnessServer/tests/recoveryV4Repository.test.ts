@@ -8,7 +8,10 @@ const { getClient, query, release } = vi.hoisted(() => ({
 vi.mock('../db/poolManager.js', () => ({ getClient }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
-import { getRecoveryV4Nights } from '../models/recoveryV4Repository.js';
+import {
+  getLatestAppleHealthObservations,
+  getRecoveryV4Nights,
+} from '../models/recoveryV4Repository.js';
 import { calculateNativeRecoveryV4 } from '@workspace/shared';
 
 beforeEach(() => {
@@ -453,4 +456,40 @@ it('chooses a detailed overlapping watch night over a longer phone summary and a
     status: 'learning',
     measurements: { hrv: 50, rhr: 60 },
   });
+});
+
+it('looks up only the newest Apple Health day with its stages and wrist samples in a single query', async () => {
+  const samples = [{ t: '2024-02-29T05:30:00Z', site: 'wrist', celsius: 35.5 }];
+  query.mockResolvedValueOnce({
+    rows: [
+      {
+        ...block('2024-02-28T22:00:00Z', '2024-02-29T01:00:00Z', 10800),
+        samples,
+      },
+      {
+        ...block('2024-02-29T02:00:00Z', '2024-02-29T06:00:00Z', 14400),
+        samples,
+      },
+    ],
+  });
+  const result = await getLatestAppleHealthObservations(
+    'user-x',
+    '2019-03-01',
+    date
+  );
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({
+    date,
+    source: 'HealthKit',
+    sleepMinutes: 420,
+    wrist: 35.5,
+  });
+  expect(query).toHaveBeenCalledTimes(1);
+  const [sql, params] = query.mock.calls[0]!;
+  expect(params).toEqual(['user-x', '2019-03-01', date]);
+  expect(sql).toContain("LOWER(n.source) = 'healthkit'");
+  expect(sql).toMatch(/ORDER BY n.entry_date DESC\s+LIMIT 1/);
+  expect(sql).toContain('wrist.user_id = n.user_id');
+  expect(sql).toContain('n.entry_date BETWEEN $2::date AND $3::date');
+  expect(release).toHaveBeenCalledOnce();
 });

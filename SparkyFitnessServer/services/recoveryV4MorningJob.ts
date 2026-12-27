@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { ZodError } from 'zod';
 import { log } from '../config/logging.js';
 import { getSystemClient, withFixedActor } from '../db/poolManager.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
@@ -49,14 +50,52 @@ async function listCandidates(): Promise<Candidate[]> {
   }
 }
 
+// Arbitrary error messages, properties and stack traces can contain personal data.
+function failureReason(error: unknown): string {
+  if (error instanceof ZodError) return 'invalid snapshot data';
+  if (error instanceof RangeError) return 'invalid date or numeric range';
+  if (error instanceof TypeError) return 'unexpected data type';
+  if (!(error instanceof Error)) return 'unknown failure';
+  if (error.message === 'Morning Recovery database policies are not installed')
+    return 'missing snapshot policies';
+  if ('code' in error) {
+    switch (error.code) {
+      case '42501':
+        return 'database permission denied';
+      case '42P01':
+        return 'database table missing';
+      case '40001':
+      case '40P01':
+        return 'transaction conflict';
+      case '57014':
+      case 'ETIMEDOUT':
+        return 'database timeout';
+      case 'ECONNRESET':
+      case 'ECONNREFUSED':
+        return 'database unavailable';
+    }
+    if ('severity' in error) return 'database error';
+  }
+  return 'unexpected application error';
+}
+
 /**
  * Find potential mornings using IDs and dates only. The shared finalizer
  * checks the actual main night and the owner's current date under RLS.
  */
 export async function runRecoveryV4MorningJob(): Promise<void> {
   if (isShuttingDown()) return;
-  const candidates = await listCandidates();
-  let errors = 0;
+  let candidates: Candidate[];
+  try {
+    candidates = await listCandidates();
+  } catch (error) {
+    log(
+      'error',
+      `[CRON] Recovery V4 morning candidate scan failed: ${failureReason(error)}.`
+    );
+    return;
+  }
+  const failures = new Map<string, number>();
   let processed = 0;
   for (const candidate of candidates) {
     if (isShuttingDown()) break;
@@ -64,8 +103,9 @@ export async function runRecoveryV4MorningJob(): Promise<void> {
       await withFixedActor(candidate.user_id, () =>
         finalizeNativeRecoveryV4(candidate.user_id, candidate.wake_date)
       );
-    } catch {
-      errors += 1;
+    } catch (error) {
+      const reason = failureReason(error);
+      failures.set(reason, (failures.get(reason) ?? 0) + 1);
     }
     after = candidate;
     processed += 1;
@@ -73,9 +113,10 @@ export async function runRecoveryV4MorningJob(): Promise<void> {
   if (processed === candidates.length && processed < BATCH_SIZE) {
     after = undefined;
   }
-  if (errors)
+  for (const [reason, count] of failures) {
     log(
       'warn',
-      `[CRON] Recovery V4 morning finalization failed for ${errors} candidate(s).`
+      `[CRON] Recovery V4 morning finalization failed for ${count} candidate(s): ${reason}.`
     );
+  }
 }

@@ -3,8 +3,10 @@ import {
   calculateNativeRecoveryV4,
   todayInZone,
   type NativeRecoveryPoint,
+  type RecoveryV4Response,
 } from '@workspace/shared';
 import {
+  getLatestAppleHealthObservations,
   getRecoveryV4Nights,
   type RecoveryV4NightObservation,
 } from '../models/recoveryV4Repository.js';
@@ -21,22 +23,7 @@ import {
 } from '../utils/timezoneLoader.js';
 
 const minutes = 60_000;
-const ownReportDefaults = { ownerView: false, mayFinalize: false };
-type Morning =
-  | { state: 'historical'; score: null; fixedAt: null; readyAt: null }
-  | {
-      state: 'provisional';
-      score: number | null;
-      fixedAt: null;
-      readyAt: string | null;
-    }
-  | {
-      state: 'fixed';
-      score: number;
-      fixedAt: string;
-      readyAt: null;
-      point: FixedRecoveryV4Point;
-    };
+type Morning = RecoveryV4Response['rows'][number]['morning'];
 
 function readyAt(
   point: NativeRecoveryPoint | undefined,
@@ -79,11 +66,34 @@ async function calculateReport(userId: string, days: 7 | 30 | 90, end: string) {
   return { nights, points: calculateNativeRecoveryV4(end, days, nights) };
 }
 
+export async function getLatestAppleHealthNight(
+  userId: string,
+  start: string,
+  end: string
+) {
+  const nights = await getLatestAppleHealthObservations(userId, start, end);
+  // HealthKit labels with different casing can coexist on the same wake date.
+  const night = nights.sort(
+    (a, b) => (b.sleepMinutes ?? 0) - (a.sleepMinutes ?? 0)
+  )[0];
+  if (!night?.sleepMinutes) return null;
+  const { date, sleepMinutes, hrv, rhr, wrist } = night;
+  return {
+    date,
+    measurements: {
+      sleepMinutes,
+      hrv: hrv && hrv > 0 && Number.isFinite(hrv) ? hrv : null,
+      rhr: rhr && rhr > 0 && Number.isFinite(rhr) ? rhr : null,
+      wrist: wrist ?? null,
+    },
+  };
+}
+
 export async function getNativeRecoveryV4(
   userId: string,
   days: 7 | 30 | 90,
   requestedEnd?: string,
-  { ownerView, mayFinalize } = ownReportDefaults
+  { ownerView } = { ownerView: false }
 ) {
   const today = todayInZone(await loadUserTimezone(userId));
   if (requestedEnd && requestedEnd > today) return null;
@@ -93,47 +103,43 @@ export async function getNativeRecoveryV4(
     ownerView ? getRecoveryV4Mornings(userId, addDays(end, 1 - days), end) : [],
   ]);
   const fixedByDay = new Map(snapshots.map((row) => [row.wake_date, row]));
-  const rows = calculation.points.map(
-    ({ measurements, appleHealthNight, ...point }) => {
-      const fixed = fixedByDay.get(point.date);
-      const night = selectedNight(calculation.nights, point);
-      let morning: Morning;
-      if (fixed) {
-        morning = {
-          state: 'fixed',
-          score: fixed.snapshot.score,
-          fixedAt: fixed.finalized_at.toISOString(),
-          readyAt: null,
-          point: fixed.snapshot,
-        };
-      } else if (point.date === today) {
-        morning = {
-          state: 'provisional',
-          score: point.score,
-          fixedAt: null,
-          readyAt: readyAt(point, night)?.toISOString() ?? null,
-        };
-      } else {
-        morning = {
-          state: 'historical',
-          score: null,
-          fixedAt: null,
-          readyAt: null,
-        };
-      }
-      return {
-        ...point,
-        appleHealthNight: ownerView ? appleHealthNight : undefined,
-        morning,
-        nightInputs: ownerView ? nightInputs(night, measurements) : undefined,
+  const rows = calculation.points.map(({ measurements, ...point }) => {
+    const fixed = fixedByDay.get(point.date);
+    const night = selectedNight(calculation.nights, point);
+    let morning: Morning;
+    if (fixed) {
+      morning = {
+        state: 'fixed',
+        score: fixed.snapshot.score,
+        fixedAt: fixed.finalized_at.toISOString(),
+        readyAt: null,
+        point: fixed.snapshot,
+      };
+    } else if (point.date === today) {
+      morning = {
+        state: 'provisional',
+        score: point.score,
+        fixedAt: null,
+        readyAt: readyAt(point, night)?.toISOString() ?? null,
+      };
+    } else {
+      morning = {
+        state: 'historical',
+        score: null,
+        fixedAt: null,
+        readyAt: null,
       };
     }
-  );
+    return {
+      ...point,
+      morning,
+      nightInputs: ownerView ? nightInputs(night, measurements) : undefined,
+    };
+  });
   return {
     end,
     days,
     rows,
-    canFinalize: ownerView && mayFinalize && end === today,
   };
 }
 
@@ -158,11 +164,7 @@ export async function finalizeNativeRecoveryV4(userId: string, date: string) {
     return { state: 'provisional' as const, readyAt: eligibleAt.toISOString() };
   }
 
-  const {
-    appleHealthNight: _appleHealthNight,
-    measurements,
-    ...components
-  } = point;
+  const { measurements, ...components } = point;
   const snapshot: FixedRecoveryV4Point = {
     ...components,
     score: point.score,

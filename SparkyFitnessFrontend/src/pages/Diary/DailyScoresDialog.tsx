@@ -252,14 +252,10 @@ const DailyScoresDialog = ({
         tone="recovery"
         value={recovery.score}
         label={rw.label}
-        context={
-          prioritizeMorning
-            ? t(
-                'dailyScores.weeklyRecovery.outOf100',
-                'Seven-night score · out of 100'
-              )
-            : t('dailyScores.heroSub', 'Your personal daily score · out of 100')
-        }
+        context={t(
+          'dailyScores.weeklyRecovery.outOf100',
+          'Seven-night score · out of 100'
+        )}
       />
       {recovery.status === 'learning' && (
         <Note>
@@ -296,7 +292,8 @@ const DailyScoresDialog = ({
       </ul>
       {recovery.readiness.warnings?.map((warning) => (
         <Note key={warning}>
-          {t(`fitnessFatigue.trendWarning.${warning}`, warning)}
+          {t(`fitnessFatigue.trendWarning.${warning}`, warning)}{' '}
+          {t('fitnessFatigue.trendWarningDisclaimer', 'It is not a diagnosis.')}
         </Note>
       ))}
       {recovery.readiness.overreachingPattern && (

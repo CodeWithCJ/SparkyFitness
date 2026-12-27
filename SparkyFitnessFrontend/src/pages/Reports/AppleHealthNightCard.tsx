@@ -1,5 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { isDayString, todayInZone } from '@workspace/shared';
+import {
+  convertTemperature,
+  isDayString,
+  todayInZone,
+} from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { useAppleHealthNight } from '@/hooks/Reports/useRecoveryV4';
 
@@ -13,7 +17,7 @@ export default function AppleHealthNightCard({
   userId?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const { formatDate, timezone } = usePreferences();
+  const { formatDate, temperatureUnit, timezone } = usePreferences();
   const today = todayInZone(timezone);
   const through = end > today ? today : end;
   const eligible =
@@ -43,7 +47,10 @@ export default function AppleHealthNightCard({
     ],
     [
       t('dailyScores.recoveryV4.fields.wrist', 'Wrist temperature'),
-      format(wrist, '°C'),
+      format(
+        wrist === null ? null : convertTemperature(wrist, temperatureUnit),
+        temperatureUnit === 'fahrenheit' ? '°F' : '°C'
+      ),
     ],
   ];
 

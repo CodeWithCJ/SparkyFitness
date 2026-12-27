@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import {
   dailyScoreStage,
+  morningNeedsSevenNightFallback,
   type RecoveryScore,
   type StrainScore,
 } from '@workspace/shared';
@@ -16,6 +17,23 @@ export function recoveryTitle(t: TFunction, weekly: boolean) {
 export function morningRecoveryScore(day?: MorningRecoveryDay) {
   if (!day) return null;
   return day.morning.state === 'historical' ? day.score : day.morning.score;
+}
+
+/** An incomplete morning should not hide a weekly score that already exists. */
+export function shouldShowWeeklyRecovery(
+  weeklyScore: number | null,
+  morningDay: MorningRecoveryDay | undefined,
+  query: { isFuture: boolean; isUnsupported: boolean }
+): boolean {
+  return (
+    query.isFuture ||
+    query.isUnsupported ||
+    (weeklyScore !== null &&
+      morningNeedsSevenNightFallback(
+        morningDay,
+        morningRecoveryScore(morningDay)
+      ))
+  );
 }
 
 export function morningRecoverySubLabel(
@@ -100,6 +118,21 @@ export const recoverySubLabel = (
       return t('dailyScores.noData', { defaultValue: 'No data' });
   }
 };
+
+export function weeklyRecoveryWarning(
+  t: TFunction,
+  warning: NonNullable<RecoveryScore['readiness']['warnings']>[number]
+) {
+  return warning === 'respiration'
+    ? t('dailyScores.weeklyBreathingContext', {
+        defaultValue:
+          'Your breathing rate last night was well above your usual. This limits the 7-night score; it is not a diagnosis.',
+      })
+    : t('dailyScores.weeklyTemperatureContext', {
+        defaultValue:
+          'Your skin temperature has been well above your usual two nights running. This limits the 7-night score; it is not a diagnosis.',
+      });
+}
 
 export const strainSubLabel = (t: TFunction, strain: StrainScore): string => {
   if (strain.score === null) {

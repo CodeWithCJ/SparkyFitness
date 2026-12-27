@@ -1,4 +1,4 @@
-import { apiCall, HttpApiError } from '@/api/api';
+import { apiCall } from '@/api/api';
 import {
   getLatestAppleHealthNight,
   getRecoveryV4,
@@ -37,7 +37,16 @@ it('retains the selected and saved inputs separately and accepts rows with withh
     end: snapshot.date,
     days: 7,
     rows: [
-      { ...snapshot, date: '2000-01-02' },
+      {
+        ...snapshot,
+        date: '2000-01-02',
+        morning: {
+          state: 'historical',
+          score: null,
+          fixedAt: null,
+          readyAt: null,
+        },
+      },
       {
         ...snapshot,
         nightInputs: { ...nightInputs, hrv: 49 },
@@ -67,93 +76,39 @@ it('treats a missing recovery endpoint as an older server', async () => {
   );
 });
 
-describe('Apple Health history rate limit', () => {
-  const recent = '2000-04-13';
-  const earlier = '2000-01-14';
+describe('latest Apple Health night', () => {
   const start = '2000-01-01';
-  const userId = 'subject';
-  const rateLimit = new HttpApiError(
-    'Too many requests',
-    429,
-    undefined,
-    undefined,
-    2
-  );
+  const end = '2004-12-31';
+  const signal = new AbortController().signal;
 
-  beforeEach(() => {
-    jest.useFakeTimers();
-    jest.mocked(apiCall).mockReset();
-  });
+  beforeEach(() => jest.mocked(apiCall).mockReset());
 
-  afterEach(() => jest.useRealTimers());
-
-  it('waits for Retry-After and retries the same window', async () => {
-    const measurements = { sleepMinutes: 420, hrv: 64, rhr: 49, wrist: null };
-    jest
-      .mocked(apiCall)
-      .mockResolvedValueOnce({ end: recent, days: 90, rows: [] })
-      .mockRejectedValueOnce(rateLimit)
-      .mockResolvedValueOnce({
-        end: earlier,
-        days: 30,
-        rows: [
-          {
-            date: start,
-            score: null,
-            status: 'learning',
-            core: null,
-            sleepLoss: null,
-            vitalLoss: null,
-            feelingDelta: 0,
-            referenceNights: 0,
-            source: 'healthkit',
-            missing: [],
-            appleHealthNight: measurements,
-          },
-        ],
-      });
-
-    const signal = new AbortController().signal;
-    const promise = getLatestAppleHealthNight(start, recent, userId, signal);
-    await jest.advanceTimersByTimeAsync(1999);
-    expect(apiCall).toHaveBeenCalledTimes(2);
-    await jest.advanceTimersByTimeAsync(1);
-    await expect(promise).resolves.toEqual({ date: start, measurements });
-    expect(
-      jest.mocked(apiCall).mock.calls.map(([endpoint]) => endpoint)
-    ).toEqual([
-      `/reports/recovery-v4?end=${recent}&days=90&userId=${userId}`,
-      `/reports/recovery-v4?end=${earlier}&days=30&userId=${userId}`,
-      `/reports/recovery-v4?end=${earlier}&days=30&userId=${userId}`,
-    ]);
-  });
-
-  it('cancels the delay when the scan is aborted', async () => {
-    jest.mocked(apiCall).mockRejectedValueOnce(rateLimit);
-    const controller = new AbortController();
-    const promise = getLatestAppleHealthNight(
-      start,
-      recent,
-      userId,
-      controller.signal
-    );
-    const assertion = expect(promise).rejects.toMatchObject({
-      name: 'AbortError',
-    });
-    await jest.advanceTimersByTimeAsync(0);
-    controller.abort();
-    await assertion;
-    await jest.advanceTimersByTimeAsync(2000);
+  it('uses one request across the whole report period and returns the night', async () => {
+    const night = {
+      date: start,
+      measurements: { sleepMinutes: 420, hrv: 64, rhr: 49, wrist: null },
+    };
+    jest.mocked(apiCall).mockResolvedValueOnce(night);
+    await expect(
+      getLatestAppleHealthNight(start, end, 'subject', signal)
+    ).resolves.toEqual(night);
     expect(apiCall).toHaveBeenCalledTimes(1);
+    expect(apiCall).toHaveBeenCalledWith(
+      `/reports/apple-health-night?start=${start}&end=${end}&userId=subject`,
+      {
+        method: 'GET',
+        signal,
+        suppress404Toast: true,
+        suppressErrorToast: true,
+      }
+    );
   });
 
-  it('does not retry the same window indefinitely', async () => {
-    jest.mocked(apiCall).mockRejectedValue(rateLimit);
-    const signal = new AbortController().signal;
-    const promise = getLatestAppleHealthNight(start, recent, userId, signal);
-    const assertion = expect(promise).rejects.toBe(rateLimit);
-    await jest.advanceTimersByTimeAsync(2000);
-    await assertion;
-    expect(apiCall).toHaveBeenCalledTimes(2);
+  it('ends after one request when no Apple Health night exists', async () => {
+    jest.mocked(apiCall).mockResolvedValueOnce(null);
+    await expect(
+      getLatestAppleHealthNight(start, end, undefined, signal)
+    ).resolves.toBeNull();
+    expect(apiCall).toHaveBeenCalledTimes(1);
   });
 });

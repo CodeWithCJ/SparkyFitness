@@ -161,18 +161,9 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
   scheduleSleepScoreBackfill();
-  scheduleJob(
-    'recovery-v4-morning',
-    '*/5 * * * *',
-    async () => {
-      try {
-        await runRecoveryV4MorningJob();
-      } catch {
-        log('error', '[CRON] Recovery V4 morning candidate scan failed.');
-      }
-    },
-    { noOverlap: true }
-  );
+  scheduleJob('recovery-v4-morning', '*/5 * * * *', runRecoveryV4MorningJob, {
+    noOverlap: true,
+  });
   // AI coaches (#2013): each person's check-in times are checked every
   // minute; a slot is claimed once, so it runs on one instance.
   scheduleJob(

@@ -1,21 +1,30 @@
-import { addDays } from '@workspace/shared';
-import { recoveryV4MorningSnapshotPointSchema } from '../../shared/src/schemas/database/RecoveryV4MorningSnapshots.zod.js';
+import {
+  addDays,
+  recoveryV4ResponseSchema,
+  recoveryV4MorningSnapshotPointSchema,
+  latestAppleHealthNightSchema,
+} from '@workspace/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RecoveryV4NightObservation } from '../models/recoveryV4Repository.js';
 import type { FixedRecoveryV4Point } from '../models/recoveryV4MorningRepository.js';
 
 const {
+  getLatestAppleHealthObservations,
   getRecoveryV4Nights,
   getRecoveryV4Mornings,
   getRecoveryV4SleepRevision,
   saveRecoveryV4Morning,
 } = vi.hoisted(() => ({
+  getLatestAppleHealthObservations: vi.fn(),
   getRecoveryV4Nights: vi.fn(),
   getRecoveryV4Mornings: vi.fn(),
   getRecoveryV4SleepRevision: vi.fn(),
   saveRecoveryV4Morning: vi.fn(),
 }));
-vi.mock('../models/recoveryV4Repository.js', () => ({ getRecoveryV4Nights }));
+vi.mock('../models/recoveryV4Repository.js', () => ({
+  getLatestAppleHealthObservations,
+  getRecoveryV4Nights,
+}));
 vi.mock('../models/recoveryV4MorningRepository.js', () => ({
   getRecoveryV4Mornings,
   getRecoveryV4SleepRevision,
@@ -32,6 +41,7 @@ vi.mock('../db/clientScope.js', () => ({
 import { loadUserTimezoneWithClient } from '../utils/timezoneLoader.js';
 
 import {
+  getLatestAppleHealthNight,
   finalizeNativeRecoveryV4,
   getNativeRecoveryV4,
 } from '../services/recoveryV4Service.js';
@@ -40,7 +50,7 @@ const owner = 'aaaabbbb-cccc-4ddd-8eee-ffff00001111';
 const today = '2024-02-29';
 const wakeAt = new Date(`${today}T06:00:00Z`);
 const finalizedAt = new Date(`${today}T09:00:00Z`);
-const readOptions = { ownerView: true, mayFinalize: true };
+const readOptions = { ownerView: true };
 let mockNights: RecoveryV4NightObservation[];
 let savedPoint: FixedRecoveryV4Point | undefined;
 
@@ -94,7 +104,8 @@ describe('Recovery V4 morning results', () => {
     mockNights[0]!.spo2 = 0.97;
     mockNights[0]!.resp = 999;
     const value = await getNativeRecoveryV4(owner, 7, today, readOptions);
-    expect(value?.canFinalize).toBe(true);
+    expect(recoveryV4ResponseSchema.parse(value)).toEqual(value);
+    expect(value).not.toHaveProperty('canFinalize');
     expect(value?.rows.at(-1)?.morning).toEqual({
       state: 'provisional',
       score: 0,
@@ -165,13 +176,12 @@ describe('Recovery V4 morning results', () => {
     await finalizeNativeRecoveryV4(owner, today);
     getRecoveryV4Mornings.mockClear();
     const ownView = await getNativeRecoveryV4(owner, 7, today, readOptions);
-    expect(ownView?.rows.at(-1)?.appleHealthNight).toBeDefined();
+    expect(ownView?.rows.at(-1)?.nightInputs).toBeDefined();
     getRecoveryV4Mornings.mockClear();
     const otherView = await getNativeRecoveryV4(owner, 7, today);
-    expect(otherView?.canFinalize).toBe(false);
     expect(otherView?.rows.at(-1)?.morning.state).toBe('provisional');
     expect(otherView?.rows.at(-1)?.nightInputs).toBeUndefined();
-    expect(otherView?.rows.at(-1)?.appleHealthNight).toBeUndefined();
+    expect(otherView?.rows.at(-1)).not.toHaveProperty('appleHealthNight');
     expect(getRecoveryV4Mornings).not.toHaveBeenCalled();
   });
 
@@ -228,4 +238,62 @@ describe('Recovery V4 morning results', () => {
       readyAt: null,
     });
   });
+});
+
+it('keeps Apple Health measurements separate from the score provider', async () => {
+  getLatestAppleHealthObservations.mockResolvedValueOnce([
+    { date: today, source: 'healthkit', sleepMinutes: 20, hrv: 60 },
+    {
+      date: today,
+      source: 'HealthKit',
+      sleepMinutes: 420,
+      hrv: 0,
+      rhr: 48,
+      wrist: 35.4,
+    },
+  ]);
+  expect(await getLatestAppleHealthNight(owner, today, today)).toEqual({
+    date: today,
+    measurements: { sleepMinutes: 420, hrv: null, rhr: 48, wrist: 35.4 },
+  });
+  getLatestAppleHealthObservations.mockResolvedValueOnce([]);
+  expect(await getLatestAppleHealthNight(owner, today, today)).toBeNull();
+  expect(getRecoveryV4Nights).not.toHaveBeenCalled();
+  expect(getRecoveryV4Mornings).not.toHaveBeenCalled();
+});
+
+it('rejects malformed health data in the shared response contracts', async () => {
+  const report = await getNativeRecoveryV4(owner, 7, today, readOptions);
+  const last = report!.rows.at(-1)!;
+  for (const invalid of [
+    { score: -1 },
+    { status: 'invalid' },
+    { morning: undefined },
+  ]) {
+    expect(
+      recoveryV4ResponseSchema.safeParse({
+        ...report,
+        rows: [{ ...last, ...invalid }],
+      }).success
+    ).toBe(false);
+  }
+  for (const invalid of [
+    { sleepMinutes: 0 },
+    { hrv: -1 },
+    { rhr: Infinity },
+    { wrist: 99 },
+  ]) {
+    expect(
+      latestAppleHealthNightSchema.safeParse({
+        date: today,
+        measurements: {
+          sleepMinutes: 420,
+          hrv: 55,
+          rhr: 60,
+          wrist: null,
+          ...invalid,
+        },
+      }).success
+    ).toBe(false);
+  }
 });

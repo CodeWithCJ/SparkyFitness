@@ -11692,7 +11692,7 @@
     "bloodOxygen": "Blood oxygen",
     "measurementMs": "{{value}} ms",
     "measurementBpm": "{{value}} bpm",
-    "measurementCelsius": "{{value}} °C",
+    "measurementTemperature": "{{value}} {{unit}}",
     "measurementBreaths": "{{value}} / min",
     "measurementPercent": "{{value}}%",
     "belowRange": "Below usual range",
@@ -11759,6 +11759,8 @@
       "short": "Lighter night"
     },
     "disclaimer": "Each score is measured against your own history. A guide, not a medical measurement.",
+    "weeklyBreathingContext": "Your breathing rate last night was well above your usual. This limits the 7-night score; it is not a diagnosis.",
+    "weeklyTemperatureContext": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score; it is not a diagnosis.",
     "illness": "A normal score does not rule out illness, and a low one does not diagnose it. If how you feel disagrees, go by how you feel.",
     "learning": "Learning",
     "learningRange": "Learning your usual range. A score appears after 14 nights of watch or ring data.",
