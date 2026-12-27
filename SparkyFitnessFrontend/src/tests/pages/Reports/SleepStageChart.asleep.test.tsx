@@ -115,6 +115,34 @@ describe('SleepStageChart, restlessness', () => {
     expect(screen.getByText('6h 0m')).toBeInTheDocument();
   });
 
+  it('ignores spans that do not end after they start', () => {
+    const invalid = [
+      { t: '2026-10-24T02:00:00Z', end: '2026-10-24T02:00:00Z' },
+      { t: '2026-10-24T02:05:00Z', end: '2026-10-24T02:00:00Z' },
+      { t: 'not a date', end: '2026-10-24T02:00:00Z' },
+    ];
+    const { container, rerender } = render(
+      <SleepStageChart
+        sleepChartData={{
+          ...chart(night),
+          restless: [
+            { t: '2026-10-24T01:00:00Z', end: '2026-10-24T01:02:00Z' },
+            ...invalid,
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('0h 2m')).toBeInTheDocument();
+    expect(container.querySelectorAll('rect[fill="#FBBF24"]').length).toBe(1);
+
+    rerender(
+      <SleepStageChart
+        sleepChartData={{ ...chart(night), restless: invalid }}
+      />
+    );
+    expect(screen.queryByText(/Restlessness/)).toBeNull();
+  });
+
   it('has no Restlessness row for a night without any', () => {
     render(<SleepStageChart sleepChartData={chart(night)} />);
     expect(screen.queryByText(/Restlessness/)).toBeNull();

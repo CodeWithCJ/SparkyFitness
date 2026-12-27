@@ -113,12 +113,15 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     );
   }
 
-  const restlessSegments = (sleepChartData.restless ?? []).map((span) => ({
-    id: `restless-${span.t}`,
-    stage_type: 'restless',
-    start_time: span.t,
-    end_time: span.end,
-  }));
+  const restlessSegments = (sleepChartData.restless ?? [])
+    // Also drops a span whose dates do not parse.
+    .filter((span) => new Date(span.end).getTime() > new Date(span.t).getTime())
+    .map((span) => ({
+      id: `restless-${span.t}`,
+      stage_type: 'restless',
+      start_time: span.t,
+      end_time: span.end,
+    }));
   const rows = STAGE_ROWS.filter((stage) => {
     if (stage === 'restless') return restlessSegments.length > 0;
     return (
