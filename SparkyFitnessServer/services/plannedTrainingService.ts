@@ -32,6 +32,7 @@ import {
   type PlanSlot,
   type PlanTemplateInput,
   type ProgramPlanInput,
+  type RunProgramResponse,
 } from '@workspace/shared';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -127,6 +128,29 @@ export interface PlannedTrainingRange {
   firstDayOfWeek: number;
 }
 
+/** The person's stored run program as the shared schedule helpers read it. */
+export function toProgramInput(
+  program: RunProgramResponse,
+  completions: ProgramPlanInput['completions']
+): ProgramPlanInput {
+  return {
+    programId: program.program_id,
+    activity: program.activity ?? programActivity(program.program_id),
+    enabled: program.enabled,
+    total: program.workouts.length,
+    next: program.next_index,
+    minutes: program.workouts.map((w) => planMinutes(w.plan)),
+    hard: program.workouts.map((w) => isHardRunPlan(w.plan)),
+    schedule: {
+      runDays: program.run_days,
+      startDay: program.start_date,
+      endDay: program.end_date,
+    },
+    doneDay: program.last_done_date,
+    completions,
+  };
+}
+
 /** The first day of the person's week, 0 = Sunday. */
 export async function loadFirstDayOfWeek(userId: string): Promise<number> {
   const preferences = await preferenceRepository.getUserPreferences(userId);
@@ -208,22 +232,7 @@ export async function loadPlannedTraining(
     zones.floors
   );
 
-  const programInput: ProgramPlanInput | null = program && {
-    programId: program.program_id,
-    activity: program.activity ?? programActivity(program.program_id),
-    enabled: program.enabled,
-    total: program.workouts.length,
-    next: program.next_index,
-    minutes: program.workouts.map((w) => planMinutes(w.plan)),
-    hard: program.workouts.map((w) => isHardRunPlan(w.plan)),
-    schedule: {
-      runDays: program.run_days,
-      startDay: program.start_date,
-      endDay: program.end_date,
-    },
-    doneDay: program.last_done_date,
-    completions,
-  };
+  const programInput = program && toProgramInput(program, completions);
 
   // Plans are user-owned and uncapped, so only a bounded part of them is read.
   const plans: PlanTemplateInput[] = templates

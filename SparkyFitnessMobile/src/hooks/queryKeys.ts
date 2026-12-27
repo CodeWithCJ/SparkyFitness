@@ -540,6 +540,9 @@ export const fitnessFatigueQueryKey = (today: string) =>
 export const watchTrainingRootQueryKey = ['watchTraining'] as const;
 export const watchTrainingQueryKey = (start: string, end: string) =>
   [...watchTrainingRootQueryKey, start, end] as const;
+/** Where a runner's strength program added today would go. */
+export const runnerScheduleQueryKey = ['runnerSchedule'] as const;
+
 export const trainingCalendarRootQueryKey = ['trainingCalendar'] as const;
 export const trainingCalendarQueryKey = (start: string, end: string) =>
   [...trainingCalendarRootQueryKey, start, end] as const;
