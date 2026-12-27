@@ -163,6 +163,7 @@ This process is for situations where the SparkyFitness application or its Docker
     gunzip -c ${DB_DUMP_FILE} | docker run --rm -i -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME}
     ```
 
+    The load carries on past a failed statement, since a backup holds a few that only a superuser may run. Without `CREATEDB`, add `--echo-errors` to the `psql` command, so each error shows the statement that failed, and read them before going on: failures of ownership changes (`ALTER … OWNER TO`), of `GRANT` and `REVOKE` for roles the user cannot act for or that do not exist here, and of `COMMENT ON SCHEMA public`, `CREATE EXTENSION IF NOT EXISTS pg_stat_statements` and `COMMENT ON EXTENSION` are expected. Any other error, such as on a `CREATE TABLE`, `COPY` or `ADD CONSTRAINT`, means the data is incomplete: restore no uploads and delete nothing, fix the cause and repeat from step 5.
 
 7.  **Restore Uploads Directory:**
     Extract the `uploads` tar archive into the `SparkyFitnessServer`'s `uploads` volume.
