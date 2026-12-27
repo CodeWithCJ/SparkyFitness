@@ -674,6 +674,9 @@ export const useDisconnectGarminMutation = () => {
     mutationFn: handleDisconnectGarmin,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      void queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };

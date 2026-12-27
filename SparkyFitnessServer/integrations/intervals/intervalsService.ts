@@ -183,6 +183,8 @@ async function hasActiveGarminProvider(userId: string): Promise<boolean> {
     const result = await client.query(
       `SELECT 1 FROM external_data_providers
        WHERE user_id = $1 AND provider_name = 'garmin' AND is_active = TRUE
+         AND NOT (provider_type = 'garmin_personal'
+                  AND encrypted_access_token IS NULL)
        LIMIT 1`,
       [userId]
     );

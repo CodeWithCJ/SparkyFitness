@@ -54,9 +54,9 @@ function toGarminKey(value: string): string {
 /**
  * Turns the FIT import's exercise groups back into Garmin Connect exercise
  * sets, so the sync's session path files them as it does a sign-in's. A set
- * has no start time of its own in the groups, so each is placed after the
- * ones before it in its exercise (sets and rest), which keeps laps and
- * samples on the right exercise.
+ * keeps the start time the file gave it; one without a start time is placed
+ * after the ones before it in its exercise (sets and rest), which keeps laps
+ * and samples on the right exercise.
  */
 export function exerciseSetsFromFitGroups(
   groups: FitStrengthExerciseGroup[]
@@ -68,7 +68,9 @@ export function exerciseSetsFromFitGroups(
       category: toGarminKey(group.category),
     };
     let clockMs = group.startTime;
-    for (const set of group.sets) {
+    for (const [index, set] of group.sets.entries()) {
+      const recordedStart = group.setStartTimes?.[index];
+      if (typeof recordedStart === 'number') clockMs = recordedStart;
       sets.push({
         setType: set.set_type === 'Warmup' ? 'WARM_UP' : 'ACTIVE',
         duration: set.duration,

@@ -28,6 +28,7 @@ vi.mock('../models/garminPersonalApiRepository.js', () => ({
   getGarminConnection: vi.fn(),
   refreshPersonalApiToken: vi.fn(),
   saveGarminPersonalApiConnection: vi.fn(),
+  clearGarminPersonalApiCredentials: vi.fn(),
 }));
 const { getGarminConnection } =
   await import('../models/garminPersonalApiRepository.js');

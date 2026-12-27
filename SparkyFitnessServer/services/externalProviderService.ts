@@ -333,7 +333,10 @@ function redactCredentialsForNonOwner(
 ): ProviderResponseRow {
   const sanitized = stripCredentialStorageFields(provider);
   if (sanitized.user_id === authenticatedUserId) {
-    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE
+    // OFF passwords and Garmin Personal API keys stay server-side: a key is
+    // shown once, when it is connected, and never again.
+    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE ||
+      sanitized.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE
       ? omitProviderFields(sanitized, ['app_key'])
       : sanitized;
   }
@@ -620,6 +623,13 @@ async function updateExternalDataProvider(
       updateData.provider_type,
       existingProvider?.provider_type
     );
+    if (
+      existingProvider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+      (updateData.app_key === '' || updateData.app_key === null)
+    ) {
+      // A blank key field is not a credential change; keep the checked key.
+      delete updateData.app_key;
+    }
     refuseGarminPersonalOnUserPath(
       updateData.provider_type,
       existingProvider?.provider_type,

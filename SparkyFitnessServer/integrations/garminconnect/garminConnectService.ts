@@ -25,6 +25,7 @@ import {
 import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
 import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
 import {
+  clearGarminPersonalApiCredentials,
   getGarminConnection,
   PersonalApiKeyRefusedError,
   refreshPersonalApiToken,
@@ -332,6 +333,10 @@ async function handleGarminTokens(
           userId,
           updateData
         );
+      if (provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
+        // Signing in replaced a key connection: retire its key and token.
+        await clearGarminPersonalApiCredentials(userId);
+      }
       log('info', `Updated Garmin provider entry for user ${userId}.`);
     } else {
       savedProvider =
@@ -600,6 +605,10 @@ async function exchangeGarminPersonalApiKey(
 async function connectGarminPersonalApi(userId: string, apiKey: string) {
   const token = await exchangeGarminPersonalApiKey(userId, apiKey);
   const provider = await saveGarminPersonalApiConnection(userId, apiKey, token);
+  // A key does not say which Garmin account it belongs to, and it cannot send
+  // water, so the push opt-in and the ledger of water Sparky sent to the
+  // previous connection are dropped rather than carried over to this one.
+  await resetWaterPushForNewAccount(userId);
   log('info', `Connected Garmin with a Personal API key for user ${userId}.`);
   return provider;
 }

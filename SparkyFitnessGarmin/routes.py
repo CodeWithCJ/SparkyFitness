@@ -42,7 +42,9 @@ from course_push import push_course
 from personal_api import (
     PERSONAL_API_HEALTH_METRICS,
     PERSONAL_API_ORIGINAL_FILE_FIELD,
+    PersonalApiAuthError,
     PersonalApiGarmin,
+    PersonalApiRateLimitError,
     exchange_api_key,
 )
 from strength import build_strength_workout
@@ -272,6 +274,17 @@ async def _data_client(request_data):
     garmin = Garmin(is_cn=IS_CN)
     await safe_garmin_call(garmin.login, request_data.tokens)
     return garmin
+
+
+def _reraise_personal_rejection(error: Exception) -> None:
+    """Let a refused Personal API token or a rate limit reach the caller.
+
+    A per-metric handler that logs and moves on would otherwise turn a rejected
+    token into an empty 200, and the server could not refresh the token and
+    retry. Other failures stay per-metric.
+    """
+    if isinstance(error, (PersonalApiAuthError, PersonalApiRateLimitError)):
+        raise error
 
 
 def _is_personal_api(garmin) -> bool:
@@ -712,6 +725,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         }
                     )
             except Exception as e:
+                _reraise_personal_rejection(e)
                 logger.warning(f"Could not retrieve lactate threshold data: {e}")
 
         if "race_predictions" in metric_types_to_fetch:
@@ -725,6 +739,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                 if race_entry:
                     health_data["race_predictions"].append(race_entry)
             except Exception as e:
+                _reraise_personal_rejection(e)
                 logger.warning(f"Could not retrieve race predictions data: {e}")
 
         if "pregnancy_summary" in metric_types_to_fetch:
@@ -738,6 +753,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         {"date": start_date, "data": pregnancy_summary_data}
                     )
             except Exception as e:
+                _reraise_personal_rejection(e)
                 logger.warning(f"Could not retrieve pregnancy summary data: {e}")
 
         for current_date in dates_to_fetch:
@@ -780,6 +796,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                         f"[GARMIN_SYNC] get_user_summary({current_date}) RAW RESPONSE KEYS: {list(summary_data.keys()) if summary_data else None}"
                     )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve daily summary for {current_date}: {e}"
                     )
@@ -960,6 +977,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 if steps_value is not None:
                                     break
                     except Exception as e:
+                        _reraise_personal_rejection(e)
                         logger.warning(
                             f"Could not retrieve steps via get_daily_steps for {current_date}: {e}"
                         )
@@ -990,6 +1008,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve hydration data for {current_date}: {e}"
                     )
@@ -1039,6 +1058,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 }
                             )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve floors data for {current_date}: {e}"
                     )
@@ -1063,6 +1083,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve fitness age data for {current_date}: {e}"
                     )
@@ -1087,6 +1108,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             )
                     health_data["heart_rates"].append(data)
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve heart rate data for {current_date}: {e}"
                     )
@@ -1103,6 +1125,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                     if steps_day:
                         health_data["steps_intraday"].append(steps_day)
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve intraday steps for {current_date}: {e}"
                     )
@@ -1374,11 +1397,13 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 )
                             )
                         except Exception as e:
+                            _reraise_personal_rejection(e)
                             logger.warning(
                                 f"Could not retrieve naps for {current_date}: {e}"
                             )
 
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve sleep data for {current_date}: {e}"
                     )
@@ -1465,6 +1490,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             f"No valid stress data or derived mood for {current_date}, skipping entry."
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve stress data for {current_date}: {e}"
                     )
@@ -1503,6 +1529,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 }
                             )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve respiration data for {current_date}: {e}"
                     )
@@ -1573,6 +1600,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             {"date": current_date, "average_spo2": avg_spo2}
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve SPO2 data for {current_date}: {e}"
                     )
@@ -1593,6 +1621,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve intensity minutes data for {current_date}: {e}"
                     )
@@ -1637,6 +1666,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                     }
                                 )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve training readiness data for {current_date}: {e}"
                     )
@@ -1655,6 +1685,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve training status data for {current_date}: {e}"
                     )
@@ -1723,6 +1754,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                         f"[GARMIN_SYNC] VO2 Max read from GraphQL"
                                     )
                         except Exception as gql_e:
+                            _reraise_personal_rejection(gql_e)
                             logger.warning(f"GraphQL VO2 Max query failed: {gql_e}")
 
                     if vo2_max_value:
@@ -1730,6 +1762,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             {"date": current_date, "vo2_max": vo2_max_value}
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve max metrics data for {current_date}: {e}"
                     )
@@ -1808,6 +1841,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
 
                     health_data["hrv"].append(data)
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve HRV data for {current_date}: {e}"
                     )
@@ -1826,6 +1860,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve endurance score data for {current_date}: {e}"
                     )
@@ -1844,6 +1879,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             }
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve hill score data for {current_date}: {e}"
                     )
@@ -1899,6 +1935,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             f"No blood pressure measurement summaries found for {current_date}."
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve blood pressure data for {current_date}: {e}"
                     )
@@ -1926,6 +1963,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             )
                             health_data["body_battery"].append(entry)
                     except Exception as e:
+                        _reraise_personal_rejection(e)
                         logger.warning(
                             f"Could not retrieve body battery data for {current_date}: {e}"
                         )
@@ -1941,6 +1979,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             {"date": current_date, "data": menstrual_data}
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve menstrual data for {current_date}: {e}"
                     )
@@ -1958,6 +1997,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                             {"date": current_date, "data": menstrual_calendar_data}
                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve menstrual calendar data for {current_date}: {e}"
                     )
@@ -1982,6 +2022,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 body_composition_record(entry, current_date)
                             )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve body composition data for {current_date}: {e}"
                     )
@@ -2001,6 +2042,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                 {"date": current_date, "value": recovery_time_value}
                             )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve recovery time data for {current_date}: {e}"
                     )
@@ -2068,6 +2110,7 @@ async def get_health_and_wellness(request_data: HealthAndWellnessRequest):
                                             }
                                         )
                 except Exception as e:
+                    _reraise_personal_rejection(e)
                     logger.warning(
                         f"Could not retrieve training load/acute load data for {current_date}: {e}"
                     )
@@ -2222,6 +2265,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                         garmin.original_file_base64, act_id
                     )
                 except Exception as file_err:
+                    _reraise_personal_rejection(file_err)
                     logger.warning(
                         f"Could not download the original file of activity ID {act_id}: {type(file_err).__name__}"
                     )
@@ -2312,6 +2356,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                     else None,
                 }
             except Exception as act_err:
+                _reraise_personal_rejection(act_err)
                 logger.warning(
                     f"Unexpected error retrieving details for activity ID {act_id}: {act_err}"
                 )
@@ -2448,6 +2493,7 @@ async def get_nutrition_diary(request_data: NutritionDiaryRequest):
                 if food_log:
                     nutrition_data.append(food_log)
             except Exception as e:
+                _reraise_personal_rejection(e)
                 logger.warning(
                     f"Failed to fetch nutrition data for {date_str} for user {user_id}: {e}"
                 )

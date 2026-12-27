@@ -425,13 +425,17 @@ describe('GET /integrations/garmin/status', () => {
   ])(
     'reports a key connection with token expiry %s as keyRefused=%s',
     async (tokenExpiresAt, keyRefused) => {
-      (
-        externalProviderRepository.getExternalDataProviderByUserIdAndProviderName as any
+      vi.mocked(
+        externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
       ).mockResolvedValue({
         ...provider,
         provider_type: 'garmin_personal',
         token_expires_at: tokenExpiresAt,
-      });
+      } as Awaited<
+        ReturnType<
+          typeof externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+        >
+      >);
       vi.mocked(
         garminConnectService.checkGarminMicroserviceHealth
       ).mockResolvedValue(true);

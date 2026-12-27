@@ -490,21 +490,24 @@ const AddExternalProviderForm = ({
               }
             />
           )}
-          <div className="flex items-center space-x-2">
-            <Switch
-              id="new_is_active"
-              checked={newProvider.is_active}
-              onCheckedChange={(checked) =>
-                setNewProvider((prev) => ({ ...prev, is_active: checked }))
-              }
-            />
-            <Label htmlFor="new_is_active">
-              {t(
-                'settings.addExternalProviderForm.activateThisProvider',
-                'Activate this provider'
-              )}
-            </Label>
-          </div>
+          {/* Connecting a Personal API key always activates the provider. */}
+          {newProvider.provider_type !== GARMIN_PERSONAL_PROVIDER_TYPE && (
+            <div className="flex items-center space-x-2">
+              <Switch
+                id="new_is_active"
+                checked={newProvider.is_active}
+                onCheckedChange={(checked) =>
+                  setNewProvider((prev) => ({ ...prev, is_active: checked }))
+                }
+              />
+              <Label htmlFor="new_is_active">
+                {t(
+                  'settings.addExternalProviderForm.activateThisProvider',
+                  'Activate this provider'
+                )}
+              </Label>
+            </div>
+          )}
 
           {/* Public sharing switch removed */}
 

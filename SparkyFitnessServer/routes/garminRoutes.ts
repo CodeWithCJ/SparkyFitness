@@ -323,8 +323,19 @@ router.post(
       if (!dateValidation.valid) {
         return res.status(400).json({ error: dateValidation.error });
       }
+      // Claim the Garmin row itself, as the full sync does: it is either
+      // provider type, and a claim by type would miss a Personal API connection.
+      const connection =
+        await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+          userId,
+          'garmin'
+        );
       const started = await startProviderSync(
-        { userId, providerType: 'garmin' },
+        syncClaimTarget(
+          userId,
+          'garmin',
+          connection?.user_id === userId ? connection.id : null
+        ),
         async () => {
           const healthWellnessData =
             await garminConnectService.syncGarminHealthAndWellness(

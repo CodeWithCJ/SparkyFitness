@@ -239,3 +239,25 @@ export async function saveGarminPersonalApiConnection(
     client.release();
   }
 }
+
+/**
+ * Drops the Personal API key and token that a sign-in connection replaced, so
+ * no credential of the old connection type stays in storage. Only a row that
+ * is no longer a Personal API connection is touched.
+ */
+export async function clearGarminPersonalApiCredentials(userId: string) {
+  const client = await getClient(userId);
+  try {
+    await client.query(
+      `UPDATE external_data_providers
+       SET encrypted_app_key = NULL, app_key_iv = NULL, app_key_tag = NULL,
+           encrypted_access_token = NULL, access_token_iv = NULL,
+           access_token_tag = NULL
+       WHERE user_id = $1 AND provider_name = 'garmin'
+         AND provider_type <> $2`,
+      [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
+    );
+  } finally {
+    client.release();
+  }
+}

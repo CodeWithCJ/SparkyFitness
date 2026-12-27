@@ -27,11 +27,16 @@ vi.mock('../models/externalProviderRepository.js', () => ({
     createExternalDataProvider: vi.fn(),
   },
 }));
+vi.mock('../models/garminWaterPushRepository.js', () => ({
+  setPushSetting: vi.fn(),
+  clearPushes: vi.fn(),
+}));
 vi.mock('../models/garminPersonalApiRepository.js', () => ({
   PersonalApiKeyRefusedError: class PersonalApiKeyRefusedError extends Error {},
   getGarminConnection: vi.fn(),
   refreshPersonalApiToken: vi.fn(),
   saveGarminPersonalApiConnection: vi.fn(),
+  clearGarminPersonalApiCredentials: vi.fn(),
 }));
 
 const {
@@ -40,6 +45,8 @@ const {
   refreshPersonalApiToken,
   saveGarminPersonalApiConnection,
 } = await import('../models/garminPersonalApiRepository.js');
+const garminWaterPushRepository =
+  await import('../models/garminWaterPushRepository.js');
 const { default: garminConnectService } =
   await import('../integrations/garminconnect/garminConnectService.js');
 
@@ -255,6 +262,13 @@ describe('connecting with a Personal API key', () => {
         accessToken: 'new-token',
         expiresAt: new Date('2030-01-01T00:00:00Z'),
       }
+    );
+    expect(garminWaterPushRepository.setPushSetting).toHaveBeenCalledWith(
+      'user-1',
+      false
+    );
+    expect(garminWaterPushRepository.clearPushes).toHaveBeenCalledWith(
+      'user-1'
     );
   });
 
