@@ -138,6 +138,24 @@ describe('ImmunizationImportDialog', () => {
     expect(screen.getByRole('checkbox')).toBeDisabled();
   });
 
+  it('frees the review again when the save fails', async () => {
+    api.scanImmunizations.mockResolvedValue({ records: [record()] });
+    api.importImmunizations.mockRejectedValue(new Error('offline'));
+    renderDialog();
+    pick();
+    fireEvent.change(await screen.findByLabelText(/^Vaccine name for/), {
+      target: { value: 'Vaxigrip' },
+    });
+    fireEvent.click(screen.getByText('Save 1 immunization'));
+    await waitFor(() => expect(api.importImmunizations).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^Vaccine name for/)).toBeEnabled()
+    );
+    expect(screen.getByLabelText(/^Vaccine name for/)).toHaveValue('Vaxigrip');
+    expect(screen.getByLabelText(/^Date given for/)).toBeEnabled();
+    expect(screen.getByRole('checkbox')).toBeEnabled();
+  });
+
   it('starts marked vaccines unchecked and says why', async () => {
     api.scanImmunizations.mockResolvedValue({
       records: [
