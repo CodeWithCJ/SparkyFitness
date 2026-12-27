@@ -188,9 +188,10 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
     // failures, and cancels the reminders when they are off.
     // Its own i18n setup: the reminders above return early with nothing on.
     await whenPreferencesHydrated();
-    await ensureI18nInitialized(
-      useAppPreferencesStore.getState().languagePreference
-    );
+    const bedtimePrefs = useAppPreferencesStore.getState();
+    if (bedtimePrefs.bedtimeReminderEnabled) {
+      await ensureI18nInitialized(bedtimePrefs.languagePreference);
+    }
     await syncBedtimeReminders();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
