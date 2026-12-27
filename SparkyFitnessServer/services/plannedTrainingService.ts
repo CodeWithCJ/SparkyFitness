@@ -110,7 +110,7 @@ export async function loadPlannedTraining(
 ) {
   // A planned item matches an entry up to MATCH_WINDOW_DAYS from its day, and
   // a past program day is rebuilt from the completions around it. So slots and
-  // entries are both read and matched over the range widened by that margin,
+  // entries are both read and matched over the window widened by that margin,
   // and only the result is trimmed back: a day then has the same status
   // whatever range it was asked for.
   const matchStart = addDays(start, -MATCH_WINDOW_DAYS);
@@ -122,8 +122,20 @@ export async function loadPlannedTraining(
     compareDays(around.start, matchStart) < 0 ? around.start : matchStart;
   const planEnd = compareDays(around.end, matchEnd) > 0 ? around.end : matchEnd;
 
-  const [rows, templates, program, zones] = await Promise.all([
-    reportRepository.getCalendarEntries(targetUserId, matchStart, matchEnd),
+  // Entries are read for the whole window slots are planned over, so a clash
+  // sees the same completions however narrow the range asked for.
+  const entryStart = addDays(planStart, -MATCH_WINDOW_DAYS);
+  const entryEnd = addDays(planEnd, MATCH_WINDOW_DAYS);
+  // What was done today decides where a rotation's next session falls, so it
+  // is read even when the window lies elsewhere.
+  const todayOutside =
+    compareDays(today, entryStart) < 0 || compareDays(today, entryEnd) > 0;
+
+  const [windowRows, todayRows, templates, program, zones] = await Promise.all([
+    reportRepository.getCalendarEntries(targetUserId, entryStart, entryEnd),
+    todayOutside
+      ? reportRepository.getCalendarEntries(targetUserId, today, today)
+      : Promise.resolve([]),
     workoutPlanTemplateRepository.getPlanTemplatesForCalendar(
       targetUserId,
       planStart,
@@ -151,7 +163,9 @@ export async function loadPlannedTraining(
   });
 
   const entries = groupPresetEntries(
-    rows.map((row) => toEntry(row, programIndexByEntry)),
+    [...windowRows, ...todayRows].map((row) =>
+      toEntry(row, programIndexByEntry)
+    ),
     zones.floors
   );
 
@@ -227,7 +241,7 @@ export async function loadPlannedTraining(
   ];
 
   const matched = matchPlan(
-    slotsBetween(matchStart, matchEnd),
+    slotsBetween(planStart, planEnd),
     entries,
     today,
     zones.floors

@@ -424,14 +424,18 @@ export function suggestTrainingWeek(
   if (days.length === 0) return { ...base, state: 'noTrainingDays' };
   if (currentConflicts.length === 0) return { ...base, state: 'clear' };
 
-  const bestMove = bestOf(
-    sequential ? daySets(days, order) : arrangements(days, runDays)
-  );
+  // A rotation that holds a run would move that run with its day, and runs
+  // stay where they are, so only strength-only rotations are changed.
+  const movesRuns =
+    sequential && plan.assignments.some((a) => a.sport === 'running');
+  const bestMove = movesRuns
+    ? null
+    : bestOf(sequential ? daySets(days, order) : arrangements(days, runDays));
   const move = bestMove && byClashes(bestMove, current) < 0 ? bestMove : null;
   // A rotating plan can lift on one day fewer without losing a session. A
   // weekly plan would lose that day's work, so it is never offered there.
   const bestFewer =
-    sequential && days.length > 1
+    sequential && !movesRuns && days.length > 1
       ? bestOf(
           days.map((gone) =>
             stay.map((p) => (p.from === gone ? { ...p, to: null } : p))

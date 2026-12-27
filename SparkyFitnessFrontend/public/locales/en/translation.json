@@ -12052,6 +12052,7 @@
       "apply": "Apply",
       "notNow": "Not now",
       "applied": "Your lifting days have changed.",
+      "undone": "Your lifting days are back as they were.",
       "regenerationFailed": "Some planned Diary entries could not be updated. Save the plan again to fix that.",
       "undo": "Undo",
       "done": "Done",

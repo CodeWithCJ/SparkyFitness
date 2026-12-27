@@ -225,6 +225,7 @@ type Preview =
       kind: 'applied';
       moves: TrainingWeekOption['changes'];
       result: ApplyTrainingWeekResponse;
+      undone?: boolean;
     };
 
 /**
@@ -311,9 +312,13 @@ const BetterWeek: React.FC<{ hasTips: boolean }> = ({ hasTips }) => {
       });
     }
     if (view.kind === 'applied') {
-      return t('trainingCalendar.betterWeek.applied', {
-        defaultValue: 'Your lifting days have changed.',
-      });
+      return view.undone
+        ? t('trainingCalendar.betterWeek.undone', {
+            defaultValue: 'Your lifting days are back as they were.',
+          })
+        : t('trainingCalendar.betterWeek.applied', {
+            defaultValue: 'Your lifting days have changed.',
+          });
     }
     if (move) {
       return t('trainingCalendar.betterWeek.previewTitle', {
@@ -360,7 +365,7 @@ const BetterWeek: React.FC<{ hasTips: boolean }> = ({ hasTips }) => {
           <Button className="mt-3" disabled={busy} onPress={close}>
             {doneLabel}
           </Button>
-          {changedSince ? null : (
+          {changedSince || view.undone ? null : (
             <Button
               variant="secondary"
               className="mt-2"
@@ -372,7 +377,19 @@ const BetterWeek: React.FC<{ hasTips: boolean }> = ({ hasTips }) => {
                     updatedAt: result.updatedAt,
                     moves,
                   },
-                  { onSuccess: close }
+                  {
+                    // A failed Diary refresh needs the warning, so keep the
+                    // card open for it.
+                    onSuccess: (undoResult) =>
+                      undoResult.regenerationFailed
+                        ? setView({
+                            kind: 'applied',
+                            moves,
+                            result: undoResult,
+                            undone: true,
+                          })
+                        : close(),
+                  }
                 )
               }
             >

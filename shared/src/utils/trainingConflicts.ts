@@ -188,7 +188,9 @@ export function detectTrainingConflicts(
     days.set(slot.day, day);
     day.all.push(slot);
     if (longRuns.has(slot.id)) day.long.push(slot);
-    else if (slot.demanding) {
+    // A long run at marathon pace is a hard run too, so legs two days before
+    // it are still pointed out.
+    if (slot.demanding) {
       (slot.source === 'runProgram' ? day.hard : day.legs).push(slot);
     }
   }
@@ -197,7 +199,10 @@ export function detectTrainingConflicts(
   const ids = (list: readonly PlanSlot[]) => list.map((slot) => slot.id);
   const demandingOn = (day: string): PlanSlot[] => {
     const here = days.get(day);
-    return here ? [...here.long, ...here.hard, ...here.legs] : [];
+    // A hard long run sits in both lists, so count it once.
+    return here
+      ? [...new Set([...here.long, ...here.hard, ...here.legs])]
+      : [];
   };
 
   const conflicts: TrainingConflict[] = [];

@@ -49,6 +49,13 @@ const TrainingCalendar = () => {
   const [month, setMonth] = useState(() => today.slice(0, 7));
   const [selected, setSelected] = useState(today);
 
+  // The detail panel must stay on a day the loaded range covers, so a new
+  // month selects today when it is in it and the 1st otherwise.
+  const changeMonth = (next: string) => {
+    setMonth(next);
+    setSelected(today.startsWith(next) ? today : `${next}-01`);
+  };
+
   const range = useMemo(() => {
     const [year, m] = month.split('-').map(Number) as [number, number];
     return buildMonthGrid(year, m, firstDayOfWeek);
@@ -188,7 +195,7 @@ const TrainingCalendar = () => {
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <MonthCalendar
           month={month}
-          onMonthChange={setMonth}
+          onMonthChange={changeMonth}
           weekdayLabels={Array.from({ length: 7 }, (_, i) =>
             weekdayLabel((firstDayOfWeek + i) % 7, locale)
           )}

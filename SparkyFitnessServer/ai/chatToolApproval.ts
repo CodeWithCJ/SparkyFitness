@@ -291,6 +291,7 @@ const CONFIRMED_ACTIONS = new Set([
   'set_run_program_schedule',
   'realign_run_program',
   'import_workout_split',
+  'apply_training_week',
 ]);
 
 function withConfirmed(input: unknown): unknown {

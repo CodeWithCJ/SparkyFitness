@@ -26,7 +26,7 @@ The training calendar puts your [training program](/features/exercises/training-
 | No rest day this week | Every day of a calendar week has a session planned. Walks do not count |
 
 - A heavy leg day has at least 6 working sets for the quads, hamstrings or glutes. A set that only assists them counts as half, and warm-up sets do not count.
-- The long run is the longest run of the week, at least 60 minutes, and clearly longer than your other runs that week.
+- The long run is the longest run of the week. It counts at 60 minutes or more when it is your only run, or when it is at least 25% longer than the median of your other runs that week.
 - Heavy legs on the same day as a hard run that is not your long run are fine and are not pointed out.
 
 These are suggestions based on common coaching practice, not rules. Nothing in your plan changes by itself.

@@ -111,6 +111,11 @@ describe.runIf(RUN)('workout plan generated entries (#2677)', () => {
       "INSERT INTO public.exercises (id, name, source, user_id, is_custom, category) VALUES ($1, 'Plan fixture', 'test', $2, true, 'Strength')",
       [EXERCISE, OWNER]
     );
+    // Leg muscles, so tests that weigh the plan do not depend on test order.
+    await sys.query(
+      'UPDATE public.exercises SET primary_muscles = $2, secondary_muscles = $3 WHERE id = $1',
+      [EXERCISE, '["quadriceps"]', '["glutes"]']
+    );
     presetId = (
       await sys.query(
         "INSERT INTO public.workout_presets (user_id, name) VALUES ($1, 'Plan fixture preset') RETURNING id",

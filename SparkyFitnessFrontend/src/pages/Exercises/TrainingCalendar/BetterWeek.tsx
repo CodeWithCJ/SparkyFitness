@@ -205,6 +205,7 @@ type View =
       kind: 'applied';
       moves: TrainingWeekOption['changes'];
       result: ApplyTrainingWeekResponse;
+      undone?: boolean;
     };
 
 /**
@@ -295,15 +296,20 @@ const BetterWeek = ({ hasTips }: { hasTips: boolean }) => {
   }
 
   if (view.kind === 'applied') {
-    const { moves, result } = view;
+    const { moves, result, undone } = view;
     return (
       <Card data-testid="better-week">
         <CardContent className="space-y-3 pt-6">
           <p role="status" className="text-sm font-medium">
-            {t(
-              'trainingCalendar.betterWeek.applied',
-              'Your lifting days have changed.'
-            )}
+            {undone
+              ? t(
+                  'trainingCalendar.betterWeek.undone',
+                  'Your lifting days are back as they were.'
+                )
+              : t(
+                  'trainingCalendar.betterWeek.applied',
+                  'Your lifting days have changed.'
+                )}
           </p>
           {result.regenerationFailed ? (
             <p className="text-sm text-muted-foreground">
@@ -318,7 +324,7 @@ const BetterWeek = ({ hasTips }: { hasTips: boolean }) => {
             <Button size="sm" disabled={busy} onClick={close}>
               {t('trainingCalendar.betterWeek.done', 'Done')}
             </Button>
-            {changedSince ? null : (
+            {changedSince || undone ? null : (
               <Button
                 size="sm"
                 variant="outline"
@@ -330,7 +336,19 @@ const BetterWeek = ({ hasTips }: { hasTips: boolean }) => {
                       updatedAt: result.updatedAt,
                       moves,
                     },
-                    { onSuccess: close }
+                    {
+                      // A failed Diary refresh needs the warning, so keep
+                      // the card open for it.
+                      onSuccess: (undoResult) =>
+                        undoResult.regenerationFailed
+                          ? setView({
+                              kind: 'applied',
+                              moves,
+                              result: undoResult,
+                              undone: true,
+                            })
+                          : close(),
+                    }
                   )
                 }
               >
