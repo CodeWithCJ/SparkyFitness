@@ -100,7 +100,8 @@ const usePowerThreshold = (field: PowerThresholdField) => {
       const query = queryClient
         .getQueryCache()
         .find({ queryKey: preferencesKeys.user() });
-      latestPowerThresholdSave[field] += 1;
+      // Taken now: a save started in the same tick must not read this one's.
+      const order = (latestPowerThresholdSave[field] += 1);
       // A read still in flight is cancelled below, which may be the recovery
       // read for an earlier save: keep that need until a read completes.
       if (queryClient.isFetching({ queryKey: preferencesKeys.user() }) > 0) {
@@ -113,7 +114,7 @@ const usePowerThreshold = (field: PowerThresholdField) => {
         // A profile switch clears the cache, so its query is a new object:
         // this one stays correct after the editor that saved has unmounted.
         query,
-        order: latestPowerThresholdSave[field],
+        order,
       };
     },
     onSuccess: (_response, value, saved) => {
