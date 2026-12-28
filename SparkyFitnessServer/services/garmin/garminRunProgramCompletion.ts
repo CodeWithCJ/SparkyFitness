@@ -65,14 +65,15 @@ export async function completeRunProgramFromGarmin(
         .reduce((sum, step) => sum + step.seconds, 0);
       if (run.minutes * 60 < neededSeconds * MIN_DONE_SHARE) continue;
 
+      const options = {
+        programId: program.program_id,
+        day: run.day,
+        entryId: run.entryId,
+        revision: program.updated_at,
+        requireEntry: true,
+      };
       const moved = await completeWhenFree(() =>
-        completeRunProgramWorkout(userId, index, undefined, {
-          programId: program.program_id,
-          day: run.day,
-          entryId: run.entryId,
-          revision: program.updated_at,
-          requireEntry: true,
-        })
+        completeRunProgramWorkout(userId, index, undefined, options)
       );
       // Null: marked done or changed elsewhere since it was read.
       if (moved) completed++;
