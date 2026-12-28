@@ -43,6 +43,20 @@ The bar fills as you approach the goal. It turns red when a maximum is passed, a
 
 The small charts under the tiles show the last 14 days for each nutrient. To hide a nutrient, use [Nutrient Display](/features/settings/nutrient-display-settings).
 
+## In the mobile app
+
+The **Nutrients** card on the Dashboard is the app's version of this card.
+
+| Control | What it does |
+| --- | --- |
+| **Details** | Opens **Nutrition Details** for the day |
+| A nutrient | Opens that nutrient for the day on the Dashboard: the total, the goal and its **Top Sources**. Logged supplement doses are one source, **Supplements** |
+| **7d**, **30d**, **90d** | Beside the day on that page: the chart and averages over a longer period |
+
+**Choose the nutrients** in **Settings → Dashboard → Dashboard Nutrients**. Every built-in nutrient has a switch, your custom ones follow, and the card shows exactly what is on. To change the order, drag them in [Nutrient Display](/features/settings/nutrient-display-settings) under **Mobile → Summary**.
+
+**Salt** is worked out from sodium (sodium × 2.5) and shown in grams, as on European labels. Its goal is your sodium goal converted the same way, so there is nothing extra to log.
+
 ## Try it first
 
 1. Press **Details** on the Nutrition Summary card.

@@ -360,7 +360,8 @@
         "guidedVoice": "spoken guided speech",
         "guidedRate": "guided speech speed",
         "guidedCountdown": "guided count in",
-        "bedtimeReminder": "sleep, wind down, bedtime"
+        "bedtimeReminder": "sleep, wind down, bedtime",
+        "dashboardNutrients": "nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients"
       }
     },
     "rows": {
@@ -1981,7 +1982,7 @@
     "askSparky": "Ask Sparky",
     "askSparkySubtitle": "Show the Ask Sparky chat launcher on the Dashboard",
     "macros": "Nutrients",
-    "macrosSubtitle": "Show macronutrient goals and custom nutrient totals",
+    "macrosSubtitle": "Show the nutrients you choose below, with their goals",
     "exercise": "Exercise Progress",
     "exerciseSubtitle": "Show exercise minutes and calorie burn targets",
     "hydration": "Hydration",
@@ -2002,6 +2003,9 @@
     "progressPhotos": "Progress Photos",
     "progressPhotosSubtitle": "Show the progress photos card on the Dashboard",
     "customNutrientDisplay": "Custom Nutrient Display",
+    "nutrientsHeading": "Dashboard Nutrients",
+    "nutrientsDescription": "Choose which nutrients show on the Nutrients card. Tap one on the Dashboard to see where the day’s amount came from.",
+    "nutrientsUnavailable": "Your nutrient choices could not be loaded. Check your connection and try again.",
     "caffeine": "Caffeine",
     "caffeineSubtitle": "Show the active caffeine card on the Dashboard",
     "bloodAlcohol": "Blood Alcohol Estimate",
@@ -4251,6 +4255,7 @@
     "transFat": "Trans Fat",
     "cholesterol": "Cholesterol",
     "sodium": "Sodium",
+    "salt": "Salt",
     "potassium": "Potassium",
     "sugars": "Sugars",
     "vitaminA": "Vitamin A",
@@ -6726,6 +6731,9 @@
       "averageVsTarget": "Average vs. Target",
       "percentOfGoal": "{{percent}}% of goal"
     },
+    "day": {
+      "loadFailed": "Failed to load this day"
+    },
     "topSources": {
       "title": "Top Sources",
       "allMeals": "All meals",
@@ -6733,7 +6741,8 @@
       "empty": "No {{nutrient}} logged for this selection",
       "loadFailed": "Failed to load food sources",
       "share": "{{percent}}%",
-      "servingAmount": "{{quantity}} {{unit}}"
+      "servingAmount": "{{quantity}} {{unit}}",
+      "supplements": "Supplements"
     }
   },
   "workoutPresetDetail": {

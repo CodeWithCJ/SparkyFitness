@@ -5,13 +5,20 @@ import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 
 import Icon from './Icon';
 import { formatTooltipDate } from './charts/chartFormatting';
-import { formatLocalizedNumber } from '../localization';
 import { MEAL_CONFIG, getLocalizedMealLabel } from '../constants/meals';
-import { buildTopSources, mealTypesInEntries } from '../utils/nutrientSources';
+import { formatLocalizedNumber } from '../localization';
+import {
+  SUPPLEMENTS_SOURCE_KEY,
+  buildTopSources,
+  mealTypesInEntries,
+} from '../utils/nutrientSources';
+import { nutrientSourceField } from '../utils/nutrientUtils';
 import type { FoodEntry } from '../types/foodEntries';
 
 type NutrientTopSourcesCardProps = {
   entries: FoodEntry[];
+  /** What supplement doses gave, in the stored nutrient's unit; its own source. */
+  supplementAmount?: number;
   isLoading: boolean;
   isError: boolean;
   nutrientKey: string;
@@ -21,18 +28,20 @@ type NutrientTopSourcesCardProps = {
   selectedDay: string | null;
   /** Localized label for `selectedDay`. */
   selectedDayLabel: string;
-  onClearDay: () => void;
+  /** Clears `selectedDay`; not needed where no day can be picked. */
+  onClearDay?: () => void;
   /** Opens one contributing diary entry. */
   onViewEntry: (entry: FoodEntry) => void;
 };
 
 const formatAmount = (value: number) =>
   formatLocalizedNumber(value, {
-    maximumFractionDigits: value % 1 !== 0 ? 1 : 0,
+    maximumFractionDigits: value < 0.1 ? 2 : 1,
   });
 
 const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
   entries,
+  supplementAmount,
   isLoading,
   isError,
   nutrientKey,
@@ -53,13 +62,15 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
   const activeMealType =
     mealType && mealTypes.includes(mealType) ? mealType : null;
 
+  const { toDisplay } = nutrientSourceField(nutrientKey);
   const { sources } = useMemo(
     () =>
-      buildTopSources(entries, nutrientKey, {
+      buildTopSources(entries, nutrientSourceField(nutrientKey).key, {
         day: selectedDay,
         mealType: activeMealType,
+        supplementAmount,
       }),
-    [entries, nutrientKey, selectedDay, activeMealType]
+    [entries, nutrientKey, selectedDay, activeMealType, supplementAmount]
   );
 
   const mealLabel = (name: string) =>
@@ -146,7 +157,8 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
         </Text>
       ) : (
         sources.map((source, index) => {
-          const expanded = source.key === expandedKey;
+          const isSupplements = source.key === SUPPLEMENTS_SOURCE_KEY;
+          const expanded = !isSupplements && source.key === expandedKey;
           return (
             <View
               key={source.key}
@@ -159,9 +171,11 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
             >
               <TouchableOpacity
                 activeOpacity={0.7}
+                // Doses have no diary entry to list, so their row only reads.
+                disabled={isSupplements}
                 onPress={() => setExpandedKey(expanded ? null : source.key)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded }}
+                accessibilityRole={isSupplements ? 'text' : 'button'}
+                accessibilityState={isSupplements ? undefined : { expanded }}
                 testID={`top-source-toggle-${index}`}
                 className="py-2"
               >
@@ -171,7 +185,11 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                       className="text-text-primary text-sm font-semibold"
                       numberOfLines={1}
                     >
-                      {source.name}
+                      {isSupplements
+                        ? t('nutrientTrends.topSources.supplements', {
+                            defaultValue: 'Supplements',
+                          })
+                        : source.name}
                     </Text>
                     {source.brand ? (
                       <Text
@@ -184,13 +202,15 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                   </View>
                   <View className="flex-row items-center gap-1">
                     <Text className="text-text-primary text-sm font-semibold">
-                      {formatAmount(source.amount)} {unit}
+                      {formatAmount(toDisplay(source.amount))} {unit}
                     </Text>
-                    <Icon
-                      name={expanded ? 'chevron-down' : 'chevron-forward'}
-                      size={14}
-                      color={chevronColor}
-                    />
+                    {isSupplements ? null : (
+                      <Icon
+                        name={expanded ? 'chevron-down' : 'chevron-forward'}
+                        size={14}
+                        color={chevronColor}
+                      />
+                    )}
                   </View>
                 </View>
                 <View className="flex-row items-center mt-1.5">
@@ -235,7 +255,7 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                       </View>
                       <View className="flex-row items-center gap-1">
                         <Text className="text-text-secondary text-xs font-semibold">
-                          {formatAmount(amount)} {unit}
+                          {formatAmount(toDisplay(amount))} {unit}
                         </Text>
                         <Icon
                           name="chevron-forward"

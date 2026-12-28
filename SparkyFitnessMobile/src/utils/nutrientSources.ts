@@ -6,6 +6,9 @@ export interface NutrientSourceEntry {
   amount: number;
 }
 
+/** Key of the source that stands for the day's supplement doses. */
+export const SUPPLEMENTS_SOURCE_KEY = 'supplements';
+
 export interface NutrientSource {
   /** Stable grouping key: the library food id, else the snapshot name + brand. */
   key: string;
@@ -31,6 +34,11 @@ export interface TopSourcesOptions {
   day?: string | null;
   /** Restrict to one meal type, matched on `meal_type` name; omit for all meals. */
   mealType?: string | null;
+  /**
+   * What logged supplement doses gave, ranked as one source of its own. Doses
+   * belong to no meal, so they are left out while `mealType` is set.
+   */
+  supplementAmount?: number;
   limit?: number;
 }
 
@@ -72,7 +80,12 @@ export function mealTypesInEntries(entries: FoodEntry[]): string[] {
 export function buildTopSources(
   entries: FoodEntry[],
   nutrientKey: string,
-  { day, mealType, limit = DEFAULT_LIMIT }: TopSourcesOptions = {}
+  {
+    day,
+    mealType,
+    supplementAmount = 0,
+    limit = DEFAULT_LIMIT,
+  }: TopSourcesOptions = {}
 ): TopSources {
   const groups = new Map<string, Omit<NutrientSource, 'share'>>();
   let total = 0;
@@ -102,6 +115,17 @@ export function buildTopSources(
         entries: [{ entry, amount }],
       });
     }
+  }
+
+  if (supplementAmount > 0 && !mealType) {
+    total += supplementAmount;
+    groups.set(SUPPLEMENTS_SOURCE_KEY, {
+      key: SUPPLEMENTS_SOURCE_KEY,
+      name: '',
+      amount: supplementAmount,
+      entryCount: 0,
+      entries: [],
+    });
   }
 
   const sources = [...groups.values()]
