@@ -48,8 +48,10 @@ const asText = (value: unknown): string | null =>
 function asPositive(value: unknown): number | null {
   let n = value;
   if (typeof value === 'string') {
-    const match = /^\s*(\d+(?:[.,]\d+)?)\s*(?:[a-z%²]+[0-9]?)?\s*$/i.exec(
-      value
+    // Trimmed first: whitespace on both sides of the optional unit would
+    // backtrack quadratically.
+    const match = /^(\d+(?:[.,]\d+)?)(?:\s*[a-z%²]+[0-9]?)?$/i.exec(
+      value.trim()
     );
     n = match?.[1] ? Number(match[1].replace(',', '.')) : null;
   }

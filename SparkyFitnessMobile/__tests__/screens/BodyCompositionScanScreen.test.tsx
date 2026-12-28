@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { getActiveServerConfigId } from '../../src/services/storage';
 import { initializeI18n } from '../../src/localization/i18n';
 import { waitingRows } from '../../src/offline/wellnessQueue';
 import { pressAction } from './helpers/nativeHeaderTestUtils';
@@ -61,6 +62,10 @@ jest.mock('../../src/offline/wellnessQueue', () => ({
   CHECK_IN_UPSERT: 'check_in',
   CUSTOM_MEASUREMENT_SET: 'custom',
   waitingRows: jest.fn(async () => []),
+}));
+jest.mock('../../src/services/storage', () => ({
+  ...jest.requireActual('../../src/services/storage'),
+  getActiveServerConfigId: jest.fn(async () => 'server-a'),
 }));
 jest.mock('../../src/offline/syncEngine', () => ({
   drainOutbox: jest.fn(async () => ({ synced: 0, remaining: 1 })),
@@ -161,6 +166,14 @@ describe('BodyCompositionScanScreen', () => {
     );
     expect(mockSave).not.toHaveBeenCalled();
     jest.mocked(waitingRows).mockResolvedValue([]);
+  });
+
+  it('saves nothing after a server switch', async () => {
+    jest.mocked(getActiveServerConfigId).mockResolvedValueOnce('server-b');
+    const screen = await open();
+    fireEvent.press(screen.getByText('Save 1 measurement'));
+    await waitFor(() => expect(getActiveServerConfigId).toHaveBeenCalled());
+    expect(mockSave).not.toHaveBeenCalled();
   });
 
   it('leaves a value the day already has switched off', async () => {

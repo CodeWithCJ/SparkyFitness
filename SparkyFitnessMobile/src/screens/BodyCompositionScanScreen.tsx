@@ -56,6 +56,8 @@ import {
 import { serverOnScreen } from '../hooks/serverOnScreen';
 import { subscribeAccountChanged } from '../offline/events';
 import { drainOutbox } from '../offline/syncEngine';
+import { accountGeneration } from '../offline/accountGeneration';
+import { getActiveServerConfigId } from '../services/storage';
 import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
@@ -397,6 +399,11 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
       });
       return;
     }
+    const account = accountGeneration();
+    // The queue reads follow the active server, so a switch ends the save.
+    const switched = async () =>
+      account !== accountGeneration() ||
+      (await getActiveServerConfigId()) !== serverConfig.id;
     if (await hasWaitingUpload(current.date)) {
       await drainOutbox('manual');
       if (await hasWaitingUpload(current.date)) {
@@ -410,6 +417,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
         return;
       }
     }
+    if (await switched()) return;
     let kept = 0;
     try {
       const result = await save.mutateAsync({
