@@ -1,27 +1,8 @@
 import {
-  chatMessageTimestampBucket,
-  isValidTimeZone,
-  todayInZone,
-  localDateToDay,
+  formatChatTimestampParts,
+  type FormattedChatTimestampParts,
 } from '@workspace/shared';
 import type { TFunction } from 'i18next';
-
-function formatCalendarDay(
-  day: string,
-  locale: string,
-  includeYear: boolean
-): string {
-  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, date, 12)).toLocaleDateString(
-    locale,
-    {
-      timeZone: 'UTC',
-      month: 'short',
-      day: 'numeric',
-      ...(includeYear ? { year: 'numeric' } : {}),
-    }
-  );
-}
 
 function formatClockTime(
   date: Date,
@@ -38,19 +19,26 @@ function formatClockTime(
       ...zoneOption,
     });
   }
-  return date.toLocaleTimeString(locale, {
+  const formatter = new Intl.DateTimeFormat(locale, {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
     ...zoneOption,
   });
+  if (timeFormat === 'h:mm a') {
+    return formatter
+      .formatToParts(date)
+      .map((part) =>
+        part.type === 'dayPeriod'
+          ? part.value.toLocaleLowerCase(locale)
+          : part.value
+      )
+      .join('');
+  }
+  return formatter.format(date);
 }
 
-export interface FormattedChatTimestamp {
-  label: string;
-  fullTitle: string;
-  iso: string;
-}
+export type FormattedChatTimestamp = FormattedChatTimestampParts;
 
 /**
  * Formats a chat or coach message timestamp for display using the user's
@@ -66,51 +54,24 @@ export function formatChatMessageTimestamp(
     t: TFunction;
   }
 ): FormattedChatTimestamp | null {
-  const validZone =
-    options.timeZone && isValidTimeZone(options.timeZone)
-      ? options.timeZone
-      : undefined;
-  const today =
-    options.today ??
-    (validZone ? todayInZone(validZone) : localDateToDay(new Date()));
-  const bucket = chatMessageTimestampBucket(date, today, validZone);
-  if (!bucket) return null;
-
-  const time = formatClockTime(
-    date,
-    options.timeFormat,
-    options.locale,
-    validZone
-  );
-
-  const fullDate = formatCalendarDay(bucket.day, options.locale, true);
-  const fullTitle = options.t('thread.timestamp.date', '{{date}}, {{time}}', {
-    date: fullDate,
-    time,
+  return formatChatTimestampParts(date, {
+    today: options.today,
+    locale: options.locale,
+    timeZone: options.timeZone,
+    formatTime: (value, validZone) =>
+      formatClockTime(value, options.timeFormat, options.locale, validZone),
+    labels: {
+      today: (time) =>
+        options.t('thread.timestamp.today', 'Today, {{time}}', { time }),
+      yesterday: (time) =>
+        options.t('thread.timestamp.yesterday', 'Yesterday, {{time}}', {
+          time,
+        }),
+      date: (formattedDate, time) =>
+        options.t('thread.timestamp.date', '{{date}}, {{time}}', {
+          date: formattedDate,
+          time,
+        }),
+    },
   });
-
-  let label: string;
-  if (bucket.kind === 'today') {
-    label = options.t('thread.timestamp.today', 'Today, {{time}}', { time });
-  } else if (bucket.kind === 'yesterday') {
-    label = options.t('thread.timestamp.yesterday', 'Yesterday, {{time}}', {
-      time,
-    });
-  } else {
-    const dateLabel = formatCalendarDay(
-      bucket.day,
-      options.locale,
-      bucket.kind === 'otherYear'
-    );
-    label = options.t('thread.timestamp.date', '{{date}}, {{time}}', {
-      date: dateLabel,
-      time,
-    });
-  }
-
-  return {
-    label,
-    fullTitle,
-    iso: date.toISOString(),
-  };
 }

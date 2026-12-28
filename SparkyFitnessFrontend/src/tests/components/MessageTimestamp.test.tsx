@@ -85,6 +85,32 @@ describe('formatChatMessageTimestamp', () => {
     ).toBe('Dec 24, 2025, 8:05 AM');
   });
 
+  it('honors lowercase 12-hour h:mm a timeFormat preference', () => {
+    expect(
+      formatChatMessageTimestamp(new Date('2026-12-28T15:15:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        timeFormat: 'h:mm a',
+        t,
+      })
+    ).toEqual({
+      label: 'Today, 9:15 am',
+      fullTitle: 'Dec 28, 2026, 9:15 am',
+      iso: '2026-12-28T15:15:00.000Z',
+    });
+
+    expect(
+      formatChatMessageTimestamp(new Date('2026-12-27T22:32:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        timeFormat: 'h:mm a',
+        t,
+      })?.label
+    ).toBe('Yesterday, 4:32 pm');
+  });
+
   it('applies the active application locale to both date and 12h time segments', () => {
     const expectedTime = new Date(
       '2026-12-24T14:05:00.000Z'

@@ -140,6 +140,87 @@ export function chatMessageTimestampBucket(
   return { kind: 'otherYear', day };
 }
 
+/**
+ * Formats a `YYYY-MM-DD` calendar day in the given locale at UTC noon so the
+ * displayed date never shifts across host time zones.
+ */
+export function formatChatCalendarDay(
+  day: string,
+  locale: string,
+  includeYear: boolean
+): string {
+  const [year = 1970, month = 1, date = 1] = day.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, date, 12)).toLocaleDateString(
+    locale,
+    {
+      timeZone: 'UTC',
+      month: 'short',
+      day: 'numeric',
+      ...(includeYear ? { year: 'numeric' } : {}),
+    }
+  );
+}
+
+export interface ChatTimestampLabels {
+  today: (time: string) => string;
+  yesterday: (time: string) => string;
+  date: (date: string, time: string) => string;
+}
+
+export interface FormattedChatTimestampParts {
+  label: string;
+  fullTitle: string;
+  iso: string;
+}
+
+/**
+ * Resolves the calendar day bucket, formatted display label, full-date title,
+ * and ISO timestamp for a chat or coach message. Each client supplies only its
+ * clock formatter and translated label templates.
+ */
+export function formatChatTimestampParts(
+  date: Date,
+  options: {
+    today?: string;
+    locale: string;
+    timeZone?: string;
+    formatTime: (date: Date, validTimeZone?: string) => string;
+    labels: ChatTimestampLabels;
+  }
+): FormattedChatTimestampParts | null {
+  const validZone =
+    options.timeZone && isValidTimeZone(options.timeZone)
+      ? options.timeZone
+      : undefined;
+  const today =
+    options.today ??
+    (validZone ? todayInZone(validZone) : localDateToDay(new Date()));
+  const bucket = chatMessageTimestampBucket(date, today, validZone);
+  if (!bucket) return null;
+
+  const time = options.formatTime(date, validZone);
+  const fullDate = formatChatCalendarDay(bucket.day, options.locale, true);
+  const fullTitle = options.labels.date(fullDate, time);
+
+  let label: string;
+  if (bucket.kind === 'today') {
+    label = options.labels.today(time);
+  } else if (bucket.kind === 'yesterday') {
+    label = options.labels.yesterday(time);
+  } else if (bucket.kind === 'otherYear') {
+    label = fullTitle;
+  } else {
+    const shortDate = formatChatCalendarDay(bucket.day, options.locale, false);
+    label = options.labels.date(shortDate, time);
+  }
+
+  return {
+    label,
+    fullTitle,
+    iso: date.toISOString(),
+  };
+}
+
 export function chatApprovalResponsesReady({
   messages,
 }: {

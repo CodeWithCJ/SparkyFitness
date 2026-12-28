@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   chatMessageTimestampBucket,
+  formatChatCalendarDay,
+  formatChatTimestampParts,
   readChatMessageCreatedAt,
   savedChatMessageMetadata,
 } from '@workspace/shared';
@@ -129,6 +131,104 @@ describe('chatMessageTimestampBucket', () => {
   it('returns null for an invalid Date', () => {
     expect(
       chatMessageTimestampBucket(new Date('invalid'), '2026-12-28', 'UTC')
+    ).toBeNull();
+  });
+});
+
+describe('formatChatCalendarDay & formatChatTimestampParts', () => {
+  const labels = {
+    today: (time: string) => `Today, ${time}`,
+    yesterday: (time: string) => `Yesterday, ${time}`,
+    date: (date: string, time: string) => `${date}, ${time}`,
+  };
+
+  it('formats calendar days at UTC noon with and without year', () => {
+    expect(formatChatCalendarDay('2026-12-24', 'en-US', false)).toBe('Dec 24');
+    expect(formatChatCalendarDay('2025-12-24', 'en-US', true)).toBe(
+      'Dec 24, 2025'
+    );
+  });
+
+  it('selects today, yesterday, same-year, and other-year labels while building fullTitle and iso', () => {
+    expect(
+      formatChatTimestampParts(new Date('2026-12-28T15:15:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        formatTime: () => '9:15 AM',
+        labels,
+      })
+    ).toEqual({
+      label: 'Today, 9:15 AM',
+      fullTitle: 'Dec 28, 2026, 9:15 AM',
+      iso: '2026-12-28T15:15:00.000Z',
+    });
+
+    expect(
+      formatChatTimestampParts(new Date('2026-12-27T22:32:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        formatTime: () => '16:32',
+        labels,
+      })
+    ).toEqual({
+      label: 'Yesterday, 16:32',
+      fullTitle: 'Dec 27, 2026, 16:32',
+      iso: '2026-12-27T22:32:00.000Z',
+    });
+
+    expect(
+      formatChatTimestampParts(new Date('2026-12-24T14:05:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        formatTime: () => '8:05 AM',
+        labels,
+      })
+    ).toEqual({
+      label: 'Dec 24, 8:05 AM',
+      fullTitle: 'Dec 24, 2026, 8:05 AM',
+      iso: '2026-12-24T14:05:00.000Z',
+    });
+
+    expect(
+      formatChatTimestampParts(new Date('2025-12-24T14:05:00.000Z'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'America/Chicago',
+        formatTime: () => '8:05 AM',
+        labels,
+      })
+    ).toEqual({
+      label: 'Dec 24, 2025, 8:05 AM',
+      fullTitle: 'Dec 24, 2025, 8:05 AM',
+      iso: '2025-12-24T14:05:00.000Z',
+    });
+  });
+
+  it('passes undefined to formatTime when timeZone is invalid and returns null for invalid Date', () => {
+    const seenZones: Array<string | undefined> = [];
+    formatChatTimestampParts(new Date('2026-12-28T15:15:00.000Z'), {
+      today: '2026-12-28',
+      locale: 'en-US',
+      timeZone: 'Not/A_Zone',
+      formatTime: (_date, validZone) => {
+        seenZones.push(validZone);
+        return '15:15';
+      },
+      labels,
+    });
+    expect(seenZones).toEqual([undefined]);
+
+    expect(
+      formatChatTimestampParts(new Date('invalid'), {
+        today: '2026-12-28',
+        locale: 'en-US',
+        timeZone: 'UTC',
+        formatTime: () => '00:00',
+        labels,
+      })
     ).toBeNull();
   });
 });
