@@ -131,6 +131,7 @@ export async function restoreInProgress(
     const locked = rows[0].active === true;
     const unfinished = unfinishedRestoreOf(rows[0].comment) !== null;
     if (unfinished && !locked) void finishUnfinishedRestoreThrottled();
+    markSeen = unfinished;
     if (unfinished) scheduleFinishCheck();
     cached = {
       checkedAt: now,
@@ -207,6 +208,8 @@ export async function reopenAfterInterruptedRestore(): Promise<void> {
 const FINISH_INTERVAL_MS = 30_000;
 let lastFinishAttempt = 0;
 let finishCheck: ReturnType<typeof setTimeout> | undefined;
+// Whether the last check that got an answer saw the mark.
+let markSeen = false;
 
 /**
  * While the mark stays, looks again every half minute on its own, so an idle
@@ -217,7 +220,11 @@ function scheduleFinishCheck() {
   finishCheck = setTimeout(() => {
     finishCheck = undefined;
     cached = null;
-    void restoreInProgress();
+    // A check that fails leaves markSeen as it was, so looking goes on until
+    // one that gets an answer finds the mark gone.
+    void restoreInProgress().finally(() => {
+      if (markSeen) scheduleFinishCheck();
+    });
   }, FINISH_INTERVAL_MS);
   finishCheck.unref();
 }
@@ -301,4 +308,5 @@ export function resetRestoreCheckForTests() {
   lastFinishAttempt = 0;
   clearTimeout(finishCheck);
   finishCheck = undefined;
+  markSeen = false;
 }

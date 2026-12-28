@@ -100,6 +100,12 @@ describe('restoreInProgress', () => {
       await vi.waitFor(() =>
         expect(finishInterruptedRestore).toHaveBeenCalledTimes(2)
       );
+      // A check that fails does not stop the looking.
+      query.mockRejectedValueOnce(new Error('permission denied'));
+      await vi.advanceTimersByTimeAsync(30_000);
+      const beforeRetry = query.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(query.mock.calls.length).toBeGreaterThan(beforeRetry);
       // Once the mark is gone, it stops looking.
       query.mockResolvedValue({ rows: [{ active: false, database_id: '1' }] });
       await vi.advanceTimersByTimeAsync(30_000);
