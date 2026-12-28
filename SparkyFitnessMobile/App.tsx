@@ -60,6 +60,7 @@ import {
   SafeImmunizationImport,
   SafeImmunizations,
   SafeLabReportImport,
+  SafeLabImportRowEdit,
   SafeBloodPressure,
   SafeBloodPressureAdd,
   SafeLabResultAdd,
@@ -1000,6 +1001,15 @@ function AppContent() {
             name="LabReportImport"
             component={SafeLabReportImport}
             options={createStackScreenOptions(t('screens.labReportImport', { defaultValue: 'Import report' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabImportRowEdit"
+            component={SafeLabImportRowEdit}
+            options={createStackScreenOptions(t('screens.labImportRowEdit', { defaultValue: 'Edit result' }), {
               presentation: 'modal',
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),

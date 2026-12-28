@@ -1343,6 +1343,7 @@
     "aiServiceForm": "AI service",
     "yearInReview": "Year in Review",
     "runnerRoutines": "For runners",
+    "labImportRowEdit": "Edit result",
     "shareCard": "Share"
   },
   "activityShare": {
@@ -13441,7 +13442,9 @@
     "rangeFromReport": "Use the range printed on your report. It is saved with this result.",
     "import": {
       "blocked": {
-        "duplicate": "Already included from this report."
+        "duplicate": "Already included from this report.",
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it.",
+        "unitTooLong": "This unit is too long. Shorten it to 40 characters or fewer."
       },
       "cameraDenied": "Camera access is needed to take a photo.",
       "chooseAnother": "Choose a different report",
@@ -13460,7 +13463,7 @@
       "scanFailed": "Could not read that report.",
       "takePhoto": "Take a photo",
       "tooLarge": "That PDF is too large to read (limit 14 MB).",
-      "editHint": "Check the values against your report. Tap a value to correct it. Each result is saved with the unit and reference range the report printed.",
+      "editHint": "Check the values against your report. Tap a value to correct it, or tap a name to change its marker, unit or range. Each result is saved with the unit and reference range the report printed.",
       "valueFor": "Result for {{name}}",
       "deleteTitle": "Delete imported results",
       "deleteMessage": "Delete every result that was imported from a report, and any marker of your own left empty? Results you entered yourself are kept.",
@@ -13472,7 +13475,14 @@
         "unit": "Your earlier results use {{earlierUnit}}, but this report uses {{reportUnit}}. Units are not converted."
       },
       "saveUnconfirmed": "Could not confirm the report was saved. Save again: it is stored only once.",
-      "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again."
+      "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
+      "builtInMarker": "Built-in",
+      "ownMarker": "Your marker",
+      "editRow": "Edit {{name}}",
+      "marker": "Marker",
+      "changeMarkerFor": "Change the marker, now {{name}}",
+      "readAs": "On the report: {{text}}",
+      "valueInvalid": "Enter the result as a number."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",

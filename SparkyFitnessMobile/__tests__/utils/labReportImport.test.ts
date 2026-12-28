@@ -1,5 +1,12 @@
 import type { LabReportScanResult } from '@workspace/shared';
-import { labImportBody, planLabImport } from '../../src/utils/labReportImport';
+import {
+  labImportBody,
+  labImportEditFromForm,
+  labImportMarkerSource,
+  labImportSearchStart,
+  planLabImport,
+  previewLabImportRow,
+} from '../../src/utils/labReportImport';
 import { buildLabMarkers } from '../../src/utils/labResults';
 
 const scanned = (
@@ -279,5 +286,199 @@ describe('labImportBody', () => {
         clientRequestId: '11111111-1111-4111-8111-111111111111',
       }).client_request_id
     ).toBe('11111111-1111-4111-8111-111111111111');
+  });
+});
+
+describe('planLabImport with corrections', () => {
+  const noMarkers = buildLabMarkers([], []);
+  const fasting = scanned({
+    name: 'Fasting Glucose (飯前血糖)',
+    marker_key: null,
+    value: 95,
+    unit: 'mg/dL',
+    ref_low: null,
+    ref_high: null,
+  });
+
+  it('moves a result to a built-in marker picked in the review', () => {
+    const [before] = planLabImport([fasting], noMarkers, {}, null);
+    expect(before?.target).toMatchObject({ kind: 'custom', existing: false });
+
+    const [row] = planLabImport([fasting], noMarkers, {}, null, {
+      0: { marker: { kind: 'builtin', key: 'fasting_glucose' } },
+    });
+    expect(row?.target).toMatchObject({ kind: 'builtin' });
+    expect(row?.title).toBe('Fasting Glucose');
+    // No range on the report: the marker's own one, in the same unit.
+    expect(row?.range).toEqual({ low: 70, high: 99 });
+  });
+
+  it('keeps the printed unit and range when the marker changes', () => {
+    const [row] = planLabImport(
+      [scanned({ unit: 'mmol/L', ref_low: 1, ref_high: 3 })],
+      noMarkers,
+      {},
+      null,
+      { 0: { marker: { kind: 'builtin', key: 'hdl' } } }
+    );
+    expect(row?.unit).toBe('mmol/L');
+    expect(row?.range).toEqual({ low: 1, high: 3 });
+  });
+
+  it('drops a marker range that does not fit a corrected unit', () => {
+    const [row] = planLabImport([fasting], noMarkers, {}, null, {
+      0: {
+        marker: { kind: 'builtin', key: 'fasting_glucose' },
+        unit: 'mmol/L',
+      },
+    });
+    expect(row?.unit).toBe('mmol/L');
+    expect(row?.range).toEqual({ low: null, high: null });
+  });
+
+  it('drops a marker range once the unit is cleared', () => {
+    const [row] = planLabImport([fasting], noMarkers, {}, null, {
+      0: { marker: { kind: 'builtin', key: 'fasting_glucose' }, unit: '' },
+    });
+    expect(row?.unit).toBe('');
+    expect(row?.range).toEqual({ low: null, high: null });
+  });
+
+  it('keeps a range typed in the review over the printed one', () => {
+    const [row] = planLabImport([scanned({})], noMarkers, {}, null, {
+      0: { range: { low: 10, high: 90 } },
+    });
+    expect(row?.range).toEqual({ low: 10, high: 90 });
+    expect(row?.reportRange).toEqual({ low: null, high: 99 });
+  });
+
+  it('blocks a result moved to a marker already in the report, and frees one moved away', () => {
+    const results = [scanned({}), scanned({ name: 'LDL-C', value: 131 })];
+    const planned = planLabImport(results, noMarkers, {}, null);
+    expect(planned.map((r) => r.blocked)).toEqual([null, 'duplicate']);
+
+    const moved = planLabImport(results, noMarkers, {}, null, {
+      1: { marker: { kind: 'custom', name: 'LDL (calculated)' } },
+    });
+    expect(moved.map((r) => r.blocked)).toEqual([null, null]);
+
+    const clash = planLabImport([scanned({}), fasting], noMarkers, {}, null, {
+      1: { marker: { kind: 'builtin', key: 'ldl' } },
+    });
+    expect(clash.map((r) => r.blocked)).toEqual([null, 'duplicate']);
+  });
+
+  it('matches a picked name to the user marker of that name', () => {
+    const markers = buildLabMarkers([custom('ApoB')], []);
+    const [row] = planLabImport([fasting], markers, {}, null, {
+      0: { marker: { kind: 'custom', name: 'apob' } },
+    });
+    expect(row?.target).toEqual({
+      kind: 'custom',
+      name: 'ApoB',
+      existing: true,
+    });
+    expect(labImportMarkerSource(row!.target)).toBe('own');
+  });
+
+  it('blocks a new marker whose name is too long to save', () => {
+    const long = scanned({ name: 'x'.repeat(121), marker_key: null });
+    const [row] = planLabImport([long], noMarkers, {}, null);
+    expect(row?.blocked).toBe('name_too_long');
+
+    const [fixed] = planLabImport([long], noMarkers, {}, null, {
+      0: { marker: { kind: 'custom', name: 'Short' } },
+    });
+    expect(fixed?.blocked).toBeNull();
+  });
+
+  it('blocks a corrected unit too long to save', () => {
+    const [row] = planLabImport([scanned({})], noMarkers, {}, null, {
+      0: { unit: 'u'.repeat(41) },
+    });
+    expect(row?.blocked).toBe('unit_too_long');
+  });
+
+  it('saves the picked marker, unit and range', () => {
+    const rows = planLabImport([fasting], noMarkers, {}, null, {
+      0: {
+        marker: { kind: 'builtin', key: 'fasting_glucose' },
+        unit: 'mg/dL',
+        range: { low: 65, high: 100 },
+      },
+    });
+    expect(
+      labImportBody(rows, { labName: null, date: '2026-09-12', values: {} })
+        .results
+    ).toEqual([
+      {
+        marker_key: 'fasting_glucose',
+        value_numeric: 95,
+        unit: 'mg/dL',
+        ref_range_low: 65,
+        ref_range_high: 100,
+      },
+    ]);
+  });
+});
+
+describe('labImportEditFromForm', () => {
+  it('keeps earlier corrections for fields the form left alone', () => {
+    const current = { unit: 'mmol/L', range: { low: 1, high: 2 } };
+    expect(
+      labImportEditFromForm(current, {
+        marker: { kind: 'builtin', key: 'ldl' },
+      })
+    ).toEqual({
+      marker: { kind: 'builtin', key: 'ldl' },
+      unit: 'mmol/L',
+      range: { low: 1, high: 2 },
+    });
+  });
+
+  it('reads typed bounds, with an empty one as no bound', () => {
+    expect(
+      labImportEditFromForm({}, { range: { low: '3,5', high: '' } })
+    ).toEqual({ range: { low: 3.5, high: null } });
+  });
+
+  it('refuses a range that is not numbers or runs backwards', () => {
+    expect(
+      labImportEditFromForm({}, { range: { low: 'abc', high: '' } })
+    ).toBeNull();
+    expect(
+      labImportEditFromForm({}, { range: { low: '5', high: '1' } })
+    ).toBeNull();
+  });
+});
+
+describe('previewLabImportRow', () => {
+  it('shows the unit and range a picked marker brings, without the other rows', () => {
+    const rows = planLabImport(
+      [scanned({}), scanned({ name: 'LDL-C' })],
+      buildLabMarkers([], []),
+      {},
+      null
+    );
+    const preview = previewLabImportRow(
+      rows[1]!,
+      buildLabMarkers([], []),
+      {},
+      null,
+      { marker: { kind: 'builtin', key: 'fasting_glucose' } }
+    );
+    expect(preview.title).toBe('Fasting Glucose');
+    expect(preview.blocked).toBeNull();
+    expect(labImportMarkerSource(preview.target)).toBe('builtin');
+  });
+});
+
+describe('labImportSearchStart', () => {
+  it('keeps a printed name that finds a marker', () => {
+    expect(labImportSearchStart('LDL', [])).toBe('LDL');
+  });
+
+  it('starts empty when the printed name finds nothing', () => {
+    expect(labImportSearchStart('Fasting Glucose (飯前血糖)', [])).toBe('');
   });
 });
