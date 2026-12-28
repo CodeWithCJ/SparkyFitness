@@ -18,7 +18,7 @@ const ABV_PATTERNS = [
     'gi'
   ),
   new RegExp(
-    String.raw`(?<!\bsugars?${GAP}+)\b${ALCOHOL_WORD}\b\.?(?:${GAP}*(?:by|/)${GAP}*${VOLUME_WORD}\b\.?)?(?:${GAP}+content)?${GAP}*:?${GAP}*${PERCENT}`,
+    String.raw`(?<!\bsugars?[\s-]+)\b${ALCOHOL_WORD}\b\.?(?:${GAP}*(?:by|/)${GAP}*${VOLUME_WORD}\b\.?)?(?:${GAP}+content)?${GAP}*:?${GAP}*${PERCENT}`,
     'gi'
   ),
 ];
@@ -39,6 +39,21 @@ export function abvFromLabelText(text: string): number | null {
   return found.size === 1 && abv !== undefined ? abv : null;
 }
 
+const VOLUME_TO_ML: readonly [RegExp, number][] = [
+  [/^(?:ml|milliliters?|millilitres?)$/, 1],
+  [/^(?:cl|centiliters?|centilitres?)$/, 10],
+  [/^(?:dl|deciliters?|decilitres?)$/, 100],
+];
+
+/** A serving in a spelled-out, centi- or decilitre unit as ml; else as given. */
+function servingInMl(size: number, unit: string): [number, string] {
+  const name = unit.trim().toLowerCase();
+  for (const [pattern, perUnit] of VOLUME_TO_ML) {
+    if (pattern.test(name)) return [size * perUnit, 'ml'];
+  }
+  return [size, unit];
+}
+
 /**
  * Grams of alcohol in the serving a label describes. Labels usually print the
  * strength and not the grams, so grams come from the strength unless the label
@@ -56,6 +71,7 @@ export function labelAlcoholGrams(label: {
   if (abv_percent === null || abv_percent > MAX_LABEL_ABV) return alcohol_g;
   if (abv_percent === 0) return 0;
   if (serving_size === null || serving_unit === null) return null;
-  const grams = alcoholGramsForServing(serving_size, serving_unit, abv_percent);
+  const [size, unit] = servingInMl(serving_size, serving_unit);
+  const grams = alcoholGramsForServing(size, unit, abv_percent);
   return grams > 0 ? grams : null;
 }

@@ -1007,6 +1007,8 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   const abvPercent = abvFromLabelText(text);
   const alcohol = labelAlcoholGrams({
     ...serving,
+    // An unknown unit stays unknown here; the 'g' above is only for display.
+    serving_unit: per100 ? serving.serving_unit : rawUnit || null,
     alcohol_g: null,
     abv_percent: abvPercent,
   });

@@ -21,6 +21,11 @@ const labelAmount = z
       : null;
   });
 
+/** A strength over 100% cannot be saved, so it is dropped, not kept. */
+const labelAbv = labelAmount.transform((value): number | null =>
+  value !== null && value <= 100 ? value : null
+);
+
 const labelText = z
   .unknown()
   .optional()
@@ -63,7 +68,7 @@ export const nutritionLabelScanResultSchema = z.object({
   water_ml: labelAmount,
   alcohol_g: labelAmount,
   /** Strength printed on the label, % by volume; not an amount per serving. */
-  abv_percent: labelAmount,
+  abv_percent: labelAbv,
 });
 
 export type NutritionLabelScanRequest = z.infer<

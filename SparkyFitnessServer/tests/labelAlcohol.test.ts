@@ -22,6 +22,8 @@ describe('abvFromLabelText', () => {
     'Contains 10% juice',
     'Sugar alcohol 5%\nVolume 330 ml',
     'Sugar Alcohol 3 g',
+    'Sugar-alcohol 5%',
+    'Sugar\nAlcohol 5%',
     '4% vol or 5% vol',
     '100% vol',
   ])('reads no strength from "%s"', (text) => {
@@ -59,6 +61,17 @@ describe('labelAlcoholGrams', () => {
     expect(
       labelAlcoholGrams({ ...beer, serving_size: 1, serving_unit: 'can' })
     ).toBeNull();
+  });
+
+  it.each([
+    ['milliliters', 330],
+    ['millilitres', 330],
+    ['cl', 33],
+    ['dl', 3.3],
+  ])('reads a serving in %s', (serving_unit, serving_size) => {
+    expect(
+      labelAlcoholGrams({ ...beer, serving_size, serving_unit })
+    ).toBeCloseTo(13.019, 3);
   });
 
   it('ignores an impossible strength', () => {
