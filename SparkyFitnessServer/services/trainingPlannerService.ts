@@ -203,13 +203,39 @@ async function undoTrainingWeek(
   userId: string,
   body: ApplyTrainingWeekBody
 ): Promise<ApplyTrainingWeekResponse> {
-  return save(
-    userId,
-    body,
-    body.moves.flatMap((m) =>
-      m.to === null ? [] : [{ from: m.to, to: m.from }]
-    ),
-    body.moves.flatMap((m) => (m.to === null ? [m.from] : []))
+  // Under the same lock as apply, and refused the way apply refuses: a plan
+  // that holds a run now (a preset gained one since) is not to be rescheduled.
+  return withTrainingLock(userId, async () => {
+    if (await planHoldsRun(userId, body.planId)) {
+      throw new TrainingWeekChangedError();
+    }
+    return save(
+      userId,
+      body,
+      body.moves.flatMap((m) =>
+        m.to === null ? [] : [{ from: m.to, to: m.from }]
+      ),
+      body.moves.flatMap((m) => (m.to === null ? [m.from] : []))
+    );
+  });
+}
+
+/** Whether a rotating plan has a run in it, as a run or inside a preset. */
+async function planHoldsRun(
+  userId: string,
+  planId: string | number
+): Promise<boolean> {
+  const today = todayInZone(await loadUserTimezone(userId));
+  const training = await loadPlannedTraining(userId, userId, {
+    start: today,
+    end: today,
+    today,
+    firstDayOfWeek: await loadFirstDayOfWeek(userId),
+  });
+  const plan = training.plans.find((p) => String(p.id) === String(planId));
+  return (
+    plan?.scheduleType === 'sequential' &&
+    plan.assignments.some((a) => a.sport === 'running' || a.runsInside)
   );
 }
 

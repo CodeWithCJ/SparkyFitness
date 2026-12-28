@@ -65,13 +65,15 @@ export async function completeRunProgramFromGarmin(
         .reduce((sum, step) => sum + step.seconds, 0);
       if (run.minutes * 60 < neededSeconds * MIN_DONE_SHARE) continue;
 
-      const moved = await completeRunProgramWorkout(userId, index, undefined, {
-        programId: program.program_id,
-        day: run.day,
-        entryId: run.entryId,
-        revision: program.updated_at,
-        requireEntry: true,
-      });
+      const moved = await completeWhenFree(() =>
+        completeRunProgramWorkout(userId, index, undefined, {
+          programId: program.program_id,
+          day: run.day,
+          entryId: run.entryId,
+          revision: program.updated_at,
+          requireEntry: true,
+        })
+      );
       // Null: marked done or changed elsewhere since it was read.
       if (moved) completed++;
       program = moved ?? (await getRunProgram(userId));
@@ -83,4 +85,20 @@ export async function completeRunProgramFromGarmin(
     );
   }
   return completed;
+}
+
+/**
+ * The write waits briefly for the training lock (a better week being applied).
+ * A resync does not come back to a run it has already read, so a lock that
+ * timed out (55P03) is tried again a few times before giving up.
+ */
+async function completeWhenFree<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await write();
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code !== '55P03' || attempt >= 3) throw error;
+    }
+  }
 }
