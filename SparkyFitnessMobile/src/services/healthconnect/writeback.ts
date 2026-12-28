@@ -468,8 +468,8 @@ const writeMindfulnessForDate = async (
 /**
  * Runs the outbound phase across `dates`. Returns true when every enabled metric
  * had a chance to run; false when Health Connect's quota stopped us early or a
- * window-level read failed (so the cursor stays put and retries the remaining
- * work next sync). A per-metric permission the user hasn't granted is skipped
+ * window-level read or body replacement failed (the cursor holds to retry
+ * next sync). A per-metric permission the user hasn't granted is skipped
  * without holding the cursor (otherwise it would retry forever); a per-date
  * failure is logged and reconciled by the cursor's overlap.
  *
@@ -519,7 +519,7 @@ const runWritebackPhase = async (
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let bodyReadFailed = false;
+  let bodyFailed = false;
   let mindfulnessFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
@@ -527,7 +527,7 @@ const runWritebackPhase = async (
         await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
       );
     } catch (error) {
-      bodyReadFailed = true;
+      bodyFailed = true;
       addLog(
         `[Writeback] Failed to load check-ins: ${message(error)}`,
         'ERROR'
@@ -592,6 +592,7 @@ const runWritebackPhase = async (
             )
           );
         } catch (error) {
+          bodyFailed = true;
           if (isQuotaExceededError(error)) {
             addLog(
               '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
@@ -671,7 +672,7 @@ const runWritebackPhase = async (
       }
     }
   }
-  return !bodyReadFailed && !mindfulnessFailed;
+  return !bodyFailed && !mindfulnessFailed;
 };
 
 /** The record types written under their own switch: body measurements and the VO2 max estimate. */

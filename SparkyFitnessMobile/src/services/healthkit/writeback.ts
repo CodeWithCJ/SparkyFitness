@@ -651,7 +651,7 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
  * preference AND a granted write permission. Each metric/date is isolated so one
  * failure doesn't abort the rest. HealthKit has no write quota, so this returns
  * `true` once every date has been attempted, or `false` when the check-in read for
- * body measurements failed (the caller then holds the cursor so those dates retry);
+ * body measurements or a body replacement failed (the cursor holds);
  * other per-date failures are logged and reconciled by the cursor's 1-day overlap. A metric the user hasn't granted is skipped
  * without holding the cursor.
  */
@@ -701,14 +701,14 @@ const runWritebackPhase = async (
     }
   }
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let bodyReadFailed = false;
+  let bodyFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(
         await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
       );
     } catch (error) {
-      bodyReadFailed = true;
+      bodyFailed = true;
       addLog(
         `[Writeback] Failed to load check-ins: ${message(error)}`,
         'ERROR'
@@ -760,6 +760,7 @@ const runWritebackPhase = async (
             version
           );
         } catch (error) {
+          bodyFailed = true;
           addLog(
             `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
             'ERROR'
@@ -814,7 +815,7 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  return !bodyReadFailed;
+  return !bodyFailed;
 };
 
 export const writebackPhase = (dates: string[]) =>

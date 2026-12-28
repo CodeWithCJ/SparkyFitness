@@ -338,7 +338,7 @@ describe('writebackPhase', () => {
     const { isQuotaExceededError } = jest.requireMock(
       '../../../src/services/healthconnect/index'
     );
-    (isQuotaExceededError as jest.Mock).mockReturnValue(true);
+    (isQuotaExceededError as jest.Mock).mockReturnValueOnce(true);
     await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
   });
 });
@@ -353,6 +353,21 @@ describe('runWriteback (cursor)', () => {
     prefs({ writebackNutritionEnabled: true });
     await runWriteback();
     expect(mockSaveCursor).toHaveBeenCalled();
+  });
+
+  it('does not advance the cursor when a native body replacement fails', async () => {
+    prefs({ writebackWeightEnabled: true });
+    mockGranted.mockResolvedValue([
+      { recordType: 'Weight', accessType: 'write' },
+      { recordType: 'Nutrition', accessType: 'write' },
+    ]);
+    (fetchMeasurementsRange as jest.Mock).mockImplementation(
+      async (start: string) => [{ entry_date: start, weight: 80 }]
+    );
+    mockInsert.mockRejectedValueOnce(new Error('write failed'));
+    await runWriteback();
+    expect(mockInsert).toHaveBeenCalled();
+    expect(mockSaveCursor).not.toHaveBeenCalled();
   });
 
   it('holds the cursor when the body check-in read fails, so those dates retry', async () => {
@@ -375,7 +390,7 @@ describe('runWriteback (cursor)', () => {
     const { isQuotaExceededError } = jest.requireMock(
       '../../../src/services/healthconnect/index'
     );
-    (isQuotaExceededError as jest.Mock).mockReturnValue(true);
+    (isQuotaExceededError as jest.Mock).mockReturnValueOnce(true);
     await runWriteback();
     expect(mockSaveCursor).not.toHaveBeenCalled();
   });

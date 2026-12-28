@@ -468,6 +468,18 @@ describe('runWriteback (cursor)', () => {
     expect(mockSaveCursor).toHaveBeenCalled();
   });
 
+  it('does not advance the cursor when a native body replacement fails', async () => {
+    prefs({ writebackWeightEnabled: true });
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
+    (fetchMeasurementsRange as jest.Mock).mockImplementation(
+      async (start: string) => [{ entry_date: start, weight: 80 }]
+    );
+    mockSaveQuantity.mockResolvedValueOnce(undefined);
+    await runWriteback();
+    expect(mockSaveQuantity).toHaveBeenCalled();
+    expect(mockSaveCursor).not.toHaveBeenCalled();
+  });
+
   it('holds the cursor when the body check-in read fails, so those dates retry', async () => {
     prefs({ writebackWeightEnabled: true });
     (fetchMeasurementsRange as jest.Mock).mockRejectedValue(

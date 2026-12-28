@@ -241,9 +241,12 @@ it('recognises samples body write-back saved', () => {
 it.each(['missing UUID', 'failed persistence'])(
   'uses the saved marker to recover after %s',
   async (failure) => {
+    const owner = { ...account, key: (name: string) => 'wb:owner:' + name };
+    const handle = owner.key(`weight-${DATE}-1`);
+    const tracked = owner.key(`writebackBodyWeightUuids:${DATE}`);
     const write = (version: number) =>
       writeBodyMetricForDate(
-        account,
+        owner,
         'weight',
         DATE,
         row({ weight: 80 }),
@@ -259,19 +262,19 @@ it.each(['missing UUID', 'failed persistence'])(
         return { uuid: 'lost' };
       });
     await expect(write(1)).rejects.toThrow();
-    expect(store[`writebackBodyWeightUuids:${DATE}`]).toEqual([
-      `pending:weight-${DATE}-1`,
-    ]);
+    expect(store[tracked]).toEqual([`pending:${handle}`]);
+    // The native deletion mock cannot tell whether this metadata ever existed.
+    expect(mockSave.mock.calls[0][5]).toEqual({ SparkyBodyWriteback: handle });
     await write(2);
     expect(mockDelete).toHaveBeenCalledWith(
       'HKQuantityTypeIdentifierBodyMass',
       {
         metadata: {
           withMetadataKey: 'SparkyBodyWriteback',
-          value: `weight-${DATE}-1`,
+          value: handle,
         },
       }
     );
-    expect(store[`writebackBodyWeightUuids:${DATE}`]).toEqual(['u1']);
+    expect(store[tracked]).toEqual(['u1']);
   }
 );
