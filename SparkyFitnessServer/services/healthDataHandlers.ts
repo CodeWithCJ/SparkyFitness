@@ -650,12 +650,14 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const raw = entry.value;
-      const stepValue =
-        typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
-      if (!Number.isInteger(stepValue)) {
+      const raw: unknown = entry.value;
+      const parsed = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
         return { error: 'Invalid value for step. Must be an integer.' };
       }
+      // Keep truncating fractional totals from imports, but require the whole
+      // value to be numeric so a string like "12abc" cannot become 12 steps.
+      const stepValue = Math.trunc(parsed);
       // Reject overflow before taking the daily maximum. Otherwise one bad
       // count can abort the entire check-in batch at the PostgreSQL integer cast.
       if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
