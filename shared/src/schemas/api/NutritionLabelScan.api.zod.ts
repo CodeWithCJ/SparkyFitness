@@ -58,6 +58,8 @@ export const nutritionLabelScanResultSchema = z.object({
   vitamin_a: labelAmount,
   vitamin_c: labelAmount,
   caffeine_mg: labelAmount,
+  /** Caffeine as energy drinks print it; not an amount per serving. */
+  caffeine_mg_per_100ml: labelAmount,
   water_ml: labelAmount,
   alcohol_g: labelAmount,
   /** Strength printed on the label, % by volume; not an amount per serving. */

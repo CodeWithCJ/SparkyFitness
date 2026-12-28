@@ -1,4 +1,10 @@
-import { abvFromLabelText, labelAlcoholGrams } from '@workspace/shared';
+import {
+  abvFromLabelText,
+  caffeineFromLabelText,
+  labelAlcoholGrams,
+  labelCaffeineMg,
+  labelWaterMl,
+} from '@workspace/shared';
 import OnDeviceNutritionModule, {
   type OnDeviceAvailabilityStatus,
   type OnDeviceDownloadProgressEvent,
@@ -995,8 +1001,18 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
         : 'g'
       : rawUnit || 'g',
   };
-  // The model is not asked for the strength; it is read from the label's text.
-  const abvPercent = abvFromLabelText(r.ocr_text ?? '');
+  // The model is not asked for the strength or the caffeine; both are read from
+  // the label's text.
+  const text = r.ocr_text ?? '';
+  const abvPercent = abvFromLabelText(text);
+  const alcohol = labelAlcoholGrams({
+    ...serving,
+    alcohol_g: null,
+    abv_percent: abvPercent,
+  });
+  const caffeine = caffeineFromLabelText(text);
+  // An amount with no basis beside it may be for the whole can, not for 100 ml.
+  if (per100) caffeine.caffeine_mg = null;
   return {
     name: r.name,
     brand: r.brand,
@@ -1014,13 +1030,15 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
     potassium: r.potassium,
     calcium: r.calcium,
     iron: r.iron,
-    caffeine_mg: null,
-    water_ml: null,
-    alcohol_g: labelAlcoholGrams({
+    caffeine_mg: labelCaffeineMg({ ...caffeine, ...serving }),
+    caffeine_mg_per_100ml: caffeine.caffeine_mg_per_100ml,
+    water_ml: labelWaterMl({
+      ...r,
       ...serving,
-      alcohol_g: null,
-      abv_percent: abvPercent,
+      water_ml: null,
+      alcohol_g: alcohol,
     }),
+    alcohol_g: alcohol,
     abv_percent: abvPercent,
     vitamin_a: null,
     vitamin_c: null,

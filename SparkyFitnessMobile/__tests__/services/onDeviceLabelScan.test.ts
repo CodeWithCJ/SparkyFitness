@@ -1707,6 +1707,43 @@ describe('onDeviceLabelScan', () => {
     expect(none.alcohol_g).toBeNull();
   });
 
+  it('reads caffeine from the label text and works out the water', () => {
+    const drink = {
+      serving_size: 250,
+      serving_unit: 'ml',
+      carbs: 27.5,
+      protein: 0,
+      fat: 0,
+    };
+    const energy = 'High caffeine content (32 mg/100 ml)';
+    expect(
+      toLabelScanResult(label({ ...drink, ocr_text: energy }))
+    ).toMatchObject({ caffeine_mg: 80, water_ml: 233 });
+    expect(
+      toLabelScanResult(
+        label({
+          ...drink,
+          values_are_per_100: true,
+          carbs: 11,
+          ocr_text: energy,
+        })
+      )
+    ).toMatchObject({ caffeine_mg: 32, water_ml: 93 });
+    // A bare amount on a per 100 ml label may be for the whole can.
+    expect(
+      toLabelScanResult(
+        label({
+          ...drink,
+          values_are_per_100: true,
+          ocr_text: 'Caffeine 80 mg',
+        })
+      ).caffeine_mg
+    ).toBeNull();
+    expect(toLabelScanResult(label({ ocr_text: 'Protein 4 g' }))).toMatchObject(
+      { caffeine_mg: null, water_ml: null }
+    );
+  });
+
   it('returns the mapped result when the model output is valid', async () => {
     mockModule.scanLabel.mockResolvedValue(
       label({
