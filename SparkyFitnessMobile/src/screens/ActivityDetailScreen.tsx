@@ -173,6 +173,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Edit mode state ---
   const [isEditing, setIsEditing] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
   const [activeField, setActiveField] = useState<EditableField | null>(null);
 
   // --- Set editing state ---
@@ -742,7 +743,9 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
           identifier: 'activity-detail-save',
         }
-      : canEditSource
+      : // Hidden while a link save is pending, so the form cannot open with the
+        // counted calories from before it.
+        canEditSource && !savingLink
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),
@@ -885,6 +888,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           <LinkSyncedWorkoutCard
             entry={session}
             className="mt-4"
+            onSavingChange={setSavingLink}
             onChanged={(patch) =>
               setSession((current) => ({ ...current, ...patch }))
             }
