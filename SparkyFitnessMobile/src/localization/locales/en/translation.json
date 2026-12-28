@@ -2020,6 +2020,8 @@
     "trainingLoadSubtitle": "Show this week against your usual training, with a nudge to rest",
     "dailyScores": "Daily Scores",
     "dailyScoresSubtitle": "Show Recovery, Strain and Sleep scores against your own history",
+    "bodyBatteryStress": "Body Battery & Stress",
+    "bodyBatteryStressSubtitle": "Show your watch's Body Battery over the day's stress",
     "labResults": "Lab Results",
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
@@ -9299,7 +9301,8 @@
       "exportGpx": "Export GPX",
       "exportGpxFailed": "Could not export the route",
       "shareImage": "Share as image",
-      "effort": "Effort"
+      "effort": "Effort",
+      "rpm": "{{value}} rpm"
     },
     "load": {
       "title": "Training Load",
@@ -9451,6 +9454,30 @@
       "fromTypical_one": "Estimated from your last {{formattedCount}} run, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTypical_other": "Estimated from your last {{formattedCount}} runs, so less precise. A hard run of 3 km or more sharpens it.",
       "fromTest": "Set by your latest fitness test. Threshold pace is about {{pace}} {{unit}}."
+    },
+    "ridePower": {
+      "test": {
+        "title": "20-minute test",
+        "result": "Best 20 minutes of this ride: {{best}} W, which suggests a threshold power of {{watts}} W.",
+        "current": "This is your threshold power now.",
+        "use": "Use {{watts}} W",
+        "how": "How to do the test",
+        "needs": "This app cannot read a power meter itself. Record the ride on a watch or bike computer that does, then sync it.",
+        "warmUp": "Warm up: 15 to 20 minutes of easy riding, with a few short efforts.",
+        "effort": "Ride 20 minutes as hard as you can hold evenly, without stopping.",
+        "coolDown": "Cool down: 10 minutes or more of easy riding."
+      },
+      "title": "Cycling Power",
+      "intensity": "Intensity",
+      "wattsPerKg": "Average power to weight",
+      "wattsPerKgValue": "{{value}} W/kg",
+      "threshold": "Threshold power (FTP)",
+      "setThreshold": "Set my threshold power",
+      "changeThreshold": "Change my threshold power",
+      "saveFailed": "Could not save threshold power.",
+      "zonesBasisSet": "Zones from your threshold power of {{value}} W.",
+      "zonesBasis": "Zones from a threshold power of {{value}} W, estimated as 95% of your best 20 minutes in the last 90 days (ridden {{date}}).",
+      "noThreshold": "Power zones need your threshold power. Set it, or record a ride with 20 minutes of power."
     },
     "runPower": {
       "title": "Running Power",
@@ -10310,7 +10337,12 @@
       "milestoneHalfMarathon": "Half marathon distance. Amazing.",
       "milestoneMarathon": "Marathon distance. Incredible.",
       "customProgramStart": "Workout {{workout}}. {{time}}.",
-      "customProgramDone": "Workout {{done}} of {{total}} done. Next up, workout {{next}}."
+      "customProgramDone": "Workout {{done}} of {{total}} done. Next up, workout {{next}}.",
+      "programPlaceRide": "Week {{week}}, ride {{day}}",
+      "splitKmRide": "{{distance}}. Time {{time}}. Last kilometer at {{speed}} kilometers per hour.",
+      "splitMilesRide": "{{distance}}. Time {{time}}. Last mile at {{speed}} miles per hour.",
+      "checkInKmRide": "{{time}}. {{distance}}. Average speed {{speed}} kilometers per hour.",
+      "checkInMilesRide": "{{time}}. {{distance}}. Average speed {{speed}} miles per hour."
     },
     "autoPause": {
       "title": "Auto-pause",
@@ -10404,7 +10436,9 @@
         "tenKToHalf": "10K to half marathon",
         "fasterHalf": "Faster half marathon",
         "beginnerMarathon": "Beginner marathon",
-        "advancedMarathon": "Advanced marathon"
+        "advancedMarathon": "Advanced marathon",
+        "startRiding": "Start riding",
+        "buildEndurance": "Build endurance"
       },
       "beginner5kDescription": "Beginner 5K: nine weeks, three runs a week. You alternate running and walking, and build up to 30 minutes of running.",
       "workoutLabel": "{{name}} · Week {{week}}, run {{run}}",
@@ -10486,7 +10520,12 @@
       "switchConfirm": "Switch",
       "startDayPast": "Started {{date}}. Your next workout is scheduled from today.",
       "customWorkoutLabel": "{{name}} · {{workout}}",
-      "goalUseRaceDay": "Use race day ({{date}})"
+      "goalUseRaceDay": "Use race day ({{date}})",
+      "startRidingDescription": "Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.",
+      "buildEnduranceDescription": "Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.",
+      "workoutLabelRide": "{{name}} · Week {{week}}, ride {{ride}}",
+      "pickOptionRide": "{{mark}}Ride {{ride}} · {{minutes}} min",
+      "outlineRide": "Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top."
     },
     "watch": {
       "title": "Record with",
@@ -10584,7 +10623,11 @@
       "heartRateSourceUser": "From your maximum heart rate of {{max}} bpm.",
       "heartRateSourceReserve": "From your heart rate reserve zones, with a maximum of {{max}} bpm.",
       "heartRateSourceCustom": "From your custom heart rate zones."
-    }
+    },
+    "avgSpeed": "Avg speed",
+    "speed": "Speed",
+    "kmh": "km/h",
+    "mph": "mph"
   },
   "goals": {
     "title": "Goals",
@@ -11293,7 +11336,9 @@
         "tenKToHalf": "Each week has a short run, a middle run and a long run. The long run builds from 65 to 115 minutes, weeks 4 and 8 are lighter, and the last two weeks taper before race day.",
         "fasterHalf": "Each week has a speed session, an easy run and a long run. The long run builds from 70 to 110 minutes, tempo runs of 25 and 30 minutes replace the speed session in weeks 6 and 8, and the last two weeks taper.",
         "beginnerMarathon": "Each week has a short run, a middle run and a long run. The long run builds from 70 minutes to 2½ hours, every fourth week is lighter, and the last three weeks taper before race day.",
-        "advancedMarathon": "Most weeks have two easy runs, a speed, hill or tempo session, a middle run and a long run. Most easy runs from week 3 end with strides. From week 9 the long run includes a block at marathon pace, except in the lighter weeks. The long run builds from 90 minutes to three hours, every fourth week is lighter, and the last two weeks taper before race day."
+        "advancedMarathon": "Most weeks have two easy runs, a speed, hill or tempo session, a middle run and a long run. Most easy runs from week 3 end with strides. From week 9 the long run includes a block at marathon pace, except in the lighter weeks. The long run builds from 90 minutes to three hours, every fourth week is lighter, and the last two weeks taper before race day.",
+        "startRiding": "Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter.",
+        "buildEndurance": "Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts."
       },
       "rest": {
         "title": "Rest days",
@@ -11335,6 +11380,12 @@
       "pace": {
         "title": "Pace ranges",
         "body": "Enter a recent race time under Your race pace and the Record screen can suggest a pace range for each kind of stretch. They are estimates: heat, hills or a tired week will change them, so use them as a guide and go by effort when the two disagree."
+      },
+      "ride": {
+        "workout": "A ride starts with 10 minutes of easy spinning, then its steps in order, then a 10 minute cool-down. The app tells you when to switch. Weeks are not tied to the calendar: if you miss a workout, the same one stays due.",
+        "effortTitle": "How hard to ride",
+        "effort": "Easy riding is heart rate zone 2: you can talk in full sentences. Tempo is comfortably hard, in zone 3. The harder efforts are zone 4, where only a few words come easily. With a threshold power set or estimated, each step also shows watts. Without a heart rate or power reading, go by effort.",
+        "rest": "Leave a day between rides where you can, and keep the day before the longest ride easy or free."
       }
     },
     "start": "Start program",
@@ -11372,7 +11423,9 @@
       "start": "Start",
       "title": "Week {{week}}, run {{run}} · {{minutes}} min",
       "titleWalk": "Week {{week}}, walk {{walk}} · {{minutes}} min",
-      "titleCustom": "{{title}} · {{minutes}} min"
+      "titleCustom": "{{title}} · {{minutes}} min",
+      "titleRide": "Week {{week}}, ride {{ride}} · {{minutes}} min",
+      "loggedRide": "You logged a ride today. Count it as this workout?"
     },
     "calendar": {
       "title": "Schedule",
@@ -11480,7 +11533,10 @@
       "viewRun": "View your run",
       "start": "Start this workout",
       "repeat": "Repeat this workout",
-      "jump": "Make this the next workout"
+      "jump": "Make this the next workout",
+      "workoutTitleRide": "Week {{week}}, ride {{ride}}",
+      "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Heart rate zone {{zone}}"
     },
     "custom": {
       "workoutNumber": "Workout {{number}}",
@@ -11650,6 +11706,9 @@
     },
     "focus": {
       "easy": "Easy run",
+      "easyRide": "Easy ride",
+      "longRide": "Long ride",
+      "tempoRide": "Tempo ride",
       "long": "Long run",
       "tempo": "Tempo run",
       "marathon": "Marathon pace",
@@ -11675,7 +11734,8 @@
       "hideWeeks": "Hide the weeks",
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
-      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
+      "workoutRide": "Ride {{number}} · {{total}} min"
     }
   },
   "speechVoice": {
@@ -11728,6 +11788,34 @@
     "starting": "Starting on your watch…",
     "startingHint": "Raise your wrist and open SparkyFitness if it does not start on its own. The workout starts as soon as the watch gets the request.",
     "controlFailed": "Could not reach your watch"
+  },
+  "bodyBatteryStress": {
+    "title": "Body Battery & Stress",
+    "bodyBattery": "Body Battery",
+    "stress": "Stress",
+    "asOf": "At {{time}}",
+    "dayPeak": "The day's peak",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Average for the day",
+    "max": "Max {{value}}",
+    "chart": "Body Battery and stress through the day",
+    "event": {
+      "sleep": "Sleep",
+      "nap": "Nap",
+      "workout": "Workout"
+    },
+    "level": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "band": {
+      "rest": "Rest",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
   },
   "dailyScores": {
     "vitalSleepGoalMet": "Sleep goal reached",
@@ -12602,6 +12690,71 @@
     }
   },
   "compareReport": {
+    "insights": {
+      "title": "What affects me",
+      "back": "Back to What affects me",
+      "caveat": "These go together. That does not mean one causes the other.",
+      "nothing": "Nothing stands out in the last 90 days.",
+      "keepLogging": "Keep logging your sleep, mood and days. Patterns will show here.",
+      "daysWith": "Days you did it",
+      "daysWithout": "Days you didn't",
+      "sentence": "{{when}}, {{change}}.",
+      "sentenceNight": "{{when}}, {{change}} that night.",
+      "when": {
+        "routine": "On days you did {{name}}",
+        "meditated": "On days you meditated",
+        "caffeine": "On days with more caffeine",
+        "alcohol": "On days with more alcohol",
+        "trainingLoad": "On days with more training load",
+        "workoutMinutes": "On days with more workout time",
+        "steps": "On days with more steps",
+        "protein": "On days with more protein",
+        "bedtime": "After a later bedtime"
+      },
+      "change": {
+        "longer": "you slept {{amount}} min longer",
+        "shorter": "you slept {{amount}} min shorter",
+        "sleepScoreHigher": "your sleep score was {{amount}} points higher",
+        "sleepScoreLower": "your sleep score was {{amount}} points lower",
+        "hrvHigher": "your overnight HRV was {{amount}} ms higher",
+        "hrvLower": "your overnight HRV was {{amount}} ms lower",
+        "heartRateHigher": "your resting heart rate was {{amount}} bpm higher",
+        "heartRateLower": "your resting heart rate was {{amount}} bpm lower",
+        "moodHigher": "your mood was {{amount}} points higher",
+        "moodLower": "your mood was {{amount}} points lower",
+        "energyHigher": "your energy was {{amount}} points higher",
+        "energyLower": "your energy was {{amount}} points lower"
+      },
+      "counts": {
+        "yesNo": "{{withCount}} days with, {{withoutCount}} without.",
+        "bedtime": "{{withCount}} later nights, {{withoutCount}} earlier.",
+        "halves": "{{withCount}} higher days, {{withoutCount}} lower."
+      },
+      "value": {
+        "asleep": "{{hours}} h {{minutes}} min",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} bpm"
+      },
+      "needed": {
+        "with_other": "{{name}} needs {{count}} more days with it.",
+        "with_one": "{{name}} needs {{count}} more day with it.",
+        "without_other": "{{name}} needs {{count}} more days without it.",
+        "without_one": "{{name}} needs {{count}} more day without it.",
+        "days_other": "{{name}} needs {{count}} more days of data.",
+        "days_one": "{{name}} needs {{count}} more day of data."
+      },
+      "quickLog": {
+        "title": "Quick log",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "lateMeal": "Late meal",
+        "screenInBed": "Screen in bed",
+        "nap": "Nap",
+        "name": "Something to track",
+        "add": "Track",
+        "addError": "Could not add it. The name may already be in use."
+      }
+    },
     "groups": {
       "feelings": "How you felt",
       "sleep": "Sleep",

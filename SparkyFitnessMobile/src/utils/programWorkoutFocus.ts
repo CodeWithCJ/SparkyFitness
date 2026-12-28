@@ -1,5 +1,9 @@
 import type { TFunction } from 'i18next';
-import type { IntervalPlan, IntervalStep } from '@workspace/shared';
+import type {
+  IntervalPlan,
+  IntervalStep,
+  ProgramActivity,
+} from '@workspace/shared';
 
 /** What a program workout is mainly for, read from its steps. */
 export type WorkoutFocus =
@@ -82,7 +86,22 @@ export function workoutFocus(plan: IntervalPlan): {
   return { focus, zone };
 }
 
-export function workoutFocusLabel(t: TFunction, focus: WorkoutFocus): string {
+export function workoutFocusLabel(
+  t: TFunction,
+  focus: WorkoutFocus,
+  activity: ProgramActivity
+): string {
+  if (activity === 'ride') {
+    if (focus === 'easy') {
+      return t('runPrograms.focus.easyRide', { defaultValue: 'Easy ride' });
+    }
+    if (focus === 'long') {
+      return t('runPrograms.focus.longRide', { defaultValue: 'Long ride' });
+    }
+    if (focus === 'tempo') {
+      return t('runPrograms.focus.tempoRide', { defaultValue: 'Tempo ride' });
+    }
+  }
   switch (focus) {
     case 'easy':
       return t('runPrograms.focus.easy', { defaultValue: 'Easy run' });

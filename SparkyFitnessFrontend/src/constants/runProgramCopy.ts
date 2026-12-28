@@ -146,6 +146,20 @@ export const PROGRAM_COPY: Readonly<Record<string, ProgramCopy>> = {
     structure:
       'Most weeks have two easy runs, a middle run and a long run. The long run builds from 70 minutes to 2¾ hours, every fourth week is lighter, and the last two weeks taper before race day.',
   },
+  startRiding: {
+    name: 'Start riding',
+    description:
+      'Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.',
+    structure:
+      'Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter.',
+  },
+  buildEndurance: {
+    name: 'Build endurance',
+    description:
+      'Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.',
+    structure:
+      'Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts.',
+  },
   advancedMarathon: {
     name: 'Advanced marathon',
     description:

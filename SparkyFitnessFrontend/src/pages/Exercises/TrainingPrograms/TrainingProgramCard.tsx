@@ -28,6 +28,7 @@ import {
   programTitle,
   programWorkoutLabel,
 } from '@/utils/runPrograms';
+import RideStepList from './RideStepList';
 
 /** A change older than this is history, not news. */
 const RECENT_CHANGE_MS = 14 * 24 * 3600 * 1000;
@@ -96,13 +97,17 @@ const TrainingProgramCard = ({
       )}`;
     }
     return `${mark}${
-      status.program.activity === 'walk'
-        ? t('trainingPrograms.card.pickWalk', 'Walk {{number}}', {
+      status.program.activity === 'ride'
+        ? t('trainingPrograms.card.pickRide', 'Ride {{number}}', {
             number: workout.day + 1,
           })
-        : t('trainingPrograms.card.pickRun', 'Run {{number}}', {
-            number: workout.day + 1,
-          })
+        : status.program.activity === 'walk'
+          ? t('trainingPrograms.card.pickWalk', 'Walk {{number}}', {
+              number: workout.day + 1,
+            })
+          : t('trainingPrograms.card.pickRun', 'Run {{number}}', {
+              number: workout.day + 1,
+            })
     } · ${t('trainingPrograms.card.minutes', '{{minutes}} min', { minutes })}`;
   };
 
@@ -206,6 +211,12 @@ const TrainingProgramCard = ({
               />
             </div>
 
+            {status.program.activity === 'ride' &&
+            status.workout &&
+            !status.finished ? (
+              <RideStepList steps={status.workout.plan.steps} />
+            ) : null}
+
             <div className="flex flex-wrap gap-2">
               {status.finished ? (
                 <Button onClick={onRestart} disabled={busy}>
@@ -294,7 +305,9 @@ const TrainingProgramCard = ({
                 </h4>
                 <div className="space-y-2">
                   <Label>
-                    {t('trainingPrograms.card.runDays', 'Run days')}
+                    {status.program.activity === 'ride'
+                      ? t('trainingPrograms.card.rideDays', 'Ride days')
+                      : t('trainingPrograms.card.runDays', 'Run days')}
                   </Label>
                   <WeekdayPicker
                     label={t('trainingPrograms.card.runDays', 'Run days')}

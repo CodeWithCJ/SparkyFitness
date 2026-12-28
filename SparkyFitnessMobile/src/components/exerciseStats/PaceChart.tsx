@@ -5,6 +5,7 @@ import { useCSSVariable } from 'uniwind';
 import { formatLocalizedNumber } from '../../localization';
 import type { PacePoint } from '../../utils/cardioSession';
 import { formatPace } from '../../utils/gpsRecording';
+import { formatSpeedNumber, speedFromPace } from '../../utils/rideSpeed';
 import {
   useChartFont,
   CHART_LABEL_FONT_SIZE,
@@ -19,13 +20,19 @@ interface PaceChartProps {
   data: readonly PacePoint[];
   /** Caption under the x axis, naming the distance unit. */
   xAxisCaption: string;
+  /** A ride: the line is speed, not pace. */
+  asSpeed?: boolean;
 }
 
 /**
  * Pace over distance. The line is drawn on negated pace so a faster stretch
  * sits higher on the chart, as in running apps; the axis labels undo it.
  */
-const PaceChart: React.FC<PaceChartProps> = ({ data, xAxisCaption }) => {
+const PaceChart: React.FC<PaceChartProps> = ({
+  data,
+  xAxisCaption,
+  asSpeed = false,
+}) => {
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
   const [lineColor, textMuted] = useCSSVariable([
     '--color-accent-primary',
@@ -36,9 +43,11 @@ const PaceChart: React.FC<PaceChartProps> = ({ data, xAxisCaption }) => {
     () =>
       data.map((point) => ({
         distance: point.distance,
-        pace: -point.paceSeconds,
+        pace: asSpeed
+          ? (speedFromPace(point.paceSeconds) ?? 0)
+          : -point.paceSeconds,
       })),
-    [data]
+    [data, asSpeed]
   );
 
   const yAxisScale = useMemo(() => {
@@ -80,7 +89,10 @@ const PaceChart: React.FC<PaceChartProps> = ({ data, xAxisCaption }) => {
               tickCount: yAxisScale?.tickValues.length ?? 5,
               tickValues: yAxisScale?.tickValues,
               labelColor: textMuted,
-              formatYLabel: (value) => formatPace(-Number(value)),
+              formatYLabel: (value) =>
+                asSpeed
+                  ? formatSpeedNumber(Number(value))
+                  : formatPace(-Number(value)),
             },
           ]}
         >

@@ -27,6 +27,7 @@ describe('buildWidgetKeys', () => {
       'water',
       'dailyScores',
       'healthMetrics',
+      'bodyBatteryStress',
       'weight',
       'meal:a',
       'meal:b',

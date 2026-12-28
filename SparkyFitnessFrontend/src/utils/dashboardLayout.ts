@@ -314,6 +314,7 @@ export function buildWidgetKeys(
     'water',
     'dailyScores',
     ...(hasDisplayableHealthMetrics ? ['healthMetrics'] : []),
+    'bodyBatteryStress',
     'weight',
     ...visibleMealTypeIds.map(mealWidgetKey),
     'exercise',
@@ -343,10 +344,11 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'water', x: 9, y: 0, w: 3, h: 10, minW: 2, minH: 6 },
     { i: 'dailyScores', x: 0, y: 10, w: 12, h: 8, minW: 4, minH: 4 },
     { i: 'healthMetrics', x: 0, y: 18, w: 12, h: 6, minW: 3, minH: 4 },
+    { i: 'bodyBatteryStress', x: 0, y: 24, w: 12, h: 10, minW: 4, minH: 7 },
     // Left off a layout saved before it existed (see `hiddenByDefault`).
-    { i: 'weight', x: 0, y: 24, w: 12, h: 10, minW: 3, minH: 6 },
+    { i: 'weight', x: 0, y: 34, w: 12, h: 10, minW: 3, minH: 6 },
   ];
-  let lgY = 34;
+  let lgY = 44;
   for (const key of mealKeys) {
     lg.push({ i: key, x: 0, y: lgY, w: 12, h: 4, minW: 3, minH: 3 });
     lgY += 4;
@@ -375,9 +377,10 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     { i: 'water', x: 0, y: 10, w: 10, h: 6, minW: 2, minH: 4 },
     { i: 'dailyScores', x: 0, y: 16, w: 10, h: 8, minW: 4, minH: 4 },
     { i: 'healthMetrics', x: 0, y: 24, w: 10, h: 6, minW: 3, minH: 4 },
-    { i: 'weight', x: 0, y: 30, w: 10, h: 10, minW: 3, minH: 6 },
+    { i: 'bodyBatteryStress', x: 0, y: 30, w: 10, h: 10, minW: 4, minH: 7 },
+    { i: 'weight', x: 0, y: 40, w: 10, h: 10, minW: 3, minH: 6 },
   ];
-  let mdY = 40;
+  let mdY = 50;
   for (const key of mealKeys) {
     md.push({ i: key, x: 0, y: mdY, w: 10, h: 4, minW: 3, minH: 3 });
     mdY += 4;
@@ -409,6 +412,7 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     push('nutrition', 10, 6);
     push('water', 8, 5);
     push('healthMetrics', 6, 4);
+    push('bodyBatteryStress', 12, 7);
     push('weight', 10, 6);
     for (const key of mealKeys) push(key, 4, 3);
     push('exercise', 4, 3);

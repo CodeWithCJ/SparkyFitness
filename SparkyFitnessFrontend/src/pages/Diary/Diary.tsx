@@ -20,10 +20,12 @@ import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
+import BodyBatteryStressCard from './BodyBatteryStressCard';
 import WeightWidgetCard from './WeightWidgetCard';
 import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
 import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
+import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiarySelectionActions from './DiarySelectionActions';
@@ -38,6 +40,7 @@ import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard'
 import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
   Activity,
+  BatteryCharging,
   Flame,
   Salad,
   Droplet,
@@ -494,6 +497,8 @@ const Diary = () => {
       ? recoveryOnlyDay.morning.score != null
       : recoveryOnlyDay?.score != null) ||
     hasRecoveryReadings(recoveryOnlyPoint?.nightInputs);
+  // Null, so no card, on a day no watch reported either.
+  const bodyBatteryStress = useBodyBatteryStress(selectedDate);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
@@ -593,6 +598,15 @@ const Diary = () => {
             isLoading={loadingHealthMetrics}
           />
         ),
+      });
+    }
+
+    if (bodyBatteryStress) {
+      list.push({
+        key: 'bodyBatteryStress',
+        title: t('bodyBatteryStress.title', 'Body Battery & Stress'),
+        icon: BatteryCharging,
+        render: () => <BodyBatteryStressCard day={bodyBatteryStress} />,
       });
     }
 
@@ -758,6 +772,7 @@ const Diary = () => {
     customReports,
     myChallenges,
     showDailyScores,
+    bodyBatteryStress,
     hasRoutines,
     t,
   ]);
