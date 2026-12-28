@@ -243,7 +243,7 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
             </Text>
           )}
           {preview.warning === 'unit_differs' && (
-            <Text className="text-xs text-warning">
+            <Text className="text-xs text-icon-warning">
               {t('labs.import.warning.unit', {
                 defaultValue:
                   'Your earlier results use {{earlierUnit}}, but this report uses {{reportUnit}}. Units are not converted.',

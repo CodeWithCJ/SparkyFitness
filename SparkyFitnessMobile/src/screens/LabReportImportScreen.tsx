@@ -491,12 +491,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                         )}
                       </View>
                       {row.blocked && (
-                        <Text className="text-xs text-warning mt-0.5">
+                        <Text className="text-xs text-icon-warning mt-0.5">
                           {blockedText(row.blocked)}
                         </Text>
                       )}
                       {!row.blocked && row.warning && (
-                        <Text className="text-xs text-warning mt-0.5">
+                        <Text className="text-xs text-icon-warning mt-0.5">
                           {warningText(row, row.warning)}
                         </Text>
                       )}
