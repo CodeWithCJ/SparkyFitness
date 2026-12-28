@@ -6284,26 +6284,6 @@
       "timestamp": "Timestamp"
     }
   },
-  "testQuickLog": {
-    "title": "Log a Test",
-    "ovulation": "Ovulation (OPK)",
-    "pregnancy": "Pregnancy (HPT)",
-    "recent": "Recent Logged Tests",
-    "testLogged": "Test logged",
-    "logFailed": "Could not log test",
-    "removeFailed": "Could not remove test",
-    "results": {
-      "negative": "Negative",
-      "low": "Low",
-      "high": "High",
-      "peak": "Peak",
-      "faint": "Faint",
-      "positive": "Positive"
-    },
-    "ovulationShort": "Ovulation",
-    "pregnancyShort": "Pregnancy",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Bump Photos",
     "add": "Add Photo",
@@ -16080,5 +16060,43 @@
     "chooseDetail": "Turn on what you want to share.",
     "showAll": "Show all",
     "postDetails": "Post diary details"
+  },
+  "cycleTests": {
+    "title": "Tests",
+    "addTitle": "Add test",
+    "editTitle": "Edit test",
+    "empty": "No tests logged.",
+    "earlierCycle": "Earlier this cycle ({{total}})",
+    "earlier": "Earlier tests ({{total}})",
+    "ovulation": "Ovulation",
+    "ovulationLh": "Ovulation (LH)",
+    "pregnancy": "Pregnancy",
+    "resultLabel": "Result",
+    "results": {
+      "negative": "Negative",
+      "low": "Low",
+      "high": "High",
+      "peak": "Peak",
+      "invalid": "Invalid",
+      "faint": "Faint",
+      "positive": "Positive"
+    },
+    "peakHint": "Peak = positive (LH surge)",
+    "date": "Date",
+    "time": "Time",
+    "ratio": "T/C ratio (optional)",
+    "ratioError": "Enter a number from 0 to 10.",
+    "ratioValue": "T/C {{ratio}}",
+    "note": "Note",
+    "disclaimer": "For tracking only. Results and estimates may not be accurate. This is not a diagnosis or a method of birth control. Talk with your healthcare provider.",
+    "ratioNotSaved": "Saved without the T/C ratio",
+    "updateServer": "Update your server to keep it.",
+    "saveFailed": "Could not save test",
+    "editNeedsUpdate": "It may have been deleted, or your server needs an update.",
+    "deleteFailed": "Could not delete test",
+    "positiveTitle": "Positive pregnancy test logged",
+    "positiveConfirm": "Confirm the result with your healthcare provider.",
+    "startPregnancy": "Start pregnancy tracking",
+    "notNow": "Not now"
   }
 }

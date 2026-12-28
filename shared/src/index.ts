@@ -312,6 +312,7 @@ export * from './cycle/pregnancyContent.ts';
 export * from './cycle/correlations.ts';
 export * from './cycle/content.ts';
 export * from './cycle/import.ts';
+export * from './cycle/testEntries.ts';
 export * from './mood/index.ts';
 export * from './mood/checkins.ts';
 
@@ -521,6 +522,7 @@ export * from './utils/journalText.ts';
 export * from './schemas/api/BarcodeLookup.api.zod.ts';
 export * from './schemas/api/FoodPhotoLookup.api.zod.ts';
 export * from './schemas/api/CycleImport.api.zod.ts';
+export * from './schemas/api/CycleTest.api.zod.ts';
 export * from './utils/barcode.ts';
 export * from './utils/barcodeNutrition.ts';
 export * from './utils/runGoals.ts';

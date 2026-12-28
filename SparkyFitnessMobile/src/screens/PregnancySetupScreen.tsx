@@ -5,6 +5,7 @@ import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePregnancyMutations } from '../hooks/usePregnancy';
+import { useCycleSettings } from '../hooks/useCycleSettings';
 import Button from '../components/ui/Button';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import SettingsRow from '../components/SettingsRow';
@@ -23,7 +24,8 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
   const existing = route.params?.pregnancy;
   const isEdit = !!existing?.id;
 
-  const form = usePregnancyDueDateForm(existing);
+  const form = usePregnancyDueDateForm(existing, route.params?.prefill);
+  const { updateSettingsAsync } = useCycleSettings();
   const [fetusCount, setFetusCount] = useState(existing?.fetus_count ?? 1);
 
   const fetusCountProps = useStepperDraft({
@@ -64,6 +66,9 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
         });
       } else {
         await createPregnancyAsync({ body });
+        if (route.params?.fromPositiveTest) {
+          await updateSettingsAsync({ mode: 'pregnant' });
+        }
         Toast.show({
           type: 'success',
           text1: t('pregnancySetup.created', {

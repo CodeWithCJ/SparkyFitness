@@ -24,6 +24,8 @@ import { upsertBbt } from '../../services/api/cycleApi';
 import { addLog } from '../../services/LogService';
 import CycleIcon from './CycleIcon';
 import CycleSymptomPicker from './CycleSymptomPicker';
+import CycleTestsSection from './ttc/CycleTestsSection';
+import PositiveTestPrompt from './ttc/PositiveTestPrompt';
 import Button from '../ui/Button';
 import FormInput from '../FormInput';
 import DateSelectRow from '../DateSelectRow';
@@ -127,6 +129,9 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
   const { mode } = useCycleMode();
   const isTtc = mode === 'ttc';
   const isPregnant = mode === 'pregnant';
+  const showTests = isTtc || mode === 'standard';
+  // The day of a positive pregnancy test just saved, until dismissed.
+  const [positiveTestDay, setPositiveTestDay] = useState<string | null>(null);
   const { measurements } = useMeasurements({ date, enabled: isPregnant });
   const upsertCheckIn = useUpsertCheckIn();
   const { entries: symptomEntries, isLoading: isSymptomsLoading } =
@@ -359,6 +364,12 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
 
   return (
     <View className="gap-4">
+      {positiveTestDay === date && (
+        <PositiveTestPrompt
+          testDay={positiveTestDay}
+          onDismiss={() => setPositiveTestDay(null)}
+        />
+      )}
       {/* Period / Flow Selector — Only for non-pregnant cycle tracking */}
       {!isPregnant && (
         <View className="bg-surface rounded-xl p-4 shadow-sm border-0">
@@ -448,6 +459,13 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
             })}
           />
         </View>
+      )}
+
+      {showTests && (
+        <CycleTestsSection
+          date={date}
+          onPositivePregnancyTest={setPositiveTestDay}
+        />
       )}
 
       {/* TTC: Intercourse + Cervical Position */}

@@ -80,6 +80,15 @@ jest.mock('../../../src/components/wellness/CycleSymptomPicker', () => {
   };
 });
 
+jest.mock('../../../src/components/wellness/ttc/CycleTestsSection', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+jest.mock('../../../src/components/wellness/ttc/PositiveTestPrompt', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('../../../src/hooks/useSymptoms', () => ({
   useSymptomEntries: () => ({ entries: mockSymptomEntries, isLoading: false }),
   useSymptomMutations: () => ({

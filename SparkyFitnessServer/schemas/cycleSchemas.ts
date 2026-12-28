@@ -137,18 +137,6 @@ export const UpdateCycleBodySchema = z
   })
   .loose();
 
-export const CreateTestEntryBodySchema = z
-  .object({
-    entry_date: dayString,
-    tested_at: z.string().optional(),
-    test_type: z.enum(['opk', 'hpt']),
-    result: z.string().min(1),
-    notes: optionalNullableString,
-  })
-  .loose();
-
-export type CreateTestEntryBody = z.infer<typeof CreateTestEntryBodySchema>;
-
 export const ListTestEntriesQuerySchema = z
   .object({
     startDate: dayString,

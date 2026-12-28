@@ -10,14 +10,17 @@ import {
   BulkFlowLogsBodySchema,
   CreateManualCycleBodySchema,
   UpdateCycleBodySchema,
-  CreateTestEntryBodySchema,
   ListTestEntriesQuerySchema,
 } from '../../schemas/cycleSchemas.js';
 import cycleRepository from '../../models/cycleRepository.js';
 import cycleImportRepository from '../../models/cycleImportRepository.js';
 import cycleService from '../../services/cycleService.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { cycleImportRequestSchema, todayInZone } from '@workspace/shared';
+import {
+  cycleImportRequestSchema,
+  cycleTestEntryBodySchema,
+  todayInZone,
+} from '@workspace/shared';
 import { z } from 'zod/v4';
 
 const router = express.Router();
@@ -355,7 +358,7 @@ const postImport: RequestHandler = async (req, res, next) => {
 
 const postTestEntry: RequestHandler = async (req, res, next) => {
   try {
-    const body = CreateTestEntryBodySchema.safeParse(req.body);
+    const body = cycleTestEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
     const saved = await cycleRepository.createTestEntry(req.userId, body.data);
     res.status(201).json(saved);
@@ -374,6 +377,30 @@ const getTestEntries: RequestHandler = async (req, res, next) => {
       query.data.endDate
     );
     res.json(tests);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const putTestEntry: RequestHandler = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (typeof id !== 'string' || !UUID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid test entry id' });
+      return;
+    }
+    const body = cycleTestEntryBodySchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const saved = await cycleRepository.updateTestEntry(
+      req.userId,
+      id,
+      body.data
+    );
+    if (!saved) {
+      res.status(404).json({ error: 'Test entry not found' });
+      return;
+    }
+    res.json(saved);
   } catch (error) {
     next(error);
   }
@@ -499,6 +526,7 @@ router.get('/insights', getInsightsHandler);
 
 router.post('/tests', postTestEntry);
 router.get('/tests', getTestEntries);
+router.put('/tests/:id', putTestEntry);
 router.delete('/tests/:id', deleteTestEntry);
 router.get('/fertility', getFertility);
 router.get('/correlations', getCorrelationsHandler);

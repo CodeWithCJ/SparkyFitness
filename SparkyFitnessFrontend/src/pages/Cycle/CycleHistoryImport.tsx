@@ -54,7 +54,10 @@ const FIELD_DESCRIPTIONS: Record<CycleImportCsvColumn, CsvFieldDescription> = {
   flow: field('flow', 'spotting, light, medium or heavy. yes means medium.'),
   symptoms: field('symptoms', 'Names such as cramps or headache, split by ;'),
   moods: field('moods', 'Names such as happy or sad, split by ;'),
-  ovulation_test: field('ovulation_test', 'negative, low, high or peak.'),
+  ovulation_test: field(
+    'ovulation_test',
+    'negative, low, high, peak or invalid.'
+  ),
   pregnancy_test: field('pregnancy_test', 'negative, faint or positive.'),
   intercourse: field('intercourse', 'protected, unprotected or yes.'),
   notes: field('notes', 'Any text.'),

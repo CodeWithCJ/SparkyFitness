@@ -27,16 +27,19 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
   const predictionData = useCyclePredictionData(referenceDate);
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
 
+  // The server's estimate counts logged tests and temperatures; the on-device
+  // calendar prediction only fills in while it is missing.
+  const serverWindow = fertility?.fertileWindowSeries;
   const effectiveOvulationDate =
-    fertility?.ovulationDate ||
+    fertility?.ovulationEstimate?.date ||
     predictionData?.prediction.cycles[0]?.ovulation ||
     null;
   const effectiveFertileStart =
-    fertility?.fertileWindow?.[0] ||
+    serverWindow?.[0]?.date ||
     predictionData?.prediction.cycles[0]?.fertileStart ||
     null;
   const effectiveFertileEnd =
-    fertility?.fertileWindow?.slice(-1)[0] ||
+    serverWindow?.[serverWindow.length - 1]?.date ||
     predictionData?.prediction.cycles[0]?.fertileEnd ||
     null;
 
@@ -47,9 +50,6 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
   }, [effectiveOvulationDate, referenceDate]);
 
   const isFertileToday = useMemo(() => {
-    if (fertility?.fertileWindow && fertility.fertileWindow.length > 0) {
-      return fertility.fertileWindow.includes(referenceDate);
-    }
     if (effectiveFertileStart && effectiveFertileEnd) {
       return (
         referenceDate >= effectiveFertileStart &&
@@ -57,21 +57,16 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
       );
     }
     return false;
-  }, [fertility, effectiveFertileStart, effectiveFertileEnd, referenceDate]);
+  }, [effectiveFertileStart, effectiveFertileEnd, referenceDate]);
 
   const daysUntilNextPeriod = useMemo(() => {
-    if (fertility?.daysUntilNextPeriod != null) {
-      return fertility.daysUntilNextPeriod >= 0
-        ? fertility.daysUntilNextPeriod
-        : null;
-    }
     const nextStart = predictionData?.prediction.cycles[0]?.periodStart;
     if (nextStart != null) {
       const days = daysBetween(referenceDate, nextStart);
       return days >= 0 ? days : null;
     }
     return null;
-  }, [fertility, predictionData, referenceDate]);
+  }, [predictionData, referenceDate]);
 
   if (isLoading && !predictionData) {
     return (
