@@ -10210,6 +10210,18 @@
       "min": "{{durationMinutes}} min"
     },
     "cardio": {
+      "paceByZone": {
+        "title": "Pace by Heart Rate Zone",
+        "subtitle": "Your average pace each month at the same effort. Labelled warm-up, recovery and cool-down laps are left out.",
+        "zone2": "Zone 2 Easy Aerobic",
+        "zone3": "Zone 3 Tempo",
+        "faster_one": "Getting faster at the same effort ({{change}} over {{count}} month)",
+        "faster_other": "Getting faster at the same effort ({{change}} over {{count}} months)",
+        "slower_one": "Slower at the same effort ({{change}} over {{count}} month)",
+        "slower_other": "Slower at the same effort ({{change}} over {{count}} months)",
+        "steady_one": "Steady over {{count}} month",
+        "steady_other": "Steady over {{count}} months"
+      },
       "trends": {
         "title": "Running, last 12 weeks",
         "thisWeek": "This week",
