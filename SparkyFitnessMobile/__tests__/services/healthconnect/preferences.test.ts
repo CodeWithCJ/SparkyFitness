@@ -256,3 +256,15 @@ describe('preferences', () => {
     });
   });
 });
+
+it('distinguishes missing permissions from storage failures and invalid preferences', async () => {
+  mockAsyncStorage.getItem
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error('disk'))
+    .mockResolvedValueOnce('"false"');
+  const read = () =>
+    loadHealthPreference<boolean>('stepsEnabled', 'permission');
+  await expect(read()).resolves.toBeNull();
+  await expect(read()).rejects.toThrow('disk');
+  await expect(read()).rejects.toThrow('Invalid health permission preference');
+});

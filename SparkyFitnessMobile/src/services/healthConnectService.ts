@@ -131,13 +131,9 @@ export const refreshEnabledMetricPermissions = async (
 export const loadAllEnabledPermissions = async (): Promise<
   PermissionRequest[]
 > => {
-  const account = await writebackAccount();
-  return loadAllEnabledPermissionsShared(<T>(key: string) =>
-    key.startsWith('writeback')
-      ? account?.current()
-        ? loadHealthPreference<T>(account.key(key))
-        : Promise.resolve(null)
-      : loadHealthPreference<T>(key)
+  return loadAllEnabledPermissionsShared(
+    loadHealthPreference,
+    await writebackAccount()
   );
 };
 

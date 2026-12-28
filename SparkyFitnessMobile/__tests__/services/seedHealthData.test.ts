@@ -1,3 +1,4 @@
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
 import {
   initialize,
   insertRecords,
@@ -10,6 +11,14 @@ interface SeedResult {
   recordsInserted: number;
   error?: string;
 }
+
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: jest.fn(async () => ({
+    key: (name: string) => 'wb:owner:' + name,
+    current: () => true,
+    check: () => {},
+  })),
+}));
 
 jest.mock('react-native-health-connect', () => ({
   initialize: jest.fn(),
@@ -66,6 +75,14 @@ describe('seedHealthData.ts (Android)', () => {
   });
 
   describe('permission handling', () => {
+    test('does not request partial permissions or seed when account verification fails', async () => {
+      jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+      const result = await seedService.seedHealthData(1);
+      expect(result.success).toBe(false);
+      expect(mockRequestPermission).not.toHaveBeenCalled();
+      expect(mockInsertRecords).not.toHaveBeenCalled();
+    });
+
     test('returns error when permissions not granted', async () => {
       mockRequestPermission.mockResolvedValue([]);
 
