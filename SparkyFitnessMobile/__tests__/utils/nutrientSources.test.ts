@@ -60,9 +60,52 @@ describe('buildTopSources', () => {
     entry({ id: '6', food_name: 'Oats', calcium: 0 }),
   ];
 
-  it('combines repeats of a food and ranks the top three with shares', () => {
-    const { sources, total } = buildTopSources(entries, 'calcium');
-    expect(sources.map((s) => s.name)).toEqual(['Milk', 'Tofu', 'Kale']);
+  // One food per amount, named by its place in the list.
+  const foods = (...amounts: number[]) =>
+    amounts.map((calcium, i) =>
+      entry({ id: `${i}`, food_id: `${i}`, food_name: `F${i}`, calcium })
+    );
+
+  it('names foods past three until the rest is at most 10%', () => {
+    const { sources, other } = buildTopSources(
+      foods(30, 20, 15, 14, 11, 6, 4),
+      'calcium'
+    );
+    expect(sources.map((s) => s.name)).toEqual(['F0', 'F1', 'F2', 'F3', 'F4']);
+    expect(other).toEqual({ count: 2, amount: 10, share: 0.1 });
+  });
+
+  it('names three foods even when one covers nearly everything', () => {
+    const { sources, other } = buildTopSources(
+      foods(95, 2, 1, 1, 1),
+      'calcium'
+    );
+    expect(sources).toHaveLength(3);
+    expect(other?.count).toBe(2);
+  });
+
+  it('always names supplements and keeps them out of the other foods', () => {
+    const { sources, other, total } = buildTopSources(
+      foods(60, 20, 10, 4, 4),
+      'calcium',
+      { supplementAmount: 2 }
+    );
+    expect(sources.map((s) => s.key)).toEqual(['0', '1', '2', 'supplements']);
+    expect(other?.count).toBe(2);
+    expect(sources.reduce((sum, s) => sum + s.amount, other?.amount ?? 0)).toBe(
+      total
+    );
+  });
+
+  it('combines repeats of a food, and names a single food left over', () => {
+    const { sources, other, total } = buildTopSources(entries, 'calcium');
+    expect(sources.map((s) => s.name)).toEqual([
+      'Milk',
+      'Tofu',
+      'Kale',
+      'Rice',
+    ]);
+    expect(other).toBeNull();
     expect(sources[0].amount).toBe(600);
     expect(sources[0].entryCount).toBe(2);
     expect(total).toBe(960);
@@ -85,7 +128,12 @@ describe('buildTopSources', () => {
     const { sources, total } = buildTopSources(entries, 'calcium', {
       mealType: 'Breakfast',
     });
-    expect(sources.map((s) => s.name)).toEqual(['Milk', 'Tofu', 'Kale']);
+    expect(sources.map((s) => s.name)).toEqual([
+      'Milk',
+      'Tofu',
+      'Kale',
+      'Rice',
+    ]);
     expect(total).toBe(660);
   });
 
@@ -103,7 +151,11 @@ describe('buildTopSources', () => {
   });
 
   it('returns nothing when no entry has the nutrient', () => {
-    expect(buildTopSources(entries, 'iron')).toEqual({ sources: [], total: 0 });
+    expect(buildTopSources(entries, 'iron')).toEqual({
+      sources: [],
+      other: null,
+      total: 0,
+    });
   });
 });
 

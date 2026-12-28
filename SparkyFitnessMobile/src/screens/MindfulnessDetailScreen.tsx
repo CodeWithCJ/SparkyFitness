@@ -29,7 +29,11 @@ import {
   mindfulnessSessionTypeLabel,
 } from '../utils/mindfulnessSessionTypes';
 import type { RootStackScreenProps } from '../types/navigation';
-import type { MindfulnessSessionResponse } from '@workspace/shared';
+import { sessionBreathPatternLabel } from '../utils/breathingPatterns';
+import type {
+  MindfulnessSessionResponse,
+  SessionBreathPattern,
+} from '@workspace/shared';
 
 type Props = RootStackScreenProps<'MindfulnessDetail'>;
 
@@ -80,12 +84,17 @@ const MindfulnessDetailScreen: React.FC<Props> = ({ route, navigation }) => {
     });
   };
 
-  const handleBreathworkSave = async (durationSecs: number, sType: string) => {
+  const handleBreathworkSave = async (
+    durationSecs: number,
+    sType: string,
+    breathPattern: SessionBreathPattern
+  ) => {
     await saveSession({
       entry_date: selectedDate,
       duration_seconds: durationSecs,
       session_type: sType,
       provider: 'manual',
+      breath_pattern: breathPattern,
     });
     setBreathworkVisible(false);
     Toast.show({
@@ -261,7 +270,7 @@ const MindfulnessDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                     </Text>
                     <Text className="text-text-secondary text-xs mt-1">
                       {t('mindfulness.tools.breatheSubtitle', {
-                        defaultValue: 'Box, 4-7-8, Coherence protocols',
+                        defaultValue: 'Box, 4-7-8, Coherence or your own',
                       })}
                     </Text>
                   </View>
@@ -355,6 +364,7 @@ const MindfulnessDetailScreen: React.FC<Props> = ({ route, navigation }) => {
               <View className="gap-2.5">
                 {sessions.map((session: MindfulnessSessionResponse) => {
                   const timeStr = formatSessionTime(session.start_time);
+                  const breathLabel = sessionBreathPatternLabel(session, t);
                   return (
                     <View
                       key={session.id}
@@ -408,6 +418,15 @@ const MindfulnessDetailScreen: React.FC<Props> = ({ route, navigation }) => {
                             </Text>
                           )}
                         </View>
+
+                        {breathLabel && (
+                          <Text
+                            className="text-blue-600 dark:text-blue-400 text-xs font-medium mt-1"
+                            numberOfLines={1}
+                          >
+                            {breathLabel}
+                          </Text>
+                        )}
 
                         {session.notes && (
                           <Text

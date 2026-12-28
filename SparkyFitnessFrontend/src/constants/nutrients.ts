@@ -1,5 +1,8 @@
 import { MealTotals } from '@/types/meal';
-import { BUILTIN_MAXIMUM_GOAL_NUTRIENTS } from '@workspace/shared';
+import {
+  BUILTIN_MAXIMUM_GOAL_NUTRIENTS,
+  SALT_NUTRIENT_KEY,
+} from '@workspace/shared';
 
 export type NutrientGoalType = 'minimum' | 'maximum' | 'target';
 
@@ -43,6 +46,23 @@ export const PREDEFINED_NUTRIENT_KEYS = [
   'alcohol_g',
   'added_sugars',
 ];
+
+/**
+ * Salt (`SALT_NUTRIENT_KEY`), which the mobile app can put in the summary list a
+ * phone-sized browser also reads. Worked out from sodium, so it is kept out of
+ * CENTRAL_NUTRIENT_CONFIG, whose keys are stored nutrients.
+ */
+export const SALT_METADATA: NutrientMetadata = {
+  id: SALT_NUTRIENT_KEY,
+  label: 'nutrition.salt',
+  defaultLabel: 'Salt',
+  unit: 'g',
+  color: 'text-purple-500',
+  chartColor: '#a855f7', // purple-500, as sodium
+  decimals: 2,
+  group: 'minerals',
+  defaultGoalType: 'maximum',
+};
 
 export const CENTRAL_NUTRIENT_CONFIG: Record<string, NutrientMetadata> = {
   calories: {

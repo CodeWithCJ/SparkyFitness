@@ -30,7 +30,7 @@ The morning ring uses the last night's sleep and compares its HRV and resting he
 
 The overview groups the three rings above the available vital readings. Wider web widgets also show a short breakdown below the rings. Open a score for its full breakdown and history. In the breakdown, select a contribution to read how it was worked out.
 
-The Recovery details show HRV, resting heart rate, wrist temperature, breathing rate and blood oxygen. The personal range describes your recent readings. It is specific to the source and measurement type, and appears when enough comparable history is available.
+The Recovery details show HRV, resting heart rate, wrist temperature, breathing rate and blood oxygen. The personal range describes your recent readings. It is specific to the source and measurement type, and appears when enough comparable history is available. Garmin reports only how far your skin temperature was from usual, so a Garmin night shows that difference, for example +0.5 °C. It does not affect the score.
 
 Breathing rate and blood oxygen use night measurements when available. For Apple Health, a missing night measurement can use the average from the previous completed calendar day. The diary labels these as daily averages. They are compared with earlier daily averages and have one quarter of the night measurement's weight. The morning score keeps the inputs it was fixed with. A daily average that arrives later can be shown separately.
 

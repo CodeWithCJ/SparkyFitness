@@ -31,7 +31,11 @@ The **Estimated VO2 max** switch is different from the others: the number is a m
 
 Writing happens during each sync, in the background or when you open the app. Body measurements have no time of day in SparkyFitness, so they are written at 12:00 on their day, and today's value goes out on the first sync after noon. When you turn a switch on, yesterday and today are written. After that, each sync writes the days since the previous one, starting the day before it: if you sync every day, that is yesterday and today; after a few days without syncing it catches up on up to seven days.
 
-Editing or deleting something in SparkyFitness replaces or removes its copy on the next sync, but only if its day is in that window. Changes to older days are not sent. A day with no changes is skipped, and a day is never written twice: its earlier copy is replaced.
+Within that window, the next sync replaces or removes a copy you edited or deleted in SparkyFitness. It skips unchanged days.
+
+**Interrupted exports.** SparkyFitness retries unfinished body measurements even after the day leaves this window. The retry uses the value it reads from SparkyFitness at the start of that day's retry. Once it succeeds, SparkyFitness no longer checks that older day. An edit made during or after the retry may need to be corrected in your health app.
+
+On Android, if you let SparkyFitness read a measurement to check for duplicates, an older retry may need **Allow access to all past data** in Health Connect. The measurement stays pending while other days continue to sync.
 
 ## Using two phones
 

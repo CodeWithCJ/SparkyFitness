@@ -1,3 +1,8 @@
+import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
+import {
+  retryBodyWrites,
+  type WritebackOutcome,
+} from '../shared/bodyWritebackRecovery';
 import {
   ATTEMPT_KEY,
   deleteTrackedSamples,
@@ -626,18 +631,18 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
 // phase can advance the account's cursor past dates outside the overlap.
 const runWritebackPhase = async (
   account: WritebackAccount,
-  dates: string[]
-): Promise<boolean> => {
-  const enabled = await Promise.all(
-    WRITEBACK_METRICS.map((m) =>
-      loadHealthPreference<boolean>(account.key(m.preferenceKey))
-    )
+  dates: string[],
+  retryMetrics?: Set<string>
+): Promise<WritebackOutcome> => {
+  const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
+    account,
+    loadHealthPreference,
+    retryMetrics
   );
-  const active = WRITEBACK_METRICS.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return true;
+  if (active.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   const writable = writableMetrics(active);
-  if (writable.length === 0) return true;
+  if (writable.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   // Traceability marker stamped into written samples' metadata (no clientRecordId on iOS).
   const version = Date.now();
@@ -670,7 +675,7 @@ const runWritebackPhase = async (
     }
   }
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let failed = false;
+  let failed = settingsFailed;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(
@@ -728,7 +733,9 @@ const runWritebackPhase = async (
             metric.id,
             date,
             checkIns.get(date),
-            version
+            version,
+            new Date(),
+            retryMetrics ? metric.preferenceKey : undefined
           );
         } catch (error) {
           failed = true;
@@ -788,14 +795,27 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  return !failed;
+  // Only the outer window scans for pending days. A failed day must not
+  // prevent the other days from running or let the cursor advance.
+  if (!retryMetrics && bodyMetrics.length && account.current()) {
+    const recovered = await retryBodyWrites(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id),
+      (day, metrics) => runWritebackPhase(account, [day], metrics)
+    );
+    if (recovered !== 'complete') return recovered;
+  }
+  return failed ? 'failed' : 'complete';
 };
 
 export const writebackPhase = (dates: string[]) =>
   enqueueWriteback(
     false,
     async (account) =>
-      (await runWritebackPhase(account, dates)) && account.current()
+      (await runWritebackPhase(account, dates)) === 'complete' &&
+      account.current()
   );
 
 export const runWriteback = () =>
@@ -805,7 +825,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) &&
+      (await runWritebackPhase(account, dates)) === 'complete' &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));
