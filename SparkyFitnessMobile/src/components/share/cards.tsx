@@ -167,20 +167,24 @@ const StrengthShare: React.FC<Request<'strength'>> = ({ session }) => {
                 context
               )
       }
-      text={(choices) =>
-        workoutShareText(
+      text={(choices) => {
+        // The text carries only what the card shows: notes are private, and
+        // the exercises go with their switch.
+        const shown = !choices['sets']
+          ? []
+          : choices['notes']
+            ? exercises
+            : exercises.map((e) => ({ ...e, notes: null }));
+        return workoutShareText(
           t,
-          // Notes are private: the text carries them only when the card does.
-          choices['notes']
-            ? session
-            : {
-                ...session,
-                notes: null,
-                exercises: exercises.map((e) => ({ ...e, notes: null })),
-              },
+          {
+            ...session,
+            notes: choices['notes'] ? session.notes : null,
+            exercises: shown,
+          },
           { weightUnit: units.weight, distanceUnit: units.distance }
-        )
-      }
+        );
+      }}
     />
   );
 };

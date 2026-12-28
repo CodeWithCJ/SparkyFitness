@@ -37,13 +37,17 @@ const isLooseStrength = (entry: ExerciseEntryResponse): boolean => {
   );
 };
 
-/** A plan's prefill that nobody has started: not a workout yet. */
+/** A plan's prefill that nobody has edited or started: not a workout yet. */
 const isPlanned = (session: ExerciseSessionResponse): boolean =>
   session.type === 'preset'
-    ? session.status === 'planned'
+    ? // A started set leaves the status 'planned' until one is completed.
+      session.status === 'planned' &&
+      !session.exercises.some(
+        (e) => e.edited || (e.sets ?? []).some((set) => set.started_at)
+      )
     : isPlannedEntryRow({
         source: session.source,
-        edited: false,
+        edited: session.edited ?? false,
         sets: session.sets ?? null,
         session: null,
       });

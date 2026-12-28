@@ -184,6 +184,7 @@ export function PhotosShare({
       kind="photos"
       fileName="before-after"
       loading={pictures.isLoading}
+      onRetry={pictures.isError ? () => void pictures.refetch() : undefined}
       build={
         pictures.data
           ? (context) =>

@@ -699,6 +699,8 @@ export const exerciseEntryResponseSchema = z.object({
   exercise_preset_entry_id: z.string().nullable().optional(),
   created_at: z.string().nullable().optional(),
   sets: z.array(exerciseEntrySetResponseSchema),
+  /** Changed after it was created. Optional: older servers omit it. */
+  edited: z.boolean().optional(),
   // Entry snapshots outlive the library row they were copied from, so their
   // id can be null. The base schema keeps a required id because it is also
   // used for live library and search results, where one always exists.

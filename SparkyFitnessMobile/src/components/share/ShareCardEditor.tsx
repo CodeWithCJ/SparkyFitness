@@ -154,6 +154,9 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   // The photo behind the card is captured only once it has been drawn.
   const [drawnPhoto, setDrawnPhoto] = useState<string | null>(null);
   const [decoded, setDecoded] = useState<ReadonlySet<string>>(new Set());
+  // A picture that does not decode blocks export until a retry loads it.
+  const [decodeFailed, setDecodeFailed] = useState(false);
+  const [decodeAttempt, setDecodeAttempt] = useState(0);
   const [brand, setBrand] = useState(true);
   const [busy, setBusy] = useState(false);
   // Saving before the stored choices are read would overwrite them.
@@ -459,13 +462,33 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
       {/* The SVG reports no image load, so decode the same pictures here. */}
       {pictures?.map((uri, index) => (
         <Image
-          key={index}
+          key={`${decodeAttempt}-${index}`}
           testID={`share-picture-${index}`}
           source={{ uri }}
           onLoad={() => setDecoded((current) => new Set(current).add(uri))}
+          onError={() => setDecodeFailed(true)}
           style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
         />
       ))}
+      {decodeFailed ? (
+        <View className="items-center gap-2 mb-3">
+          <Text className="text-text-secondary text-center">
+            {t('share.photoFailed', {
+              defaultValue: 'Could not load that photo',
+            })}
+          </Text>
+          <Button
+            variant="secondary"
+            className="py-2 px-4"
+            onPress={() => {
+              setDecodeFailed(false);
+              setDecodeAttempt((attempt) => attempt + 1);
+            }}
+          >
+            {t('share.retry', { defaultValue: 'Try again' })}
+          </Button>
+        </View>
+      ) : null}
       {controls}
       <Chips
         label={t('share.size.label', { defaultValue: 'Size' })}

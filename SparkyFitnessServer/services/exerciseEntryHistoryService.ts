@@ -211,6 +211,12 @@ function _buildExerciseEntryWithSnapshot(
   return {
     id: entryData.id as string,
     exercise_id: entryData.exercise_id as string,
+    // The same test as plannedEntryEditedSql: an edited plan row counts.
+    edited:
+      !!entryData.updated_at &&
+      !!entryData.created_at &&
+      new Date(entryData.updated_at as string) >
+        new Date(entryData.created_at as string),
     duration_minutes: (entryData.duration_minutes as number) ?? 0,
     calories_burned: (entryData.calories_burned as number) ?? 0,
     calories_applied:

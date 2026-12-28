@@ -81,15 +81,19 @@ export function SessionShare({
   };
   const text = (choices: Record<string, boolean>) => {
     const unit = workoutWeightUnit(weightUnit);
+    // The text carries only what the card shows: notes are private, and the
+    // exercises go with their switch.
+    const shown = !choices['sets']
+      ? []
+      : choices['notes']
+        ? exercises
+        : exercises.map((e) => ({ ...e, notes: null }));
     return formatWorkoutAsText(
-      // Notes are private: the text carries them only when the card does.
-      choices['notes']
-        ? session
-        : {
-            ...session,
-            notes: null,
-            exercises: exercises.map((e) => ({ ...e, notes: null })),
-          },
+      {
+        ...session,
+        notes: choices['notes'] ? session.notes : null,
+        exercises: shown,
+      },
       {
         subtitle: input.date || undefined,
         weightUnit: unit,

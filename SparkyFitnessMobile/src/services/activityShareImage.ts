@@ -16,7 +16,12 @@ async function captureCard(options: {
   const bytes = image.encodeToBytes(ImageFormat.PNG, 100);
 
   const safeName = options.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-  const file = new File(Paths.cache, `${safeName || 'activity'}-overlay.png`);
+  // A new file each time: a Social draft keeps only the path, so a later
+  // capture must not replace the picture it is still waiting to upload.
+  const file = new File(
+    Paths.cache,
+    `${safeName || 'activity'}-${Date.now()}-overlay.png`
+  );
   if (file.exists) file.delete();
   file.create();
   file.write(bytes);
