@@ -8,6 +8,7 @@ import {
 } from '../../src/hooks/useLabReportImport';
 import { pickLabReportPdf } from '../../src/services/labReportPicker';
 import { ApiError } from '../../src/services/api/errors';
+import { buildLabMarkers } from '../../src/utils/labResults';
 
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -40,8 +41,9 @@ jest.mock('../../src/components/FormScreenChrome', () => {
     ),
   };
 });
+let mockMarkers: unknown[] = [];
 jest.mock('../../src/hooks/useLabResults', () => ({
-  useLabMarkers: () => ({ markers: [] }),
+  useLabMarkers: () => ({ markers: mockMarkers }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
   useProfile: () => ({ profile: { gender: 'male' } }),
@@ -88,6 +90,7 @@ const importAsync = jest.fn();
 describe('LabReportImportScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockMarkers = [];
     jest.mocked(useScanLabReport).mockReturnValue({
       mutateAsync: jest.fn().mockResolvedValue(scanned),
       isPending: false,
@@ -211,6 +214,60 @@ describe('LabReportImportScreen', () => {
     expect(typeof firstTry.client_request_id).toBe('string');
     expect(firstTry.client_request_id.length).toBeGreaterThan(0);
     expect(retry.client_request_id).toBe(firstTry.client_request_id);
+  });
+
+  it('sends a retry exactly as the first try, even after the markers change', async () => {
+    jest.mocked(useScanLabReport).mockReturnValue({
+      mutateAsync: jest.fn().mockResolvedValue({
+        report: {
+          ...scanned.report,
+          results: [
+            {
+              name: 'Ferritin x',
+              value: 80,
+              unit: 'ng/mL',
+              ref_low: null,
+              ref_high: null,
+              marker_key: null,
+            },
+          ],
+        },
+      }),
+      isPending: false,
+      isError: false,
+      reset: jest.fn(),
+    } as never);
+    importAsync.mockRejectedValueOnce(new Error('network'));
+    importAsync.mockResolvedValueOnce({ report: {}, results: [] });
+    const utils = await openReview();
+
+    fireEvent.press(utils.getByText('save-bar'));
+    expect(await utils.findByText(/this review is locked/)).toBeTruthy();
+
+    // A marker made elsewhere now gives the Ferritin x row a range.
+    mockMarkers = buildLabMarkers(
+      [
+        {
+          id: 'm1',
+          user_id: 'u1',
+          name: 'Ferritin x',
+          unit: 'ng/mL',
+          ref_range_low: 10,
+          ref_range_high: 20,
+          created_at: '2026-03-01T10:00:00.000Z',
+          updated_at: '2026-03-01T10:00:00.000Z',
+        },
+      ],
+      []
+    );
+    utils.rerender(
+      <LabReportImportScreen navigation={navigation} route={route} />
+    );
+    fireEvent.press(utils.getByText('save-bar'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(2));
+
+    const [firstTry, retry] = importAsync.mock.calls.map(([body]) => body);
+    expect(retry).toEqual(firstTry);
   });
 
   it('uses a new key for a report chosen again after a failed save', async () => {

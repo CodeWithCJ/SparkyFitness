@@ -5,6 +5,7 @@ import {
   planLabImport,
   isDayString,
   todayInZone,
+  type ImportLabReportBody,
   type LabImportEdit,
   type LabMarker,
   type LabMarkerLabels,
@@ -92,6 +93,9 @@ const LabImportDialog = ({
   // report under the same key and drop the changes. Choosing the report again
   // starts a new review with a new key.
   const [locked, setLocked] = useState(false);
+  // What that save sent. A retry sends it again as it was, even if the
+  // markers or the profile have changed what the rows would plan to.
+  const [sentBody, setSentBody] = useState<ImportLabReportBody | null>(null);
   // While a save is under way, or after one that may have been stored, the
   // rows cannot be changed: the report being saved is the one on screen.
   const frozen = locked || importReport.isPending;
@@ -106,6 +110,7 @@ const LabImportDialog = ({
     setLabName('');
     setFileError(null);
     setLocked(false);
+    setSentBody(null);
     scan.reset();
   };
 
@@ -209,12 +214,14 @@ const LabImportDialog = ({
   const future = !badDate && date > todayInZone(timezone);
 
   const save = async () => {
-    const body = labImportBody(chosen, {
-      labName: labName.trim() || null,
-      date,
-      values: parsed as Record<string, number>,
-      clientRequestId: requestId ?? undefined,
-    });
+    const body =
+      (locked && sentBody) ||
+      labImportBody(chosen, {
+        labName: labName.trim() || null,
+        date,
+        values: parsed as Record<string, number>,
+        clientRequestId: requestId ?? undefined,
+      });
     const id = selection.current;
     try {
       const saved = await importReport.mutateAsync(body);
@@ -229,7 +236,10 @@ const LabImportDialog = ({
       if (id === selection.current) close(false);
     } catch (error) {
       // The mutation's toast reports it; the review stays for another try.
-      if (saveMayHaveLanded(error)) setLocked(true);
+      if (saveMayHaveLanded(error)) {
+        setSentBody(body);
+        setLocked(true);
+      }
     }
   };
 

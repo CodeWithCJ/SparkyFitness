@@ -11,7 +11,11 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
-import { labRangeStatus, type LabReportScanResult } from '@workspace/shared';
+import {
+  labRangeStatus,
+  type ImportLabReportBody,
+  type LabReportScanResult,
+} from '@workspace/shared';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
@@ -74,6 +78,11 @@ interface ScannedReport {
    * under the same key. Choosing the report again starts a new review.
    */
   locked: boolean;
+  /**
+   * What that save sent. A retry sends it again as it was, even if the
+   * markers or the profile have changed what the rows would plan to.
+   */
+  sentBody?: ImportLabReportBody;
 }
 
 const todayOrEarlier = (date: string | null): string =>
@@ -239,15 +248,16 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     for (const row of included) {
       values[row.key] = rowValue(row) ?? row.result.value;
     }
+    const body =
+      (report.locked && report.sentBody) ||
+      labImportBody(included, {
+        labName: report.labName,
+        date: report.date,
+        values,
+        clientRequestId: report.requestId,
+      });
     try {
-      await importReport.mutateAsync(
-        labImportBody(included, {
-          labName: report.labName,
-          date: report.date,
-          values,
-          clientRequestId: report.requestId,
-        })
-      );
+      await importReport.mutateAsync(body);
     } catch (error) {
       // A 4xx answer means the server refused it and nothing was saved; any
       // other failure may have been stored, so the review is locked.
@@ -256,7 +266,9 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         error.statusCode >= 400 &&
         error.statusCode < 500;
       if (!refused) {
-        setReport((prev) => (prev ? { ...prev, locked: true } : prev));
+        setReport((prev) =>
+          prev ? { ...prev, locked: true, sentBody: body } : prev
+        );
       }
       Toast.show({
         type: 'error',
@@ -277,7 +289,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         defaultValue_one: 'Saved {{count}} result',
         defaultValue_other: 'Saved {{count}} results',
         defaultValue: 'Saved {{count}} results',
-        count: included.length,
+        count: body.results.length,
       }),
     });
     navigation.goBack();

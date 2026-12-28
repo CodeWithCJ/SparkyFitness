@@ -522,6 +522,62 @@ describe('LabImportDialog', () => {
     expect(retry?.client_request_id).toBe(firstTry?.client_request_id);
   });
 
+  it('sends a retry exactly as the first try, even after the markers change', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport
+      .mockRejectedValueOnce(new Error('network'))
+      .mockResolvedValueOnce({ report: {} as never, results: [result()] });
+    const { Wrapper } = wrapper();
+    const dialog = (markers: ReturnType<typeof buildLabMarkers>) => (
+      <LabImportDialog
+        open
+        onOpenChange={jest.fn()}
+        markers={markers}
+        labels={{}}
+        sex={null}
+      />
+    );
+    const { rerender } = render(dialog(buildLabMarkers([], [], {}, null)), {
+      wrapper: Wrapper,
+    });
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Save \d results$/ })
+    );
+    expect(
+      await screen.findByText(/this review is locked/)
+    ).toBeInTheDocument();
+
+    // A marker made elsewhere now gives the Ferritin x row a range.
+    rerender(
+      dialog(
+        buildLabMarkers(
+          [
+            {
+              id: 'm1',
+              user_id: 'u1',
+              name: 'Ferritin x',
+              unit: 'ng/mL',
+              ref_range_low: 10,
+              ref_range_high: 20,
+              created_at: '2026-03-01T10:00:00.000Z',
+              updated_at: '2026-03-01T10:00:00.000Z',
+            },
+          ],
+          [],
+          {},
+          null
+        )
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(2));
+
+    const [firstTry, retry] = api.importLabReport.mock.calls.map(([b]) => b);
+    expect(retry).toEqual(firstTry);
+  });
+
   it('uses a new key for a different report', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     api.importLabReport.mockRejectedValue(new Error('network'));
