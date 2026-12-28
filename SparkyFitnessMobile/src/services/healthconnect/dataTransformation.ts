@@ -1134,7 +1134,26 @@ VALUE_TRANSFORMERS['TotalCaloriesBurned'] = createCalorieTransformer(
 
 // The server trusts a supplied day even when a timestamp accompanies it.
 // Use the measurement's own offset for that day, keeping the existing device
-// day when no offset was recorded. Never infer an instant from a date alone.
+// day when no offset was recorded. Writeback must match this same day.
+export const bodyReadingTime = (rec: Record<string, unknown>) => {
+  const timestamp = rec.time ?? rec.startTime ?? rec.timestamp;
+  if (
+    typeof timestamp !== 'string' ||
+    isDayString(timestamp) ||
+    !Number.isFinite(Date.parse(timestamp))
+  ) {
+    return null;
+  }
+  const offset = extractTimezoneMetadata(rec).record_utc_offset_minutes;
+  return {
+    timestamp,
+    date:
+      offset == null
+        ? toLocalDateString(timestamp)
+        : instantToDayWithOffset(timestamp, offset),
+  };
+};
+
 for (const type of [
   'Weight',
   'BodyFat',
@@ -1149,20 +1168,8 @@ for (const type of [
     if (isOwnWrittenBodyRecord(rec)) return null;
     const result = base(rec, metricConfig, index);
     if (!result) return null;
-    const time = rec.time ?? rec.startTime ?? rec.timestamp;
-    if (
-      typeof time !== 'string' ||
-      isDayString(time) ||
-      !Number.isFinite(Date.parse(time))
-    ) {
-      return result;
-    }
-    const offset = extractTimezoneMetadata(rec).record_utc_offset_minutes;
-    return {
-      ...result,
-      timestamp: time,
-      date: offset == null ? result.date : instantToDayWithOffset(time, offset),
-    };
+    const reading = bodyReadingTime(rec);
+    return reading ? { ...result, ...reading } : result;
   };
 }
 
