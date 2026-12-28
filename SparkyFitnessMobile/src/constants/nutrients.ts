@@ -1,3 +1,5 @@
+import { SALT_NUTRIENT_KEY } from '@workspace/shared';
+
 /**
  * Display metadata (label + unit) for standard (predefined) nutrients.
  *
@@ -110,6 +112,29 @@ export const NUTRIENT_META: Record<string, NutrientMeta> = {
 };
 
 /**
+ * Salt is worked out from sodium, so it is not in `NUTRIENT_META`: that list is
+ * the stored nutrient columns, and goals, reports and the watch read it as such.
+ */
+const SALT_META: NutrientMeta = {
+  labelKey: 'nutrients.salt',
+  defaultLabel: 'Salt',
+  unit: 'g',
+};
+
+/** Label and unit of a nutrient the Dashboard can show; undefined for a custom one. */
+export const dashboardNutrientMeta = (key: string): NutrientMeta | undefined =>
+  key === SALT_NUTRIENT_KEY ? SALT_META : NUTRIENT_META[key];
+
+/**
+ * Built-in nutrients the Dashboard's Nutrients card can show, salt right after
+ * the sodium it comes from. Calories are the ring above the card, and the
+ * glycemic index is a category rather than an amount.
+ */
+export const DASHBOARD_NUTRIENT_KEYS = Object.keys(NUTRIENT_META)
+  .filter((key) => key !== 'calories' && key !== 'glycemic_index')
+  .flatMap((key) => (key === 'sodium' ? [key, SALT_NUTRIENT_KEY] : [key]));
+
+/**
  * Nutrients shown in the Dashboard summary by default (when no user preference
  * is configured). Matches the server-side defaultNutrients list, minus 'calories'
  * which is shown in the CalorieRingCard instead.
@@ -152,6 +177,8 @@ export function getNutrientLabel(
       return t('nutrients.cholesterol', { defaultValue: 'Cholesterol' });
     case 'sodium':
       return t('nutrients.sodium', { defaultValue: 'Sodium' });
+    case SALT_NUTRIENT_KEY:
+      return t('nutrients.salt', { defaultValue: 'Salt' });
     case 'potassium':
       return t('nutrients.potassium', { defaultValue: 'Potassium' });
     case 'sugars':

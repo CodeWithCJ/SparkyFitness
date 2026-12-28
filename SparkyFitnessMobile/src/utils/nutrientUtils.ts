@@ -1,8 +1,11 @@
 import {
   FOOD_VARIANT_NUTRIENT_FIELDS,
+  SALT_NUTRIENT_KEY,
   resolveSupplementTotals,
+  sodiumMgToSaltGrams,
   type FoodVariantNutrientField,
 } from '@workspace/shared';
+import { dashboardNutrientMeta } from '../constants/nutrients';
 import type { DailySummary, MacroSummary } from '../types/dailySummary';
 import type { FoodEntry } from '../types/foodEntries';
 
@@ -97,6 +100,49 @@ export function dayCustomNutrient(
     consumed: summary.customNutrientTotals[name] ?? 0,
     goal: goal && goal > 0 ? goal : undefined,
   };
+}
+
+/** Where a nutrient's amounts are stored, and how to turn them into its unit. */
+export interface NutrientSourceField {
+  key: string;
+  toDisplay: (amount: number) => number;
+}
+
+/** Salt is read from sodium and shown in grams; every other nutrient is itself. */
+export function nutrientSourceField(key: string): NutrientSourceField {
+  return key === SALT_NUTRIENT_KEY
+    ? {
+        key: 'sodium',
+        toDisplay: (sodiumMg) => sodiumMgToSaltGrams(sodiumMg) ?? 0,
+      }
+    : { key, toDisplay: (amount) => amount };
+}
+
+/** A built-in (salt included) or custom nutrient's amount and goal for the day. */
+export function dayNutrient(
+  summary: DailySummary,
+  key: string
+): DayNutrientAmount {
+  if (!dashboardNutrientMeta(key)) return dayCustomNutrient(summary, key);
+  const source = nutrientSourceField(key);
+  const { consumed, goal } = dayStandardNutrient(summary, source.key);
+  // A goal that converts to nothing (1 mg of sodium is 0 g of salt) is no goal.
+  const shownGoal = goal === undefined ? undefined : source.toDisplay(goal);
+  return {
+    consumed: source.toDisplay(consumed),
+    goal: shownGoal !== undefined && shownGoal > 0 ? shownGoal : undefined,
+  };
+}
+
+/** What the day's logged supplement doses gave of a stored nutrient, in its own unit. */
+export function daySupplementNutrient(
+  summary: DailySummary,
+  key: string
+): number {
+  const supplements = resolveSupplementTotals(summary.supplementTotals);
+  return isFixedNutrient(key)
+    ? supplements[key]
+    : (supplements.custom_nutrients[key] ?? 0);
 }
 
 /**

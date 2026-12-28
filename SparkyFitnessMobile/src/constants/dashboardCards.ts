@@ -115,7 +115,7 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
     }),
   macros: (t) =>
     t('dashboardSettings.macrosSubtitle', {
-      defaultValue: 'Show macronutrient goals and custom nutrient totals',
+      defaultValue: 'Show the nutrients you choose below, with their goals',
     }),
   exercise: (t) =>
     t('dashboardSettings.exerciseSubtitle', {

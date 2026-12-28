@@ -2035,10 +2035,14 @@ export function buildSettingsSearchIndex(
     },
     a.connected && {
       id: 'dashboardNutrients',
-      title: t('dashboardSettings.customNutrientDisplay', {
-        defaultValue: 'Custom Nutrient Display',
+      title: t('dashboardSettings.nutrientsHeading', {
+        defaultValue: 'Dashboard Nutrients',
       }),
       path: t('settings.rows.dashboard', { defaultValue: 'Dashboard' }),
+      keywords: t('settings.search.keywords.dashboardNutrients', {
+        defaultValue:
+          'nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients',
+      }),
       route: 'DashboardSettings',
       settingId: 'dashboardNutrients',
     },
