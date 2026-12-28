@@ -1,3 +1,4 @@
+import { DiaryShareMenu } from '@/components/share/ScreenShares';
 import { getMealTypeLabels } from '@/utils/mealTypeLabels';
 import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
@@ -763,6 +764,7 @@ const Diary = () => {
             }}
             className="grid-cols-none flex mb-0 items-center gap-2"
           />
+          <DiaryShareMenu date={selectedDate} />
         </div>
       </div>
 
