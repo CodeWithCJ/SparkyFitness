@@ -1392,6 +1392,19 @@ describe('update_fasting', () => {
     expect(fastingRepository.updateFast).not.toHaveBeenCalled();
   });
 
+  it('returns an error message when the transaction fails', async () => {
+    vi.mocked(fastingRepository.withUserLock).mockRejectedValueOnce(
+      new Error('connection lost')
+    );
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        fasting_type: '18:6',
+      })
+    ).toContain('DB_ERROR');
+  });
+
   it.each([
     ['COMPLETED', { fasting_status: 'CANCELLED' }, false],
     ['CANCELLED', { fasting_status: 'COMPLETED' }, true],

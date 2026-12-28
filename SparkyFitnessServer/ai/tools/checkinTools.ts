@@ -627,74 +627,81 @@ Actions:
               }
               // One locked step, so the duration and the overlap check match
               // the times that are saved.
-              return fastingRepository.withUserLock(userId, async (client) => {
-                const fast = await fastingRepository.lockFast(
-                  args.fast_id,
-                  userId,
-                  client
-                );
-                if (!fast) return ERRORS.NOT_FOUND('Fast', args.fast_id);
-                const updates: FastUpdate = {};
-                const status = resolveFastStatus(args, fast.status);
-                const editingTimes = Boolean(args.start_time || args.end_time);
-                if (editingTimes || fast.end_time) {
-                  const fastWindow = resolveFastingWindow(
-                    args.start_time || fast.start_time,
-                    args.end_time || fast.end_time,
-                    tz
-                  );
-                  if ('error' in fastWindow) {
-                    // Cancelling or renaming a fast saved with bad times
-                    // still works; completing it does not.
-                    if (editingTimes || status === 'COMPLETED') {
-                      return ERRORS.VALIDATION(fastWindow.error);
-                    }
-                  } else {
-                    if (args.start_time) updates.start_time = fastWindow.start;
-                    if (args.end_time) updates.end_time = fastWindow.end;
-                    updates.duration_minutes = fastWindow.durationMinutes;
-                  }
-                }
-                if (
-                  status === 'COMPLETED' &&
-                  !args.end_time &&
-                  !fast.end_time
-                ) {
-                  return ERRORS.VALIDATION(
-                    'A completed fast needs an end_time.'
-                  );
-                }
-                // A cancelled fast takes up no time, so bringing it back
-                // counts as moving it.
-                const restoring =
-                  fast.status === 'CANCELLED' && status === 'COMPLETED';
-                if (
-                  (editingTimes || restoring) &&
-                  (status ?? fast.status) !== 'CANCELLED' &&
-                  (await fastingRepository.hasOverlappingFast(
+              return await fastingRepository.withUserLock(
+                userId,
+                async (client) => {
+                  const fast = await fastingRepository.lockFast(
+                    args.fast_id,
                     userId,
-                    updates.start_time ?? fast.start_time,
-                    updates.end_time ?? fast.end_time ?? 'infinity',
-                    client,
-                    args.fast_id
-                  ))
-                ) {
-                  return ERRORS.VALIDATION(
-                    'These times overlap another fast. Find it with list_fasting.'
+                    client
+                  );
+                  if (!fast) return ERRORS.NOT_FOUND('Fast', args.fast_id);
+                  const updates: FastUpdate = {};
+                  const status = resolveFastStatus(args, fast.status);
+                  const editingTimes = Boolean(
+                    args.start_time || args.end_time
+                  );
+                  if (editingTimes || fast.end_time) {
+                    const fastWindow = resolveFastingWindow(
+                      args.start_time || fast.start_time,
+                      args.end_time || fast.end_time,
+                      tz
+                    );
+                    if ('error' in fastWindow) {
+                      // Cancelling or renaming a fast saved with bad times
+                      // still works; completing it does not.
+                      if (editingTimes || status === 'COMPLETED') {
+                        return ERRORS.VALIDATION(fastWindow.error);
+                      }
+                    } else {
+                      if (args.start_time)
+                        updates.start_time = fastWindow.start;
+                      if (args.end_time) updates.end_time = fastWindow.end;
+                      updates.duration_minutes = fastWindow.durationMinutes;
+                    }
+                  }
+                  if (
+                    status === 'COMPLETED' &&
+                    !args.end_time &&
+                    !fast.end_time
+                  ) {
+                    return ERRORS.VALIDATION(
+                      'A completed fast needs an end_time.'
+                    );
+                  }
+                  // A cancelled fast takes up no time, so bringing it back
+                  // counts as moving it.
+                  const restoring =
+                    fast.status === 'CANCELLED' && status === 'COMPLETED';
+                  if (
+                    (editingTimes || restoring) &&
+                    (status ?? fast.status) !== 'CANCELLED' &&
+                    (await fastingRepository.hasOverlappingFast(
+                      userId,
+                      updates.start_time ?? fast.start_time,
+                      updates.end_time ?? fast.end_time ?? 'infinity',
+                      client,
+                      args.fast_id
+                    ))
+                  ) {
+                    return ERRORS.VALIDATION(
+                      'These times overlap another fast. Find it with list_fasting.'
+                    );
+                  }
+                  if (status) updates.status = status;
+                  if (args.fasting_type)
+                    updates.fasting_type = args.fasting_type;
+                  const updated = await fastingRepository.updateFast(
+                    args.fast_id,
+                    userId,
+                    updates,
+                    client
+                  );
+                  return formatConfirmation(
+                    `Fast updated: ${describeFast(updated, tz)}.`
                   );
                 }
-                if (status) updates.status = status;
-                if (args.fasting_type) updates.fasting_type = args.fasting_type;
-                const updated = await fastingRepository.updateFast(
-                  args.fast_id,
-                  userId,
-                  updates,
-                  client
-                );
-                return formatConfirmation(
-                  `Fast updated: ${describeFast(updated, tz)}.`
-                );
-              });
+              );
             }
 
             case 'delete_fasting': {

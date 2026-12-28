@@ -841,31 +841,43 @@ router.put('/:id', async (req, res) => {
   }
   if (outcomeParse.fields) Object.assign(updates, outcomeParse.fields);
   try {
-    const fast = await fastingRepository.getFastingById(id, userId);
-    if (!fast) {
-      return res.status(404).json({ error: 'Fast not found' });
-    }
+    // Locked, so an edit made over MCP at the same time cannot leave a duration
+    // that differs from the saved times.
+    const result = await fastingRepository.withUserLock(
+      userId,
+      async (client) => {
+        const fast = await fastingRepository.lockFast(id, userId, client);
+        if (!fast) return { status: 404, body: { error: 'Fast not found' } };
 
-    const startUsed =
-      updates.start_time !== undefined ? updates.start_time : fast.start_time;
-    const endUsed =
-      updates.end_time !== undefined ? updates.end_time : fast.end_time;
+        const startUsed =
+          updates.start_time !== undefined
+            ? updates.start_time
+            : fast.start_time;
+        const endUsed =
+          updates.end_time !== undefined ? updates.end_time : fast.end_time;
 
-    if (startUsed && endUsed) {
-      if (new Date(startUsed) > new Date(endUsed)) {
-        return res
-          .status(400)
-          .json({ error: 'start_time must be before end_time' });
+        if (startUsed && endUsed) {
+          if (new Date(startUsed) > new Date(endUsed)) {
+            return {
+              status: 400,
+              body: { error: 'start_time must be before end_time' },
+            };
+          }
+          updates.duration_minutes = Math.round(
+            (new Date(endUsed).getTime() - new Date(startUsed).getTime()) /
+              60000
+          );
+        } else if (updates.end_time === null) {
+          updates.duration_minutes = null;
+        }
+
+        return {
+          status: 200,
+          body: await fastingRepository.updateFast(id, userId, updates, client),
+        };
       }
-      updates.duration_minutes = Math.round(
-        (new Date(endUsed).getTime() - new Date(startUsed).getTime()) / 60000
-      );
-    } else if (updates.end_time === null) {
-      updates.duration_minutes = null;
-    }
-
-    const updatedFast = await fastingRepository.updateFast(id, userId, updates);
-    res.json(updatedFast);
+    );
+    res.status(result.status).json(result.body);
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `Error updating fast: ${error.message}`);
