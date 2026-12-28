@@ -466,7 +466,15 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           testID={`share-picture-${index}`}
           source={{ uri }}
           onLoad={() => setDecoded((current) => new Set(current).add(uri))}
-          onError={() => setDecodeFailed(true)}
+          onError={() => {
+            // It may have decoded before, so it no longer counts as ready.
+            setDecoded((current) => {
+              const next = new Set(current);
+              next.delete(uri);
+              return next;
+            });
+            setDecodeFailed(true);
+          }}
           style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
         />
       ))}

@@ -340,6 +340,22 @@ describe('summarizeShareWorkouts', () => {
       minutes: 30,
     });
   });
+
+  it('keeps a plan workout whose own details were edited', () => {
+    const preset = {
+      type: 'preset',
+      id: 'p',
+      entry_date: '2026-12-28',
+      status: 'planned',
+      edited: true,
+      total_duration_minutes: 20,
+      exercises: [],
+    } as unknown as ExerciseSessionResponse;
+    expect(summarizeShareWorkouts([preset])).toEqual({
+      workouts: 1,
+      minutes: 20,
+    });
+  });
 });
 
 describe('averageSessionHeartRate', () => {

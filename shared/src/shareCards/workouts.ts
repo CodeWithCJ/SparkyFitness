@@ -42,6 +42,7 @@ const isPlanned = (session: ExerciseSessionResponse): boolean =>
   session.type === 'preset'
     ? // A started set leaves the status 'planned' until one is completed.
       session.status === 'planned' &&
+      !session.edited &&
       !session.exercises.some(
         (e) => e.edited || (e.sets ?? []).some((set) => set.started_at)
       )

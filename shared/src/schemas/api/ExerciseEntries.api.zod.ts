@@ -864,6 +864,8 @@ export const presetSessionResponseSchema = z.object({
   location: z.string().nullable().optional(),
   source: z.string(),
   created_at: z.string().nullable().optional(),
+  // The workout row itself was changed after it was made.
+  edited: z.boolean().optional(),
   // Derived lifecycle status (#1995 phase 1). Required on preset-session
   // responses; derived per request from set completion + finished_at.
   status: workoutSessionStatusSchema,

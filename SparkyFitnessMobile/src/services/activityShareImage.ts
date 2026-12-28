@@ -15,7 +15,11 @@ async function captureCard(options: {
   if (!image) throw new Error('Could not capture the share image');
   const bytes = image.encodeToBytes(ImageFormat.PNG, 100);
 
-  const safeName = options.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+  // Kept short: a file name has a length limit, and exercise names can be long.
+  const safeName = options.name
+    .replace(/[^a-z0-9]+/gi, '-')
+    .toLowerCase()
+    .slice(0, 80);
   // A new file each time: a Social draft keeps only the path, so a later
   // capture must not replace the picture it is still waiting to upload.
   const file = new File(

@@ -315,7 +315,7 @@ const DayShare: React.FC<Request<'day'>> = ({ date }) => {
       fileName={`day-${date}`}
       loading={summary.isLoading || measurements.isLoading}
       onRetry={
-        summary.isError
+        summary.isError || measurements.isError
           ? () => {
               void summary.refetch();
               void measurements.refetch();
@@ -324,7 +324,7 @@ const DayShare: React.FC<Request<'day'>> = ({ date }) => {
       }
       social={{ kind: 'day', id: date, label: day(date) }}
       build={
-        data
+        data && measurements.data
           ? (context) =>
               buildDayCard(
                 {
