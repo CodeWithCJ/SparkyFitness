@@ -14,6 +14,7 @@ const base = {
   detailData: null,
   exerciseSourceId: null,
   excludeFromVo2: false,
+  runningPart: null,
   linkKey: 'link-1|2026-12-09' as string | null,
   logged: false,
   roleBased: true,

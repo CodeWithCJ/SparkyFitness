@@ -272,14 +272,23 @@ async function upsertRunProgramWith(
 /**
  * Moves on from workout `index`, but only if it is the one due, in one
  * statement so a repeated request cannot skip a workout. With `entryId`, also
- * records which diary entry the workout was done as. Returns null when there
- * is no program or the index was not the due one.
+ * records which diary entry the workout was done as. With `revision` (the
+ * program's `updated_at` as it was read), it also fails when the program was
+ * edited, switched or disabled since. Returns null when there is no program or
+ * the index was not the due one. With `requireEntry`, it also fails when the
+ * `entryId` diary entry was removed meanwhile.
  */
 export async function completeRunProgramWorkout(
   userId: string,
   index: number,
   authenticatedUserId?: string,
-  options: { programId?: string; day?: string; entryId?: string } = {}
+  options: {
+    programId?: string;
+    day?: string;
+    entryId?: string;
+    revision?: string;
+    requireEntry?: boolean;
+  } = {}
 ): Promise<RunProgramResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
@@ -301,6 +310,11 @@ export async function completeRunProgramWorkout(
        WHERE user_id = $1 AND next_index = $2
          AND next_index < jsonb_array_length(workouts)
          AND ($3::text IS NULL OR program_id = $3)
+         AND (NOT $9::boolean OR EXISTS (
+           SELECT 1 FROM exercise_entries
+           WHERE id::text = $5::text AND user_id = $1))
+         AND ($8::timestamptz IS NULL
+           OR (enabled AND date_trunc('milliseconds', updated_at) = $8::timestamptz))
        RETURNING ${COLUMNS}`,
       [
         userId,
@@ -310,6 +324,8 @@ export async function completeRunProgramWorkout(
         options.entryId ?? null,
         new Date().toISOString(),
         MAX_COMPLETION_ENTRIES,
+        options.revision ?? null,
+        options.requireEntry ?? false,
       ]
     );
     return result.rows[0] ? mapRow(result.rows[0]) : null;

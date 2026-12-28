@@ -76,8 +76,11 @@ jobs:
             migrations:
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
-              - 'SparkyFitnessServer/tests/mainSleepOrder.integration.test.ts'
-              - 'SparkyFitnessServer/tests/sleepImportFreshness.integration.test.ts'
+              - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
+              - 'SparkyFitnessServer/vitest.config*.ts'
+              # schemaParity compares these with the migrated tables.
+              - 'shared/src/schemas/database/**'
+              - 'shared/src/index.ts'
               - 'SparkyFitnessServer/models/recoveryV4MorningRepository.ts'
               - 'SparkyFitnessServer/models/recoveryV4Repository.ts'
               - 'SparkyFitnessServer/models/syncedDataRepository.ts'
@@ -88,17 +91,6 @@ jobs:
               - 'SparkyFitnessServer/utils/applyRlsPolicies.ts'
               - 'SparkyFitnessServer/utils/initializeDatabase.ts'
               - 'SparkyFitnessServer/tests/migrate.script.ts'
-              - 'SparkyFitnessServer/tests/initializeDatabase.integration.test.ts'
-              - 'SparkyFitnessServer/tests/migrationTransactions.integration.test.ts'
-              - 'SparkyFitnessServer/tests/rlsPolicyApply.integration.test.ts'
-              - 'SparkyFitnessServer/tests/rlsPermissionMatrix.integration.test.ts'
-              - 'SparkyFitnessServer/tests/stravaActivityDetailCleanup.integration.test.ts'
-              - 'SparkyFitnessServer/tests/oidcProviderRepository.integration.test.ts'
-              - 'SparkyFitnessServer/tests/providerSyncClaim.integration.test.ts'
-              - 'SparkyFitnessServer/tests/uniqueWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/checkInConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/groupedWorkoutLockOrder.integration.test.ts'
-              - 'SparkyFitnessServer/tests/hevyWorkoutPersistence.integration.test.ts'
               - 'SparkyFitnessServer/integrations/hevy/**'
               - 'SparkyFitnessServer/services/CalorieCalculationService.ts'
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
@@ -108,37 +100,21 @@ jobs:
               - 'SparkyFitnessServer/utils/manualFields.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
               - 'shared/src/utils/exerciseTrends.ts'
-              - 'SparkyFitnessServer/tests/dbConnectRetry.integration.test.ts'
               - 'SparkyFitnessServer/db/connectRetry.ts'
               - 'SparkyFitnessServer/db/clientScope.ts'
               - 'SparkyFitnessServer/db/poolManager.ts'
               - 'SparkyFitnessServer/db/poolBusy.ts'
               - 'SparkyFitnessServer/routes/healthRoutes.ts'
               - 'SparkyFitnessServer/services/exerciseEntryHistoryService.ts'
-              - 'SparkyFitnessServer/tests/calorieRuleHistory.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseCalorieLink.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseProgressModality.integration.test.ts'
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/preferenceRepository.ts'
-              - 'SparkyFitnessServer/tests/featureChoices.integration.test.ts'
-              - 'SparkyFitnessServer/tests/activeCaloriesConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/healthResyncActiveCalories.integration.test.ts'
               - 'SparkyFitnessServer/services/measurementService.ts'
               - 'SparkyFitnessServer/tests/helpers/raceGate.ts'
               - 'SparkyFitnessServer/models/exerciseEntry.ts'
               - 'SparkyFitnessServer/models/exercise.ts'
-              - 'SparkyFitnessServer/tests/symptomSeverityRace.integration.test.ts'
               - 'SparkyFitnessServer/models/symptomRepository.ts'
               - 'SparkyFitnessServer/services/symptomService.ts'
-              - 'SparkyFitnessServer/tests/workoutUpdateConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/logWorkout.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseDiaryPage.integration.test.ts'
               - 'SparkyFitnessServer/models/userRepository.ts'
-              - 'SparkyFitnessServer/tests/adminUserFullName.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodUsageSearch.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodEntryCopy.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodEntryDelete.integration.test.ts'
-              - 'SparkyFitnessServer/tests/latestFoodDiary.integration.test.ts'
               - 'SparkyFitnessServer/models/mealCopyRepository.ts'
               - 'SparkyFitnessServer/models/mealType.ts'
               - 'SparkyFitnessServer/services/mealCopyService.ts'
@@ -146,46 +122,32 @@ jobs:
               - 'shared/src/schemas/api/MealCopy.api.zod.ts'
               - 'SparkyFitnessServer/models/foodEntry.ts'
               - 'SparkyFitnessServer/models/foodEntryMealRepository.ts'
-              - 'SparkyFitnessServer/tests/diaryImageSnapshotLock.integration.test.ts'
               - 'SparkyFitnessServer/models/diaryImageSnapshotLock.ts'
               - 'SparkyFitnessServer/models/mealRepository.ts'
               - 'SparkyFitnessServer/middleware/imageUpload.ts'
               - 'SparkyFitnessServer/models/foodMisc.ts'
-              - 'SparkyFitnessServer/tests/importedWorkoutHeartRate.integration.test.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
-              - 'SparkyFitnessServer/tests/exerciseMerge.integration.test.ts'
               - 'SparkyFitnessServer/models/exerciseMerge.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/models/food.ts'
               - 'SparkyFitnessServer/ai/tools/exerciseTools.ts'
               - 'SparkyFitnessServer/ai/tools/pagination.ts'
               - 'SparkyFitnessServer/utils/exerciseLoadSql.ts'
-              - 'SparkyFitnessServer/tests/workoutSessionCounts.integration.test.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
               - 'SparkyFitnessServer/models/coachRepository.ts'
               - 'SparkyFitnessServer/models/reportRepository.ts'
               - 'SparkyFitnessServer/ai/tools/schemas/exercise.ts'
               - 'SparkyFitnessServer/services/exerciseService.ts'
-              - 'SparkyFitnessServer/tests/customMeasurementConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/shutdownDrain.integration.test.ts'
               - 'SparkyFitnessServer/tests/fixtures/shutdownDrainChild.ts'
               - 'SparkyFitnessServer/utils/gracefulShutdown.ts'
               - 'SparkyFitnessServer/models/measurementRepository.ts'
               - 'SparkyFitnessServer/models/habitRepository.ts'
-              - 'SparkyFitnessServer/tests/demoSeedConcurrency.integration.test.ts'
               - 'SparkyFitnessServer/services/demoSeedService.ts'
-              - 'SparkyFitnessServer/tests/corosFitBudget.integration.test.ts'
               - 'SparkyFitnessServer/models/corosFitBudgetRepository.ts'
               - 'SparkyFitnessServer/models/oidcProviderRepository.ts'
-              - 'SparkyFitnessServer/tests/weeklyGoalPlans.integration.test.ts'
-              - 'SparkyFitnessServer/tests/nutrientGoalDirections.integration.test.ts'
               - 'SparkyFitnessServer/models/nutrientGoalPreferenceRepository.ts'
               - 'SparkyFitnessServer/services/nutrientGoalPreferenceService.ts'
-              - 'SparkyFitnessServer/tests/waterAggregateLock.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodDeleteOtherAccountRefs.integration.test.ts'
-              - 'SparkyFitnessServer/tests/repositoryClientScope.integration.test.ts'
-              - 'SparkyFitnessServer/tests/atomicCleanup.integration.test.ts'
               - 'SparkyFitnessServer/models/foodTemplate.ts'
               - 'SparkyFitnessServer/models/sleepRepository.ts'
               - 'SparkyFitnessServer/models/nutrientDisplayPreferenceRepository.ts'
@@ -194,21 +156,16 @@ jobs:
               - 'SparkyFitnessServer/utils/timezoneLoader.ts'
               - 'SparkyFitnessServer/services/foodEntryService.ts'
               - 'SparkyFitnessServer/models/weeklyGoalPlanRepository.ts'
-              - 'SparkyFitnessServer/tests/ipRateLimit.integration.test.ts'
               - 'SparkyFitnessServer/tests/fixtures/ipRateLimitChild.ts'
               - 'SparkyFitnessServer/middleware/ipRateLimit.ts'
               - 'SparkyFitnessServer/models/rateLimitWindowRepository.ts'
               - 'SparkyFitnessServer/db/applicationName.ts'
-              - 'SparkyFitnessServer/tests/restoreSwap.integration.test.ts'
               - 'SparkyFitnessServer/routes/backupRoutes.ts'
               - 'SparkyFitnessServer/services/backupService.ts'
               - 'SparkyFitnessServer/services/restoreLock.ts'
-              - 'SparkyFitnessServer/tests/scheduledJobs.integration.test.ts'
               - 'SparkyFitnessServer/services/scheduledJobs.ts'
               - 'SparkyFitnessServer/models/scheduledJobRepository.ts'
-              - 'SparkyFitnessServer/tests/bulkImports.integration.test.ts'
               - 'SparkyFitnessServer/services/bulkImports.ts'
-              - 'SparkyFitnessServer/tests/onBehalfOf.integration.test.ts'
               - 'SparkyFitnessServer/routes/mcpRoutes.ts'
               - 'SparkyFitnessServer/ai/mcp/mcpAdapter.ts'
               - 'SparkyFitnessServer/ai/tools/index.ts'
@@ -217,15 +174,11 @@ jobs:
               - 'SparkyFitnessServer/models/mealPlanTemplateRepository.ts'
               - 'SparkyFitnessServer/models/workoutFeedbackRepository.ts'
               - 'SparkyFitnessServer/services/planProposalService.ts'
-              - 'SparkyFitnessServer/tests/chatFamilyAccount.integration.test.ts'
-              - 'SparkyFitnessServer/tests/social.integration.test.ts'
               - 'SparkyFitnessServer/ai/tools/familyMembers.ts'
               - 'SparkyFitnessServer/ai/chatApprovalSummary.ts'
               - 'SparkyFitnessServer/middleware/onBehalfOfMiddleware.ts'
               - 'SparkyFitnessServer/utils/actForUser.ts'
               - 'SparkyFitnessServer/utils/permissionUtils.ts'
-              - 'SparkyFitnessServer/tests/medicationStrengthSnapshot.integration.test.ts'
-              - 'SparkyFitnessServer/tests/customReportCategories.integration.test.ts'
               - 'SparkyFitnessServer/services/authService.ts'
               - 'SparkyFitnessServer/package.json'
               - '.github/workflows/ci-tests.yml'
@@ -393,10 +346,6 @@ jobs:
           # unset here on purpose: vitest.config.ts generates per-run random
           # fallbacks so no secret literal lives in the repo (secret scanners
           # like GitGuardian flag hardcoded keys on every push).
-          # This job has no database. The RLS matrix runs by default, so skip it
-          # here; it is exercised in the migration-check job (which provisions
-          # Postgres). Without this it would fail trying to connect.
-          SKIP_RLS_MATRIX: "1"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -479,14 +428,12 @@ jobs:
       # The schema + RLS policies are now applied and the non-superuser app role
       # exists, so the permission matrix can verify every table's real RLS
       # behaviour as the app role (superuser DB user seeds, app role is enforced).
-      - name: Verify RLS, Strava cleanup, OIDC providers, Better Auth schema, sign-in rate limits, provider sync claims, sleep entry and custom category uniqueness, concurrent check-ins, grouped workout locking, calorie rule history, linking a synced strength session, optional feature choices, one Active Calories entry per day, one custom measurement reading per slot, every symptom reading kept, overlapping workout edits, riding out a database restart, weekly goal plans, releasing sync claims on shutdown, restoring beside the live database and swapping it in or, without CREATEDB, in place, one scheduled job run per tick across instances, one food import per user across instances, family delegation with stored grants, migration transactions, startup RLS apply, per-address limits shared across instances, a shared COROS download budget, demo account seeding across instances and startup locking, Active Calories kept through a workout re-sync, chatbot coach and exercise aggregates, logging a whole workout from chat, food search by usage and merging duplicate foods, paging the exercise diary, an admin renaming another account, keeping heart rate entered by hand during an imported-workout fill, diary pictures following a saved recipe picture
+      - name: Run the database tests
         run: |
-          pnpm exec vitest run --no-file-parallelism tests/hevyWorkoutPersistence.integration.test.ts
-          # One file at a time: the cleanup migration tests and other files' fixture deletes lock the same tables and can deadlock.
-          pnpm exec vitest run --no-file-parallelism tests/rlsPermissionMatrix.integration.test.ts tests/stravaActivityDetailCleanup.integration.test.ts tests/betterAuthSchemaCheck.integration.test.ts tests/oidcProviderRepository.integration.test.ts tests/authRateLimitDatabase.integration.test.ts tests/providerSyncClaim.integration.test.ts tests/uniqueWrites.integration.test.ts tests/checkInConcurrentWrites.integration.test.ts tests/groupedWorkoutLockOrder.integration.test.ts tests/calorieRuleHistory.integration.test.ts tests/exerciseCalorieLink.integration.test.ts tests/exerciseProgressModality.integration.test.ts tests/featureChoices.integration.test.ts tests/activeCaloriesConcurrentWrites.integration.test.ts tests/customMeasurementConcurrentWrites.integration.test.ts tests/symptomSeverityRace.integration.test.ts tests/workoutUpdateConcurrentWrites.integration.test.ts tests/dbConnectRetry.integration.test.ts tests/weeklyGoalPlans.integration.test.ts tests/nutrientGoalDirections.integration.test.ts tests/migrationTransactions.integration.test.ts tests/shutdownDrain.integration.test.ts tests/rlsPolicyApply.integration.test.ts tests/ipRateLimit.integration.test.ts tests/restoreSwap.integration.test.ts tests/scheduledJobs.integration.test.ts tests/bulkImports.integration.test.ts tests/onBehalfOf.integration.test.ts tests/chatFamilyAccount.integration.test.ts tests/checkInPhotoFileAccess.integration.test.ts tests/corosFitBudget.integration.test.ts tests/demoSeedConcurrency.integration.test.ts tests/healthResyncActiveCalories.integration.test.ts tests/waterAggregateLock.integration.test.ts tests/foodDeleteOtherAccountRefs.integration.test.ts tests/repositoryClientScope.integration.test.ts tests/atomicCleanup.integration.test.ts tests/coachAggregates.integration.test.ts tests/mainSleepOrder.integration.test.ts tests/workoutSessionCounts.integration.test.ts tests/dayStatus.integration.test.ts tests/logWorkout.integration.test.ts tests/foodUsageSearch.integration.test.ts tests/foodEntryCopy.integration.test.ts tests/foodEntryDelete.integration.test.ts tests/latestFoodDiary.integration.test.ts tests/exerciseDiaryPage.integration.test.ts tests/adminUserFullName.integration.test.ts tests/exerciseMerge.integration.test.ts tests/importedWorkoutHeartRate.integration.test.ts tests/diaryImageSnapshotLock.integration.test.ts tests/social.integration.test.ts tests/medicationStrengthSnapshot.integration.test.ts tests/customReportCategories.integration.test.ts
+          pnpm run test:db
           REQUIRE_RECOVERY_TEST_DB=1 pnpm exec vitest run tests/sleepImportFreshness.integration.test.ts
           # Initialization reapplies policies, so run it after the other database tests.
-          RUN_DATABASE_INITIALIZATION_TEST=1 pnpm exec vitest run tests/initializeDatabase.integration.test.ts
+          RUN_DATABASE_INITIALIZATION_TEST=1 pnpm run test:db tests/initializeDatabase.integration.test.ts
         env:
           # Default-on (SKIP_RLS_MATRIX unset) — runs against the Postgres this
           # job provisions, with policies already applied by the steps above.

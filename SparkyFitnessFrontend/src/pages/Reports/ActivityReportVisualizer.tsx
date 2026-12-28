@@ -37,6 +37,7 @@ import {
   formatPace,
   formatSpeed,
   computeElapsedAverageSpeedMps,
+  paceMinPerUnit,
 } from '@/utils/activityReportUtil';
 import {
   convertMlToSelectedUnit,
@@ -58,6 +59,7 @@ import {
   exerciseEntrySport,
   filterGpsTrackOutliers,
   pointsWithCoordinates,
+  runningPartOfLaps,
   withHeartRateSamples,
 } from '@workspace/shared';
 
@@ -195,6 +197,7 @@ const ActivityReportVisualizer = ({
         // null until a re-sync or the Garmin backfill repopulates them.
         averageMovingSpeed: l.avg_moving_speed_mps ?? 0,
         movingDuration: l.moving_time_seconds ?? 0,
+        lapType: l.lap_type ?? null,
       }));
     }
     return activityData?.activity?.splits?.lapDTOs || [];
@@ -630,6 +633,24 @@ const ActivityReportVisualizer = ({
     return formatPace(paceForUnit, distanceUnit);
   })();
 
+  // The active laps only, so a structured run's warm-up and cool-down walk do
+  // not slow it. Shown when it differs from Avg Pace: some lap was left out.
+  const runningPart =
+    resolvedSport === 'running' ? runningPartOfLaps(dbLaps ?? []) : null;
+  const runningPaceFormatted = runningPart?.leavesOutLaps
+    ? formatPace(
+        paceMinPerUnit(
+          convertDistance(
+            runningPart.distanceMeters / 1000,
+            'km',
+            distanceUnit
+          ),
+          runningPart.seconds
+        ),
+        distanceUnit
+      )
+    : null;
+
   const elevationRangeFormatted =
     stats.minElevation != null && stats.maxElevation != null
       ? `${stats.minElevation.toFixed(0)} / ${stats.maxElevation.toFixed(0)} m`
@@ -865,6 +886,7 @@ const ActivityReportVisualizer = ({
           distance={distanceFormatted}
           duration={durationFormatted}
           pace={paceFormatted}
+          runningPace={runningPaceFormatted}
           avgSpeed={avgSpeedFormatted}
           ascent={ascentFormatted}
           calories={caloriesFormatted}

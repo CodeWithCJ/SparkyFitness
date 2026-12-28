@@ -82,6 +82,52 @@ describe('measurementRepository.bulkUpsertCheckInMeasurements', () => {
     expect(mockClient.release).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [8000, 200, 'HealthKit'],
+    [200, 8000, 'Garmin'],
+    [8000, 8000, 'HealthKit'],
+  ] as const)(
+    'keeps the max steps and first reporting source for %i then %i',
+    async (first, second, winner) => {
+      const entryDate = '2025-02-01';
+      const row = {
+        id: 'ci-1',
+        entry_date: entryDate,
+        steps: 8000,
+        weight: 70,
+      };
+      mockClient.query.mockImplementation(async (text: string) => ({
+        rows: text.includes('INSERT INTO check_in_measurements') ? [row] : [],
+      }));
+
+      const result = await measurementRepository.bulkUpsertCheckInMeasurements(
+        'user-1',
+        'acting-1',
+        [
+          { entryDate, measurements: { steps: first }, source: 'HealthKit' },
+          {
+            entryDate,
+            measurements: { steps: second, weight: 70 },
+            source: 'Garmin',
+          },
+        ]
+      );
+
+      expect(result).toEqual([row, row]);
+      expect(findCall('INSERT INTO check_in_measurements')?.text).toContain(
+        "('user-1', '2025-02-01', '8000', '70'"
+      );
+      expect(
+        findCall('INSERT INTO check_in_measurement_sources')?.values
+      ).toEqual([
+        'user-1',
+        ['ci-1', 'ci-1'],
+        ['steps', 'weight'],
+        [winner, 'Garmin'],
+      ]);
+    }
+  );
+
   it('later record wins per column when the same date repeats a column', async () => {
     const insertedRow = { id: 'ci-1', entry_date: '2025-02-01', weight: 71 };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -1,6 +1,9 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import {
+  useBedtimeQuery,
   useCalculateBaselineMutation,
   useChronotypeQuery,
   useDailyNeedQuery,
@@ -11,6 +14,7 @@ import {
 import { AlertTriangle, Brain, RefreshCw } from 'lucide-react';
 import type React from 'react';
 import { useTranslation } from 'react-i18next';
+import BedtimeCard from './BedtimeCard';
 import ChronotypeCard from './ChronotypeCard';
 import EnergySchedule from './EnergySchedule';
 import SleepDebtHistory from './SleepDebtHistory';
@@ -25,6 +29,7 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
   targetUserId,
 }) => {
   const { t } = useTranslation();
+  const { isActingOnBehalf } = useActiveUser();
 
   const { data: sufficiency, isLoading: suffLoading } =
     useDataSufficiencyQuery(targetUserId);
@@ -38,6 +43,9 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
     undefined,
     targetUserId
   );
+
+  const { data: bedtime, isLoading: bedtimeLoading } =
+    useBedtimeQuery(targetUserId);
 
   const baselineMutation = useCalculateBaselineMutation();
 
@@ -116,6 +124,16 @@ const SleepScienceSection: React.FC<SleepScienceSectionProps> = ({
           </CardContent>
         </Card>
       )}
+
+      {/* Tonight's bedtime does not depend on the report's data */}
+      {bedtime && (
+        <BedtimeCard
+          data={bedtime}
+          canChangeSetting={!targetUserId && !isActingOnBehalf}
+        />
+      )}
+
+      {bedtimeLoading && <Skeleton className="h-28 w-full" />}
 
       {/* No Data State */}
       {!isLoading && !hasData && (

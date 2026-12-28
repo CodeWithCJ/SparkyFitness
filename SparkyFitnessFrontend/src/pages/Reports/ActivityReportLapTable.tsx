@@ -14,6 +14,7 @@ import {
 } from 'react-icons/fa';
 import { useTranslation } from 'react-i18next';
 import { LapDTO } from '@/types/exercises';
+import { lapTypeFromProvider, type LapType } from '@workspace/shared';
 import { paceMinPerUnit } from '@/utils/activityReportUtil';
 
 interface LapTableProps {
@@ -24,6 +25,7 @@ interface LapTableProps {
 
 interface ProcessedLap {
   lapIndex: number;
+  lapType: LapType | null;
   lapDistance: number;
   lapDurationSeconds: number;
   cumulativeDistance: number;
@@ -101,6 +103,8 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
       const durSec = lap.duration ?? 0;
       acc.push({
         lapIndex: lap.lapIndex ?? i + 1,
+        lapType:
+          lap.lapType ?? lapTypeFromProvider(lap['intensityType']) ?? null,
         lapDistance: dist,
         lapDurationSeconds: durSec,
         cumulativeDistance: (prev?.cumulativeDistance ?? 0) + dist,
@@ -132,6 +136,17 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
   // Rows written before the moving-telemetry columns existed have neither, and
   // without this guard the column rendered a full stripe of N/A.
   const showMovingPace = processedLaps.some((l) => l.avgMovingPace > 0);
+  // Every lap of a plain run is an active one, which says nothing.
+  const showLapType = processedLaps.some(
+    (l) => l.lapType !== null && l.lapType !== 'active'
+  );
+  const lapTypeLabels: Record<LapType, string> = {
+    warmup: t('reports.activityReportLapTable.type.warmup', 'Warm-up'),
+    active: t('reports.activityReportLapTable.type.active', 'Active'),
+    recovery: t('reports.activityReportLapTable.type.recovery', 'Recovery'),
+    rest: t('reports.activityReportLapTable.type.rest', 'Rest'),
+    cooldown: t('reports.activityReportLapTable.type.cooldown', 'Cool-down'),
+  };
   const showCalories = processedLaps.some((l) => l.calories > 0);
 
   const sortedLaps = [...processedLaps].sort((a, b) => {
@@ -418,6 +433,11 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
               <tr key={index} className="hover:bg-muted">
                 <td className="py-2 px-4 border-b border-border text-left">
                   {lap.lapIndex}
+                  {showLapType && lap.lapType && (
+                    <span className="block text-xs text-muted-foreground">
+                      {lapTypeLabels[lap.lapType]}
+                    </span>
+                  )}
                 </td>
                 <td className="py-2 px-4 border-b border-border text-center">
                   {formatTime(lap.lapDurationSeconds)}

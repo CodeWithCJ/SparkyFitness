@@ -62,6 +62,7 @@ const candidate = (overrides: Record<string, unknown> = {}) => ({
   detailData: null,
   exerciseSourceId: null,
   excludeFromVo2: false,
+  runningPart: null,
   ...overrides,
 });
 const vitals = {

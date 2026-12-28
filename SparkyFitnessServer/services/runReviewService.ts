@@ -52,6 +52,12 @@ async function getRunReview(
       day: candidate.day,
       distanceKm: candidate.distanceKm,
       durationMinutes: candidate.durationMinutes,
+      running: candidate.runningPart
+        ? {
+            distanceKm: candidate.runningPart.distanceMeters / 1000,
+            durationMinutes: candidate.runningPart.seconds / 60,
+          }
+        : null,
     }));
   return { review: buildRunReview(runs, today, windowDays), load };
 }

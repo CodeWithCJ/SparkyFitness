@@ -1,10 +1,11 @@
 import { vi, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import mealRepository from '../models/mealRepository.js';
 import { v4 as uuidv4 } from 'uuid';
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 // Mock the poolManager.getClient function
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
+  getSystemClient: vi.fn(),
 }));
 describe('mealRepository', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,6 +21,20 @@ describe('mealRepository', () => {
   });
   afterEach(() => {
     vi.clearAllMocks();
+  });
+  describe('getMealDeletionImpact', () => {
+    it("counts other accounts' planner lines as use by others", async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+      const system = {
+        query: vi.fn().mockResolvedValue({ rows: [{ lines: '2' }] }),
+        release: vi.fn(),
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      vi.mocked(getSystemClient).mockResolvedValue(system as any);
+      const usage = await mealRepository.getMealDeletionImpact('m1', 'u1');
+      expect(usage.usedByOtherUsers).toBe(true);
+      expect(system.release).toHaveBeenCalled();
+    });
   });
   // --- Meal Template CRUD Operations ---
   describe('createMeal', () => {

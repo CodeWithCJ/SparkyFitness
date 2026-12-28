@@ -111,7 +111,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `meals`                          | Custom meal templates                                                  |
 | `meal_foods`                     | Ingredients assigned to meals                                          |
 | `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                  |
-| `meal_plans`                     | Weekly meal planning schedules                                         |
+| `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request) |
 | `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user) |
 | `meal_plan_template_assignments` | Scheduled meal templates to calendar                                   |
 | `meal_plan_assignment_sets`      | Sets within assigned meal plans                                        |

@@ -5,12 +5,15 @@ import {
   classifyActivitySport,
   calorieLinkSideOf,
   muscularLoad,
+  runningPartOfLaps,
   skinTemperatureReadings,
 } from '@workspace/shared';
 import type {
+  RunningPart,
   SkinTemperatureReading,
   SkinTemperatureSample,
   StrengthSetInput,
+  TypedLap,
 } from '@workspace/shared';
 import { CalendarEntryLimitError } from '../utils/errors.js';
 import type { FoodVariantNutrientField } from '@workspace/shared';
@@ -1813,6 +1816,8 @@ interface RunCandidateRow {
   detailData: unknown;
   exerciseSourceId: string | null;
   excludeFromVo2: boolean;
+  /** The run without its warm-up, recovery and cool-down laps; null when its laps have no kind. */
+  runningPart: RunningPart | null;
 }
 
 /** A run candidate with the calorie link it belongs to, before de-duplication. */
@@ -1851,7 +1856,9 @@ function dropLinkedLoggedRuns(
   // Sport does not split a link between two synced workouts: both rows are
   // one workout, so one candidate stays, preferring the one read as running
   // (the consumers keep only runs), then the synced side. It takes the other
-  // row's VO2 exclusion and, when it has none, its heart rate.
+  // row's VO2 exclusion and, when it has none, its heart rate and running
+  // part.
+  const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
   const roleGroups = new Map<string, LinkedRunCandidate[]>();
   for (const c of candidates) {
     if (c.roleBased && c.linkKey !== null) {
@@ -1862,7 +1869,6 @@ function dropLinkedLoggedRuns(
   const roleKeeper = new Map<LinkedRunCandidate, LinkedRunCandidate[]>();
   for (const rows of roleGroups.values()) {
     if (rows.length < 2) continue;
-    const isRun = (c: LinkedRunCandidate) => sportOf(c) === 'running';
     const keeper = [...rows].sort(
       (a, b) =>
         Number(isRun(b)) - Number(isRun(a)) ||
@@ -1903,6 +1909,10 @@ function dropLinkedLoggedRuns(
     if (roleDropped.has(candidate)) continue;
     const roleOthers = roleKeeper.get(candidate);
     if (roleOthers !== undefined) {
+      // Only a run lends its running part: a linked walk's laps are not it.
+      const partnerRun = roleOthers.find(
+        (p) => p.runningPart !== null && isRun(p)
+      );
       out.push({
         ...row,
         excludeFromVo2:
@@ -1910,6 +1920,7 @@ function dropLinkedLoggedRuns(
         avgHeartRate: hasHeartRate(row)
           ? row.avgHeartRate
           : (roleOthers.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+        runningPart: row.runningPart ?? partnerRun?.runningPart ?? null,
       });
       continue;
     }
@@ -1928,6 +1939,10 @@ function dropLinkedLoggedRuns(
       avgHeartRate: hasHeartRate(row)
         ? row.avgHeartRate
         : (partners.find(hasHeartRate)?.avgHeartRate ?? row.avgHeartRate),
+      runningPart:
+        row.runningPart ??
+        partners.find((p) => p.runningPart !== null)?.runningPart ??
+        null,
     });
   }
   return out;
@@ -1954,7 +1969,13 @@ async function getRunCandidates(
               x.source_id AS exercise_source_id,
               ${effectiveLinkSql('ee')} AS calorie_link_id, ee.source,
               ee.calorie_link_id IS NOT NULL AS has_own_link,
-              ee.calorie_link_role
+              ee.calorie_link_role,
+              (SELECT jsonb_agg(jsonb_build_object(
+                        'lap_type', l.lap_type,
+                        'distance_meters', l.distance_meters,
+                        'duration_seconds', l.duration_seconds))
+                 FROM exercise_entry_laps l
+                WHERE l.exercise_entry_id = ee.id) AS laps
        FROM exercise_entries ee
        LEFT JOIN exercises x ON x.id = ee.exercise_id
        LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
@@ -1984,6 +2005,7 @@ async function getRunCandidates(
         detail_data: unknown;
         exercise_source_id: string | null;
         exclude_from_vo2_estimate: boolean | null;
+        laps?: TypedLap[] | null;
       }) => ({
         day: row.day,
         distanceKm: Number(row.distance),
@@ -1997,6 +2019,7 @@ async function getRunCandidates(
         detailData: row.detail_data,
         exerciseSourceId: row.exercise_source_id,
         excludeFromVo2: row.exclude_from_vo2_estimate === true,
+        runningPart: runningPartOfLaps(row.laps ?? []),
         linkKey: row.calorie_link_id
           ? `${row.calorie_link_id}|${row.day}`
           : null,

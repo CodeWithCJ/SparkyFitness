@@ -136,6 +136,18 @@ Open the list from **Library → Shopping list** in the app or **Shopping list**
 
 Recipes imported from Mealie arrive with their steps, prep and cook times, tags and categories, and source link filled in.
 
+### Meal planner
+
+The meal plans area has two tabs. **Planner** plans real days, as far ahead as you like; **Repeating** holds the weekly repeating plans, which work as before.
+
+In the planner you see a week at a time (it starts on the first day of the week from your settings) and can go back or forward a week, or jump to any date on the web. Add a saved meal or a food with its amount to a day's breakfast, lunch, dinner or any of your meal types, or, on the web, a short note such as "Eating out". On the web, **Add to plan** on a saved meal plans it on a day you choose. Each day shows the energy planned against that day's goal.
+
+Planning logs nothing. Choose **Log** on a line, or **Log day**, to add the planned meals and foods to your diary on that day; each line can be logged only once and shows a tick after. Notes are never logged.
+
+- **Copy last week** copies the previous week's lines into the week on screen, as plans again, not logged.
+- **Fill from a repeating plan** adds each weekday's meals from one of your repeating plans to the week on screen.
+- **Add week to shopping list** adds the ingredients of the week's planned meals, at the amounts planned, and the planned foods to your [shopping list](#shopping-list).
+
 ### Importing a recipe from a link, text or a photo
 
 Choose **Import a recipe** in the meals library (web) or **Link, text or photo** on the import card of the recipe library (mobile), then:

@@ -395,6 +395,34 @@
       "clear": "Clear"
     }
   },
+  "runnerRoutines": {
+    "add": "Add",
+    "added": "Added. Find it under your presets.",
+    "after_run": {
+      "description": "Calf, hamstring, quad and hip flexor stretches, 30 seconds a side, for after any run.",
+      "name": "After a run"
+    },
+    "before_run": {
+      "description": "Leg swings, walking lunges, ankle circles and high knees to get moving before any run.",
+      "name": "Before a run"
+    },
+    "inPresets": "In your presets",
+    "intro": "Short mobility and strength routines. Each one is saved as a preset you can change.",
+    "minutes": "{{minutes}} min",
+    "notes": {
+      "alternate": "Alternate sides: one set left, the next right.",
+      "ankles": "One set for each ankle.",
+      "calfRaise": "Dumbbells are optional. Rise and lower slowly.",
+      "legSwings": "One set for each leg. Hold on to something and swing the leg forward and back.",
+      "lunges": "20 steps in total, 10 for each leg.",
+      "stepUp": "10 for each leg. Pause on one leg at the top to work your balance."
+    },
+    "strength_balance": {
+      "description": "Bridges, side planks, calf raises and step-ups. Two days a week, not before a hard run.",
+      "name": "Runner's strength and balance"
+    },
+    "title": "For runners"
+  },
   "workoutLaps": {
     "title": "Workout Split Intervals & Laps",
     "lapsCount": "{{count}} Laps",
@@ -6824,6 +6852,13 @@
       "endDate": "End Date"
     },
     "activityReportLapTable": {
+      "type": {
+        "warmup": "Warm-up",
+        "active": "Active",
+        "recovery": "Recovery",
+        "rest": "Rest",
+        "cooldown": "Cool-down"
+      },
       "laps": "Laps",
       "lap": "Lap",
       "time": "Time",
@@ -6952,6 +6987,7 @@
       "heartRateTimeInZonesTitle": "Heart Rate Time in Zones",
       "timeInZoneSLabel": "Time in Zone (s)",
       "avgMovingPace": "Avg Moving Pace",
+      "runningPace": "Running Pace",
       "caloriesBreakdown": "Active / Resting",
       "elapsedTime": "Elapsed Time",
       "elevationRange": "Min / Max Elev",
@@ -8048,6 +8084,13 @@
     "loadingAiContext": "Loading AI context..."
   },
   "sleepScience": {
+    "bedtimeTonight": "Bedtime tonight",
+    "bedtimeReasonWeekday": "To wake at {{wake}}, your usual time on that day, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeReasonOverall": "To wake at {{wake}}, your usual time, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeNotEnough": "Not enough nights yet: {{nightsUsed}} of {{nightsNeeded}} recent nights have bed and wake times.",
+    "bedtimeSmallStep": "A small step earlier than usual.",
+    "bedtimeInSettings": "Bedtime in your settings: {{time}}",
+    "bedtimeChange": "Change",
     "title": "Sleep Science",
     "sleepDebt": "Sleep Debt",
     "sleepSurplus": "Sleep Surplus",
@@ -12977,14 +13020,23 @@
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "readFailed": "Could not open that file.",
       "reading": "Reading your record...",
-      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
       "save_one": "Save {{count}} immunization",
       "save_other": "Save {{count}} immunizations",
       "saveFailed": "Could not save the records. Nothing was saved.",
       "saved_one": "Saved {{count}} immunization",
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",
-      "tooLarge": "That file is too large to read (limit 14 MB)."
+      "tooLarge": "That file is too large to read (limit 14 MB).",
+      "editHint": "Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start unchecked.",
+      "nameFor": "Vaccine name for {{name}}",
+      "dateFor": "Date given for {{name}}",
+      "include": "Include {{name}}",
+      "reason": {
+        "noDate": "No date could be read.",
+        "hardToRead": "Hard to read. Check the name and date.",
+        "outOfOrder": "This date is out of order with the entries around it."
+      },
+      "textOnly": "Only the text of this PDF could be read. Vaccines shown in its images may be missing."
     },
     "loadFailed": "Could not load your immunizations.",
     "lot": "Lot number",
@@ -15400,6 +15452,47 @@
     },
     "export": {
       "title": "Export recording"
+    }
+  },
+  "mealPlanner": {
+    "title": "Meal planner",
+    "tabPlanner": "Planner",
+    "tabRepeating": "Repeating",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "jumpTo": "Go to a date",
+    "weekOf": "{{start}} to {{end}}",
+    "copyLastWeek": "Copy last week",
+    "fillFrom": "Fill from a repeating plan",
+    "fill": "Fill week",
+    "shopWeek": "Add week to shopping list",
+    "plannedOfGoal": "{{planned}} of {{goal}} {{unit}}",
+    "planned": "{{planned}} {{unit}} planned",
+    "addTo": "Add to {{day}}",
+    "addMealToPlan": "Plan {{name}}",
+    "addToPlan": "Add to plan",
+    "addDescription": "Planned meals are not logged until you log them.",
+    "day": "Day",
+    "mealType": "Meal",
+    "pickFood": "Choose a recipe or food",
+    "chooseAmount": "Choose the amount",
+    "orNote": "Or add a note",
+    "notePlaceholder": "e.g. Eating out",
+    "addNote": "Add note",
+    "unavailable": "No longer available",
+    "isLogged": "Logged",
+    "log": "Log",
+    "logDay": "Log day",
+    "remove": "Remove {{name}}",
+    "logged": "Logged to your diary",
+    "loggedDay": "Logged {{number}} to your diary",
+    "loadError": "The meal planner could not be loaded.",
+    "errors": {
+      "alreadyLogged": "Already logged.",
+      "targetNotFound": "That meal or food is no longer available.",
+      "templateNotFound": "That repeating plan was not found.",
+      "generic": "The meal planner could not be changed."
     }
   }
 }

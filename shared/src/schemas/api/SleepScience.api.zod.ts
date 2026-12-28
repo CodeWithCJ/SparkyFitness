@@ -144,3 +144,23 @@ export const dataSufficiencyDataSchema = z.object({
   recommendation: z.string(),
 });
 export type DataSufficiencyData = z.infer<typeof dataSufficiencyDataSchema>;
+
+// GET /api/sleep-science/bedtime?date=
+export const bedtimeGuidanceResponseSchema = z.object({
+  date: z.string(),
+  /** `HH:MM`, or null while there are too few nights. */
+  suggestedBedtime: z.string().nullable(),
+  wakeTime: z.string().nullable(),
+  sleepNeedHours: z.number().nullable(),
+  settlingMinutes: z.number().nullable(),
+  limitApplied: z.boolean(),
+  nightsUsed: z.number(),
+  nightsNeeded: z.number(),
+  reason: z.enum(['not_enough_nights', 'weekday_wake', 'overall_wake']),
+  /**
+   * The bedtime in the person's settings. The database fills in 22:30, so it
+   * may never have been chosen: show it as a setting, never as advice.
+   */
+  targetBedtime: z.string().nullable(),
+});
+export type BedtimeGuidanceData = z.infer<typeof bedtimeGuidanceResponseSchema>;

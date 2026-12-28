@@ -1,3 +1,4 @@
+import { transformHealthRecords } from '../../../src/services/healthconnect/dataTransformation';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -207,7 +208,13 @@ describe('writeBodyMetricForDate', () => {
 
   it('skips a day another app already recorded with the same value', async () => {
     mockRead.mockResolvedValue({
-      records: [{ weight: { inKilograms: 80.02 }, metadata: {} }],
+      records: [
+        {
+          time: NOON.toISOString(),
+          weight: { inKilograms: 80.02 },
+          metadata: {},
+        },
+      ],
     });
     await writeBodyMetricForDate(
       'weight',
@@ -220,10 +227,68 @@ describe('writeBodyMetricForDate', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['2026-05-31T23:59:59.123Z', 345],
+    ['2026-06-02T07:59:59.000Z', -480],
+  ] as const)(
+    'does not export an imported weight again across midnight (%s)',
+    async (time, minutes) => {
+      const sample = {
+        time,
+        zoneOffset: { totalSeconds: minutes * 60 },
+        weight: { inKilograms: 80 },
+      };
+      const [imported] = transformHealthRecords([sample], {
+        recordType: 'Weight',
+        type: 'weight',
+        unit: 'kg',
+      });
+      expect(imported).toMatchObject({ date: DATE, value: 80 });
+      // Honor the actual query window so a phone-local lookup cannot pass
+      // just because the mock always returns the imported record.
+      mockRead.mockImplementation(async (_, { timeRangeFilter: range }) => ({
+        records:
+          time >= range.startTime && time < range.endTime ? [sample] : [],
+      }));
+
+      await writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      );
+      expect(mockInsert).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not suppress an equal weight from a different recorded day', async () => {
+    mockRead.mockResolvedValue({
+      records: [
+        {
+          time: '2026-06-01T23:59:59Z',
+          zoneOffset: { totalSeconds: 20700 },
+          weight: { inKilograms: 80 },
+        },
+      ],
+    });
+    await writeBodyMetricForDate(
+      'weight',
+      DATE,
+      row({ weight: 80 }),
+      1,
+      true,
+      AFTER
+    );
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
   it('does not count its own records as another app', async () => {
     mockRead.mockResolvedValue({
       records: [
         {
+          time: NOON.toISOString(),
           weight: { inKilograms: 80 },
           metadata: { clientRecordId: `sparky-body-weight-${DATE}-0` },
         },

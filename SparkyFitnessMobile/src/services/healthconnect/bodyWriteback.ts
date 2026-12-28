@@ -7,13 +7,12 @@ import {
 } from 'react-native-health-connect';
 import { addLog } from '../LogService';
 import { loadHealthPreference, saveHealthPreference } from './preferences';
-import { isOwnWrittenBodyRecord } from './dataTransformation';
+import { bodyReadingTime, isOwnWrittenBodyRecord } from './dataTransformation';
 import {
   BODY_CLIENT_RECORD_PREFIX,
   bodyRecordTime,
   bodyValueForDay,
   bodyWriteSignature,
-  localDayBounds,
   matchesOtherAppValue,
   type BodyWritebackMetricId,
 } from '../shared/bodyWriteback';
@@ -144,20 +143,27 @@ const otherAppValues = async (
   metric: HealthConnectBodyMetricId,
   date: string
 ): Promise<number[]> => {
-  const { start, end } = localDayBounds(date);
+  // An imported day can start before or end after the phone's local day.
+  // Cover the full java.time.ZoneOffset range (±18h), then check each
+  // record's day so neighboring days cannot suppress a legitimate write.
+  const midnight = Date.parse(`${date}T00:00:00Z`);
+  const hour = 3_600_000;
+  const startTime = new Date(midnight - 18 * hour).toISOString();
+  const endTime = new Date(midnight + (24 + 18) * hour).toISOString();
   const values: number[] = [];
   let pageToken: string | undefined;
   do {
     const page = await readRecords(RECORD_TYPE[metric], {
       timeRangeFilter: {
         operator: 'between',
-        startTime: start.toISOString(),
-        endTime: end.toISOString(),
+        startTime,
+        endTime,
       },
       pageToken,
     });
     for (const rec of page.records as unknown as Record<string, unknown>[]) {
-      if (isOwnWrittenBodyRecord(rec)) continue;
+      if (isOwnWrittenBodyRecord(rec) || bodyReadingTime(rec)?.date !== date)
+        continue;
       const value = bodyValueFromRecord(metric, rec);
       if (value !== null) values.push(value);
     }

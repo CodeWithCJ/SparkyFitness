@@ -2537,8 +2537,7 @@
       "title": "Ställ in tvåstegsinloggning",
       "description": "Servern kräver tvåstegsinloggning för alla konton. Ställ in en autentiseringsapp eller e-postkoder nedan för att fortsätta.",
       "signOut": "Logga ut",
-      "continue": "Fortsätt",
-      "done": "Tvåstegsinloggning är på. Spara återställningskoderna nedan och fortsätt sedan."
+      "continue": "Fortsätt"
     }
   },
   "diary": {
