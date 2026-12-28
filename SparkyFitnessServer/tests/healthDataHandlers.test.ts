@@ -725,12 +725,19 @@ describe('bmrHandler.handleBatch', () => {
   });
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-04T12:00:00Z'));
+    vi.clearAllMocks();
     vi.mocked(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).mockResolvedValue([{ id: 'row-1' } as never]);
   });
 
-  it('accepts valid numeric values within 300 to 10000 kcal', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('accepts a valid numeric BMR in kcal', async () => {
     const outcomes = await bmrHandler.handleBatch!(
       [prepared({ type: 'bmr', value: '1650' })],
       ctx
@@ -755,6 +762,15 @@ describe('bmrHandler.handleBatch', () => {
       expect(outcomes.map((outcome) => outcome.status)).toEqual([
         'skipped',
         'success',
+      ]);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledExactlyOnceWith(ctx.userId, ctx.actingUserId, [
+        {
+          entryDate: today,
+          measurements: { bmr: 1650 },
+          source: 'Health Connect',
+        },
       ]);
     }
   );
