@@ -65,7 +65,9 @@ vi.mock('../models/mealType.js', () => ({
   default: { getAllMealTypes: vi.fn().mockResolvedValue([]) },
 }));
 
-import mealService from '../services/mealService.js';
+import mealService, {
+  flattenMealFoodsForPlan,
+} from '../services/mealService.js';
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
@@ -782,6 +784,40 @@ describe('mealService validation', () => {
           }),
           expect.anything()
         );
+      }
+    );
+  });
+
+  describe('flattenMealFoodsForPlan limits', () => {
+    const foodsOf = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        food_id: `f${i}`,
+        variant_id: 'v',
+        quantity: 1,
+        unit: 'g',
+      }));
+    const parentWith = (child: string) => [
+      { item_type: 'meal', child_meal_id: child, quantity: 1, unit: 'serving' },
+    ];
+
+    it.each([
+      [500, true],
+      [501, false],
+    ])(
+      'a linked meal holding %i foods is accepted: %s',
+      async (count, accepted) => {
+        vi.mocked(mealRepository.getMealById).mockResolvedValue({
+          id: 'child',
+          serving_size: 1,
+          total_servings: 1,
+          foods: foodsOf(count),
+        });
+        const result = flattenMealFoodsForPlan('user-1', parentWith('child'), 1);
+        if (accepted) {
+          await expect(result).resolves.toHaveLength(count);
+        } else {
+          await expect(result).rejects.toThrow('maximum of 500');
+        }
       }
     );
   });

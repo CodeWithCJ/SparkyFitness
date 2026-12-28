@@ -252,12 +252,14 @@ async function validateMealIngredients(
 // Recursively flattens a meal's ingredient list into leaf food items for
 // meal-plan -> diary logging, composing quantities through any linked sub-meals
 // (a child meal contributes its foods scaled by its own serving yield).
-// Every ingredient visited counts against one budget and each child meal is read
-// once, so a recipe that repeats a deep chain is refused as the diary writer
-// refuses it, before it is walked.
-const MAX_PLAN_ITEMS = 500;
+// Foods are counted against the diary writer's limit of 500 entries, and linked
+// meals visited against a limit of their own, with each child meal read once, so
+// a recipe that repeats a deep chain is refused before it is walked.
+const MAX_PLAN_FOODS = 500;
+const MAX_PLAN_MEAL_VISITS = 500;
 type PlanFlattenBudget = {
-  count: number;
+  foods: number;
+  visits: number;
   meals: Map<string, Awaited<ReturnType<typeof mealRepository.getMealById>>>;
 };
 async function flattenMealFoodsForPlan(
@@ -266,7 +268,7 @@ async function flattenMealFoodsForPlan(
   foods: any,
   factor: number,
   depth = 0,
-  budget: PlanFlattenBudget = { count: 0, meals: new Map() }
+  budget: PlanFlattenBudget = { foods: 0, visits: 0, meals: new Map() }
 ): Promise<
   Array<{ food_id: string; variant_id: string; quantity: number; unit: string }>
 > {
@@ -278,13 +280,13 @@ async function flattenMealFoodsForPlan(
   }> = [];
   if (depth > MAX_MEAL_NESTING_DEPTH + 1) return leaves;
   for (const item of foods || []) {
-    budget.count += 1;
-    if (budget.count > MAX_PLAN_ITEMS) {
-      throw new ValidationError(
-        `Expanded meal exceeds the maximum of ${MAX_PLAN_ITEMS} food entries.`
-      );
-    }
     if (isMealIngredient(item) && item.child_meal_id) {
+      budget.visits += 1;
+      if (budget.visits > MAX_PLAN_MEAL_VISITS) {
+        throw new ValidationError(
+          'Expanded meal links too many meals to log from a plan.'
+        );
+      }
       if (!budget.meals.has(item.child_meal_id)) {
         budget.meals.set(
           item.child_meal_id,
@@ -315,6 +317,12 @@ async function flattenMealFoodsForPlan(
         );
         continue;
       }
+    }
+    budget.foods += 1;
+    if (budget.foods > MAX_PLAN_FOODS) {
+      throw new ValidationError(
+        `Expanded meal exceeds the maximum of ${MAX_PLAN_FOODS} food entries.`
+      );
     }
     leaves.push({
       food_id: item.food_id,
@@ -868,6 +876,10 @@ async function deleteMealPlanEntry(userId: string, planId: string) {
 }
 // --- Logging Meal Plan to Food Entries ---
 
+const dayOf = (date: unknown) =>
+  date instanceof Date
+    ? date.toISOString().slice(0, 10)
+    : String(date).slice(0, 10);
 const sameText = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 const sameNumber = (a: unknown, b: unknown) =>
   Number(a ?? 0) === Number(b ?? 0);
@@ -939,8 +951,13 @@ async function logMealPlanEntryToDiary(
     );
     const linkedLine =
       plannerLine?.plan_date === diaryDay ? plannerLine : undefined;
-    // The entry is written from the first read, so the second must agree.
-    if (linkedLine && !sameLineSnapshot(mealPlanEntry, linkedLine)) {
+    // The entry is written from the first read, so the second must agree,
+    // including the line's own date (not the date it is logged to).
+    if (
+      plannerLine &&
+      (dayOf(plannerLine.plan_date) !== dayOf(mealPlanEntry.plan_date) ||
+        !sameLineSnapshot(mealPlanEntry, plannerLine))
+    ) {
       throw new MealPlannerError(
         409,
         'PLAN_CHANGED',
