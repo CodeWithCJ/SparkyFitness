@@ -2,10 +2,12 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   insertRecords,
+  readRecords,
   deleteRecordsByUuids,
   deleteRecordsByTimeRange,
   getGrantedPermissions,
 } from 'react-native-health-connect';
+import { addLog } from '../../../src/services/LogService';
 import { fetchDailySummary } from '../../../src/services/api/dailySummaryApi';
 import { fetchRunEstimates } from '../../../src/services/api/reportsApi';
 import {
@@ -349,6 +351,11 @@ describe('runWriteback (cursor)', () => {
     '../../../src/services/storage'
   );
   const mockSaveCursor = saveLastWritebackTime as jest.Mock;
+  const warnings = () =>
+    jest
+      .mocked(addLog)
+      .mock.calls.filter(([, status]) => status === 'WARNING')
+      .map(([message]) => message);
 
   it('advances the cursor after a completed run', async () => {
     prefs({ writebackNutritionEnabled: true });
@@ -375,7 +382,86 @@ describe('runWriteback (cursor)', () => {
     mockGranted.mockRejectedValueOnce(new Error('Unavailable'));
     await runWriteback();
     expect(mockSaveCursor).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([
+      expect.stringContaining('Could not verify Health Connect permissions'),
+    ]);
   });
+
+  it('warns once per run across dates and metrics, keeping individual deferrals at debug', async () => {
+    const previous = AppState.currentState;
+    AppState.currentState = 'background';
+    try {
+      prefs({ writebackWeightEnabled: true, writebackBodyFatEnabled: true });
+      const grants = ['Weight', 'BodyFat'].flatMap((recordType) => [
+        { recordType, accessType: 'read' },
+        { recordType, accessType: 'write' },
+      ]);
+      mockGranted.mockResolvedValue(grants);
+      const dates = ['2026-06-01', '2026-06-02'];
+      (fetchMeasurementsRange as jest.Mock).mockResolvedValue([
+        { entry_date: dates[0], weight: 80, body_fat_percentage: 20 },
+        { entry_date: dates[1], weight: 81 },
+      ]);
+      await expect(writebackPhase(dates)).resolves.toBe(false);
+      expect(warnings()).toEqual([
+        expect.stringContaining('Deferred 3 exports across 2 days'),
+      ]);
+      expect(warnings()[0]).toContain('background access unavailable');
+      expect(addLog).toHaveBeenCalledWith(
+        expect.stringContaining('Deferred Weight for 2026-06-02'),
+        'DEBUG'
+      );
+      expect(mockInsert).not.toHaveBeenCalled();
+
+      mockGranted.mockResolvedValue([
+        ...grants,
+        { recordType: 'BackgroundAccessPermission', accessType: 'read' },
+      ]);
+      await expect(writebackPhase(dates)).resolves.toBe(true);
+      expect(warnings()).toHaveLength(1);
+      expect(mockInsert).toHaveBeenCalledTimes(3);
+    } finally {
+      AppState.currentState = previous;
+    }
+  });
+
+  it.each(['native read', 'permission recheck'])(
+    'warns on a failed %s and retains the cursor without writing',
+    async (operation) => {
+      const previous = AppState.currentState;
+      AppState.currentState = 'active';
+      try {
+        prefs({ writebackWeightEnabled: true });
+        mockGranted.mockResolvedValueOnce([
+          { recordType: 'Weight', accessType: 'read' },
+          { recordType: 'Weight', accessType: 'write' },
+        ]);
+        (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(
+          async (from: string) => [{ entry_date: from, weight: 80 }]
+        );
+        const failure = new Error(`${operation} failed`);
+        if (operation === 'native read') {
+          jest.mocked(readRecords).mockRejectedValueOnce(failure);
+        } else {
+          mockGranted.mockRejectedValueOnce(failure);
+        }
+        await runWriteback();
+        expect(warnings()).toEqual([
+          expect.stringContaining('Deferred 1 export across 1 day'),
+        ]);
+        expect(warnings()[0]).toContain('read or permission lookup failed');
+        expect(addLog).toHaveBeenCalledWith(
+          expect.stringContaining(failure.message),
+          'DEBUG'
+        );
+        expect(mockSaveCursor).not.toHaveBeenCalled();
+        expect(mockInsert).not.toHaveBeenCalled();
+      } finally {
+        AppState.currentState = previous;
+      }
+    }
+  );
 
   it('discards a read if Weight access was revoked mid-sync', async () => {
     const previous = AppState.currentState;
@@ -393,6 +479,7 @@ describe('runWriteback (cursor)', () => {
         { entry_date: '2026-06-01', weight: 80 },
       ]);
       await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+      expect(warnings()[0]).toContain('read permission unavailable');
       expect(mockInsert).not.toHaveBeenCalled();
       expect(mockSavePref).not.toHaveBeenCalled();
     } finally {
@@ -423,6 +510,37 @@ describe('runWriteback (cursor)', () => {
       ]);
       await expect(writebackPhase(['2026-06-01'])).resolves.toBe(true);
       expect(mockInsert.mock.calls[1][0][0].recordType).toBe('Weight');
+    } finally {
+      AppState.currentState = previous;
+    }
+  });
+
+  it('summarizes earlier deferrals even when a later write hits the quota', async () => {
+    const previous = AppState.currentState;
+    AppState.currentState = 'background';
+    try {
+      prefs({ writebackWeightEnabled: true, writebackNutritionEnabled: true });
+      mockGranted.mockResolvedValue([
+        { recordType: 'Nutrition', accessType: 'write' },
+        { recordType: 'Weight', accessType: 'write' },
+        { recordType: 'Weight', accessType: 'read' },
+      ]);
+      (fetchMeasurementsRange as jest.Mock).mockResolvedValue([
+        { entry_date: '2026-06-01', weight: 80 },
+      ]);
+      mockInsert.mockRejectedValueOnce(new Error('quota'));
+      const { isQuotaExceededError } = jest.requireMock(
+        '../../../src/services/healthconnect/index'
+      );
+      isQuotaExceededError.mockReturnValueOnce(false).mockReturnValueOnce(true);
+      await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+      expect(warnings()).toHaveLength(2);
+      expect(warnings()).toContainEqual(
+        expect.stringContaining('Deferred 1 export across 1 day')
+      );
+      expect(warnings()).toContainEqual(
+        expect.stringContaining('quota exceeded')
+      );
     } finally {
       AppState.currentState = previous;
     }
