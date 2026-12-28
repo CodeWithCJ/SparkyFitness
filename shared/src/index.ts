@@ -101,6 +101,8 @@ export * from './schemas/database/ApiKey.zod.ts';
 export * from './schemas/database/BackupSettings.zod.ts';
 export * from './schemas/database/CheckInMeasurements.zod.ts';
 export * from './schemas/database/CheckInMeasurementSources.zod.ts';
+export * from './schemas/database/RecoveryV4MorningSnapshots.zod.ts';
+export * from './schemas/api/RecoveryV4.api.zod.ts';
 export * from './schemas/database/MeasurementSourcesSeen.zod.ts';
 export * from './schemas/database/CustomCategories.zod.ts';
 export * from './schemas/database/CustomMeasurements.zod.ts';
@@ -617,3 +619,13 @@ export * from './schemas/api/GoogleTakeoutImport.api.zod.ts';
 export * from './utils/googleTakeoutTypes.ts';
 export * from './shareCards/index.ts';
 export * from './schemas/api/LoggingStreak.api.zod.ts';
+
+export {
+  recoveryV4Score,
+  morningNeedsSevenNightFallback,
+} from './utils/recoveryV4Score.ts';
+export {
+  calculateNativeRecoveryV4,
+  type NativeRecoveryNight,
+  type NativeRecoveryPoint,
+} from './utils/recoveryV4Native.ts';

@@ -155,6 +155,20 @@ Eight balanced hues for things that need a distinct color but no fixed meaning. 
 | Progress Rail  | `bg-progress-rail`                    | #EFF1F6   | #18243A  | Subtler rail, closer to the card than Progress Track in every theme; 2 uses (`CorrelationCards`, `CycleBarGlyph`)           |
 | Overfill       | `--color-progress-overfill` (JS only) | #1F2937   | #E16B71  | Over-goal indicator (read on the Dashboard but not drawn; see section 8)                                                    |
 
+### Daily Scores
+
+The Recovery and Sleep rings use Category Green and Category Violet as their base colors. All three rings use a highlight at the end of the gradient. The dashboard tiles use tinted surfaces with the standard subtle border.
+
+| Role                    | Token class                                        | Light hex | Dark hex | AMOLED hex |
+| ----------------------- | -------------------------------------------------- | --------- | -------- | ---------- |
+| Strain ring base        | `--color-daily-score-strain` (JS only)             | #CC6124   | #D18A61  | #D18A61    |
+| Recovery ring highlight | `--color-daily-score-recovery-highlight` (JS only) | #229974   | #59C4A4  | #59C4A4    |
+| Strain ring highlight   | `--color-daily-score-strain-highlight` (JS only)   | #CB6B28   | #ECA574  | #ECA574    |
+| Sleep ring highlight    | `--color-daily-score-sleep-highlight` (JS only)    | #8872D1   | #AC9CE6  | #AC9CE6    |
+| Recovery tile           | `bg-daily-score-recovery-surface`                  | #ECFDF5   | #102723  | #091B17    |
+| Strain tile             | `bg-daily-score-strain-surface`                    | #FFF7ED   | #2A1D16  | #20130D    |
+| Sleep tile              | `bg-daily-score-sleep-surface`                     | #EEF2FF   | #1F2040  | #15162D    |
+
 ### Status
 
 | Role            | Token class                      | Light hex | Dark hex | Usage                                                                                                                                            |

@@ -49,7 +49,13 @@ describe('FitnessFatigueCard', () => {
   it('shows the score, verdict, factors and the last four weeks of form', () => {
     render(<FitnessFatigueCard data={response()} />);
     expect(screen.getByText('82')).toBeInTheDocument();
-    expect(screen.getByText('Ready for a hard session.')).toBeInTheDocument();
+    expect(
+      screen.getByText('7-night recovery trend and training form')
+    ).toBeInTheDocument();
+    expect(screen.getByText('High 7-night score')).toBeInTheDocument();
+    expect(
+      screen.queryByText('Ready for a hard session.')
+    ).not.toBeInTheDocument();
     expect(screen.getByText('HRV')).toBeInTheDocument();
     expect(screen.getByText('Sleep')).toBeInTheDocument();
     expect(screen.getByText(/not a medical measurement/)).toBeInTheDocument();
@@ -57,7 +63,7 @@ describe('FitnessFatigueCard', () => {
     expect(screen.getByText(/Fresh:/)).toBeInTheDocument();
   });
 
-  it('points to an easy day when readiness is low', () => {
+  it('shows a low weekly trend beside tired training form', () => {
     render(
       <FitnessFatigueCard
         data={response(
@@ -66,7 +72,7 @@ describe('FitnessFatigueCard', () => {
         )}
       />
     );
-    expect(screen.getByText(/easy day or rest/)).toBeInTheDocument();
+    expect(screen.getByText('Low 7-night score')).toBeInTheDocument();
     expect(screen.getByText(/Tired:/)).toBeInTheDocument();
   });
 
@@ -118,7 +124,9 @@ describe('FitnessFatigueCard', () => {
         })}
       />
     );
-    expect(screen.getByText(/breathing rate last night/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/breathing rate last night.*limits the 7-night score/)
+    ).toBeInTheDocument();
     expect(screen.getByText(/sign of overreaching/)).toBeInTheDocument();
   });
 

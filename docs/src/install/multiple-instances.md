@@ -61,3 +61,11 @@ When you change an environment variable and redeploy one instance at a time, old
 - **The OIDC provider** from `SPARKY_FITNESS_OIDC_*` is written to the database by each instance when it starts, so whichever instance writes it last wins. In a normal rolling update that is a new instance. If an old instance restarts partway through, restart one new instance after the update finishes to put the new configuration back.
 
 Once every instance runs the new configuration, they all agree again.
+
+### First upgrade to Morning Recovery
+
+Follow the [Morning Recovery upgrade and rollback steps](docker-compose.md#first-upgrade-to-morning-recovery) for all instances. For Helm, set `server.strategy.type: Recreate` before upgrading.
+
+If an old instance ran unexpectedly against the upgraded database, stop it before returning to the current release. If you cannot account for every provider cleanup handled by the old instance, clear the saved morning readings as described in the rollback steps before reopening the service. When the affected accounts and providers are known, keep the service unavailable until those deletions have been reapplied on the current release.
+
+If an unrelated incident requires restoring a backup, keep the restored database out of service until deletions made after the backup have been reconciled. A backup may still contain previously deleted provider data.

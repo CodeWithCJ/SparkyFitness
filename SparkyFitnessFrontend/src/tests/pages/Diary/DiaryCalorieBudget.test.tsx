@@ -94,6 +94,9 @@ jest.mock('@/hooks/Diary/useBodyBatteryStress', () => ({
 jest.mock('@/hooks/Reports/useReports', () => ({
   useDailyScores: () => ({ data: undefined }),
 }));
+jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
+  useRecoveryV4: () => ({ data: undefined }),
+}));
 jest.mock('@/pages/Diary/DiaryWidgetGrid', () => ({
   __esModule: true,
   default: ({ widgets }: { widgets: DiaryWidget[] }) => {
