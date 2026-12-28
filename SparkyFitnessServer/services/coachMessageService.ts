@@ -313,9 +313,7 @@ export async function composeCoachMessage(
     provider: resolved.provider,
     networkPolicy: resolved.networkPolicy,
     prompt,
-    jsonSchema: input.pattern
-      ? MESSAGE_WITH_PATTERN_SCHEMA
-      : MESSAGE_SCHEMA,
+    jsonSchema: input.pattern ? MESSAGE_WITH_PATTERN_SCHEMA : MESSAGE_SCHEMA,
     schemaName: 'coach_message',
     temperature: MESSAGE_TEMPERATURE,
     ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
@@ -336,18 +334,14 @@ export async function composeCoachMessage(
       ? result.json.message.trim()
       : '';
   if (!message) return fallback('template_fallback');
+  const mentionedPattern =
+    (result.json as { mentioned_pattern?: unknown }).mentioned_pattern === true;
   return {
     text: message.slice(0, MAX_MESSAGE_CHARS),
     source: 'ai',
     templateKey: null,
     templateParams: null,
-    ...(input.pattern
-      ? {
-          mentionedPattern:
-            (result.json as { mentioned_pattern?: unknown })
-              .mentioned_pattern === true,
-        }
-      : {}),
+    ...(input.pattern ? { mentionedPattern } : {}),
   };
 }
 
