@@ -61,6 +61,7 @@ import {
   EXERCISE_FILTER_OWN_PREF,
   EXERCISE_WRITTEN_QUANTITY_TYPES,
   exerciseWriteTypes,
+  WORKOUT_TYPE,
 } from './exerciseWriteback';
 import { loadHealthPreference } from './preferences';
 import {
@@ -641,6 +642,11 @@ export const requestHealthPermissions = async (
     for (const type of candidates) {
       if (!toShare.includes(type) && canShare(type)) toShare.push(type);
     }
+
+    // A retained workout grant still needs the overlap check, even when
+    // this profile only requested an unrelated metric. No route or telemetry.
+    if (toShare.includes(WORKOUT_TYPE) && !toRead.includes(WORKOUT_TYPE))
+      toRead.push(WORKOUT_TYPE);
 
     // Exactly what we hand HealthKit, per direction. This is the record that separates
     // "the request never reached HealthKit" from "it did and the grant did not stick".

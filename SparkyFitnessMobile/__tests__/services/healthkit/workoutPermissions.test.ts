@@ -95,6 +95,24 @@ describe('workout read authorization', () => {
     expect(toShare).not.toContain('HKWorkoutRouteTypeIdentifier');
   });
 
+  it('keeps the overlap read with a previously granted workout write without requesting telemetry', async () => {
+    const workout = 'HKWorkoutTypeIdentifier';
+    const status = authorizationStatusFor as jest.Mock;
+    status.mockImplementation((type: string) => (type === workout ? 2 : 1));
+    try {
+      const { toRead, toShare } = await authorizeWith([
+        { accessType: 'read', recordType: 'Weight' },
+      ]);
+      expect(toShare).toEqual([workout]);
+      expect(toRead.sort()).toEqual([
+        'HKQuantityTypeIdentifierBodyMass',
+        workout,
+      ]);
+    } finally {
+      status.mockReturnValue(0);
+    }
+  });
+
   it('leaves unrelated metrics unchanged', async () => {
     const readTypes = await readTypesFor([
       { accessType: 'read', recordType: 'Weight' },
