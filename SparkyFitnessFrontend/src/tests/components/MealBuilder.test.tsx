@@ -1382,5 +1382,57 @@ describe('MealBuilder', () => {
         expect(Number(qtyOz.value)).toBeCloseTo(10.582, 2);
       });
     });
+
+    it('disables unit conversion until template yield resolves for a linked non-legacy entry with null entry_total_servings', async () => {
+      let resolveTemplate!: (meal: typeof chiliTemplate) => void;
+      const pendingTemplate = new Promise<typeof chiliTemplate>((resolve) => {
+        resolveTemplate = resolve;
+      });
+      mockGetMealById.mockReturnValueOnce(pendingTemplate);
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-null-yield',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'serving',
+        quantity: 1,
+        entry_total_servings: null,
+        legacy_serving_unit_math: false,
+        foods: chiliTemplate.foods,
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-null-yield"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByDisplayValue('Homemade Chili')).toBeInTheDocument();
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('1');
+      });
+      expect(screen.getByRole('combobox')).toBeDisabled();
+
+      resolveTemplate(chiliTemplate);
+
+      await waitFor(() => {
+        expect(screen.getByRole('combobox')).not.toBeDisabled();
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue(
+          '175'
+        );
+      });
+    });
   });
 });

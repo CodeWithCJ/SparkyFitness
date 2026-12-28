@@ -2241,9 +2241,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     if (nextUnit === mealLogUnit) return;
     const fromUnit = mealLogUnit;
     const fromTotalAmount = isMealWeightUnit(fromUnit)
-      ? parsedMealBatchWeight > 0
-        ? parsedMealBatchWeight
-        : mealTemplateTotalAmount
+      ? parsedMealBatchWeight
       : mealTemplateTotalAmount;
     const currentQty = quantity > 0 ? quantity : 1;
 
@@ -2316,9 +2314,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
         toTotalAmount: mealTemplateTotalAmount,
       });
       setQuantityEdited(true);
-      if (convertedQty !== null) {
-        setQuantityText(formatMealWeightInput(convertedQty));
-      }
+      setQuantityText(
+        convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
+      );
     }
 
     setMealLogUnit(nextUnit);
@@ -3939,6 +3937,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           if (!effectiveMealId) return;
 
           if (activeItem.source === 'meal') {
+            if (quantity <= 0 || mealWeightIncomplete) return;
             addMeal(buildFoodEntryMealPayload());
             return;
           }

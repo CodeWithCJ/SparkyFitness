@@ -390,6 +390,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   const [batchWeightSource, setBatchWeightSource] = useState<
     'template' | 'ingredients' | 'custom' | 'entry'
   >(foodEntryId ? 'entry' : 'template');
+  const [diaryYieldKnown, setDiaryYieldKnown] = useState(
+    !(source === 'food-diary' && Boolean(foodEntryId) && !initialFoods)
+  );
   const queryClient = useQueryClient();
 
   const { mutateAsync: updateMeal } = useUpdateMealMutation();
@@ -510,6 +513,16 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                   ? quantity
                   : null;
 
+            const needsTemplateYield = Boolean(
+              loggedMeal.meal_template_id &&
+              snapshotTotal === null &&
+              !(
+                loggedMeal.legacy_serving_unit_math === true &&
+                entryUnit === 'serving'
+              )
+            );
+            setDiaryYieldKnown(!needsTemplateYield);
+
             // Seed link, legacy flag, and snapshotted portion fields before
             // the optional template metadata fetch so saving or switching units
             // while that request is pending cannot drop meal_template_id or
@@ -565,6 +578,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                   total_servings:
                     loadedTemplate.total_servings || prev.total_servings,
                 }));
+                setDiaryYieldKnown(true);
 
                 if (snapshotTotal === null && !portionEditedRef.current) {
                   setTotalServings(templateYield.toString());
@@ -618,6 +632,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               has_server_scaling: true,
             });
             setBatchWeightSource('template');
+            setDiaryYieldKnown(true);
           }
         } catch (err) {
           error(
@@ -627,6 +642,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           );
         }
       } else if (initialFoods) {
+        setDiaryYieldKnown(true);
         // For new food-diary entries or when initialFoods are pre-loaded
         setMealFoods(initialFoods);
         setMealName(initialMealName || foodEntryMealType || 'Logged Meal');
@@ -1498,6 +1514,19 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
 
   const handleDiaryUnitChange = (value: string) => {
     const previousUnit = servingUnit;
+    if (value === previousUnit) return;
+    if (source === 'food-diary' && Boolean(foodEntryId) && !diaryYieldKnown) {
+      return;
+    }
+    const parsedFromWeight = parseFloat(totalAmountText);
+    if (
+      isTemplateOrLoggedMeal &&
+      isMealWeightUnit(previousUnit) &&
+      !isMealWeightUnit(value) &&
+      (!Number.isFinite(parsedFromWeight) || parsedFromWeight <= 0)
+    ) {
+      return;
+    }
     portionEditedRef.current = true;
     if (!isTemplateOrLoggedMeal) {
       setServingUnit(value);
@@ -1516,8 +1545,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       return;
     }
 
-    const rawFromTotal =
-      previousUnit === 'serving'
+    const rawFromTotal = isMealWeightUnit(previousUnit)
+      ? Number.isFinite(parsedFromWeight) && parsedFromWeight > 0
+        ? parsedFromWeight
+        : 0
+      : previousUnit === 'serving'
         ? positiveOr(totalServings, 1)
         : positiveOr(totalAmountText, 1);
     const fromTotalAmount =
@@ -2119,6 +2151,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 <Select
                   value={servingUnit}
                   onValueChange={handleDiaryUnitChange}
+                  disabled={
+                    source === 'food-diary' &&
+                    Boolean(foodEntryId) &&
+                    !diaryYieldKnown
+                  }
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={t('mealBuilder.unit', 'Unit')} />

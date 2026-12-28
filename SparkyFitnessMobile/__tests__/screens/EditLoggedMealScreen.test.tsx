@@ -1206,4 +1206,72 @@ describe('EditLoggedMealScreen', () => {
     fireEvent.press(screen.getByTestId('mealtype-g'));
     expect(screen.getByTestId('quantity-input').props.value).toBe('100');
   });
+
+  it('keeps unit conversion disabled after a template lookup fails while still allowing independent edits', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: undefined,
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    expect(
+      screen.getByLabelText('Select Unit').props.accessibilityState?.disabled
+    ).toBe(true);
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+
+    fireEvent.changeText(screen.getByTestId('meal-name-input'), 'Renamed');
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed',
+        unit: 'serving',
+        quantity: 1,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('blocks switching from grams back to servings when the batch weight is empty', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
+
+    // Clear the batch weight, then try switching back to serving.
+    fireEvent.changeText(screen.getByLabelText('Total dish weight (g)'), '');
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+
+    // Unit and quantity remain unchanged instead of inflating to 100 servings.
+    expect(screen.getByLabelText('Total dish weight (g)')).toBeTruthy();
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).not.toHaveBeenCalled();
+  });
 });

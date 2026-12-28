@@ -147,12 +147,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     preferences?.carb_display_basis === 'excluding_fiber';
-  const { meal: templateMeal, isLoading: isTemplateMealLoading } = useMeal(
-    meal?.meal_template_id ?? undefined,
-    {
-      enabled: !!meal?.meal_template_id,
-    }
-  );
+  const { meal: templateMeal } = useMeal(meal?.meal_template_id ?? undefined, {
+    enabled: !!meal?.meal_template_id,
+  });
 
   const [name, setName] = useState<string | null>(null);
   // null means "untouched", matching the other fields on this screen.
@@ -278,12 +275,11 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
     meal?.meal_template_id || meal?.entry_total_servings
   );
   const isLegacyServingMath = meal?.legacy_serving_unit_math === true;
-  const awaitingTemplateYield = Boolean(
+  const missingTemplateYield = Boolean(
     meal?.meal_template_id &&
     !(meal.entry_total_servings != null && meal.entry_total_servings > 0) &&
     !(isLegacyServingMath && meal.unit === 'serving') &&
-    !templateMeal &&
-    isTemplateMealLoading
+    !templateMeal
   );
   const originalEntryTotal =
     meal?.entry_total_servings && meal.entry_total_servings > 0
@@ -479,10 +475,18 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   };
 
   const handleUnitChange = (nextUnit: string) => {
-    if (nextUnit === effectiveUnit || awaitingTemplateYield) return;
+    if (nextUnit === effectiveUnit || missingTemplateYield) return;
     const fromUnit = effectiveUnit;
-    const currentUnitTotal =
-      effectiveEntryTotal && effectiveEntryTotal > 0
+    if (
+      isMealWeightUnit(fromUnit) &&
+      !isMealWeightUnit(nextUnit) &&
+      parsedBatchWeight <= 0
+    ) {
+      return;
+    }
+    const currentUnitTotal = isMealWeightUnit(fromUnit)
+      ? parsedBatchWeight
+      : effectiveEntryTotal && effectiveEntryTotal > 0
         ? effectiveEntryTotal
         : originalEntryTotal;
     const fromTotalAmount =
@@ -866,14 +870,14 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               renderTrigger={({ onPress }) => (
                 <TouchableOpacity
                   onPress={onPress}
-                  disabled={awaitingTemplateYield}
+                  disabled={missingTemplateYield}
                   activeOpacity={0.7}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: awaitingTemplateYield }}
+                  accessibilityState={{ disabled: missingTemplateYield }}
                   accessibilityLabel={t('mealWeight.selectUnit', {
                     defaultValue: 'Select Unit',
                   })}
-                  className={`flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2${awaitingTemplateYield ? ' opacity-50' : ''}`}
+                  className={`flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2${missingTemplateYield ? ' opacity-50' : ''}`}
                 >
                   <Text className="text-text-primary text-base font-medium flex-1">
                     {localizeFoodUnit(effectiveUnit, t)}

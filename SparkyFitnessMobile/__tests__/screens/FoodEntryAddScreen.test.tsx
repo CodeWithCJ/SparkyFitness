@@ -6110,5 +6110,22 @@ describe('FoodEntryAddScreen', () => {
         })
       );
     });
+
+    it('clears quantity instead of inflating servings when switching from grams to serving with an empty batch weight', () => {
+      const screen = renderScreen({
+        item: mealToFoodInfo(
+          chiliMeal as unknown as Parameters<typeof mealToFoodInfo>[0]
+        ),
+      });
+
+      fireEvent.press(screen.getByText('g'));
+      fireEvent.changeText(screen.getByTestId('quantity-input'), '350');
+      fireEvent.changeText(screen.getByLabelText('Total dish weight (g)'), '');
+      fireEvent.press(screen.getByText('serving'));
+
+      expect(screen.getByTestId('quantity-input').props.value).toBe('');
+      fireEvent.press(screen.getByText('Add Meal'));
+      expect(mockAddMeal).not.toHaveBeenCalled();
+    });
   });
 });
