@@ -288,7 +288,46 @@ describe('LabReportImportScreen', () => {
     expect(second.client_request_id).not.toBe(first.client_request_id);
   });
 
+  const secondReport = {
+    report: {
+      lab_name: 'Second lab',
+      collected_on: '2026-10-01',
+      results: [
+        {
+          name: 'HbA1c',
+          value: 5.9,
+          unit: '%',
+          ref_low: 4,
+          ref_high: 5.6,
+          marker_key: 'hba1c',
+        },
+      ],
+    },
+  };
+
+  const scanTwoReports = () =>
+    jest.mocked(useScanLabReport).mockReturnValue({
+      mutateAsync: jest
+        .fn()
+        .mockResolvedValueOnce(scanned)
+        .mockResolvedValueOnce(secondReport),
+      isPending: false,
+      isError: false,
+      reset: jest.fn(),
+    } as never);
+
+  const chooseSecondReport = async (
+    utils: Awaited<ReturnType<typeof openReview>>
+  ) => {
+    fireEvent.press(utils.getByText('save-bar'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    fireEvent.press(utils.getByText('Choose a different report'));
+    fireEvent.press(utils.getByText('Choose a PDF'));
+    await waitFor(() => expect(utils.getByText('HbA1c')).toBeTruthy());
+  };
+
   it('does not lock a newer report when an earlier save fails', async () => {
+    scanTwoReports();
     let failSave: () => void = () => undefined;
     importAsync.mockImplementationOnce(
       () =>
@@ -298,12 +337,7 @@ describe('LabReportImportScreen', () => {
     );
     importAsync.mockResolvedValueOnce({ report: {}, results: [] });
     const utils = await openReview();
-
-    fireEvent.press(utils.getByText('save-bar'));
-    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
-    fireEvent.press(utils.getByText('Choose a different report'));
-    fireEvent.press(utils.getByText('Choose a PDF'));
-    await waitFor(() => expect(utils.getByText('Date of test')).toBeTruthy());
+    await chooseSecondReport(utils);
     await act(async () => failSave());
 
     expect(utils.queryByText(/this review is locked/)).toBeNull();
@@ -311,6 +345,16 @@ describe('LabReportImportScreen', () => {
     await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(2));
     const [first, second] = importAsync.mock.calls.map(([body]) => body);
     expect(second.client_request_id).not.toBe(first.client_request_id);
+    expect(second.lab_name).toBe('Second lab');
+    expect(second.results).toEqual([
+      {
+        marker_key: 'hba1c',
+        value_numeric: 5.9,
+        unit: '%',
+        ref_range_low: 4,
+        ref_range_high: 5.6,
+      },
+    ]);
   });
 
   it('locks the review after a save that may have been stored', async () => {
