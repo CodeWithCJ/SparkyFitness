@@ -2,6 +2,7 @@ import { setMockDataContext } from '../utils/mockDataContext.js';
 import { log } from '../config/logging.js';
 import stravaIntegrationService from '../integrations/strava/stravaService.js';
 import stravaDataProcessor from '../integrations/strava/stravaDataProcessor.js';
+import { attachHeartRateToImportedWorkouts } from './importedWorkoutHeartRate.js';
 import { isPermissionRejection } from './providerFetchResult.js';
 import { getSystemClient } from '../db/poolManager.js';
 import { loadRawBundle } from '../utils/diagnosticLogger.js';
@@ -203,6 +204,9 @@ async function syncStravaData(
       activitiesProcessed = processed;
       activitiesFailed = failed;
     }
+    // An activity recorded without a sensor gets the heart rate a tracker
+    // stored during it. Best effort: it never fails the sync.
+    await attachHeartRateToImportedWorkouts(userId, startDate, endDate);
     if (athleteData) {
       await stravaDataProcessor.processStravaAthleteWeight(
         userId,

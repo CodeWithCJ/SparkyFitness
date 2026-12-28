@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -19,6 +20,9 @@ import {
 import type { TransformedRecord } from '../../../src/types/healthRecords';
 
 jest.mock('react-native-health-connect', () => ({
+  getGrantedPermissions: jest
+    .fn()
+    .mockResolvedValue([{ accessType: 'read', recordType: 'Vo2Max' }]),
   insertRecords: jest.fn().mockResolvedValue([]),
   deleteRecordsByUuids: jest.fn().mockResolvedValue(undefined),
   readRecords: jest.fn().mockResolvedValue({ records: [] }),
@@ -37,6 +41,7 @@ const mockRead = readRecords as jest.Mock;
 
 let store: Record<string, unknown> = {};
 beforeEach(() => {
+  AppState.currentState = 'active';
   jest.clearAllMocks();
   store = {};
   (loadHealthPreference as jest.Mock).mockImplementation((key: string) =>
@@ -221,4 +226,20 @@ describe('writeVo2MaxForDate', () => {
       `sparky-vo2-${DATE}-1`,
     ]);
   });
+});
+
+it('defers Vo2Max without changing records or tracking when background reads are restricted', async () => {
+  const previous = AppState.currentState;
+  AppState.currentState = 'background';
+  try {
+    await expect(writeVo2MaxForDate(DATE, 45, 1, true, AFTER)).rejects.toThrow(
+      'Cannot check other apps'
+    );
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  } finally {
+    AppState.currentState = previous;
+  }
 });

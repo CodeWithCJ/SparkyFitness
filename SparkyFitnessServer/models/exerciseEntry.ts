@@ -21,6 +21,7 @@ import {
 } from './measurementSourceRepository.js';
 import activityDetailsRepository from './activityDetailsRepository.js';
 import * as workoutTelemetryRepository from './workoutTelemetryRepository.js';
+import type { WorkoutEntryWithoutHeartRate } from './workoutTelemetryRepository.js';
 import {
   linkedCopySql,
   bodyWeightJoinSql,
@@ -723,9 +724,11 @@ async function applyWatchTelemetryAtomically(
    * Runs before COMMIT, while this entry's row lock is still held, and only
    * when the heart-rate snapshot was accepted. The series write belongs here:
    * doing it after COMMIT let an older flush store samples the lock had
-   * already rejected, or land them after a newer flush.
+   * already rejected, or land them after a newer flush. It gets this
+   * transaction's client, so its writes commit or roll back with the entry
+   * and it never waits for a second connection.
    */
-  onHrAccepted?: () => Promise<void>,
+  onHrAccepted?: (client: PoolClient) => Promise<void>,
   /**
    * The zones are Apple's total for the whole workout, not this exercise.
    * Drop the other exercises of the same session so a combined chart does
@@ -743,7 +746,19 @@ async function applyWatchTelemetryAtomically(
    * Write nothing when the entry belongs to an unfinished workout session,
    * checked under the row lock.
    */
-  onlyIfSessionFinished = false
+  onlyIfSessionFinished = false,
+  /**
+   * Write nothing when the entry's day, time, duration or session is no longer
+   * what the caller read, or it has an average heart rate by now, checked
+   * under the row lock: the readings were picked for that span, and an average
+   * entered since must not be overwritten.
+   */
+  onlyIfUnchanged?: WorkoutEntryWithoutHeartRate,
+  /**
+   * Write nothing when this answers false. It runs under the row lock with
+   * this transaction's client, for a check the caller has to work out itself.
+   */
+  onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>
 ): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -801,6 +816,37 @@ async function applyWatchTelemetryAtomically(
           return false;
         }
       }
+      if (onlyIfUnchanged) {
+        // Compared in the forms getWorkoutEntriesWithoutHeartRate reads.
+        const { rows } = await client.query(
+          `SELECT 1 FROM exercise_entries
+           WHERE id = $1
+             AND user_id = $2
+             AND entry_date = $3::date
+             AND entry_time = $4::time
+             AND record_timezone IS NOT DISTINCT FROM $5
+             AND duration_minutes::float8 = $6::float8
+             AND COALESCE(exercise_preset_entry_id, id) = $7::uuid
+             AND avg_heart_rate IS NULL`,
+          [
+            id,
+            userId,
+            onlyIfUnchanged.entry_date,
+            onlyIfUnchanged.entry_time,
+            onlyIfUnchanged.record_timezone,
+            onlyIfUnchanged.duration_minutes,
+            onlyIfUnchanged.workout_id,
+          ]
+        );
+        if (rows.length === 0) {
+          await client.query('ROLLBACK');
+          return false;
+        }
+      }
+      if (onlyIfConfirmed && !(await onlyIfConfirmed(client))) {
+        await client.query('ROLLBACK');
+        return false;
+      }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
         proposed
@@ -846,7 +892,7 @@ async function applyWatchTelemetryAtomically(
         );
       }
       if (!skipHr && onHrAccepted) {
-        await onHrAccepted();
+        await onHrAccepted(client);
       }
       // Measured calories replace the estimate. A linked workout has to
       // recount both sides from that new estimate before this transaction ends.
@@ -1764,25 +1810,48 @@ interface ExerciseEntryActivityDetail {
   created_by_user_id: string;
   updated_by_user_id: string;
 }
+/** Some fields of a raw record, for a sync that did not get all of it. */
+interface ExerciseEntryActivityDetailPatch {
+  provider_name: string;
+  detail_type: string;
+  fields: Record<string, unknown>;
+}
 async function createExerciseEntry(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryData: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  createdByUserId: any,
+  userId: string,
+  entryData: ExerciseEntryCreateInput,
+  createdByUserId: string,
   entrySource = 'Manual',
   exercisePresetEntryId: string | null = null,
   options: {
     skipDuplicateCheck?: boolean;
     activityDetail?: ExerciseEntryActivityDetail | null;
+    /**
+     * Used only without `activityDetail`: updates these fields of the stored
+     * record and keeps the rest, or stores them alone when there is none.
+     */
+    activityDetailPatch?: ExerciseEntryActivityDetailPatch;
+    /**
+     * The activity's timing now, from a source that sent no heart rate: when
+     * it differs from the stored record's, heart rate filled in from a tracker
+     * for the old span is released so it can be filled again.
+     */
+    currentTimingWithoutHeartRate?: {
+      start_date?: unknown;
+      elapsed_time?: unknown;
+    };
+    /**
+     * The source sent its own average heart rate, which replaces one filled in
+     * from a tracker: the entry stops counting as filled, and the fill's max,
+     * zones and tags go with it.
+     */
+    heartRateFromSource?: boolean;
     preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
-    const { entry, operation } = await _createExerciseEntryWithClient(
+    const saved = await _createExerciseEntryWithClient(
       client,
       userId,
       entryData,
@@ -1791,6 +1860,33 @@ async function createExerciseEntry(
       exercisePresetEntryId,
       options
     );
+    const { operation } = saved;
+    let { entry } = saved;
+    if (operation === 'updated' && options.currentTimingWithoutHeartRate) {
+      const released =
+        await workoutTelemetryRepository.releaseFilledHeartRateWithClient(
+          client,
+          userId,
+          entry.id,
+          entrySource,
+          options.currentTimingWithoutHeartRate
+        );
+      // Read before the release, so it still carries the cleared heart rate.
+      if (released) {
+        entry = await _getExerciseEntryByIdWithClient(client, entry.id);
+      }
+    } else if (operation === 'updated' && options.heartRateFromSource) {
+      const marked =
+        await workoutTelemetryRepository.markHeartRateFromSourceWithClient(
+          client,
+          userId,
+          entry.id,
+          entrySource
+        );
+      if (marked) {
+        entry = await _getExerciseEntryByIdWithClient(client, entry.id);
+      }
+    }
     if (options.activityDetail) {
       if (operation === 'updated') {
         await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(
@@ -1805,6 +1901,31 @@ async function createExerciseEntry(
         ...options.activityDetail,
         exercise_entry_id: entry.id,
       });
+    } else if (options.activityDetailPatch) {
+      const { provider_name, detail_type, fields } =
+        options.activityDetailPatch;
+      const patched =
+        operation === 'updated' &&
+        (await activityDetailsRepository._patchActivityDetailWithClient(
+          client,
+          entry.id,
+          provider_name,
+          detail_type,
+          fields
+        ));
+      if (!patched && Object.keys(fields).length > 0) {
+        await activityDetailsRepository._createActivityDetailWithClient(
+          client,
+          {
+            exercise_entry_id: entry.id,
+            provider_name,
+            detail_type,
+            detail_data: fields,
+            created_by_user_id: createdByUserId,
+            updated_by_user_id: createdByUserId,
+          }
+        );
+      }
     }
     await client.query('COMMIT');
     return entry;

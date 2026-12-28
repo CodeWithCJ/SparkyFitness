@@ -3,7 +3,7 @@ import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import measurementRepository from '../../models/measurementRepository.js';
 import * as workoutTelemetryRepo from '../../models/workoutTelemetryRepository.js';
-import { todayInZone, instantToDay } from '@workspace/shared';
+import { todayInZone, instantToDay, isValidTimeZone } from '@workspace/shared';
 import {
   extractStravaTelemetryFields,
   extractStravaLaps,
@@ -16,8 +16,12 @@ interface StravaActivity {
   type?: string;
   start_date_local?: string;
   start_date?: string;
+  /** Strava's own format, e.g. "(GMT-08:00) America/Los_Angeles". */
+  timezone?: string;
   distance?: number;
   moving_time?: number;
+  /** Seconds from start to end, pauses included. */
+  elapsed_time?: number;
   total_elevation_gain?: number;
   average_heartrate?: number;
   calories?: number;
@@ -78,10 +82,42 @@ function mapSportTypeToCategory(sportType: string) {
   };
   return categoryMap[sportType] || 'Other';
 }
+/** The IANA zone in Strava's "(GMT-08:00) America/Los_Angeles", if valid. */
+function stravaTimezone(value: string | undefined): string | undefined {
+  const zone = value?.replace(/^\(.*?\)\s*/, '').trim();
+  return zone && isValidTimeZone(zone) ? zone : undefined;
+}
+
+/**
+ * Wall-clock start ("07:30:00") from start_date_local, which Strava writes as
+ * local time with a misleading "Z". Undefined keeps whatever is stored.
+ */
+function stravaStartTime(startDateLocal: string | undefined) {
+  return startDateLocal?.match(/T(\d{2}:\d{2}:\d{2})/)?.[1];
+}
+
+/** The fields that place an activity in time, in both of Strava's records. */
+const TIMING_FIELDS = [
+  'start_date',
+  'start_date_local',
+  'timezone',
+  'elapsed_time',
+  'moving_time',
+] as const;
+
+/** The activity's timing from its summary, without fields Strava left out. */
+function stravaTiming(activity: StravaActivity): Record<string, unknown> {
+  return Object.fromEntries(
+    TIMING_FIELDS.filter(
+      (field) => activity[field] !== undefined && activity[field] !== null
+    ).map((field) => [field, activity[field]])
+  );
+}
+
 /**
  * Process Strava activities and create exercise entries
- * @param {number} userId - User ID
- * @param {number} createdByUserId - Acting user ID
+ * @param {string} userId - User ID
+ * @param {string} createdByUserId - Acting user ID
  * @param {Array} activities - List of SummaryActivity objects from Strava
  * @param {Array} detailedActivities - Map of activityId -> DetailedActivity (with laps, GPS, etc.)
  * @param {string} startDate - Start date of sync range (YYYY-MM-DD) for filtering
@@ -90,8 +126,8 @@ function mapSportTypeToCategory(sportType: string) {
  * activity still counts as processed. One outside the sync range counts as neither.
  */
 async function processStravaActivities(
-  userId: number,
-  createdByUserId: number,
+  userId: string,
+  createdByUserId: string,
   activities: StravaActivity[] = [],
   detailedActivities: Record<string | number, unknown> = {},
   startDate: string | null = null,
@@ -165,6 +201,10 @@ async function processStravaActivities(
       const entryData = {
         exercise_id: exercise.id,
         entry_date: entryDate,
+        // The start time places the workout on the clock, so it can be matched
+        // with heart rate a tracker recorded and with other synced workouts.
+        entry_time: stravaStartTime(activity.start_date_local),
+        record_timezone: stravaTimezone(activity.timezone),
         duration_minutes: durationMinutes,
         calories_burned: caloriesAuto,
         distance: distanceKm,
@@ -175,7 +215,9 @@ async function processStravaActivities(
           activity.average_heartrate !== null &&
           activity.average_heartrate !== undefined
             ? Math.round(activity.average_heartrate)
-            : null,
+            : // Not null: a re-sync must keep heart rate filled in from a
+              // tracker (services/importedWorkoutHeartRate.ts).
+              undefined,
         notes: `Synced from Strava. Type: ${sportType}${activity.moving_time ? `. Moving time: ${Math.round(activity.moving_time / 60)}min` : ''}${activity.total_elevation_gain ? `. Elevation: ${activity.total_elevation_gain}m` : ''}`,
         entry_source: 'Strava',
         source_id: sourceId,
@@ -205,6 +247,24 @@ async function processStravaActivities(
                 updated_by_user_id: String(createdByUserId),
               }
             : undefined,
+          // But its timing must follow the summary the entry was just updated
+          // from: the heart rate fill picks readings by the dump's timing
+          // (services/importedWorkoutHeartRate.ts), and a fill is never redone.
+          // With no dump stored yet the timing is kept alone: the entry itself
+          // holds only the moving time, which leaves out pauses.
+          activityDetailPatch: detailedActivity
+            ? undefined
+            : {
+                provider_name: 'Strava',
+                detail_type: 'full_activity_data',
+                fields: stravaTiming(activity),
+              },
+          currentTimingWithoutHeartRate:
+            entryData.avg_heart_rate === undefined
+              ? stravaTiming(detailedActivity ?? activity)
+              : undefined,
+          heartRateFromSource:
+            entryData.avg_heart_rate === undefined ? undefined : true,
         }
       );
       if (newEntry && newEntry.id) {
@@ -212,8 +272,9 @@ async function processStravaActivities(
         // the fuller telemetry summary; a bare SummaryActivity has neither.
         if (detailedActivity) {
           try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const detailedRecord = detailedActivity as any;
+            const detailedRecord: Record<string, unknown> = {
+              ...detailedActivity,
+            };
             await exerciseEntryRepository.updateExerciseEntryTelemetryOnly(
               newEntry.id,
               String(userId),

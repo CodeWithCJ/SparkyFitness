@@ -466,11 +466,66 @@ async function deleteActivityDetailsByEntryIdAndProvider(
     client.release();
   }
 }
+/**
+ * Overwrites only the given top-level fields of an entry's stored raw record,
+ * for a sync that has newer values for some of it but not a complete record to
+ * replace it with. Returns false when the entry has none stored.
+ */
+async function _patchActivityDetailWithClient(
+  client: PoolClient,
+  entryId: string,
+  providerName: string,
+  detailType: string,
+  fields: Record<string, unknown>
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE exercise_entry_activity_details
+     SET detail_data = detail_data || $4::jsonb,
+         updated_at = NOW()
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'object'`,
+    [entryId, providerName, detailType, JSON.stringify(fields)]
+  );
+  if ((result.rowCount ?? 0) > 0) return true;
+
+  // A record stored as JSON text inside the JSONB is still the entry's record
+  // (readers unwrap it), so it is merged as an object, not left beside a new row.
+  const encoded = await client.query<{ id: string; detail_data: unknown }>(
+    `SELECT id, detail_data
+     FROM exercise_entry_activity_details
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'string'
+     FOR UPDATE`,
+    [entryId, providerName, detailType]
+  );
+  let patched = false;
+  for (const row of encoded.rows) {
+    const stored = parseDetailData(row).detail_data;
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+      continue;
+    }
+    await client.query(
+      `UPDATE exercise_entry_activity_details
+       SET detail_data = $2::jsonb,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [row.id, JSON.stringify({ ...stored, ...fields })]
+    );
+    patched = true;
+  }
+  return patched;
+}
 export { createActivityDetail };
 export { createActivityDetails };
 export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
+export { _patchActivityDetailWithClient };
+export { parseDetailData };
 export { getActivityDetailsByEntryOrPresetId };
 export { getActivityDetailsForOwnedEntry };
 export { updateActivityDetail };
@@ -483,6 +538,7 @@ export default {
   replaceActivityDetailsForEntry,
   replaceActivityDetail,
   _createActivityDetailWithClient,
+  _patchActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
   getActivityDetailsForOwnedEntry,
   updateActivityDetail,

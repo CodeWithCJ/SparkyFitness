@@ -45,6 +45,10 @@ export const bloodGlucoseSampleSchema = baseSampleSchema.extend({
 export const heartRateSampleSchema = baseSampleSchema.extend({
   bpm: z.number(),
   context: z.string().optional(),
+  // Set by the server on readings uploaded by someone acting for the owner
+  // with check-in but no diary access. They are check-in data only: nothing
+  // may copy them into the diary, whoever runs the sync that would.
+  checkin_only: z.literal(true).optional(),
 });
 export const hrvSampleSchema = baseSampleSchema.extend({
   rmssd_ms: z.number().optional(),

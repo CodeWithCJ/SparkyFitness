@@ -24,6 +24,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { WorkoutPlanAssignment } from '../types/workoutPlans';
 import { formatDateLabel, toLocalDateString } from '../utils/dateUtils';
+import { weekdayLabel } from '../utils/weekdayLabel';
 import { formatWeightDisplay } from '../utils/unitConversions';
 import { workoutPlanTemplateToPayload } from '../utils/workoutPlanForm';
 
@@ -374,6 +375,13 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
                 plan.schedule_type === 'sequential'
                   ? t('workoutPlans.sequential', { defaultValue: 'Sequential' })
                   : t('workoutPlans.weekly', { defaultValue: 'Weekly' }),
+                ...(plan.training_days?.length
+                  ? [
+                      plan.training_days
+                        .map((day) => weekdayLabel(day, 'short'))
+                        .join(', '),
+                    ]
+                  : []),
                 plan.sequence_position
                   ? t('workoutPlans.sessionPosition', {
                       defaultValue: 'Session {{current}} of {{total}}',

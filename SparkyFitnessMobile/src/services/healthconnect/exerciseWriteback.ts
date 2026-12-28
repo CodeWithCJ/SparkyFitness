@@ -1,3 +1,4 @@
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
   deleteRecordsByTimeRange,
   deleteRecordsByUuids,
@@ -325,7 +326,9 @@ export const writeExerciseForDate = async (
     }
     const { keep, skipped } = withoutOverlaps(
       planned,
-      await otherSessionsAround(planned)
+      await readForDuplicateCheck('ExerciseSession', () =>
+        otherSessionsAround(planned)
+      )
     );
     for (const { write, source } of skipped) {
       addLog(

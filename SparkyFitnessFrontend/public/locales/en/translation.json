@@ -378,6 +378,7 @@
       "outsideNamed": "{{server}}: {{tool}}",
       "withAction": "{{tool}} ({{action}})",
       "runProgram": "Run program",
+      "trainingWeek": "Training week",
       "food": "Food",
       "exercise": "Exercise",
       "checkin": "Check-in",
@@ -6243,6 +6244,7 @@
     "loadMealError": "Failed to load meal for editing.",
     "loadingIngredients": "Loading meal ingredients…",
     "retryLoad": "Retry loading meal",
+    "templateYieldLoadError": "Could not load recipe yield. Retry before updating this entry.",
     "successTitle": "Success",
     "foodAddedToMeal": "{{foodName}} added to meal.",
     "removedTitle": "Removed",
@@ -6327,7 +6329,11 @@
     "defaultServingSize2": "Default Serving Size ({{servingUnit}})",
     "totalDishAmount2": "Total Dish Amount ({{servingUnit}})",
     "quantityConsumed": "Quantity Consumed ({{servingUnit}})",
-    "macroGrams": "{{value}} g"
+    "macroGrams": "{{value}} g",
+    "useIngredientSum": "Use ingredient sum ({{weight}} {{unit}})",
+    "useRecipeWeight": "Use recipe weight ({{weight}} {{unit}})",
+    "estimatedWeightTotal": "Estimated weight: ~{{total}} {{unit}} total",
+    "estimatedWeightPerServing": "Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving"
   },
   "mealPlanCalendar": {
     "title": "Meal Plan",
@@ -6440,6 +6446,11 @@
     "rampLabel": "Add per set (this workout, {{unit}})",
     "rampPlaceholder": "Off",
     "rampHint": "Each working set after the first pre-fills this much heavier in the same workout; use a negative number to ramp down. Warm-up and drop sets are skipped."
+  },
+  "planTrainingDays": {
+    "label": "Training days (optional)",
+    "set": "Coming sessions show on these days in the training calendar. A session you miss stays next.",
+    "hint": "Pick the days you plan to train to see coming sessions in the training calendar."
   },
   "addWorkoutPlanDialog": {
     "editTitle": "Edit Workout Plan",
@@ -12128,6 +12139,111 @@
       "issueInvalid": "Enter each weight as a number above 0.",
       "preview_one": "{{weights}} {{unit}} · {{count}} weight",
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
+    }
+  },
+  "trainingCalendar": {
+    "title": "Training calendar",
+    "back": "Exercises",
+    "intro": "Your training program and workout plans on one calendar, next to what you did.",
+    "entry": {
+      "description": "See your runs and lifting sessions together, what you did, and which days work against each other.",
+      "open": "Open training calendar"
+    },
+    "loadFailed": "Could not load your training calendar.",
+    "retry": "Try again",
+    "nothing": "Nothing planned or logged.",
+    "completed": "Completed",
+    "minutes": "{{minutes}} min",
+    "km": "km",
+    "miles": "mi",
+    "programWorkout": "{{name}} · workout {{number}}",
+    "workoutPlanFallback": "Workout plan",
+    "status": {
+      "done": "Done",
+      "partial": "Partly done",
+      "missed": "Missed",
+      "upcoming": "Upcoming",
+      "extra": "Not planned"
+    },
+    "sport": {
+      "running": "Running",
+      "cycling": "Cycling",
+      "walking": "Walking",
+      "cardio": "Cardio",
+      "strength": "Strength",
+      "other": "Other"
+    },
+    "tips": {
+      "legsOnLongRun": {
+        "title": "Heavy legs on a long run day",
+        "detail": "{{first}} has both a heavy leg day and your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeLongRun": {
+        "title": "Heavy legs before a long run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeHardRun": {
+        "title": "Heavy legs close to a hard run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is a hard run. More space helps, and so does doing both on the same day."
+      },
+      "demandingDays": {
+        "title": "Demanding days in a row",
+        "detail": "Every day from {{first}} to {{last}} has a long run, a hard run or heavy legs. An easier day in between helps you recover."
+      },
+      "noRestDay": {
+        "title": "No rest day this week",
+        "detail": "Every day from {{first}} to {{last}} has a session planned. A day off helps you recover."
+      },
+      "dismiss": "Hide tips like this",
+      "restore": "Show hidden tips"
+    },
+    "betterWeek": {
+      "title": "Some days work against each other",
+      "intro": "Sparky can look for better lifting days in the next four weeks. Your runs stay where they are.",
+      "suggest": "Suggest a better week",
+      "loading": "Trying other lifting days...",
+      "previewTitle": "A better week for {{plan}}",
+      "fewerTitle": "Or lift one day less a week",
+      "fewerOnlyTitle": "Lift one day less a week in {{plan}}",
+      "clashes": "Clashes in the next four weeks: {{before}} now, {{after}} after.",
+      "day": "Day",
+      "now": "Now",
+      "after": "After",
+      "nothing": "Rest",
+      "run": {
+        "longRun": "Long run",
+        "hardRun": "Hard run",
+        "run": "Run"
+      },
+      "change": {
+        "move": "Move {{from}} to {{to}}",
+        "drop": "No lifting on {{from}}"
+      },
+      "reason": {
+        "legsOnLongRun": "Keeps heavy legs off the day of a long run.",
+        "legsBeforeLongRun": "Keeps heavy legs off the day before a long run.",
+        "legsBeforeHardRun": "Leaves more time between heavy legs and a hard run.",
+        "demandingDays": "Breaks up demanding days in a row.",
+        "noRestDay": "Leaves a rest day in the week.",
+        "room": "Makes room for the other changes."
+      },
+      "keeps": "Exercises, sets and weights stay the same.",
+      "pastWeeks": "Past weeks on this calendar will show the new days too.",
+      "rotates": "This plan runs its sessions in order, so each one lands on different weekdays over time.",
+      "apply": "Apply",
+      "notNow": "Not now",
+      "applied": "Your lifting days have changed.",
+      "undone": "Your lifting days are back as they were.",
+      "regenerationFailed": "Some planned Diary entries could not be updated. Save the plan again to fix that.",
+      "undo": "Undo",
+      "done": "Done",
+      "noPlan": "You have no active workout plan, so there are no lifting days to move.",
+      "clear": "Nothing clashes in the next four weeks.",
+      "noBetter": "No other lifting days would be better.",
+      "tryRunDays": "No other lifting days would be better. Different run days might help: you can change them in your training program.",
+      "noTrainingDays": "Choose the training days of {{plan}} first, so there are days to move.",
+      "changed": "Your training has changed since. Look for a better week again.",
+      "failed": "That did not work. Please try again."
     }
   },
   "trainingPrograms": {

@@ -18,7 +18,7 @@ export const RUN_PROGRAM_ACTIONS = [
   'realign_run_program',
 ] as const;
 
-const confirmedSchema = z
+export const confirmedSchema = z
   .boolean()
   .optional()
   .describe(
@@ -46,7 +46,7 @@ const WEEKDAYS: Record<string, number> = {
 };
 
 // A weekday as 0 (Sunday) to 6, or its English name or abbreviation.
-const weekdaySchema = z.preprocess((value) => {
+export const weekdaySchema = z.preprocess((value) => {
   if (typeof value === 'string') {
     const key = value.trim().toLowerCase();
     if (key in WEEKDAYS) return WEEKDAYS[key];
