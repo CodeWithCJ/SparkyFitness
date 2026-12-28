@@ -517,6 +517,11 @@ export const dailyScoresQueryKey = (date: string) =>
 export const dailyScoresRangeQueryKey = (start: string, end: string) =>
   [...dailyScoresRootQueryKey, 'range', start, end] as const;
 
+export const bodyBatteryStressRootQueryKey = ['bodyBatteryStress'] as const;
+
+export const bodyBatteryStressQueryKey = (date: string) =>
+  [...bodyBatteryStressRootQueryKey, date] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
@@ -691,6 +696,11 @@ export const routeGenerationCapabilitiesQueryKey = [
 
 /** One saved route with its points and cues. */
 export const routeQueryKey = (id: string) => ['routes', id] as const;
+
+/** "What affects me", for the features switched on. */
+export const insightsQueryKeyRoot = ['compare', 'insights'] as const;
+export const insightsQueryKey = (routines: boolean, mindfulness: boolean) =>
+  [...insightsQueryKeyRoot, routines, mindfulness] as const;
 
 /** One Compare answer: the two metrics, how they are paired, and the window. */
 export const compareQueryKey = (p: CompareParams) =>

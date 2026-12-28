@@ -103,7 +103,13 @@ export function buildWatchRunPlans(
 ): WatchRunPlanPayload[] {
   const plans: WatchRunPlanPayload[] = [];
   const { status } = program;
-  if (program.enabled && status?.workout && !status.finished) {
+  // The watch records runs and walks, so a ride is left off its list.
+  if (
+    program.enabled &&
+    status?.workout &&
+    !status.finished &&
+    status.program.activity !== 'ride'
+  ) {
     plans.push({
       id: status.program.id,
       name: names.program(status),

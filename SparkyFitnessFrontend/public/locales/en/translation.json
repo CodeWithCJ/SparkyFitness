@@ -6896,7 +6896,9 @@
       "avgHRBpm": "Avg HR (bpm)",
       "maxHRBpm": "Max HR (bpm)",
       "avgCadenceSpm": "Avg Cadence (spm)",
-      "maxCadenceSpm": "Max Cadence (spm)"
+      "maxCadenceSpm": "Max Cadence (spm)",
+      "avgCadenceRpm": "Avg Cadence (rpm)",
+      "maxCadenceRpm": "Max Cadence (rpm)"
     },
     "noMapDataAvailable": "No map data available.",
     "activityReport": {
@@ -6944,6 +6946,28 @@
       "groundContactMs": "Ground Contact Time (ms)",
       "verticalOscillationMm": "Vertical Oscillation (mm)",
       "strideLengthCm": "Stride Length (cm)",
+      "ridePower": {
+        "test": {
+          "title": "20-minute test",
+          "result": "Best 20 minutes of this ride: {{best}} W, which suggests a threshold power of {{watts}} W.",
+          "current": "This is your threshold power now.",
+          "use": "Use {{watts}} W",
+          "how": "How to do the test",
+          "needs": "This app cannot read a power meter itself. Record the ride on a watch or bike computer that does, then sync it.",
+          "warmUp": "Warm up: 15 to 20 minutes of easy riding, with a few short efforts.",
+          "effort": "Ride 20 minutes as hard as you can hold evenly, without stopping.",
+          "coolDown": "Cool down: 10 minutes or more of easy riding."
+        },
+        "title": "Cycling Power",
+        "intensity": "Intensity",
+        "wattsPerKg": "Average W/kg",
+        "threshold": "Threshold power (FTP)",
+        "setThreshold": "Set my threshold power",
+        "changeThreshold": "Change my threshold power",
+        "zonesBasisSet": "Zones from your threshold power of {{watts}} W.",
+        "zonesBasis": "Zones from a threshold power of {{watts}} W, estimated as 95% of your best 20 minutes in the last 90 days (ridden {{date}}).",
+        "noThreshold": "Power zones need your threshold power. Set it, or record a ride with 20 minutes of power."
+      },
       "runPower": {
         "title": "Running Power",
         "average": "Average",
@@ -7005,7 +7029,8 @@
       "weather": "Weather",
       "hrZonesMethod": "Zones: {{method}}. Changing your zone settings does not change past workouts.",
       "hrZonesMixed": "Zones were worked out with more than one method. Changing your zone settings does not change past workouts.",
-      "hrZonesDevice": "Zones set by your watch or device."
+      "hrZonesDevice": "Zones set by your watch or device.",
+      "rideCadenceRpm": "Cadence (rpm)"
     },
     "bodyBattery": "Body Battery",
     "charged": "Charged",
@@ -10212,6 +10237,18 @@
       "min": "{{durationMinutes}} min"
     },
     "cardio": {
+      "paceByZone": {
+        "title": "Pace by Heart Rate Zone",
+        "subtitle": "Your average pace each month at the same effort. Labelled warm-up, recovery and cool-down laps are left out.",
+        "zone2": "Zone 2 Easy Aerobic",
+        "zone3": "Zone 3 Tempo",
+        "faster_one": "Getting faster at the same effort ({{change}} over {{count}} month)",
+        "faster_other": "Getting faster at the same effort ({{change}} over {{count}} months)",
+        "slower_one": "Slower at the same effort ({{change}} over {{count}} month)",
+        "slower_other": "Slower at the same effort ({{change}} over {{count}} months)",
+        "steady_one": "Steady over {{count}} month",
+        "steady_other": "Steady over {{count}} months"
+      },
       "trends": {
         "title": "Running, last 12 weeks",
         "thisWeek": "This week",
@@ -11833,6 +11870,37 @@
       "lastNight": "last night {{value}} {{unit}}"
     }
   },
+  "bodyBatteryStress": {
+    "title": "Body Battery & Stress",
+    "chart": "Body Battery and stress through the day",
+    "hoursMinutes": "{{hours}}h {{minutes}}m",
+    "minutes": "{{minutes}}m",
+    "bodyBattery": "Body Battery",
+    "stress": "Stress",
+    "asOf": "At {{time}}",
+    "dayPeak": "The day's peak",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Average for the day",
+    "max": "Max {{value}}",
+    "factors": "What changed it",
+    "event": {
+      "sleep": "Sleep",
+      "nap": "Nap",
+      "workout": "Workout"
+    },
+    "level": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "band": {
+      "rest": "Rest",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
   "dailyScores": {
     "title": "Daily scores",
     "loadFailed": "Failed to load daily scores.",
@@ -12362,7 +12430,11 @@
       "cutOff_one": "{{count}} workout does not fit before your goal date.",
       "cutOff_other": "{{count}} workouts do not fit before your goal date.",
       "showAll_one": "Show {{count}}",
-      "showAll_other": "Show all {{count}}"
+      "showAll_other": "Show all {{count}}",
+      "noDaysRide_one": "{{count}} workout left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.",
+      "noDaysRide_other": "{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.",
+      "tooFarRide_one": "You are too far behind to catch up by skipping: {{count}} workout will not fit. Add ride days or move your goal date.",
+      "tooFarRide_other": "You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date."
     },
     "card": {
       "actionsHint": "Skip moves on without doing this workout. Start over goes back to the first workout.",
@@ -12398,7 +12470,16 @@
       "switchHint": "Follow a plan that builds up week by week.",
       "title": "Training program",
       "use": "Use a training program",
-      "week": "Week {{week}}"
+      "week": "Week {{week}}",
+      "pickRide": "Ride {{number}}",
+      "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Heart rate zone {{zone}}",
+      "rideDays": "Ride days",
+      "stepWarmup": "Warm up",
+      "stepCooldown": "Cool down",
+      "stepEasy": "Easy",
+      "stepTempo": "Tempo",
+      "stepHard": "Hard"
     },
     "custom": {
       "intro": "Plans you wrote or built in the mobile app. Start one to follow it like any program.",
@@ -12437,7 +12518,9 @@
       "hideWeeks": "Hide the weeks",
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
-      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
+      "outlineRide": "Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.",
+      "workoutRide": "Ride {{number}} · {{total}} min"
     },
     "programs": {
       "advancedMarathon": {
@@ -12544,6 +12627,16 @@
         "description": "Zone 2 base: ten weeks, four easy runs a week held to your Zone 2 heart rate (or the talk test), building time in zone with a long run of up to 70 minutes. For when you can run 30 minutes.",
         "name": "Zone 2 base (4 runs a week)",
         "structure": "Each week has two short runs, a middle run and a long run, all easy and held to Zone 2. Time in zone grows from 130 to 190 minutes a week, the long run from 40 to 70 minutes, and weeks 4 and 8 are lighter. Weeks 6, 7 and 9 end the first run with four relaxed strides. The middle run of weeks 4, 8 and 10 is a zone check."
+      },
+      "startRiding": {
+        "name": "Start riding",
+        "description": "Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.",
+        "structure": "Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter."
+      },
+      "buildEndurance": {
+        "name": "Build endurance",
+        "description": "Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.",
+        "structure": "Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts."
       }
     },
     "start": {
@@ -12562,10 +12655,75 @@
       "label": "{{name}} · {{workout}}",
       "number": "Workout {{number}}",
       "titleRun": "Week {{week}}, run {{run}}",
-      "titleWalk": "Week {{week}}, walk {{walk}}"
+      "titleWalk": "Week {{week}}, walk {{walk}}",
+      "titleRide": "Week {{week}}, ride {{ride}}"
     }
   },
   "compareReport": {
+    "insights": {
+      "title": "What affects me",
+      "back": "Back to What affects me",
+      "caveat": "These go together. That does not mean one causes the other.",
+      "nothing": "Nothing stands out in the last 90 days.",
+      "keepLogging": "Keep logging your sleep, mood and days. Patterns will show here.",
+      "daysWith": "Days you did it",
+      "daysWithout": "Days you didn't",
+      "sentence": "{{when}}, {{change}}.",
+      "sentenceNight": "{{when}}, {{change}} that night.",
+      "when": {
+        "routine": "On days you did {{name}}",
+        "meditated": "On days you meditated",
+        "caffeine": "On days with more caffeine",
+        "alcohol": "On days with more alcohol",
+        "trainingLoad": "On days with more training load",
+        "workoutMinutes": "On days with more workout time",
+        "steps": "On days with more steps",
+        "protein": "On days with more protein",
+        "bedtime": "After a later bedtime"
+      },
+      "change": {
+        "longer": "you slept {{amount}} min longer",
+        "shorter": "you slept {{amount}} min shorter",
+        "sleepScoreHigher": "your sleep score was {{amount}} points higher",
+        "sleepScoreLower": "your sleep score was {{amount}} points lower",
+        "hrvHigher": "your overnight HRV was {{amount}} ms higher",
+        "hrvLower": "your overnight HRV was {{amount}} ms lower",
+        "heartRateHigher": "your resting heart rate was {{amount}} bpm higher",
+        "heartRateLower": "your resting heart rate was {{amount}} bpm lower",
+        "moodHigher": "your mood was {{amount}} points higher",
+        "moodLower": "your mood was {{amount}} points lower",
+        "energyHigher": "your energy was {{amount}} points higher",
+        "energyLower": "your energy was {{amount}} points lower"
+      },
+      "counts": {
+        "yesNo": "{{withCount}} days with, {{withoutCount}} without.",
+        "bedtime": "{{withCount}} later nights, {{withoutCount}} earlier.",
+        "halves": "{{withCount}} higher days, {{withoutCount}} lower."
+      },
+      "value": {
+        "asleep": "{{hours}} h {{minutes}} min",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} bpm"
+      },
+      "needed": {
+        "with_other": "{{name}} needs {{count}} more days with it.",
+        "with_one": "{{name}} needs {{count}} more day with it.",
+        "without_other": "{{name}} needs {{count}} more days without it.",
+        "without_one": "{{name}} needs {{count}} more day without it.",
+        "days_other": "{{name}} needs {{count}} more days of data.",
+        "days_one": "{{name}} needs {{count}} more day of data."
+      },
+      "quickLog": {
+        "title": "Quick log",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "lateMeal": "Late meal",
+        "screenInBed": "Screen in bed",
+        "nap": "Nap",
+        "name": "Something to track",
+        "add": "Track"
+      }
+    },
     "loadFailed": "Couldn't load this comparison",
     "loading": "Loading comparison...",
     "onlyYourOwnData": "Compare shows only your own data",
@@ -15589,5 +15747,165 @@
       "templateNotFound": "That repeating plan was not found.",
       "generic": "The meal planner could not be changed."
     }
+  },
+  "share": {
+    "gradientStart": "Gradient start color",
+    "gradientEnd": "Gradient end color",
+    "period": {
+      "30": "30 days",
+      "90": "90 days",
+      "all": "All time",
+      "label": "Period"
+    },
+    "menu": {
+      "day": "This day",
+      "streak": "Logging streak",
+      "progress": "My progress",
+      "week": "Last 7 days"
+    },
+    "title": "Share",
+    "field": {
+      "percent": "Show as percent",
+      "trend": "Trend line",
+      "streak": "Logging streak",
+      "weight": "Actual weight",
+      "medication": "Medication name",
+      "dose": "Current dose",
+      "sets": "Exercises and sets",
+      "volume": "Total volume",
+      "records": "Personal records",
+      "calories": "Calories",
+      "heartRate": "Heart rate",
+      "notes": "Notes",
+      "route": "Route",
+      "trimRoute": "Hide start and end",
+      "pace": "Pace",
+      "elevation": "Elevation",
+      "previous": "Previous best",
+      "oneRepMax": "Estimated 1RM",
+      "bodyWeightRatio": "Body weight ratio",
+      "macros": "Macros",
+      "items": "What was in it",
+      "steps": "Steps",
+      "exercise": "Exercise time",
+      "scores": "Recovery, sleep and strain",
+      "chart": "Daily chart",
+      "workouts": "Workouts",
+      "protein": "Average protein",
+      "weightChange": "Weight change",
+      "calendar": "Calendar dots",
+      "best": "Best streak",
+      "dates": "Dates",
+      "weights": "Actual weights",
+      "distance": "Distance",
+      "topExercise": "Top exercise",
+      "cycleLength": "Average cycle length",
+      "periodLength": "Average period length",
+      "cycleDay": "Current cycle day",
+      "nextPeriod": "Estimated next period",
+      "ring": "Cycle ring (needs cycle length)",
+      "phase": "Current phase"
+    },
+    "size": {
+      "story": "Story",
+      "post": "Post",
+      "square": "Square",
+      "wide": "Wide",
+      "label": "Size"
+    },
+    "background": {
+      "dark": "Dark",
+      "light": "Light",
+      "photo": "My photo",
+      "transparent": "Transparent",
+      "label": "Background",
+      "color": "Color",
+      "gradient": "Gradient"
+    },
+    "failed": "Could not share",
+    "textCopied": "Text copied",
+    "description": "The picture is made in your browser. Nothing is sent until you share it.",
+    "loading": "Loading…",
+    "nothing": "There is nothing to share yet.",
+    "loadFailed": "Could not load the card.",
+    "retry": "Try again",
+    "choosePhoto": "Choose a photo",
+    "private": "Private detail",
+    "shareImage": "Share image",
+    "download": "Download",
+    "imageCopied": "Image copied",
+    "copyImage": "Copy image",
+    "copyText": "Copy text",
+    "postToSocial": "Post to Social",
+    "card": {
+      "time": "Time",
+      "volume": "Volume",
+      "records": "Records",
+      "calories": "Calories",
+      "heartRate": "Avg heart rate",
+      "distance": "Distance",
+      "pace": "Pace",
+      "climb": "Climb",
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "steps": "Steps",
+      "exercise": "Exercise",
+      "recovery": "Recovery",
+      "sleep": "Sleep",
+      "strain": "Strain",
+      "workouts": "Workouts",
+      "avgProtein": "Avg protein",
+      "weight": "Weight",
+      "weightChange": "Weight change",
+      "currentWeight": "Weight now",
+      "medication": "Medication",
+      "dose": "Dose",
+      "daysLogged": "Day logging streak",
+      "daysInARow": "days logged in a row",
+      "bestStreak": "Best streak",
+      "streakTitle": "On a roll",
+      "progressTitle": "My progress",
+      "sinceStart": "change in this period",
+      "dayTitle": "My day",
+      "weekTitle": "My week",
+      "recordTitle": "Personal record",
+      "previousBest": "Before",
+      "oneRepMax": "Est. 1RM",
+      "bodyWeightRatio": "Body weight",
+      "yearSubtitle": "Year in Review",
+      "lifted": "Lifted",
+      "covered": "Covered",
+      "topExercise": "Top exercise",
+      "minutes": "{{minutes}} min",
+      "weekNumber": "Week {{week}}",
+      "yearTitle": "My {{year}}",
+      "photosTitle_one": "{{count}} week",
+      "photosTitle_other": "{{count}} weeks",
+      "setsCount_one": "{{count}} set",
+      "setsCount_other": "{{count}} sets",
+      "cycleTitle": "My cycle",
+      "avgCycle": "Average cycle",
+      "avgPeriod": "Average period",
+      "cycleDay": "Cycle day",
+      "nextPeriod": "Next period (estimate)",
+      "discreetTitle": "My wellness",
+      "discreetAvgPeriod": "Average phase",
+      "discreetNextPeriod": "Next expected",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "phase": "Phase",
+      "phaseMenstrual": "Period",
+      "phaseFollicular": "Follicular",
+      "phaseFertile": "Fertile window (estimate)",
+      "phaseOvulation": "Ovulation (estimate)",
+      "phaseLuteal": "Luteal",
+      "discreetAvgCycle": "Average length",
+      "discreetCycleDay": "Day"
+    },
+    "customColor": "Custom color",
+    "chooseDetail": "Turn on what you want to share.",
+    "showAll": "Show all",
+    "postDetails": "Post diary details"
   }
 }

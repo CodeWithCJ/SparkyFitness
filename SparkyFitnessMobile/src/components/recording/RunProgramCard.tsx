@@ -74,6 +74,14 @@ export function programName(t: TFunction, id: string): string {
       return t('recordActivity.program.name.fiveToTenK', {
         defaultValue: '5K to 10K',
       });
+    case 'startRiding':
+      return t('recordActivity.program.name.startRiding', {
+        defaultValue: 'Start riding',
+      });
+    case 'buildEndurance':
+      return t('recordActivity.program.name.buildEndurance', {
+        defaultValue: 'Build endurance',
+      });
     case 'zone2Base':
       return t('recordActivity.program.name.zone2Base', {
         defaultValue: 'Zone 2 base',
@@ -154,6 +162,16 @@ export function programName(t: TFunction, id: string): string {
 /** A sentence on who a program is for and what it does. */
 export function programDescription(t: TFunction, id: string): string {
   switch (id) {
+    case 'startRiding':
+      return t('recordActivity.program.startRidingDescription', {
+        defaultValue:
+          'Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.',
+      });
+    case 'buildEndurance':
+      return t('recordActivity.program.buildEnduranceDescription', {
+        defaultValue:
+          'Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.',
+      });
     case 'walkFit':
       return t('recordActivity.program.walkFitDescription', {
         defaultValue:
@@ -271,6 +289,13 @@ export function workoutTitle(
   workout: ProgramWorkout
 ): string {
   if (program.custom) return customWorkoutTitle(t, workout);
+  if (program.activity === 'ride') {
+    return t('runPrograms.detail.workoutTitleRide', {
+      week: workout.week + 1,
+      ride: workout.day + 1,
+      defaultValue: 'Week {{week}}, ride {{ride}}',
+    });
+  }
   if (program.activity === 'walk') {
     return t('runPrograms.detail.workoutTitleWalk', {
       week: workout.week + 1,
@@ -297,6 +322,14 @@ export function programWorkoutLabel(
       name: programTitle(t, status.program),
       workout: customWorkoutTitle(t, workout),
       defaultValue: '{{name}} · {{workout}}',
+    });
+  }
+  if (status.program.activity === 'ride') {
+    return t('recordActivity.program.workoutLabelRide', {
+      name: programTitle(t, status.program),
+      week: workout.week + 1,
+      ride: workout.day + 1,
+      defaultValue: '{{name}} · Week {{week}}, ride {{ride}}',
     });
   }
   if (status.program.activity === 'walk') {
@@ -368,19 +401,26 @@ export function workoutPickerSections(
               mark: index < status.done ? '✓ ' : '',
               defaultValue: '{{mark}}{{title}} · {{minutes}} min',
             })
-          : status.program.activity === 'walk'
-            ? t('recordActivity.program.pickOptionWalk', {
-                walk: workout.day + 1,
+          : status.program.activity === 'ride'
+            ? t('recordActivity.program.pickOptionRide', {
+                ride: workout.day + 1,
                 minutes: workoutMinutes(status.program, workout.plan),
                 mark: index < status.done ? '✓ ' : '',
-                defaultValue: '{{mark}}Walk {{walk}} · {{minutes}} min',
+                defaultValue: '{{mark}}Ride {{ride}} · {{minutes}} min',
               })
-            : t('recordActivity.program.pickOption', {
-                run: workout.day + 1,
-                minutes: workoutMinutes(status.program, workout.plan),
-                mark: index < status.done ? '✓ ' : '',
-                defaultValue: '{{mark}}Run {{run}} · {{minutes}} min',
-              }),
+            : status.program.activity === 'walk'
+              ? t('recordActivity.program.pickOptionWalk', {
+                  walk: workout.day + 1,
+                  minutes: workoutMinutes(status.program, workout.plan),
+                  mark: index < status.done ? '✓ ' : '',
+                  defaultValue: '{{mark}}Walk {{walk}} · {{minutes}} min',
+                })
+              : t('recordActivity.program.pickOption', {
+                  run: workout.day + 1,
+                  minutes: workoutMinutes(status.program, workout.plan),
+                  mark: index < status.done ? '✓ ' : '',
+                  defaultValue: '{{mark}}Run {{run}} · {{minutes}} min',
+                }),
         value: index,
       })),
   }));
@@ -531,19 +571,26 @@ const RunProgramCard: React.FC<Props> = ({
             const outline = programOutline(program);
             return (
               <Text className="text-text-secondary text-xs mt-2">
-                {program.activity === 'walk'
-                  ? t('recordActivity.program.outlineWalk', {
+                {program.activity === 'ride'
+                  ? t('recordActivity.program.outlineRide', {
                       weekOne: outline.firstWeek.join(', '),
                       peak: outline.peakRunMinutes,
                       defaultValue:
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                        'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
                     })
-                  : t('recordActivity.program.outline', {
-                      weekOne: outline.firstWeek.join(', '),
-                      peak: outline.peakRunMinutes,
-                      defaultValue:
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
-                    })}
+                  : program.activity === 'walk'
+                    ? t('recordActivity.program.outlineWalk', {
+                        weekOne: outline.firstWeek.join(', '),
+                        peak: outline.peakRunMinutes,
+                        defaultValue:
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                      })
+                    : t('recordActivity.program.outline', {
+                        weekOne: outline.firstWeek.join(', '),
+                        peak: outline.peakRunMinutes,
+                        defaultValue:
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
+                      })}
               </Text>
             );
           })()}
@@ -718,7 +765,7 @@ const RunProgramCard: React.FC<Props> = ({
                   className="text-text-muted text-xs text-center"
                   numberOfLines={1}
                 >
-                  {workoutFocusLabel(t, focus.focus)}
+                  {workoutFocusLabel(t, focus.focus, status.program.activity)}
                 </Text>
               </>
             ) : null}

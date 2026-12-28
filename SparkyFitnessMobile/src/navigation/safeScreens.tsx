@@ -189,6 +189,7 @@ import MeasurementsReportScreen from '../screens/MeasurementsReportScreen';
 import ReportsSettingsScreen from '../screens/ReportsSettingsScreen';
 import CardioSessionScreen from '../screens/CardioSessionScreen';
 import ActivityShareScreen from '../screens/ActivityShareScreen';
+import ShareCardScreen from '../screens/ShareCardScreen';
 import RecordActivityScreen from '../screens/RecordActivityScreen';
 import RunSummaryScreen from '../screens/RunSummaryScreen';
 import FamilyMembersScreen from '../screens/FamilyMembersScreen';
@@ -378,6 +379,7 @@ export const SafeYearInReview = withErrorBoundary(YearInReviewScreen, 'YearInRev
 export const SafeCustomReportEdit = withErrorBoundary(CustomReportEditScreen, 'CustomReportEdit', { canGoBack: true });
 export const SafeRunSummary = withErrorBoundary(RunSummaryScreen, 'RunSummary', { canGoBack: true });
 export const SafeCardioSession = withErrorBoundary(CardioSessionScreen, 'CardioSession', { canGoBack: true });
+export const SafeShareCard = withErrorBoundary(ShareCardScreen, 'ShareCard', { canGoBack: true });
 export const SafeActivityShare = withErrorBoundary(ActivityShareScreen, 'ActivityShare', { canGoBack: true });
 export const SafeFamilyMembers = withErrorBoundary(FamilyMembersScreen, 'FamilyMembers', { canGoBack: true });
 export const SafeFamilyDiary = withErrorBoundary(FamilyDiaryScreen, 'FamilyDiary', { canGoBack: true });

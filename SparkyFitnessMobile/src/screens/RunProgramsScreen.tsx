@@ -308,7 +308,9 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     </View>
   );
 
-  const fitnessPanel = (
+  // Fitness tests, running goals and race paces are about running.
+  const riding = status?.program.activity === 'ride';
+  const fitnessPanel = riding ? null : (
     <FitnessTestPanel
       compact={Boolean(status)}
       today={today}
@@ -326,26 +328,28 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
     enabled &&
     realignIsOffered(realignOutcomeFor(program, today));
 
-  const goalsCard = goals.data ? (
-    <RunGoalsCard
-      data={goals.data}
-      distanceUnit={goals.distanceUnit}
-      today={accountToday}
-      saving={goals.isSaving}
-      onSave={goals.save}
-    />
-  ) : null;
+  const goalsCard =
+    goals.data && !riding ? (
+      <RunGoalsCard
+        data={goals.data}
+        distanceUnit={goals.distanceUnit}
+        today={accountToday}
+        saving={goals.isSaving}
+        onSave={goals.save}
+      />
+    ) : null;
 
-  const goalTiles = goals.data ? (
-    <RunGoalsCard
-      data={goals.data}
-      distanceUnit={goals.distanceUnit}
-      today={accountToday}
-      saving={goals.isSaving}
-      onSave={goals.save}
-      layout="tiles"
-    />
-  ) : null;
+  const goalTiles =
+    goals.data && !riding ? (
+      <RunGoalsCard
+        data={goals.data}
+        distanceUnit={goals.distanceUnit}
+        today={accountToday}
+        saving={goals.isSaving}
+        onSave={goals.save}
+        layout="tiles"
+      />
+    ) : null;
 
   const seasonEntry = (
     <SeasonPlanEntryCard
@@ -425,14 +429,16 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
             onOpenCalendar={() => navigation.navigate('TrainingCalendar')}
             onBrowse={() => navigation.navigate('RunProgramBrowse')}
             onCustomize={
-              status.program.custom
+              status.program.custom || status.program.activity === 'ride'
                 ? undefined
                 : () =>
                     navigation.navigate('RunProgramEdit', {
                       fromProgramId: status.program.id,
                     })
             }
-            onOpenPaces={() => navigation.navigate('FitnessTest')}
+            onOpenPaces={
+              riding ? undefined : () => navigation.navigate('FitnessTest')
+            }
             onChooseProgram={chooseProgram}
             onPickWorkout={(index) => change(() => setProgramPosition(index))}
             onSkip={() => change(skipProgramWorkout)}
@@ -446,20 +452,22 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
         <RunProgramGuide
           programId={status.program.custom ? undefined : storedId}
         />
-        <PaceReferenceCard
-          collapsible
-          race={paceReferenceRace}
-          overriddenByTest={latestTest !== null}
-          onSave={setPaceReferenceRace}
-          watch={
-            Platform.OS === 'ios' || Platform.OS === 'android'
-              ? {
-                  value: paceReferenceOnWatch,
-                  onChange: setPaceReferenceOnWatch,
-                }
-              : undefined
-          }
-        />
+        {riding ? null : (
+          <PaceReferenceCard
+            collapsible
+            race={paceReferenceRace}
+            overriddenByTest={latestTest !== null}
+            onSave={setPaceReferenceRace}
+            watch={
+              Platform.OS === 'ios' || Platform.OS === 'android'
+                ? {
+                    value: paceReferenceOnWatch,
+                    onChange: setPaceReferenceOnWatch,
+                  }
+                : undefined
+            }
+          />
+        )}
         {yourPlans}
       </>
     );
@@ -493,21 +501,23 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
                     {t('runPrograms.start', { defaultValue: 'Start program' })}
                   </Button>
                 </View>
-                <View className="mt-2">
-                  <Button
-                    variant="ghost"
-                    onPress={() =>
-                      navigation.navigate('RunProgramEdit', {
-                        fromProgramId: program.id,
-                      })
-                    }
-                    testID={`customize-${program.id}`}
-                  >
-                    {t('runPrograms.custom.customize', {
-                      defaultValue: 'Customize this program',
-                    })}
-                  </Button>
-                </View>
+                {program.activity === 'ride' ? null : (
+                  <View className="mt-2">
+                    <Button
+                      variant="ghost"
+                      onPress={() =>
+                        navigation.navigate('RunProgramEdit', {
+                          fromProgramId: program.id,
+                        })
+                      }
+                      testID={`customize-${program.id}`}
+                    >
+                      {t('runPrograms.custom.customize', {
+                        defaultValue: 'Customize this program',
+                      })}
+                    </Button>
+                  </View>
+                )}
               </>
             )}
           />

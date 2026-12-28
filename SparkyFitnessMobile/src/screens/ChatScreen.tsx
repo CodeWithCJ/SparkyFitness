@@ -195,8 +195,8 @@ function useSparkyChatRuntime({
   serverConfig: ServerConfig;
   onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
   settledTurnId?: string;
-  serviceConfigId: string;
-  conversationId: string;
+  serviceConfigId: string | null;
+  conversationId: string | null;
   /** The coach whose thread this is; null is the main Sparky chat. */
   coachId: string | null;
   initialMessages: InitialMessages;
@@ -299,8 +299,10 @@ function MessageBubble({
   role,
   onOpenLightbox,
   onClearChat,
+  readOnly,
 }: {
   onClearChat: () => void;
+  readOnly: boolean;
   role: MessageRole;
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
@@ -419,9 +421,11 @@ function MessageBubble({
                 )
               }
               renderToolCall={({ part }) => {
-                if (part.approval) return <ApprovalCard part={part} />;
+                if (part.approval) {
+                  return <ApprovalCard part={part} readOnly={readOnly} />;
+                }
                 if (part.toolName === ASK_USER_TOOL_NAME) {
-                  return <AskUserToolCard part={part} />;
+                  return <AskUserToolCard part={part} readOnly={readOnly} />;
                 }
                 const mealEstimate = readMealEstimateToolResult(part);
                 return mealEstimate ? (
@@ -461,10 +465,10 @@ function MessageBubble({
         {/* Actions appear under every settled (non-running) assistant message:
             Copy on all of them, Retry only on the latest non-coach reply (a
             coach message answers a check-in, so asking the model to redo it
-            makes no sense). */}
+            makes no sense), and only with a provider to answer it. */}
         <MessagePrimitive.If running={false}>
           <View className="flex-row gap-4 mt-1.5 ml-1">
-            {!isCoachMessage && (
+            {!isCoachMessage && !readOnly && (
               <MessagePrimitive.If last>
                 <ActionBarPrimitive.Reload>
                   <View className="flex-row items-center gap-1">
@@ -1321,7 +1325,6 @@ function RunningReporter({
   return null;
 }
 
-/** The live thread. Only mounted once baseUrl + serviceConfigId are known. */
 function getLocalizedSuggestionLabel(
   t: TranslateFn,
   labelKey: string,
@@ -1349,6 +1352,10 @@ function getLocalizedSuggestionLabel(
   }
 }
 
+/**
+ * The live thread. Only mounted once the server is known, and the AI provider
+ * too unless it is a coach's thread, which can be read without one.
+ */
 function ChatThread({
   connectComposer,
   serverConfig,
@@ -1359,21 +1366,24 @@ function ChatThread({
   voiceInputEnabled,
   conversationId,
   coachId,
+  readOnly,
   initialMessages,
   onRunningChange,
   autoFocusReady,
   onClearChat,
 }: {
   coachId: string | null;
+  /** No AI provider: coach messages can be read but not answered. */
+  readOnly: boolean;
   connectComposer: ConnectComposer;
   onClearChat: () => void;
   serverConfig: ServerConfig;
   onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
   settledTurnId?: string;
-  serviceConfigId: string;
+  serviceConfigId: string | null;
   voiceServiceConfigId?: string | null;
   voiceInputEnabled: boolean;
-  conversationId: string;
+  conversationId: string | null;
   initialMessages: InitialMessages;
   onRunningChange: (running: boolean) => void;
   autoFocusReady: boolean;
@@ -1464,38 +1474,40 @@ function ChatThread({
       <RunningReporter onRunningChange={handleRunningChange} />
       <ThreadPrimitive.Root style={{ flex: 1 }}>
         <View style={{ flex: 1 }}>
-          <ThreadPrimitive.Empty>
-            <View className="flex-1 items-center justify-center p-8">
-              <Text className="text-text-muted text-center text-base mb-6">
-                {t('chat.emptyPrompt', {
-                  defaultValue:
-                    'Ask Sparky anything about your nutrition, exercise, or goals.',
-                })}
-              </Text>
-              {/* ThreadPrimitive.Suggestion IS the Pressable, so its child must be a
-                  non-touchable styled View (nested pressables swallow touches). */}
-              <View className="w-full gap-2">
-                {CHAT_SUGGESTIONS.map((suggestion) => (
-                  <ThreadPrimitive.Suggestion
-                    key={suggestion.prompt}
-                    prompt={suggestion.prompt}
-                    send
-                    clearComposer
-                  >
-                    <View className="bg-surface border border-border-subtle rounded-2xl px-4 py-3">
-                      <Text className="text-text-primary text-sm text-center">
-                        {getLocalizedSuggestionLabel(
-                          t,
-                          suggestion.labelKey,
-                          suggestion.defaultLabel
-                        )}
-                      </Text>
-                    </View>
-                  </ThreadPrimitive.Suggestion>
-                ))}
+          {!readOnly && (
+            <ThreadPrimitive.Empty>
+              <View className="flex-1 items-center justify-center p-8">
+                <Text className="text-text-muted text-center text-base mb-6">
+                  {t('chat.emptyPrompt', {
+                    defaultValue:
+                      'Ask Sparky anything about your nutrition, exercise, or goals.',
+                  })}
+                </Text>
+                {/* ThreadPrimitive.Suggestion IS the Pressable, so its child must be a
+                    non-touchable styled View (nested pressables swallow touches). */}
+                <View className="w-full gap-2">
+                  {CHAT_SUGGESTIONS.map((suggestion) => (
+                    <ThreadPrimitive.Suggestion
+                      key={suggestion.prompt}
+                      prompt={suggestion.prompt}
+                      send
+                      clearComposer
+                    >
+                      <View className="bg-surface border border-border-subtle rounded-2xl px-4 py-3">
+                        <Text className="text-text-primary text-sm text-center">
+                          {getLocalizedSuggestionLabel(
+                            t,
+                            suggestion.labelKey,
+                            suggestion.defaultLabel
+                          )}
+                        </Text>
+                      </View>
+                    </ThreadPrimitive.Suggestion>
+                  ))}
+                </View>
               </View>
-            </View>
-          </ThreadPrimitive.Empty>
+            </ThreadPrimitive.Empty>
+          )}
 
           <ThreadMessages
             ref={messagesRef}
@@ -1511,20 +1523,30 @@ function ChatThread({
                 role={message.role}
                 onClearChat={onClearChat}
                 onOpenLightbox={openLightbox}
+                readOnly={readOnly}
               />
             )}
           </ThreadMessages>
         </View>
 
-        <Composer
-          connectComposer={connectComposer}
-          onStop={stop}
-          key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
-          autoFocusReady={autoFocusReady}
-          voiceServiceConfigId={voiceServiceConfigId}
-          voiceInputEnabled={voiceInputEnabled}
-          onOpenLightbox={openLightbox}
-        />
+        {readOnly ? (
+          <Text className="text-text-secondary text-sm border-t border-border-subtle px-4 py-3">
+            {t('coaches.thread.readOnly', {
+              defaultValue:
+                'Add an AI provider in Settings to reply to your coaches.',
+            })}
+          </Text>
+        ) : (
+          <Composer
+            connectComposer={connectComposer}
+            onStop={stop}
+            key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
+            autoFocusReady={autoFocusReady}
+            voiceServiceConfigId={voiceServiceConfigId}
+            voiceInputEnabled={voiceInputEnabled}
+            onOpenLightbox={openLightbox}
+          />
+        )}
       </ThreadPrimitive.Root>
       <ImageLightbox
         {...lightboxProps}
@@ -1666,22 +1688,51 @@ export default function ChatScreen({
 
   // Clearing needs only an authenticated server, not an active AI provider.
   const { mutate: markCoachRead } = useMarkCoachThreadRead();
-  const { data: historyData, isLoading: loadingHistory } = useChatHistory({
+  const {
+    data: historyData,
+    isLoading: loadingHistory,
+    refetch: refetchHistory,
+  } = useChatHistory({
     enabled: !!baseUrl,
     coachId,
   });
 
-  // A coach's thread is read once it is opened, and a thread switch starts
-  // from that thread's own history, not a turn recovered in another one.
-  useEffect(() => {
-    if (coachId) markCoachRead(coachId);
-  }, [coachId, markCoachRead]);
   // A turn recovered in another thread is not this one's history.
   const restoredHere =
     restoredHistory?.coachId === coachId ? restoredHistory : undefined;
   const initialMessages = restoredHere?.messages ?? historyData ?? [];
 
   const serviceConfigId = setting?.id ?? null;
+  // Without a provider a coach's messages can still be read, not answered.
+  const readOnly = !!coachId && !serviceConfigId;
+  const conversationReady =
+    readOnly ||
+    (!!chatConversationId && chatConversationServiceId === serviceConfigId);
+
+  // A coach's thread is read once its messages are on screen, not while they
+  // load or after loading them failed.
+  const threadShown =
+    !loadingConfig &&
+    !loadingSetting &&
+    !loadingHistory &&
+    !!serverConfig &&
+    conversationReady &&
+    historyData !== undefined;
+  // Only up to the newest message the thread opened with: a later one is not on
+  // screen, even when a refetch brings it in.
+  const newestLoadedId = historyData?.at(-1)?.id;
+  const markedCoachId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!coachId || !threadShown) {
+      markedCoachId.current = null;
+      return;
+    }
+    if (markedCoachId.current === coachId) return;
+    markedCoachId.current = coachId;
+    if (newestLoadedId) {
+      markCoachRead({ coachId, upToMessageId: newestLoadedId });
+    }
+  }, [coachId, threadShown, newestLoadedId, markCoachRead]);
 
   useEffect(() => {
     if (!serviceConfigId) return;
@@ -1812,23 +1863,40 @@ export default function ChatScreen({
                 'No active server config. Set one up in Settings first.',
             })}
           />
-        ) : !serviceConfigId ? (
+        ) : !serviceConfigId && !readOnly ? (
           <Centered
             text={t('chat.noProvider', {
               defaultValue:
                 'No active AI provider. Configure one in the web app first.',
             })}
           />
-        ) : !chatConversationId ||
-          chatConversationServiceId !== serviceConfigId ? (
+        ) : !conversationReady ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
+          </View>
+        ) : readOnly && historyData === undefined ? (
+          <View className="flex-1 items-center justify-center gap-4 p-8">
+            <Text className="text-text-muted text-center text-base">
+              {t('chat.errorRetry', {
+                defaultValue: 'Something went wrong. Tap retry to try again.',
+              })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refetchHistory()}
+              className="rounded-lg border border-border-subtle bg-surface px-4 py-2 active:opacity-70"
+            >
+              <Text className="text-text-primary text-sm font-semibold">
+                {t('chat.retry', { defaultValue: 'Retry' })}
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <ChatThread
             connectComposer={connectComposer}
             key={`${threadKey}:${coachId ?? ''}`}
             coachId={coachId}
+            readOnly={readOnly}
             serverConfig={serverConfig}
             onRecovered={onRecovered}
             settledTurnId={restoredHere?.turnId}

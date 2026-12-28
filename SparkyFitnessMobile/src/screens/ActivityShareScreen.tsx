@@ -1,18 +1,31 @@
 import React, { useRef, useState } from 'react';
+import {
+  useShareUnits,
+  useShareWords,
+} from '../components/share/useShareWords';
+import { addLog } from '../services/LogService';
 import { useTranslation } from 'react-i18next';
 import {
   Pressable,
   ScrollView,
+  Share,
   Text,
   TextInput,
   View,
   useWindowDimensions,
   type ViewInstance,
 } from 'react-native';
+import Switch from '../components/ui/Switch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
-import { pointsWithCoordinates } from '@workspace/shared';
+import {
+  buildCardioCard,
+  pointsWithCoordinates,
+  shareCardToText,
+  withShareBrand,
+  trimRouteEnds,
+} from '@workspace/shared';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useWorkoutRoute } from '../hooks/useCardioSessionDetail';
 import { getAppLocale } from '../localization';
@@ -93,6 +106,9 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   const [color, setColor] = useState<string>(DEFAULT_SHARE_COLOR);
   const [hexText, setHexText] = useState<string>(DEFAULT_SHARE_COLOR);
   const [sharing, setSharing] = useState(false);
+  const [trim, setTrim] = useState(true);
+  const units = useShareUnits();
+  const words = useShareWords();
 
   const header = useScreenHeader({
     title: t('activityShare.title', { defaultValue: 'Share Activity' }),
@@ -101,7 +117,12 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   });
 
   const routeQuery = useWorkoutRoute(session.id);
-  const points = pointsWithCoordinates(routeQuery.data?.points ?? []);
+  const allPoints = pointsWithCoordinates(routeQuery.data?.points ?? []);
+  // Where someone starts and ends is usually home, so those are cut unless
+  // the person asks for the whole track.
+  const points = trim
+    ? trimRouteEnds(allPoints).map((p) => ({ ...p, t: '' }))
+    : allPoints;
   const temperatureUnit = useTemperatureUnit();
   const energyUnit = useEnergyUnit();
   const stats = sessionStats(
@@ -159,6 +180,30 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
     } finally {
       setSharing(false);
     }
+  };
+
+  const shareText = () => {
+    const card = shareCardToText(
+      buildCardioCard(
+        {
+          name: session.exerciseName,
+          date: dateText,
+          durationMinutes: session.durationMinutes,
+          distanceKm: session.distanceMeters
+            ? session.distanceMeters / 1000
+            : null,
+          avgHeartRate: null,
+          calories: null,
+        },
+        { on: { pace: true }, units, words }
+      )
+    );
+    const message = withShareBrand(card);
+    Share.share({ message, title: session.exerciseName }).catch(
+      (error: unknown) => {
+        addLog('Failed to share activity text', 'WARNING', [String(error)]);
+      }
+    );
   };
 
   return (
@@ -323,6 +368,31 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
             className="bg-raised text-text-primary rounded-xl px-4 py-3 text-base"
           />
         </View>
+
+        <View className="min-h-11 flex-row items-center justify-between mb-3">
+          <Text className="flex-1 text-sm text-text-primary">
+            {t('share.field.trimRoute', {
+              defaultValue: 'Hide start and end',
+            })}
+          </Text>
+          <Switch
+            testID="share-trim-route"
+            accessibilityLabel={t('share.field.trimRoute', {
+              defaultValue: 'Hide start and end',
+            })}
+            value={trim}
+            onValueChange={setTrim}
+          />
+        </View>
+
+        <Button
+          variant="secondary"
+          className="py-3 items-center mb-2"
+          testID="share-activity-text"
+          onPress={shareText}
+        >
+          {t('share.shareText', { defaultValue: 'Share text' })}
+        </Button>
 
         <Button
           variant="primary"

@@ -27,3 +27,20 @@ export function loggingStreak(
   }
   return streak;
 }
+
+/** The longest run of consecutive logged days up to `today`, newest first. */
+export function longestLoggingStreak(
+  daysNewestFirst: readonly string[],
+  today: string
+): number {
+  let longest = 0;
+  let run = 0;
+  let previous: string | null = null;
+  for (const day of daysNewestFirst) {
+    if (day > today) continue;
+    run = previous !== null && day === addDays(previous, -1) ? run + 1 : 1;
+    longest = Math.max(longest, run);
+    previous = day;
+  }
+  return longest;
+}

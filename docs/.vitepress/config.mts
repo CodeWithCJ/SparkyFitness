@@ -79,6 +79,7 @@ export default defineConfig({
           { text: 'Immunizations', link: '/features/immunizations' },
           { text: 'Challenges', link: '/features/challenges' },
           { text: 'Social', link: '/features/social' },
+          { text: 'Share Cards', link: '/features/share-cards' },
           { text: 'AI Nutrition Assistant', link: '/features/ai-assistant' },
           { text: 'AI Coaches', link: '/features/ai-coaches' },
           { text: 'Daily Scores', link: '/features/daily-scores' },
@@ -298,6 +299,7 @@ export default defineConfig({
           items: [
             { text: 'Challenges', link: '/features/challenges' },
             { text: 'Social', link: '/features/social' },
+            { text: 'Share Cards', link: '/features/share-cards' },
           ],
         },
         {

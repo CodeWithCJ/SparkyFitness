@@ -56,7 +56,7 @@ type Props = RootStackScreenProps<'SocialComposer'>;
 
 /** Writes a new post, re-shares one, or edits one. */
 const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { share, repostOf, editing } = route.params ?? {};
+  const { share, repostOf, editing, initialPhotos } = route.params ?? {};
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [muted, accent] = useCSSVariable([
@@ -79,7 +79,7 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
   const [place, setPlace] = useState<string | null>(
     editing?.place?.name ?? null
   );
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<string[]>(initialPhotos ?? []);
   const [source, setSource] = useState<SocialShareSource | null>(share ?? null);
   const [show, setShow] = useState<SocialShowChoices>(() =>
     share ? defaultShowChoices(share.kind) : {}
@@ -287,8 +287,21 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     show_route: t('social.composer.showRoute', {
       defaultValue: 'Route map (ends trimmed)',
     }),
-    show_calories: t('social.composer.showCalories', {
-      defaultValue: 'Calories burned',
+    // A day's calories are what was eaten; a workout's are what it burned.
+    show_calories:
+      source?.kind === 'day'
+        ? t('social.composer.showCaloriesConsumed', {
+            defaultValue: 'Calories consumed',
+          })
+        : t('social.composer.showCalories', {
+            defaultValue: 'Calories burned',
+          }),
+    show_macros: t('social.composer.showMacros', { defaultValue: 'Macros' }),
+    show_exercise: t('social.composer.showExercise', {
+      defaultValue: 'Exercise',
+    }),
+    show_body_weight: t('social.composer.showBodyWeight', {
+      defaultValue: 'Body weight',
     }),
     show_heart_rate: t('social.composer.showHeartRate', {
       defaultValue: 'Average heart rate',

@@ -1,5 +1,7 @@
 import {
   requestAuthorization,
+  authorizationStatusFor,
+  type ObjectTypeIdentifier,
   getRequestStatusForAuthorization,
   AuthorizationRequestStatus,
   queryQuantitySamples,
@@ -50,11 +52,16 @@ import {
   isOwnWrittenBodySample,
   isOwnWrittenVo2Sample,
 } from './dataTransformation';
-import { DIETARY_WRITE_IDENTIFIERS } from './writebackMappers';
+import { WRITEBACK_METRICS } from '../../WritebackMetrics';
+import {
+  DIETARY_ENERGY_IDENTIFIER,
+  DIETARY_WRITE_IDENTIFIERS,
+} from './writebackMappers';
 import {
   EXERCISE_FILTER_OWN_PREF,
   EXERCISE_WRITTEN_QUANTITY_TYPES,
   exerciseWriteTypes,
+  WORKOUT_TYPE,
 } from './exerciseWriteback';
 import { loadHealthPreference } from './preferences';
 import {
@@ -522,6 +529,22 @@ export const hasUnrequestedHealthPermissions = async (
   }
 };
 
+// Read authorization is private. For writes HealthKit exposes the actual
+// grant. Match the writer's gate, including optional workout and food types.
+const canShare = (type: string) =>
+  authorizationStatusFor(type as ObjectTypeIdentifier) === 2;
+export function hasWriteGrant(permission: PermissionRequest): boolean {
+  if (permission.recordType === 'Nutrition')
+    return canShare(DIETARY_ENERGY_IDENTIFIER);
+  if (
+    permission.recordType === 'ExerciseSession' ||
+    permission.recordType === 'Workout'
+  )
+    return canShare('HKWorkoutTypeIdentifier');
+  const { toShare } = healthKitAuthorizationTypes([permission]);
+  return toShare.length > 0 && toShare.every(canShare);
+}
+
 export const requestHealthPermissions = async (
   permissionsToRequest: PermissionRequest[],
   options?: { requireMedicationGrant?: boolean }
@@ -610,14 +633,28 @@ export const requestHealthPermissions = async (
     return true;
   }
 
-  // Exactly what we hand HealthKit, per direction. This is the record that separates
-  // "the request never reached HealthKit" from "it did and the grant did not stick".
-  addLog('[HealthKitService] Requesting HealthKit authorization', 'INFO', [
-    `toRead (${toRead.length}): ${toRead.join(', ') || '(none)'}`,
-    `toShare (${toShare.length}): ${toShare.join(', ') || '(none)'}`,
-  ]);
-
   try {
+    // OS grants span profiles. Preserve only already authorized native types:
+    // expanding a previous profile's Nutrition switch could ask for denied nutrients.
+    const candidates = healthKitAuthorizationTypes(
+      WRITEBACK_METRICS.map((metric) => metric.permission)
+    ).toShare;
+    for (const type of candidates) {
+      if (!toShare.includes(type) && canShare(type)) toShare.push(type);
+    }
+
+    // A retained workout grant still needs the overlap check, even when
+    // this profile only requested an unrelated metric. No route or telemetry.
+    if (toShare.includes(WORKOUT_TYPE) && !toRead.includes(WORKOUT_TYPE))
+      toRead.push(WORKOUT_TYPE);
+
+    // Exactly what we hand HealthKit, per direction. This is the record that separates
+    // "the request never reached HealthKit" from "it did and the grant did not stick".
+    addLog('[HealthKitService] Requesting HealthKit authorization', 'INFO', [
+      `toRead (${toRead.length}): ${toRead.join(', ') || '(none)'}`,
+      `toShare (${toShare.length}): ${toShare.join(', ') || '(none)'}`,
+    ]);
+
     // HealthKit library expects 'toRead' and 'toShare' arrays
     await requestAuthorization({
       toRead: toRead as Parameters<typeof requestAuthorization>[0]['toRead'],
