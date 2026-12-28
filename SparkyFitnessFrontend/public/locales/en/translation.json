@@ -8081,6 +8081,13 @@
     "loadingAiContext": "Loading AI context..."
   },
   "sleepScience": {
+    "bedtimeTonight": "Bedtime tonight",
+    "bedtimeReasonWeekday": "To wake at {{wake}}, your usual time on that day, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeReasonOverall": "To wake at {{wake}}, your usual time, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeNotEnough": "Not enough nights yet: {{nightsUsed}} of {{nightsNeeded}} recent nights have bed and wake times.",
+    "bedtimeSmallStep": "A small step earlier than usual.",
+    "bedtimeInSettings": "Bedtime in your settings: {{time}}",
+    "bedtimeChange": "Change",
     "title": "Sleep Science",
     "sleepDebt": "Sleep Debt",
     "sleepSurplus": "Sleep Surplus",

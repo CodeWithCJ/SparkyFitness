@@ -29,6 +29,7 @@ import { cancelMedicationRemindersForAccountChange } from '../services/medicatio
 import { holdRecording } from '../services/repRecordingHolder';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelFuelingSession } from '../services/fuelingReminders';
+import { cancelBedtimeRemindersForAccountChange } from '../services/bedtimeReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import { cancelRefillReminders } from '../services/refillReminderService';
 import { cancelRoutineRemindersForAccountChange } from '../services/routineReminderService';
@@ -125,6 +126,8 @@ export function useAuth() {
           addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
         }
       );
+      // Bedtime reminders are the previous account's times.
+      void cancelBedtimeRemindersForAccountChange();
       // Routine reminders name the previous account's routines and are kept
       // while the new account's routines load, so they go here too, in their
       // own queue, before any await.
