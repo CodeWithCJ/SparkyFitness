@@ -60,6 +60,8 @@ export const nutritionLabelScanResultSchema = z.object({
   caffeine_mg: labelAmount,
   water_ml: labelAmount,
   alcohol_g: labelAmount,
+  /** Strength printed on the label, % by volume; not an amount per serving. */
+  abv_percent: labelAmount,
 });
 
 export type NutritionLabelScanRequest = z.infer<

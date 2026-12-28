@@ -1689,6 +1689,24 @@ describe('onDeviceLabelScan', () => {
     expect(r.serving_unit).toBe('g');
   });
 
+  it('works out alcohol from the strength in the label text', () => {
+    const drink = { serving_size: 50, serving_unit: 'ml' };
+    const read = toLabelScanResult(
+      label({ ...drink, ocr_text: 'Cream liqueur 17% vol Serving size 50 ml' })
+    );
+    expect(read.abv_percent).toBe(17);
+    expect(read.alcohol_g).toBeCloseTo(6.707, 3);
+
+    const per100 = toLabelScanResult(
+      label({ ...drink, values_are_per_100: true, ocr_text: 'Alc. 17% vol' })
+    );
+    expect(per100.alcohol_g).toBeCloseTo(13.413, 3);
+
+    const none = toLabelScanResult(label({ ocr_text: 'Fat 7 g 9%' }));
+    expect(none.abv_percent).toBeNull();
+    expect(none.alcohol_g).toBeNull();
+  });
+
   it('returns the mapped result when the model output is valid', async () => {
     mockModule.scanLabel.mockResolvedValue(
       label({

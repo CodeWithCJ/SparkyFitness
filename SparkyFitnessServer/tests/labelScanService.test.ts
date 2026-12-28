@@ -207,6 +207,47 @@ describe('extractNutritionFromLabel', () => {
     );
   });
 
+  describe('alcohol', () => {
+    const scan = async (payload: unknown) => {
+      mockGetVisionSetting.mockResolvedValue(makeAiSetting());
+      mockGetBackendSetting.mockResolvedValue(makeAiServiceDetail());
+      mockFetch(bodyFor('openai', payload));
+      const result = await extractNutritionFromLabel(
+        TEST_BASE64,
+        TEST_MIME,
+        TEST_USER_ID
+      );
+      if (!result.success) throw new Error(result.error);
+      return result.nutrition;
+    };
+    const beer = { ...sampleNutrition, serving_size: 330, serving_unit: 'ml' };
+
+    it('asks for the strength, caffeine and water on the label', async () => {
+      await scan(beer);
+      const body = String(vi.mocked(global.fetch).mock.calls[0]?.[1]?.body);
+      for (const field of [
+        'abv_percent',
+        'alcohol_g',
+        'caffeine_mg',
+        'water_ml',
+      ]) {
+        expect(body).toContain(field);
+      }
+    });
+
+    it('works out the grams from the printed strength', async () => {
+      expect(
+        await scan({ ...beer, alcohol_g: null, abv_percent: '5' })
+      ).toEqual({ ...beer, alcohol_g: 13.019, abv_percent: 5 });
+    });
+
+    it('keeps grams the label printed', async () => {
+      expect(
+        await scan({ ...beer, alcohol_g: 12.8, abv_percent: 5 })
+      ).toMatchObject({ alcohol_g: 12.8 });
+    });
+  });
+
   describe('service plumbing', () => {
     it('returns no_ai_configured when getActiveVisionAiServiceSetting returns null', async () => {
       mockGetVisionSetting.mockResolvedValue(null);

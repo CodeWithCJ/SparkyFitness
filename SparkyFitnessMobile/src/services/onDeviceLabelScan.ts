@@ -1,3 +1,4 @@
+import { abvFromLabelText, labelAlcoholGrams } from '@workspace/shared';
 import OnDeviceNutritionModule, {
   type OnDeviceAvailabilityStatus,
   type OnDeviceDownloadProgressEvent,
@@ -986,15 +987,20 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   const normalizedUnit = normalizeUnitToken(rawUnit);
   // Per-100 labels: the printed numbers are for 100 of the unit.
   const per100 = r.values_are_per_100;
-  return {
-    name: r.name,
-    brand: r.brand,
+  const serving = {
     serving_size: per100 ? 100 : (r.serving_size ?? 0),
     serving_unit: per100
       ? VOLUME_UNITS.has(normalizedUnit)
         ? 'ml'
         : 'g'
       : rawUnit || 'g',
+  };
+  // The model is not asked for the strength; it is read from the label's text.
+  const abvPercent = abvFromLabelText(r.ocr_text ?? '');
+  return {
+    name: r.name,
+    brand: r.brand,
+    ...serving,
     calories: r.calories ?? 0,
     protein: r.protein ?? 0,
     carbs: r.carbs ?? 0,
@@ -1010,7 +1016,12 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
     iron: r.iron,
     caffeine_mg: null,
     water_ml: null,
-    alcohol_g: null,
+    alcohol_g: labelAlcoholGrams({
+      ...serving,
+      alcohol_g: null,
+      abv_percent: abvPercent,
+    }),
+    abv_percent: abvPercent,
     vitamin_a: null,
     vitamin_c: null,
   };
