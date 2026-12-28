@@ -205,9 +205,8 @@ const hydrationSignature = (descriptors: WaterSampleDescriptor[]): string => {
 };
 
 // Delete every tracked UUID, grouped by its HealthKit type (deleteObjects is scoped to
-// one type per call). A failed delete doesn't abort the rest of the day's replace; the
-// UUIDs that failed are returned (grouped by type) so the caller can carry them forward
-// and retry, rather than orphaning those samples in HealthKit.
+// one type per call). Explicit removal attempts every type. During replacement,
+// keep denied nutrients separate so they never block the authorized samples.
 const deleteTrackedByType = async (
   account: WritebackAccount,
   tracked: Record<string, string[]>
@@ -354,35 +353,47 @@ const writeNutritionForDate = async (
     .filter((d) => d.samples.length > 0);
 
   const signature = nutritionSignature(descriptors);
+  const trackingKey = account.key(nutritionUuidsKey(date));
+  const previous =
+    (await loadHealthPreference<Record<string, string[]>>(trackingKey)) ?? {};
+  const types = new Set<string>([FOOD_CORRELATION_TYPE]);
+  for (const entry of descriptors)
+    for (const sample of entry.samples) types.add(sample.quantityType);
+
+  // A nutrient removed from the food while sharing was off can still have
+  // old samples to delete when access returns, even if the food is unchanged.
+  const cleanupDue = Object.keys(previous).some(
+    (type) => authorized.has(type) && !types.has(type)
+  );
   if (
+    !cleanupDue &&
     signature ===
-    (await loadHealthPreference<string>(account.key(nutritionSigKey(date))))
+      (await loadHealthPreference<string>(account.key(nutritionSigKey(date))))
   ) {
     addLog(`[Writeback] Nutrition ${date}: unchanged — skipped`, 'DEBUG');
     return;
   }
 
-  const previous =
-    (await loadHealthPreference<Record<string, string[]>>(
-      account.key(nutritionUuidsKey(date))
-    )) ?? {};
+  // HealthKit denies deletes for revoked quantities. Food correlations
+  // have no independent share grant. Keep the denied handles through both
+  // the pre-save reservation and the final save, including an empty day.
+  const deferred: Record<string, string[]> = {};
+  const removable: Record<string, string[]> = {};
+  for (const [type, ids] of Object.entries(previous)) {
+    if (type === FOOD_CORRELATION_TYPE || authorized.has(type))
+      removable[type] = ids;
+    else deferred[type] = ids;
+  }
   await saveHealthPreference(account.key(nutritionSigKey(date)), '');
-  if (Object.keys(await deleteTrackedByType(account, previous)).length)
+  if (Object.keys(await deleteTrackedByType(account, removable)).length)
     throw new Error('Could not remove previous nutrition samples');
   const marker = account.key(`nutrition-${date}-${version}`);
   if (descriptors.length) {
-    // A correlation and its child samples can require independent deletes.
-    const types = new Set<string>([FOOD_CORRELATION_TYPE]);
-    for (const entry of descriptors)
-      for (const sample of entry.samples) types.add(sample.quantityType);
-    await saveHealthPreference(
-      account.key(nutritionUuidsKey(date)),
-      Object.fromEntries(
-        [...types].map((type) => [type, [pendingPrefix + marker]])
-      )
-    );
+    const pending = { ...deferred };
+    for (const type of types) pending[type] = [pendingPrefix + marker];
+    await saveHealthPreference(trackingKey, pending);
   }
-  const tracked: Record<string, string[]> = {};
+  const tracked = { ...deferred };
   for (const descriptor of descriptors) {
     const saved = await saveFoodCorrelation(
       account,
@@ -400,7 +411,7 @@ const writeNutritionForDate = async (
     }
     (tracked[FOOD_CORRELATION_TYPE] ??= []).push(saved.uuid);
   }
-  await saveHealthPreference(account.key(nutritionUuidsKey(date)), tracked);
+  await saveHealthPreference(trackingKey, tracked);
   await saveHealthPreference(account.key(nutritionSigKey(date)), signature);
   addLog(
     `[Writeback] Nutrition ${date}: wrote ${descriptors.length} food(s)`,

@@ -98,6 +98,7 @@ export const enrichExerciseSessions = HealthConnect.enrichExerciseSessions;
 export const transformHealthRecords =
   HealthConnectTransformation.transformHealthRecords;
 
+export { HEALTH_PREFERENCE_PREFIX } from './healthconnect/preferences';
 export const saveHealthPreference =
   HealthConnectPreferences.saveHealthPreference;
 export const loadHealthPreference =

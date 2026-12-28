@@ -1,6 +1,6 @@
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { accountGeneration } from '../../offline/accountGeneration';
-import { apiFetch, normalizeUrl } from '../api/apiClient';
+import { apiFetch } from '../api/apiClient';
 import {
   getActiveServerConfig,
   hasActiveServerConfigTransition,
@@ -38,10 +38,11 @@ export async function writebackAccount(): Promise<WritebackAccount | null> {
     });
     if (typeof profile?.id !== 'string' || !profile.id || !current())
       return null;
-    // A saved configuration gets a new local ID when re-added. Its owner does not.
+    // The same profile can be reached via a LAN address or a domain.
+    // Track its exports once, even when the saved connection changes.
     const hash = await digestStringAsync(
       CryptoDigestAlgorithm.SHA256,
-      JSON.stringify([normalizeUrl(serverConfig.url), profile.id])
+      profile.id
     );
     if (!current()) return null;
     return {
