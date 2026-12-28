@@ -30,8 +30,8 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
   const { updateSettingsAsync, isUpdating: isSavingSettings } =
     useCycleSettings();
   const queryClient = useQueryClient();
-  // Set once the pregnancy is saved, so a retry only switches the mode.
-  const createdRef = useRef(false);
+  // Set once the pregnancy is saved, so a retry updates it instead.
+  const createdIdRef = useRef<string | null>(null);
   const [fetusCount, setFetusCount] = useState(existing?.fetus_count ?? 1);
 
   const fetusCountProps = useStepperDraft({
@@ -73,12 +73,16 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
       } else {
         // Both writes go to the account on screen now, whatever it is later.
         const serverConfig = serverOnScreen(queryClient);
-        if (!createdRef.current) {
-          await createPregnancyAsync({
+        const target = { serverConfig: serverConfig ?? undefined };
+        if (createdIdRef.current) {
+          await updatePregnancyAsync({
+            id: createdIdRef.current,
             body,
-            serverConfig: serverConfig ?? undefined,
+            ...target,
           });
-          createdRef.current = true;
+        } else {
+          const created = await createPregnancyAsync({ body, ...target });
+          createdIdRef.current = created.id ?? null;
         }
         if (route.params?.fromPositiveTest) {
           await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);

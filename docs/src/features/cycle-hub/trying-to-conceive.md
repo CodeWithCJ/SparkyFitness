@@ -54,7 +54,7 @@ Tests are for tracking only. Results and estimates may not be accurate, and they
 
 **Chance to conceive** runs from low, outside the fertile window, to high or peak over the five days before ovulation and the day itself.
 
-**A peak OPK** moves the estimated ovulation date to the following day, and the later period predictions move with it. The chart redraws with the new date.
+**A peak OPK** moves the estimated ovulation date to the following day, and the chart redraws with the new date. The next period date still comes from your cycle history.
 
 **A BBT coverline** confirms ovulation with the 3-over-6 rule: three days at least 0.11 °C above the line drawn from the six days before. The chart marks that day and draws the line.
 

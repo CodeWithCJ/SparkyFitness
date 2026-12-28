@@ -19,7 +19,7 @@ jest.mock('react-native-toast-message', () => ({
   default: { show: jest.fn() },
 }));
 
-const mockCreateAsync = jest.fn().mockResolvedValue({});
+const mockCreateAsync = jest.fn().mockResolvedValue({ id: 'new-pregnancy' });
 const mockUpdateAsync = jest.fn().mockResolvedValue({});
 jest.mock('../../src/hooks/usePregnancy', () => ({
   usePregnancyMutations: () => ({

@@ -39,8 +39,13 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
 
   // The server's estimate counts logged tests and temperatures; the on-device
   // calendar prediction only fills in while it is missing.
-  const serverOvulation = fertility?.ovulationEstimate?.date;
+  // A server estimate from the calendar alone adds nothing, and does not know
+  // the learned cycle length, so the on-device one stays.
   const calendar = predictionData?.prediction.cycles[0];
+  const estimate = fertility?.ovulationEstimate;
+  const fromEvidence = !!estimate && estimate.basis !== 'calendar';
+  const serverOvulation =
+    fromEvidence || !calendar?.ovulation ? estimate?.date : undefined;
   const effectiveOvulationDate = suppressed
     ? null
     : serverOvulation || calendar?.ovulation || null;
@@ -127,7 +132,11 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
         </View>
         <View className="items-end">
           <Text className="text-text-secondary text-sm">
-            {t('fertility.nextPeriod', { defaultValue: 'Next period in' })}
+            {fromEvidence
+              ? t('fertility.nextPeriodCalendar', {
+                  defaultValue: 'Next period in (calendar)',
+                })
+              : t('fertility.nextPeriod', { defaultValue: 'Next period in' })}
           </Text>
           <Text className="text-text-primary text-base font-bold">
             {daysUntilNextPeriod != null

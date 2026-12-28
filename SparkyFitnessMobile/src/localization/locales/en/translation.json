@@ -7316,7 +7316,8 @@
     "daysPastOvulation_one": "{{count}} day past ovulation",
     "daysPastOvulation_other": "{{count}} days past ovulation",
     "testAccuracy": "Home tests are usually most accurate 12 to 14 days past ovulation.",
-    "disclaimer": "Estimates from your logged data. Not medical advice."
+    "disclaimer": "Estimates from your logged data. Not medical advice.",
+    "nextPeriodCalendar": "Next period in (calendar)"
   },
   "pregnancySetup": {
     "checkDates": "Check the dates",

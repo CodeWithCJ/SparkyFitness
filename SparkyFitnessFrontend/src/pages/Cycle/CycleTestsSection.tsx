@@ -51,7 +51,7 @@ export default function CycleTestsSection({
       <div className="flex items-center gap-2">
         <span className="tabular-nums">
           {withDate ? `${formatDate(entry.entry_date)}, ` : ''}
-          {formatTime(entry.tested_at)}
+          {formatTime(entry.tested_at, { asInstant: true })}
         </span>
         <span>{testTypeLabel(entry.test_type)}</span>
         <span

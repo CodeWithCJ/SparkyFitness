@@ -77,6 +77,8 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
     const [isOpen, setIsOpen] = useState(false);
     // Remounts the uncontrolled inputs and the wheel on each open.
     const [openCount, setOpenCount] = useState(0);
+    // A save still running must not close a sheet opened after it.
+    const openingRef = useRef(0);
 
     const {
       createTestEntryAsync,
@@ -90,6 +92,7 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
 
     useImperativeHandle(ref, () => ({
       present: (date, existing) => {
+        openingRef.current += 1;
         setEntry(existing ?? null);
         setEntryDate(existing?.entry_date ?? date);
         setType(existing?.test_type ?? 'opk');
@@ -133,11 +136,12 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
         tc_ratio: parsedRatio,
         notes: notes.trim() || null,
       };
+      const opening = openingRef.current;
       try {
         const saved = entry
           ? await updateTestEntryAsync({ id: entry.id, body })
           : await createTestEntryAsync(body);
-        dismiss();
+        if (openingRef.current === opening) dismiss();
         // A server from before T/C ratios saves the test without it.
         if (parsedRatio !== null && saved.tc_ratio === undefined) {
           Toast.show({
@@ -174,9 +178,10 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
 
     const handleDelete = async () => {
       if (!entry) return;
+      const opening = openingRef.current;
       try {
         await deleteTestEntryAsync(entry.id);
-        dismiss();
+        if (openingRef.current === opening) dismiss();
       } catch (error) {
         addLog(`Failed to delete cycle test: ${error}`, 'ERROR');
         Toast.show({
