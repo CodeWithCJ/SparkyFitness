@@ -508,7 +508,9 @@ const LabImportDialog = ({
                 invalid ||
                 badDate ||
                 future ||
-                importReport.isPending
+                importReport.isPending ||
+                // A row form still open holds a correction not yet applied.
+                editing !== null
               }
             >
               {t('labs.import.saveCount', {

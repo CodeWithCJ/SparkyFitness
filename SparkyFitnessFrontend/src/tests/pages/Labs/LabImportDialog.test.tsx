@@ -698,12 +698,10 @@ describe('LabImportDialog', () => {
     const edit = await screen.findByRole('button', {
       name: 'Edit LDL Cholesterol',
     });
-    fireEvent.click(edit);
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
-
     fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
 
     await waitFor(() => expect(edit).toBeDisabled());
+    fireEvent.click(edit);
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
     expect(screen.getByLabelText('Lab')).toBeDisabled();
     expect(screen.getByLabelText('Date of test')).toBeDisabled();
@@ -903,6 +901,24 @@ describe('LabImportDialog', () => {
       )
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
+  it('keeps Save off while a row form is open', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    expect(
+      screen.getByRole('button', { name: /^Save \d results$/ })
+    ).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.getByRole('button', { name: /^Save \d results$/ })
+    ).toBeEnabled();
   });
 
   it('does not apply a range that runs backwards', async () => {
