@@ -1348,6 +1348,19 @@ registerCatalogAdminRoutes(router, {
 
 /**
  * @swagger
+ * /foods/bls/status:
+ *   get:
+ *     summary: Get the BLS import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current bulk import status and catalog summary
+ */
+/**
+ * @swagger
  * /foods/bls:
  *   delete:
  *     summary: Delete the BLS catalog (source row and all its items)

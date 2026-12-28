@@ -69,6 +69,7 @@ interface PackageOptions {
   foods?: number;
   components?: number;
   encoding?: 'utf-8' | 'latin1';
+  emptyValues?: boolean;
 }
 
 /**
@@ -79,6 +80,7 @@ function fineliZip({
   foods = 3000,
   components = 55,
   encoding = 'utf-8',
+  emptyValues = false,
 }: PackageOptions = {}): Buffer {
   const filler = Array.from({ length: foods - 2 }, (_, i) => 100 + i);
   const codes = [
@@ -144,6 +146,9 @@ function fineliZip({
     'foodunit_SV.csv': units('SV', 'deciliter', 'portion 1000 kJ'),
     'foodunit_EN.csv': units('EN', 'decilitre', 'portion 1000 kJ'),
   };
+  if (emptyValues) {
+    files['component_value.csv'] = csv(['FOODID;EUFDNAME;BESTLOC']);
+  }
   return buildZip(
     Object.fromEntries(
       Object.entries(files).map(([name, text]) => [
@@ -257,6 +262,7 @@ describe('fineliBulkImportService', () => {
   it.each([
     ['the food industry package', fineliZip({ foods: 1370, components: 40 })],
     ['another ZIP', buildZip({ 'readme.txt': Buffer.from('hello') })],
+    ['a package with no nutrient values', fineliZip({ emptyValues: true })],
   ])('refuses %s and leaves the catalog alone', async (_name, zip) => {
     await expect(runImport(zip)).rejects.toThrow('Basic package 2');
 

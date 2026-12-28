@@ -11,9 +11,9 @@ export function FineliCredit({ version }: { version?: string }) {
     <>
       <Trans
         i18nKey="settings.fineli.credit"
-        defaults="Food data: Finnish Institute for Health and Welfare (THL), <source>Fineli</source>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
+        defaults="Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
         components={{
-          source: (
+          site: (
             <a
               href="https://fineli.fi"
               target="_blank"

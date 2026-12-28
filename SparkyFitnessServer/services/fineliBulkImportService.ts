@@ -335,6 +335,9 @@ async function openFineliRelease(zipFilePath: string): Promise<CatalogRelease> {
       values.set(foodId, nutrients);
     }
   );
+  // An empty or header-only value file would publish every food without
+  // nutrients over the live release.
+  if (values.size === 0) throw new Error(WRONG_PACKAGE_MESSAGE);
 
   const names = await readLocalized(entries, 'foodname', 'FOODID', 'FOODNAME');
   const portions = await readPortions(entries);
