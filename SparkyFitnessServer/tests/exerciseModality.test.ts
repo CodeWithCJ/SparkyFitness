@@ -129,8 +129,9 @@ describe('exercise modality writers', () => {
       const params = lastQuery(mockClient)[1];
       expect(params[params.length - 1]).toBe(id);
       // modality, source_id, the two health_activity_type binds,
-      // load_convention, bodyweight_percentage, then the id.
-      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 7);
+      // load_convention, bodyweight_percentage, the two distance_unit binds,
+      // then the id.
+      expect(params).toHaveLength(UPDATE_MODALITY_PARAM + 9);
     });
   });
 

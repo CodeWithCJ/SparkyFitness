@@ -84,6 +84,36 @@ const defaultProps = {
 };
 
 describe('CheckInForm', () => {
+  it.each([
+    { bmr: '1601.4' },
+    { bodyWaterPercentage: '52.34' },
+    { bodyFatPercentage: '19.125' },
+  ])(
+    'allows saving an unrelated edit alongside a synced decimal %j',
+    (reading) => {
+      const handleSubmit = jest.fn(async (event: React.SubmitEvent) => {
+        event.preventDefault();
+      });
+      render(
+        <CheckInForm
+          {...defaultProps}
+          {...reading}
+          waist="82"
+          handleSubmit={handleSubmit}
+        />
+      );
+
+      // Click the button so native input constraints run before React's handler.
+      fireEvent.click(screen.getByRole('button', { name: 'Save Check-In' }));
+      expect(handleSubmit).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each(['599.9', '6000.1'])('still rejects out-of-range BMR %s', (bmr) => {
+    render(<CheckInForm {...defaultProps} bmr={bmr} />);
+    expect(screen.getByLabelText('BMR (kcal)')).toBeInvalid();
+  });
+
   it('renders the height input with the current height value', () => {
     render(<CheckInForm {...defaultProps} />);
 

@@ -20,7 +20,8 @@ let mockSheetProps: {
   entryDate: string;
   onLinkChange: (
     resolution: string | null,
-    applied: Record<string, number | null>
+    applied: Record<string, number | null>,
+    role: 'primary' | null
   ) => void;
 };
 jest.mock('../../src/components/LinkSyncedWorkoutSheet', () => {
@@ -98,7 +99,9 @@ describe('LinkSyncedWorkoutForEntry', () => {
     const client = renderFor();
     await screen.findByTestId('link-synced-workout');
 
-    act(() => mockSheetProps.onLinkChange('synced', { 'entry-1': 0 }));
+    act(() =>
+      mockSheetProps.onLinkChange('synced', { 'entry-1': 0 }, 'primary')
+    );
     expect(await screen.findByText('Linked to a synced workout')).toBeTruthy();
     expect(
       client.getQueryData(['cardioSessionDetail', 'entry', 'entry-1'])
@@ -108,10 +111,20 @@ describe('LinkSyncedWorkoutForEntry', () => {
       calories_applied: 0,
     });
 
-    act(() => mockSheetProps.onLinkChange(null, {}));
+    act(() => mockSheetProps.onLinkChange(null, {}, null));
     expect(
       await screen.findByText('Link to the same workout from another source')
     ).toBeTruthy();
+  });
+
+  it('leaves a link to a logged workout to that workout', async () => {
+    renderFor();
+    await screen.findByTestId('link-synced-workout');
+
+    act(() => mockSheetProps.onLinkChange('synced', { 'entry-1': 0 }, null));
+    await waitFor(() =>
+      expect(screen.queryByTestId('link-synced-workout')).toBeNull()
+    );
   });
 
   it.each([

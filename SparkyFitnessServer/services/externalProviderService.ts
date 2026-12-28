@@ -30,6 +30,7 @@ import { updateDexcomProvider } from '../integrations/dexcom/dexcomService.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   ROUTING_PROVIDER_TYPE,
   WEATHER_PROVIDER_TYPE,
@@ -164,6 +165,30 @@ function refuseCustomFoodSourceOnUserPath(
   if (providerTypes.includes('custom')) {
     throw badRequest(
       'The custom food source can only be configured in Admin settings.'
+    );
+  }
+}
+
+// A Garmin Personal API key is checked by trading it with Garmin before it is
+// saved, which only POST /integrations/garmin/personal/connect does. The
+// generic form could otherwise save an unchecked key, or switch a row to or
+// from the key kind with the other kind's credentials left in it.
+function refuseGarminPersonalOnUserPath(
+  newType: string | null | undefined,
+  existingType?: string | null,
+  changesKey = false
+) {
+  const switchesKind =
+    newType !== undefined &&
+    newType !== null &&
+    newType !== existingType &&
+    (newType === GARMIN_PERSONAL_PROVIDER_TYPE ||
+      existingType === GARMIN_PERSONAL_PROVIDER_TYPE);
+  const replacesKey =
+    changesKey && existingType === GARMIN_PERSONAL_PROVIDER_TYPE;
+  if (switchesKind || replacesKey) {
+    throw badRequest(
+      'Connect Garmin with a Personal API key from the Garmin connection screen.'
     );
   }
 }
@@ -308,7 +333,10 @@ function redactCredentialsForNonOwner(
 ): ProviderResponseRow {
   const sanitized = stripCredentialStorageFields(provider);
   if (sanitized.user_id === authenticatedUserId) {
-    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE
+    // OFF passwords and Garmin Personal API keys stay server-side: a key is
+    // shown once, when it is connected, and never again.
+    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE ||
+      sanitized.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE
       ? omitProviderFields(sanitized, ['app_key'])
       : sanitized;
   }
@@ -342,7 +370,8 @@ function redactProviderDetailsForNonOwner(
   }
   const sanitized = stripCredentialStorageFields(provider);
   if (sanitized.user_id === authenticatedUserId) {
-    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE
+    return sanitized.provider_type === OPEN_FOOD_FACTS_PROVIDER_TYPE ||
+      sanitized.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE
       ? omitProviderFields(sanitized, ['app_key'])
       : sanitized;
   }
@@ -508,6 +537,7 @@ async function createExternalDataProvider(
   try {
     refuseMcpServerOnUserPath(providerData.provider_type);
     refuseCustomFoodSourceOnUserPath(providerData.provider_type);
+    refuseGarminPersonalOnUserPath(providerData.provider_type);
     providerData.user_id = authenticatedUserId;
     providerData.is_public = false; // Regular users cannot create global public providers
     await validateFoodProviderBaseUrl(
@@ -593,6 +623,26 @@ async function updateExternalDataProvider(
     refuseCustomFoodSourceOnUserPath(
       updateData.provider_type,
       existingProvider?.provider_type
+    );
+    if (
+      existingProvider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+      (updateData.app_key === '' || updateData.app_key === null)
+    ) {
+      // A blank key field is not a credential change; keep the checked key.
+      delete updateData.app_key;
+    }
+    if (
+      existingProvider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+      updateData.provider_name !== undefined &&
+      updateData.provider_name !== existingProvider.provider_name
+    ) {
+      // Garmin lookups find the connection by its fixed name `garmin`.
+      throw badRequest('The Garmin connection name cannot be changed.');
+    }
+    refuseGarminPersonalOnUserPath(
+      updateData.provider_type,
+      existingProvider?.provider_type,
+      typeof updateData.app_key === 'string' && updateData.app_key !== ''
     );
 
     // Validate against the effective (post-update) provider type and base_url so

@@ -1,5 +1,21 @@
 {
+  "diarySelection": {
+    "select": "Select",
+    "selectEntry": "Select {{name}}",
+    "count": "{{count}} selected",
+    "copyTitle": "Copy selected entries",
+    "move": "Move",
+    "moveTitle": "Move selected entries",
+    "moveDescription": "Choose a date and meal. Eaten times will stay the same.",
+    "moveTo": "Move to",
+    "moved": "Entries moved",
+    "deleteTitle": "Delete selected entries?",
+    "deleteDescription": "{{count}} selected. This cannot be undone."
+  },
   "mealCopy": {
+    "selectedEntries": "Selected entries",
+    "entriesResult": "Entries copied: {{copied}}",
+    "updateEntries": "Update your server to copy selected diary entries.",
     "toDate": "Copy meal to date",
     "retryTitle": "Retry original copy?",
     "now": "Use current time",
@@ -378,6 +394,34 @@
       "cancel": "Cancel",
       "clear": "Clear"
     }
+  },
+  "runnerRoutines": {
+    "add": "Add",
+    "added": "Added. Find it under your presets.",
+    "after_run": {
+      "description": "Calf, hamstring, quad and hip flexor stretches, 30 seconds a side, for after any run.",
+      "name": "After a run"
+    },
+    "before_run": {
+      "description": "Leg swings, walking lunges, ankle circles and high knees to get moving before any run.",
+      "name": "Before a run"
+    },
+    "inPresets": "In your presets",
+    "intro": "Short mobility and strength routines. Each one is saved as a preset you can change.",
+    "minutes": "{{minutes}} min",
+    "notes": {
+      "alternate": "Alternate sides: one set left, the next right.",
+      "ankles": "One set for each ankle.",
+      "calfRaise": "Dumbbells are optional. Rise and lower slowly.",
+      "legSwings": "One set for each leg. Hold on to something and swing the leg forward and back.",
+      "lunges": "20 steps in total, 10 for each leg.",
+      "stepUp": "10 for each leg. Pause on one leg at the top to work your balance."
+    },
+    "strength_balance": {
+      "description": "Bridges, side planks, calf raises and step-ups. Two days a week, not before a hard run.",
+      "name": "Runner's strength and balance"
+    },
+    "title": "For runners"
   },
   "workoutLaps": {
     "title": "Workout Split Intervals & Laps",
@@ -1246,7 +1290,8 @@
     "labs": "Lab results",
     "immunizations": "Immunizations",
     "challenges": "Challenges",
-    "journal": "Journal"
+    "journal": "Journal",
+    "social": "Social"
   },
   "nutrition": {
     "calories": "Calories",
@@ -1619,7 +1664,8 @@
       "linkError": "Failed to link the workouts.",
       "unlinked": "Workouts unlinked. Each counts its own calories again.",
       "unlinkError": "Failed to unlink the workouts.",
-      "loadError": "Could not load synced workouts."
+      "loadError": "Could not load synced workouts.",
+      "replaceWarning": "This replaces the current link. The workout linked now is shown and counted on its own again."
     },
     "editExerciseEntryDialog": {
       "setLabel": "Set",
@@ -1822,6 +1868,7 @@
       "pastePlaceholder": "Or paste CSV content here...",
       "parseText": "Parse Text",
       "rowsRejected": "{{failed}} of {{total}} rows could not be imported — see details below.",
+      "rowsSkippedWarning": "{{count}} row(s) could not be parsed and were skipped.",
       "headersMapped": "Headers Mapped",
       "mapRequiredFields": "Your CSV headers do not match the required format. Please map the fields to continue.",
       "addEmptyEntry": "Add Empty Entry",
@@ -1831,7 +1878,8 @@
       "copyTooltip": "Copy '{{value}}'",
       "customFieldsInfo": "Activity Field & Value are custom fields you can add to each exercise entry.",
       "dataCleared": "All parsed data cleared.",
-      "description": "Upload a CSV file containing your historical exercise entries. The system will create new exercises or presets if they don't exist, and import your entries, sets, and activity details.",
+      "description": "Upload a CSV file containing your historical exercise entries or an export from Hevy, FitNotes, Strong, StrongLifts 5x5, Fitbod, JEFIT, or Liftosaur. The system will auto-detect the format, create new exercises or presets if they don't exist, and import your entries, sets, and activity details.",
+      "detectedAppHint": "Detected {{app}} export. Adjust weight/distance units or date format below if needed before importing.",
       "downloadTemplate": "Download Template",
       "emptyEntryAdded": "New empty entry added. Please fill in the details.",
       "emptyFile": "The selected file is empty.",
@@ -1935,7 +1983,8 @@
       "volume": "Volume",
       "replaceExercise": "Replace exercise",
       "replaceExerciseNamed": "Replace {{name}}",
-      "sets": "{{completedSets}}/{{totalSets}} sets"
+      "sets": "{{completedSets}}/{{totalSets}} sets",
+      "columnTimeDistance": "Time and distance"
     },
     "workoutFinishSummary": {
       "title": "Workout complete",
@@ -1968,6 +2017,54 @@
       "empty": "No alternatives found",
       "retry": "Retry",
       "catalogUnavailable": "Free Exercise DB is unavailable, so only your library is shown."
+    },
+    "distanceUnit": {
+      "label": "Distance unit",
+      "account": "Same as my settings",
+      "km": "Kilometers (km)",
+      "miles": "Miles (mi)",
+      "m": "Meters (m)",
+      "hint": "This exercise's distance is typed and shown in this unit. Logged distances do not change."
+    },
+    "linkedWorkout": {
+      "bpm": "{{value}} bpm",
+      "editLink": "Edit link",
+      "groupExercises": "Exercises and sets",
+      "groupRoute": "Time, distance and route",
+      "groupHeartRate": "Heart rate",
+      "hasRoute": "route",
+      "thisWorkout": "This workout",
+      "noOverlap": "These two do not overlap in time. Check they are the same workout.",
+      "takeFrom": "Take from",
+      "added": "Added automatically",
+      "partSets": "Sets",
+      "partHeartRate": "Heart rate",
+      "partCalories": "Calories",
+      "givesNothing": "Not used",
+      "showEntries": "View linked entries",
+      "hideEntries": "Hide linked entries",
+      "partExercises": "Exercises",
+      "partTime": "Time",
+      "partDistance": "Distance",
+      "chip_one": "{{count}} linked entry",
+      "chip_other": "{{count}} linked entries",
+      "avgHeartRate": "{{value}} avg HR",
+      "more": "More",
+      "originals": "Original entries",
+      "shownAsOne": "Shown as one workout",
+      "sets_one": "{{count}} set",
+      "sets_other": "{{count}} sets",
+      "editEntry": "Edit {{name}}",
+      "deleteEntry": "Delete {{name}}"
+    },
+    "addToSynced": {
+      "title": "Add exercises",
+      "description": "Saved as your own workout and linked to the synced one. Calories stay as the watch measured them.",
+      "template": "Start from a template",
+      "noTemplate": "No template",
+      "save": "Add to workout",
+      "success": "Exercises added.",
+      "error": "Failed to add the exercises."
     }
   },
   "workoutPresetsManager": {
@@ -2580,7 +2677,9 @@
       "statusAccepted": "Waiting for you",
       "acceptHint": "Access starts only after they accept. They see the request when they sign in.",
       "coachPreset": "Coach preset: reports only, 3 months",
-      "confirm": "Confirm {{email}}"
+      "confirm": "Confirm {{email}}",
+      "canViewSocial": "Can see my Social posts marked Family",
+      "seesSocial": "Sees family posts"
     },
     "customCategories": {
       "title": "Custom Categories",
@@ -3196,7 +3295,7 @@
         "title": "Exercise Database (CSV)"
       },
       "exerciseHistory": {
-        "description": "Import past workouts, sets, reps, and weights.",
+        "description": "Import past workouts, sets, reps, and weights (supports SparkyFitness CSV, Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, and Liftosaur).",
         "title": "Workout History (CSV)"
       },
       "food": {
@@ -3206,6 +3305,58 @@
       "garminFit": {
         "description": "Import workouts and activity data from binary .fit files.",
         "title": "Workout Activities (FIT)"
+      },
+      "googleTakeout": {
+        "categories": {
+          "calories": "Total Daily Calories",
+          "heartRate": "Heart Rate, Blood Pressure & Temperature",
+          "hydration": "Hydration / Water",
+          "measurements": "Body Measurements (Weight, Body Fat, Height, BMR)",
+          "sleep": "Sleep Sessions & Stages",
+          "steps": "Daily Steps",
+          "workouts": "Workouts & TCX Activities"
+        },
+        "categoryResultCounts": "{{imported}} imported, {{skipped}} skipped",
+        "chunkFailedError": "Batch {{current}} of {{total}} failed: {{message}}",
+        "conflictLabel": "If a day already has data",
+        "dialogDescription": "Upload your Google Takeout .zip archive or extracted Fit / Google Health files. Your archive is extracted locally in your browser before uploading.",
+        "dialogTitle": "Import Google Takeout (Google Fit / Health)",
+        "endDate": "To date",
+        "filesSummary": "{{recognized}} recognized files ({{minDate}} – {{maxDate}})",
+        "importErrorTitle": "Import failed",
+        "importPartialTitle": "Google Takeout import completed with errors",
+        "importSuccessDescription": "Your historical Google Fit / Google Health data has been imported.",
+        "importSuccessTitle": "Google Takeout import complete",
+        "launcherDescription": "Import all past steps, weight, body composition, sleep, workouts, TCX activity summaries, heart rate, and hydration from a Google Takeout .zip archive.",
+        "launcherTitle": "Google Takeout (Google Fit / Health)",
+        "moreWarnings": "+{{count}} more warning(s)",
+        "noFilesDescription": "Please choose a Google Takeout .zip archive or extracted .json, .csv, or .tcx files.",
+        "noFilesTitle": "No supported files found",
+        "oversizedRequestEntry": "Skipped {{file}} because it exceeds the 7.5 MB upload batch limit.",
+        "oversizedZipEntry": "Skipped {{file}} ({{size}} MB exceeds the 15 MB per-file limit).",
+        "overwriteTakeout": "Update previous Google Takeout imports",
+        "parseErrorTitle": "Could not read Takeout archive",
+        "readingArchive": "Reading archive...",
+        "resultsTitle": "Import Results",
+        "skipExisting": "Skip existing days (keeps your manual and synced records safe)",
+        "startDate": "From date",
+        "startImport": "Import Data"
+      },
+      "workoutApps": {
+        "description": "Upload a CSV export from Hevy, FitNotes (Android or iOS), Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur. The app format is detected automatically.",
+        "done": "Successfully imported {{count}} entries.",
+        "importButton": "Import {{count}} Entries",
+        "importErrorTitle": "Import failed",
+        "importSuccessDescription": "Imported {{count}} exercise entries from {{app}}.",
+        "importSuccessTitle": "Workout history imported",
+        "launcherDescription": "Auto-detect and import workout history CSV exports from Hevy, FitNotes, Strong, StrongLifts 5×5, Fitbod, JEFIT, or Liftosaur.",
+        "sourceDistanceUnit": "Source file distance unit",
+        "sourceExercise": "Source Exercise",
+        "sourceWeightUnit": "Source file weight unit",
+        "summary": "{{entries}} exercise entries, {{sets}} sets, {{exercises}} unique exercises",
+        "targetExercise": "SparkyFitness Exercise Name (editable)",
+        "title": "Workout Apps (Hevy, FitNotes, Strong, Liftosaur...)",
+        "unrecognized": "Could not recognize a supported workout app CSV format. Try the generic Workout History (CSV) importer for custom columns."
       },
       "clinical": {
         "launcherTitle": "C-CDA Health Records",
@@ -3675,7 +3826,11 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this key",
+      "garminPersonalApiStatusUnavailable": "Garmin connection status is unavailable right now",
+      "connectedToGarminWithApiKey": "Connected to Garmin with a Personal API key",
+      "garminPersonalApiKeyReplace": "The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again."
     },
     "externalProviderList": {
       "dragToReorderProvider": "Drag to reorder provider",
@@ -3784,6 +3939,7 @@
       "mcpServerToolCount_one": "Chat may use {{count}} tool",
       "mcpServerToolCount_other": "Chat may use {{count}} tools",
       "mcpServerSendsUserId": "Tells the server who is chatting",
+      "garminPersonalApiKeyRefused": "Garmin no longer accepts this Personal API key. Disconnect, create a new key in Garmin Connect and add Garmin again.",
       "mcpServerTrustsResults": "Adds food from its results without asking"
     },
     "zeppBridgeProvider": {
@@ -3905,7 +4061,10 @@
       "europeMcpeuCorosComNot": "Europe (mcpeu.coros.com) <span>(not yet tested)</span>",
       "mainlandChinaMcpcnCorosCom": "Mainland China (mcpcn.coros.com) <span>(not yet tested)</span>",
       "ensureLocalUrl": "Also ensure your local URL is correct if testing locally.",
-      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Note: Strava callback URL on the server is configured to: <strong>{{value}}</strong>",
+      "garminPersonalApiKey": "Personal API key",
+      "enterGarminPersonalApiKey": "Paste your Garmin Personal API key",
+      "garminPersonalApiKeyHelp": "Create a key in Garmin Connect under <link>Settings, Personal API Token</link>. Garmin's official API is read-only and has fewer metrics than Garmin Connect (unofficial): sending workouts to the watch is not available."
     },
     "waterContainerManager": {
       "food": "Food",
@@ -4088,6 +4247,13 @@
       "seasonal": {
         "title": "Seasonal effects",
         "description": "Snow around Christmas, fireworks around New Year, and your Year in Review on the Diary around them."
+      },
+      "social": {
+        "description": "A feed where you share posts, meals and workouts with followers, family or everyone on this server. Turning it off hides it; your posts stay."
+      },
+      "repCounting": {
+        "description": "Teach your own movement from a video, for the app to count reps with. Beta.",
+        "title": "Rep counting"
       }
     },
     "foodLogging": {
@@ -4544,12 +4710,29 @@
     "challenges": {
       "title": "Challenges",
       "label": "Allow challenges and group leaderboards on this server",
-      "help": "People can start challenges, invite others with a code and see each other's scores, never their diaries. Turned off, challenges are hidden and scoring stops; nothing is deleted."
+      "help": "People can start challenges, invite others with a code and see each other's scores, never their diaries. Turned off, challenges are hidden and scoring stops; nothing is deleted.",
+      "description": "Turn challenges and group leaderboards on or off."
     },
     "childAccounts": {
       "title": "Child accounts",
       "label": "Allow new child accounts",
       "help": "Off by default. Turning this off stops new child accounts and new parents. Existing child accounts and their parents keep working. Accepting children's accounts can carry legal duties, such as COPPA or GDPR, for whoever runs the server."
+    },
+    "social": {
+      "enable": "Allow Social on this server",
+      "contact": "Contact for reports",
+      "words": "Blocked words, one per line",
+      "reports": "Open reports",
+      "reportedPhoto": "Reported photo",
+      "noReports": "No open reports.",
+      "hide": "Hide content",
+      "resolve": "Mark resolved",
+      "dismiss": "Dismiss",
+      "title": "Social",
+      "contactHelp": "An email address or name. People see it with the community rules when they join Social, so they know who to reach about a problem.",
+      "description": "Turn Social on or off, block words and answer reports.",
+      "openReports_one": "{{count}} open report",
+      "openReports_other": "{{count}} open reports"
     }
   },
   "goals": {
@@ -4880,6 +5063,11 @@
     "apply": "Apply"
   },
   "diary": {
+    "customReport": {
+      "days": "Days shown",
+      "dayCount_one": "{{count}} day",
+      "dayCount_other": "{{count}} days"
+    },
     "completeness": {
       "title": "Day completeness",
       "loadError": "Failed to load daily completeness.",
@@ -6396,6 +6584,7 @@
         "bmr": "BMR",
         "systolic": "Blood pressure (top number)",
         "diastolic": "Blood pressure (bottom number)",
+        "cuffPulse": "Pulse (blood pressure cuff)",
         "bloodGlucose": "Blood glucose",
         "bodyTemperature": "Body temperature",
         "fastingHours": "Fasting duration",
@@ -6434,6 +6623,7 @@
       "summary": {
         "title": "Summary",
         "series": "Series",
+        "latest": "Latest",
         "average": "Average",
         "lowest": "Lowest",
         "highest": "Highest",
@@ -6493,6 +6683,7 @@
       "insertMetric": "Insert a metric",
       "searchMetrics": "Search metrics...",
       "noMatchingMetrics": "No matching metrics.",
+      "ownMeasurements": "Your measurements",
       "axis": "Scale",
       "axisLeft": "Left scale",
       "axisRight": "Right scale",
@@ -6515,6 +6706,14 @@
       "markersAuto": "Auto (≤ 40 points)",
       "markersAlways": "Always show",
       "markersHide": "Hide",
+      "markMedications": "Mark medication changes",
+      "markMedicationsHint": "Draws a line on the day a medication started, changed dose or stopped. Up to {{max}}.",
+      "medicationChanges": "Medication changes",
+      "medStarted": "Started",
+      "medStartedAt": "Started {{dose}}",
+      "medChanged": "Changed",
+      "medChangedTo": "Changed to {{dose}}",
+      "medStopped": "Stopped",
       "alsoShowIn": "Also show in report tabs",
       "idInFormulas": "Name in formulas",
       "idInvalid": "Use lower case letters, digits and underscores, starting with a letter (up to 24).",
@@ -6650,6 +6849,13 @@
       "endDate": "End Date"
     },
     "activityReportLapTable": {
+      "type": {
+        "warmup": "Warm-up",
+        "active": "Active",
+        "recovery": "Recovery",
+        "rest": "Rest",
+        "cooldown": "Cool-down"
+      },
       "laps": "Laps",
       "lap": "Lap",
       "time": "Time",
@@ -6778,6 +6984,7 @@
       "heartRateTimeInZonesTitle": "Heart Rate Time in Zones",
       "timeInZoneSLabel": "Time in Zone (s)",
       "avgMovingPace": "Avg Moving Pace",
+      "runningPace": "Running Pace",
       "caloriesBreakdown": "Active / Resting",
       "elapsedTime": "Elapsed Time",
       "elevationRange": "Min / Max Elev",
@@ -7226,6 +7433,7 @@
     "tonnage": "Tonnage",
     "durationSec": "Duration (s)",
     "restS": "Rest (s)",
+    "actualRestS": "Actual rest (s)",
     "notes": "Notes",
     "caloriesBurned": "Calories Burned",
     "bodyMeasurementsTable": "Body Measurements Table",
@@ -7372,6 +7580,7 @@
     "light": "Light",
     "awake": "Awake",
     "asleep": "Asleep (unspecified)",
+    "restless": "Restlessness",
     "core": "Core",
     "sleepConsistency": "Sleep Consistency",
     "bedtime": "Bedtime",
@@ -7872,6 +8081,13 @@
     "loadingAiContext": "Loading AI context..."
   },
   "sleepScience": {
+    "bedtimeTonight": "Bedtime tonight",
+    "bedtimeReasonWeekday": "To wake at {{wake}}, your usual time on that day, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeReasonOverall": "To wake at {{wake}}, your usual time, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeNotEnough": "Not enough nights yet: {{nightsUsed}} of {{nightsNeeded}} recent nights have bed and wake times.",
+    "bedtimeSmallStep": "A small step earlier than usual.",
+    "bedtimeInSettings": "Bedtime in your settings: {{time}}",
+    "bedtimeChange": "Change",
     "title": "Sleep Science",
     "sleepDebt": "Sleep Debt",
     "sleepSurplus": "Sleep Surplus",
@@ -7984,7 +8200,8 @@
       "mindfulness": "Breathing and meditation",
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",
-      "skip": "Skip this step"
+      "skip": "Skip this step",
+      "social": "Share meals and workouts with people on this server"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -9253,7 +9470,8 @@
     "withingsCallback": {
       "withingsOAuthError": "Withings OAuth Error",
       "missingOAuthCodeOrState": "Missing OAuth code or state in callback."
-    }
+    },
+    "garminPersonalApiConnectError": "Garmin did not accept this Personal API key."
   },
   "mealCreation": {
     "convertToMeal": "Create Meal from Diary",
@@ -9559,7 +9777,10 @@
     "stopTimer": "Stop timer",
     "type": "Type",
     "weight": "weight",
-    "distance2": "Distance ({{distanceUnit}})"
+    "distance2": "Distance ({{distanceUnit}})",
+    "durationClock": "Duration (m:ss)",
+    "durationClockPlaceholder": "m:ss",
+    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})"
   },
   "food": {
     "imagesLabel": "Images",
@@ -10116,7 +10337,8 @@
     "activityLogs": {
       "strength": "Strength Workout Activity Logs",
       "cardio": "Cardio & GPS Activity Maps",
-      "all": "Workout Activity History & Maps"
+      "all": "Workout Activity History & Maps",
+      "showMore": "Show more workouts ({{count}} left)"
     }
   },
   "exerciseDisplayNames": {
@@ -10224,7 +10446,8 @@
       "rest_other": "Rest. {{count}} seconds.",
       "intervalRest": "Rest.",
       "nextUp": "Next: {{name}}.",
-      "workoutComplete": "Workout complete."
+      "workoutComplete": "Workout complete.",
+      "watchCounts": "Your watch will suggest your reps."
     },
     "card": {
       "badge": "GUIDED",
@@ -12155,6 +12378,7 @@
       "meditation": "Meditation",
       "food": "Food",
       "training": "Training",
+      "bloodPressure": "Blood pressure",
       "body": "Body"
     },
     "metrics": {
@@ -12319,6 +12543,12 @@
       "alreadyLater": "⚠ {{metric}} was already getting later before you started.",
       "alreadyEarlier": "⚠ {{metric}} was already getting earlier before you started.",
       "caveat": "A lot can change over months; this shows a change since you started, not that {{habit}} caused it.",
+      "changedDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}} ({{diff}}).",
+      "noChangeDetailLastYearDate": "Over the last year, your {{outcome}} averaged {{since}} vs {{before}} in the year before {{start}}, not different enough to rule out chance.",
+      "alreadyChangingDate": "⚠ {{metric}} was already moving this way before that date.",
+      "medicationCaveat": "This shows a change since that date, not that {{medication}} caused it. Don't change a medication because of it; ask your doctor.",
+      "noMedications": "Add a medication and log its doses to use this.",
+      "otherChanges": "The days compared also include: {{changes}}. The averages mix more than one dose.",
       "startLabel": "Since",
       "startTitle": "Start date",
       "suggested": "(suggested)",
@@ -12427,6 +12657,11 @@
       "regularlyHas": "regularly, has",
       "changed": "changed?",
       "sinceHabit": "Since a habit started",
+      "sinceMedication": "Since a medication",
+      "medicationChanged": "Started, changed or stopped",
+      "medicationTitle": "Medication",
+      "aMedication": "a medication",
+      "medicationChangedHas": "started or changed, has",
       "beforeVsSince": "Before vs. since"
     },
     "span": {
@@ -12680,14 +12915,23 @@
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "readFailed": "Could not open that file.",
       "reading": "Reading your record...",
-      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
       "save_one": "Save {{count}} immunization",
       "save_other": "Save {{count}} immunizations",
       "saveFailed": "Could not save the records. Nothing was saved.",
       "saved_one": "Saved {{count}} immunization",
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",
-      "tooLarge": "That file is too large to read (limit 14 MB)."
+      "tooLarge": "That file is too large to read (limit 14 MB).",
+      "editHint": "Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start unchecked.",
+      "nameFor": "Vaccine name for {{name}}",
+      "dateFor": "Date given for {{name}}",
+      "include": "Include {{name}}",
+      "reason": {
+        "noDate": "No date could be read.",
+        "hardToRead": "Hard to read. Check the name and date.",
+        "outOfOrder": "This date is out of order with the entries around it."
+      },
+      "textOnly": "Only the text of this PDF could be read. Vaccines shown in its images may be missing."
     },
     "loadFailed": "Could not load your immunizations.",
     "lot": "Lot number",
@@ -13558,7 +13802,8 @@
       "daily_outlook": "Daily outlook",
       "weekly_review": "Weekly review",
       "training": "Training",
-      "habits": "Habits"
+      "habits": "Habits",
+      "patterns": "Patterns"
     },
     "descriptions": {
       "recovery": "Watches training and food together, so you eat enough protein and carbs after hard sessions.",
@@ -13568,7 +13813,8 @@
       "daily_outlook": "Each morning: push, normal or take it easy today, from your sleep and recent training.",
       "weekly_review": "Once a week: how the week went and, if your weight trend says so, a new calorie target to apply.",
       "training": "Looks at your lifts, and offers plan changes when weights could step up or ease off.",
-      "habits": "Helps with one small habit at a time, with a gentle evening check."
+      "habits": "Helps with one small habit at a time, with a gentle evening check.",
+      "patterns": "Once a week: checks a few questions, such as steps and sleep, against your last 90 days, and speaks up only when the answer is clear."
     },
     "when": {
       "morning": "Morning",
@@ -13674,6 +13920,15 @@
       "habits": {
         "not_done_evening": "Habit not done yet today",
         "streak_win": "Habit streak"
+      },
+      "patterns": {
+        "sleep_energy": "Sleep and your energy",
+        "sleep_mood": "Sleep and your mood",
+        "meditation_mood": "Meditation and your mood",
+        "caffeine_sleep": "Caffeine and that night's sleep",
+        "steps_sleep": "Steps and that night's sleep",
+        "training_hrv": "Training load and overnight HRV",
+        "training_calories": "Workout time and calories eaten"
       }
     },
     "templates": {
@@ -13718,7 +13973,37 @@
       "habits": {
         "streak_win": "{{focus_habit_streak_days}} days in a row on your focus habit. Keep it going."
       },
-      "custom": {}
+      "custom": {},
+      "patterns": {
+        "sleep_energy": {
+          "positive": "After nights you slept longer than usual, your energy tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your energy tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "sleep_mood": {
+          "positive": "After nights you slept longer than usual, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After nights you slept longer than usual, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "meditation_mood": {
+          "positive": "On days you meditated, your mood tended to be better. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you meditated, your mood tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "caffeine_sleep": {
+          "positive": "On days with more caffeine than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more caffeine than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "steps_sleep": {
+          "positive": "On days with more steps than usual, you tended to sleep longer that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days with more steps than usual, you tended to sleep less that night. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_hrv": {
+          "positive": "After days with a higher training load than usual, your overnight HRV tended to be higher. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "After days with a higher training load than usual, your overnight HRV tended to be lower. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        },
+        "training_calories": {
+          "positive": "On days you trained longer than usual, you tended to eat more. Compared over {{days_compared}} days. This is a link, not proof that one causes the other.",
+          "negative": "On days you trained longer than usual, you tended to eat less. Compared over {{days_compared}} days. This is a link, not proof that one causes the other."
+        }
+      }
     },
     "answerFailed": "Could not save your answer.",
     "kind": {
@@ -13963,6 +14248,53 @@
       "unavailable": "An ingredient of this recipe is not readable.",
       "generic": "The shopping list could not be changed."
     }
+  },
+  "doctorReport": {
+    "open": "Doctor report",
+    "title": "Health report for a doctor visit",
+    "description": "Print this for a visit, or choose \"Save as PDF\" in the print window.",
+    "days": "Days covered",
+    "dayCount_one": "{{count}} day",
+    "dayCount_other": "{{count}} days",
+    "print": "Print or save as PDF",
+    "sections": {
+      "bloodPressure": "Blood pressure",
+      "medications": "Medications",
+      "associations": "Before and after each change"
+    },
+    "latestWeek": "Latest 7 days",
+    "wholeRange": "All days",
+    "averages": "Average, mmHg",
+    "all": "All readings",
+    "morning": "Morning",
+    "evening": "Evening",
+    "readings": "Readings",
+    "highestLowest": "Highest {{highest}}, lowest {{lowest}}.",
+    "averagesNote": "Morning is before 12:00 and evening is from 17:00. Readings are the ones logged or synced to the app.",
+    "tooFew": "Too few readings",
+    "noClearChange": "no clear change",
+    "alreadyMoving": "was already moving this way before",
+    "associationNotice": "This table shows what blood pressure averaged before and after each change. It doesn't show that the medication caused the difference: sleep, food, exercise, other medications and chance can all play a part.",
+    "noComparisons": "No medication change in these days to compare.",
+    "change": "Change",
+    "systolic": "Systolic, before → after",
+    "diastolic": "Diastolic, before → after",
+    "readingDays": "Days with readings, before / after",
+    "associationMethod": "Averages of daily values in mmHg. The days before are as many as the days since the change, up to a year, and can reach back past the start of this report; another change can fall among them. Each side needs {{values}} days with a reading over at least {{days}} days.",
+    "notCompared": "Only the latest {{shown}} changes are compared.",
+    "takingNow": "Taking now",
+    "strength": "Strength",
+    "dose": "Dose",
+    "noChanges": "No medication started, changed dose or stopped in these days.",
+    "date": "Date",
+    "medication": "Medication",
+    "whatChanged": "What changed",
+    "medicationsNote": "Changes come from the doses logged in the app, so a dose that was not logged is missing here.",
+    "loadFailed": "Couldn't load everything for this report. Close it and try again.",
+    "noReadings": "No blood pressure readings in these days.",
+    "footer": "Self-reported data from SparkyFitness. Not a diagnosis.",
+    "chartCaption": "Each day's average, mmHg.",
+    "chartMarks": "A numbered line is a medication change, listed below by its number."
   },
   "bloodPressure": {
     "addTitle": "Log a reading",
@@ -14732,5 +15064,330 @@
   },
   "foodUnit": {
     "loggedAs": "This will be logged as {{amount}} {{unit}}. Only the food's owner can add a unit to it."
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "That handle is taken.",
+      "blockedWord": "This text uses a word the server does not allow.",
+      "rateLimited": "That is a lot in a short time. Try again later.",
+      "childAudience": "This account can share with family or keep posts private.",
+      "childFollow": "Child accounts do not have followers.",
+      "cannotRepost": "This post cannot be re-shared.",
+      "photoTimeout": "A picture took too long to process. Try again.",
+      "invalidPhoto": "Use up to 10 JPEG, PNG, GIF or WebP pictures of at most 10 MB.",
+      "emptyPost": "The post is empty.",
+      "notFound": "This isn't available any more.",
+      "generic": "Something went wrong. Try again.",
+      "postChanged": "This post was changed since you opened it. Close this window and edit it again.",
+      "tooMany": "A post can have up to 10 pictures and 4 diary entries.",
+      "threadFull": "This post has reached its comment limit."
+    },
+    "card": {
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "distance": "Distance",
+      "time": "Time",
+      "pace": "Pace",
+      "volume": "Volume",
+      "exercises": "Exercises",
+      "record": "Personal record",
+      "heartRate": "Avg heart rate {{bpm}} bpm",
+      "exercise": "Exercise",
+      "bodyWeight": "Body weight",
+      "route": "Route",
+      "records_one": "{{count}} personal record",
+      "records_other": "{{count}} personal records",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "edited": "edited",
+    "hidden": "Hidden by the admin",
+    "like": "Like",
+    "reply": "Reply",
+    "report": {
+      "title": "Report",
+      "spam": "Spam",
+      "harassment": "Harassment or bullying",
+      "hate": "Hate",
+      "violence": "Violence or threats",
+      "sexual": "Sexual content",
+      "selfHarm": "Self-harm or disordered eating",
+      "other": "Something else",
+      "sent": "Report sent to the admin.",
+      "description": "Your server's admin reviews reports. The person is not told who reported.",
+      "details": "Details (optional)",
+      "send": "Send report"
+    },
+    "cancelEdit": "Cancel editing",
+    "cancelReply": "Cancel reply",
+    "writeComment": "Write a comment",
+    "send": "Send",
+    "share": {
+      "nutrition": "Calories and macros",
+      "photo": "Photo",
+      "items": "What was in it",
+      "sets": "Exercises and top sets",
+      "route": "Route (ends trimmed)",
+      "calories": "Calories",
+      "heartRate": "Heart rate",
+      "notes": "Workout notes",
+      "macros": "Macros",
+      "exercise": "Exercise time",
+      "bodyWeight": "Body weight",
+      "title": "What people see"
+    },
+    "composer": {
+      "editTitle": "Edit post",
+      "repostTitle": "Re-share",
+      "title": "New post",
+      "description": "Write a post and choose who sees it.",
+      "audience": "Who can see this",
+      "text": "Post text",
+      "placeholder": "How did it go? Type @ to mention someone.",
+      "place": "Place",
+      "placeHint": "Where were you?",
+      "removePlace": "Remove place",
+      "removePhoto": "Remove photo",
+      "altText": "Photo description",
+      "removeCard": "Remove",
+      "emoji": "Emoji",
+      "photo": "Photo",
+      "diary": "From diary",
+      "checkIn": "Check in",
+      "post": "Post",
+      "code": "Code",
+      "link": "Link",
+      "linkAddress": "Web address",
+      "addLink": "Add link",
+      "pictureMissing": "Posted without the diary photo, which couldn't be copied.",
+      "pictureType": "Pictures need to be JPEG, PNG, GIF or WebP.",
+      "pictureSize": "Pictures can be up to 10 MB each.",
+      "pictureCount": "A post can have up to {{max}} pictures.",
+      "pictureHint": "You can also paste pictures or drop them here."
+    },
+    "picker": {
+      "title": "Add from your diary",
+      "description": "The post keeps a copy. Later diary edits do not change it.",
+      "date": "Day",
+      "failed": "Could not load your diary.",
+      "empty": "Nothing logged on this day.",
+      "day": "My day",
+      "shareDay": "Share a summary of the day"
+    },
+    "empty": {
+      "following": "Nothing here yet. Write a post, or find people to follow.",
+      "everyone": "Only posts shared with Everyone appear here. You choose who sees a post under your name when you write it.",
+      "saved": "Posts you save appear here.",
+      "author": "No posts to show.",
+      "liked": "Posts you like appear here.",
+      "commented": "Posts you comment on appear here."
+    },
+    "feedFailed": "Could not load posts.",
+    "loadMore": "Show more",
+    "noNotifications": "Nothing new.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "remove": "Remove",
+    "follow": "Follow",
+    "requested": "Requested",
+    "unfollow": "Unfollow",
+    "unblock": "Unblock",
+    "unmute": "Unmute",
+    "search": "Search people by name or handle",
+    "noPeople": "Nobody found.",
+    "requests": "Follow requests",
+    "following": "Following",
+    "followers": "Followers",
+    "muted": "Muted",
+    "blocked": "Blocked",
+    "openPhoto": "Open photo",
+    "photo": "Photo",
+    "seeLess": "See less",
+    "seeMore": "See more",
+    "postMenu": "Post options",
+    "mute": "Mute {{name}}",
+    "block": "Block {{name}}",
+    "unavailable": "This post isn't available.",
+    "comments": "Comments",
+    "repost": "Re-share",
+    "save": "Save post",
+    "deleteTitle": "Delete this post?",
+    "blockDescription": "Neither of you will see the other in Social.",
+    "deleteDescription": "Its comments, likes and photos go with it.",
+    "blockConfirm": "Block",
+    "profile": {
+      "edit": "Edit profile",
+      "name": "Display name",
+      "handle": "Handle",
+      "handleHint": "3 to 30 letters, numbers or underscores.",
+      "bio": "Bio",
+      "openFollow": "Let people follow me without asking first",
+      "hideNutrition": "Hide calories and macros in other people's posts",
+      "posts": "Posts",
+      "liked": "Liked",
+      "commented": "Commented",
+      "onlyYou": "Only you can see this list."
+    },
+    "leave": "Leave Social",
+    "leaveTitle": "Leave Social?",
+    "leaveDescription": "Your profile, posts, photos, comments and likes are deleted. This cannot be undone.",
+    "rules": {
+      "title": "Community rules",
+      "respect": "Be kind. No harassment or hate.",
+      "content": "No sexual, violent or illegal content, and no spam.",
+      "health": "Do not promote unsafe dieting or self-harm.",
+      "privacy": "Only post pictures of people who agreed to it.",
+      "contact": "Contact for reports: {{contact}}",
+      "accept": "I accept these rules"
+    },
+    "join": {
+      "button": "Join Social",
+      "title": "Join Social",
+      "description": "Share workouts and meals with people on this server. Nobody can find you until you join, and your diary stays private."
+    },
+    "shareToSocial": "Share to Social",
+    "ownOnly": "Social is only available for your own account.",
+    "disabled": "Social is turned off on this server.",
+    "people": "People",
+    "notifications": "Notifications",
+    "yourProfile": "Your profile",
+    "prompt": "Share a workout, a meal or a thought",
+    "audience": {
+      "public": "Everyone",
+      "followers": "Followers",
+      "family": "Family",
+      "private": "Only me",
+      "publicHint": "Anyone on this server",
+      "followersHint": "People you accepted",
+      "familyHint": "People you gave family access to your posts",
+      "privateHint": "Nobody else"
+    },
+    "saved": "Saved",
+    "findPeople": "Find people",
+    "notification": {
+      "followRequest": "asked to follow you",
+      "follow": "started following you",
+      "followAccepted": "accepted your follow request",
+      "postLike": "liked your post",
+      "commentLike": "liked your comment",
+      "comment": "commented on your post",
+      "reply": "replied to your comment",
+      "mention": "mentioned you",
+      "repost": "re-shared your post"
+    },
+    "postCount_one": "Post",
+    "postCount_other": "Posts",
+    "followerCount_one": "Follower",
+    "followerCount_other": "Followers",
+    "loadFailed": "Could not load this.",
+    "emoji": {
+      "search": "Search emoji",
+      "none": "No emoji found.",
+      "smileys": "Smileys",
+      "gestures": "Hands and hearts",
+      "activity": "Sport",
+      "food": "Food and drink",
+      "nature": "Nature",
+      "objects": "Objects"
+    },
+    "feedEnd": "You've seen everything here.",
+    "suggestions": "People on this server",
+    "nobodyElse": "Nobody else has joined yet. People appear here once they join Social."
+  },
+  "repCounting": {
+    "video": {
+      "tooBig": "Choose a video smaller than 500 MB.",
+      "noPerson": "No person was found in that video.",
+      "tooLong": "Trim the video to 2 minutes.",
+      "cannotOpen": "This browser can't open this video. Use the app or an MP4.",
+      "failed": "That video could not be read in this browser.",
+      "choose": "Video of about 10 reps",
+      "reading": "Reading video… {{percent}}%"
+    },
+    "review": {
+      "tooFew": "At least 5 clear reps are needed",
+      "tooSmall": "That joint barely moved",
+      "saveFailed": "Could not save the guide",
+      "position": "Position in the video",
+      "add": "Add rep",
+      "remove": "Remove rep",
+      "joint": "Joint",
+      "side": "Side",
+      "angle": "Filmed from",
+      "trueCount": "Reps you did",
+      "mismatch": "You did {{done}} but {{marked}} are marked. Add or remove marks.",
+      "save": "Save as my guide",
+      "counted": "We counted {{count}} reps. Is that right?",
+      "adjust": "Adjust"
+    },
+    "guide": {
+      "titleFor": "Movement guide for {{name}}",
+      "privacyWeb": "Your video stays in this browser. It is not uploaded or kept. Only use videos you may use.",
+      "saved": "A saved guide is in use.",
+      "reset": "Reset to default",
+      "title": "Movement guide",
+      "summary": "Taught from {{count}} reps. Joint: {{joint}}. Filmed from: {{view}}."
+    },
+    "joint": {
+      "knee": "Knee",
+      "hip": "Hip",
+      "elbow": "Elbow",
+      "shoulder": "Shoulder"
+    },
+    "side": {
+      "clearer": "Clearer side",
+      "left": "Left",
+      "right": "Right"
+    },
+    "view": {
+      "front": "Front",
+      "diagonal": "Diagonal",
+      "side": "Side"
+    },
+    "export": {
+      "title": "Export recording"
+    }
+  },
+  "mealPlanner": {
+    "title": "Meal planner",
+    "tabPlanner": "Planner",
+    "tabRepeating": "Repeating",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "jumpTo": "Go to a date",
+    "weekOf": "{{start}} to {{end}}",
+    "copyLastWeek": "Copy last week",
+    "fillFrom": "Fill from a repeating plan",
+    "fill": "Fill week",
+    "shopWeek": "Add week to shopping list",
+    "plannedOfGoal": "{{planned}} of {{goal}} {{unit}}",
+    "planned": "{{planned}} {{unit}} planned",
+    "addTo": "Add to {{day}}",
+    "addMealToPlan": "Plan {{name}}",
+    "addToPlan": "Add to plan",
+    "addDescription": "Planned meals are not logged until you log them.",
+    "day": "Day",
+    "mealType": "Meal",
+    "pickFood": "Choose a recipe or food",
+    "chooseAmount": "Choose the amount",
+    "orNote": "Or add a note",
+    "notePlaceholder": "e.g. Eating out",
+    "addNote": "Add note",
+    "unavailable": "No longer available",
+    "isLogged": "Logged",
+    "log": "Log",
+    "logDay": "Log day",
+    "remove": "Remove {{name}}",
+    "logged": "Logged to your diary",
+    "loggedDay": "Logged {{number}} to your diary",
+    "loadError": "The meal planner could not be loaded.",
+    "errors": {
+      "alreadyLogged": "Already logged.",
+      "targetNotFound": "That meal or food is no longer available.",
+      "templateNotFound": "That repeating plan was not found.",
+      "generic": "The meal planner could not be changed."
+    }
   }
 }

@@ -422,6 +422,23 @@ function RecipesTabFeatureRows() {
   );
 }
 
+function RepCountingFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="repCounting"
+      icon="camera"
+      title={t('featureSettings.repCounting.title', {
+        defaultValue: 'Rep counting (beta)',
+      })}
+      description={t('featureSettings.repCounting.description', {
+        defaultValue:
+          'Count reps with the camera and teach your own movement. You always confirm the number.',
+      })}
+    />
+  );
+}
+
 function RoutinesFeatureRows() {
   const { t } = useTranslation();
   return (
@@ -451,6 +468,21 @@ function SeasonalFeatureRows() {
       description={t('featureSettings.seasonal.description', {
         defaultValue:
           'Snow around Christmas, fireworks around New Year, and your Year in Review on the Dashboard around them.',
+      })}
+    />
+  );
+}
+
+function SocialFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="social"
+      icon="people"
+      title={t('featureSettings.social.title', { defaultValue: 'Social' })}
+      description={t('featureSettings.social.description', {
+        defaultValue:
+          'Share workouts and meals with people on your server, and follow others. Turning it off hides Social; it does not delete your posts.',
       })}
     />
   );
@@ -503,10 +535,14 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <RecipeBookFeatureRows />;
     case 'recipesTab':
       return <RecipesTabFeatureRows />;
+    case 'repCounting':
+      return <RepCountingFeatureRows />;
     case 'seasonal':
       return <SeasonalFeatureRows />;
     case 'nutriScore':
       return <NutriScoreFeatureRows />;
+    case 'social':
+      return <SocialFeatureRows />;
   }
 }
 

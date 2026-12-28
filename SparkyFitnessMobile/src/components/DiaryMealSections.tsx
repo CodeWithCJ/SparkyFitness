@@ -18,12 +18,14 @@ type Props = React.ComponentProps<typeof FoodSummary> & {
   date: string;
   onEditPreference?: () => void;
   offline?: boolean;
+  selecting?: boolean;
   onSearch: (id: string) => void;
 };
 
 export default function DiaryMealSections({
   date,
   offline = false,
+  selecting = false,
   onSearch,
   onEditPreference,
   ...props
@@ -77,6 +79,7 @@ export default function DiaryMealSections({
       }
     );
   };
+  if (selecting) return <FoodSummary {...props} />;
   return (
     <>
       <FoodSummary

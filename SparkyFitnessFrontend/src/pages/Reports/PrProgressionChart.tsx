@@ -19,7 +19,7 @@ import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { useTranslation } from 'react-i18next';
 interface PrData {
   date: string;
-  oneRM: number;
+  oneRM: number | null;
   maxWeight: number;
   maxReps: number;
 }

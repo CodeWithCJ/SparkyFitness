@@ -5,6 +5,9 @@ import type { WebTabsEditState } from '@/hooks/Settings/useHiddenWebTabs';
 import { Accordion, AccordionItem } from '@/components/ui/accordion';
 import { WebTabsSettings } from '@/pages/Settings/WebTabsSettings';
 
+jest.mock('@/hooks/Social/useSocial', () => ({
+  useSocialStatus: () => ({ data: undefined }),
+}));
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
 );

@@ -29,6 +29,9 @@ function renderWith(settings: Record<string, unknown>) {
     isPending: false,
   } as unknown as ReturnType<typeof useUpdateSettings>);
   render(<ChallengesSettings />);
+  // Folded up until it is opened.
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Challenges/ }));
   return screen.getByRole('switch', {
     name: 'Allow challenges and group leaderboards on this server',
   });

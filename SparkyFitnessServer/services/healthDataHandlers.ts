@@ -1,3 +1,7 @@
+import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
@@ -650,29 +654,38 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const stepValue = parseInt(entry.value, 10);
-      if (isNaN(stepValue) || !Number.isInteger(stepValue)) {
+      const raw: unknown = entry.value;
+      const parsed = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
         return { error: 'Invalid value for step. Must be an integer.' };
+      }
+      // Keep truncating fractional totals from imports, but require the whole
+      // value to be numeric so a string like "12abc" cannot become 12 steps.
+      const stepValue = Math.trunc(parsed);
+      // Reject overflow before taking the daily maximum. Otherwise one bad
+      // count can abort the entire check-in batch at the PostgreSQL integer cast.
+      if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
+        return { error: 'Step count is outside the supported integer range.' };
       }
       return { measurements: { steps: stepValue } };
     }
     case 'weight': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0) {
+      const weight = checkInWeight.safeParse(entry.value);
+      if (!weight.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
       }
-      return { measurements: { weight: numericValue } };
+      return { measurements: { weight: weight.data } };
     }
     case 'body_fat': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0 || numericValue > 100) {
+      const fat = checkInBodyFat.safeParse(entry.value);
+      if (!fat.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be greater than 0 and at most 100.`,
         };
       }
-      return { measurements: { body_fat_percentage: numericValue } };
+      return { measurements: { body_fat_percentage: fat.data } };
     }
     case 'height': {
       const heightCm = normalizeHeightForCheckIn(
@@ -786,7 +799,7 @@ function bodyWaterFromWeight(
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
 // all valid records go through one bulkUpsertCheckInMeasurements call (one
 // client + one transaction), with same-date records merged server-side
-// (later record wins per column, matching the old sequential upserts).
+// (highest steps, last eligible value for each other column).
 /**
  * Sources whose BMR is a running daily total rather than a rate, so a value read
  * before the day ends is only part of it.
@@ -819,7 +832,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ACCUMULATING_BMR_SOURCES.has(entry.source.toLowerCase());
   const hasGuardedBmrWrite = entries.some(
     (e) =>
-      (e.entry?.type === 'bmr' || e.entry?.type === 'basal_metabolic_rate') &&
+      (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'bmr' &&
       isAccumulatingBmrSource(e.entry)
   );
   const todayForUser = hasGuardedBmrWrite

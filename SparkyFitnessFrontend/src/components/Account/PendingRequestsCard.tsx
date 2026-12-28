@@ -35,6 +35,7 @@ export function PendingRequestsCard() {
       'Manages Symptoms'
     ),
     can_view_reports: t('settings.familyAccess.viewsReports', 'Views Reports'),
+    can_view_social: t('settings.familyAccess.seesSocial', 'Sees family posts'),
     can_view_food_library: t(
       'settings.familyAccess.foodLibrary',
       'Food Library'

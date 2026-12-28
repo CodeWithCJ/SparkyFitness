@@ -4,8 +4,8 @@ import { labReportScanRequestSchema } from './LabReportScan.api.zod.ts';
 
 /**
  * What an AI reads off a vaccine record (a pharmacy printout, a clinic's
- * immunization history). One entry per vaccine given; a line without a date
- * is left out, since a record is a dated event.
+ * immunization history), as it is saved. One entry per vaccine given, always
+ * with its date, since a record is a dated event.
  */
 export const immunizationExtractionRecordSchema = z.object({
   vaccine_name: z.string().trim().min(1).max(200),
@@ -16,21 +16,43 @@ export const immunizationExtractionRecordSchema = z.object({
   site: z.string().trim().min(1).max(80).nullable(),
 });
 
-export const immunizationExtractionSchema = z.object({
-  records: z.array(immunizationExtractionRecordSchema).max(200),
+/**
+ * Why a scanned vaccine needs a look: the model was not sure it read it right,
+ * or its date does not fit between those of its neighbors.
+ */
+export const immunizationReviewReasonSchema = z.enum([
+  'hard_to_read',
+  'out_of_order',
+]);
+
+/** A vaccine as it was read, where the date may be missing. */
+const scannedImmunizationSchema = immunizationExtractionRecordSchema.extend({
+  administered_on: calendarDaySchema.nullable(),
+  review_reasons: z.array(immunizationReviewReasonSchema).optional(),
 });
 
-/** POST /api/v2/immunizations/scan: the same document body a lab report scan takes. */
-export const immunizationScanRequestSchema = labReportScanRequestSchema;
+export const immunizationExtractionSchema = z.object({
+  records: z.array(scannedImmunizationSchema).max(200),
+});
+
+/** POST /api/v2/immunizations/scan: the document body a lab report scan takes. */
+export const immunizationScanRequestSchema = labReportScanRequestSchema.extend({
+  /**
+   * Also return vaccines without a readable date, with `administered_on` null.
+   * Off by default: apps before this field expect a date on every record.
+   */
+  include_undated: z.boolean().optional(),
+});
 
 /** A scanned record, flagged when the person already has that vaccine on that day. */
-export const immunizationScanRecordSchema =
-  immunizationExtractionRecordSchema.extend({
-    already_recorded: z.boolean(),
-  });
+export const immunizationScanRecordSchema = scannedImmunizationSchema.extend({
+  already_recorded: z.boolean(),
+});
 
 export const immunizationScanResponseSchema = z.object({
   records: z.array(immunizationScanRecordSchema),
+  /** Only the PDF's text was read, so vaccines shown in its images may be missing. */
+  text_only: z.boolean().optional(),
 });
 
 /** POST /api/v2/immunizations/imports: the reviewed records of one scan. */
@@ -47,6 +69,9 @@ export type ImmunizationExtraction = z.infer<
 >;
 export type ImmunizationExtractionRecord = z.infer<
   typeof immunizationExtractionRecordSchema
+>;
+export type ImmunizationReviewReason = z.infer<
+  typeof immunizationReviewReasonSchema
 >;
 export type ImmunizationScanRequest = z.infer<
   typeof immunizationScanRequestSchema

@@ -4,8 +4,8 @@ import { Text, TouchableOpacity } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCSSVariable } from 'uniwind';
 import {
-  isCalorieLinkWorkoutSource,
-  isSyncedLinkableSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   type ExerciseEntryResponse,
 } from '@workspace/shared';
 
@@ -36,17 +36,15 @@ export type CalorieLinkPatch = Pick<
   'calorie_link_resolution' | 'calorie_link_role' | 'calories_applied'
 >;
 
-/** Mirrors the entries the server accepts as the opened side of a link. */
+/**
+ * A synced session of several exercises is linked as a whole from its own
+ * screen, not from one of its entries.
+ */
 function canLinkEntry(entry: LinkableEntry): boolean {
-  const name = entry.exercise_snapshot?.name ?? entry.exercise_name;
-  if (name === 'Active Calories') return false;
-  if (isCalorieLinkWorkoutSource(entry.source)) return true;
-  if (!isSyncedLinkableSource(entry.source) || entry.exercise_preset_entry_id) {
+  if (!isLoggedWorkoutSource(entry.source) && entry.exercise_preset_entry_id) {
     return false;
   }
-  // A link with no role was made from a logged workout, and only that side
-  // can change it.
-  return !entry.calorie_link_resolution || !!entry.calorie_link_role;
+  return canOpenWorkoutLink(entry);
 }
 
 interface LinkSyncedWorkoutCardProps {
@@ -75,7 +73,7 @@ const LinkSyncedWorkoutCard: React.FC<LinkSyncedWorkoutCardProps> = ({
   ]) as [string, string];
 
   if (!canLinkEntry(entry)) return null;
-  const synced = !isCalorieLinkWorkoutSource(entry.source);
+  const synced = !isLoggedWorkoutSource(entry.source);
 
   return (
     <>
@@ -107,12 +105,10 @@ const LinkSyncedWorkoutCard: React.FC<LinkSyncedWorkoutCardProps> = ({
         entryId={entry.id}
         entryDate={normalizeDate(entry.entry_date ?? '')}
         onSavingChange={onSavingChange}
-        onLinkChange={(resolution, applied) =>
+        onLinkChange={(resolution, applied, role) =>
           onChanged({
             calorie_link_resolution: resolution,
-            // The server makes the synced workout that opened the link its
-            // primary side; a link from a logged workout stores no role.
-            calorie_link_role: resolution && synced ? 'primary' : null,
+            calorie_link_role: role,
             calories_applied: applied[entry.id] ?? null,
           })
         }

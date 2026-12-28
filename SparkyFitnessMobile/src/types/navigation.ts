@@ -1,3 +1,4 @@
+import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
 import type { PickerImage } from '../utils/pickerImages';
@@ -25,6 +26,7 @@ import type {
   TrainerOptions,
   WorkoutFormat,
   WorkoutProgramFile,
+  SocialPost,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -152,6 +154,7 @@ export type RootStackParamList = {
   FuelingPlan: undefined;
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
+  RunnerRoutines: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
@@ -170,6 +173,20 @@ export type RootStackParamList = {
   ImmunizationForm: { immunization?: ImmunizationResponse };
   ImmunizationImport: undefined;
   /** The challenges the user is in, with join by code. */
+  Social: undefined;
+  SocialPost: { postId: string };
+  SocialComposer:
+    | {
+        /** A diary entry to attach, from a Share to Social button. */
+        share?: SocialShareSource;
+        repostOf?: string;
+        /** The post to change, as it was when Edit was pressed. */
+        editing?: SocialPost;
+      }
+    | undefined;
+  SocialProfile: { handle: string };
+  SocialPeople: undefined;
+  SocialNotifications: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };
@@ -497,6 +514,8 @@ export type RootStackParamList = {
         selectedExercise?: Exercise;
         selectionNonce?: number;
         skipDraftLoad?: boolean;
+        /** Adds exercises to a synced workout as a linked logged one. */
+        addToSynced?: { entryId: string; name: string };
       }
     | undefined;
   ActivityAdd:
@@ -609,6 +628,16 @@ export type RootStackParamList = {
   BikeDetail: { bikeId: string };
   BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
+  RepCamera: {
+    exerciseId?: string;
+    exerciseName: string;
+    /** The active workout's exercise to log the set against. */
+    entryId?: string;
+    /** Recording a guide rather than a set. */
+    teach?: boolean;
+  };
+  MovementGuide: { exerciseId: string; exerciseName: string };
+  MovementReview: { exerciseId?: string; exerciseName: string };
   Machines: undefined;
   MachineForm: { machineId?: string };
   FoodSettings: SettingsTargetParams;
@@ -707,6 +736,8 @@ export type FoodPhotoFlowParamList = {
     initialWeightUnit?: 'g' | 'oz';
     /** ARKit table-plane scale measured when the photo was captured (#3131). */
     scaleContext?: FoodPhotoScaleContext;
+    /** Taken with the AR camera, but the table could not be measured. */
+    scaleMissing?: boolean;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };

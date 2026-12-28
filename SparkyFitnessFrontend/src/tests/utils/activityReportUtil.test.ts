@@ -458,6 +458,10 @@ describe('getActivityIcon – activity type emoji mapping', () => {
     expect(getActivityIcon('trail_running')).toBe('🏃');
   });
 
+  it('returns 🧘 for a stretching exercise', () => {
+    expect(getActivityIcon('90/90 Hamstring', 'stretching')).toBe('🧘');
+  });
+
   it('returns ⚽ for soccer (Garmin)', () => {
     expect(getActivityIcon('soccer')).toBe('⚽');
   });

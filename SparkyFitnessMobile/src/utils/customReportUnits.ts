@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import {
-  customReportUnitLabel,
+  customReportSeriesUnit,
+  type CustomReportCategoryData,
   type CustomReportConfig,
   type CustomReportDisplayUnits,
 } from '@workspace/shared';
@@ -42,15 +43,20 @@ function translatedUnit(t: TFunction, label: string): string {
 export function customReportUnitsById(
   config: Pick<CustomReportConfig, 'bucket' | 'series'>,
   units: CustomReportDisplayUnits,
-  t?: TFunction
+  t?: TFunction,
+  categories?: Readonly<Record<string, CustomReportCategoryData>>
 ): Record<string, string> {
   const out: Record<string, string> = {};
   for (const series of config.series) {
-    const label =
-      series.source.kind === 'metric'
-        ? customReportUnitLabel(series.source.metric, units, config.bucket)
-        : '';
-    out[series.id] = t ? translatedUnit(t, label) : label;
+    const label = customReportSeriesUnit(
+      series,
+      units,
+      config.bucket,
+      categories
+    );
+    // The unit of one of the person's own categories is their own word, kept as it is.
+    out[series.id] =
+      t && series.source.kind !== 'category' ? translatedUnit(t, label) : label;
   }
   return out;
 }

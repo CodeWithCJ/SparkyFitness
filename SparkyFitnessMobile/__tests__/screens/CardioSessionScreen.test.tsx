@@ -1021,6 +1021,71 @@ describe('CardioSessionScreen', () => {
         expect(bandsOf().some((band) => band.selected)).toBe(false);
       });
 
+      it('gives the running pace without the warm-up and cool-down laps', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            laps: [
+              typed(0, 0, 60, 'warmup'),
+              // 120 m in 36 s is 5:00 /km.
+              typed(1, 60, 96, 'active'),
+              typed(2, 96, 156, 'cooldown'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('running-pace')).toHaveTextContent(
+          /Running pace 5:00 \/km/
+        );
+      });
+
+      it('names the kind of each lap in the laps table', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            laps: [
+              typed(0, 0, 60, 'warmup'),
+              typed(1, 60, 96, 'active'),
+              typed(2, 96, 156, 'cooldown'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('lap-type-1')).toHaveTextContent('Warm-up');
+        expect(screen.getByTestId('lap-type-2')).toHaveTextContent('Active');
+        expect(screen.getByTestId('lap-type-3')).toHaveTextContent('Cool-down');
+      });
+
+      it('names no lap kind when the laps have none', () => {
+        mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.queryByTestId('lap-type-1')).toBeNull();
+      });
+
+      it('gives no running pace when the laps have no kind', () => {
+        mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.queryByTestId('running-pace')).toBeNull();
+      });
+
       it('shows no laps card for a single lap', () => {
         mockDetail.mockReturnValue(
           detail({
@@ -1589,6 +1654,60 @@ describe('CardioSessionScreen', () => {
         calorie_link_resolution: 'synced',
         calorie_link_role: null,
         calories_applied: 0,
+      },
+    });
+  });
+
+  it('links and edits the diary copy when another copy is shown', () => {
+    mockDetail.mockReturnValue(detail());
+    mockGetQueryData.mockImplementation((key: string[]) =>
+      key[2] === 'logged-1'
+        ? {
+            id: 'logged-1',
+            notes: 'Cached note',
+            calorie_link_resolution: null,
+            calorie_link_role: null,
+            calories_applied: null,
+          }
+        : undefined
+    );
+    const replace = jest.fn();
+    const base = props();
+    const screen = render(
+      <CardioSessionScreen
+        {...({
+          ...base,
+          navigation: { replace },
+          route: {
+            ...base.route,
+            params: {
+              ...base.route.params,
+              diaryEntry: {
+                id: 'logged-1',
+                notes: 'Own note',
+                calorie_link_resolution: 'synced',
+                calorie_link_role: null,
+                calories_applied: 0,
+              },
+            },
+          },
+        } as unknown as RootStackScreenProps<'CardioSession'>)}
+      />
+    );
+    expect(screen.getByTestId('link-workout-for-entry')).toHaveTextContent(
+      'logged-1'
+    );
+    const headerConfig = mockUseScreenHeader.mock.calls.at(-1)?.[0] as {
+      right?: { onPress: () => void };
+    };
+    headerConfig.right?.onPress();
+    expect(replace).toHaveBeenCalledWith('ActivityDetail', {
+      session: {
+        id: 'logged-1',
+        notes: 'Own note',
+        calorie_link_resolution: null,
+        calorie_link_role: null,
+        calories_applied: null,
       },
     });
   });

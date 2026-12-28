@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useLiveRepsStore } from '../stores/liveRepsStore';
 import { isSessionAwaitingServer } from '../offline/sessionAwaitingServer';
 import { queueActiveWorkoutForUpload } from '../offline/workoutHandOver';
 import { checkServerConnection } from '../services/api/healthDataApi';
@@ -12456,6 +12457,21 @@ export function useWatchWorkoutBridge(
         });
       }
     );
+    // The wrist's rep count for the open set. Shown, never written to the set:
+    // a written value would read on the watch as a number typed here.
+    const liveRepsSub = WatchConnectivity.addListener(
+      'onLiveReps',
+      ({ sessionId, setId, reps }) => {
+        if (sessionId !== useActiveWorkoutStore.getState().sessionId) return;
+        if (!(reps > 0)) return;
+        useLiveRepsStore.getState().record({
+          sessionId,
+          setId,
+          reps: Math.round(reps),
+          at: Date.now(),
+        });
+      }
+    );
     const workoutDiscardSub = WatchConnectivity.addListener(
       'onWorkoutDiscard',
       (payload) => {
@@ -12472,6 +12488,7 @@ export function useWatchWorkoutBridge(
       setTimerStoppedSub.remove();
       heartRateBatchSub.remove();
       liveHeartRateSub.remove();
+      liveRepsSub.remove();
       workoutStopSub.remove();
       workoutEffortSub.remove();
     };

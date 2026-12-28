@@ -47,6 +47,7 @@ const day = {
   sourceDate: meal.sourceDate,
   targetDate: '2026-10-02',
 };
+const entries = { ...day, kind: 'entries', targetMealTypeId: id };
 const post = (payload: unknown) =>
   request(app).post('/api/v2/meal-copies').send(payload);
 
@@ -64,7 +65,7 @@ describe('v2 meal copies', () => {
   it('advertises support without attempting a write', async () => {
     await request(app)
       .get('/api/v2/meal-copies/capabilities')
-      .expect(200, { atomic: true });
+      .expect(200, { atomic: true, entries: true });
     expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
   it('requires diary read permission to check capabilities', async () => {
@@ -137,7 +138,25 @@ describe('v2 meal copies', () => {
       expect(clearUserTdeeCache).not.toHaveBeenCalled();
     }
   );
+  it('normalizes IDs for a selection, including a second serving in the same slot', async () => {
+    await post({
+      ...entries,
+      targetDate: meal.sourceDate,
+      foodEntryIds: [id, id.toUpperCase()],
+    }).expect(201);
+    expect(createOrReplayMealCopy).toHaveBeenCalledWith(owner, actor, {
+      ...entries,
+      targetDate: meal.sourceDate,
+      foodEntryIds: [id],
+      loggedMealIds: [],
+      useCurrentTime: false,
+    });
+  });
+
   it.each([
+    entries,
+    { ...entries, foodEntryIds: ['invalid'] },
+    { ...entries, loggedMealIds: [id], mealTypeIds: [id] },
     { ...meal, expectedOwnerId: undefined },
     { ...day, expectedOwnerId: undefined },
     { ...meal, expectedOwnerId: 'bad' },

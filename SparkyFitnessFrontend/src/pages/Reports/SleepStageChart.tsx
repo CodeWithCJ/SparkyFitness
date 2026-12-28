@@ -1,4 +1,5 @@
 import React from 'react';
+import { restlessSpansInWindow } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type SleepChartData, SLEEP_STAGE_COLORS } from '@/types';
@@ -29,12 +30,26 @@ const estimateLabelWidth = (label: string) =>
 
 /**
  * Rows from top to bottom. `asleep` (asleep, stage unspecified, #4126) gets a
- * row only on nights that have it, so a staged night keeps its four rows.
+ * row only on nights that have it, so a staged night keeps its four rows. So
+ * does `restless`, which is not a stage: its spans overlap the stages.
  */
-const STAGE_ROWS = ['awake', 'asleep', 'rem', 'light', 'deep'] as const;
+const STAGE_ROWS = [
+  'awake',
+  'restless',
+  'asleep',
+  'rem',
+  'light',
+  'deep',
+] as const;
+
+const ROW_COLORS: { [key: string]: string } = {
+  ...SLEEP_STAGE_COLORS,
+  restless: '#FBBF24', // amber-400
+};
 
 const stageLabels: { [key: string]: string } = {
   awake: 'Awake',
+  restless: 'Restlessness',
   asleep: 'Asleep (unspecified)',
   rem: 'REM',
   light: 'Core', // Using 'Core' as per iPhone chart
@@ -99,24 +114,8 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     );
   }
 
-  const rows = STAGE_ROWS.filter(
-    (stage) =>
-      stage !== 'asleep' ||
-      sleepChartData.segments.some((segment) => segment.stage_type === stage)
-  );
-  const STAGE_HEIGHT =
-    (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / rows.length;
-  const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
-  const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
-  const stageYPositions: { [key: string]: number } = Object.fromEntries(
-    rows.map((stage, index) => [
-      stage,
-      CHART_PADDING_VERTICAL + index * STAGE_HEIGHT,
-    ])
-  );
-
   const sortedSegments = sleepChartData.segments
-    .filter((segment) => stageYPositions[segment.stage_type] !== undefined) // Filter out unknown stages
+    .filter((segment) => STAGE_ROWS.includes(segment.stage_type)) // Filter out unknown stages
     .sort(
       (a, b) =>
         new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
@@ -129,6 +128,37 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     ...sortedSegments.map((s) => new Date(s.end_time).getTime())
   );
   const totalDurationMs = maxTime - minTime;
+
+  const restlessSegments = restlessSpansInWindow(
+    sleepChartData.restless,
+    minTime,
+    maxTime
+  ).map(({ startMs, endMs }) => ({
+    id: `restless-${startMs}`,
+    stage_type: 'restless',
+    start_time: new Date(startMs).toISOString(),
+    end_time: new Date(endMs).toISOString(),
+  }));
+  const rows = STAGE_ROWS.filter((stage) => {
+    if (stage === 'restless') return restlessSegments.length > 0;
+    return (
+      stage !== 'asleep' ||
+      sleepChartData.segments.some((segment) => segment.stage_type === stage)
+    );
+  });
+  const STAGE_HEIGHT =
+    (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / rows.length;
+  const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
+  const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
+  const stageYPositions: { [key: string]: number } = Object.fromEntries(
+    rows.map((stage, index) => [
+      stage,
+      CHART_PADDING_VERTICAL + index * STAGE_HEIGHT,
+    ])
+  );
+
+  // Everything drawn as a bar; the axis and connecting lines use stages only.
+  const barSegments = [...sortedSegments, ...restlessSegments];
 
   // Use a fixed width for the SVG to allow for zooming, similar to the Recharts approach
   const SVG_BASE_WIDTH = 800; // Base width for calculations, will be scaled by ResponsiveContainer
@@ -150,7 +180,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
   );
 
   const renderSegments = () => {
-    return sortedSegments.map((segment, index) => {
+    return barSegments.map((segment, index) => {
       const startX = getX(new Date(segment.start_time).getTime());
       const endX = getX(new Date(segment.end_time).getTime());
       const width = endX - startX;
@@ -159,7 +189,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
       if (segmentStageType) {
         y = segmentStageType + BAR_VERTICAL_OFFSET;
       }
-      const color = SLEEP_STAGE_COLORS[segment.stage_type];
+      const color = ROW_COLORS[segment.stage_type];
 
       return (
         <rect
@@ -327,7 +357,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
           >
             <div className="mb-4 flex flex-wrap justify-center gap-x-4 gap-y-2">
               {Object.entries(stageLabels).map(([stageKey, stageLabel]) => {
-                const totalDurationSeconds = sortedSegments
+                const totalDurationSeconds = barSegments
                   .filter((s) => s.stage_type === stageKey)
                   .reduce(
                     (acc, s) =>
@@ -349,10 +379,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
                     <span
                       className="mr-2 h-3 w-3 rounded-full"
                       style={{
-                        backgroundColor:
-                          SLEEP_STAGE_COLORS[
-                            stageKey as keyof typeof SLEEP_STAGE_COLORS
-                          ],
+                        backgroundColor: ROW_COLORS[stageKey],
                       }}
                     ></span>
                     <span>

@@ -1,12 +1,15 @@
 import { apiCall } from '@/api/api';
 import {
   compareResponseSchema,
+  compareSinceMedicationResponseSchema,
   compareSinceResponseSchema,
   isAskable,
   timingOf,
   type CompareQuery,
   type CompareQuestion,
   type CompareResponse,
+  type CompareSinceMedicationQuery,
+  type CompareSinceMedicationResponse,
   type CompareSinceQuery,
   type CompareSinceResponse,
 } from '@workspace/shared';
@@ -67,6 +70,23 @@ export const getCompareSince = async (
     },
   });
   return compareSinceResponseSchema.parse(response);
+};
+
+/** Whether an outcome differs since a medication started, changed dose or stopped. */
+export const getCompareSinceMedication = async (
+  query: CompareSinceMedicationQuery
+): Promise<CompareSinceMedicationResponse> => {
+  const response = await apiCall('/v2/reports/compare', {
+    method: 'GET',
+    params: {
+      mode: query.mode,
+      medicationId: query.medicationId,
+      b: query.b,
+      ...(query.habitStart !== undefined && { habitStart: query.habitStart }),
+      ...(query.line !== undefined && { line: query.line }),
+    },
+  });
+  return compareSinceMedicationResponseSchema.parse(response);
 };
 
 /**

@@ -12,7 +12,7 @@ import {
   YAxis,
 } from 'recharts';
 import {
-  type CompareSinceResponse,
+  type CompareAnySinceResponse,
   compareDisplayValue,
   sinceChartData,
 } from '@workspace/shared';
@@ -32,7 +32,7 @@ import { COMPARE_METRIC_LABELS } from './compareMetricLabels';
 import { percentText } from './compareSinceCopy';
 
 interface CompareSinceChartProps {
-  response: CompareSinceResponse;
+  response: CompareAnySinceResponse;
 }
 
 const COLOR_VALUE = '#8884d8';

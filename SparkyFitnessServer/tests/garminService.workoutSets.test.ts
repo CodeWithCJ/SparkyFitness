@@ -125,7 +125,8 @@ describe('processGarminWorkoutSession set durations', () => {
       UID,
       'garmin',
       // The session is kept by its Garmin activity id (#3467).
-      'preset-entry-id'
+      'preset-entry-id',
+      { preserveExistingTelemetryColumns: ['workout_effort'] }
     );
     // The preset definition receives the same seconds-based sets.
     expect(

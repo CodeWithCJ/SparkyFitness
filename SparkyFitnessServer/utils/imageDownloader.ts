@@ -111,6 +111,44 @@ async function fetchImageResponse(
   throw new Error('[imageDownloader] Image redirect resolution failed');
 }
 
+/** A public picture as bytes, through the same guard, type and size rules. */
+export async function fetchImageBytes(
+  imageUrl: string,
+  deadlineAt: number
+): Promise<Buffer> {
+  const response = await fetchImageResponse(imageUrl, deadlineAt);
+  const type = (response.headers.get('content-type') ?? '')
+    .split(';')[0]!
+    .trim()
+    .toLowerCase();
+  if (
+    !response.ok ||
+    !response.body ||
+    !IMAGE_CONTENT_TYPE_EXTENSIONS.has(type) ||
+    Number(response.headers.get('content-length')) > MAX_IMAGE_BYTES
+  ) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error(
+      `[imageDownloader] Refused image (status ${response.status}, type ${type || 'none'})`
+    );
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  // Leaving the loop early cancels the download.
+  for await (const chunk of Readable.fromWeb(
+    response.body as unknown as NodeReadableStream,
+    { signal: AbortSignal.timeout(Math.max(0, deadlineAt - Date.now())) }
+  )) {
+    const bytes = chunk as Buffer;
+    size += bytes.length;
+    if (size > MAX_IMAGE_BYTES) {
+      throw new Error('[imageDownloader] Image exceeds maximum size');
+    }
+    chunks.push(bytes);
+  }
+  return Buffer.concat(chunks);
+}
+
 const MAX_IMAGE_STEM_LENGTH = 100;
 
 function resolveImageFileName(imageUrl: string, contentType: string): string {
