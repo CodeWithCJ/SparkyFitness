@@ -75,9 +75,12 @@ export async function completeRunProgramFromGarmin(
       const moved = await completeWhenFree(() =>
         completeRunProgramWorkout(userId, index, undefined, options)
       );
-      // Null: marked done or changed elsewhere since it was read.
-      if (moved) completed++;
-      program = moved ?? (await getRunProgram(userId));
+      // Null: marked done or changed elsewhere since it was read, perhaps
+      // while this write waited. The rest of the batch was matched against the
+      // old progression, so it stops; a later sync reads the program afresh.
+      if (!moved) break;
+      completed++;
+      program = moved;
     }
   } catch (error) {
     log(
