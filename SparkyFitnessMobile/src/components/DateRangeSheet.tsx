@@ -33,6 +33,8 @@ interface DateRangeSheetProps {
   onConfirm: (from: string, to: string) => void;
   /** Heading above the calendar. Defaults to the writeback removal wording. */
   title?: string;
+  /** Optional context shown directly above the confirmation button. */
+  description?: string;
   /** Confirm button label. Defaults to the writeback removal wording. */
   confirmLabel?: string;
   /**
@@ -49,7 +51,7 @@ interface DateRangeSheetProps {
  * opposite things - one removes the range, the other plays it back.
  */
 const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
-  ({ onConfirm, title, confirmLabel, markedDates }, ref) => {
+  ({ onConfirm, title, description, confirmLabel, markedDates }, ref) => {
     const { t } = useTranslation();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
     const { sheetStyle } = useSheetEdgeInsets();
@@ -167,6 +169,11 @@ const DateRangeSheet = React.forwardRef<DateRangeSheetRef, DateRangeSheetProps>(
             }}
           />
           <View className="px-2 mt-1">
+            {description && (
+              <Text className="mb-3 text-sm text-text-secondary">
+                {description}
+              </Text>
+            )}
             <Button
               variant="primary"
               onPress={confirm}

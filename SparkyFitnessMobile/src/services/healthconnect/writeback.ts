@@ -20,6 +20,7 @@ import {
   saveHealthPreference,
   HEALTH_PREFERENCE_PREFIX,
 } from './preferences';
+import { DuplicateCheckUnavailable } from './duplicateCheck';
 import { isQuotaExceededError } from './index';
 import { loadLastWritebackTime, saveLastWritebackTime } from '../storage';
 import {
@@ -156,8 +157,8 @@ const recordsSignature = (records: HealthConnectRecord[]): string => {
 
 type GrantedPermission = { recordType?: string; accessType?: string };
 
-// Active metrics that also hold a granted write permission. getGrantedPermissions is
-// queried once per run, not per metric/date.
+// Select writable metrics once. Duplicate checks separately verify that
+// access to other apps' records lasted through the read.
 const writableMetrics = (
   metrics: WritebackMetric[],
   granted: GrantedPermission[]
@@ -439,11 +440,9 @@ let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
 
 /**
  * Runs the outbound phase across `dates`. Returns true when every enabled metric
- * had a chance to run; false when Health Connect's quota stopped us early or a
- * window-level read failed (so the cursor stays put and retries the remaining
- * work next sync). A per-metric permission the user hasn't granted is skipped
- * without holding the cursor (otherwise it would retry forever); a per-date
- * failure is logged and reconciled by the cursor's overlap.
+ * had a chance to run. A quota stop, deferred duplicate check or failed
+ * window-level read holds the cursor. Skip metrics without write permission
+ * so they don't hold the cursor indefinitely.
  *
  * Serialized through a module-level queue so overlapping foreground/background
  * syncs never race on loadWrittenIds / saveWrittenIds and duplicate records (#3413).
@@ -457,6 +456,10 @@ export const writebackPhase = (dates: string[]): Promise<boolean> => {
   return next;
 };
 
+// Holding the cursor does not pin individual dates in the rolling window.
+const RETRY_NOTICE =
+  'Deferred exports will be retried while within the sync window.';
+
 const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   const enabled = await Promise.all(
     WRITEBACK_METRICS.map((m) => loadHealthPreference<boolean>(m.preferenceKey))
@@ -467,8 +470,12 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   let granted: GrantedPermission[];
   try {
     granted = await getGrantedPermissions();
-  } catch {
-    return true;
+  } catch (error) {
+    addLog(
+      `[Writeback] Could not verify Health Connect permissions. ${RETRY_NOTICE} ${message(error)}`,
+      'WARNING'
+    );
+    return false;
   }
   const writable = writableMetrics(active, granted);
   if (writable.length === 0) return true;
@@ -495,6 +502,49 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
+  // A restricted read can recur for every metric and date in the retry window.
+  // Keep the details at DEBUG and summarize once, including on a quota stop.
+  let deferred = 0;
+  const deferredDates = new Set<string>();
+  const reasons = new Set<DuplicateCheckUnavailable['reason']>();
+  const warnAboutDeferrals = () => {
+    if (!deferred) return;
+    const days = deferredDates.size;
+    addLog(
+      `[Writeback] Deferred ${deferred} export${deferred === 1 ? '' : 's'} across ${days} day${days === 1 ? '' : 's'}. ` +
+        `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). ${RETRY_NOTICE}`,
+      'WARNING'
+    );
+  };
+  const stopForQuota = () => {
+    warnAboutDeferrals();
+    addLog(
+      '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
+      'WARNING'
+    );
+    return false;
+  };
+  const reportFailure = (
+    metric: WritebackMetric,
+    date: string,
+    error: unknown
+  ) => {
+    if (error instanceof DuplicateCheckUnavailable) {
+      // Let unrelated writes finish, but hold the cursor for the next sync.
+      deferred++;
+      deferredDates.add(date);
+      reasons.add(error.reason);
+      addLog(
+        `[Writeback] Deferred ${metric.defaultLabel} for ${date}: ${error.message}`,
+        'DEBUG'
+      );
+      return;
+    }
+    addLog(
+      `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
+      'ERROR'
+    );
+  };
   let bodyReadFailed = false;
   let mindfulnessFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
@@ -538,17 +588,8 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           )
         );
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
-        addLog(
-          `[Writeback] Failed ${vo2Metric.defaultLabel} for ${date}: ${message(error)}`,
-          'ERROR'
-        );
+        if (isQuotaExceededError(error)) return stopForQuota();
+        reportFailure(vo2Metric, date, error);
       }
     }
     if (checkIns) {
@@ -566,17 +607,8 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
             )
           );
         } catch (error) {
-          if (isQuotaExceededError(error)) {
-            addLog(
-              '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-              'WARNING'
-            );
-            return false;
-          }
-          addLog(
-            `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
-            'ERROR'
-          );
+          if (isQuotaExceededError(error)) return stopForQuota();
+          reportFailure(metric, date, error);
         }
       }
     }
@@ -584,13 +616,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       try {
         await writeMindfulnessForDate(date, version);
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
+        if (isQuotaExceededError(error)) return stopForQuota();
         mindfulnessFailed = true;
         addLog(
           `[Writeback] Failed ${mindfulnessMetric.defaultLabel} for ${date}: ${message(error)}`,
@@ -630,27 +656,18 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           await writeHydrationForDate(date, summary, version);
         }
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
-        addLog(
-          `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
-          'ERROR'
-        );
+        if (isQuotaExceededError(error)) return stopForQuota();
+        reportFailure(metric, date, error);
       }
     }
   }
-  return !bodyReadFailed && !mindfulnessFailed;
+  warnAboutDeferrals();
+  return !bodyReadFailed && !mindfulnessFailed && deferred === 0;
 };
 
 /**
  * Cursor-aware entry point called from the sync engine. Computes the date window,
- * runs the writeback phase, and advances the cursor only on a complete run (a
- * quota-stopped run keeps the cursor so the unwritten dates retry next sync).
+ * runs the writeback phase, and advances the cursor only on a complete run.
  * Callers wrap this in their own try/catch so writeback can't block inbound sync.
  */
 export const runWriteback = async (): Promise<void> => {
