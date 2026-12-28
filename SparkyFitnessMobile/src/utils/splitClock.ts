@@ -70,6 +70,30 @@ export function splitSummaryOf(
   return summarizeSessionSplits(buildSplitParts(state), origin);
 }
 
+/**
+ * How long each exercise took by the split clock, and when it first began.
+ * Empty unless the clock is on. Without this, a station is given all the time
+ * since the previous station ended, the runs in between included.
+ */
+export function splitExerciseTiming(
+  state: SplitClockState
+): Map<string, { minutes: number; startedAtMs: number }> {
+  const timing = new Map<string, { minutes: number; startedAtMs: number }>();
+  if (!isSplitClockOn(state)) return timing;
+  buildSplitParts(state).forEach((part, i) => {
+    const { startedAtMs, endedAtMs } = part;
+    if (startedAtMs == null || endedAtMs == null) return;
+    const exerciseId = state.steps[i]!.exerciseId;
+    const soFar = timing.get(exerciseId);
+    timing.set(exerciseId, {
+      minutes:
+        (soFar?.minutes ?? 0) + Math.max(0, endedAtMs - startedAtMs) / 60_000,
+      startedAtMs: soFar?.startedAtMs ?? startedAtMs,
+    });
+  });
+  return timing;
+}
+
 /** The `kind` saved with the score, once at least one part was timed. */
 export function splitClockKindOf(
   state: SplitClockState

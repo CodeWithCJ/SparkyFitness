@@ -4,8 +4,16 @@ import type {
   UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
-import { splitClockKindOf, splitSummaryOf } from './splitClock';
-import { buildSessionExercisesPayload, storesSetStart } from './workoutSession';
+import {
+  splitClockKindOf,
+  splitExerciseTiming,
+  splitSummaryOf,
+} from './splitClock';
+import {
+  buildSessionExercisesPayload,
+  storesSetStart,
+  toEntryTimeString,
+} from './workoutSession';
 
 /** The parts of the live workout a save is built from. */
 export type ActiveWorkoutSnapshot = Pick<
@@ -42,6 +50,24 @@ export function buildActiveWorkoutUpdateBody(
   // A finished split clock stops at the last tap, not at the save.
   const splits = splitSummaryOf(state);
   const splitKind = splitClockKindOf(state);
+  const splitTiming = splitExerciseTiming(state);
+  const exercises = buildSessionExercisesPayload(
+    state.session,
+    state.completedSetIds,
+    state.prSetIds,
+    state.startedAt,
+    state.resumedDurationMinutes,
+    storesSetStart(state) ? state.setStartedAt : undefined
+  ).map((exercise, index) => {
+    const timed = splitTiming.get(state.session.exercises[index]!.id);
+    return timed
+      ? {
+          ...exercise,
+          duration_minutes: timed.minutes,
+          entry_time: toEntryTimeString(timed.startedAtMs),
+        }
+      : exercise;
+  });
   const activityDetails =
     state.workoutFormat !== 'standard'
       ? [
@@ -73,14 +99,7 @@ export function buildActiveWorkoutUpdateBody(
     // the server's min(1) name validation isn't tripped.
     ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
     location: state.session.location ?? null,
-    exercises: buildSessionExercisesPayload(
-      state.session,
-      state.completedSetIds,
-      state.prSetIds,
-      state.startedAt,
-      state.resumedDurationMinutes,
-      storesSetStart(state) ? state.setStartedAt : undefined
-    ),
+    exercises,
     activity_details: activityDetails,
   };
 }

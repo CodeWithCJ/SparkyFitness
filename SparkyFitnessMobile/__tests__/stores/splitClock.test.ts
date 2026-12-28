@@ -124,6 +124,21 @@ describe('split clock', () => {
     });
   });
 
+  it('saves each station as long as its own split, not the runs before it', () => {
+    start();
+    [300, 420, 720, 800].forEach((sec, i) => tap(String(i + 1), sec));
+    const body = buildActiveWorkoutUpdateBody(
+      { ...store(), session: store().session! },
+      ORIGIN + 900_000
+    );
+    expect(body.exercises?.map((e) => e.duration_minutes)).toEqual([
+      5,
+      2,
+      5,
+      80 / 60,
+    ]);
+  });
+
   it('undoes a wrong tap, restoring the earlier part and its clock', () => {
     start();
     tap('1', 300);
