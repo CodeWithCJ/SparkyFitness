@@ -47,33 +47,37 @@ function metricAccessibilityLabel(metric: DailyScoreMetric) {
 
 function DailyScoreMetrics({ metrics }: { metrics: DailyScoreMetric[] }) {
   return (
-    <View className="mt-2">
-      {metrics.map((metric) => (
+    <View>
+      {metrics.map((metric, index) => (
         <View
           key={metric.key}
           accessible
           accessibilityLabel={metricAccessibilityLabel(metric)}
-          className="gap-1 border-b border-border-subtle py-2.5"
+          className={`gap-1 py-2.5 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
         >
-          <View className="flex-row flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-            <Text className="text-sm leading-snug text-text-secondary">
+          <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <Text className="shrink text-sm leading-snug text-text-secondary">
               {metric.label}
             </Text>
-            <Text className="text-sm font-semibold tabular-nums text-text-primary">
+            <Text className="shrink text-sm font-semibold leading-snug tabular-nums text-text-primary">
               {metric.value}
             </Text>
           </View>
-          {metric.status && (
-            <Text
-              className={`text-xs leading-snug ${metric.tone === 'inside' ? 'text-text-success' : 'text-text-secondary'}`}
-            >
-              {metric.status}
-            </Text>
-          )}
-          {metric.context && (
-            <Text className="text-xs leading-snug text-text-secondary">
-              {metric.context}
-            </Text>
+          {(metric.status || metric.context) && (
+            <View className="flex-row flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              {metric.status && (
+                <Text
+                  className={`shrink text-xs leading-snug ${metric.tone === 'inside' ? 'text-text-success' : 'text-text-secondary'}`}
+                >
+                  {metric.status}
+                </Text>
+              )}
+              {metric.context && (
+                <Text className="shrink text-xs leading-snug text-text-secondary">
+                  {metric.context}
+                </Text>
+              )}
+            </View>
           )}
           {metric.supplemental && (
             <Text className="mt-1 border-t border-border-subtle pt-1 text-xs leading-snug text-text-secondary">

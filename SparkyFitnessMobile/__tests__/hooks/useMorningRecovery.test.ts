@@ -58,3 +58,23 @@ it('refreshes fixed results on foreground to track separately recalculated input
   useMorningRecovery();
   expect(useRefetchOnForeground).toHaveBeenLastCalledWith(refetch, true);
 });
+
+it('polls the seven-day query while the morning score is provisional', () => {
+  const query = jest.mocked(useQuery);
+  const provisional = {
+    state: {
+      data: [{ date: '2026-12-24', morning: { state: 'provisional' } }],
+    },
+  };
+  useMorningRecovery(undefined, 7);
+  const shortInterval = query.mock.lastCall?.[0].refetchInterval;
+  expect(
+    typeof shortInterval === 'function' && shortInterval(provisional as never)
+  ).toBe(300_000);
+
+  useMorningRecovery(undefined, 30);
+  const longInterval = query.mock.lastCall?.[0].refetchInterval;
+  expect(
+    typeof longInterval === 'function' && longInterval(provisional as never)
+  ).toBe(false);
+});
