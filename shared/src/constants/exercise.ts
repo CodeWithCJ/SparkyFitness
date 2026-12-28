@@ -475,3 +475,11 @@ export function isPlannedEntryRow(row: PlannedEntryRowInput): boolean {
     )
   );
 }
+
+/**
+ * `kind` on a For Time workout's `wod_score` detail when it was timed part by
+ * part. Its runs count toward distance, but not toward records, race
+ * predictions or fitness estimates: they are run tired, between stations.
+ */
+export const SPLIT_CLOCK_KINDS = ['split_clock', 'hybrid_race'] as const;
+export type SplitClockKind = (typeof SPLIT_CLOCK_KINDS)[number];

@@ -6205,6 +6205,31 @@
       "addExerciseSet": "Add at least one exercise with a set before saving."
     }
   },
+  "splitClock": {
+    "title": "Split clock",
+    "partOfTotal": "Part {{current}} of {{total}}",
+    "transition": "Transition",
+    "total": "Total",
+    "nextUp": "Next: {{name}}",
+    "lastPart": "Last part",
+    "start": "Start",
+    "next": "Next",
+    "finish": "Finish",
+    "undo": "Undo last tap",
+    "transitionsOn": "Transitions on",
+    "transitionsOff": "Transitions off",
+    "shorten": "Shorten {{name}} by 5 seconds",
+    "lengthen": "Lengthen {{name}} by 5 seconds",
+    "running": "Running",
+    "stations": "Stations",
+    "transitions": "Transitions",
+    "splits": "Splits",
+    "unfinished": "Unfinished: {{done}} of {{total}} parts",
+    "runsSlowed": "Your runs slowed {{percent}}%.",
+    "runsSpedUp": "Your runs sped up {{percent}}%.",
+    "runsSteady": "Your runs held steady.",
+    "slowestStation": "{{name}} took the longest of the stations."
+  },
   "interval": {
     "ready": "Ready",
     "countdown": "Get Ready",

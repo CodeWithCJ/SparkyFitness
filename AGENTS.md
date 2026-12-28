@@ -93,6 +93,10 @@ Mealie ingredient meals use `shared/src/schemas/api/RecipeImport.api.zod.ts` and
 
 Posts, follows, likes, comments and re-shares between people on one server: `/api/v2/social`, contract `shared/src/schemas/api/Social.api.zod.ts`, text and route-trimming rules in `shared/src/social/`, server in `services/social/` and `models/socialRepository.ts`. One SQL rule decides who sees a post (`social_post_row_visible`); never filter visibility only in code. Attachments are snapshots the server builds from the author's own diary. No delegation anywhere (`requireSelfActor`). `can_view_social` shows family posts only and must stay out of `has_any_meaningful_permission`. `social` is an optional feature (on by default) and admins have `enable_social`. Web: `pages/Social/`, `hooks/Social/`. Mobile: `screens/Social*`, `components/social/`, `services/api/socialApi.ts`. Not built yet: place search, a customizable mobile bottom bar, push and unread badges outside the Social screen.
 
+## Hybrid race split clock
+
+A For Time workout can be timed part by part: each set is one part, its split read from the set's `started_at` / `completed_at`, so there is no migration. `shared/src/utils/sessionSplits.ts` holds the splits, run fade, edits and the race shape (runs every other part, which turns the clock on). Mobile uses `utils/splitClock.ts`, `components/SplitClock.tsx` and `SplitResultCard.tsx`; web uses `utils/workoutSplitClock.ts`, `pages/Diary/WorkoutPlaybackSplitClock.tsx` and `components/SplitResult.tsx`. The `wod_score` detail gets `kind` (`split_clock` / `hybrid_race`); such legs count toward distance but never toward records, race predictions or fitness estimates (`SparkyFitnessServer/utils/splitClockLegs.ts`).
+
 ## Runner routines
 
 Three built-in mobility and strength routines for runners live in `shared/src/utils/runnerRoutines.ts`, apart from `WORKOUT_SPLITS` so the program finder never suggests one. `POST /api/v2/runner-routines/:id` (owner-only) makes one preset; a routine counts as added while the person has a preset with exactly its exercises, so there is no marker column. Never describe them as preventing injury.

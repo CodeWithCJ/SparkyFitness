@@ -4,6 +4,7 @@ import type {
   UpdatePresetSessionRequest,
 } from '@workspace/shared';
 import type { ActiveWorkoutState } from '../stores/activeWorkoutStore';
+import { splitClockKindOf, splitSummaryOf } from './splitClock';
 import { buildSessionExercisesPayload, storesSetStart } from './workoutSession';
 
 /** The parts of the live workout a save is built from. */
@@ -23,6 +24,9 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'pendingCreate'
   | 'setStartedAt'
   | 'setStartSupported'
+  | 'steps'
+  | 'intervalPhases'
+  | 'splitClockEnabled'
 > & { session: PresetSessionResponse };
 
 /**
@@ -35,6 +39,9 @@ export function buildActiveWorkoutUpdateBody(
   now: number = Date.now()
 ): UpdatePresetSessionRequest {
   const trimmedName = state.session.name.trim();
+  // A finished split clock stops at the last tap, not at the save.
+  const splits = splitSummaryOf(state);
+  const splitKind = splitClockKindOf(state);
   const activityDetails =
     state.workoutFormat !== 'standard'
       ? [
@@ -48,9 +55,12 @@ export function buildActiveWorkoutUpdateBody(
               rounds_completed: state.intervalRoundsCompleted,
               reps_completed: state.intervalRepsCompleted,
               time_cap_seconds: state.timeCapSeconds ?? undefined,
-              elapsed_seconds: state.startedAt
-                ? Math.floor((now - state.startedAt) / 1000)
-                : undefined,
+              elapsed_seconds: splits?.finished
+                ? splits.totalSeconds
+                : state.startedAt
+                  ? Math.floor((now - state.startedAt) / 1000)
+                  : undefined,
+              ...(splitKind ? { kind: splitKind } : {}),
               status: state.intervalStatus,
               scaling_notes: state.intervalScalingNotes || undefined,
             },

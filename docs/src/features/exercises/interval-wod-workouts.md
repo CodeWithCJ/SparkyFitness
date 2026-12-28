@@ -121,6 +121,22 @@ CrossFit and functional fitness workouts require specialized scoring parameters.
 * **Optional Time Cap**: If a time cap is configured (e.g. 15 minutes) and you do not finish before time expires, the workout is scored as **Time Capped (CAP)** with remaining reps noted.
 * **Scoring Metric**: Recorded as total finish time (e.g., `07:42`).
 
+### Split clock and hybrid races
+
+The split clock times a For Time workout part by part, so you see where the time went. Each set is one part, ended with one large button. It works in the app and on the web. Turn it on with **Split clock** at the top of the workout; it is on already when runs make up every other exercise.
+
+| Control | What it does |
+| :--- | :--- |
+| **Start** | Starts the clock on the web (the app starts after its countdown); with transitions on, starts the next part once you get there |
+| **Next** / **Finish** | Ends the current part and starts the next one, or ends the workout |
+| **Transitions on / off** | Times the move between parts on its own; on by default for eight runs and eight stations |
+| **Undo last tap** | Puts the last part back on the clock |
+| **−5** / **+5** | Moves five seconds from a finished part to its neighbour; the total stays the same |
+
+After the workout, the summary shows running, station and transition time, a bar for each part, how much your runs slowed and which station took longest. On the web the same summary is on the workout's card in the Diary. Build a race with one exercise per part (add **Run** again for each leg), with its distance and weight on the set.
+
+The runs count toward your distance, but not toward records, race predictions or fitness estimates, because they are run tired.
+
 ---
 
 ## Rx vs. Scaled Scoring & Scaling Notes

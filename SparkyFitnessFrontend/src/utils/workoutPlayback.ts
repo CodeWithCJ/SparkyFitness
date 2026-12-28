@@ -32,6 +32,13 @@ import {
   type WorkoutFormat,
   emomRoundCount,
 } from '@workspace/shared';
+// Function-only cycle: the split clock reads drafts, the builders read it.
+import {
+  draftSplitClockKind,
+  draftSplitSummary,
+  splitDurationMinutes,
+  withSplitClockDefaults,
+} from '@/utils/workoutSplitClock';
 import type { WorkoutPreset, WorkoutPresetSet } from '@/types/workout';
 import type { Exercise } from '@/types/exercises';
 import { defaultSetForModality } from '@/constants/exercises';
@@ -64,6 +71,8 @@ export interface WorkoutPlaybackExerciseDraft {
    */
   entry_id?: string;
   modality?: ExerciseModality;
+  /** Library category; tells the split clock a run from a station. */
+  category?: string | null;
   /** How logged weight and reps count toward volume (#3157); absent = total. */
   load_convention?: string | null;
   /** Own distance unit (#4307); absent or null follows the account. */
@@ -146,6 +155,8 @@ export interface WorkoutPlaybackSetDraft extends WorkoutPresetSet {
   completed: boolean;
   /** ISO timestamp of when the set was checked off; null while incomplete. */
   completed_at: string | null;
+  /** ISO timestamp the set's split started; only the split clock sets it. */
+  started_at?: string | null;
   /**
    * Epoch ms a timed/hold set's stopwatch was started. Lives on the draft so a
    * running stopwatch survives re-renders and a page reload; never sent to
@@ -180,6 +191,12 @@ export interface WorkoutPlaybackDraft {
   interval_reps_completed?: number;
   interval_status?: 'rx' | 'scaled';
   interval_scaling_notes?: string | null;
+  /** For Time only: time each set as a part against one clock. */
+  split_clock?: boolean;
+  /** Time the move between parts too: a tap to end one, a tap to start. */
+  split_transitions?: boolean;
+  /** When the race clock started; null until Start is pressed. */
+  split_started_at?: string | null;
   active_exercise_index: number;
   active_set_index: number;
   rest_timer: WorkoutPlaybackRestTimer;
@@ -501,6 +518,7 @@ export function createWorkoutPlaybackDraftFromPreset(
         images: exercise.exercise?.images ?? undefined,
         instructions: exercise.exercise?.instructions ?? undefined,
         mechanic: exercise.exercise?.mechanic ?? null,
+        category: exercise.category ?? exercise.exercise?.category ?? null,
         // The presets API sends equipment on the preset exercise, with no
         // nested `exercise`; without it playback hides the plate calculator.
         equipment:
@@ -668,7 +686,7 @@ export function createWorkoutPlaybackDraftFromPreset(
       : exercise
   );
 
-  return draft;
+  return withSplitClockDefaults(draft);
 }
 
 export function createWorkoutPlaybackRouteState(
@@ -1403,6 +1421,7 @@ export function replaceExerciseInWorkoutDraft(
     ramp_increment: null,
     ramp_base_weight: null,
     mechanic: exercise.mechanic ?? null,
+    category: exercise.category ?? null,
     equipment: exercise.equipment ?? undefined,
     adaptive: null,
     suggest_variation: false,
@@ -1509,6 +1528,7 @@ export function addRoundToWorkoutDraft(
       set_number: exercise.sets.length + idx + 1,
       completed: false,
       completed_at: null,
+      started_at: undefined,
     }));
 
     return {
@@ -1584,7 +1604,11 @@ function buildSessionExercisesFromDraft(
         ...(exercise.entry_id ? { id: exercise.entry_id } : {}),
         exercise_id: exercise.exercise_id,
         sort_order: exerciseIndex,
-        duration_minutes: deriveExerciseDurationMinutes(exercise),
+        // A split-clock exercise lasted as long as its splits, not from when
+        // the player opened until the save.
+        duration_minutes:
+          splitDurationMinutes(draft, exercise) ??
+          deriveExerciseDurationMinutes(exercise),
         notes: exercise.notes ?? null,
         entry_time: entryTime,
         workout_plan_assignment_id: exercise.workout_plan_assignment_id ?? null,
@@ -1605,6 +1629,8 @@ function buildSessionExercisesFromDraft(
           ...(set.side ? { side: set.side } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
+          // Sent only for a set that has one, as older servers refuse the key.
+          ...(set.started_at ? { started_at: set.started_at } : {}),
           // Web playback makes no PR claims — drafts never carry PRs, and the
           // server owns PR detection. Always false on create.
           is_pr: false,
@@ -1636,12 +1662,17 @@ export function buildPresetSessionCreateRequestFromDraft(
     CreatePresetSessionRequest['activity_details']
   > = [];
   if (draft.workout_format && draft.workout_format !== 'standard') {
-    const elapsedSeconds = draft.started_at
-      ? Math.max(
-          0,
-          Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
-        )
-      : 0;
+    const split = draftSplitSummary(draft);
+    // A finished split clock is the time; saving later must not add to it.
+    const elapsedSeconds = split?.finished
+      ? split.totalSeconds
+      : draft.started_at
+        ? Math.max(
+            0,
+            Math.floor((Date.now() - Date.parse(draft.started_at)) / 1000)
+          )
+        : 0;
+    const splitKind = draftSplitClockKind(draft);
 
     let scoreType: 'time' | 'rounds_reps' | 'total_reps' | 'completion' =
       'completion';
@@ -1668,6 +1699,7 @@ export function buildPresetSessionCreateRequestFromDraft(
         elapsed_seconds: elapsedSeconds,
         status: draft.interval_status ?? 'rx',
         scaling_notes: draft.interval_scaling_notes ?? null,
+        ...(splitKind ? { kind: splitKind } : {}),
       },
     });
   }
@@ -1763,6 +1795,7 @@ export function createWorkoutPlaybackDraftFromSession(
       rir: (set as { rir?: number | null }).rir ?? null,
       completed: set.completed_at != null,
       completed_at: set.completed_at ?? null,
+      ...(set.started_at ? { started_at: set.started_at } : {}),
     })),
     round_sets_count: Math.max(1, (exercise.sets ?? []).length),
   }));

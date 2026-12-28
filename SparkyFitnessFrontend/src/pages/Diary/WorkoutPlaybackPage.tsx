@@ -71,6 +71,8 @@ import {
 } from '@/hooks/Exercises/useWorkoutCoaching';
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
+import WorkoutPlaybackSplitClock from './WorkoutPlaybackSplitClock';
+import { draftSplitSummary, isSplitClockOn } from '@/utils/workoutSplitClock';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
 import WorkoutPlaybackGuidedCard from './WorkoutPlaybackGuidedCard';
 import WorkoutPlaybackFinishDialog, {
@@ -578,7 +580,11 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         let nextDraft = setWorkoutPlaybackPointer(currentDraft, pointer);
         nextDraft = completeCurrentWorkoutSet(nextDraft);
 
-        if (!isWorkoutPlaybackComplete(nextDraft)) {
+        // A race clock keeps running; rest timers would only get in the way.
+        if (
+          !isWorkoutPlaybackComplete(nextDraft) &&
+          !isSplitClockOn(currentDraft)
+        ) {
           const restSeconds = set.rest_time ?? DEFAULT_REST_SECONDS;
           const targetPointer = getCurrentWorkoutSetPointer(nextDraft);
           nextDraft = startRestTimer(nextDraft, restSeconds, targetPointer);
@@ -954,7 +960,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
       // the diary the way finishing always has.
       setFinishSummary({
         name: draft.name,
-        durationSeconds: elapsedSeconds,
+        durationSeconds:
+          draftSplitSummary(draft)?.finished === true
+            ? draftSplitSummary(draft)!.totalSeconds
+            : elapsedSeconds,
         caloriesKcal: (saved?.exercises ?? []).reduce(
           (sum, exercise) => sum + (Number(exercise.calories_burned) || 0),
           0
@@ -962,6 +971,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         completedSets: finalStats.completedSets,
         totalSets: finalStats.totalSets,
         volume: totalVolume,
+        splitSummary: draftSplitSummary(draft),
         sessionId: saved?.id,
         exercises: (saved?.exercises ?? []).map((exercise) => ({
           id: exercise.id,
@@ -1074,6 +1084,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         onStartTimeChange={handleStartTimeChange}
       />
 
+      {draft.workout_format === 'for_time' && (
+        <WorkoutPlaybackSplitClock draft={draft} updateDraft={updateDraft} />
+      )}
+
       {draft.workout_format && draft.workout_format !== 'standard' && (
         <WorkoutPlaybackIntervalHud
           workoutFormat={draft.workout_format}
@@ -1088,6 +1102,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           onSetReps={handleSetIntervalReps}
           onSetStatus={handleSetIntervalStatus}
           onCompletePhaseWork={handleCompleteIntervalPhase}
+          hideClock={isSplitClockOn(draft)}
         />
       )}
 

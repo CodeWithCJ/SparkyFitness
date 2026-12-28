@@ -1,0 +1,266 @@
+import { classifyActivitySport } from './activitySport.ts';
+
+/**
+ * Splits for a workout done against one running clock: every set is one part,
+ * ended by one tap. Times come from the set's own start and end stamps, so
+ * nothing extra is stored. Pure, so both apps read the same figures.
+ */
+
+export type SplitPartKind = 'run' | 'station';
+
+export interface SplitPartInput {
+  name: string;
+  kind: SplitPartKind;
+  /** Epoch ms; null when not stamped, which means "when the last part ended". */
+  startedAtMs: number | null;
+  /** Epoch ms; null while the part is not done. */
+  endedAtMs: number | null;
+}
+
+export interface SessionSplit {
+  index: number;
+  name: string;
+  kind: SplitPartKind;
+  /** Whole seconds spent on the part itself. */
+  seconds: number;
+  /** Whole seconds between the previous part's end and this part's start. */
+  transitionSeconds: number;
+}
+
+export interface SessionSplitSummary {
+  /** Finished parts, in order. */
+  splits: SessionSplit[];
+  totalParts: number;
+  /** True when every part is done. */
+  finished: boolean;
+  /** Always running + station + transition. */
+  totalSeconds: number;
+  runningSeconds: number;
+  stationSeconds: number;
+  transitionSeconds: number;
+  /**
+   * The average of the second half of the runs against the first half, in
+   * percent; positive is slower. Null with fewer than two runs. With an odd
+   * number the middle run is left out.
+   */
+  runFadePercent: number | null;
+  /** The longest finished station, or null with none. */
+  slowestStation: SessionSplit | null;
+}
+
+const average = (values: readonly number[]): number =>
+  values.reduce((sum, v) => sum + v, 0) / values.length;
+
+export function runFadePercent(runSeconds: readonly number[]): number | null {
+  const half = Math.floor(runSeconds.length / 2);
+  if (half === 0) return null;
+  const first = average(runSeconds.slice(0, half));
+  if (first <= 0) return null;
+  const second = average(runSeconds.slice(-half));
+  return ((second - first) / first) * 100;
+}
+
+/**
+ * The splits of the parts done so far, stopping at the first part that is not
+ * done. `originMs` is when the clock started. Each boundary is rounded to a
+ * whole second once, so the parts and transitions always add up to the total.
+ */
+export function summarizeSessionSplits(
+  parts: readonly SplitPartInput[],
+  originMs: number
+): SessionSplitSummary {
+  const secondAt = (ms: number) => Math.round((ms - originMs) / 1000);
+  const splits: SessionSplit[] = [];
+  let previousEnd = 0;
+  for (const [index, part] of parts.entries()) {
+    if (part.endedAtMs == null) break;
+    const end = Math.max(previousEnd, secondAt(part.endedAtMs));
+    const start =
+      part.startedAtMs == null
+        ? previousEnd
+        : Math.min(end, Math.max(previousEnd, secondAt(part.startedAtMs)));
+    splits.push({
+      index,
+      name: part.name,
+      kind: part.kind,
+      seconds: end - start,
+      transitionSeconds: start - previousEnd,
+    });
+    previousEnd = end;
+  }
+
+  const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
+  const runs = splits.filter((s) => s.kind === 'run').map((s) => s.seconds);
+  const stations = splits.filter((s) => s.kind === 'station');
+
+  return {
+    splits,
+    totalParts: parts.length,
+    finished: parts.length > 0 && splits.length === parts.length,
+    totalSeconds: previousEnd,
+    runningSeconds: sum(runs),
+    stationSeconds: sum(stations.map((s) => s.seconds)),
+    transitionSeconds: sum(splits.map((s) => s.transitionSeconds)),
+    runFadePercent: runFadePercent(runs),
+    slowestStation: stations.reduce<SessionSplit | null>(
+      (slowest, s) =>
+        slowest == null || s.seconds > slowest.seconds ? s : slowest,
+      null
+    ),
+  };
+}
+
+/** The start and end stamps of one part, in epoch ms. */
+export interface SplitStamps {
+  startedAtMs: number | null;
+  endedAtMs: number | null;
+}
+
+/** No part is edited down to less than this. */
+const MIN_PART_MS = 1000;
+
+/**
+ * Lengthen (`deltaSec` > 0) or shorten a finished part, giving the time to or
+ * taking it from its neighbor, so the total never changes. A late tap is fixed
+ * by moving the part's end. The final part of a finished workout moves its
+ * start instead, because its end is the finish. `nowMs` is the latest a part
+ * can end while the clock still runs. Returns only the parts that change.
+ */
+export function shiftSplit(
+  parts: readonly SplitStamps[],
+  originMs: number,
+  index: number,
+  deltaSec: number,
+  nowMs: number
+): Map<number, SplitStamps> {
+  const changes = new Map<number, SplitStamps>();
+  const part = parts[index];
+  if (!part || part.endedAtMs == null || deltaSec === 0) return changes;
+
+  const startOf = (i: number): number =>
+    parts[i]!.startedAtMs ?? (i === 0 ? originMs : parts[i - 1]!.endedAtMs!);
+  const next = parts[index + 1];
+  const nextDone = next != null && next.endedAtMs != null;
+  const deltaMs = deltaSec * 1000;
+
+  if (nextDone) {
+    const oldEnd = part.endedAtMs;
+    const nextStart = startOf(index + 1);
+    const transitionMs = nextStart - oldEnd;
+    const latest = next.endedAtMs! - MIN_PART_MS;
+    const end = Math.max(
+      startOf(index) + MIN_PART_MS,
+      Math.min(latest, oldEnd + deltaMs)
+    );
+    if (end === oldEnd) return changes;
+    changes.set(index, { startedAtMs: startOf(index), endedAtMs: end });
+    // A transition absorbs the change; once it is used up, or when there was
+    // none, the next part gives up or gains the time itself.
+    const start =
+      transitionMs > 0 ? Math.max(nextStart, end) : Math.min(latest, end);
+    changes.set(index + 1, { startedAtMs: start, endedAtMs: next.endedAtMs });
+    return changes;
+  }
+
+  // The clock still runs: the time goes to or comes from the part under way.
+  if (next != null) {
+    const end = Math.max(
+      startOf(index) + MIN_PART_MS,
+      Math.min(next.startedAtMs ?? nowMs, part.endedAtMs + deltaMs)
+    );
+    if (end === part.endedAtMs) return changes;
+    changes.set(index, { startedAtMs: startOf(index), endedAtMs: end });
+    return changes;
+  }
+
+  // The final part: its end is the finish, so its start moves instead.
+  if (index === 0) return changes;
+  const previous = parts[index - 1]!;
+  const oldStart = startOf(index);
+  const previousEnd = previous.endedAtMs!;
+  const transitionMs = oldStart - previousEnd;
+  const earliest = startOf(index - 1) + MIN_PART_MS;
+  const start = Math.max(
+    earliest,
+    Math.min(part.endedAtMs - MIN_PART_MS, oldStart - deltaMs)
+  );
+  if (start === oldStart) return changes;
+  changes.set(index, { startedAtMs: start, endedAtMs: part.endedAtMs });
+  const end =
+    transitionMs > 0 ? Math.min(previousEnd, start) : Math.max(earliest, start);
+  changes.set(index - 1, {
+    startedAtMs: startOf(index - 1),
+    endedAtMs: end,
+  });
+  return changes;
+}
+
+export function splitPartKind(
+  exerciseName: string | null | undefined,
+  category: string | null | undefined
+): SplitPartKind {
+  return classifyActivitySport({
+    exerciseName: exerciseName ?? '',
+    category: category ?? null,
+  }).sport === 'running'
+    ? 'run'
+    : 'station';
+}
+
+/**
+ * A hybrid race alternates runs and stations: at least two runs, with a run as
+ * every other part. Read from the workout itself, so a saved or edited preset
+ * needs no marker.
+ */
+export function isHybridRaceShape(kinds: readonly SplitPartKind[]): boolean {
+  const runs = kinds.filter((k) => k === 'run').length;
+  if (runs < 2) return false;
+  return kinds.every((kind, i) => (kind === 'run') === (i % 2 === 0));
+}
+
+/** Transitions are timed by default for a full race: eight runs and stations. */
+export function defaultsToTransitions(
+  kinds: readonly SplitPartKind[]
+): boolean {
+  return isHybridRaceShape(kinds) && kinds.length >= 16;
+}
+
+/** The parts of a saved session the splits are read from. */
+export interface SavedSplitExercise {
+  exercise_snapshot?: {
+    name?: string | null;
+    category?: string | null;
+  } | null;
+  sets?: readonly {
+    started_at?: string | null;
+    completed_at?: string | null;
+  }[];
+}
+
+/**
+ * The splits of a saved split-clock workout, from its set stamps. The clock
+ * started when the first part did. Null without that stamp.
+ */
+export function summarizeSavedSplits(
+  exercises: readonly SavedSplitExercise[]
+): SessionSplitSummary | null {
+  const toMs = (iso: string | null | undefined): number | null => {
+    const ms = iso ? Date.parse(iso) : NaN;
+    return Number.isNaN(ms) ? null : ms;
+  };
+  const parts: SplitPartInput[] = exercises.flatMap((exercise) =>
+    (exercise.sets ?? []).map((set) => ({
+      name: exercise.exercise_snapshot?.name ?? '',
+      kind: splitPartKind(
+        exercise.exercise_snapshot?.name,
+        exercise.exercise_snapshot?.category
+      ),
+      startedAtMs: toMs(set.started_at),
+      endedAtMs: toMs(set.completed_at),
+    }))
+  );
+  const origin = parts[0]?.startedAtMs;
+  if (origin == null) return null;
+  const summary = summarizeSessionSplits(parts, origin);
+  return summary.splits.length > 0 ? summary : null;
+}

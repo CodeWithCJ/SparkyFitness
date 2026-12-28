@@ -27,6 +27,7 @@ import type {
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
+  SessionSplitSummary,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -568,6 +569,7 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    splitSummary?: SessionSplitSummary;
     /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
     focusStyle?: boolean;
   };

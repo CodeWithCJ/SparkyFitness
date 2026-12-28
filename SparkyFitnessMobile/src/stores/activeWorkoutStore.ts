@@ -23,6 +23,9 @@ import {
   buildIntervalPhases,
   calculateDropSetWeightsKg,
   calculateWarmupSets,
+  defaultsToTransitions,
+  isHybridRaceShape,
+  shiftSplit,
   type WarmupOptions,
   isWarmupSetType,
   keyLiveStartInputs,
@@ -62,6 +65,12 @@ import type {
   PrBaselineEntry,
 } from '../utils/workoutSession';
 import { newUuid } from '../utils/ids';
+import {
+  buildSplitParts,
+  isSplitClockOn,
+  splitOriginMs,
+  withSplitDurations,
+} from '../utils/splitClock';
 import {
   toggleWorkoutUnits,
   type ExerciseUnitKind,
@@ -791,6 +800,17 @@ export interface ActiveWorkoutState {
   intervalStatus: 'rx' | 'scaled';
   intervalScalingNotes: string;
 
+  /** For Time only: one tap ends each part, and each part keeps its time. */
+  splitClockEnabled: boolean;
+  /** Time the move between parts too: a tap to end one, a tap to start. */
+  splitTransitions: boolean;
+  setSplitClockEnabled: (enabled: boolean) => void;
+  setSplitTransitions: (enabled: boolean) => void;
+  /** Take back the last split-clock tap. */
+  undoSplit: () => void;
+  /** Move `deltaSec` into finished part `index` from its neighbor. */
+  adjustSplit: (index: number, deltaSec: number) => void;
+
   startWorkout: (
     session: PresetSessionResponse,
     opts?: {
@@ -1208,6 +1228,8 @@ const initialData: Pick<
   | 'intervalRepsCompleted'
   | 'intervalStatus'
   | 'intervalScalingNotes'
+  | 'splitClockEnabled'
+  | 'splitTransitions'
 > = {
   sessionId: null,
   runId: null,
@@ -1264,6 +1286,8 @@ const initialData: Pick<
   intervalRepsCompleted: 0,
   intervalStatus: 'rx',
   intervalScalingNotes: '',
+  splitClockEnabled: false,
+  splitTransitions: false,
 };
 
 /**
@@ -2100,6 +2124,12 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const workoutFormat = opts?.workoutFormat ?? 'standard';
         const timeCapSeconds = opts?.timeCapSeconds ?? null;
         const startedMs = Date.now();
+        const partKinds = buildSplitParts({
+          session,
+          steps,
+          completedSetIds: {},
+          setStartedAt: {},
+        }).map((part) => part.kind);
         let intervalPhases: IntervalPhase[] = [];
         if (workoutFormat !== 'standard') {
           let engineSteps: IntervalEngineStep[] = [];
@@ -2234,6 +2264,11 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           intervalRepsCompleted: 0,
           intervalStatus: 'rx',
           intervalScalingNotes: '',
+          // A hybrid race starts on the split clock; other For Time workouts
+          // turn it on from the HUD.
+          splitClockEnabled:
+            workoutFormat === 'for_time' && isHybridRaceShape(partKinds),
+          splitTransitions: defaultsToTransitions(partKinds),
         });
         sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
@@ -2314,6 +2349,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           sourcePresetId: null,
           sourceServerConfigId: sourceServerConfigId ?? null,
           workoutFormat: 'standard',
+          splitClockEnabled: false,
+          splitTransitions: false,
           timeCapSeconds: null,
           intervalPhases: [],
           intervalPhaseIndex: 0,
@@ -2664,6 +2701,28 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
               : Date.now(),
         };
 
+        // On the split clock a part starts when the one before it ended,
+        // unless its own start was tapped. The stamp saves with the set.
+        let setStartedAt = state.setStartedAt;
+        let splitSession = session;
+        if (isSplitClockOn(state) && session != null) {
+          const previous = state.steps[targetIndex - 1];
+          const start =
+            state.setStartedAt[setId] ??
+            (previous
+              ? state.completedSetIds[previous.setId]
+              : splitOriginMs(state));
+          if (start != null) {
+            setStartedAt = { ...setStartedAt, [setId]: start };
+            splitSession = withSplitDurations(
+              session,
+              completedSetIds,
+              setStartedAt,
+              [setId]
+            );
+          }
+        }
+
         sendWorkoutEvent(
           state,
           'workout.set.completed',
@@ -2696,7 +2755,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         if (!nextStep) {
           // No uncompleted step remains: workout is done. No final rest timer.
           set({
-            session,
+            session: splitSession,
+            setStartedAt,
             completedSetIds,
             prSetIds,
             activeSetId: null,
@@ -2728,7 +2788,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             : READY_REST;
 
         set({
-          session,
+          session: splitSession,
+          setStartedAt,
           completedSetIds,
           prSetIds,
           activeSetId: nextStep.setId,
@@ -2749,6 +2810,90 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             nextStep.setId
           );
         }
+      },
+
+      setSplitClockEnabled: (enabled) => {
+        set({ splitClockEnabled: enabled });
+      },
+
+      setSplitTransitions: (enabled) => {
+        set({ splitTransitions: enabled });
+      },
+
+      undoSplit: () => {
+        const state = get();
+        if (!isSplitClockOn(state)) return;
+        const undone = state.steps.findIndex(
+          (s) => state.completedSetIds[s.setId] == null
+        );
+        const index = undone < 0 ? state.steps.length : undone;
+        const current = state.steps[index];
+        // A tapped start is the last tap while the part is under way.
+        if (
+          current &&
+          state.splitTransitions &&
+          state.setStartedAt[current.setId] != null
+        ) {
+          set({
+            setStartedAt: { ...state.setStartedAt, [current.setId]: null },
+            sessionRevision: state.sessionRevision + 1,
+            hasUnsavedChanges: true,
+          });
+          return;
+        }
+        const last = state.steps[index - 1];
+        if (!last) return;
+        const completedSetIds = { ...state.completedSetIds };
+        delete completedSetIds[last.setId];
+        set({
+          completedSetIds,
+          ...(current && state.setStartedAt[current.setId] != null
+            ? {
+                setStartedAt: {
+                  ...state.setStartedAt,
+                  [current.setId]: null,
+                },
+              }
+            : {}),
+          activeSetId: last.setId,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
+      },
+
+      adjustSplit: (index, deltaSec) => {
+        const state = get();
+        const origin = splitOriginMs(state);
+        if (!isSplitClockOn(state) || origin == null || !state.session) return;
+        const changes = shiftSplit(
+          buildSplitParts(state),
+          origin,
+          index,
+          deltaSec,
+          Date.now()
+        );
+        if (changes.size === 0) return;
+        const completedSetIds = { ...state.completedSetIds };
+        const setStartedAt = { ...state.setStartedAt };
+        const setIds: string[] = [];
+        for (const [i, stamps] of changes) {
+          const id = state.steps[i]!.setId;
+          setIds.push(id);
+          setStartedAt[id] = stamps.startedAtMs;
+          if (stamps.endedAtMs != null) completedSetIds[id] = stamps.endedAtMs;
+        }
+        set({
+          session: withSplitDurations(
+            state.session,
+            completedSetIds,
+            setStartedAt,
+            setIds
+          ),
+          completedSetIds,
+          setStartedAt,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        });
       },
 
       completeActiveSet: () => {
@@ -4551,6 +4696,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         intervalRepsCompleted: state.intervalRepsCompleted,
         intervalStatus: state.intervalStatus,
         intervalScalingNotes: state.intervalScalingNotes,
+        splitClockEnabled: state.splitClockEnabled,
+        splitTransitions: state.splitTransitions,
       }),
       migrate: (persistedState, version) => {
         // v4 changed `completedSetIds` values from `true` to epoch-ms tap

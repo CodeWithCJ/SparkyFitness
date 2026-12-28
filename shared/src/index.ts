@@ -401,6 +401,7 @@ export * from './utils/minutesSeconds.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';
+export * from './utils/sessionSplits.ts';
 export * from './utils/guidedWorkoutCues.ts';
 export * from './utils/dropSetCalculator.ts';
 export * from './utils/weightRamp.ts';

@@ -23,6 +23,7 @@ import {
 import { heartRateSourceSchema } from '../../constants/heartRateSource.ts';
 import { PROGRESSION_HISTORY_SESSIONS } from '../../types/progression.ts';
 import { ACTIVITY_SPORTS } from '../../utils/activitySport.ts';
+import { SPLIT_CLOCK_KINDS } from '../../constants/exercise.ts';
 
 export const calorieLinkResolutionSchema = z.enum(CALORIE_LINK_RESOLUTIONS);
 export const calorieLinkRoleSchema = z.enum(CALORIE_LINK_ROLES);
@@ -289,6 +290,8 @@ export const activityDetailRequestItemSchema = z.object({
 
 export const wodScoreDetailDataSchema = z.object({
   workout_format: workoutFormatSchema,
+  /** How a For Time result was clocked; older apps ignore it. */
+  kind: z.enum(SPLIT_CLOCK_KINDS).optional(),
   time_cap_seconds: z.number().int().nullable().optional(),
   score_type: z.enum(['time', 'rounds_reps', 'total_reps', 'completion']),
   rounds_completed: z.number().int().nullable().optional(),
