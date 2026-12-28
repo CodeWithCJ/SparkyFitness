@@ -479,6 +479,61 @@ describe('LabImportDialog', () => {
     expect(screen.queryByLabelText('Result for HbA1c')).not.toBeInTheDocument();
   });
 
+  it('does not lock a newer report when an earlier save fails', async () => {
+    let failSave: () => void = () => undefined;
+    api.scanLabReport
+      .mockResolvedValueOnce(scanResponse)
+      .mockResolvedValueOnce({
+        report: {
+          lab_name: 'Second lab',
+          collected_on: '2026-10-01',
+          results: [
+            {
+              name: 'LDL',
+              marker_key: 'ldl',
+              value: 99,
+              unit: 'mg/dL',
+              ref_low: null,
+              ref_high: null,
+            },
+          ],
+        },
+      });
+    api.importLabReport.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failSave = () => reject(new Error('network'));
+        })
+    );
+    api.importLabReport.mockResolvedValueOnce({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['a'], 'first.pdf', { type: 'application/pdf' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Save \d results$/ })
+    );
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Choose a different report' })
+    );
+    pick(new File(['b'], 'second.pdf', { type: 'application/pdf' }));
+    await screen.findByLabelText('Result for LDL Cholesterol');
+    await act(async () => failSave());
+
+    expect(screen.queryByText(/this review is locked/)).toBeNull();
+    const save = screen.getByRole('button', { name: 'Save 1 result' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(2));
+    expect(api.importLabReport.mock.calls[1]?.[0]).toMatchObject({
+      lab_name: 'Second lab',
+      results: [expect.objectContaining({ value_numeric: 99 })],
+    });
+  });
+
   it('applies the photo limit and sends a type when the browser gives none', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();

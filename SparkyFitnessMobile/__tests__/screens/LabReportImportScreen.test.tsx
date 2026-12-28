@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import Toast from 'react-native-toast-message';
 import LabReportImportScreen from '../../src/screens/LabReportImportScreen';
 import {
@@ -282,6 +282,31 @@ describe('LabReportImportScreen', () => {
     fireEvent.press(utils.getByText('save-bar'));
     await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(2));
 
+    const [first, second] = importAsync.mock.calls.map(([body]) => body);
+    expect(second.client_request_id).not.toBe(first.client_request_id);
+  });
+
+  it('does not lock a newer report when an earlier save fails', async () => {
+    let failSave: () => void = () => undefined;
+    importAsync.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          failSave = () => reject(new Error('network'));
+        })
+    );
+    importAsync.mockResolvedValueOnce({ report: {}, results: [] });
+    const utils = await openReview();
+
+    fireEvent.press(utils.getByText('save-bar'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    fireEvent.press(utils.getByText('Choose a different report'));
+    fireEvent.press(utils.getByText('Choose a PDF'));
+    await waitFor(() => expect(utils.getByText('Date of test')).toBeTruthy());
+    await act(async () => failSave());
+
+    expect(utils.queryByText(/this review is locked/)).toBeNull();
+    fireEvent.press(utils.getByText('save-bar'));
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(2));
     const [first, second] = importAsync.mock.calls.map(([body]) => body);
     expect(second.client_request_id).not.toBe(first.client_request_id);
   });

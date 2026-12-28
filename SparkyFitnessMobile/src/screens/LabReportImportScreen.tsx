@@ -269,8 +269,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         error.statusCode >= 400 &&
         error.statusCode < 500;
       if (!refused) {
+        // A different report chosen while this one was saving is not locked.
         setReport((prev) =>
-          prev ? { ...prev, locked: true, sentBody: body } : prev
+          prev && prev.requestId === report.requestId
+            ? { ...prev, locked: true, sentBody: body }
+            : prev
         );
       }
       Toast.show({

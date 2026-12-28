@@ -235,8 +235,9 @@ const LabImportDialog = ({
       // A different report picked while this one was saving stays on screen.
       if (id === selection.current) close(false);
     } catch (error) {
-      // The mutation's toast reports it; the review stays for another try.
-      if (saveMayHaveLanded(error)) {
+      // The mutation's toast reports it; the review stays for another try. A
+      // different report picked while this one was saving is not locked.
+      if (saveMayHaveLanded(error) && id === selection.current) {
         setSentBody(body);
         setLocked(true);
       }
