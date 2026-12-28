@@ -31,10 +31,11 @@ beforeEach(async () => {
   mockServer = 'one';
 });
 
-it('isolates switches, cursors and tracked records across accounts and servers', async () => {
+it('keeps exports with their profile across server address changes', async () => {
   const a = await writebackAccount();
   profile.mockResolvedValue({ id: 'two' });
   const b = await writebackAccount();
+  mockConfig++;
   mockServer = 'two';
   const c = await writebackAccount();
   for (const name of [
@@ -42,10 +43,15 @@ it('isolates switches, cursors and tracked records across accounts and servers',
     'lastWritebackTime',
     'writebackBodyWeightIds:2026-06-01',
   ]) {
-    expect(new Set([name, a!.key(name), b!.key(name), c!.key(name)]).size).toBe(
-      4
-    );
+    expect(a!.key(name)).not.toBe(b!.key(name));
+    expect(c!.key(name)).toBe(b!.key(name));
   }
+  expect(b!.current()).toBe(false);
+  const key = '@HealthKit:' + b!.key('writebackBodyWeightUuids:2026-06-01');
+  await AsyncStorage.setItem(key, JSON.stringify(['original']));
+  const remove = jest.fn().mockResolvedValue(true);
+  await removeTracked(c!, '@HealthKit', null, remove);
+  expect(remove).toHaveBeenCalledWith('BodyWeightUuids', ['original']);
 });
 
 it('finds the same records when a server configuration is re-created', async () => {

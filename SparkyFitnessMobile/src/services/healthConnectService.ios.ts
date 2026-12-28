@@ -118,6 +118,7 @@ export const enrichExerciseSessions = async (
 export const transformHealthRecords =
   HealthKitTransformation.transformHealthRecords;
 
+export { HEALTH_PREFERENCE_PREFIX } from './healthkit/preferences';
 export const saveHealthPreference = HealthKitPreferences.saveHealthPreference;
 export const loadHealthPreference = HealthKitPreferences.loadHealthPreference;
 export const saveStringPreference = HealthKitPreferences.saveStringPreference;

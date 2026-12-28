@@ -30,6 +30,7 @@ import SyncFrequency from '../components/SyncFrequency';
 import SyncOnOpen from '../components/SyncOnOpen';
 import HealthDataSync from '../components/HealthDataSync';
 import HealthDataWriteback from '../components/HealthDataWriteback';
+import HealthSyncUpgradeNotice from '../components/HealthSyncUpgradeNotice';
 import {
   WRITEBACK_METRICS,
   missingRequiredWritebackPermissions,
@@ -1085,6 +1086,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
+        {owner && <HealthSyncUpgradeNotice />}
         {/* Sync Range */}
         <View className="bg-surface rounded-xl p-4 py-3 mb-4 shadow-sm">
           <View className="flex-row items-center justify-between">

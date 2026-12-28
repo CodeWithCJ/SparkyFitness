@@ -296,6 +296,70 @@ describe('writebackPhase', () => {
     }
   });
 
+  it('keeps denied sodium through reservation and replacement, then cleans it up when sharing returns', async () => {
+    const key = 'writebackNutritionUuids:2026-06-01';
+    prefs({ writebackNutritionEnabled: true });
+    mockSummary.mockResolvedValue({
+      foodEntries: [{ ...foodEntry, sodium: 500 }],
+    });
+    mockSaveCorrelation.mockResolvedValueOnce({
+      uuid: 'old-food',
+      objects: [
+        { uuid: 'old-energy', quantityType: ENERGY },
+        { uuid: 'old-protein', quantityType: PROTEIN },
+        { uuid: 'old-sodium', quantityType: SODIUM },
+      ],
+    });
+    await writebackPhase(['2026-06-01']);
+
+    // Only sodium is revoked. A blanket failure mock misses the data loss
+    // when the other samples are deleted but replacements are never saved.
+    mockAuthStatus.mockImplementation((type: string) =>
+      type === SODIUM ? SHARING_DENIED : SHARING_AUTHORIZED
+    );
+    mockDeleteObjects.mockImplementation(async (type: string) => {
+      if (type === SODIUM) throw new Error('permission revoked');
+      return 1;
+    });
+    mockSavePref.mockClear();
+    await expect(writebackPhase(['2026-06-01'])).resolves.toBe(true);
+    expect(mockDeleteObjects).not.toHaveBeenCalledWith(
+      SODIUM,
+      expect.anything()
+    );
+    expect(mockDeleteObjects).toHaveBeenCalledWith(ENERGY, {
+      uuids: ['old-energy'],
+    });
+    expect(mockSaveCorrelation).toHaveBeenCalledTimes(2);
+    const reservations = mockSavePref.mock.calls.filter(
+      ([name]) => name === key
+    );
+    expect(reservations[0][1]).toMatchObject({
+      [SODIUM]: ['old-sodium'],
+      [ENERGY]: [expect.stringMatching(/^pending:/)],
+      [FOOD_CORRELATION]: [expect.stringMatching(/^pending:/)],
+    });
+    expect(store[key]).toEqual({
+      [SODIUM]: ['old-sodium'],
+      [ENERGY]: ['obj-energy'],
+      [PROTEIN]: ['obj-protein'],
+      [FOOD_CORRELATION]: ['corr-1'],
+    });
+
+    // The user also removed sodium from the food while it was denied.
+    // Restoring permission must still clean up that old UUID.
+    mockSummary.mockResolvedValue({ foodEntries: [foodEntry] });
+    await writebackPhase(['2026-06-01']);
+    expect(mockSaveCorrelation).toHaveBeenCalledTimes(2);
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
+    mockDeleteObjects.mockResolvedValue(1);
+    await writebackPhase(['2026-06-01']);
+    expect(mockDeleteObjects).toHaveBeenCalledWith(SODIUM, {
+      uuids: ['old-sodium'],
+    });
+    expect(store[key]).not.toHaveProperty(SODIUM);
+  });
+
   it('carries forward undeleted nutrition UUIDs and withholds the signature when a delete fails', async () => {
     prefs({
       writebackNutritionEnabled: true,

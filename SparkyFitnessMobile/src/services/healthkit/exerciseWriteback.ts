@@ -46,7 +46,8 @@ const ACTIVE_ENERGY_TYPE =
   'HKQuantityTypeIdentifierActiveEnergyBurned' as const;
 
 /**
- * Set once a workout was written, cleared by a full removal. While set, the
+ * Keep this set after removal: workouts from another profile or an older
+ * version can remain on the device. Once a workout has been written, the
  * daily statistics reads leave our written samples out (healthkit/index.ts).
  */
 export const EXERCISE_FILTER_OWN_PREF = 'writebackExerciseFilterOwn';

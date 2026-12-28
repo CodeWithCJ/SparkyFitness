@@ -40,7 +40,8 @@ import {
 // its clientRecordVersion upsert is unreliable through the bridge).
 
 /**
- * Set once a workout was written, cleared by a full removal. While set, the
+ * Keep this set after removal: workouts from another profile or an older
+ * version can remain on the device. Once a workout has been written, the
  * daily active energy and distance aggregates leave this app's records out
  * (healthconnect/index.ts).
  */
