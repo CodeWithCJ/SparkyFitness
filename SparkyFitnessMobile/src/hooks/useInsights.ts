@@ -17,10 +17,7 @@ export function useInsights(): { data: InsightsResponse | undefined } {
   });
   // queryClient.clear() does not tell this mounted observer, so a Compare view
   // left open would keep the previous account's findings: refetch on the change.
-  useEffect(
-    () => subscribeAccountChanged(() => void query.refetch()),
-    [query]
-  );
+  useEffect(() => subscribeAccountChanged(() => void query.refetch()), [query]);
   // The app's default staleTime is Infinity, so follow new logs on focus.
   useRefetchOnFocus(() => void query.refetch(), true);
   return { data: query.data };

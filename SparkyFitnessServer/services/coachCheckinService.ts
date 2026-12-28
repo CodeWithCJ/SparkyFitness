@@ -54,7 +54,11 @@ import {
 } from './coachSignalService.js';
 import exerciseStatsService from './exerciseStatsService.js';
 import { getInsights } from './insightsService.js';
-import { insightId, insightSentence } from './insightText.js';
+import {
+  insightId,
+  insightSentence,
+  insightThingName,
+} from './insightText.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import type { CoachCheckInNowResponse } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -285,7 +289,7 @@ async function newPattern(
         ? {
             id: insightId(finding),
             sentence: insightSentence(finding),
-            name: finding.thing.name,
+            name: insightThingName(finding.thing),
           }
         : null;
     } catch (error) {
