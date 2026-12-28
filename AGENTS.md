@@ -1,6 +1,6 @@
 # AGENTS.md
 
-*Last updated: 2026-12-27*
+*Last updated: 2026-12-28*
 
 This is the repo-root monorepo guide for SparkyFitness. Use it to choose the right package, understand shared repo-level rules, and find the next guide to read.
 
@@ -100,6 +100,10 @@ One **Share** button on web and mobile turns diary data into a picture or text (
 ## Runner routines
 
 Three built-in mobility and strength routines for runners live in `shared/src/utils/runnerRoutines.ts`, apart from `WORKOUT_SPLITS` so the program finder never suggests one. `POST /api/v2/runner-routines/:id` (owner-only) makes one preset; a routine counts as added while the person has a preset with exactly its exercises, so there is no marker column. Never describe them as preventing injury.
+
+## Body composition sheet scan (#2099)
+
+`POST /api/v2/body-composition/scan` reads an InBody-style sheet with the user's AI service and saves nothing; `/import` saves the reviewed values in one transaction and keeps a value the day already has unless told to replace it (`checkin` permission, no new table). A custom value goes to the measurement picked in the preview (`destination`, not remembered), else the one whose `name` is the field id as sync writes it (`lean_body_mass`; `Visceral Fat Level` as Garmin does) or whose name is the usual one; new ones get the id as `name` and a friendly `display_name`. Extra values (`lean_body_mass`, `dry_lean_mass`, the two body waters, `ecw_tbw_ratio`, `smi`) start off unless a measurement exists. Fields, where each is saved, unit conversion, the date reading, warnings and preview rows are `shared/src/utils/bodyCompositionScan.ts`, used by the web dialog and the mobile screen. Skeletal muscle mass is not `muscle_mass_kg`, and body water is a mass, not `body_water_percentage`: both are custom categories in kg. A scanned PDF is never read from its text layer (`scannedPagesNeedImages`).
 
 ## Cross-Package Rules
 

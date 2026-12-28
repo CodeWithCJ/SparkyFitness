@@ -286,6 +286,7 @@ const CheckIn = () => {
             muscleMassKg={muscleMassKg}
             bmr={bmr}
             customCategories={customCategories}
+            selectedDate={selectedDate}
             customNotes={customNotes}
             customPlaceholders={customPlaceholders}
             customValues={customValues}

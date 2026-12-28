@@ -268,6 +268,7 @@ const HIDDEN_ROUTES = new Set<string>([
   'ImmunizationForm',
   'ImmunizationImport',
   'LabReportImport',
+  'BodyCompositionScan',
   'Chat',
   'ActiveWorkout',
   // Rep counting: the camera and review screens have their own bottom buttons.

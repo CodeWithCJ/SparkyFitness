@@ -80,6 +80,8 @@ describe('demo account and the AI document routes', () => {
     ['/api/v2/lab-reports', '/scan'],
     ['/api/v2/lab-reports', '/scan/'],
     ['/api/v2/lab-reports', '/SCAN/'],
+    ['/api/v2/body-composition', '/scan'],
+    ['/api/v2/body-composition', '/scan/'],
     ['/api/foods', '/scan-label/'],
     ['/api/v2/medications', '/supplement-label/scan/'],
     ['/api/foods', '/estimate-food-photo/'],

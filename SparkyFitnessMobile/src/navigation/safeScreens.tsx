@@ -29,6 +29,7 @@ import ImmunizationFormScreen from '../screens/ImmunizationFormScreen';
 import ImmunizationImportScreen from '../screens/ImmunizationImportScreen';
 import ImmunizationsScreen from '../screens/ImmunizationsScreen';
 import LabReportImportScreen from '../screens/LabReportImportScreen';
+import BodyCompositionScanScreen from '../screens/BodyCompositionScanScreen';
 import BloodPressureAddScreen from '../screens/BloodPressureAddScreen';
 import BloodPressureScreen from '../screens/BloodPressureScreen';
 import LabResultAddScreen from '../screens/LabResultAddScreen';
@@ -212,6 +213,7 @@ export const SafeLibraryHub = withErrorBoundary(LibraryHubScreen, 'LibraryHub', 
 export const SafeMealPlans = withErrorBoundary(MealPlansScreen, 'MealPlans', { canGoBack: true });
 export const SafeWatchRunLive = withErrorBoundary(WatchRunLiveScreen, 'WatchRunLive', { canGoBack: true });
 export const SafeLabReportImport = withErrorBoundary(LabReportImportScreen, 'LabReportImport', { canGoBack: true });
+export const SafeBodyCompositionScan = withErrorBoundary(BodyCompositionScanScreen, 'BodyCompositionScan', { canGoBack: true });
 export const SafeImmunizations = withErrorBoundary(ImmunizationsScreen, 'Immunizations', { canGoBack: true });
 export const SafeImmunizationForm = withErrorBoundary(ImmunizationFormScreen, 'ImmunizationForm', { canGoBack: true });
 export const SafeImmunizationImport = withErrorBoundary(ImmunizationImportScreen, 'ImmunizationImport', { canGoBack: true });

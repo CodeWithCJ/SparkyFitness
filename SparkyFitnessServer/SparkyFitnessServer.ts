@@ -116,6 +116,7 @@ import mindfulnessRoutesV2 from './routes/v2/mindfulnessRoutes.js';
 import oralCareRoutesV2 from './routes/v2/oralCareRoutes.js';
 import labResultRoutesV2 from './routes/v2/labResultRoutes.js';
 import labReportRoutesV2 from './routes/v2/labReportRoutes.js';
+import bodyCompositionRoutesV2 from './routes/v2/bodyCompositionRoutes.js';
 import immunizationRoutesV2 from './routes/v2/immunizationRoutes.js';
 import heartRateZoneRoutesV2 from './routes/v2/heartRateZoneRoutes.js';
 import recipeImportRoutesV2 from './routes/v2/recipeImportRoutes.js';
@@ -973,6 +974,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/oral-care', oralCareRoutesV2);
   app.use('/api/v2/lab-results', labResultRoutesV2);
   app.use('/api/v2/lab-reports', labReportRoutesV2);
+  app.use('/api/v2/body-composition', bodyCompositionRoutesV2);
   app.use('/api/v2/immunizations', immunizationRoutesV2);
   app.use('/api/v2/heart-rate-zones', heartRateZoneRoutesV2);
   app.use('/api/v2/recipe-imports', recipeImportRoutesV2);

@@ -216,6 +216,8 @@ export type RootStackParamList = {
     };
   };
   LabReportImport: undefined;
+  /** `date` is used when the sheet shows none. */
+  BodyCompositionScan: { date: string };
   Routes: undefined;
   RouteDetail: { id: string };
   /** `routeId` opens a saved route in the editor and saves over it. */
