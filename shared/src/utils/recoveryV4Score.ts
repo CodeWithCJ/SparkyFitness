@@ -41,13 +41,15 @@ export function morningNeedsSevenNightFallback(
         status?: string;
         source?: string | null;
         missing?: readonly string[];
+        morning?: { state: string };
       }
     | undefined,
   morningScore: number | null | undefined
 ): boolean {
   return (
     morningScore == null &&
-    (row?.status === 'learning' ||
+    (row?.morning?.state === 'historical' ||
+      row?.status === 'learning' ||
       (row?.source != null &&
         (row.missing?.some((metric) => metric === 'hrv' || metric === 'rhr') ??
           false)))

@@ -27,15 +27,16 @@ vi.mock('../middleware/authMiddleware.js', () => ({
     res: express.Response,
     next: express.NextFunction
   ) => {
-    if (req.get('x-test-actor') !== owner) {
+    const actor = req.get('x-test-actor');
+    if (actor !== owner && actor !== otherUser) {
       res.sendStatus(401);
       return;
     }
-    req.userId = req.get('x-test-delegate') ? otherUser : owner;
+    req.userId = req.get('x-test-delegate') ? otherUser : actor;
     req.isImpersonatedSession = req.get('x-test-impersonation') === 'true';
     if (req.get('x-test-original')) req.originalUserId = otherUser;
     req.apiKeyReadOnly = req.get('x-test-read-only') === 'true';
-    req.authenticatedUserId = owner;
+    req.authenticatedUserId = actor;
     next();
   },
 }));
@@ -136,6 +137,23 @@ describe('native Recovery V4 report', () => {
       .set('x-test-actor', owner)
       .query({ end: '2099-12-31' })
       .expect(400);
+  });
+
+  it('allows 60 recovery requests per user within a minute', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      for (let i = 0; i < 60; i++) {
+        await request(app).get(url).set('x-test-actor', otherUser).expect(200);
+      }
+      await request(app)
+        .get(url)
+        .set('x-test-actor', otherUser)
+        .expect(429)
+        .expect('Retry-After', '60');
+      expect(getNativeRecoveryV4).toHaveBeenCalledTimes(60);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 

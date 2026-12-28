@@ -677,9 +677,61 @@ it.each([
   }
 );
 
+it.each([true, false])(
+  'uses the available score for a past day without a recorded night (weekly score: %s)',
+  (hasWeeklyScore) => {
+    const end = addDays(todayInZone('UTC'), -1);
+    const rows = calculateNativeRecoveryV4(end, 7, []).map((row) => ({
+      ...row,
+      morning: {
+        state: 'historical' as const,
+        score: null,
+        fixedAt: null,
+        readyAt: null,
+      },
+    }));
+    expect(rows.at(-1)).toMatchObject({ source: null, score: null });
+    jest.mocked(useDailyScores).mockReturnValueOnce({
+      data: data({
+        date: end,
+        recovery: hasWeeklyScore ? data().recovery : emptyData().recovery,
+      }),
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useDailyScores>);
+    jest.mocked(useRecoveryV4).mockReturnValueOnce({
+      data: { end, days: 7, rows },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useRecoveryV4>);
+
+    render(<DailyScoresCard date={end} userId="subject" />);
+
+    const recovery = within(screen.getByTestId('score-card-recovery'));
+    if (hasWeeklyScore) {
+      expect(recovery.getByText('72')).toBeVisible();
+      expect(
+        recovery.getByRole('button', { name: 'View Recovery breakdown' })
+      ).toHaveAccessibleDescription('72 out of 100. High · 7-night score');
+    } else {
+      expect(recovery.getByText('No data')).toBeVisible();
+      expect(recovery.queryByText('7-night score')).not.toBeInTheDocument();
+    }
+  }
+);
+
 it('keeps the morning score pending until a sleep night arrives', () => {
   const end = todayInZone('UTC');
-  const rows = calculateNativeRecoveryV4(end, 7, []);
+  const rows = calculateNativeRecoveryV4(end, 7, []).map((row) => ({
+    ...row,
+    morning: {
+      state:
+        row.date === end ? ('provisional' as const) : ('historical' as const),
+      score: null,
+      fixedAt: null,
+      readyAt: null,
+    },
+  }));
   jest.mocked(useDailyScores).mockReturnValueOnce({
     data: data({ date: end }),
     isLoading: false,

@@ -1,6 +1,6 @@
 # Daily Scores
 
-![The mobile Daily scores card with the vital indicators](/screenshots/diary/cards/daily-scores-mobile.png)
+![The Daily scores card in the web diary, including Morning recovery and Vitals](/screenshots/diary/cards/daily-scores.png)
 
 Three rings for the day on the web Diary and the iOS and Android Dashboard. Each runs from 0 to 100 and is judged against your own recent history. Go back a day to see that day's scores and details.
 
@@ -34,11 +34,11 @@ The Recovery details show HRV, resting heart rate, wrist temperature, breathing 
 
 Breathing rate and blood oxygen use night measurements when available. For Apple Health, a missing night measurement can use the average from the previous completed calendar day. The diary labels these as daily averages. They are compared with earlier daily averages and have one quarter of the night measurement's weight. The morning score keeps the inputs it was fixed with. A daily average that arrives later can be shown separately.
 
-The score is provisional while sleep data syncs. The server can fix it at least 90 minutes after sleep ends and 30 minutes after the latest change to the sleep record. Retrying an identical Apple Health or Health Connect sleep import leaves that timer alone. The saved morning score stays the same as the day goes on. Deleting a contributing sleep entry also removes its saved morning reading. If a sync has replaced that entry, deleting a different entry leaves the saved reading in place. Deleting synced data for a source removes that source’s saved morning readings. The server saves the morning score only on the local wake date. If sync or an outage prevents saving that day, the history shows a recalculation from the available sleep data. That recalculation can change as new data arrives. The web details show the selected source and the available measurements.
+The score is provisional while sleep data syncs. The server can save it from 7:00 a.m. in your local time. At least 90 minutes must have passed since sleep ended and at least 30 minutes since the last change to the sleep record. Retrying an identical Apple Health or Health Connect sleep import leaves that timer alone. The saved morning score stays the same as the day goes on. Deleting a contributing sleep entry also removes its saved morning reading. If a sync has replaced that entry, deleting a different entry leaves the saved reading in place. Deleting synced data for a source removes that source’s saved morning readings. The server saves the morning score only on the local wake date. If sync or an outage prevents saving that day, the history shows a recalculation from the available sleep data. That recalculation can change as new data arrives. The web details show the selected source and the available measurements.
 
 ## Recovery over the last 7 nights
 
-This trend appears in the recovery details and exercise reports. The overview labels the seven-night score when it stands in for Morning Recovery on older servers, during baseline learning, when the synced night lacks HRV or resting heart rate, or when the morning score cannot load. The seven-night score uses its own Low, Moderate and High ratings. While sleep data is still syncing, the morning card can show that it is awaiting data.
+This trend appears in the recovery details and exercise reports. The overview labels the seven-night score when it stands in for Morning Recovery on older servers, during baseline learning, when the synced night lacks HRV or resting heart rate, on past days without a morning score, or when the morning score cannot load. The seven-night score uses its own Low, Moderate and High ratings. While sleep data is still syncing, the morning card can show that it is awaiting data.
 
 | Part | Weight | Judged against |
 | --- | --- | --- |

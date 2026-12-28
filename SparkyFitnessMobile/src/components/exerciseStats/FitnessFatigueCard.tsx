@@ -9,7 +9,10 @@ import type {
 } from '@workspace/shared';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
-import { weeklyRecoveryWarning } from '../../utils/dailyScoreCopy';
+import {
+  weeklyRecoveryLevel,
+  weeklyRecoveryWarning,
+} from '../../utils/dailyScoreCopy';
 
 interface FitnessFatigueCardProps {
   data: FitnessFatigueResponse | undefined;
@@ -40,28 +43,6 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
   isError,
 }) => {
   const { t } = useTranslation();
-
-  const levelText = (level: ReadinessLevel): string => {
-    switch (level) {
-      case 'high':
-        return t('exerciseStatistics.fitness.trendLevel.high', {
-          defaultValue: 'High 7-night score',
-        });
-      case 'moderate':
-        return t('exerciseStatistics.fitness.trendLevel.moderate', {
-          defaultValue: 'Moderate 7-night score',
-        });
-      case 'low':
-        return t('exerciseStatistics.fitness.trendLevel.low', {
-          defaultValue: 'Low 7-night score',
-        });
-      default:
-        return t('exerciseStatistics.fitness.level.noVitals', {
-          defaultValue:
-            'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
-        });
-    }
-  };
 
   const statusText = (status: FormStatus): string | null => {
     switch (status) {
@@ -200,7 +181,11 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
                 defaultValue:
                   'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.',
               })
-            : levelText(readiness.level)}
+            : (weeklyRecoveryLevel(t, readiness.level) ??
+              t('exerciseStatistics.fitness.level.noVitals', {
+                defaultValue:
+                  'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
+              }))}
         </Text>
         {readiness.warnings?.map((warning) => (
           <Text key={warning} className="text-text-secondary text-sm mb-2">

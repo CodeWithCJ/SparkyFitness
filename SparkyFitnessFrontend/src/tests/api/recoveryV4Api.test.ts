@@ -72,7 +72,7 @@ it('treats a missing recovery endpoint as an older server', async () => {
   await expect(getRecoveryV4('2000-01-03', 7)).resolves.toBeNull();
   expect(apiCall).toHaveBeenCalledWith(
     '/reports/recovery-v4?end=2000-01-03&days=7',
-    { method: 'GET', suppress404Toast: true }
+    { method: 'GET', suppress404Toast: true, suppressErrorToast: true }
   );
 });
 

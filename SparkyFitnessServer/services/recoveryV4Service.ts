@@ -1,6 +1,7 @@
 import {
   addDays,
   calculateNativeRecoveryV4,
+  localDateTimeToUtc,
   todayInZone,
   type NativeRecoveryPoint,
   type RecoveryV4Response,
@@ -27,7 +28,8 @@ type Morning = RecoveryV4Response['rows'][number]['morning'];
 
 function readyAt(
   point: NativeRecoveryPoint | undefined,
-  night: RecoveryV4NightObservation | undefined
+  night: RecoveryV4NightObservation | undefined,
+  timeZone: string
 ) {
   if (
     !point ||
@@ -40,7 +42,11 @@ function readyAt(
   }
   const wakeAt = night.wakeAt.getTime();
   const lastChange = night.sleepChangedAt?.getTime() ?? wakeAt;
-  return new Date(Math.max(wakeAt + 90 * minutes, lastChange + 30 * minutes));
+  // An early synced segment can still be followed by more sleep in the same night.
+  const morning = localDateTimeToUtc(`${point.date}T07:00`, timeZone).getTime();
+  return new Date(
+    Math.max(morning, wakeAt + 90 * minutes, lastChange + 30 * minutes)
+  );
 }
 
 function selectedNight(
@@ -101,7 +107,8 @@ export async function getNativeRecoveryV4(
   requestedEnd?: string,
   { ownerView } = { ownerView: false }
 ) {
-  const today = todayInZone(await loadUserTimezone(userId));
+  const timeZone = await loadUserTimezone(userId);
+  const today = todayInZone(timeZone);
   if (requestedEnd && requestedEnd > today) return null;
   const end = requestedEnd ?? today;
   const [calculation, snapshots] = await Promise.all([
@@ -126,7 +133,7 @@ export async function getNativeRecoveryV4(
         state: 'provisional',
         score: point.score,
         fixedAt: null,
-        readyAt: readyAt(point, night)?.toISOString() ?? null,
+        readyAt: readyAt(point, night, timeZone)?.toISOString() ?? null,
       };
     } else {
       morning = {
@@ -164,7 +171,7 @@ export async function finalizeNativeRecoveryV4(userId: string, date: string) {
   const { points, nights } = await calculateReport(userId, 7, date);
   const point = points.at(-1);
   const night = selectedNight(nights, point);
-  const eligibleAt = readyAt(point, night);
+  const eligibleAt = readyAt(point, night, timeZone);
   if (!point || point.score === null || point.status !== 'ok' || !eligibleAt) {
     return { state: 'provisional' as const, readyAt: null };
   }

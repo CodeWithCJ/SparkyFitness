@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import {
   dailyScoreStage,
   morningNeedsSevenNightFallback,
+  type ReadinessLevel,
   type RecoveryScore,
   type StrainScore,
 } from '@workspace/shared';
@@ -39,13 +40,20 @@ export function morningFallbackReason(t: TFunction, day?: MorningRecoveryDay) {
   if (!day || !morningNeedsSevenNightFallback(day, morningRecoveryScore(day))) {
     return undefined;
   }
-  return day.status === 'learning'
-    ? t('dailyScores.morningFallbackLearning', {
-        defaultValue: 'Morning recovery is still building your baseline.',
-      })
-    : t('dailyScores.morningFallbackMissing', {
-        defaultValue: 'Morning recovery needs HRV and resting heart rate.',
-      });
+  if (day.status === 'learning') {
+    return t('dailyScores.morningFallbackLearning', {
+      defaultValue: 'Morning recovery is still building your baseline.',
+    });
+  }
+  if (
+    !day.source ||
+    !day.missing?.some((key) => key === 'hrv' || key === 'rhr')
+  ) {
+    return undefined;
+  }
+  return t('dailyScores.morningFallbackMissing', {
+    defaultValue: 'Morning recovery needs HRV and resting heart rate.',
+  });
 }
 
 export function morningRecoverySubLabel(
@@ -113,7 +121,17 @@ export const recoverySubLabel = (
           defaultValue: 'Needs a watch or ring',
         });
   }
-  switch (recovery.readiness.level) {
+  return (
+    weeklyRecoveryLevel(t, recovery.readiness.level) ??
+    t('dailyScores.noData', { defaultValue: 'No data' })
+  );
+};
+
+export function weeklyRecoveryLevel(
+  t: TFunction,
+  level: ReadinessLevel
+): string | undefined {
+  switch (level) {
     case 'high':
       return t('exerciseStatistics.fitness.trendLevel.high', {
         defaultValue: 'High 7-night score',
@@ -126,10 +144,10 @@ export const recoverySubLabel = (
       return t('exerciseStatistics.fitness.trendLevel.low', {
         defaultValue: 'Low 7-night score',
       });
-    default:
-      return t('dailyScores.noData', { defaultValue: 'No data' });
+    case 'noData':
+      return undefined;
   }
-};
+}
 
 export function weeklyRecoveryWarning(
   t: TFunction,

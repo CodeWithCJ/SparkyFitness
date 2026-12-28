@@ -158,6 +158,57 @@ describe('Recovery V4 morning results', () => {
     });
   });
 
+  it('does not fix the first sleep segment while the second sleep segment is still pending', async () => {
+    // In Berlin, the first segment ends at 02:30 and the next starts at 04:10.
+    const earlyWake = new Date(`${today}T01:30:00Z`);
+    const night = mockNights[0]!;
+    night.wakeAt = earlyWake;
+    night.sleepChangedAt = earlyWake;
+    night.sleepMinutes = 240;
+    vi.setSystemTime(new Date(`${today}T03:00:00Z`));
+
+    const readyAt = `${today}T06:00:00.000Z`;
+    const report = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    expect(report?.rows.at(-1)?.morning).toMatchObject({
+      state: 'provisional',
+      readyAt,
+    });
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt,
+    });
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+
+    // At 06:15 local, the joined night is still in progress.
+    vi.setSystemTime(new Date(`${today}T05:15:00Z`));
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt,
+    });
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+
+    // The repository now returns the combined night, ending at 06:20 local.
+    night.wakeAt = new Date(`${today}T05:20:00Z`);
+    night.sleepChangedAt = new Date(`${today}T05:25:00Z`);
+    night.sleepMinutes = 370;
+    vi.setSystemTime(new Date(`${today}T05:30:00Z`));
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'provisional',
+      readyAt: `${today}T06:50:00.000Z`,
+    });
+    expect(saveRecoveryV4Morning).not.toHaveBeenCalled();
+
+    vi.setSystemTime(new Date(`${today}T06:50:00Z`));
+    expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
+      state: 'fixed',
+      readyAt: null,
+    });
+    expect(savedPoint?.nightInputs).toMatchObject({
+      sleepMinutes: 370,
+      wakeAt: night.wakeAt.toISOString(),
+    });
+  });
+
   it('preserves a real zero and its inputs after a new sync changes the report', async () => {
     const sleepEntryIds = ['11111111-2222-4333-8444-555555555555'];
     mockNights[0]!.sleepEntryIds = sleepEntryIds;

@@ -6,6 +6,7 @@ import {
   type RunProgramResponse,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
+import WeekdayPicker from '@/components/WeekdayPicker';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -26,7 +27,6 @@ import {
   programDescription,
   programTitle,
   programWorkoutLabel,
-  weekdayLabel,
 } from '@/utils/runPrograms';
 
 /** A change older than this is history, not news. */
@@ -296,24 +296,12 @@ const TrainingProgramCard = ({
                   <Label>
                     {t('trainingPrograms.card.runDays', 'Run days')}
                   </Label>
-                  <div className="flex flex-wrap gap-2">
-                    {Array.from({ length: 7 }, (_, day) => {
-                      const on = program.run_days.includes(day);
-                      return (
-                        <Button
-                          key={day}
-                          type="button"
-                          size="sm"
-                          variant={on ? 'default' : 'outline'}
-                          aria-pressed={on}
-                          disabled={busy}
-                          onClick={() => onToggleDay(day)}
-                        >
-                          {weekdayLabel(day, locale)}
-                        </Button>
-                      );
-                    })}
-                  </div>
+                  <WeekdayPicker
+                    label={t('trainingPrograms.card.runDays', 'Run days')}
+                    days={program.run_days}
+                    disabled={busy}
+                    onToggle={onToggleDay}
+                  />
                   <p className="text-xs text-muted-foreground">
                     {program.run_days.length > 0
                       ? t(

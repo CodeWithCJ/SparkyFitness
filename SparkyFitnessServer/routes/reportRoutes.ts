@@ -56,7 +56,7 @@ async function ensureReportsPermission(
 const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 // A range scores up to a month of days, so it gets a smaller budget.
 const dailyScoresRangeRateLimiter = createUserRateLimiter(20, 60_000);
-const recoveryV4RateLimiter = createUserRateLimiter(20, 60_000);
+const recoveryV4RateLimiter = createUserRateLimiter(60, 60_000);
 const appleHealthNightRateLimiter = createUserRateLimiter(20, 60_000);
 
 function isReportOwner(req: Request, targetUserId: string) {
@@ -735,7 +735,7 @@ router.get('/daily-scores', authenticate, (req, res, next) => {
  *         schema: { type: 'string', format: 'uuid' }
  *     responses:
  *       200:
- *         description: Planned items (run program, workout plans) with a status, completed diary workouts, weekly totals and training load per sport group.
+ *         description: Planned items (run program, workout plans) with a status, completed diary workouts, planned days that clash (conflicts), weekly totals and training load per sport group.
  *       400:
  *         description: Missing or invalid range (at most 120 days), or a range with more workouts than one request reads.
  */

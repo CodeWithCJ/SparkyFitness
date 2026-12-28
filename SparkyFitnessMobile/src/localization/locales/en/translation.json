@@ -3603,6 +3603,15 @@
     "fewerServings": "Fewer servings",
     "moreServings": "More servings"
   },
+  "mealWeight": {
+    "totalDishWeight": "Total dish weight ({{unit}})",
+    "totalDishWeightPlaceholder": "Enter total weight",
+    "useRecipeWeight": "Use recipe weight ({{weight}} {{unit}})",
+    "useIngredientSum": "Use ingredient sum ({{weight}} {{unit}})",
+    "selectUnit": "Select Unit",
+    "estimatedWeightTotal": "Estimated weight: ~{{total}} {{unit}} total",
+    "estimatedWeightPerServing": "Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving"
+  },
   "nutrition": {
     "protein": "protein",
     "carbs": "carbs",
@@ -5124,6 +5133,9 @@
     "sequential": "Sequential",
     "weeklyHint": "Workouts repeat on the same days each week.",
     "sequentialHint": "Workouts form a cycle. You do the next session whenever you train.",
+    "trainingDays": "Training days (optional)",
+    "trainingDaysSet": "Coming sessions show on these days in the training calendar. A session you miss stays next.",
+    "trainingDaysHint": "Pick the days you plan to train to see coming sessions in the training calendar.",
     "prefillDiary": "Fill in my diary",
     "prefillDiaryHint": "Add each day’s workouts to the diary ahead of time. Off, you are asked when you start one.",
     "weeklyPlan": "Weekly plan",
@@ -6340,6 +6352,7 @@
       "goals": "Goals",
       "lookedUp": "Looked up {{name}}",
       "runProgram": "Run program",
+      "trainingWeek": "Training week",
       "generic": "Tool",
       "outside": "an outside tool",
       "outsideNamed": "{{server}}: {{tool}}",
@@ -9400,10 +9413,6 @@
         "moderate": "Moderate 7-night score",
         "low": "Low 7-night score"
       },
-      "trendWarning": {
-        "respiration": "Your breathing rate last night was well above your usual. This limits the 7-night score.",
-        "skinTemperature": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score."
-      },
       "subtitleWeeklyRecovery": "Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual values. Training form is shown separately."
     },
     "paceByZone": {
@@ -11742,7 +11751,6 @@
     "vitalPulseShort": "RHR",
     "vitalWristShort": "Temp.",
     "vitalBreathingShort": "Resp.",
-    "dayAverageShort": "Day avg.",
     "title": "Daily Scores",
     "openA11y": "Open daily scores",
     "openScore": "Open {{title}} details",
@@ -11927,10 +11935,7 @@
     "takeRest": "Take a rest day or an easy session.",
     "ready": "You are rested and ready.",
     "explain": "Adds up how long and how hard your workouts were. Usual is your 4-week average. Bars show the last 4 weeks; green is this week.",
-    "readiness": "Readiness {{score}}",
-    "readinessHigh": "ready for a hard session",
-    "readinessModerate": "fine for a normal session",
-    "readinessLow": "go easy today"
+    "weeklyRecovery": "{{score}} · {{label}}"
   },
   "paceReference": {
     "title": "Your race pace",
@@ -12937,6 +12942,30 @@
     "sheetBreakdown": "{{bar}} {{unit}} bar + {{plates}} {{unit}} of plates."
   },
   "trainingCalendar": {
+    "tips": {
+      "legsOnLongRun": {
+        "title": "Heavy legs on a long run day",
+        "detail": "{{first}} has both a heavy leg day and your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeLongRun": {
+        "title": "Heavy legs before a long run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeHardRun": {
+        "title": "Heavy legs close to a hard run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is a hard run. More space helps, and so does doing both on the same day."
+      },
+      "demandingDays": {
+        "title": "Demanding days in a row",
+        "detail": "Every day from {{first}} to {{last}} has a long run, a hard run or heavy legs. An easier day in between helps you recover."
+      },
+      "noRestDay": {
+        "title": "No rest day this week",
+        "detail": "Every day from {{first}} to {{last}} has a session planned. A day off helps you recover."
+      },
+      "dismiss": "Hide tips like this",
+      "restore": "Show hidden tips"
+    },
     "load": {
       "title": "Load by Sport",
       "subtitle": "Where your training load comes from: running, cycling, walking, strength and other.",
@@ -13016,7 +13045,55 @@
     "more_one": "+{{formattedCount}}",
     "more_other": "+{{formattedCount}}",
     "showEarlier_one": "Show earlier week ({{formattedCount}})",
-    "showEarlier_other": "Show earlier weeks ({{formattedCount}})"
+    "showEarlier_other": "Show earlier weeks ({{formattedCount}})",
+    "betterWeek": {
+      "title": "Some days work against each other",
+      "intro": "Sparky can look for better lifting days in the next four weeks. Your runs stay where they are.",
+      "suggest": "Suggest a better week",
+      "loading": "Trying other lifting days...",
+      "previewTitle": "A better week for {{plan}}",
+      "fewerTitle": "Or lift one day less a week",
+      "fewerOnlyTitle": "Lift one day less a week in {{plan}}",
+      "clashes": "Clashes in the next four weeks: {{before}} now, {{after}} after.",
+      "day": "Day",
+      "now": "Now",
+      "after": "After",
+      "nothing": "Rest",
+      "run": {
+        "longRun": "Long run",
+        "hardRun": "Hard run",
+        "run": "Run"
+      },
+      "change": {
+        "move": "Move {{from}} to {{to}}",
+        "drop": "No lifting on {{from}}"
+      },
+      "reason": {
+        "legsOnLongRun": "Keeps heavy legs off the day of a long run.",
+        "legsBeforeLongRun": "Keeps heavy legs off the day before a long run.",
+        "legsBeforeHardRun": "Leaves more time between heavy legs and a hard run.",
+        "demandingDays": "Breaks up demanding days in a row.",
+        "noRestDay": "Leaves a rest day in the week.",
+        "room": "Makes room for the other changes."
+      },
+      "keeps": "Exercises, sets and weights stay the same.",
+      "pastWeeks": "Past weeks on this calendar will show the new days too.",
+      "rotates": "This plan runs its sessions in order, so each one lands on different weekdays over time.",
+      "apply": "Apply",
+      "notNow": "Not now",
+      "applied": "Your lifting days have changed.",
+      "undone": "Your lifting days are back as they were.",
+      "regenerationFailed": "Some planned Diary entries could not be updated. Save the plan again to fix that.",
+      "undo": "Undo",
+      "done": "Done",
+      "noPlan": "You have no active workout plan, so there are no lifting days to move.",
+      "clear": "Nothing clashes in the next four weeks.",
+      "noBetter": "No other lifting days would be better.",
+      "tryRunDays": "No other lifting days would be better. Different run days might help: you can change them in your training program.",
+      "noTrainingDays": "Choose the training days of {{plan}} first, so there are days to move.",
+      "changed": "Your training has changed since. Look for a better week again.",
+      "failed": "That did not work. Please try again."
+    }
   },
   "labs": {
     "add": "Add lab result",

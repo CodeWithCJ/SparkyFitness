@@ -11,6 +11,7 @@ import {
   getDailyScores,
   getDailyScoresRange,
   getFitnessFatigue,
+  getTrainingCalendar,
   getRunEstimates,
   getAlcoholWeekReport,
   getHydrationNutritionRange,
@@ -235,6 +236,26 @@ export const useFitnessFatigue = (userId?: string | null) => {
       errorMessage: t(
         'fitnessFatigue.loadFailed',
         'Failed to load readiness and form.'
+      ),
+    },
+  });
+};
+
+/** Planned against completed training between two days (at most 120). */
+export const useTrainingCalendar = (
+  start: string,
+  end: string,
+  userId?: string | null
+) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.trainingCalendar(start, end, userId ?? undefined),
+    queryFn: () => getTrainingCalendar(start, end, userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'trainingCalendar.loadFailed',
+        'Could not load your training calendar.'
       ),
     },
   });

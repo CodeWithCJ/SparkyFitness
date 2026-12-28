@@ -610,6 +610,36 @@ describe('DailyScoresView', () => {
     }
   );
 
+  it('shows the 7-night score for a past day without a recorded night', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: null,
+              status: 'noData',
+              source: null,
+              missing: ['sleep', 'hrv', 'rhr'],
+              morning: { state: 'historical', score: null, fixedAt: null },
+            },
+          ],
+        }}
+      />
+    );
+
+    const card = within(screen.getByTestId('daily-score-card-recovery'));
+    expect(card.getByText('7-night recovery')).toBeTruthy();
+    expect(card.getByText('72')).toBeTruthy();
+    expect(card.getByText('High 7-night score')).toBeTruthy();
+    expect(
+      screen.queryByText('Morning recovery needs HRV and resting heart rate.')
+    ).toBeNull();
+  });
+
   it('waits for morning sync when no sleep source has arrived', () => {
     render(
       <DailyScoresView

@@ -19,6 +19,7 @@ export async function getRecoveryV4(
   const response = await apiCall(`/reports/recovery-v4?${params}`, {
     method: 'GET',
     suppress404Toast: true,
+    suppressErrorToast: true,
     ...options,
   });
   return response === null ? null : recoveryV4ResponseSchema.parse(response);
