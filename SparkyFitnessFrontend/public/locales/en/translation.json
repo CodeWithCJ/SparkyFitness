@@ -13076,7 +13076,8 @@
     "rangeFromReport": "Use the range printed on your report. It is saved with this result.",
     "import": {
       "blocked": {
-        "duplicate": "Already included from this report."
+        "duplicate": "Already included from this report.",
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it."
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
@@ -13103,14 +13104,20 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
       "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice.",
-      "scanTookTooLong": "The scan took too long. Try again."
+      "scanTookTooLong": "The scan took too long. Try again.",
+      "builtInMarker": "Built-in",
+      "ownMarker": "Your marker",
+      "editRow": "Edit {{name}}",
+      "marker": "Marker",
+      "readAs": "On the report: {{text}}",
+      "valueInvalid": "Enter the result as a number."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",

@@ -1,14 +1,15 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
   planLabImport,
   isDayString,
   todayInZone,
-  type LabImportRow,
+  type LabImportEdit,
   type LabMarker,
   type LabMarkerLabels,
   type LabReportScanResponse,
+  type LabReportScanResult,
   type LabSex,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ import {
   useScanLabReport,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, formatLabRange, labNumber } from './labFormat';
+import LabImportRowEditor, { LabMarkerSourceBadge } from './LabImportRowEditor';
 import {
   DOCUMENT_ACCEPT,
   DOCUMENT_MAX_FILE_BYTES,
@@ -67,7 +69,16 @@ const LabImportDialog = ({
   // pick (or a reset) is ignored, so its rows never replace the newer report's.
   const selection = useRef(0);
 
-  const [rows, setRows] = useState<LabImportRow[] | null>(null);
+  const [results, setResults] = useState<LabReportScanResult[] | null>(null);
+  // Marker, unit and range corrections made in the review, by row key.
+  const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
+  // The row whose form is open.
+  const [editing, setEditing] = useState<string | null>(null);
+  const rows = useMemo(
+    () =>
+      results ? planLabImport(results, markers, labels, sex, edits) : null,
+    [results, markers, labels, sex, edits]
+  );
   const [included, setIncluded] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [labName, setLabName] = useState('');
@@ -84,7 +95,9 @@ const LabImportDialog = ({
 
   const reset = () => {
     selection.current += 1;
-    setRows(null);
+    setResults(null);
+    setEdits({});
+    setEditing(null);
     setIncluded({});
     setValues({});
     setLabName('');
@@ -144,7 +157,9 @@ const LabImportDialog = ({
         labels,
         sex
       );
-      setRows(planned);
+      setResults(response.report.results);
+      setEdits({});
+      setEditing(null);
       // randomUUID needs HTTPS; generateClientId falls back to
       // getRandomValues, so a plain-HTTP self-host gets a key too. Without any
       // crypto it is not a UUID, and the import is sent without a key.
@@ -226,7 +241,7 @@ const LabImportDialog = ({
             {rows
               ? t(
                   'labs.import.editHintWeb',
-                  'Check the values against your report. Each result is saved with the unit and reference range the report printed.'
+                  "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none."
                 )
               : t(
                   'labs.import.introWeb',
@@ -340,20 +355,41 @@ const LabImportDialog = ({
                     )}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium truncate">{row.title}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {row.target.kind === 'custom' && !row.target.existing && (
-                        <span>
-                          {t('labs.import.newMarker', 'New marker')} ·{' '}
-                        </span>
-                      )}
-                      {formatLabRange(row.range.low, row.range.high, '')}
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left font-medium hover:underline"
+                      disabled={locked}
+                      aria-expanded={editing === row.key}
+                      onClick={() =>
+                        setEditing((open) =>
+                          open === row.key ? null : row.key
+                        )
+                      }
+                      aria-label={t('labs.import.editRow', 'Edit {{name}}', {
+                        name: row.title,
+                      })}
+                    >
+                      {row.title}
+                    </button>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <LabMarkerSourceBadge target={row.target} />
+                      <span>
+                        {formatLabRange(row.range.low, row.range.high, '')}
+                      </span>
                     </div>
                     {row.blocked === 'duplicate' && (
                       <p className="text-xs text-destructive">
                         {t(
                           'labs.import.blocked.duplicate',
                           'Already included from this report.'
+                        )}
+                      </p>
+                    )}
+                    {row.blocked === 'name_too_long' && (
+                      <p className="text-xs text-destructive">
+                        {t(
+                          'labs.import.blocked.nameTooLong',
+                          'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.'
                         )}
                       </p>
                     )}
@@ -389,6 +425,24 @@ const LabImportDialog = ({
                   <span className="w-20 text-sm text-muted-foreground">
                     {row.unit}
                   </span>
+                  {editing === row.key && !locked && (
+                    <LabImportRowEditor
+                      row={row}
+                      edit={edits[row.key] ?? {}}
+                      value={values[row.key] ?? ''}
+                      markers={markers}
+                      labels={labels}
+                      sex={sex}
+                      onCancel={() => setEditing(null)}
+                      onApply={(edit, value) => {
+                        setEdits((prev) => ({ ...prev, [row.key]: edit }));
+                        setValues((prev) => ({ ...prev, [row.key]: value }));
+                        // A row that was blocked is included once corrected.
+                        setIncluded((prev) => ({ ...prev, [row.key]: true }));
+                        setEditing(null);
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ul>

@@ -625,4 +625,99 @@ describe('LabImportDialog', () => {
       });
     }
   });
+
+  it('labels each row with where its result goes', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    expect(await screen.findAllByText('Built-in')).toHaveLength(3);
+    expect(screen.getByText('New marker')).toBeInTheDocument();
+  });
+
+  it('moves a result to a built-in marker and saves the corrected range', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport.mockResolvedValue({
+      report: {} as never,
+      results: [result()],
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Ferritin x' })
+    );
+    expect(screen.getByText(/On the report: Ferritin x/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'ferritin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Ferritin' }));
+    fireEvent.change(screen.getByLabelText('High'), {
+      target: { value: '300' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(screen.queryByText('New marker')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save 3 results' }));
+
+    await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(1));
+    const body = first(api.importLabReport.mock.calls)[0];
+    expect(importLabReportBodySchema.safeParse(body).success).toBe(true);
+    expect(body.results.at(1)).toEqual({
+      marker_key: 'ferritin',
+      value_numeric: 80,
+      unit: 'ng/mL',
+      // The marker's own low bound, as no range was printed.
+      ref_range_low: 30,
+      ref_range_high: 300,
+    });
+  });
+
+  it('includes a blocked duplicate once it is moved to another marker', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    // The second HbA1c row is the blocked one.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Edit HbA1c' }))[1]!
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'HbA1c (lab 2)' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Add "HbA1c (lab 2)" as a new marker',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.queryByText('Already included from this report.')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save 4 results' })
+    ).toBeEnabled();
+  });
+
+  it('does not apply a range that runs backwards', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Low'), { target: { value: '9' } });
+    fireEvent.change(screen.getByLabelText('High'), { target: { value: '1' } });
+
+    expect(
+      screen.getByText(
+        'Enter numbers, with the low value not above the high value.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
 });
