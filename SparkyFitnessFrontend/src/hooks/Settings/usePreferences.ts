@@ -97,6 +97,9 @@ const usePowerThreshold = (field: PowerThresholdField) => {
       patchUserPreferences({ [field]: value }),
     onMutate: async () => {
       pendingPowerThresholdSaves += 1;
+      const query = queryClient
+        .getQueryCache()
+        .find({ queryKey: preferencesKeys.user() });
       latestPowerThresholdSave[field] += 1;
       // A read still in flight is cancelled below, which may be the recovery
       // read for an earlier save: keep that need until a read completes.
@@ -107,6 +110,9 @@ const usePowerThreshold = (field: PowerThresholdField) => {
       await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
       return {
         startedFor: activeUserId.current,
+        // A profile switch clears the cache, so its query is a new object:
+        // this one stays correct after the editor that saved has unmounted.
+        query,
         order: latestPowerThresholdSave[field],
       };
     },
@@ -114,6 +120,13 @@ const usePowerThreshold = (field: PowerThresholdField) => {
       // An answer that lands after the account changed is another account's,
       // and one from a save that a later save has replaced is out of date.
       if (saved.startedFor !== activeUserId.current) return;
+      const now = queryClient
+        .getQueryCache()
+        .find({ queryKey: preferencesKeys.user() });
+      if (now !== saved.query) {
+        powerThresholdNeedsReread = true;
+        return;
+      }
       if (saved.order !== latestPowerThresholdSave[field]) return;
       const current = queryClient.getQueryData(preferencesKeys.user());
       if (!current) return;
