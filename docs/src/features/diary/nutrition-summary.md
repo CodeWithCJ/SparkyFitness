@@ -50,7 +50,10 @@ The **Nutrients** card on the Dashboard is the app's version of this card.
 | Control | What it does |
 | --- | --- |
 | **Details** | Opens **Nutrition Details** for the day |
-| A nutrient | Opens that nutrient for the day on the Dashboard: the total, the goal and its **Top Sources**. Logged supplement doses are one source, **Supplements**. Foods are named until the rest is at most 10%, which shows as **Other** |
+| A nutrient | Opens that nutrient for the day on the Dashboard: the total, the goal and its **Top Sources**. Logged supplement doses are one source, **Supplements**. Foods are named until the rest is at most 10%, which shows as **Other**. At least three foods are always named, and a single food left over is named rather than shown as **Other** |
+| A meal, under **Top Sources** | Narrows the sources to that meal |
+| A food, under **Top Sources** | Opens the entries that make it up |
+| An entry in an opened food | Opens that entry in the Diary |
 | **7d**, **30d**, **90d** | Beside the day on that page: the chart and averages over a longer period |
 
 **Choose the nutrients** in **Settings → Dashboard → Dashboard Nutrients**. Every built-in nutrient has a switch, your custom ones follow, and the card shows exactly what is on. To change the order, drag them in [Nutrient Display](/features/settings/nutrient-display-settings) under **Mobile → Summary**.

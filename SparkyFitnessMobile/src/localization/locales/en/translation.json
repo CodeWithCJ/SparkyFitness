@@ -6753,8 +6753,8 @@
       "servingAmount": "{{quantity}} {{unit}}",
       "supplements": "Supplements",
       "other": "Other",
-      "moreFoods_one": "{{count}} more food",
-      "moreFoods_other": "{{count}} more foods"
+      "moreFoods_one": "{{formattedCount}} more food",
+      "moreFoods_other": "{{formattedCount}} more foods"
     }
   },
   "workoutPresetDetail": {

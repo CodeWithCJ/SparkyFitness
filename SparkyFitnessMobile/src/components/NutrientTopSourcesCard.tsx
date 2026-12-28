@@ -282,10 +282,12 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                   </Text>
                   <Text className="text-text-muted text-xs">
                     {t('nutrientTrends.topSources.moreFoods', {
-                      defaultValue: '{{count}} more foods',
-                      defaultValue_one: '{{count}} more food',
-                      defaultValue_other: '{{count}} more foods',
+                      defaultValue: '{{formattedCount}} more foods',
+                      defaultValue_one: '{{formattedCount}} more food',
+                      defaultValue_other: '{{formattedCount}} more foods',
+                      // The count picks the plural; its text follows the locale.
                       count: other.count,
+                      formattedCount: formatLocalizedNumber(other.count),
                     })}
                   </Text>
                 </View>
@@ -303,7 +305,7 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                 <Text className="text-text-muted text-xs ml-2 w-10 text-right">
                   {t('nutrientTrends.topSources.share', {
                     defaultValue: '{{percent}}%',
-                    percent: Math.round(other.share * 100),
+                    percent: formatLocalizedNumber(Math.round(other.share * 100)),
                   })}
                 </Text>
               </View>
