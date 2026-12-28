@@ -1504,5 +1504,91 @@ describe('MealBuilder', () => {
         );
       });
     });
+
+    it('blocks saving a linked non-legacy diary entry when its missing template yield fails to load', async () => {
+      mockGetMealById.mockRejectedValueOnce(new Error('Network error'));
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-failed-template',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'serving',
+        quantity: 1,
+        entry_total_servings: null,
+        legacy_serving_unit_math: false,
+        foods: chiliTemplate.foods,
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-failed-template"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByDisplayValue('Homemade Chili')).toBeInTheDocument();
+      });
+
+      const updateButton = screen.getByRole('button', {
+        name: /update entry/i,
+      });
+      expect(updateButton).toBeDisabled();
+      fireEvent.click(updateButton);
+      expect(updateFoodEntryMeal).not.toHaveBeenCalled();
+    });
+
+    it('retains an edited serving yield across a serving -> g -> serving round trip', async () => {
+      mockGetMealById.mockResolvedValue(chiliTemplate);
+      (getFoodEntryMealWithComponents as jest.Mock).mockResolvedValueOnce({
+        id: 'logged-yield-edit',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'serving',
+        quantity: 1,
+        entry_total_servings: 4,
+        legacy_serving_unit_math: false,
+        foods: chiliTemplate.foods,
+      });
+
+      renderWithClient(
+        <MealBuilder
+          source="food-diary"
+          foodEntryId="logged-yield-edit"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      fireEvent.change(screen.getByLabelText('Total Servings'), {
+        target: { value: '8' },
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue(
+          '87.5'
+        );
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /serving/i }));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(8);
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('1');
+      });
+    });
   });
 });

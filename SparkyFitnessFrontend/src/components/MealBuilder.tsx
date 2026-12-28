@@ -393,6 +393,12 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   const [diaryYieldKnown, setDiaryYieldKnown] = useState(
     !(source === 'food-diary' && Boolean(foodEntryId))
   );
+  const [diaryTemplateYieldUnavailable, setDiaryTemplateYieldUnavailable] =
+    useState(
+      source === 'food-diary' &&
+        Boolean(foodEntryId) &&
+        initialTotalServings === null
+    );
   const queryClient = useQueryClient();
 
   const { mutateAsync: updateMeal } = useUpdateMealMutation();
@@ -416,6 +422,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   const retainedBatchWeightRef = useRef<{
     grams: number;
     source: 'template' | 'ingredients' | 'custom' | 'entry';
+  } | null>(null);
+  const retainedNonWeightYieldRef = useRef<{
+    unit: string;
+    total: number;
   } | null>(null);
   // String value (not the `t` function) so it is referentially stable across
   // renders. It only changes when the active language changes, and even then
@@ -522,6 +532,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               )
             );
             setDiaryYieldKnown(!needsTemplateYield);
+            setDiaryTemplateYieldUnavailable(needsTemplateYield);
 
             // Seed link, legacy flag, and snapshotted portion fields before
             // the optional template metadata fetch so saving or switching units
@@ -579,6 +590,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                     loadedTemplate.total_servings || prev.total_servings,
                 }));
                 setDiaryYieldKnown(true);
+                setDiaryTemplateYieldUnavailable(false);
 
                 if (snapshotTotal === null && !yieldEditedRef.current) {
                   setTotalServings(templateYield.toString());
@@ -635,6 +647,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             });
             setBatchWeightSource('template');
             setDiaryYieldKnown(true);
+            setDiaryTemplateYieldUnavailable(false);
           }
         } catch (err) {
           error(
@@ -645,6 +658,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         }
       } else if (initialFoods) {
         setDiaryYieldKnown(true);
+        setDiaryTemplateYieldUnavailable(false);
         // For new food-diary entries or when initialFoods are pre-loaded
         setMealFoods(initialFoods);
         setMealName(initialMealName || foodEntryMealType || 'Logged Meal');
@@ -681,6 +695,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       yieldEditedRef.current = false;
       entrySnapshotRef.current = null;
       retainedBatchWeightRef.current = null;
+      retainedNonWeightYieldRef.current = null;
       fetchMealData();
     }
   }, [
@@ -955,6 +970,13 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
 
   const handleSaveMeal = async () => {
     if (source === 'food-diary' && !isConsumedQuantityValid) return;
+    if (
+      source === 'food-diary' &&
+      Boolean(foodEntryId) &&
+      diaryTemplateYieldUnavailable
+    ) {
+      return;
+    }
     // One normalization for every payload built below: an empty or
     // whitespace-only note is the absence of a note, not an empty string.
     const normalizedMealNotes = mealNotes.trim() || null;
@@ -1634,14 +1656,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       }
 
       const targetTotal =
-        entrySnapshotRef.current &&
-        entrySnapshotRef.current.unit === value &&
-        entrySnapshotRef.current.total !== null &&
-        entrySnapshotRef.current.total > 0
-          ? entrySnapshotRef.current.total
-          : templateTotalAmount > 0
-            ? templateTotalAmount
-            : 1;
+        retainedNonWeightYieldRef.current &&
+        retainedNonWeightYieldRef.current.unit === value &&
+        retainedNonWeightYieldRef.current.total > 0
+          ? retainedNonWeightYieldRef.current.total
+          : entrySnapshotRef.current &&
+              entrySnapshotRef.current.unit === value &&
+              entrySnapshotRef.current.total !== null &&
+              entrySnapshotRef.current.total > 0
+            ? entrySnapshotRef.current.total
+            : templateTotalAmount > 0
+              ? templateTotalAmount
+              : 1;
       // handleSaveMeal persists a positive entry_total_servings snapshot, so
       // returning to servings on a legacy entry activates denominator-1 math.
       const outgoingUsesLegacyServingMath =
@@ -2101,7 +2127,19 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       value={totalServings}
                       onChange={(e) => {
                         yieldEditedRef.current = true;
-                        setTotalServings(e.target.value);
+                        const nextText = e.target.value;
+                        setTotalServings(nextText);
+                        const parsed = parseFloat(nextText);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          retainedNonWeightYieldRef.current = {
+                            unit: 'serving',
+                            total: parsed,
+                          };
+                        } else if (
+                          retainedNonWeightYieldRef.current?.unit === 'serving'
+                        ) {
+                          retainedNonWeightYieldRef.current = null;
+                        }
                       }}
                       placeholder="1"
                     />
@@ -2139,6 +2177,19 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                                   source: 'custom',
                                 }
                               : null;
+                        } else {
+                          const parsed = parseFloat(nextText);
+                          if (Number.isFinite(parsed) && parsed > 0) {
+                            retainedNonWeightYieldRef.current = {
+                              unit: servingUnit,
+                              total: parsed,
+                            };
+                          } else if (
+                            retainedNonWeightYieldRef.current?.unit ===
+                            servingUnit
+                          ) {
+                            retainedNonWeightYieldRef.current = null;
+                          }
                         }
                       }}
                       placeholder="1"
@@ -2653,7 +2704,11 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         </Button>
         <Button
           onClick={handleSaveMeal}
-          disabled={source === 'food-diary' && !isConsumedQuantityValid}
+          disabled={
+            source === 'food-diary' &&
+            (!isConsumedQuantityValid ||
+              (Boolean(foodEntryId) && diaryTemplateYieldUnavailable))
+          }
         >
           {source === 'food-diary'
             ? t('mealBuilder.updateEntryButton', 'Update Entry')
