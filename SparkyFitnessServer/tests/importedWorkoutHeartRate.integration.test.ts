@@ -306,6 +306,52 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
     });
   });
 
+  it('times a Strava entry whose raw record is stored as JSON text', async () => {
+    const timing = JSON.stringify({
+      start_date: '2026-11-25T12:16:00Z',
+      elapsed_time: 780,
+    });
+    const insert = async (stored: string) => {
+      const id = (
+        await db.query(
+          `INSERT INTO public.exercise_entries
+             (user_id, entry_date, exercise_name, duration_minutes,
+              calories_burned, source, source_id)
+           VALUES ($1, '2026-11-25', 'Row', 13, 100, 'Strava', $2)
+           RETURNING id`,
+          [userId, randomUUID()]
+        )
+      ).rows[0].id as string;
+      await db.query(
+        `INSERT INTO public.exercise_entry_activity_details
+           (exercise_entry_id, provider_name, detail_type, detail_data,
+            created_by_user_id, updated_by_user_id)
+         VALUES ($1, 'Strava', 'full_activity_data', to_jsonb($2::text), $3, $3)`,
+        [id, stored, userId]
+      );
+      return id;
+    };
+    const once = await insert(timing);
+    const twice = await insert(JSON.stringify(timing));
+    const notJson = await insert('not json');
+
+    const found = await getImportedEntriesWithoutHeartRate(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      ['Strava']
+    );
+    for (const id of [once, twice]) {
+      expect(found.find((entry) => entry.id === id)).toMatchObject({
+        workout_date: '2026-11-25T12:16:00Z',
+        workout_duration_seconds: '780',
+      });
+    }
+    expect(found.some((entry) => entry.id === notJson)).toBe(false);
+    // The recheck under the entry's lock reads it the same way.
+    expect(await fill(once, await confirmAsReadNow(once, 'Strava'))).toBe(true);
+  });
+
   /** The check a pass would make at the write, from the timing read now. */
   const confirmAsReadNow = async (
     entryId: string,

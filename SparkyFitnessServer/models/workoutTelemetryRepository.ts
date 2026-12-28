@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { parseDetailData } from './activityDetailsRepository.js';
 import { unfinishedPresetSessionSql } from '../utils/plannedEntrySql.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
@@ -792,7 +793,9 @@ export async function getImportedSessionsWithoutHeartRate(
  * (Strava), whose tracker may have recorded no heart rate. The timing is the
  * activity's own `start_date` (an instant) and `elapsed_time` (seconds, pauses
  * included) from its raw record, so entries saved before the import stored a
- * start time are found too.
+ * start time are found too. A record stored as JSON text inside the JSONB is
+ * returned whole and unwrapped here: PostgreSQL 15 has no cast that lets text
+ * which is not JSON through without failing the query.
  * `entryId` limits it to that entry.
  */
 export async function getImportedEntriesWithoutHeartRateWithClient(
@@ -813,7 +816,9 @@ export async function getImportedEntriesWithoutHeartRateWithClient(
               NULL::text AS workout_start_time,
               NULL::text AS workout_end_time,
               d.detail_data ->> 'start_date' AS workout_date,
-              d.detail_data ->> 'elapsed_time' AS workout_duration_seconds
+              d.detail_data ->> 'elapsed_time' AS workout_duration_seconds,
+              CASE WHEN jsonb_typeof(d.detail_data) = 'string'
+                   THEN d.detail_data END AS encoded_detail
        FROM exercise_entries e
        LEFT JOIN LATERAL (
          SELECT detail_data
@@ -822,6 +827,7 @@ export async function getImportedEntriesWithoutHeartRateWithClient(
            AND provider_name = e.source
            AND detail_type = 'full_activity_data'
          ORDER BY (detail_data -> 'start_date' IS NULL),
+                  (jsonb_typeof(detail_data) <> 'string'),
                   created_at NULLS LAST, id
          LIMIT 1
        ) d ON TRUE
@@ -832,11 +838,42 @@ export async function getImportedEntriesWithoutHeartRateWithClient(
          AND ($5::uuid IS NULL OR e.id = $5::uuid)
          AND e.avg_heart_rate IS NULL
          AND (e.entry_time IS NOT NULL
-              OR d.detail_data ->> 'start_date' IS NOT NULL)
+              OR d.detail_data ->> 'start_date' IS NOT NULL
+              OR jsonb_typeof(d.detail_data) = 'string')
        ORDER BY e.entry_date, e.entry_time, e.id`,
     [userId, startDate, endDate, [...sources], entryId]
-  )) as { rows: ImportedSessionWithoutHeartRate[] };
-  return res.rows;
+  )) as {
+    rows: (ImportedSessionWithoutHeartRate & { encoded_detail: unknown })[];
+  };
+  return res.rows
+    .map(({ encoded_detail, ...entry }) =>
+      encoded_detail === null
+        ? entry
+        : { ...entry, ...encodedTiming(encoded_detail) }
+    )
+    .filter(
+      (entry) => entry.entry_time !== null || entry.workout_date !== null
+    );
+}
+
+/** An activity's timing from a raw record stored as JSON text, as text. */
+function encodedTiming(
+  encoded: unknown
+): Pick<
+  ImportedSessionWithoutHeartRate,
+  'workout_date' | 'workout_duration_seconds'
+> {
+  const { detail_data: stored } = parseDetailData({ detail_data: encoded });
+  const record = (stored && typeof stored === 'object' ? stored : {}) as Record<
+    string,
+    unknown
+  >;
+  const text = (value: unknown) =>
+    value === null || value === undefined ? null : String(value);
+  return {
+    workout_date: text(record.start_date),
+    workout_duration_seconds: text(record.elapsed_time),
+  };
 }
 
 /** `getImportedEntriesWithoutHeartRateWithClient` on a connection of its own. */

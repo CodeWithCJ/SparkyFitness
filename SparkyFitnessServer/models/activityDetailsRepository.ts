@@ -525,6 +525,7 @@ export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
 export { _patchActivityDetailWithClient };
+export { parseDetailData };
 export { getActivityDetailsByEntryOrPresetId };
 export { getActivityDetailsForOwnedEntry };
 export { updateActivityDetail };
