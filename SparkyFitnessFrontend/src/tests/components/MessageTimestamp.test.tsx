@@ -138,19 +138,25 @@ describe('MessageTimestamp & CoachMessageHeader', () => {
   });
 
   it('uses persisted metadata.custom.createdAt over synthetic message.createdAt in CoachMessageHeader', () => {
-    render(
-      <ChatbotVisibilityProvider>
-        <CoachMessageHeader />
-      </ChatbotVisibilityProvider>
-    );
-    const header = screen.getByTestId('coach-message-header');
-    const timeEl = header.querySelector(
-      'time[data-slot="aui_message-timestamp"]'
-    );
-    expect(timeEl).not.toBeNull();
-    expect(timeEl).toHaveAttribute('dateTime', '2026-12-24T14:05:00.000Z');
-    expect(timeEl?.textContent).toContain('Dec 24');
-    expect(timeEl?.textContent).toContain('8:05 AM');
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-28T15:00:00.000Z'));
+      render(
+        <ChatbotVisibilityProvider>
+          <CoachMessageHeader />
+        </ChatbotVisibilityProvider>
+      );
+      const header = screen.getByTestId('coach-message-header');
+      const timeEl = header.querySelector(
+        'time[data-slot="aui_message-timestamp"]'
+      );
+      expect(timeEl).not.toBeNull();
+      expect(timeEl).toHaveAttribute('dateTime', '2026-12-24T14:05:00.000Z');
+      expect(timeEl?.textContent).toContain('Dec 24');
+      expect(timeEl?.textContent).toContain('8:05 AM');
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('hides timestamps when showMessageTimestamps is turned off', () => {
