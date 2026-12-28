@@ -391,7 +391,8 @@ describe('runWriteback (cursor)', () => {
     try {
       await runWriteback();
       expect(mockSaveCursor).not.toHaveBeenCalled();
-      expect(reads).toBe(3);
+      // Normal window, two recovery days and one final consent check.
+      expect(reads).toBe(4);
       expect(
         range.mock.calls.filter(([day]) => days.includes(day))
       ).toHaveLength(1);
@@ -401,6 +402,120 @@ describe('runWriteback (cursor)', () => {
       expect(mockSaveCursor).toHaveBeenCalledTimes(1);
     } finally {
       await AsyncStorage.clear();
+    }
+  });
+
+  it('keeps the original record when weight is turned off during a historical fetch', async () => {
+    const day = '2021-06-01';
+    mockScope = 'wb:owner:';
+    const sig = mockScope + 'writebackBodyWeightSig:' + day;
+    const ids = mockScope + 'writebackBodyWeightIds:' + day;
+    const real = jest.requireActual(
+      '../../../src/services/healthconnect/preferences'
+    );
+    await AsyncStorage.clear();
+    try {
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      await real.saveHealthPreference(
+        mockScope + 'writebackWeightEnabled',
+        true
+      );
+      await real.saveHealthPreference(sig, '');
+      await real.saveHealthPreference(ids, ['original']);
+      mockGranted.mockResolvedValue([
+        { recordType: 'Weight', accessType: 'write' },
+      ]);
+      (fetchMeasurementsRange as jest.Mock).mockImplementation(
+        async (start: string) => {
+          if (start !== day) return [];
+          // The recovery worker already loaded the switch before this request.
+          await real.saveHealthPreference(
+            mockScope + 'writebackWeightEnabled',
+            false
+          );
+          return [{ entry_date: day, weight: 81 }];
+        }
+      );
+      await runWriteback();
+      expect(fetchMeasurementsRange).toHaveBeenCalledWith(day, day);
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(await real.loadHealthPreference(sig)).toBe('');
+      expect(await real.loadHealthPreference(ids)).toEqual(['original']);
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+    } finally {
+      await AsyncStorage.clear();
+      mockScope = '';
+      prefs({});
+    }
+  });
+
+  it('keeps old weight pending without history access, then checks other apps before replacing it', async () => {
+    const previous = AppState.currentState;
+    const day = '2021-06-01';
+    mockScope = 'wb:owner:';
+    const sig = mockScope + 'writebackBodyWeightSig:' + day;
+    const ids = mockScope + 'writebackBodyWeightIds:' + day;
+    const real = jest.requireActual(
+      '../../../src/services/healthconnect/preferences'
+    );
+    const grants = [
+      { recordType: 'Weight', accessType: 'write' },
+      { recordType: 'Weight', accessType: 'read' },
+    ];
+    await AsyncStorage.clear();
+    try {
+      AppState.currentState = 'active';
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      await real.saveHealthPreference(
+        mockScope + 'writebackWeightEnabled',
+        true
+      );
+      await real.saveHealthPreference(sig, '');
+      await real.saveHealthPreference(ids, ['original']);
+      mockGranted.mockResolvedValue(grants);
+      (fetchMeasurementsRange as jest.Mock).mockImplementation(
+        async (start: string) =>
+          start === day ? [{ entry_date: day, weight: 81 }] : []
+      );
+      await runWriteback();
+      expect(readRecords).not.toHaveBeenCalled();
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(await real.loadHealthPreference(sig)).toBe('');
+      expect(await real.loadHealthPreference(ids)).toEqual(['original']);
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+      expect(warnings()).toEqual([
+        expect.stringContaining('history access unavailable'),
+      ]);
+
+      mockGranted.mockResolvedValue([
+        ...grants,
+        { recordType: 'ReadHealthDataHistory', accessType: 'read' },
+      ]);
+      (readRecords as jest.Mock).mockResolvedValueOnce({
+        records: [
+          {
+            time: day + 'T12:00:00Z',
+            zoneOffset: { totalSeconds: 0 },
+            weight: { inKilograms: 81 },
+            metadata: { dataOrigin: 'other.app' },
+          },
+        ],
+      });
+      await runWriteback();
+      expect(readRecords).toHaveBeenCalledTimes(1);
+      expect(mockDelete).toHaveBeenCalledWith('Weight', [], ['original']);
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(await real.loadHealthPreference(sig)).toBeTruthy();
+      expect(mockSaveCursor).toHaveBeenCalledTimes(2);
+    } finally {
+      AppState.currentState = previous;
+      await AsyncStorage.clear();
+      mockScope = '';
+      prefs({});
     }
   });
 
@@ -539,6 +654,7 @@ describe('runWriteback (cursor)', () => {
         mockGranted.mockResolvedValue([
           { recordType: 'Weight', accessType: 'write' },
           { recordType: 'Weight', accessType: 'read' },
+          { recordType: 'ReadHealthDataHistory', accessType: 'read' },
         ]);
         AppState.currentState = 'active';
         await expect(writebackPhase([day])).resolves.toBe(true);
@@ -606,6 +722,7 @@ describe('runWriteback (cursor)', () => {
       mockGranted.mockResolvedValue([
         { recordType: 'Weight', accessType: 'write' },
         { recordType: 'Weight', accessType: 'read' },
+        { recordType: 'ReadHealthDataHistory', accessType: 'read' },
       ]);
       const range = fetchMeasurementsRange as jest.Mock;
       range.mockImplementation(async (day: string) => [

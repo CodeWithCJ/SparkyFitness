@@ -527,9 +527,11 @@ const runWritebackWindow = async (
     date: string,
     error: unknown
   ) => {
-    failed = true;
     if (error instanceof DuplicateCheckUnavailable) {
-      // Let unrelated writes finish, but hold the cursor for the next sync.
+      // Historical retries have their own durable marker. A missing optional
+      // grant must not pin the ordinary sync cursor indefinitely.
+      if (!retryMetrics || error.reason !== 'history access unavailable')
+        failed = true;
       deferrals.count++;
       deferrals.dates.add(date);
       deferrals.reasons.add(error.reason);
@@ -539,6 +541,7 @@ const runWritebackWindow = async (
       );
       return;
     }
+    failed = true;
     addLog(
       `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
       'ERROR'
@@ -603,7 +606,9 @@ const runWritebackWindow = async (
             granted.some(
               (p) =>
                 p.recordType === metric.recordType && p.accessType === 'read'
-            )
+            ),
+            new Date(),
+            retryMetrics ? metric.preferenceKey : undefined
           );
         } catch (error) {
           if (isQuotaExceededError(error)) return stopForQuota();

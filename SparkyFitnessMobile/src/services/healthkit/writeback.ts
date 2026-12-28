@@ -733,7 +733,9 @@ const runWritebackPhase = async (
             metric.id,
             date,
             checkIns.get(date),
-            version
+            version,
+            new Date(),
+            retryMetrics ? metric.preferenceKey : undefined
           );
         } catch (error) {
           failed = true;

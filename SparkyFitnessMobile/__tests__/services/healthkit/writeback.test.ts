@@ -86,6 +86,7 @@ const foodEntry = {
 
 // Stateful preference store so saveHealthPreference writes are visible to a later
 // loadHealthPreference — this is what lets us verify the signature-skip + replace logic.
+let mockScope = '';
 let store: Record<string, unknown> = {};
 const prefs = (initial: Record<string, unknown>) => {
   store = { ...initial };
@@ -571,6 +572,50 @@ describe('runWriteback (cursor)', () => {
     }
   });
 
+  it('keeps the original record when weight is turned off during a historical fetch', async () => {
+    const day = '2021-06-01';
+    mockScope = 'wb:owner:';
+    const sig = mockScope + 'writebackBodyWeightSig:' + day;
+    const ids = mockScope + 'writebackBodyWeightUuids:' + day;
+    const real = jest.requireActual(
+      '../../../src/services/healthkit/preferences'
+    );
+    await AsyncStorage.clear();
+    try {
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      await real.saveHealthPreference(
+        mockScope + 'writebackWeightEnabled',
+        true
+      );
+      await real.saveHealthPreference(sig, '');
+      await real.saveHealthPreference(ids, ['original']);
+
+      (fetchMeasurementsRange as jest.Mock).mockImplementation(
+        async (start: string) => {
+          if (start !== day) return [];
+          // The recovery worker already loaded the switch before this request.
+          await real.saveHealthPreference(
+            mockScope + 'writebackWeightEnabled',
+            false
+          );
+          return [{ entry_date: day, weight: 81 }];
+        }
+      );
+      await runWriteback();
+      expect(fetchMeasurementsRange).toHaveBeenCalledWith(day, day);
+      expect(mockDeleteObjects).not.toHaveBeenCalled();
+      expect(mockSaveQuantity).not.toHaveBeenCalled();
+      expect(await real.loadHealthPreference(sig)).toBe('');
+      expect(await real.loadHealthPreference(ids)).toEqual(['original']);
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+    } finally {
+      await AsyncStorage.clear();
+      mockScope = '';
+      prefs({});
+    }
+  });
+
   it('retries an interrupted weight replacement outside the capped window without replaying the diary', async () => {
     await AsyncStorage.clear();
     const day = '2021-06-01';
@@ -891,7 +936,11 @@ describe('estimated VO2 max write-back', () => {
 jest.mock('../../../src/services/shared/writebackAccount', () => ({
   ...jest.requireActual('../../../src/services/shared/writebackAccount'),
   enqueueWriteback: (_skip: unknown, run: (arg: unknown) => unknown) =>
-    run({ key: (name: string) => name, current: () => true, check: () => {} }),
+    run({
+      key: (name: string) => mockScope + name,
+      current: () => true,
+      check: () => {},
+    }),
 }));
 
 it('skips nutrition with old child handles without claiming the old batch', async () => {

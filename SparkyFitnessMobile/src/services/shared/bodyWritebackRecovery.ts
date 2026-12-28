@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { isDayString } from '@workspace/shared';
+import type { PreferenceFunctions } from './preferences';
 import type { WritebackAccount } from './writebackAccount';
 
 // A single broken day holds the cursor but must not block other pending days.
@@ -10,6 +11,19 @@ export type WritebackOutcome = 'complete' | 'failed' | 'stop';
 // Keep its signature so reverting an edit can cancel the retry without
 // recreating a record the user may have removed from Health Connect.
 export const DEFERRED_BODY_PREFIX = 'deferred:';
+
+// A switch can change while the request for an older day or the native
+// duplicate check is outstanding. Recheck before starting the replacement.
+// A failed preference read must propagate so the sync can report failure.
+export async function retryStillEnabled(
+  account: WritebackAccount,
+  load: PreferenceFunctions['loadHealthPreference'],
+  preferenceKey: string
+): Promise<boolean> {
+  const enabled = await load<boolean>(account.key(preferenceKey), 'permission');
+  account.check();
+  return enabled === true;
+}
 
 function needsRetry(raw: string | null): boolean {
   if (!raw) return false;
