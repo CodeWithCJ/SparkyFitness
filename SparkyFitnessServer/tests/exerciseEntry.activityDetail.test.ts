@@ -206,6 +206,56 @@ describe('createExerciseEntry with a provider activity detail', () => {
       ).toBe(-1);
     });
 
+    it.each([
+      ['without the heart rate it released', 900, null],
+      ['as saved when the timing is the same', 600, 117],
+    ])('returns the entry %s', async (_name, elapsed, average) => {
+      let stored: number | null = 117;
+      mockClient.query.mockImplementation((sql: string) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { rows: [] };
+        if (/FROM exercises WHERE id/i.test(sql)) {
+          return { rows: [{ name: 'Row', modality: 'cardio' }] };
+        }
+        if (/^\s*SELECT detail_data/i.test(sql)) {
+          const detail_data = {
+            ...activityDetailPatch.fields,
+            elapsed_time: 600,
+          };
+          return { rows: [{ detail_data }] };
+        }
+        if (/SET avg_heart_rate = NULL/i.test(sql)) stored = null;
+        return {
+          rows: [
+            {
+              id: ENTRY_ID,
+              user_id: 'user-1',
+              ...entryData,
+              avg_heart_rate: stored,
+            },
+          ],
+          rowCount: 1,
+        };
+      });
+
+      const entry = await exerciseEntryDb.createExerciseEntry(
+        'user-1',
+        entryData,
+        'user-1',
+        'Strava',
+        null,
+        {
+          activityDetailPatch,
+          currentTimingWithoutHeartRate: {
+            ...activityDetailPatch.fields,
+            elapsed_time: elapsed,
+          },
+        }
+      );
+
+      expect(entry.avg_heart_rate).toBe(average);
+      expect(poolManager.getClient).toHaveBeenCalledTimes(1);
+    });
+
     const INSERT = /INSERT INTO exercise_entry_activity_details/i;
 
     it('stores the fields alone on a new entry', async () => {

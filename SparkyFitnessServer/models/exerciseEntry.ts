@@ -1845,7 +1845,7 @@ async function createExerciseEntry(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
-    const { entry, operation } = await _createExerciseEntryWithClient(
+    const saved = await _createExerciseEntryWithClient(
       client,
       userId,
       entryData,
@@ -1854,14 +1854,21 @@ async function createExerciseEntry(
       exercisePresetEntryId,
       options
     );
+    const { operation } = saved;
+    let { entry } = saved;
     if (operation === 'updated' && options.currentTimingWithoutHeartRate) {
-      await workoutTelemetryRepository.releaseFilledHeartRateWithClient(
-        client,
-        userId,
-        entry.id,
-        entrySource,
-        options.currentTimingWithoutHeartRate
-      );
+      const released =
+        await workoutTelemetryRepository.releaseFilledHeartRateWithClient(
+          client,
+          userId,
+          entry.id,
+          entrySource,
+          options.currentTimingWithoutHeartRate
+        );
+      // Read before the release, so it still carries the cleared heart rate.
+      if (released) {
+        entry = await _getExerciseEntryByIdWithClient(client, entry.id);
+      }
     }
     if (options.activityDetail) {
       if (operation === 'updated') {
