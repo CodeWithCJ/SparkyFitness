@@ -39,3 +39,15 @@ CREATE TABLE IF NOT EXISTS public.diet_phases (
 
 CREATE INDEX IF NOT EXISTS idx_diet_phases_user_start
     ON public.diet_phases (user_id, start_date);
+
+
+-- The range a person in maintenance wants to stay in, beside their goal weight.
+-- maintenance_started_on is the day the range was last saved.
+-- maintenance_dismissed_on is the day they chose "Not now" (with the trend
+-- weight then), or said no to picking a range (no range and no trend).
+ALTER TABLE public.onboarding_data
+    ADD COLUMN IF NOT EXISTS maintenance_low_kg NUMERIC(5,2),
+    ADD COLUMN IF NOT EXISTS maintenance_high_kg NUMERIC(5,2),
+    ADD COLUMN IF NOT EXISTS maintenance_started_on DATE,
+    ADD COLUMN IF NOT EXISTS maintenance_dismissed_on DATE,
+    ADD COLUMN IF NOT EXISTS maintenance_dismissed_trend_kg NUMERIC(5,2);
