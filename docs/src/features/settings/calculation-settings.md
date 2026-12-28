@@ -189,6 +189,8 @@ When enabled, any macro configured in `g/kg` automatically recalculates for each
 
 An Adaptive goal is the same on a day you run and a day you rest, because it already holds your average activity. Workout refuel puts some of a workout back on the day you did it. It is off until you turn it on.
 
+![The Workout refuel setting](/screenshots/settings/cards/workout-refuel.png)
+
 | Control | What it does |
 | --- | --- |
 | **Workout refuel** | Turns it on at 50% |
@@ -196,6 +198,8 @@ An Adaptive goal is the same on a day you run and a day you rest, because it alr
 | **Example** | What the setting does to a week with three 400 kcal workouts, shown before you turn it on too |
 
 With 50%, a 400 kcal run raises that day's goal by 200 kcal. The extra goes to carbs; protein and fat stay the same. The Diary shows it as **+200 kcal from your workouts**.
+
+![The same day in the Diary with Workout refuel off and on](/screenshots/settings/cards/workout-refuel-diary.png)
 
 - Only logged and synced workouts count, not your watch's all-day active calories.
 - Your goal moves when the workout arrives, so a run you have only planned adds nothing yet.
