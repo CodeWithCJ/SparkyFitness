@@ -92,6 +92,9 @@ const LabImportDialog = ({
   // report under the same key and drop the changes. Choosing the report again
   // starts a new review with a new key.
   const [locked, setLocked] = useState(false);
+  // While a save is under way, or after one that may have been stored, the
+  // rows cannot be changed: the report being saved is the one on screen.
+  const frozen = locked || importReport.isPending;
 
   const reset = () => {
     selection.current += 1;
@@ -339,7 +342,7 @@ const LabImportDialog = ({
                 >
                   <Checkbox
                     checked={!!included[row.key] && row.blocked === null}
-                    disabled={locked || row.blocked !== null}
+                    disabled={frozen || row.blocked !== null}
                     onCheckedChange={(on) =>
                       setIncluded((prev) => ({
                         ...prev,
@@ -358,7 +361,7 @@ const LabImportDialog = ({
                     <button
                       type="button"
                       className="block max-w-full truncate text-left font-medium hover:underline"
-                      disabled={locked}
+                      disabled={frozen}
                       aria-expanded={editing === row.key}
                       onClick={() =>
                         setEditing((open) =>
@@ -414,7 +417,7 @@ const LabImportDialog = ({
                   <Input
                     className="w-28"
                     inputMode="decimal"
-                    disabled={locked || row.blocked !== null}
+                    disabled={frozen || row.blocked !== null}
                     value={values[row.key] ?? ''}
                     aria-label={t(
                       'labs.import.valueFor',
@@ -433,7 +436,7 @@ const LabImportDialog = ({
                   <span className="w-20 text-sm text-muted-foreground">
                     {row.unit}
                   </span>
-                  {editing === row.key && !locked && (
+                  {editing === row.key && !frozen && (
                     <LabImportRowEditor
                       row={row}
                       edit={edits[row.key] ?? {}}

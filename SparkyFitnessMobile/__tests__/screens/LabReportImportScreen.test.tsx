@@ -247,6 +247,51 @@ describe('LabReportImportScreen', () => {
     );
   });
 
+  it('takes no row correction while a save is under way or after it may have been stored', async () => {
+    jest.mocked(useImportLabReport).mockReturnValue({
+      mutateAsync: importAsync,
+      isPending: true,
+    } as never);
+    const pending = await openReview();
+    fireEvent.press(pending.getByLabelText('Edit LDL Cholesterol'));
+    expect(
+      jest.mocked(navigation as { navigate: jest.Mock }).navigate
+    ).not.toHaveBeenCalled();
+    pending.unmount();
+
+    jest.mocked(useImportLabReport).mockReturnValue({
+      mutateAsync: importAsync,
+      isPending: false,
+    } as never);
+    importAsync.mockRejectedValue(new Error('network'));
+    const utils = await openReview();
+    fireEvent.press(utils.getByText('save-bar'));
+    expect(await utils.findByText(/this review is locked/)).toBeTruthy();
+
+    fireEvent.press(utils.getByLabelText('Edit LDL Cholesterol'));
+    expect(
+      jest.mocked(navigation as { navigate: jest.Mock }).navigate
+    ).not.toHaveBeenCalled();
+    // A form opened before the lock brings nothing back.
+    utils.rerender(
+      <LabReportImportScreen
+        navigation={navigation}
+        route={
+          {
+            params: {
+              rowEdit: {
+                key: '0',
+                edit: { marker: { kind: 'custom', name: 'LDL direct' } },
+                value: '3.4',
+              },
+            },
+          } as never
+        }
+      />
+    );
+    expect(utils.queryByText('LDL direct')).toBeNull();
+  });
+
   it('keeps the review editable when the server refused the save', async () => {
     importAsync.mockRejectedValue(new ApiError('bad', 400, 'Invalid'));
     const { getByText, getByLabelText, queryByText } = await openReview();

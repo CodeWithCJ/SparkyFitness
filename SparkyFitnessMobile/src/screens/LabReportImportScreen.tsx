@@ -115,7 +115,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const [appliedRowEdit, setAppliedRowEdit] = useState(rowEdit);
   if (rowEdit !== appliedRowEdit) {
     setAppliedRowEdit(rowEdit);
-    if (rowEdit) {
+    // A form still open when the review was locked brings nothing back.
+    if (rowEdit && !report?.locked && !importReport.isPending) {
       setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
       setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
       // A row that was blocked is included once it has been corrected.
@@ -283,6 +284,9 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const canSave = included.length > 0 && !importReport.isPending;
+  // While a save is under way, or after one that may have been stored, the
+  // rows cannot be changed: the report being saved is the one on screen.
+  const frozen = !!report?.locked || importReport.isPending;
 
   const header = useScreenHeader({
     title: t('screens.labReportImport', { defaultValue: 'Import report' }),
@@ -434,7 +438,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                     <TouchableOpacity
                       className="flex-1 mr-3"
                       activeOpacity={0.7}
-                      disabled={report.locked}
+                      disabled={frozen}
                       onPress={() =>
                         navigation.navigate('LabImportRowEdit', {
                           row,
@@ -455,7 +459,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                         >
                           {row.title}
                         </Text>
-                        {!report.locked && (
+                        {!frozen && (
                           <Icon
                             name="chevron-forward"
                             size={16}
@@ -492,7 +496,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                               [row.key]: text,
                             }))
                           }
-                          editable={row.blocked === null && !report.locked}
+                          editable={row.blocked === null && !frozen}
                           keyboardType="decimal-pad"
                           selectTextOnFocus
                           className={`min-w-14 text-right text-base font-bold border-b px-1 py-0.5 ${
@@ -521,7 +525,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                     </View>
                     <Switch
                       value={isIncluded}
-                      disabled={row.blocked !== null || report.locked}
+                      disabled={row.blocked !== null || frozen}
                       onValueChange={(on) => toggleRow(row.key, on)}
                       accessibilityLabel={t('labs.import.includeRow', {
                         defaultValue: 'Include {{name}}',

@@ -576,6 +576,24 @@ describe('LabImportDialog', () => {
     ).toBeEnabled();
   });
 
+  it('takes no row correction while a save is under way', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    api.importLabReport.mockReturnValue(new Promise(() => {}));
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    const edit = await screen.findByRole('button', {
+      name: 'Edit LDL Cholesterol',
+    });
+    fireEvent.click(edit);
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
+
+    await waitFor(() => expect(edit).toBeDisabled());
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+  });
+
   it('keeps the review editable when the server refused the save', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     api.importLabReport.mockRejectedValueOnce(
