@@ -86,6 +86,32 @@ describe('processHealthData per-record error contract', () => {
     ]);
   });
 
+  it.each([2_147_483_648, '-2147483649', 1e22])(
+    'rejects out-of-range steps (%s) before merging valid readings for the same day',
+    async (value) => {
+      const day = { date: '2025-02-01', source: 'HealthKit' };
+      const invalid = { ...day, type: 'steps', value };
+      const result = await measurementService.processHealthData(
+        [
+          invalid,
+          { ...day, type: 'step', value: '5000' },
+          { ...day, type: 'weight', value: 70.5 },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toMatchObject([{ entry: invalid }]);
+      expect(result.processed).toHaveLength(2);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith(userId, actingUserId, [
+        expect.objectContaining({ measurements: { steps: 5000 } }),
+        expect.objectContaining({ measurements: { weight: 70.5 } }),
+      ]);
+    }
+  );
+
   it('routes neck/waist/hips body measurements to their check_in_measurements columns', async () => {
     const result = await measurementService.processHealthData(
       [

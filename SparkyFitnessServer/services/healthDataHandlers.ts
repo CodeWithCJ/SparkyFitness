@@ -650,9 +650,16 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const stepValue = parseInt(entry.value, 10);
-      if (isNaN(stepValue) || !Number.isInteger(stepValue)) {
+      const raw = entry.value;
+      const stepValue =
+        typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (!Number.isInteger(stepValue)) {
         return { error: 'Invalid value for step. Must be an integer.' };
+      }
+      // Reject overflow before taking the daily maximum. Otherwise one bad
+      // count can abort the entire check-in batch at the PostgreSQL integer cast.
+      if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
+        return { error: 'Step count is outside the supported integer range.' };
       }
       return { measurements: { steps: stepValue } };
     }
