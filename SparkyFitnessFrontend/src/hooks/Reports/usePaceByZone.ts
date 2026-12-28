@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { buildPaceByZone, paceByZoneStartDay } from '@workspace/shared';
+import { reportKeys } from '@/api/keys/reports';
 import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
 import { fetchActivityWindow } from './useRunningTrends';
 
@@ -20,7 +21,8 @@ export const usePaceByZone = (
   const startDate = paceByZoneStartDay(today, PACE_BY_ZONE_MONTHS);
   const { resolved, isDefault } = useResolvedHeartRateZones(timezone);
   const { data } = useQuery({
-    queryKey: ['paceByZone', startDate, today, userId],
+    // Under the report keys, so a created, edited or deleted run refreshes it.
+    queryKey: [...reportKeys.all, 'paceByZone', startDate, today, userId],
     queryFn: () => fetchActivityWindow(startDate, today, userId),
     // The card is only drawn in the cardio view, with zones of the user's own.
     enabled: enabled && !isDefault,
