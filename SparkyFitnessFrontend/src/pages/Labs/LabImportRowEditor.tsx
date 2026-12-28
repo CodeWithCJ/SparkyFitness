@@ -202,6 +202,14 @@ const LabImportRowEditor = ({
           )}
         </p>
       )}
+      {preview.blocked === 'unit_too_long' && (
+        <p role="alert" className="text-xs text-destructive">
+          {t(
+            'labs.import.blocked.unitTooLong',
+            'This unit is too long. Shorten it to 40 characters or fewer.'
+          )}
+        </p>
+      )}
       {preview.warning === 'unit_differs' && (
         <p className="text-xs text-amber-600">
           {t(
@@ -218,7 +226,9 @@ const LabImportRowEditor = ({
         <Button
           type="button"
           size="sm"
-          disabled={next === null || !valueOk}
+          disabled={
+            next === null || !valueOk || preview.blocked === 'unit_too_long'
+          }
           onClick={() => next && onApply(next, value)}
         >
           {t('common.apply', 'Apply')}

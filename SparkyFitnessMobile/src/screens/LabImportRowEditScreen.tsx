@@ -84,7 +84,8 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
     high: boundText(preview.range.high),
   };
   const value = parseLabValue(valueText);
-  const canApply = next !== null && value !== null;
+  const canApply =
+    next !== null && value !== null && preview.blocked !== 'unit_too_long';
 
   const apply = () => {
     if (!next || value === null) return;
@@ -229,6 +230,14 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text className="text-xs text-text-danger-subtle">
               {t('labs.import.valueInvalid', {
                 defaultValue: 'Enter the result as a number.',
+              })}
+            </Text>
+          )}
+          {preview.blocked === 'unit_too_long' && (
+            <Text className="text-xs text-text-danger-subtle">
+              {t('labs.import.blocked.unitTooLong', {
+                defaultValue:
+                  'This unit is too long. Shorten it to 40 characters or fewer.',
               })}
             </Text>
           )}

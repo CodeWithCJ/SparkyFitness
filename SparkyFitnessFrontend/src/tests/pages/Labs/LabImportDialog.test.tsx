@@ -720,4 +720,24 @@ describe('LabImportDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
   });
+
+  it('does not apply a unit too long to save', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'u'.repeat(41) },
+    });
+
+    expect(
+      screen.getByText(
+        'This unit is too long. Shorten it to 40 characters or fewer.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
 });

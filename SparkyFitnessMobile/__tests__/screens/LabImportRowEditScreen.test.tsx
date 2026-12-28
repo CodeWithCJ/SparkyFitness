@@ -139,4 +139,16 @@ describe('LabImportRowEditScreen', () => {
 
     expect(popTo).not.toHaveBeenCalled();
   });
+
+  it('does not hand back a unit too long to save', () => {
+    const { getByLabelText, getByText } = renderScreen();
+
+    fireEvent.changeText(getByLabelText('Unit'), 'u'.repeat(41));
+    expect(
+      getByText('This unit is too long. Shorten it to 40 characters or fewer.')
+    ).toBeTruthy();
+    fireEvent.press(getByText('done-bar'));
+
+    expect(popTo).not.toHaveBeenCalled();
+  });
 });

@@ -8,7 +8,8 @@ export const labResultSourceSchema = z.enum(['manual', 'report', 'fhir']);
 export type LabResultSource = z.infer<typeof labResultSourceSchema>;
 
 export const dateStringSchema = calendarDaySchema;
-export const unitSchema = z.string().trim().max(40);
+export const LAB_UNIT_MAX_LENGTH = 40;
+export const unitSchema = z.string().trim().max(LAB_UNIT_MAX_LENGTH);
 /** The longest name one of the user's own markers can have. */
 export const LAB_MARKER_NAME_MAX_LENGTH = 120;
 export const rangeBoundSchema = z.number().finite().nullable().optional();

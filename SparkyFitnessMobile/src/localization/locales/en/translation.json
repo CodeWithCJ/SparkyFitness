@@ -13401,7 +13401,8 @@
     "import": {
       "blocked": {
         "duplicate": "Already included from this report.",
-        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it."
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it.",
+        "unitTooLong": "This unit is too long. Shorten it to 40 characters or fewer."
       },
       "cameraDenied": "Camera access is needed to take a photo.",
       "chooseAnother": "Choose a different report",

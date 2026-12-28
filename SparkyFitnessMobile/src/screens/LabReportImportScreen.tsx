@@ -138,6 +138,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
           defaultValue:
             'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.',
         });
+      case 'unit_too_long':
+        return t('labs.import.blocked.unitTooLong', {
+          defaultValue:
+            'This unit is too long. Shorten it to 40 characters or fewer.',
+        });
     }
   };
 

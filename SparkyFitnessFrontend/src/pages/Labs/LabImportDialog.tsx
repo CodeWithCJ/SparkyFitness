@@ -393,6 +393,14 @@ const LabImportDialog = ({
                         )}
                       </p>
                     )}
+                    {row.blocked === 'unit_too_long' && (
+                      <p className="text-xs text-destructive">
+                        {t(
+                          'labs.import.blocked.unitTooLong',
+                          'This unit is too long. Shorten it to 40 characters or fewer.'
+                        )}
+                      </p>
+                    )}
                     {row.warning === 'unit_differs' && (
                       <p className="text-xs text-amber-600">
                         {t(

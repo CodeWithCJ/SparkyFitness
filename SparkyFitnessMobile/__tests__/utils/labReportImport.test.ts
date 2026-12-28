@@ -391,6 +391,13 @@ describe('planLabImport with corrections', () => {
     expect(fixed?.blocked).toBeNull();
   });
 
+  it('blocks a corrected unit too long to save', () => {
+    const [row] = planLabImport([scanned({})], noMarkers, {}, null, {
+      0: { unit: 'u'.repeat(41) },
+    });
+    expect(row?.blocked).toBe('unit_too_long');
+  });
+
   it('saves the picked marker, unit and range', () => {
     const rows = planLabImport([fasting], noMarkers, {}, null, {
       0: {

@@ -6,6 +6,7 @@ import {
 } from '../constants/labMarkers.ts';
 import {
   LAB_MARKER_NAME_MAX_LENGTH,
+  LAB_UNIT_MAX_LENGTH,
   type ImportLabReportBody,
 } from '../schemas/api/LabResults.api.zod.ts';
 import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.ts';
@@ -21,7 +22,7 @@ import {
  * Why a scanned result cannot be imported: its marker is already in the
  * report, or it would make a marker with a name too long to save.
  */
-export type LabImportBlock = 'duplicate' | 'name_too_long';
+export type LabImportBlock = 'duplicate' | 'name_too_long' | 'unit_too_long';
 
 /** Something to check before saving, which does not stop the import. */
 export type LabImportWarning = 'unit_differs';
@@ -156,7 +157,9 @@ const planRow = (
       !target.existing &&
       target.name.length > LAB_MARKER_NAME_MAX_LENGTH
         ? 'name_too_long'
-        : null,
+        : unit.length > LAB_UNIT_MAX_LENGTH
+          ? 'unit_too_long'
+          : null,
     warning:
       earlierUnit !== null &&
       unit !== '' &&
