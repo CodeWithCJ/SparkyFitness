@@ -4,15 +4,23 @@ import {
   type ShareCardModel,
   type ShareCardSize,
 } from './types.ts';
-import { isLightColor, normalizeHexColor } from './color.ts';
+import {
+  isLightColor,
+  midColor,
+  normalizeHexColor,
+  SHARE_GRADIENT_PRESETS,
+} from './color.ts';
+import { SHARE_BRAND_NAME, SHARE_LOGO_HREF } from './brand.ts';
 
 export interface RenderShareCardOptions {
   size: ShareCardSize;
   background: ShareCardBackground;
   /** The card's color when the background is `color`. */
   color?: string;
-  /** The app name at the foot; left out when null. */
-  brand?: string | null;
+  /** The two colors when the background is `gradient`. */
+  gradient?: readonly [string, string];
+  /** The logo and name at the foot; false only for a post inside the app. */
+  branded?: boolean;
   fontFamily?: string;
 }
 
@@ -40,6 +48,18 @@ const isWide = (char: string) =>
   /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/.test(
     char
   );
+
+/**
+ * Turns the card's escaped text back, for a reader that draws it as written
+ * (the app's SVG parser does not decode entities).
+ */
+export const unescapeXml = (text: string): string =>
+  text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    // Last, so a typed "&lt;" stays as typed.
+    .replace(/&amp;/g, '&');
 
 /** A rough text width: SVG cannot measure, and both apps must lay out alike. */
 export function estimateTextWidth(text: string, fontSize: number): number {
@@ -82,10 +102,27 @@ interface Ink {
   accent: string;
 }
 
+const gradientColors = (
+  gradient?: readonly [string, string]
+): [string, string] => [
+  normalizeHexColor(gradient?.[0] ?? '') ?? SHARE_GRADIENT_PRESETS[0][0],
+  normalizeHexColor(gradient?.[1] ?? '') ?? SHARE_GRADIENT_PRESETS[0][1],
+];
+
 /** On a chosen color, text and charts take whichever of dark or light reads. */
-function inkFor(background: ShareCardBackground, color?: string): Ink {
-  if (background !== 'color') return PALETTE[background];
-  const fill = normalizeHexColor(color ?? '') ?? PALETTE.dark.fill;
+function inkFor(
+  background: ShareCardBackground,
+  color?: string,
+  gradient?: readonly [string, string]
+): Ink {
+  if (background !== 'color' && background !== 'gradient') {
+    return PALETTE[background];
+  }
+  const [from, to] = gradientColors(gradient);
+  const fill =
+    background === 'gradient'
+      ? midColor(from, to)
+      : (normalizeHexColor(color ?? '') ?? PALETTE.dark.fill);
   const [ink, soft] = isLightColor(fill)
     ? ['#111a2e', '#26314a']
     : ['#ffffff', '#f2f4f9'];
@@ -255,6 +292,50 @@ function dotsBlock(model: ShareCardModel, ink: Ink): Block[] {
   ];
 }
 
+function ringBlock(model: ShareCardModel, width: number, ink: Ink): Block[] {
+  const ring = model.ring;
+  if (!ring || ring.length <= 0) return [];
+  const radius = 68;
+  const height = radius * 2 + 16;
+  const around = 2 * Math.PI * radius;
+  const share = (days: number) => Math.min(1, Math.max(0, days / ring.length));
+  return [
+    {
+      height,
+      draw: (x, y) => {
+        const cx = x + width / 2;
+        const cy = y + height / 2;
+        // The middle of the day, clockwise from the top.
+        const at = share(ring.day - 0.5) * 2 * Math.PI;
+        const circle = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke-width="12"`;
+        return (
+          `${circle} stroke="${ink.soft}" stroke-opacity="0.25"/>` +
+          (ring.periodDays
+            ? `${circle} stroke="#ff5a7a" stroke-dasharray="${(share(ring.periodDays) * around).toFixed(1)} ${around.toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"/>`
+            : '') +
+          `<circle cx="${(cx + radius * Math.sin(at)).toFixed(1)}" cy="${(cy - radius * Math.cos(at)).toFixed(1)}" r="9" fill="${ink.ink}" stroke="#ff5a7a" stroke-width="3"/>` +
+          textNode(
+            cx,
+            cy + 6,
+            34,
+            ink.ink,
+            String(ring.day),
+            ' font-weight="700" text-anchor="middle"'
+          ) +
+          textNode(
+            cx,
+            cy + 26,
+            12,
+            ink.soft,
+            fitText(ring.label, 12, radius * 1.6),
+            ' text-anchor="middle"'
+          )
+        );
+      },
+    },
+  ];
+}
+
 function routeBlock(model: ShareCardModel, width: number, ink: Ink): Block[] {
   const route = model.route ?? [];
   if (route.length < 2) return [];
@@ -362,7 +443,7 @@ export function renderShareCardSvg(
   const wide = options.size === 'wide';
   const width = wide ? 480 : 360;
   const height = (width * size.height) / size.width;
-  const ink = inkFor(options.background, options.color);
+  const ink = inkFor(options.background, options.color, options.gradient);
   const font = options.fontFamily ?? 'Helvetica, Arial, sans-serif';
 
   const inner = width - PAD * 2;
@@ -386,9 +467,20 @@ export function renderShareCardSvg(
           fitText(model.subtitle, 13, column)
         )
       : '');
-  const footerHeight = options.brand ? 24 : 0;
-  const footer = options.brand
-    ? textNode(PAD, height - PAD, 12, ink.soft, options.brand)
+  const branded = options.branded !== false;
+  const footerHeight = branded ? 30 : 0;
+  // The logo sits on white so it stays visible on any background.
+  const footer = branded
+    ? `<rect x="${PAD}" y="${height - PAD - 17}" width="22" height="22" rx="6" fill="#ffffff"/>` +
+      `<image x="${PAD + 1}" y="${height - PAD - 16}" width="20" height="20" href="${SHARE_LOGO_HREF}"/>` +
+      textNode(
+        PAD + 30,
+        height - PAD - 1,
+        14,
+        ink.ink,
+        SHARE_BRAND_NAME,
+        ' font-weight="700"'
+      )
     : '';
 
   const bodyTop = PAD + headerHeight + 12;
@@ -412,6 +504,7 @@ export function renderShareCardSvg(
     ...barsBlock(model, column, ink),
     ...dotsBlock(model, ink),
     ...routeBlock(model, column, ink),
+    ...ringBlock(model, column, ink),
   ];
   const detail = [...rowBlocks(model, column, ink), ...note];
 
@@ -440,12 +533,15 @@ export function renderShareCardSvg(
     body = stack(blocks, PAD, bodyTop, room);
   }
 
+  const [from, to] = gradientColors(options.gradient);
   const background =
-    ink.fill !== null
-      ? `<rect width="${width}" height="${height}" fill="${ink.fill}"/>`
-      : options.background === 'photo'
-        ? `<rect width="${width}" height="${height}" fill="#000000" fill-opacity="0.38"/>`
-        : '';
+    options.background === 'gradient'
+      ? `<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#bg)"/>`
+      : ink.fill !== null
+        ? `<rect width="${width}" height="${height}" fill="${ink.fill}"/>`
+        : options.background === 'photo'
+          ? `<rect width="${width}" height="${height}" fill="#000000" fill-opacity="0.38"/>`
+          : '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}" viewBox="0 0 ${width} ${height}" font-family="${escapeXml(font)}">${background}${header}${body}${footer}</svg>`;
 }

@@ -14,6 +14,7 @@ export const SHARE_CARD_BACKGROUNDS = [
   'dark',
   'light',
   'color',
+  'gradient',
   'photo',
   'transparent',
 ] as const;
@@ -28,6 +29,7 @@ export type ShareCardKind =
   | 'day'
   | 'week'
   | 'streak'
+  | 'cycle'
   | 'photos'
   | 'year';
 
@@ -47,6 +49,13 @@ export interface ShareCardModel {
   line?: number[];
   /** One bar per day, oldest first. */
   bars?: number[];
+  /** Where a day sits in a cycle: a circle with the period days marked. */
+  ring?: {
+    length: number;
+    day: number;
+    periodDays?: number | null;
+    label: string;
+  };
   /** A dot for each day of a streak (capped when drawn). */
   dots?: number;
   route?: { lat: number; lon: number }[];
@@ -117,6 +126,15 @@ export const SHARE_CARD_FIELDS = {
   streak: [
     { id: 'calendar', defaultOn: true },
     { id: 'best', defaultOn: true },
+  ],
+  // Reproductive health: everything starts off, every time.
+  cycle: [
+    { id: 'ring', defaultOn: false, private: true },
+    { id: 'phase', defaultOn: false, private: true },
+    { id: 'cycleLength', defaultOn: false, private: true },
+    { id: 'periodLength', defaultOn: false, private: true },
+    { id: 'cycleDay', defaultOn: false, private: true },
+    { id: 'nextPeriod', defaultOn: false, private: true },
   ],
   photos: [
     { id: 'dates', defaultOn: true },

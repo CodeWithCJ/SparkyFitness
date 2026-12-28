@@ -4,24 +4,25 @@ Press **Share** to turn a workout, run, record, meal or your progress into a pic
 
 ![The Share window with the progress card](/screenshots/share/cards/share-dialog.png)
 
-| Where to press Share                  | What the card shows                                                                       |
-| ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A workout or exercise in the Diary    | Sets, total volume and records; or distance, time, pace and route for a run, walk or ride |
-| A meal or food in the Diary           | Calories, macros and what was in it                                                       |
-| The Diary header (web) or Diary (app) | The day: macros, steps and exercise time                                                  |
-| Reports                               | The last 7 days, or your weight change over all time, 90 or 30 days                       |
-| A strength record                     | The best set and estimated one-rep max (web: Exercise reports; app: Personal records)     |
-| Reports (web) or Dashboard (app)      | Your logging streak                                                                       |
-| Progress photo comparison             | Before and after, side by side                                                            |
-| Year in Review                        | The year's totals                                                                         |
+| Where to press Share                  | What the card shows                                                                                                                                                              |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A workout or exercise in the Diary    | Sets, total volume and records; or distance, time, pace and route for a run, walk or ride                                                                                        |
+| A meal or food in the Diary           | Calories, macros and what was in it                                                                                                                                              |
+| The Diary header (web) or Diary (app) | The day: macros, steps and exercise time                                                                                                                                         |
+| Reports                               | The last 7 days, or your weight change over all time, 90 or 30 days                                                                                                              |
+| A strength record                     | The best set and estimated one-rep max (web: Exercise reports; app: Personal records)                                                                                            |
+| Reports (web) or Dashboard (app)      | Your logging streak                                                                                                                                                              |
+| Progress photo comparison             | Before and after, side by side                                                                                                                                                   |
+| Year in Review                        | The year's totals                                                                                                                                                                |
+| Cycle page (web), Cycle Hub (app)     | Cycle ring, current phase, average cycle and period length, cycle day, estimated next period, with a Show all switch. All off until you turn them on. Cannot be posted to Social |
 
 | Control            | What it does                                                                                                                                        |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Size               | Story, post, square or wide                                                                                                                         |
-| Background         | Dark, light, any color, your own photo, or transparent to lay over a picture in another app                                                         |
+| Background         | Dark, light, any color, a two-color gradient, your own photo, or transparent to lay over a picture in another app                                   |
 | Switches           | Choose what is on the card. Switches marked with a lock are private and start off every time                                                        |
 | Hide start and end | Cuts the parts of a route near its start and finish. This makes it harder to see where you live, but cannot guarantee it. On unless you turn it off |
-| SparkyFitness name | Removes the name from the card                                                                                                                      |
+| Logo and name      | Every saved, shared or copied card carries them. A picture posted to Social inside the app leaves them off                                          |
 | Share image        | Opens your device's share sheet (on the web, only where the browser supports it)                                                                    |
 | Download / Save    | Saves the picture: **Download** on the web, **Save to photos** in the app                                                                           |
 | Copy image         | Web only, where the browser supports it                                                                                                             |

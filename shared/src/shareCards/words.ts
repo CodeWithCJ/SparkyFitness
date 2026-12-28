@@ -42,6 +42,24 @@ export interface ShareCardWords {
   covered: string;
   topExercise: string;
   photosTitle: (weeks: number) => string;
+  cycleTitle: string;
+  avgCycle: string;
+  avgPeriod: string;
+  cycleDay: string;
+  nextPeriod: string;
+  /** Used in place of the three above in discreet mode. */
+  discreetTitle: string;
+  discreetAvgCycle: string;
+  discreetCycleDay: string;
+  discreetAvgPeriod: string;
+  discreetNextPeriod: string;
+  days: (days: number) => string;
+  phase: string;
+  phaseMenstrual: string;
+  phaseFollicular: string;
+  phaseFertile: string;
+  phaseOvulation: string;
+  phaseLuteal: string;
   setsCount: (sets: number) => string;
   minutes: (minutes: number) => string;
 }

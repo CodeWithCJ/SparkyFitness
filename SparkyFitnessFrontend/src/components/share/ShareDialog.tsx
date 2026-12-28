@@ -9,6 +9,8 @@ import {
   shareCardToText,
   SHARE_CARD_BACKGROUNDS,
   SHARE_COLOR_PRESETS,
+  SHARE_GRADIENT_PRESETS,
+  withShareBrand,
   SHARE_CARD_FIELDS,
   SHARE_CARD_SIZES,
   type ShareCardBackground,
@@ -55,6 +57,8 @@ export interface ShareDialogProps {
   /** Fields that do not apply here (a feature that is off). */
   hiddenFields?: string[];
   controls?: ReactNode;
+  /** A card that must not be posted to other people on the server. */
+  noSocial?: boolean;
 }
 
 interface Remembered {
@@ -62,6 +66,7 @@ interface Remembered {
   size?: ShareCardSize;
   background?: ShareCardBackground;
   color?: string;
+  gradient?: [string, string];
 }
 
 const storageKey = (kind: ShareCardKind) => `sparky.share.${kind}`;
@@ -85,6 +90,7 @@ export function ShareDialog({
   text,
   hiddenFields = [],
   controls,
+  noSocial,
 }: ShareDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -103,8 +109,10 @@ export function ShareDialog({
   const [color, setColor] = useState<string>(
     saved.color ?? SHARE_COLOR_PRESETS[6]
   );
+  const [gradient, setGradient] = useState<[string, string]>(
+    saved.gradient ?? [...SHARE_GRADIENT_PRESETS[0]]
+  );
   const [photo, setPhoto] = useState<string | null>(null);
-  const [brand, setBrand] = useState(true);
   const [busy, setBusy] = useState(false);
   // This dialog has no Radix trigger, so it gives focus back itself.
   const [opener] = useState(() => document.activeElement);
@@ -119,12 +127,13 @@ export function ShareDialog({
           size,
           background,
           color,
+          gradient,
         })
       );
     } catch {
       // Private browsing can refuse storage; the choices are a convenience.
     }
-  }, [kind, choices, size, background, color]);
+  }, [kind, choices, size, background, color, gradient]);
 
   const on = Object.fromEntries(
     Object.entries(choices).map(([id, value]) => [
@@ -133,12 +142,13 @@ export function ShareDialog({
     ])
   );
   const model = build ? build({ on, units, words }) : null;
-  const render = (at: ShareCardSize) =>
+  const render = (at: ShareCardSize, branded = true) =>
     renderShareCardSvg(model!, {
       size: at,
       background,
       color,
-      brand: brand ? 'SparkyFitness' : null,
+      gradient,
+      branded,
       fontFamily: 'system-ui, Helvetica, Arial, sans-serif',
     });
   const svg = model ? render(size) : null;
@@ -178,6 +188,12 @@ export function ShareDialog({
     weights: t('share.field.weights', 'Actual weights'),
     distance: t('share.field.distance', 'Distance'),
     topExercise: t('share.field.topExercise', 'Top exercise'),
+    ring: t('share.field.ring', 'Cycle ring'),
+    phase: t('share.field.phase', 'Current phase'),
+    cycleLength: t('share.field.cycleLength', 'Average cycle length'),
+    periodLength: t('share.field.periodLength', 'Average period length'),
+    cycleDay: t('share.field.cycleDay', 'Current cycle day'),
+    nextPeriod: t('share.field.nextPeriod', 'Estimated next period'),
   };
   const sizeLabels: Record<ShareCardSize, string> = {
     story: t('share.size.story', 'Story'),
@@ -189,6 +205,7 @@ export function ShareDialog({
     dark: t('share.background.dark', 'Dark'),
     light: t('share.background.light', 'Light'),
     color: t('share.background.color', 'Color'),
+    gradient: t('share.background.gradient', 'Gradient'),
     photo: t('share.background.photo', 'My photo'),
     transparent: t('share.background.transparent', 'Transparent'),
   };
@@ -196,7 +213,8 @@ export function ShareDialog({
   const file = `${fileName.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase() || 'sparky'}.png`;
   const png = () =>
     cardToPng(svg!, size, background === 'photo' ? photo : null);
-  const cardText = () => (text ? text(on) : shareCardToText(model!));
+  const cardText = () =>
+    withShareBrand(text ? text(on) : shareCardToText(model!));
 
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -232,7 +250,20 @@ export function ShareDialog({
     });
   const canCopyImage =
     typeof ClipboardItem !== 'undefined' && !!navigator.clipboard?.write;
+  // A card of only private details is empty until one is chosen.
+  const nothingChosen =
+    (SHARE_CARD_FIELDS[kind] as readonly ShareField[]).every(
+      (field) => field.private
+    ) && !Object.values(on).some(Boolean);
+  const unready = !svg || nothingChosen;
+  // Where every detail is private, one switch turns them all on for this time.
+  const shownFields = (SHARE_CARD_FIELDS[kind] as readonly ShareField[]).filter(
+    (field) => !hiddenFields.includes(field.id)
+  );
+  const offerAll = shownFields.every((field) => field.private);
+  const allOn = shownFields.every((field) => choices[field.id]);
   const canPost =
+    !noSocial &&
     isEnabled('social') &&
     !!socialStatus.data?.enabled &&
     !!socialStatus.data.profile;
@@ -246,7 +277,8 @@ export function ShareDialog({
     // The feed crops a picture taller than it is wide, so Social gets the
     // square card whatever size is picked for saving.
     const square = await cardToPng(
-      render('square'),
+      // Inside the app the card needs no logo or name.
+      render('square', false),
       'square',
       background === 'photo' ? photo : null
     );
@@ -393,6 +425,41 @@ export function ShareDialog({
                   />
                 </div>
               )}
+              {background === 'gradient' && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {SHARE_GRADIENT_PRESETS.map(([from, to]) => (
+                    <button
+                      key={from + to}
+                      type="button"
+                      aria-label={`${from} ${to}`}
+                      aria-pressed={from === gradient[0] && to === gradient[1]}
+                      onClick={() => setGradient([from, to])}
+                      className="h-8 w-8 rounded-full border aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2"
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${from}, ${to})`,
+                      }}
+                    />
+                  ))}
+                  {([0, 1] as const).map((end) => (
+                    <input
+                      key={end}
+                      type="color"
+                      value={gradient[end].toLowerCase()}
+                      aria-label={
+                        end === 0
+                          ? t('share.gradientStart', 'Gradient start color')
+                          : t('share.gradientEnd', 'Gradient end color')
+                      }
+                      className="h-8 w-12 cursor-pointer rounded border bg-transparent"
+                      onChange={(event) => {
+                        const next: [string, string] = [...gradient];
+                        next[end] = event.target.value.toUpperCase();
+                        setGradient(next);
+                      }}
+                    />
+                  ))}
+                </div>
+              )}
               {background === 'photo' && (
                 <input
                   type="file"
@@ -407,6 +474,23 @@ export function ShareDialog({
               )}
             </div>
             <div className="divide-y">
+              {offerAll && (
+                <label className="flex items-center justify-between gap-3 py-2 text-sm font-medium">
+                  {t('share.showAll', 'Show all')}
+                  <Switch
+                    checked={allOn}
+                    aria-label={t('share.showAll', 'Show all')}
+                    onCheckedChange={(checked) =>
+                      setChoices((current) => ({
+                        ...current,
+                        ...Object.fromEntries(
+                          shownFields.map((field) => [field.id, checked])
+                        ),
+                      }))
+                    }
+                  />
+                </label>
+              )}
               {(SHARE_CARD_FIELDS[kind] as readonly ShareField[])
                 .filter((field) => !hiddenFields.includes(field.id))
                 .map((field) => (
@@ -435,20 +519,17 @@ export function ShareDialog({
                     />
                   </label>
                 ))}
-              <label className="flex items-center justify-between gap-3 py-2 text-sm">
-                {t('share.brand', 'SparkyFitness name')}
-                <Switch
-                  checked={brand}
-                  aria-label={t('share.brand', 'SparkyFitness name')}
-                  onCheckedChange={setBrand}
-                />
-              </label>
             </div>
+            {nothingChosen && (
+              <p className="text-sm text-muted-foreground">
+                {t('share.chooseDetail', 'Turn on what you want to share.')}
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               {canShareFiles && (
                 <Button
                   type="button"
-                  disabled={!svg || busy}
+                  disabled={unready || busy}
                   onClick={() =>
                     void run(async () => {
                       const picture = new File([await png()], file, {
@@ -464,7 +545,7 @@ export function ShareDialog({
               <Button
                 type="button"
                 variant={canShareFiles ? 'outline' : 'default'}
-                disabled={!svg || busy}
+                disabled={unready || busy}
                 onClick={() =>
                   void run(async () => downloadBlob(await png(), file))
                 }
@@ -475,7 +556,7 @@ export function ShareDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!svg || busy}
+                  disabled={unready || busy}
                   onClick={() =>
                     void run(async () => {
                       await navigator.clipboard.write([
@@ -491,7 +572,7 @@ export function ShareDialog({
               <Button
                 type="button"
                 variant="outline"
-                disabled={!svg || busy}
+                disabled={unready || busy}
                 onClick={() => void run(copyText)}
               >
                 {t('share.copyText', 'Copy text')}
@@ -500,7 +581,7 @@ export function ShareDialog({
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={!svg || busy}
+                  disabled={unready || busy}
                   onClick={() => void run(post)}
                 >
                   {t('share.postToSocial', 'Post to Social')}

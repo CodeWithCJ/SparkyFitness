@@ -31,6 +31,7 @@ export type ShareRequest =
   | { kind: 'day'; date: string }
   | { kind: 'week' }
   | { kind: 'streak' }
+  | { kind: 'cycle' }
   | { kind: 'progress' }
   | {
       kind: 'pr';

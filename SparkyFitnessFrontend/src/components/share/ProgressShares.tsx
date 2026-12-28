@@ -6,6 +6,8 @@ import {
   buildProgressCard,
   buildRecordCard,
   buildStreakCard,
+  buildCycleCard,
+  cycleShareValues,
   buildYearCard,
   PROGRESS_PERIODS,
   todayInZone,
@@ -23,6 +25,7 @@ import {
   useShareWeights,
 } from '@/hooks/useShareData';
 import { readAsDataUrl } from './shareImage';
+import { useCycleOverview } from '@/hooks/useCycle';
 import { ShareDialog } from './ShareDialog';
 
 interface Closable {
@@ -223,6 +226,37 @@ export function YearShare({
           },
           context
         )
+      }
+    />
+  );
+}
+
+export function CycleShare({ onClose }: Closable) {
+  const { formatDate, timezone } = usePreferences();
+  const overview = useCycleOverview(todayInZone(timezone));
+  const values = overview.data ? cycleShareValues(overview.data) : null;
+  return (
+    <ShareDialog
+      onClose={onClose}
+      kind="cycle"
+      fileName={values?.discreet ? 'wellness' : 'cycle'}
+      noSocial
+      hiddenFields={values?.discreet ? ['phase'] : []}
+      loading={overview.isLoading}
+      onRetry={overview.isError ? () => void overview.refetch() : undefined}
+      build={
+        values
+          ? (context) =>
+              buildCycleCard(
+                {
+                  ...values,
+                  nextPeriod: values.nextPeriodStart
+                    ? formatDate(values.nextPeriodStart)
+                    : null,
+                },
+                context
+              )
+          : null
       }
     />
   );

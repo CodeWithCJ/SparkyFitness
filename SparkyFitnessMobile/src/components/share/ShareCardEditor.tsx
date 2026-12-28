@@ -15,7 +15,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SvgXml } from 'react-native-svg';
+import { parse, SvgAst, type Middleware } from 'react-native-svg';
 import Toast from 'react-native-toast-message';
 import {
   initialShareChoices,
@@ -24,9 +24,12 @@ import {
   shareCardToText,
   SHARE_CARD_BACKGROUNDS,
   SHARE_COLOR_PRESETS,
+  SHARE_GRADIENT_PRESETS,
+  withShareBrand,
   normalizeHexColor,
   SHARE_CARD_FIELDS,
   SHARE_CARD_SIZES,
+  unescapeXml,
   type ShareCardBackground,
   type ShareCardKind,
   type ShareCardModel,
@@ -69,6 +72,8 @@ export interface ShareCardEditorProps {
   controls?: React.ReactNode;
   /** Pictures drawn inside the card: export waits until they are decoded. */
   pictures?: string[];
+  /** A card that must not be posted to other people on the server. */
+  noSocial?: boolean;
 }
 
 const MAX_PREVIEW_WIDTH = 360;
@@ -79,7 +84,18 @@ interface Remembered {
   size?: ShareCardSize;
   background?: ShareCardBackground;
   color?: string;
+  gradient?: [string, string];
 }
+
+type SvgNode = ReturnType<Middleware>;
+
+// The parser keeps "&amp;" as typed, so names are turned back before drawing.
+const decodeText = (node: SvgNode): SvgNode => {
+  node.children = node.children.map((child) =>
+    typeof child === 'string' ? unescapeXml(child) : decodeText(child)
+  );
+  return node;
+};
 
 export function Chips<T extends string>({
   label,
@@ -134,6 +150,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   hiddenFields = [],
   controls,
   pictures,
+  noSocial,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -150,6 +167,12 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   const [background, setBackground] = useState<ShareCardBackground>('dark');
   const [color, setColor] = useState<string>(SHARE_COLOR_PRESETS[6]);
   const [hexText, setHexText] = useState<string>(SHARE_COLOR_PRESETS[6]);
+  const [gradient, setGradient] = useState<[string, string]>([
+    ...SHARE_GRADIENT_PRESETS[0],
+  ]);
+  const [gradientText, setGradientText] = useState<[string, string]>([
+    ...SHARE_GRADIENT_PRESETS[0],
+  ]);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   // The photo behind the card is captured only once it has been drawn.
   const [drawnPhoto, setDrawnPhoto] = useState<string | null>(null);
@@ -157,7 +180,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   // A picture that does not decode blocks export until a retry loads it.
   const [decodeFailed, setDecodeFailed] = useState(false);
   const [decodeAttempt, setDecodeAttempt] = useState(0);
-  const [brand, setBrand] = useState(true);
+  // Off only while the picture for a post is being captured.
+  const [branded, setBranded] = useState(true);
   const [busy, setBusy] = useState(false);
   // Saving before the stored choices are read would overwrite them.
   const [restored, setRestored] = useState(false);
@@ -174,6 +198,13 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         if (restoredColor) {
           setColor(restoredColor);
           setHexText(restoredColor);
+        }
+        const [from, to] = (saved.gradient ?? []).map((value) =>
+          normalizeHexColor(value)
+        );
+        if (from && to) {
+          setGradient([from, to]);
+          setGradientText([from, to]);
         }
         if (saved.background && saved.background !== 'photo') {
           setBackground(saved.background);
@@ -197,9 +228,10 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         size,
         background,
         color,
+        gradient,
       })
     ).catch(() => undefined);
-  }, [restored, kind, choices, size, background, color]);
+  }, [restored, kind, choices, size, background, color, gradient]);
 
   const on = Object.fromEntries(
     Object.entries(choices).map(([id, value]) => [
@@ -213,7 +245,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         size,
         background,
         color,
-        brand: brand ? 'SparkyFitness' : null,
+        gradient,
+        branded,
       })
     : null;
 
@@ -264,6 +297,18 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     topExercise: t('share.field.topExercise', {
       defaultValue: 'Top exercise',
     }),
+    ring: t('share.field.ring', { defaultValue: 'Cycle ring' }),
+    phase: t('share.field.phase', { defaultValue: 'Current phase' }),
+    cycleLength: t('share.field.cycleLength', {
+      defaultValue: 'Average cycle length',
+    }),
+    periodLength: t('share.field.periodLength', {
+      defaultValue: 'Average period length',
+    }),
+    cycleDay: t('share.field.cycleDay', { defaultValue: 'Current cycle day' }),
+    nextPeriod: t('share.field.nextPeriod', {
+      defaultValue: 'Estimated next period',
+    }),
   };
   const sizeLabels: Record<ShareCardSize, string> = {
     story: t('share.size.story', { defaultValue: 'Story' }),
@@ -275,6 +320,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     dark: t('share.background.dark', { defaultValue: 'Dark' }),
     light: t('share.background.light', { defaultValue: 'Light' }),
     color: t('share.background.color', { defaultValue: 'Color' }),
+    gradient: t('share.background.gradient', { defaultValue: 'Gradient' }),
     photo: t('share.background.photo', { defaultValue: 'My photo' }),
     transparent: t('share.background.transparent', {
       defaultValue: 'Transparent',
@@ -304,10 +350,17 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     }
   };
   const image = { cardRef, name: fileName };
+  // A card of only private details is empty until one is chosen.
+  const nothingChosen =
+    (SHARE_CARD_FIELDS[kind] as readonly ShareField[]).every(
+      (field) => field.private
+    ) && !Object.values(on).some(Boolean);
+  const unready = !svg || nothingChosen;
   const photoPending =
     (background === 'photo' && photoUri !== null && drawnPhoto !== photoUri) ||
     (pictures ?? []).some((uri) => !decoded.has(uri));
-  const cardText = () => (text ? text(on) : shareCardToText(model!));
+  const cardText = () =>
+    withShareBrand(text ? text(on) : shareCardToText(model!));
 
   const save = async () => {
     if (await saveCardImage(image)) {
@@ -333,15 +386,16 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     // The web feed crops a picture taller than it is wide, so Social gets the
     // square card whatever size is picked for saving.
     const chosen = size;
-    if (chosen !== 'square') {
-      setSize('square');
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
+    // Inside the app the card needs no logo or name.
+    setSize('square');
+    setBranded(false);
+    await new Promise((resolve) => setTimeout(resolve, 200));
     try {
       const uri = await cardImageUri(image);
       navigation.navigate('SocialComposer', { initialPhotos: [uri] });
     } finally {
       setSize(chosen);
+      setBranded(true);
     }
   };
   const choosePhoto = async () => {
@@ -435,7 +489,10 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
                 }}
               />
             ) : null}
-            <SvgXml xml={svg} width={previewWidth} height={previewHeight} />
+            <SvgAst
+              ast={parse(svg, decodeText)}
+              override={{ width: previewWidth, height: previewHeight }}
+            />
           </View>
         </View>
       ) : (
@@ -566,6 +623,77 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           />
         </View>
       ) : null}
+      {background === 'gradient' ? (
+        <View className="flex-row flex-wrap items-center gap-2 mb-4">
+          {SHARE_GRADIENT_PRESETS.map(([from, to]) => {
+            const selected = from === gradient[0] && to === gradient[1];
+            return (
+              <Pressable
+                key={from + to}
+                testID={`share-gradient-${from}`}
+                accessibilityRole="button"
+                accessibilityLabel={`${from} ${to}`}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  setGradient([from, to]);
+                  setGradientText([from, to]);
+                }}
+                className={`h-9 w-9 rounded-full border-2 ${
+                  selected ? 'border-accent-primary' : 'border-transparent'
+                }`}
+              >
+                <View
+                  className="flex-1 m-0.5 rounded-full overflow-hidden"
+                  style={{ backgroundColor: from }}
+                >
+                  <View
+                    className="self-end w-1/2 h-full"
+                    style={{ backgroundColor: to }}
+                  />
+                </View>
+              </Pressable>
+            );
+          })}
+          {([0, 1] as const).map((end) => (
+            <FormInput
+              key={end}
+              testID={`share-gradient-hex-${end}`}
+              value={gradientText[end]}
+              onChangeText={(next) => {
+                const typed: [string, string] = [...gradientText];
+                typed[end] = next;
+                setGradientText(typed);
+                const normalized = normalizeHexColor(next);
+                if (normalized && next.replace('#', '').length === 6) {
+                  const colors: [string, string] = [...gradient];
+                  colors[end] = normalized;
+                  setGradient(colors);
+                }
+              }}
+              onEndEditing={() => {
+                const colors: [string, string] = [...gradient];
+                colors[end] =
+                  normalizeHexColor(gradientText[end]) ?? gradient[end];
+                setGradient(colors);
+                setGradientText(colors);
+              }}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={7}
+              accessibilityLabel={
+                end === 0
+                  ? t('share.gradientStart', {
+                      defaultValue: 'Gradient start color',
+                    })
+                  : t('share.gradientEnd', {
+                      defaultValue: 'Gradient end color',
+                    })
+              }
+              className="w-28"
+            />
+          ))}
+        </View>
+      ) : null}
       {background === 'photo' ? (
         <View className="flex-row gap-2 mb-4">
           <Button
@@ -586,6 +714,21 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
       ) : null}
 
       <View className="mb-4">
+        {/* Where every detail is private, one switch turns them all on. */}
+        {fields.every((field) => field.private)
+          ? toggle(
+              'all',
+              t('share.showAll', { defaultValue: 'Show all' }),
+              fields.every((field) => choices[field.id]),
+              (next) =>
+                setChoices((current) => ({
+                  ...current,
+                  ...Object.fromEntries(
+                    fields.map((field) => [field.id, next])
+                  ),
+                }))
+            )
+          : null}
         {fields.map((field) =>
           toggle(
             field.id,
@@ -596,19 +739,20 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
             field.private
           )
         )}
-        {toggle(
-          'brand',
-          t('share.brand', { defaultValue: 'SparkyFitness name' }),
-          brand,
-          setBrand
-        )}
       </View>
 
+      {nothingChosen ? (
+        <Text className="text-text-secondary text-center mb-3">
+          {t('share.chooseDetail', {
+            defaultValue: 'Turn on what you want to share.',
+          })}
+        </Text>
+      ) : null}
       <Button
         variant="primary"
         className="py-3.5 items-center mb-2"
         testID="share-image"
-        disabled={!svg || busy || photoPending}
+        disabled={unready || busy || photoPending}
         onPress={() =>
           void run(async () => {
             await shareActivityImage(image);
@@ -622,7 +766,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-save"
-          disabled={!svg || busy || photoPending}
+          disabled={unready || busy || photoPending}
           onPress={() => void run(save)}
         >
           {t('share.save', { defaultValue: 'Save to photos' })}
@@ -631,7 +775,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-copy-text"
-          disabled={!svg}
+          disabled={unready}
           onPress={() => {
             Clipboard.setString(cardText());
             Toast.show({
@@ -648,7 +792,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-text"
-          disabled={!svg}
+          disabled={unready}
           onPress={() =>
             void run(async () => {
               await Share.share({ message: cardText(), title: fileName });
@@ -658,12 +802,12 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           {t('share.shareText', { defaultValue: 'Share text' })}
         </Button>
         {/* Posting needs a profile; joining happens on the Social tab. */}
-        {isAvailable && status?.profile ? (
+        {!noSocial && isAvailable && status?.profile ? (
           <Button
             variant="secondary"
             className="flex-1 py-3 items-center"
             testID="share-post"
-            disabled={!svg || busy || photoPending}
+            disabled={unready || busy || photoPending}
             onPress={() => void run(post)}
           >
             {t('share.postToSocial', { defaultValue: 'Post to Social' })}

@@ -10,6 +10,29 @@ export const SHARE_COLOR_PRESETS = [
   '#FF2D92',
 ] as const;
 
+/** Two-color backgrounds offered for a card, from its top left corner. */
+export const SHARE_GRADIENT_PRESETS = [
+  ['#6A11CB', '#2575FC'],
+  ['#FF512F', '#DD2476'],
+  ['#F7971E', '#FFD200'],
+  ['#11998E', '#38EF7D'],
+  ['#0F2027', '#2C5364'],
+  ['#E0C3FC', '#8EC5FC'],
+] as const;
+
+/** The color halfway between two, to judge which text reads on a gradient. */
+export function midColor(from: string, to: string): string {
+  const part = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
+  return `#${[1, 3, 5]
+    .map((at) =>
+      Math.round((part(from, at) + part(to, at)) / 2)
+        .toString(16)
+        .padStart(2, '0')
+    )
+    .join('')
+    .toUpperCase()}`;
+}
+
 /**
  * Turns "#abc", "abc", or "#AABBCC" into "#AABBCC", or null when the text is
  * not a 3 or 6 digit hex color.

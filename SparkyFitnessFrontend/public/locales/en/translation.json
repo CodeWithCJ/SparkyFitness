@@ -15391,6 +15391,8 @@
     }
   },
   "share": {
+    "gradientStart": "Gradient start color",
+    "gradientEnd": "Gradient end color",
     "period": {
       "30": "30 days",
       "90": "90 days",
@@ -15438,7 +15440,13 @@
       "dates": "Dates",
       "weights": "Actual weights",
       "distance": "Distance",
-      "topExercise": "Top exercise"
+      "topExercise": "Top exercise",
+      "cycleLength": "Average cycle length",
+      "periodLength": "Average period length",
+      "cycleDay": "Current cycle day",
+      "nextPeriod": "Estimated next period",
+      "ring": "Cycle ring",
+      "phase": "Current phase"
     },
     "size": {
       "story": "Story",
@@ -15453,7 +15461,8 @@
       "photo": "My photo",
       "transparent": "Transparent",
       "label": "Background",
-      "color": "Color"
+      "color": "Color",
+      "gradient": "Gradient"
     },
     "failed": "Could not share",
     "textCopied": "Text copied",
@@ -15464,7 +15473,6 @@
     "retry": "Try again",
     "choosePhoto": "Choose a photo",
     "private": "Private detail",
-    "brand": "SparkyFitness name",
     "shareImage": "Share image",
     "download": "Download",
     "imageCopied": "Image copied",
@@ -15517,8 +15525,28 @@
       "photosTitle_one": "{{count}} week",
       "photosTitle_other": "{{count}} weeks",
       "setsCount_one": "{{count}} set",
-      "setsCount_other": "{{count}} sets"
+      "setsCount_other": "{{count}} sets",
+      "cycleTitle": "My cycle",
+      "avgCycle": "Average cycle",
+      "avgPeriod": "Average period",
+      "cycleDay": "Cycle day",
+      "nextPeriod": "Next period (estimate)",
+      "discreetTitle": "My wellness",
+      "discreetAvgPeriod": "Average phase",
+      "discreetNextPeriod": "Next expected",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "phase": "Phase",
+      "phaseMenstrual": "Period",
+      "phaseFollicular": "Follicular",
+      "phaseFertile": "Fertile window (estimate)",
+      "phaseOvulation": "Ovulation (estimate)",
+      "phaseLuteal": "Luteal",
+      "discreetAvgCycle": "Average length",
+      "discreetCycleDay": "Day"
     },
-    "customColor": "Custom color"
+    "customColor": "Custom color",
+    "chooseDetail": "Turn on what you want to share.",
+    "showAll": "Show all"
   }
 }

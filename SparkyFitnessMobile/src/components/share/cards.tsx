@@ -13,6 +13,8 @@ import {
   buildProgressCard,
   buildRecordCard,
   buildStreakCard,
+  buildCycleCard,
+  cycleShareValues,
   buildStrengthCard,
   buildWeekCard,
   buildYearCard,
@@ -47,6 +49,7 @@ import {
 } from '../../utils/concurrency';
 import { formatDate } from '../../utils/dateUtils';
 import { workoutShareText } from '../../utils/workoutShareText';
+import { getOverview } from '../../services/api/cycleApi';
 import ShareCardEditor, { Chips } from './ShareCardEditor';
 import { useShareUnits } from './useShareWords';
 
@@ -412,6 +415,40 @@ const WeekShare: React.FC = () => {
   );
 };
 
+const CycleShare: React.FC = () => {
+  const today = useToday();
+  const overview = useQuery({
+    gcTime: 0,
+    queryKey: ['share', 'cycle-overview', today],
+    queryFn: () => getOverview(today),
+  });
+  const values = overview.data ? cycleShareValues(overview.data) : null;
+  return (
+    <ShareCardEditor
+      kind="cycle"
+      fileName={values?.discreet ? 'wellness' : 'cycle'}
+      noSocial
+      hiddenFields={values?.discreet ? ['phase'] : []}
+      loading={overview.isLoading}
+      onRetry={overview.isError ? () => void overview.refetch() : undefined}
+      build={
+        values
+          ? (context) =>
+              buildCycleCard(
+                {
+                  ...values,
+                  nextPeriod: values.nextPeriodStart
+                    ? day(values.nextPeriodStart)
+                    : null,
+                },
+                context
+              )
+          : null
+      }
+    />
+  );
+};
+
 const StreakShare: React.FC = () => {
   const today = useToday();
   const streak = useStreak();
@@ -641,6 +678,8 @@ export const ShareCardFor: React.FC<{ request: ShareRequest }> = ({
       return <WeekShare />;
     case 'streak':
       return <StreakShare />;
+    case 'cycle':
+      return <CycleShare />;
     case 'progress':
       return <ProgressShare />;
     case 'pr':

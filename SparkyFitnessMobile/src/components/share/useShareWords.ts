@@ -84,6 +84,49 @@ export function useShareWords(): ShareCardWords {
           defaultValue_one: '{{count}} week',
           defaultValue_other: '{{count}} weeks',
         }),
+      cycleTitle: t('share.card.cycleTitle', { defaultValue: 'My cycle' }),
+      avgCycle: t('share.card.avgCycle', { defaultValue: 'Average cycle' }),
+      avgPeriod: t('share.card.avgPeriod', { defaultValue: 'Average period' }),
+      cycleDay: t('share.card.cycleDay', { defaultValue: 'Cycle day' }),
+      nextPeriod: t('share.card.nextPeriod', {
+        defaultValue: 'Next period (estimate)',
+      }),
+      discreetTitle: t('share.card.discreetTitle', {
+        defaultValue: 'My wellness',
+      }),
+      discreetAvgCycle: t('share.card.discreetAvgCycle', {
+        defaultValue: 'Average length',
+      }),
+      discreetCycleDay: t('share.card.discreetCycleDay', {
+        defaultValue: 'Day',
+      }),
+      discreetAvgPeriod: t('share.card.discreetAvgPeriod', {
+        defaultValue: 'Average phase',
+      }),
+      discreetNextPeriod: t('share.card.discreetNextPeriod', {
+        defaultValue: 'Next expected',
+      }),
+      days: (days) =>
+        t('share.card.days', {
+          count: days,
+          defaultValue: '{{count}} days',
+          defaultValue_one: '{{count}} day',
+          defaultValue_other: '{{count}} days',
+        }),
+      phase: t('share.card.phase', { defaultValue: 'Phase' }),
+      phaseMenstrual: t('share.card.phaseMenstrual', {
+        defaultValue: 'Period',
+      }),
+      phaseFollicular: t('share.card.phaseFollicular', {
+        defaultValue: 'Follicular',
+      }),
+      phaseFertile: t('share.card.phaseFertile', {
+        defaultValue: 'Fertile window (estimate)',
+      }),
+      phaseOvulation: t('share.card.phaseOvulation', {
+        defaultValue: 'Ovulation (estimate)',
+      }),
+      phaseLuteal: t('share.card.phaseLuteal', { defaultValue: 'Luteal' }),
       setsCount: (sets) =>
         t('share.card.setsCount', {
           count: sets,

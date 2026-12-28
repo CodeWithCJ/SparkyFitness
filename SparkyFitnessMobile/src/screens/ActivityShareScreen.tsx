@@ -23,6 +23,7 @@ import {
   buildCardioCard,
   pointsWithCoordinates,
   shareCardToText,
+  withShareBrand,
   trimRouteEnds,
 } from '@workspace/shared';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -182,7 +183,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   };
 
   const shareText = () => {
-    const message = shareCardToText(
+    const card = shareCardToText(
       buildCardioCard(
         {
           name: session.exerciseName,
@@ -197,6 +198,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
         { on: { pace: true }, units, words }
       )
     );
+    const message = withShareBrand(card);
     Share.share({ message, title: session.exerciseName }).catch(
       (error: unknown) => {
         addLog('Failed to share activity text', 'WARNING', [String(error)]);

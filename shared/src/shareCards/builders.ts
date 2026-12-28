@@ -1,3 +1,4 @@
+import { isHormonalBc } from '../cycle/constants.ts';
 /**
  * One builder per card. Each takes canonical data (kg, km, kcal) and the
  * person's choices, and returns only what may be shown: a detail that is off
@@ -411,6 +412,137 @@ export function buildStreakCard(
         has(input.longest) &&
         stat(words.bestStreak, format.number(input.longest))
     ),
+  };
+}
+
+export type CycleSharePhase =
+  'menstrual' | 'follicular' | 'fertile' | 'ovulation' | 'luteal';
+
+export interface CycleShareInput {
+  cycleLength?: number | null;
+  periodLength?: number | null;
+  cycleDay?: number | null;
+  phase?: CycleSharePhase | null;
+  /** Already written as a date. */
+  nextPeriod?: string | null;
+  /** The person's discreet mode: no word on the card names a period. */
+  discreet?: boolean;
+}
+
+/** Cycle length, day and next date only: never symptoms, tests or pregnancy. */
+export function buildCycleCard(
+  input: CycleShareInput,
+  { on, units, words }: ShareContext
+): ShareCardModel {
+  const format = shareFormat(units);
+  const phaseNames: Record<CycleSharePhase, string> = {
+    menstrual: words.phaseMenstrual,
+    follicular: words.phaseFollicular,
+    fertile: words.phaseFertile,
+    ovulation: words.phaseOvulation,
+    luteal: words.phaseLuteal,
+  };
+  const dayLabel = input.discreet ? words.discreetCycleDay : words.cycleDay;
+  const ring =
+    on.ring && has(input.cycleLength) && has(input.cycleDay)
+      ? {
+          length: input.cycleLength,
+          day: input.cycleDay,
+          periodDays: input.periodLength,
+          label: dayLabel,
+        }
+      : undefined;
+  return {
+    title: input.discreet ? words.discreetTitle : words.cycleTitle,
+    ring,
+    stats: stats(
+      // A phase name can give away what discreet mode keeps quiet.
+      on.phase &&
+        !input.discreet &&
+        input.phase &&
+        stat(words.phase, phaseNames[input.phase]),
+      on.cycleLength &&
+        has(input.cycleLength) &&
+        stat(
+          input.discreet ? words.discreetAvgCycle : words.avgCycle,
+          words.days(input.cycleLength)
+        ),
+      on.periodLength &&
+        has(input.periodLength) &&
+        stat(
+          input.discreet ? words.discreetAvgPeriod : words.avgPeriod,
+          words.days(input.periodLength)
+        ),
+      // The ring already shows the day.
+      !ring &&
+        on.cycleDay &&
+        has(input.cycleDay) &&
+        stat(dayLabel, format.number(input.cycleDay)),
+      on.nextPeriod &&
+        input.nextPeriod &&
+        stat(
+          input.discreet ? words.discreetNextPeriod : words.nextPeriod,
+          input.nextPeriod
+        )
+    ),
+  };
+}
+
+/** What of a cycle overview may go on a card: nothing guessed or out of date. */
+export function cycleShareValues(overview: {
+  settings?: {
+    avg_cycle_length_override?: number | null;
+    avg_period_length_override?: number | null;
+    discreet_mode?: boolean | null;
+    mode?: string | null;
+    birth_control_method?: string | null;
+    show_fertile_window?: boolean | null;
+  } | null;
+  phase: string;
+  cycleDay: number | null;
+  stats: {
+    avgCycleLength: number;
+    avgPeriodLength: number;
+    sampleSize: number;
+  };
+  prediction: { cycles: { periodStart: string }[] };
+  late: { isLate: boolean };
+}) {
+  const { settings, stats: measured } = overview;
+  const known = measured.sampleSize > 0;
+  const predicts = !['pregnant', 'postpartum', 'menopause'].includes(
+    settings?.mode ?? 'standard'
+  );
+  const cycleLength =
+    settings?.avg_cycle_length_override ??
+    (known ? measured.avgCycleLength : null);
+  // The same rule as the screen: no fertile window where it is not shown.
+  const noFertility =
+    isHormonalBc(settings?.birth_control_method) ||
+    settings?.show_fertile_window === false;
+  let phase: CycleSharePhase | null =
+    predicts && overview.phase !== 'unknown'
+      ? (overview.phase as CycleSharePhase)
+      : null;
+  if (noFertility && (phase === 'fertile' || phase === 'ovulation')) {
+    phase =
+      (overview.cycleDay ?? 0) <= Math.floor(measured.avgCycleLength / 2)
+        ? 'follicular'
+        : 'luteal';
+  }
+  return {
+    phase,
+    cycleLength,
+    periodLength:
+      settings?.avg_period_length_override ??
+      (known ? measured.avgPeriodLength : null),
+    cycleDay: predicts ? overview.cycleDay : null,
+    // A date that has passed is not an estimate any more.
+    nextPeriodStart:
+      predicts && !overview.late.isLate
+        ? (overview.prediction.cycles[0]?.periodStart ?? null)
+        : null,
+    discreet: !!settings?.discreet_mode,
   };
 }
 

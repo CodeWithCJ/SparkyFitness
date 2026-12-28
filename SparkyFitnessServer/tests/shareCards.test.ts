@@ -17,6 +17,9 @@ import {
   SHARE_CARD_BACKGROUNDS,
   SHARE_CARD_SIZES,
   summarizeShareWorkouts,
+  buildCycleCard,
+  cycleShareValues,
+  unescapeXml,
   type ExerciseSessionResponse,
   type ShareCardSize,
   type ShareCardWords,
@@ -355,6 +358,94 @@ describe('summarizeShareWorkouts', () => {
       workouts: 1,
       minutes: 20,
     });
+  });
+});
+
+describe('cycle card', () => {
+  const overview = {
+    settings: { mode: 'standard', discreet_mode: false },
+    phase: 'fertile',
+    cycleDay: 12,
+    stats: { avgCycleLength: 29, avgPeriodLength: 5, sampleSize: 3 },
+    prediction: { cycles: [{ periodStart: '2027-01-14' }] },
+    late: { isLate: false },
+  };
+
+  it('starts with every detail off and never remembers one', () => {
+    const choices = initialShareChoices('cycle', { cycleDay: true });
+    expect(Object.values(choices).some(Boolean)).toBe(false);
+  });
+
+  it('leaves out values it does not know', () => {
+    const values = cycleShareValues({
+      ...overview,
+      stats: { ...overview.stats, sampleSize: 0 },
+      late: { isLate: true },
+    });
+    expect(values.cycleLength).toBeNull();
+    expect(values.periodLength).toBeNull();
+    expect(values.nextPeriodStart).toBeNull();
+  });
+
+  it('names no fertile window where the screen shows none', () => {
+    expect(cycleShareValues(overview).phase).toBe('fertile');
+    expect(
+      cycleShareValues({
+        ...overview,
+        settings: { show_fertile_window: false },
+      }).phase
+    ).toBe('follicular');
+  });
+
+  it('names no cycle or period in discreet mode, and the day only once', () => {
+    const words = new Proxy(
+      { days: (d: number) => `${d}` } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? k }
+    ) as never;
+    const on = {
+      ring: true,
+      phase: true,
+      cycleLength: true,
+      periodLength: true,
+      cycleDay: true,
+      nextPeriod: true,
+    };
+    const card = buildCycleCard(
+      {
+        cycleLength: 29,
+        periodLength: 5,
+        cycleDay: 9,
+        phase: 'follicular',
+        nextPeriod: 'Jan 14',
+        discreet: true,
+      },
+      { on, units: { locale: 'en' } as never, words }
+    );
+    expect(card.ring?.label).toBe('discreetCycleDay');
+    expect([card.title, ...card.stats!.map((s) => s.label)]).toEqual([
+      'discreetTitle',
+      'discreetAvgCycle',
+      'discreetAvgPeriod',
+      'discreetNextPeriod',
+    ]);
+  });
+
+  it('gives no day or next date in pregnancy mode', () => {
+    const values = cycleShareValues({
+      ...overview,
+      settings: { mode: 'pregnant' },
+    });
+    expect(values.cycleDay).toBeNull();
+    expect(values.nextPeriodStart).toBeNull();
+  });
+});
+
+describe('unescapeXml', () => {
+  it('gives back the name that was typed', () => {
+    expect(unescapeXml('Mac &amp; &quot;Cheese&quot; &lt;3')).toBe(
+      'Mac & "Cheese" <3'
+    );
+    expect(unescapeXml('&amp;lt;')).toBe('&lt;');
   });
 });
 
