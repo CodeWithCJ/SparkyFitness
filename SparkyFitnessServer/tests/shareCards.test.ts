@@ -438,7 +438,12 @@ describe('cycle card', () => {
     const card = buildCycleCard(
       { cycleLength: 29, periodLength: 5, cycleDay: 9 },
       {
-        on: { ring: true, cycleDay: true, periodLength: false },
+        on: {
+          ring: true,
+          cycleLength: true,
+          cycleDay: true,
+          periodLength: false,
+        },
         units: { locale: 'en' } as never,
         words,
       }
@@ -455,7 +460,7 @@ describe('cycle card', () => {
     const input = { cycleLength: 29, periodLength: 5, cycleDay: 9 };
     const units = { locale: 'ar-EG' } as never;
     const hidden = buildCycleCard(input, {
-      on: { ring: true, cycleDay: false },
+      on: { ring: true, cycleLength: true, cycleDay: false },
       units,
       words,
     });
@@ -463,7 +468,7 @@ describe('cycle card', () => {
     expect(shareCardToText(hidden)).not.toContain('cycleDay');
 
     const shown = buildCycleCard(input, {
-      on: { ring: true, cycleDay: true },
+      on: { ring: true, cycleLength: true, cycleDay: true },
       units,
       words,
     });
@@ -471,6 +476,23 @@ describe('cycle card', () => {
       new Intl.NumberFormat('ar-EG').format(9)
     );
     expect(shown.ring?.today?.text).not.toBe('9');
+  });
+
+  it('draws no ring with the cycle length switch off', () => {
+    const words = new Proxy(
+      { days: (d: number) => `${d}` } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? k }
+    ) as never;
+    const card = buildCycleCard(
+      { cycleLength: 29, periodLength: 5, cycleDay: 9 },
+      {
+        on: { ring: true, periodLength: true, cycleDay: true },
+        units: { locale: 'en' } as never,
+        words,
+      }
+    );
+    expect(card.ring).toBeUndefined();
+    expect(card.stats!.map((s) => s.label)).toEqual(['avgPeriod', 'cycleDay']);
   });
 
   it('gives no day or next date in pregnancy mode', () => {

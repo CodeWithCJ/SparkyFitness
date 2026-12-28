@@ -239,7 +239,15 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
       value && !hiddenFields.includes(id),
     ])
   );
-  const model = build ? build({ on, units, words }) : null;
+  // Without branding it is being captured for Social, which always hides a
+  // route's start and end, whatever the saved picture does.
+  const model = build
+    ? build({
+        on: branded ? on : { ...on, trimRoute: true },
+        units,
+        words,
+      })
+    : null;
   const svg = model
     ? renderShareCardSvg(model, {
         size,
@@ -297,7 +305,9 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     topExercise: t('share.field.topExercise', {
       defaultValue: 'Top exercise',
     }),
-    ring: t('share.field.ring', { defaultValue: 'Cycle ring' }),
+    ring: t('share.field.ring', {
+      defaultValue: 'Cycle ring (needs cycle length)',
+    }),
     phase: t('share.field.phase', { defaultValue: 'Current phase' }),
     cycleLength: t('share.field.cycleLength', {
       defaultValue: 'Average cycle length',

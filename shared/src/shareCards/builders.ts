@@ -445,8 +445,9 @@ export function buildCycleCard(
   const dayLabel = input.discreet ? words.discreetCycleDay : words.cycleDay;
   // The graphic follows its own switch; the day and the period arc follow
   // theirs, so nothing switched off can be read off the ring.
+  // Its arc and marker are drawn to scale, so it gives the cycle length away.
   const ring =
-    on.ring && has(input.cycleLength) && has(input.cycleDay)
+    on.ring && on.cycleLength && has(input.cycleLength) && has(input.cycleDay)
       ? {
           length: input.cycleLength,
           today: on.cycleDay

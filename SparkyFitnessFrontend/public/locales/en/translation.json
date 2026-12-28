@@ -15561,7 +15561,7 @@
       "periodLength": "Average period length",
       "cycleDay": "Current cycle day",
       "nextPeriod": "Estimated next period",
-      "ring": "Cycle ring",
+      "ring": "Cycle ring (needs cycle length)",
       "phase": "Current phase"
     },
     "size": {

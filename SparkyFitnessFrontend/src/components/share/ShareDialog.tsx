@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Lock } from 'lucide-react';
@@ -114,6 +114,16 @@ export function ShareDialog({
   );
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Only the newest chosen photo wins, however long each one takes to read.
+  const photoPick = useRef(0);
+  // Closing the dialog cancels a post still being prepared.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
   // This dialog has no Radix trigger, so it gives focus back itself.
   const [opener] = useState(() => document.activeElement);
   const [showText, setShowText] = useState(false);
@@ -142,8 +152,8 @@ export function ShareDialog({
     ])
   );
   const model = build ? build({ on, units, words }) : null;
-  const render = (at: ShareCardSize, branded = true) =>
-    renderShareCardSvg(model!, {
+  const render = (at: ShareCardSize, branded = true, card = model!) =>
+    renderShareCardSvg(card, {
       size: at,
       background,
       color,
@@ -188,7 +198,7 @@ export function ShareDialog({
     weights: t('share.field.weights', 'Actual weights'),
     distance: t('share.field.distance', 'Distance'),
     topExercise: t('share.field.topExercise', 'Top exercise'),
-    ring: t('share.field.ring', 'Cycle ring'),
+    ring: t('share.field.ring', 'Cycle ring (needs cycle length)'),
     phase: t('share.field.phase', 'Current phase'),
     cycleLength: t('share.field.cycleLength', 'Average cycle length'),
     periodLength: t('share.field.periodLength', 'Average period length'),
@@ -280,11 +290,17 @@ export function ShareDialog({
     // The feed crops a picture taller than it is wide, so Social gets the
     // square card whatever size is picked for saving.
     const square = await cardToPng(
-      // Inside the app the card needs no logo or name.
-      render('square', false),
+      // Inside the app the card needs no logo or name. Social always hides a
+      // route's start and end, whatever the saved picture does.
+      render(
+        'square',
+        false,
+        build!({ on: { ...on, trimRoute: true }, units, words })
+      ),
       'square',
       background === 'photo' ? photo : null
     );
+    if (!open.current) return;
     const picture = new File([square], file, { type: 'image/png' });
     onClose();
     navigate('/social', { state: { sharePhoto: picture } });
@@ -471,7 +487,11 @@ export function ShareDialog({
                   className="text-sm"
                   onChange={(event) => {
                     const chosen = event.target.files?.[0];
-                    if (chosen) void readAsDataUrl(chosen).then(setPhoto);
+                    if (!chosen) return;
+                    const pick = ++photoPick.current;
+                    void readAsDataUrl(chosen).then((url) => {
+                      if (pick === photoPick.current) setPhoto(url);
+                    });
                   }}
                 />
               )}
