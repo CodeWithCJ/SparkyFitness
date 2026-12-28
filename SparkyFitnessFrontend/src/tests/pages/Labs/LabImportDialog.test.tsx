@@ -790,6 +790,27 @@ describe('LabImportDialog', () => {
     expect(screen.getByLabelText('Result for LDL Cholesterol')).toBeEnabled();
   });
 
+  it('keeps a row the person left out out after correcting it', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Include LDL Cholesterol' })
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'mg/dL' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.getByRole('checkbox', { name: 'Include LDL Cholesterol' })
+    ).not.toBeChecked();
+  });
+
   it('does not apply a range that runs backwards', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();

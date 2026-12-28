@@ -418,4 +418,32 @@ describe('LabReportImportScreen', () => {
       ref_range_high: 2.6,
     });
   });
+
+  it('keeps a row the person left out out after correcting it', async () => {
+    const utils = await openReview();
+    fireEvent(
+      utils.getByLabelText('Include LDL Cholesterol'),
+      'valueChange',
+      false
+    );
+
+    utils.rerender(
+      <LabReportImportScreen
+        navigation={navigation}
+        route={
+          {
+            params: {
+              rowEdit: { key: '0', edit: { unit: 'mmol/L' }, value: '3.4' },
+            },
+          } as never
+        }
+      />
+    );
+    fireEvent.press(utils.getByText('save-bar'));
+
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    expect(importAsync.mock.calls[0][0].results).toEqual([
+      expect.objectContaining({ marker_key: 'tsh' }),
+    ]);
+  });
 });

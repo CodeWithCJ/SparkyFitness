@@ -128,12 +128,15 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     if (rowEdit && !report?.locked && !importReport.isPending) {
       setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
       setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
-      // A row that was blocked is included once it has been corrected.
-      setExcluded((prev) => {
-        const next = new Set(prev);
-        next.delete(rowEdit.key);
-        return next;
-      });
+      // A row that was blocked is included once it has been corrected; one
+      // the person left out stays out.
+      if (rows.find((r) => r.key === rowEdit.key)?.blocked) {
+        setExcluded((prev) => {
+          const next = new Set(prev);
+          next.delete(rowEdit.key);
+          return next;
+        });
+      }
     }
   }
 

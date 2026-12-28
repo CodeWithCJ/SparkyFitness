@@ -461,8 +461,11 @@ const LabImportDialog = ({
                       onApply={(edit, value) => {
                         setEdits((prev) => ({ ...prev, [row.key]: edit }));
                         setValues((prev) => ({ ...prev, [row.key]: value }));
-                        // A row that was blocked is included once corrected.
-                        setIncluded((prev) => ({ ...prev, [row.key]: true }));
+                        // A row that was blocked is included once corrected;
+                        // one the person left out stays out.
+                        if (row.blocked !== null) {
+                          setIncluded((prev) => ({ ...prev, [row.key]: true }));
+                        }
                         setEditing(null);
                       }}
                     />
