@@ -2020,6 +2020,8 @@
     "trainingLoadSubtitle": "Show this week against your usual training, with a nudge to rest",
     "dailyScores": "Daily Scores",
     "dailyScoresSubtitle": "Show Recovery, Strain and Sleep scores against your own history",
+    "bodyBatteryStress": "Body Battery & Stress",
+    "bodyBatteryStressSubtitle": "Show your watch's Body Battery over the day's stress",
     "labResults": "Lab Results",
     "labResultsSubtitle": "Show your latest lab results and which are out of range",
     "oralCare": "Oral care",
@@ -11723,6 +11725,34 @@
     "starting": "Starting on your watch…",
     "startingHint": "Raise your wrist and open SparkyFitness if it does not start on its own. The workout starts as soon as the watch gets the request.",
     "controlFailed": "Could not reach your watch"
+  },
+  "bodyBatteryStress": {
+    "title": "Body Battery & Stress",
+    "bodyBattery": "Body Battery",
+    "stress": "Stress",
+    "asOf": "At {{time}}",
+    "dayPeak": "The day's peak",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Average for the day",
+    "max": "Max {{value}}",
+    "chart": "Body Battery and stress through the day",
+    "event": {
+      "sleep": "Sleep",
+      "nap": "Nap",
+      "workout": "Workout"
+    },
+    "level": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "band": {
+      "rest": "Rest",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
   },
   "dailyScores": {
     "title": "Daily Scores",

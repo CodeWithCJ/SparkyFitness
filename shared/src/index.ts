@@ -480,6 +480,7 @@ export * from './utils/powerCurve.ts';
 export * from './utils/readiness.ts';
 export * from './utils/dailyStrain.ts';
 export * from './utils/sleepScore.ts';
+export * from './utils/bodyBatteryStress.ts';
 export * from './utils/sleepNightSeries.ts';
 export * from './utils/baselineBand.ts';
 export * from './utils/bedtimeGuidance.ts';

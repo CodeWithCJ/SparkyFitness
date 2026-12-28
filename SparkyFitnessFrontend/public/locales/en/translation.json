@@ -11843,6 +11843,37 @@
       "lastNight": "last night {{value}} {{unit}}"
     }
   },
+  "bodyBatteryStress": {
+    "title": "Body Battery & Stress",
+    "chart": "Body Battery and stress through the day",
+    "hoursMinutes": "{{hours}}h {{minutes}}m",
+    "minutes": "{{minutes}}m",
+    "bodyBattery": "Body Battery",
+    "stress": "Stress",
+    "asOf": "At {{time}}",
+    "dayPeak": "The day's peak",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Average for the day",
+    "max": "Max {{value}}",
+    "factors": "What changed it",
+    "event": {
+      "sleep": "Sleep",
+      "nap": "Nap",
+      "workout": "Workout"
+    },
+    "level": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "band": {
+      "rest": "Rest",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
   "dailyScores": {
     "title": "Daily scores",
     "loadFailed": "Failed to load daily scores.",

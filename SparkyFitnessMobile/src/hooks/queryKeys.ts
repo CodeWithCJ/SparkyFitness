@@ -517,6 +517,11 @@ export const dailyScoresQueryKey = (date: string) =>
 export const dailyScoresRangeQueryKey = (start: string, end: string) =>
   [...dailyScoresRootQueryKey, 'range', start, end] as const;
 
+export const bodyBatteryStressRootQueryKey = ['bodyBatteryStress'] as const;
+
+export const bodyBatteryStressQueryKey = (date: string) =>
+  [...bodyBatteryStressRootQueryKey, date] as const;
+
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
 
