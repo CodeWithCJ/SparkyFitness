@@ -117,7 +117,7 @@ This process is for situations where the SparkyFitness application or its Docker
         # Create database
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
         ```
-        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead, which leaves the database empty for the load. That also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list them; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
+        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead. That leaves in place whatever another role owns in the database, which would then outlast the restore. It also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list both; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
 
         ```bash
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c "
@@ -129,12 +129,26 @@ This process is for situations where the SparkyFitness application or its Docker
            WHERE a.grantee = to_regrole(current_user) AND t.spcowner <> to_regrole(current_user)
              AND pg_has_role(current_user, a.grantor, 'USAGE')
           UNION ALL
+          SELECT 'schema ' || n.nspname FROM pg_namespace n
+           WHERE n.nspowner <> to_regrole(current_user) AND n.nspname NOT LIKE 'pg\_%'
+             AND n.nspname NOT IN ('public', 'information_schema')
+          UNION ALL
+          SELECT 'relation ' || c.oid::regclass FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE c.relowner <> to_regrole(current_user) AND c.relkind NOT IN ('i', 'I', 't')
+             AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e')
+          UNION ALL
+          SELECT 'function ' || p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE p.proowner <> to_regrole(current_user)
+             AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e')
+          UNION ALL
           SELECT 'setting ' || p.parname FROM pg_parameter_acl p, aclexplode(p.paracl) a
            WHERE a.grantee = to_regrole(current_user)
              AND pg_has_role(current_user, a.grantor, 'USAGE')"
         ```
 
-        Ask your database administrator not to change this user's privileges until the load has finished: the check covers only the moment it runs. If it lists anything, stop here and ask your database administrator to restore the backup or to grant those privileges again afterwards. If it lists nothing, clear the database:
+        Ask your database administrator not to change this user's privileges until the load has finished: the check covers only the moment it runs. If it lists anything, stop here and ask your database administrator to restore the backup, or to remove the listed objects and grant the listed privileges again afterwards. If it lists nothing, clear the database:
 
         ```bash
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c 'DROP OWNED BY CURRENT_USER'
