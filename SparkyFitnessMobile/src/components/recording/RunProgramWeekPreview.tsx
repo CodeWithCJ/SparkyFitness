@@ -59,21 +59,27 @@ const RunProgramWeekPreview: React.FC<Props> = ({ program, testID }) => {
                     className="text-text-muted text-xs mt-0.5"
                     testID={testID ? `${testID}-workout-${index}` : undefined}
                   >
-                    {program.activity === 'walk'
-                      ? t('runPrograms.browse.workoutWalk', {
+                    {program.activity === 'ride'
+                      ? t('runPrograms.browse.workoutRide', {
                           number: formatLocalizedNumber(workout.day + 1),
                           total: formatLocalizedNumber(totalMinutes),
-                          effort: formatLocalizedNumber(effortMinutes),
-                          defaultValue:
-                            'Walk {{number}} · {{total}} min, {{effort}} min brisk',
+                          defaultValue: 'Ride {{number}} · {{total}} min',
                         })
-                      : t('runPrograms.browse.workoutRun', {
-                          number: formatLocalizedNumber(workout.day + 1),
-                          total: formatLocalizedNumber(totalMinutes),
-                          effort: formatLocalizedNumber(effortMinutes),
-                          defaultValue:
-                            'Run {{number}} · {{total}} min, {{effort}} min of effort',
-                        })}
+                      : program.activity === 'walk'
+                        ? t('runPrograms.browse.workoutWalk', {
+                            number: formatLocalizedNumber(workout.day + 1),
+                            total: formatLocalizedNumber(totalMinutes),
+                            effort: formatLocalizedNumber(effortMinutes),
+                            defaultValue:
+                              'Walk {{number}} · {{total}} min, {{effort}} min brisk',
+                          })
+                        : t('runPrograms.browse.workoutRun', {
+                            number: formatLocalizedNumber(workout.day + 1),
+                            total: formatLocalizedNumber(totalMinutes),
+                            effort: formatLocalizedNumber(effortMinutes),
+                            defaultValue:
+                              'Run {{number}} · {{total}} min, {{effort}} min of effort',
+                          })}
                   </Text>
                 )
               )}

@@ -81,6 +81,10 @@ jobs:
               # schemaParity compares these with the migrated tables.
               - 'shared/src/schemas/database/**'
               - 'shared/src/index.ts'
+              - 'SparkyFitnessServer/models/recoveryV4MorningRepository.ts'
+              - 'SparkyFitnessServer/models/recoveryV4Repository.ts'
+              - 'SparkyFitnessServer/models/syncedDataRepository.ts'
+              - 'SparkyFitnessServer/services/measurementService.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/db/grantPermissions.ts'
               - 'SparkyFitnessServer/utils/dbMigrations.ts'
@@ -427,6 +431,7 @@ jobs:
       - name: Run the database tests
         run: |
           pnpm run test:db
+          REQUIRE_RECOVERY_TEST_DB=1 pnpm run test:db tests/sleepImportFreshness.integration.test.ts
           # Initialization reapplies policies, so run it after the other database tests.
           RUN_DATABASE_INITIALIZATION_TEST=1 pnpm run test:db tests/initializeDatabase.integration.test.ts
         env:

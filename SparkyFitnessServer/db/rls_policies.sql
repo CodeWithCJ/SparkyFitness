@@ -133,6 +133,7 @@ BEGIN
     'workout_preset_exercises',
     'workout_presets',
     'sleep_entries',
+    'recovery_v4_morning_snapshots',
     'sleep_entry_stages',
     'fasting_logs',
     'user_custom_nutrients',
@@ -778,6 +779,15 @@ SELECT create_owner_policy('coach_profile');
 SELECT create_owner_policy('user_coaches');
 SELECT create_owner_policy('coach_nudges');
 
+-- Fixed mornings are private and cannot be updated. The owner can purge
+-- imported data by source. Account deletion cascades through the foreign key.
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT TO PUBLIC
+WITH CHECK (user_id = authenticated_user_id() AND user_id = current_user_id());
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE TO PUBLIC
+USING (user_id = authenticated_user_id() AND user_id = current_user_id());
+
 -- Profiles: delegates can read (with any meaningful permission) but only owner can write.
 -- Delegates do not need to modify another user's profile to manage their diary.
 CREATE POLICY select_policy ON public.profiles FOR SELECT TO PUBLIC USING (has_profile_read_access(id));
@@ -799,6 +809,7 @@ CREATE POLICY modify_policy ON public.profiles FOR ALL TO PUBLIC USING (authenti
 -- use_move_ring_active_calories inherits the existing preference read/write rules.
 -- default_temperature_unit inherits the existing preference read/write rules.
 -- running_critical_power_watts inherits the existing preference read/write rules.
+-- cycling_ftp_watts inherits the existing preference read/write rules.
 -- oral_care_daily_target and oral_care_target_seconds inherit the existing preference read/write rules.
 -- bac_distribution_formula, bac_elimination_rate and bac_display_unit inherit the existing preference read/write rules.
 -- feature_choices (optional features per platform, #3487) inherits the existing preference read/write rules.

@@ -23,6 +23,9 @@ jest.mock('../../src/hooks/useCompare', () => ({
   useCompare: (...args: unknown[]) => mockUseCompare(...args),
   useCompareSince: (...args: unknown[]) => mockUseCompareSince(...args),
 }));
+jest.mock('../../src/hooks/useInsights', () => ({
+  useInsights: () => ({ data: undefined }),
+}));
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));
