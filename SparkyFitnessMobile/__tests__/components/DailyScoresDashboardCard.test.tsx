@@ -151,6 +151,36 @@ describe('DailyScoresView', () => {
     expect(screen.queryByText('40 pts')).toBeNull();
   });
 
+  it('keeps the capped 7-night score on its own assessment scale', () => {
+    const { recovery } = scores();
+    render(
+      <DailyScoresView
+        scores={scores({
+          recovery: {
+            ...recovery,
+            score: 69,
+            readiness: {
+              ...recovery.readiness,
+              score: 69,
+              level: 'moderate',
+              warnings: ['respiration'],
+            },
+          },
+        })}
+        morning={legacyMorning}
+      />
+    );
+
+    const card = screen.getByTestId('daily-score-card-recovery');
+    expect(within(card).getByText('7-night recovery')).toBeTruthy();
+    expect(within(card).getByText('69')).toBeTruthy();
+    expect(within(card).getByText('Moderate 7-night score')).toBeTruthy();
+    expect(within(card).queryByText(/^[1-5]\/5$/)).toBeNull();
+    expect(card).toHaveAccessibilityValue({
+      text: '69 out of 100, Moderate 7-night score',
+    });
+  });
+
   it('opens the detail screen when tapped', () => {
     const onPressDetails = jest.fn();
     render(
@@ -639,15 +669,81 @@ describe('DailyScoresView', () => {
     expect(screen.getByText('Above usual range')).toBeTruthy();
   });
 
-  it('reports a morning request failure without substituting the weekly score', () => {
+  it('shows the labelled 7-night score when the morning request fails', () => {
     render(
       <DailyScoresView
         scores={scores()}
         morning={{ ...legacyMorning, isUnsupported: false, isError: true }}
       />
     );
+    const card = within(screen.getByTestId('daily-score-card-recovery'));
+    expect(card.getByText('7-night recovery')).toBeTruthy();
+    expect(card.getByText('72')).toBeTruthy();
+    expect(card.getByText('High 7-night score')).toBeTruthy();
+    expect(card.queryByText('Morning recovery')).toBeNull();
+  });
+
+  it('does not infer missing biometrics when refreshing a pending morning fails', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          isError: true,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: null,
+              status: 'noData',
+              source: null,
+              missing: [],
+              morning: { state: 'provisional', score: null, fixedAt: null },
+            },
+          ],
+        }}
+      />
+    );
+    expect(screen.getByText('7-night recovery')).toBeTruthy();
+    expect(screen.getByText('72')).toBeTruthy();
+    expect(
+      screen.queryByText('Morning recovery needs HRV and resting heart rate.')
+    ).toBeNull();
+  });
+
+  it('reports a morning request failure when neither score is available', () => {
+    const { recovery } = scores();
+    render(
+      <DailyScoresView
+        scores={scores({ recovery: { ...recovery, score: null } })}
+        morning={{ ...legacyMorning, isUnsupported: false, isError: true }}
+      />
+    );
     expect(screen.getByText('Morning recovery unavailable')).toBeTruthy();
-    expect(screen.queryByText('72')).toBeNull();
+    expect(screen.queryByText('7-night recovery')).toBeNull();
+  });
+
+  it('keeps a cached morning score if its refresh fails', () => {
+    render(
+      <DailyScoresView
+        scores={scores()}
+        morning={{
+          ...legacyMorning,
+          isUnsupported: false,
+          isError: true,
+          rows: [
+            {
+              date: '2026-11-02',
+              score: 81,
+              morning: { state: 'fixed', score: 81, fixedAt: null },
+            },
+          ],
+        }}
+      />
+    );
+    const card = within(screen.getByTestId('daily-score-card-recovery'));
+    expect(card.getByText('81')).toBeTruthy();
+    expect(card.queryByText('7-night recovery')).toBeNull();
   });
 
   it('labels the sleep assessment when Sparky supplies the score', () => {

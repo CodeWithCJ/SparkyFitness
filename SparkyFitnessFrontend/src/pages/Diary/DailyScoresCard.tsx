@@ -87,6 +87,7 @@ interface ScoreCardProps {
   heading: string;
   metrics: ScoreMetric[];
   shortTitle?: string;
+  showStage: boolean;
   onOpen: MouseEventHandler<HTMLButtonElement>;
 }
 
@@ -101,11 +102,12 @@ const ScoreColumn = ({
   heading,
   metrics,
   shortTitle,
+  showStage,
   onOpen,
 }: ScoreCardProps) => {
   const { t, i18n } = useTranslation();
   const colors = SCORE_TONES[tone];
-  const stage = dailyScoreStage(value, tone);
+  const stage = showStage ? dailyScoreStage(value, tone) : null;
   const formatStage = new Intl.NumberFormat(i18n?.language);
   const stageText =
     stage === null
@@ -384,7 +386,11 @@ export const DailyScoresView = ({
   const showMorning =
     morningRecovery != null &&
     !morningRecovery.future &&
-    !(morningRecovery.useWeeklyIfAvailable && recovery.score !== null);
+    !(
+      recovery.score !== null &&
+      (morningRecovery.useWeeklyIfAvailable ||
+        (morningRecovery.failed && morningRecovery.score === null))
+    );
   const sleepMinutes = morningRecovery?.inputs?.sleepMinutes;
   const rw = recoveryWords(t, recovery);
   const sw = strainWords(t, strain);
@@ -425,11 +431,7 @@ export const DailyScoresView = ({
         ? t('dailyScores.morningRecovery.title', 'Morning recovery')
         : t('dailyScores.recovery', 'Recovery'),
       value: showMorning ? morningRecovery.score : recovery.score,
-      label: showMorning
-        ? morningLabel()
-        : recovery.score === null
-          ? rw.label
-          : morningRecoveryAssessment(t, recovery.score),
+      label: showMorning ? morningLabel() : rw.label,
       qualifier: showMorning
         ? morningRecovery.state === 'provisional' &&
           morningRecovery.score !== null
@@ -526,6 +528,7 @@ export const DailyScoresView = ({
               label={c.label}
               shortLabel={c.shortLabel}
               qualifier={c.qualifier}
+              showStage={c.tone !== 'recovery' || showMorning}
               heading={c.heading}
               metrics={c.metrics}
               shortTitle={
@@ -575,14 +578,12 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
   const { data, isLoading, isError } = useDailyScores(date, userId);
-  const hasMorning = date <= todayInZone(timezone);
-  const morning = useRecoveryV4(
-    date,
-    7,
-    userId,
-    Boolean(data) && hasMorning,
-    true
-  );
+  const today = todayInZone(timezone);
+  const hasMorning = date <= today;
+  const morning = useRecoveryV4(date, 7, userId, Boolean(data) && hasMorning, {
+    watchMorning: date === today,
+    hasWeeklyScore: data?.recovery.score != null,
+  });
   const overnight = morning.data?.rows.find((row) => row.date === date);
   const state = overnight?.morning?.state;
   const value =

@@ -38,7 +38,7 @@ export interface RecoveryV4NightObservation extends NativeRecoveryNight {
   wakeAt: Date;
   sleepChangedAt: Date | null;
   stagesOverflowed?: boolean;
-  sleepProvenance?: { entryIds: string[]; start: Date; end: Date };
+  sleepEntryIds?: string[];
   daily?: HealthKitDailyVitals;
 }
 
@@ -426,11 +426,7 @@ export function prepareRecoveryV4Nights(
       wakeAt: row.wake_time,
       sleepChangedAt: row.changed_at ?? null,
       ...(overflowDates.has(row.date) && { stagesOverflowed: true }),
-      sleepProvenance: {
-        entryIds: row.entryIds,
-        start: row.bedtime,
-        end: row.wake_time,
-      },
+      sleepEntryIds: row.entryIds,
       wrist: healthKitWristTemperature(wristByDay.get(row.date), row),
       resp: row.resp,
       spo2: row.spo2,

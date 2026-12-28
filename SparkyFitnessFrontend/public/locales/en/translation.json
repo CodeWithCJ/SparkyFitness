@@ -11917,6 +11917,11 @@
       }
     },
     "weeklyRecovery": {
+      "level": {
+        "high": "High",
+        "moderate": "Moderate",
+        "low": "Low"
+      },
       "title": "Recovery over the last 7 nights",
       "description": "This compares the last seven nights with your usual range. It provides context for your morning score.",
       "outOf100": "Seven-night score · out of 100",

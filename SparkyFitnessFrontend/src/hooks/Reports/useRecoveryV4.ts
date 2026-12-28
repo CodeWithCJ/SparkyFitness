@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { morningNeedsSevenNightFallback } from '@workspace/shared';
 import { reportKeys } from '@/api/keys/reports';
 import {
   getLatestAppleHealthNight,
@@ -12,7 +13,7 @@ export function useRecoveryV4(
   days: 7 | 30 | 90,
   userId: string | null | undefined,
   enabled: boolean,
-  watchMorning = false
+  { watchMorning = false, hasWeeklyScore = false } = {}
 ) {
   return useQuery({
     queryKey: [
@@ -26,9 +27,18 @@ export function useRecoveryV4(
     enabled,
     refetchInterval: (query) => {
       const current = query.state.data?.rows.find((row) => row.date === end);
-      return watchMorning && current?.morning?.state === 'provisional'
-        ? 60_000
-        : false;
+      if (!watchMorning || current?.morning?.state !== 'provisional') {
+        return false;
+      }
+      if (
+        hasWeeklyScore &&
+        current.score == null &&
+        (query.state.status === 'error' ||
+          morningNeedsSevenNightFallback(current, current.score))
+      ) {
+        return false;
+      }
+      return 300_000;
     },
   });
 }

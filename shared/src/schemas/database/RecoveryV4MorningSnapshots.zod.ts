@@ -49,8 +49,6 @@ export const recoveryV4MorningSnapshotsSchema = z.object({
   snapshot: recoveryV4MorningSnapshotPointSchema,
   finalized_at: z.date(),
   sleep_entry_ids: z.array(z.uuid()),
-  sleep_start: z.date().nullable(),
-  sleep_end: z.date().nullable(),
 });
 
 export type RecoveryV4MorningSnapshot = z.infer<

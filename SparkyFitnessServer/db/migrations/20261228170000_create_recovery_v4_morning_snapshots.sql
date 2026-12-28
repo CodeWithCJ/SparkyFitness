@@ -21,9 +21,7 @@ CREATE TABLE IF NOT EXISTS public.recovery_v4_morning_snapshots (
 );
 
 ALTER TABLE public.recovery_v4_morning_snapshots
-    ADD COLUMN IF NOT EXISTS sleep_entry_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[],
-    ADD COLUMN IF NOT EXISTS sleep_start timestamptz,
-    ADD COLUMN IF NOT EXISTS sleep_end timestamptz;
+    ADD COLUMN IF NOT EXISTS sleep_entry_ids uuid[] NOT NULL DEFAULT ARRAY[]::uuid[];
 
 -- Only an explicit diary deletion invalidates a saved reading. Some
 -- integrations replace sleep rows during a normal sync. The trigger runs

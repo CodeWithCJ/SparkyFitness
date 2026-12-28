@@ -26,7 +26,6 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
   DAILY_SCORE_COLOR_VARS,
-  morningRecoveryAssessment,
   morningRecoveryScore,
   morningFallbackReason,
   morningRecoverySubLabel,
@@ -100,9 +99,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       color: recoveryColor,
       surface: 'bg-daily-score-recovery-surface',
       sub: useLegacyRecovery
-        ? recovery.score === null
-          ? recoverySubLabel(t, recovery)
-          : morningRecoveryAssessment(t, recovery.score)
+        ? recoverySubLabel(t, recovery)
         : morningDay?.morning.state === 'provisional' && morningScore !== null
           ? t('dailyScores.morningProvisionalAssessment', {
               defaultValue: '{{assessment}} · Provisional',
@@ -164,7 +161,10 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       <View className={inline ? 'flex-row gap-1' : 'gap-1'}>
         {cards.map((card) => {
           const source = card.key === 'sleep' ? sleepSource : null;
-          const stage = dailyScoreStage(card.value, card.key);
+          const stage =
+            card.key === 'recovery' && useLegacyRecovery
+              ? null
+              : dailyScoreStage(card.value, card.key);
           const stageText =
             stage === null
               ? ''
@@ -194,10 +194,17 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
                 text:
                   card.value === null
                     ? card.sub
-                    : `${t('dailyScores.scoreOutOf100', {
-                        defaultValue: '{{score}} out of 100',
-                        score: formatLocalizedNumber(Math.round(card.value)),
-                      })}, ${card.sub}, ${stageDescription}${source ? `, ${source}` : ''}`,
+                    : [
+                        t('dailyScores.scoreOutOf100', {
+                          defaultValue: '{{score}} out of 100',
+                          score: formatLocalizedNumber(Math.round(card.value)),
+                        }),
+                        card.sub,
+                        stageDescription,
+                        source,
+                      ]
+                        .filter(Boolean)
+                        .join(', '),
               }}
               className={`min-h-11 min-w-0 rounded-xl border border-border-subtle px-1.5 py-2.5 ${card.surface} ${inline ? 'flex-1' : ''}`}
             >

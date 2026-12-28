@@ -159,11 +159,20 @@ describe('Recovery V4 morning results', () => {
   });
 
   it('preserves a real zero and its inputs after a new sync changes the report', async () => {
+    const sleepEntryIds = ['11111111-2222-4333-8444-555555555555'];
+    mockNights[0]!.sleepEntryIds = sleepEntryIds;
     expect(await finalizeNativeRecoveryV4(owner, today)).toEqual({
       state: 'fixed',
       readyAt: null,
     });
     expect(savedPoint?.score).toBe(0);
+    expect(saveRecoveryV4Morning).toHaveBeenCalledWith(
+      owner,
+      savedPoint,
+      'revision-before-calculation',
+      'Europe/Berlin',
+      sleepEntryIds
+    );
     expect(savedPoint?.nightInputs).toMatchObject({
       hrv: 15,
       rhr: 65,

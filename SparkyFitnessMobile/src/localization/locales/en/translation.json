@@ -1463,6 +1463,9 @@
     "batteryNote": "Enabling many health metrics may increase battery usage. Each enabled metric allows the app to wake in the background when new data is available.",
     "serverUpdateRequired": "Update your server",
     "writeTitle": "Write to {{store}}",
+    "writeSummaryAndroid": "Sends data you log in SparkyFitness to Health Connect. Some duplicate checks need the app to be open unless you allow background reads.",
+    "writeOnlyTitle": "Duplicate entries are possible",
+    "writeOnlyMessage": "SparkyFitness can write {{metric}} to Health Connect. Allow read access too so it can check for entries from other apps.",
     "writeSummary": "Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.",
     "removeFrom": "Remove from {{store}}",
     "allTime": "All time",
@@ -1687,6 +1690,7 @@
       "partial": "Partially removed",
       "partialMessage": "Some records couldn't be deleted from {{store}}.",
       "errorMessage": "Could not remove data from {{store}}.",
+      "rangeNotice": "Removing records does not disable synchronization. Records may be exported again during a future sync.",
       "confirmTitle": "Remove all {{store}} data",
       "confirmMessage": "Delete every nutrition and hydration record SparkyFitness wrote to {{store}}, and turn writeback off? Your SparkyFitness diary and records from other apps are not affected.",
       "confirmMessageAll": "Delete every record SparkyFitness wrote to {{store}} (nutrition, hydration, workouts and the rest), and turn writeback off? Your SparkyFitness diary and records from other apps are not affected."

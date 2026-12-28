@@ -185,7 +185,7 @@ export async function finalizeNativeRecoveryV4(userId: string, date: string) {
       snapshot,
       revision,
       timeZone,
-      night?.sleepProvenance
+      night?.sleepEntryIds
     )) ||
     (await getRecoveryV4Mornings(userId, date, date)).length
   ) {

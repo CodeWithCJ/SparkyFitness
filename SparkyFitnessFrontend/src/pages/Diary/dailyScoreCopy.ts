@@ -73,7 +73,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     case 'high':
       return {
         chip: t('dailyScores.chip.ready', 'Ready'),
-        label: t('dailyScores.recoveryWords.high', 'Ready to go'),
+        label: t('dailyScores.weeklyRecovery.level.high', 'High'),
         tagline: t(
           'dailyScores.recoveryWords.highTagline',
           'A strong foundation for your day.'
@@ -82,7 +82,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     case 'moderate':
       return {
         chip: t('dailyScores.chip.steady', 'Steady'),
-        label: t('dailyScores.recoveryWords.moderate', 'Steady'),
+        label: t('dailyScores.weeklyRecovery.level.moderate', 'Moderate'),
         tagline: t(
           'dailyScores.recoveryWords.moderateTagline',
           'Fine for a normal day, not your hardest.'
@@ -91,7 +91,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     default:
       return {
         chip: t('dailyScores.chip.easy', 'Take it easy'),
-        label: t('dailyScores.recoveryWords.low', 'Take it easy'),
+        label: t('dailyScores.weeklyRecovery.level.low', 'Low'),
         tagline: t(
           'dailyScores.recoveryWords.lowTagline',
           'A lighter day looks like the better call.'

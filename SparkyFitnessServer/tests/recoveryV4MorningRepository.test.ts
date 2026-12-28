@@ -16,6 +16,7 @@ import {
 
 const user = 'aaaabbbb-cccc-4ddd-8eee-ffff00001111';
 const date = '2024-02-29';
+const sleepEntryIds = ['11111111-2222-4333-8444-555555555555'];
 const point: FixedRecoveryV4Point = {
   date,
   score: 0,
@@ -61,7 +62,7 @@ it('guards the insert with the same sleep and stage revision used before calcula
     .mockResolvedValueOnce({ rowCount: 0 })
     .mockResolvedValueOnce({ command: 'COMMIT' });
   await expect(
-    saveRecoveryV4Morning(user, point, revision, 'UTC')
+    saveRecoveryV4Morning(user, point, revision, 'UTC', sleepEntryIds)
   ).resolves.toBe(false);
   expect(query.mock.calls[1]?.[0]).toBe('BEGIN');
   expect(query.mock.calls[2]).toEqual([
@@ -84,9 +85,7 @@ it('guards the insert with the same sleep and stage revision used before calcula
     JSON.stringify(point),
     revision,
     'UTC',
-    [],
-    null,
-    null,
+    sleepEntryIds,
   ]);
   expect(query.mock.calls[4]?.[0]).toBe('COMMIT');
   expect(release).toHaveBeenCalledTimes(2);

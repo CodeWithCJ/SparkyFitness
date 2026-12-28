@@ -38,7 +38,7 @@ The score is provisional while sleep data syncs. The server can fix it at least 
 
 ## Recovery over the last 7 nights
 
-This trend appears in the recovery details and exercise reports. When a seven-night score is available, the overview labels it as a fallback on older servers, while Morning Recovery is learning, or when the synced night lacks HRV or resting heart rate. While sleep data is still syncing, the morning card can show that it is awaiting data.
+This trend appears in the recovery details and exercise reports. The overview labels the seven-night score when it stands in for Morning Recovery on older servers, during baseline learning, when the synced night lacks HRV or resting heart rate, or when the morning score cannot load. The seven-night score uses its own Low, Moderate and High ratings. While sleep data is still syncing, the morning card can show that it is awaiting data.
 
 | Part | Weight | Judged against |
 | --- | --- | --- |

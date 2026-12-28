@@ -124,6 +124,29 @@ describe('DailyScoresDetailScreen', () => {
     expect(screen.getByText(/does not rule out illness/)).toBeTruthy();
   });
 
+  it('opens the seven-night calculation when the morning request fails', () => {
+    jest.mocked(useMorningRecovery).mockReturnValue({
+      rows: undefined,
+      isLoading: false,
+      isError: true,
+      isFuture: false,
+      isUnsupported: false,
+    });
+
+    render(
+      <DailyScoresDetailScreen
+        {...props}
+        route={{ ...props.route, params: { date: '2026-11-02' } }}
+      />
+    );
+
+    expect(screen.getByRole('tab', { name: '7-night recovery' })).toBeTruthy();
+    expect(screen.getByText('97')).toBeTruthy();
+    expect(screen.getByText('High 7-night score')).toBeTruthy();
+    expect(screen.queryByText('Morning recovery unavailable')).toBeNull();
+    expect(useDailyScoresRange).toHaveBeenLastCalledWith('2026-11-02', 7, true);
+  });
+
   it('shows morning recovery and keeps the seven-night calculation collapsed', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       isLoading: false,

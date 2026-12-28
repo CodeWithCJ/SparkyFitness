@@ -439,15 +439,8 @@ describe.skipIf(!ready)('sleep import freshness (PostgreSQL)', () => {
           };
           await db.query(
             `INSERT INTO public.recovery_v4_morning_snapshots
-            (user_id, wake_date, snapshot, sleep_entry_ids, sleep_start, sleep_end) VALUES ($1, $2, $3, $4, $5, $6)`,
-            [
-              owner,
-              date,
-              snapshot,
-              ids,
-              `${addDays(date, -1)}T22:00:00Z`,
-              `${date}T06:00:00Z`,
-            ]
+            (user_id, wake_date, snapshot, sleep_entry_ids) VALUES ($1, $2, $3, $4)`,
+            [owner, date, snapshot, ids]
           );
         }
         const nap = await db.query<{ id: string }>(

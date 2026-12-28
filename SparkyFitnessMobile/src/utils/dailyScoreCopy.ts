@@ -19,25 +19,26 @@ export function morningRecoveryScore(day?: MorningRecoveryDay) {
   return day.morning.state === 'historical' ? day.score : day.morning.score;
 }
 
-/** An incomplete morning should not hide a weekly score that already exists. */
+/** An incomplete or failed morning request can fall back to an available weekly score. */
 export function shouldShowWeeklyRecovery(
   weeklyScore: number | null,
   morningDay: MorningRecoveryDay | undefined,
-  query: { isFuture: boolean; isUnsupported: boolean }
+  query: { isFuture: boolean; isUnsupported: boolean; isError: boolean }
 ): boolean {
+  const morningScore = morningRecoveryScore(morningDay);
   return (
     query.isFuture ||
     query.isUnsupported ||
     (weeklyScore !== null &&
-      morningNeedsSevenNightFallback(
-        morningDay,
-        morningRecoveryScore(morningDay)
-      ))
+      ((query.isError && morningScore === null) ||
+        morningNeedsSevenNightFallback(morningDay, morningScore)))
   );
 }
 
 export function morningFallbackReason(t: TFunction, day?: MorningRecoveryDay) {
-  if (!day) return undefined;
+  if (!day || !morningNeedsSevenNightFallback(day, morningRecoveryScore(day))) {
+    return undefined;
+  }
   return day.status === 'learning'
     ? t('dailyScores.morningFallbackLearning', {
         defaultValue: 'Morning recovery is still building your baseline.',

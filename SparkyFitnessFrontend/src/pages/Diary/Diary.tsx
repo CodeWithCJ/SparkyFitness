@@ -478,7 +478,7 @@ const Diary = () => {
     7,
     activeUserId,
     Boolean(dailyScoresData) && !hasDayScores && selectedDate <= today,
-    selectedDate === today
+    { watchMorning: selectedDate === today }
   );
   const recoveryOnlyDay = recoveryOnlyData?.rows.find(
     (day) => day.date === selectedDate

@@ -39,7 +39,9 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
   const [range, setRange] = useState<(typeof windows)[number]>(7);
   const today = todayInZone(timezone);
   const eligible = end <= today;
-  const recent = useRecoveryV4(end, 7, userId, eligible, end === today);
+  const recent = useRecoveryV4(end, 7, userId, eligible, {
+    watchMorning: end === today,
+  });
   // Keep the other range caches subscribed without fetching until selected.
   const month = useRecoveryV4(end, 30, userId, eligible && range === 30);
   const quarter = useRecoveryV4(end, 90, userId, eligible && range === 90);
