@@ -67,6 +67,7 @@ interface LapDto {
   maxSpeed?: number;
   averageHR?: number;
   maxHR?: number;
+  averagePower?: number;
   averageRunCadence?: number;
   maxRunCadence?: number;
   calories?: number;
@@ -223,6 +224,7 @@ function buildRecordMetrics(
   let hasElevation = false;
   let hasCadence = false;
   let hasPosition = false;
+  let hasPower = false;
   for (const record of records) {
     if (record.heartRate !== undefined) hasHeartRate = true;
     if (record.distance !== undefined) hasDistance = true;
@@ -231,6 +233,7 @@ function buildRecordMetrics(
     if (record.enhancedAltitude !== undefined || record.altitude !== undefined)
       hasElevation = true;
     if (record.cadence !== undefined) hasCadence = true;
+    if (typeof record.power === 'number') hasPower = true;
     if (record.positionLat !== undefined && record.positionLong !== undefined)
       hasPosition = true;
   }
@@ -253,6 +256,7 @@ function buildRecordMetrics(
   if (hasSpeed) addDescriptor('directSpeed');
   if (hasElevation) addDescriptor('directElevation');
   if (hasCadence) addDescriptor('directDoubleCadence');
+  if (hasPower) addDescriptor('directPower');
 
   const activityDetailMetrics: { metrics: (number | null)[] }[] = [];
   const polyline: { lat: number; lon: number }[] = [];
@@ -282,6 +286,8 @@ function buildRecordMetrics(
               cadenceMultiplier
           : null
       );
+    if (hasPower)
+      metrics.push(typeof record.power === 'number' ? record.power : null);
     activityDetailMetrics.push({ metrics });
     if (hasRecordPosition) {
       polyline.push({
@@ -317,6 +323,7 @@ function buildLapDtos(laps: LapMesg[], cadenceMultiplier: number): LapDto[] {
     if (maxSpeed !== undefined) dto.maxSpeed = maxSpeed;
     if (lap.avgHeartRate !== undefined) dto.averageHR = lap.avgHeartRate;
     if (lap.maxHeartRate !== undefined) dto.maxHR = lap.maxHeartRate;
+    if (typeof lap.avgPower === 'number') dto.averagePower = lap.avgPower;
     if (lap.avgCadence !== undefined)
       dto.averageRunCadence = lap.avgCadence * cadenceMultiplier;
     if (lap.maxCadence !== undefined)
@@ -774,6 +781,15 @@ function transformFitActivity(
   if (session.avgHeartRate !== undefined)
     activity.averageHR = session.avgHeartRate;
   if (session.maxHeartRate !== undefined) activity.maxHR = session.maxHeartRate;
+  if (typeof session.avgPower === 'number') {
+    activity.avgPower = session.avgPower;
+  }
+  if (typeof session.maxPower === 'number') {
+    activity.maxPower = session.maxPower;
+  }
+  if (typeof session.normalizedPower === 'number') {
+    activity.normPower = session.normalizedPower;
+  }
   if (averageSpeed !== undefined) activity.averageSpeed = averageSpeed;
   const maxSpeed = session.enhancedMaxSpeed ?? session.maxSpeed;
   if (maxSpeed !== undefined) activity.maxSpeed = maxSpeed;

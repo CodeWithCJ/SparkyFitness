@@ -11,6 +11,7 @@ import {
 } from '../schemas/api/TrainingCalendar.api.zod.ts';
 import type { ActivitySport } from './activitySport.ts';
 import { projectRuns, type ProgramSchedule } from './runProgramSchedule.ts';
+import { byProgramActivity, type ProgramActivity } from './runPrograms.ts';
 import { addDays, compareDays, dayOfWeek, daysBetween } from './timezone.ts';
 import { weekStartOf } from './trainingConsistency.ts';
 import { FALLBACK_MAX_HR, percentMaxFloors } from './heartRateZones.ts';
@@ -565,7 +566,7 @@ function nextMonth(month: string): string {
 export interface ProgramPlanInput {
   programId: string;
   /** What the program's workouts are recorded as. */
-  activity: 'run' | 'walk';
+  activity: ProgramActivity;
   enabled: boolean;
   total: number;
   /** Index of the next workout due. */
@@ -599,8 +600,11 @@ export function programSlots(
   end: string
 ): PlanSlot[] {
   const { schedule } = input;
-  const sport: LoadSportGroup =
-    input.activity === 'walk' ? 'walking' : 'running';
+  const sport = byProgramActivity<LoadSportGroup>(input.activity, {
+    run: 'running',
+    walk: 'walking',
+    ride: 'cycling',
+  });
   const slot = (index: number, day: string): PlanSlot => ({
     id: `runProgram:${day}:${index}`,
     day,
