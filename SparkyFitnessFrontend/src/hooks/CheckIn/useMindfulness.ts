@@ -10,6 +10,7 @@ import {
   deleteBreathingPattern,
 } from '@/api/CheckIn/mindfulnessService';
 import { mindfulnessKeys } from '@/api/keys/checkin';
+import { startedOn } from '@/utils/queryOwner';
 import type {
   BreathingPatternResponse,
   BreathingPatternsResponse,
@@ -86,7 +87,10 @@ export const useSaveBreathingPatternMutation = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: SaveBreathingPatternBody) => saveBreathingPattern(data),
-    onSuccess: (saved) => {
+    onMutate: () => startedOn(queryClient, mindfulnessKeys.breathingPatterns()),
+    onSuccess: (saved, _data, started) => {
+      // A save made for a profile no longer on screen is not shown on this one.
+      if (!started?.isCurrent()) return;
       // The saved pattern joins the list now, so choosing it does not depend on
       // the refresh below succeeding.
       queryClient.setQueryData<BreathingPatternsResponse>(

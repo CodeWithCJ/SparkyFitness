@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { accountGeneration } from '../offline/accountGeneration';
 import type {
   BreathingPatternResponse,
   BreathingPatternsResponse,
@@ -29,7 +30,10 @@ export function useBreathingPatterns({ enabled }: { enabled: boolean }) {
 
   const saveMutation = useMutation({
     mutationFn: saveBreathingPattern,
-    onSuccess: (saved: BreathingPatternResponse) => {
+    onMutate: () => ({ startedUnder: accountGeneration() }),
+    onSuccess: (saved: BreathingPatternResponse, _data, context) => {
+      // A save made under an account that has gone is not shown on this one.
+      if (context?.startedUnder !== accountGeneration()) return;
       // The saved pattern joins the list now, so choosing it does not depend on
       // the refresh succeeding.
       queryClient.setQueryData<BreathingPatternsResponse>(
