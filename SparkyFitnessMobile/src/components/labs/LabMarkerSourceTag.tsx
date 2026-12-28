@@ -20,13 +20,15 @@ const LabMarkerSourceTag: React.FC<{ target: LabImportRow['target'] }> = ({
         : t('labs.import.newMarker', { defaultValue: 'New marker' });
   return (
     <View
+      // A Standard Border fill stands out both on a card and on a raised
+      // control, such as the marker picker trigger.
       className={`px-2 py-0.5 rounded-md ${
-        source === 'new' ? 'bg-accent-primary/10' : 'bg-raised'
+        source === 'new' ? 'bg-accent-primary/10' : 'bg-border'
       }`}
     >
       <Text
         className={`text-[10px] font-semibold uppercase ${
-          source === 'new' ? 'text-accent-primary' : 'text-text-muted'
+          source === 'new' ? 'text-accent-primary' : 'text-text-secondary'
         }`}
       >
         {label}
