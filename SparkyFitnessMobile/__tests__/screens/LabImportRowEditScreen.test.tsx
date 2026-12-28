@@ -1,0 +1,142 @@
+import React from 'react';
+import { fireEvent, render } from '@testing-library/react-native';
+import LabImportRowEditScreen from '../../src/screens/LabImportRowEditScreen';
+import { planLabImport } from '../../src/utils/labReportImport';
+
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock('../../src/hooks/useScreenHeader', () => ({
+  useScreenHeader: () => null,
+}));
+jest.mock('../../src/services/nativeTabBarPreference', () => ({
+  useNativeIOSHeadersActive: () => false,
+}));
+jest.mock('../../src/components/FormScreenChrome', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    FooterSaveBar: ({
+      onPress,
+      disabled,
+    }: {
+      onPress: () => void;
+      disabled?: boolean;
+    }) => (
+      <Pressable
+        onPress={onPress}
+        disabled={disabled}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !!disabled }}
+      >
+        <Text>done-bar</Text>
+      </Pressable>
+    ),
+  };
+});
+jest.mock('../../src/hooks/useLabResults', () => ({
+  useLabMarkers: () => ({ markers: [] }),
+}));
+jest.mock('../../src/hooks/useProfile', () => ({
+  useProfile: () => ({ profile: { gender: 'male' } }),
+}));
+
+const [row] = planLabImport(
+  [
+    {
+      name: 'Fasting Glucose (飯前血糖)',
+      value: 95,
+      unit: 'mg/dL',
+      ref_low: null,
+      ref_high: null,
+      marker_key: null,
+    },
+  ],
+  [],
+  {},
+  'male'
+);
+
+const popTo = jest.fn();
+const navigation = { goBack: jest.fn(), popTo } as never;
+
+const renderScreen = () =>
+  render(
+    <LabImportRowEditScreen
+      navigation={navigation}
+      route={{ params: { row: row!, edit: {}, value: '95' } } as never}
+    />
+  );
+
+describe('LabImportRowEditScreen', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('moves the result to a built-in marker and fills in its range', () => {
+    const { getByLabelText, getByText, getByDisplayValue } = renderScreen();
+    expect(getByText('New marker')).toBeTruthy();
+
+    fireEvent.press(
+      getByLabelText('Change the marker, now Fasting Glucose (飯前血糖)')
+    );
+    fireEvent.changeText(
+      getByLabelText('Search markers (HbA1c, LDL, ...)'),
+      'glucose'
+    );
+    fireEvent.press(getByText('Fasting Glucose'));
+
+    expect(getByText('Built-in')).toBeTruthy();
+    expect(getByDisplayValue('70')).toBeTruthy();
+    expect(getByDisplayValue('99')).toBeTruthy();
+
+    fireEvent.press(getByText('done-bar'));
+    expect(popTo).toHaveBeenCalledWith(
+      'LabReportImport',
+      {
+        rowEdit: {
+          key: '0',
+          edit: { marker: { kind: 'builtin', key: 'fasting_glucose' } },
+          value: '95',
+        },
+      },
+      { merge: true }
+    );
+  });
+
+  it('hands back a typed unit and range', () => {
+    const { getByLabelText, getByText } = renderScreen();
+
+    fireEvent.changeText(getByLabelText('Unit'), 'mmol/L');
+    fireEvent.changeText(getByLabelText('Low'), '3,9');
+    fireEvent.changeText(getByLabelText('High'), '5.5');
+    fireEvent.press(getByText('done-bar'));
+
+    expect(popTo).toHaveBeenCalledWith(
+      'LabReportImport',
+      {
+        rowEdit: {
+          key: '0',
+          edit: { unit: 'mmol/L', range: { low: 3.9, high: 5.5 } },
+          value: '95',
+        },
+      },
+      { merge: true }
+    );
+  });
+
+  it('does not hand back a range that runs backwards or a value that is not a number', () => {
+    const { getByLabelText, getByText } = renderScreen();
+
+    fireEvent.changeText(getByLabelText('Low'), '9');
+    fireEvent.changeText(getByLabelText('High'), '1');
+    expect(
+      getByText('Enter numbers, with the low value not above the high value.')
+    ).toBeTruthy();
+    fireEvent.press(getByText('done-bar'));
+
+    fireEvent.changeText(getByLabelText('High'), '');
+    fireEvent.changeText(getByLabelText('Result'), 'abc');
+    expect(getByText('Enter the result as a number.')).toBeTruthy();
+    fireEvent.press(getByText('done-bar'));
+
+    expect(popTo).not.toHaveBeenCalled();
+  });
+});

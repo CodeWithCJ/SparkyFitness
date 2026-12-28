@@ -259,4 +259,61 @@ describe('LabReportImportScreen', () => {
       true
     );
   });
+
+  it('labels each row with where its result goes', async () => {
+    const { getAllByText } = await openReview();
+    expect(getAllByText('Built-in')).toHaveLength(2);
+  });
+
+  it('opens the row form with the row and its current value', async () => {
+    const { getByLabelText } = await openReview();
+
+    fireEvent.press(getByLabelText('Edit LDL Cholesterol'));
+
+    expect(
+      jest.mocked(navigation as { navigate: jest.Mock }).navigate
+    ).toHaveBeenCalledWith('LabImportRowEdit', {
+      row: expect.objectContaining({ key: '0', title: 'LDL Cholesterol' }),
+      edit: {},
+      value: '130',
+    });
+  });
+
+  it('saves the marker, unit, range and value handed back by the row form', async () => {
+    const utils = await openReview();
+
+    utils.rerender(
+      <LabReportImportScreen
+        navigation={navigation}
+        route={
+          {
+            params: {
+              rowEdit: {
+                key: '0',
+                edit: {
+                  marker: { kind: 'custom', name: 'LDL direct' },
+                  unit: 'mmol/L',
+                  range: { low: null, high: 2.6 },
+                },
+                value: '3.4',
+              },
+            },
+          } as never
+        }
+      />
+    );
+    expect(utils.getByText('LDL direct')).toBeTruthy();
+    expect(utils.getByText('New marker')).toBeTruthy();
+
+    fireEvent.press(utils.getByText('save-bar'));
+
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    expect(importAsync.mock.calls[0][0].results[0]).toEqual({
+      marker_name: 'LDL direct',
+      value_numeric: 3.4,
+      unit: 'mmol/L',
+      ref_range_low: null,
+      ref_range_high: 2.6,
+    });
+  });
 });

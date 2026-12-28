@@ -9,13 +9,16 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
-import { labRangeStatus } from '@workspace/shared';
+import { labRangeStatus, type LabReportScanResult } from '@workspace/shared';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import Button from '../components/ui/Button';
+import Icon from '../components/Icon';
+import LabMarkerSourceTag from '../components/labs/LabMarkerSourceTag';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -41,6 +44,7 @@ import {
   labImportBody,
   planLabImport,
   type LabImportBlock,
+  type LabImportEdit,
   type LabImportRow,
   type LabImportWarning,
 } from '../utils/labReportImport';
@@ -57,7 +61,7 @@ type Props = RootStackScreenProps<'LabReportImport'>;
 
 interface ScannedReport {
   labName: string | null;
-  rows: LabImportRow[];
+  results: LabReportScanResult[];
   date: string;
   /**
    * Made once per scanned report and sent with every try to save it, so a
@@ -75,11 +79,14 @@ interface ScannedReport {
 const todayOrEarlier = (date: string | null): string =>
   date && getDateRelationToToday(date) !== 'future' ? date : getTodayDate();
 
-const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
+const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
+    string,
+  ];
 
   const { markers } = useLabMarkers();
   const labels = useLabMarkerLabels();
@@ -93,12 +100,43 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
   const [pickMessage, setPickMessage] = useState<string | null>(null);
   // Typed corrections to a scanned value, by row key.
   const [valueEdits, setValueEdits] = useState<Record<string, string>>({});
+  // Marker, unit and range corrections from the row form, by row key.
+  const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
+
+  const rows = useMemo(
+    () =>
+      report ? planLabImport(report.results, markers, labels, sex, edits) : [],
+    [report, markers, labels, sex, edits]
+  );
+
+  // A row form hands its corrections back through the route. Each one
+  // arrives as a new params object and is applied once.
+  const rowEdit = route.params?.rowEdit;
+  const [appliedRowEdit, setAppliedRowEdit] = useState(rowEdit);
+  if (rowEdit !== appliedRowEdit) {
+    setAppliedRowEdit(rowEdit);
+    if (rowEdit) {
+      setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
+      setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
+      // A row that was blocked is included once it has been corrected.
+      setExcluded((prev) => {
+        const next = new Set(prev);
+        next.delete(rowEdit.key);
+        return next;
+      });
+    }
+  }
 
   const blockedText = (reason: LabImportBlock): string => {
     switch (reason) {
       case 'duplicate':
         return t('labs.import.blocked.duplicate', {
           defaultValue: 'Already included from this report.',
+        });
+      case 'name_too_long':
+        return t('labs.import.blocked.nameTooLong', {
+          defaultValue:
+            'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.',
         });
     }
   };
@@ -155,9 +193,10 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
       const rows = planLabImport(response.report.results, markers, labels, sex);
       setExcluded(new Set(rows.filter((r) => r.blocked).map((r) => r.key)));
       setValueEdits({});
+      setEdits({});
       setReport({
         labName: response.report.lab_name,
-        rows,
+        results: response.report.results,
         date: todayOrEarlier(response.report.collected_on),
         requestId: newUuid(),
         locked: false,
@@ -172,17 +211,20 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
       ? parseLabValue(valueEdits[row.key])
       : row.result.value;
 
+  const valueText = (row: LabImportRow): string =>
+    row.key in valueEdits ? valueEdits[row.key] : String(row.result.value);
+
   const included = useMemo(
     () =>
-      report?.rows.filter(
+      rows.filter(
         (r) =>
           !excluded.has(r.key) &&
           !r.blocked &&
           (r.key in valueEdits
             ? parseLabValue(valueEdits[r.key]) !== null
             : true)
-      ) ?? [],
-    [report, excluded, valueEdits]
+      ),
+    [rows, excluded, valueEdits]
   );
 
   const handleSave = async () => {
@@ -361,12 +403,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
             <Text className="text-xs text-text-muted">
               {t('labs.import.editHint', {
                 defaultValue:
-                  'Check the values against your report. Tap a value to correct it. Each result is saved with the unit and reference range the report printed.',
+                  'Check the values against your report. Tap a value to correct it, or tap a name to change its marker, unit or range. Each result is saved with the unit and reference range the report printed.',
               })}
             </Text>
 
             <View className="bg-surface rounded-xl overflow-hidden">
-              {report.rows.map((row, index) => {
+              {rows.map((row, index) => {
                 const rangeText = formatLabRange(
                   row.range.low,
                   row.range.high,
@@ -376,8 +418,6 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                 const valueInvalid = value === null;
                 const isIncluded =
                   !excluded.has(row.key) && !row.blocked && !valueInvalid;
-                const isNewMarker =
-                  row.target.kind === 'custom' && !row.target.existing;
                 return (
                   <View
                     key={row.key}
@@ -386,19 +426,46 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                     }`}
                     style={{ opacity: row.blocked ? 0.6 : 1 }}
                   >
-                    <View className="flex-1 mr-3">
-                      <Text className="text-base font-semibold text-text-primary">
-                        {row.title}
-                      </Text>
-                      <Text className="text-xs text-text-muted mt-0.5">
-                        {isNewMarker
-                          ? t('labs.import.newMarker', {
-                              defaultValue: 'New marker',
-                            })
-                          : ''}
-                        {isNewMarker && rangeText ? ' · ' : ''}
-                        {rangeText ?? ''}
-                      </Text>
+                    <TouchableOpacity
+                      className="flex-1 mr-3"
+                      activeOpacity={0.7}
+                      disabled={report.locked}
+                      onPress={() =>
+                        navigation.navigate('LabImportRowEdit', {
+                          row,
+                          edit: edits[row.key] ?? {},
+                          value: valueText(row),
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={t('labs.import.editRow', {
+                        defaultValue: 'Edit {{name}}',
+                        name: row.title,
+                      })}
+                    >
+                      <View className="flex-row items-center gap-1">
+                        <Text
+                          className="text-base font-semibold text-text-primary shrink"
+                          numberOfLines={2}
+                        >
+                          {row.title}
+                        </Text>
+                        {!report.locked && (
+                          <Icon
+                            name="chevron-forward"
+                            size={16}
+                            color={textSecondary}
+                          />
+                        )}
+                      </View>
+                      <View className="flex-row items-center flex-wrap gap-1.5 mt-1">
+                        <LabMarkerSourceTag target={row.target} />
+                        {rangeText && (
+                          <Text className="text-xs text-text-muted">
+                            {rangeText}
+                          </Text>
+                        )}
+                      </View>
                       {row.blocked && (
                         <Text className="text-xs text-warning mt-0.5">
                           {blockedText(row.blocked)}
@@ -409,15 +476,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                           {warningText(row, row.warning)}
                         </Text>
                       )}
-                    </View>
+                    </TouchableOpacity>
                     <View className="items-end mr-3">
                       <View className="flex-row items-center gap-1">
                         <TextInput
-                          value={
-                            row.key in valueEdits
-                              ? valueEdits[row.key]
-                              : String(row.result.value)
-                          }
+                          value={valueText(row)}
                           onChangeText={(text) =>
                             setValueEdits((prev) => ({
                               ...prev,
@@ -468,6 +531,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
             <TouchableOpacity
               onPress={() => {
                 setReport(null);
+                setEdits({});
                 scan.reset();
               }}
               accessibilityRole="button"

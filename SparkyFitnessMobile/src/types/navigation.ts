@@ -33,6 +33,7 @@ import type { NutritionLabelScan } from '../utils/labelScanFood';
 import type { SaveFoodPayload } from '../services/api/foodsApi';
 import type { CompletedSetMap, PrSetMap } from '../stores/activeWorkoutStore';
 import type { MealTypeKey } from '../utils/mealNutrition';
+import type { LabImportEdit, LabImportRow } from '../utils/labReportImport';
 import type {
   AssumedSetValues,
   LiveExerciseConfig,
@@ -212,7 +213,14 @@ export type RootStackParamList = {
       note: string | null;
     };
   };
-  LabReportImport: undefined;
+  /** `rowEdit` is a correction handed back by `LabImportRowEdit`. */
+  LabReportImport:
+    | {
+        rowEdit?: { key: string; edit: LabImportEdit; value: string };
+      }
+    | undefined;
+  /** Corrects one scanned result; Done hands it back to `LabReportImport`. */
+  LabImportRowEdit: { row: LabImportRow; edit: LabImportEdit; value: string };
   Routes: undefined;
   RouteDetail: { id: string };
   /** `routeId` opens a saved route in the editor and saves over it. */
