@@ -162,6 +162,7 @@ describe('processStravaActivities', () => {
             created_by_user_id: String(CID),
             updated_by_user_id: String(CID),
           },
+          currentTimingWithoutHeartRate: {},
         }
       );
     }
@@ -254,7 +255,10 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: expect.objectContaining({ detail_data: detail }) }
+      {
+        activityDetail: expect.objectContaining({ detail_data: detail }),
+        currentTimingWithoutHeartRate: {},
+      }
     );
     expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenNthCalledWith(
       2,
