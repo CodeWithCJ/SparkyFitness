@@ -79,5 +79,16 @@ describe('zone2ShareOfRun', () => {
         resolveHeartRateZones({ today: '2026-08-01' })
       )
     ).toBeNull();
+    // Reserve zones rest on the same typical maximum.
+    expect(
+      zone2ShareOfRun(
+        run,
+        samples,
+        resolveHeartRateZones({
+          settings: { method: 'heart_rate_reserve', restingHeartRate: 60 },
+          today: '2026-08-01',
+        })
+      )
+    ).toBeNull();
   });
 });

@@ -348,7 +348,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     detail.zones.length === 0 &&
     detail.heartRate.length > 1;
   const { zones: userHeartRateZones, isLoading: isUserHeartRateZonesLoading } =
-    useHeartRateZones(needsFallbackZones || runningPart !== null);
+    useHeartRateZones(needsFallbackZones || (isRun && detail.laps.length > 0));
   const displayZones = React.useMemo(() => {
     if (detail.zones.length > 0) return detail.zones;
     if (!needsFallbackZones || isUserHeartRateZonesLoading) return [];
@@ -363,14 +363,14 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   ]);
   const zone2Share = React.useMemo(
     () =>
-      runningPart && userHeartRateZones
+      isRun && userHeartRateZones
         ? zone2ShareOfRun(
             detail.laps,
             detail.heartRate,
             resolvedHeartRateZonesFromResponse(userHeartRateZones)
           )
         : null,
-    [runningPart, userHeartRateZones, detail.laps, detail.heartRate]
+    [isRun, userHeartRateZones, detail.laps, detail.heartRate]
   );
 
   return (
@@ -656,13 +656,15 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        {displayZones.length > 0 ? (
+        {displayZones.length > 0 || zone2Share ? (
           <Card
             title={t('exerciseStatistics.cardio.zones', {
               defaultValue: 'Heart Rate Zones',
             })}
           >
-            <HeartRateZones zones={displayZones} />
+            {displayZones.length > 0 ? (
+              <HeartRateZones zones={displayZones} />
+            ) : null}
             {zone2Share ? (
               <Text
                 testID="zone2-share"

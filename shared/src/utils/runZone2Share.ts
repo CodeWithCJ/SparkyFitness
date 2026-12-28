@@ -29,17 +29,18 @@ const MIN_COVERAGE = 0.5;
  * How much of a run's running, its active laps, was spent in heart rate zone 2.
  * The walking of a warm-up, recovery or cool-down is left out, so it cannot
  * make a hard run look easy. Null when a lap has no kind, when heart rate
- * covers less than half of the running, or when percentage zones rest on the
- * typical max heart rate, which says nothing about the person.
+ * covers less than half of the running, or when percentage or reserve zones rest on
+ * the typical max heart rate, which says nothing about the person.
  */
 export function zone2ShareOfRun(
   laps: readonly TimedLap[],
   samples: readonly { timestamp: number; bpm: number }[],
   resolved: ResolvedHeartRateZones
 ): RunZone2Share | null {
+  // Percent and reserve zones both rest on the maximum; custom ones do not.
   if (
     resolved.maxHrSource === 'fallback' &&
-    resolved.effectiveMethod === 'percent_max'
+    resolved.effectiveMethod !== 'custom'
   ) {
     return null;
   }

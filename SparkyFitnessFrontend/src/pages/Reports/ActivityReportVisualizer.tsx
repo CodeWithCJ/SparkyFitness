@@ -176,15 +176,16 @@ const ActivityReportVisualizer = ({
     const trackHr = (gpsPoints ?? []).flatMap((point) =>
       point.hr ? [{ timestamp: Date.parse(point.t), bpm: point.hr }] : []
     );
-    const samples =
-      trackHr.length > 0
-        ? trackHr
-        : workoutHrSeries.flatMap((point) =>
-            point.heartRate
-              ? [{ timestamp: point.timestamp, bpm: point.heartRate }]
-              : []
-          );
-    return zone2ShareOfRun(dbLaps, samples, resolvedZones.resolved);
+    const workoutHr = workoutHrSeries.flatMap((point) =>
+      point.heartRate
+        ? [{ timestamp: point.timestamp, bpm: point.heartRate }]
+        : []
+    );
+    // The track's readings first; the workout series when they are too few.
+    return (
+      zone2ShareOfRun(dbLaps, trackHr, resolvedZones.resolved) ??
+      zone2ShareOfRun(dbLaps, workoutHr, resolvedZones.resolved)
+    );
   }, [
     isRun,
     dbLaps,
@@ -1061,14 +1062,18 @@ const ActivityReportVisualizer = ({
           />
         )}
 
-        {hrInTimezonesData && hrInTimezonesData.length > 0 && (
-          <ActivityHeartRateZonesChart
-            data={hrInTimezonesData}
-            providerName={providerName}
-            zoneMethod={hrZoneMethod}
-          />
+        {hrInTimezonesData && hrInTimezonesData.length > 0 ? (
+          <div className="space-y-2">
+            <ActivityHeartRateZonesChart
+              data={hrInTimezonesData}
+              providerName={providerName}
+              zoneMethod={hrZoneMethod}
+            />
+            {zone2ShareLine}
+          </div>
+        ) : (
+          zone2ShareLine
         )}
-        {zone2ShareLine}
       </div>
 
       {(() => {
