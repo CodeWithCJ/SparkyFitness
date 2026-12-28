@@ -427,7 +427,10 @@ const LabImportDialog = ({
                   <Input
                     className="w-28"
                     inputMode="decimal"
-                    disabled={frozen || row.blocked !== null}
+                    // While the row's form is open, its value is changed there.
+                    disabled={
+                      frozen || row.blocked !== null || editing === row.key
+                    }
                     value={values[row.key] ?? ''}
                     aria-label={t(
                       'labs.import.valueFor',

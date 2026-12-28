@@ -776,6 +776,20 @@ describe('LabImportDialog', () => {
     ).toBeEnabled();
   });
 
+  it('changes the value of a row with an open form only in that form', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit LDL Cholesterol' })
+    );
+    expect(screen.getByLabelText('Result for LDL Cholesterol')).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByLabelText('Result for LDL Cholesterol')).toBeEnabled();
+  });
+
   it('does not apply a range that runs backwards', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();
