@@ -124,12 +124,17 @@ const DELIBERATE_OMISSIONS: Omission[] = [
       'Neither HealthKit nor Health Connect has an alcohol or added-sugars field on their nutrition records.',
   },
   {
-    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService)\.ts$/,
+    file: /^services\/(cnfBulkImportService|livsmedelsverketBulkImportService|blsBulkImportService|fineliBulkImportService)\.ts$/,
     columns: ['added_sugars'],
     reason:
       'The bulk importers map a fixed set of source nutrient codes (CNF nutrient ids, EuroFIR codes) ' +
       'and neither mapping carries an added-sugars nutrient (BLS publishes total sugars only). Imported variants keep added_sugars NULL (unknown) ' +
       'instead of a 0 that would read as "no added sugar".',
+  },
+  {
+    file: /^services\/fineliBulkImportService\.ts$/,
+    columns: ['caffeine_mg'],
+    reason: 'The Fineli Basic packages publish no caffeine.',
   },
   {
     file: /^services\/garmin\//,

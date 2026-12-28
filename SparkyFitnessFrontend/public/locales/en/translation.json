@@ -4411,6 +4411,22 @@
       "aiConversions": "AI-assisted unit conversions",
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
+    },
+    "fineli": {
+      "dialogTitle": "Finnish Food Database (Fineli) Import",
+      "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Fineli release has been imported on this instance yet.",
+      "stepOpen": "Open the Fineli open data page.",
+      "stepDownload": "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it.",
+      "stepUpload": "Upload the ZIP here.",
+      "openWebsite": "Open Fineli website",
+      "zipFileLabel": "Fineli ZIP archive",
+      "uploadHelp": "Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.",
+      "clearCatalog": "Delete Fineli Catalog",
+      "confirmDeleteTitle": "Delete the Fineli catalog?",
+      "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Release {{version}}.",
+      "credit": "Food data: Finnish Institute for Health and Welfare (THL), <source>Fineli</source>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
     }
   },
   "admin": {
@@ -11365,6 +11381,11 @@
       "updatedOfFoodS": "Updated {{updated}} of {{total}} food(s).",
       "syncFailed": "Sync failed",
       "couldNotSyncAllergensPlease": "Could not sync allergens. Please try again."
+    },
+    "useFineli": {
+      "fineliImport": "Fineli Import",
+      "catalogDeleted": "Fineli Catalog Deleted",
+      "catalogRemoved": "The Fineli catalog was removed from this instance."
     }
   },
   "allergenBadges": {
