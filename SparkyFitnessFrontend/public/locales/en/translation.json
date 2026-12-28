@@ -12525,6 +12525,70 @@
     }
   },
   "compareReport": {
+    "insights": {
+      "title": "What affects me",
+      "back": "Back to What affects me",
+      "caveat": "These go together. That does not mean one causes the other.",
+      "nothing": "Nothing stands out in the last 90 days.",
+      "keepLogging": "Keep logging your sleep, mood and days. Patterns will show here.",
+      "daysWith": "Days you did it",
+      "daysWithout": "Days you didn't",
+      "sentence": "{{when}}, {{change}}.",
+      "sentenceNight": "{{when}}, {{change}} that night.",
+      "when": {
+        "routine": "On days you did {{name}}",
+        "meditated": "On days you meditated",
+        "caffeine": "On days with more caffeine",
+        "alcohol": "On days with more alcohol",
+        "trainingLoad": "On days with more training load",
+        "workoutMinutes": "On days with more workout time",
+        "steps": "On days with more steps",
+        "protein": "On days with more protein",
+        "bedtime": "After a later bedtime"
+      },
+      "change": {
+        "longer": "you slept {{amount}} min longer",
+        "shorter": "you slept {{amount}} min shorter",
+        "sleepScoreHigher": "your sleep score was {{amount}} points higher",
+        "sleepScoreLower": "your sleep score was {{amount}} points lower",
+        "hrvHigher": "your overnight HRV was {{amount}} ms higher",
+        "hrvLower": "your overnight HRV was {{amount}} ms lower",
+        "heartRateHigher": "your resting heart rate was {{amount}} bpm higher",
+        "heartRateLower": "your resting heart rate was {{amount}} bpm lower",
+        "moodHigher": "your mood was {{amount}} points higher",
+        "moodLower": "your mood was {{amount}} points lower",
+        "energyHigher": "your energy was {{amount}} points higher",
+        "energyLower": "your energy was {{amount}} points lower"
+      },
+      "counts": {
+        "yesNo": "{{withCount}} days with, {{withoutCount}} without.",
+        "bedtime": "{{withCount}} later nights, {{withoutCount}} earlier.",
+        "halves": "{{withCount}} higher days, {{withoutCount}} lower."
+      },
+      "value": {
+        "asleep": "{{hours}} h {{minutes}} min",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} bpm"
+      },
+      "needed": {
+        "with_other": "{{name}} needs {{count}} more days with it.",
+        "with_one": "{{name}} needs {{count}} more day with it.",
+        "without_other": "{{name}} needs {{count}} more days without it.",
+        "without_one": "{{name}} needs {{count}} more day without it.",
+        "days_other": "{{name}} needs {{count}} more days of data.",
+        "days_one": "{{name}} needs {{count}} more day of data."
+      },
+      "quickLog": {
+        "title": "Quick log",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "lateMeal": "Late meal",
+        "screenInBed": "Screen in bed",
+        "nap": "Nap",
+        "name": "Something to track",
+        "add": "Track"
+      }
+    },
     "loadFailed": "Couldn't load this comparison",
     "loading": "Loading comparison...",
     "onlyYourOwnData": "Compare shows only your own data",

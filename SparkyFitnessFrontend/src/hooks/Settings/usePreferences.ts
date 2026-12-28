@@ -65,6 +65,10 @@ export const useUpdatePreferencesMutation = () => {
           queryClient.invalidateQueries({ queryKey: reportKeys.all }),
         ]);
       }
+      // The server reads the saved zone, so findings from the old one are stale.
+      if (preferences.timezone !== undefined) {
+        await queryClient.invalidateQueries({ queryKey: reportKeys.all });
+      }
     },
   });
 };

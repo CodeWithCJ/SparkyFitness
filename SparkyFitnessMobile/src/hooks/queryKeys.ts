@@ -695,6 +695,11 @@ export const routeGenerationCapabilitiesQueryKey = [
 /** One saved route with its points and cues. */
 export const routeQueryKey = (id: string) => ['routes', id] as const;
 
+/** "What affects me", for the features switched on. */
+export const insightsQueryKeyRoot = ['compare', 'insights'] as const;
+export const insightsQueryKey = (routines: boolean, mindfulness: boolean) =>
+  [...insightsQueryKeyRoot, routines, mindfulness] as const;
+
 /** One Compare answer: the two metrics, how they are paired, and the window. */
 export const compareQueryKey = (p: CompareParams) =>
   ['compare', p.a, p.b, p.mode, p.timing, p.start, p.end] as const;

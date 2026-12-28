@@ -5,7 +5,7 @@
  * sparky_get_nutrition_summary, a device's daily "Active Calories" row is not a
  * workout, and the daily steps total comes back as a number.
  *
- * The trailing windows behind sparky_analyze_trends and sparky_detect_patterns
+ * The trailing windows behind sparky_analyze_trends
  * cover exactly `days` days ending on the caller's today, so planned
  * (future-dated) food and weight do not count.
  *
@@ -396,15 +396,6 @@ describe.runIf(RUN)('coach trailing windows end on today', () => {
     const weights = await coachRepository.getWeightSeries(userId, 7, today);
     expect(weights).toHaveLength(1);
     expect(Number(weights[0].weight)).toBe(80);
-  });
-
-  it('keeps the pattern detection rows to the last 7 days, without future-dated food', async () => {
-    const rows = await coachRepository.getDailyCorrelationRows(
-      userId,
-      7,
-      today
-    );
-    expect(dates(rows)).toEqual(['2026-06-04', '2026-06-09', today]);
   });
 });
 

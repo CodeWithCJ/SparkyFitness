@@ -315,6 +315,24 @@ async function getLastDayWithSignal(
   }
 }
 
+/** The "What affects me" findings a coach has already mentioned, by insight id. */
+async function listMentionedInsights(userId: string): Promise<Set<string>> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT template_params->>'insight' AS insight
+       FROM coach_nudges
+       WHERE user_id = $1 AND template_params->>'insight' IS NOT NULL`,
+      [userId]
+    );
+    return new Set(
+      (result.rows as { insight: string }[]).map((row) => row.insight)
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** The direction each of a coach's rules last reported after `afterDay`, for
  * messages about a link between two things (`template_params.sign`). */
 async function getLastSignsByRule(
@@ -1040,6 +1058,7 @@ export default {
   getNudgeKeysForDay,
   getLastSignsByRule,
   getLastDayWithSignal,
+  listMentionedInsights,
   findNudgedExerciseEntryIds,
   getNudge,
   listNudgeStates,
