@@ -21,6 +21,7 @@ const { polarIntegration, processor, systemClient } = vi.hoisted(() => {
       fetchUserProfile: vi.fn(),
       fetchRecentSleepData: vi.fn(),
       fetchRecentNightlyRecharge: vi.fn(),
+      splitPolarRange: vi.fn(() => []),
     },
     processor: {
       processPolarExercises: vi.fn(),
@@ -35,6 +36,9 @@ const { polarIntegration, processor, systemClient } = vi.hoisted(() => {
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../utils/diagnosticLogger.js', () => ({ loadRawBundle: vi.fn() }));
+vi.mock('../utils/timezoneLoader.js', () => ({
+  loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
 vi.mock('../db/poolManager.js', () => ({
   getSystemClient: vi.fn(async () => systemClient),
 }));

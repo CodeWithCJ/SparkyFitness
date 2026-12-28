@@ -9755,7 +9755,7 @@
     "last90Days": "Last 90 Days",
     "corosWarning": "Note: Daily FIT file downloads are subject to COROS rate limits (up to 50/day; remaining activities are deferred to subsequent syncs). Activity workouts are synced; daily health/sleep metrics are not yet imported.",
     "capturePrivacyNote": "Warning: Raw diagnostic capture files contain your personal activity, GPS track, and health data. Review and redact any sensitive information before sharing.",
-    "polarWarning": "Note: Polar only allows syncing data recorded after you connected your account to SparkyFitness.",
+    "polarWarning": "Note: Polar gives up to 365 days of daily activity and heart rate, but only workouts uploaded after you connected your account to SparkyFitness.",
     "startDate": "Start Date",
     "syncNow": "Start Sync",
     "timeoutWarning": "For large date ranges, the browser may time out, but the server will continue syncing in the background.",

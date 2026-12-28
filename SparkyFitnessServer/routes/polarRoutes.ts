@@ -2,6 +2,7 @@ import { resolveMockDataOptions } from '../utils/mockDataOptions.js';
 import express from 'express';
 import polarIntegrationService from '../integrations/polar/polarService.js';
 import polarService from '../services/polarService.js';
+import { validateSyncDateRange } from '../utils/syncDateRange.js';
 import { log } from '../config/logging.js';
 import requireSelfActor from '../middleware/requireSelfMiddleware.js';
 import { OAuthStateError } from '../utils/oauthState.js';
@@ -179,9 +180,19 @@ router.post('/callback', authMiddleware.authenticate, async (req, res) => {
  *               providerId:
  *                 type: string
  *                 description: The unique identifier of the Polar provider to sync.
+ *               startDate:
+ *                 type: string
+ *                 format: date
+ *                 description: First day of daily activity and heart rate to sync. Polar keeps 365 days.
+ *               endDate:
+ *                 type: string
+ *                 format: date
+ *                 description: Last day to sync. Defaults to today.
  *     responses:
  *       200:
  *         description: Polar data sync completed successfully.
+ *       400:
+ *         description: Invalid date range.
  *       401:
  *         description: Unauthorized.
  *       500:
@@ -195,6 +206,13 @@ router.post(
     try {
       const userId = req.userId;
       const { providerId, startDate, endDate } = req.body;
+      const rangeCheck = validateSyncDateRange(startDate, endDate, {
+        required: false,
+      });
+      if (!rangeCheck.valid) {
+        res.status(400).json({ message: rangeCheck.error });
+        return;
+      }
       const { dataSource, saveMockData } = await resolveMockDataOptions(
         req.body,
         req.authenticatedUserId
