@@ -219,6 +219,7 @@ function useSparkyChatRuntime({
   );
   const { begin, finish, handleError, stop } = useChatTurnRecovery(
     serverConfig,
+    coachId,
     initialMessages ?? [],
     settledTurnId,
     onRecovered,

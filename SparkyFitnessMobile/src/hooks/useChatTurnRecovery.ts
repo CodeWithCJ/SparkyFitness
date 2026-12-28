@@ -133,6 +133,8 @@ function cancellationFor(owner: ServerConfig, id: string) {
 
 export function useChatTurnRecovery(
   owner: ServerConfig,
+  /** The coach whose thread this is; null is the main Sparky chat. */
+  coachId: string | null,
   seed: Seed,
   settledTurnId: string | undefined,
   onRecovered: (history: Seed, turnId: string) => void,
@@ -195,7 +197,9 @@ export function useChatTurnRecovery(
       )
         return;
       const readHistory = async () =>
-        mapHistoryToInitialMessages(await loadChatHistory(owner, signal));
+        mapHistoryToInitialMessages(
+          await loadChatHistory(owner, signal, coachId)
+        );
       const result =
         terminal.current ??
         (await recoverChatTurn(id, signal, readHistory, () =>
@@ -245,7 +249,7 @@ export function useChatTurnRecovery(
     } finally {
       if (reader.current === controller) reader.current = undefined;
     }
-  }, [owner, onRecovered, onError]);
+  }, [owner, coachId, onRecovered, onError]);
 
   useEffect(() => {
     function stopReader() {

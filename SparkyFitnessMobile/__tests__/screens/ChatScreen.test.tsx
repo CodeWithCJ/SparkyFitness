@@ -1353,7 +1353,7 @@ describe('ChatScreen history seeding', () => {
       expect(Toast.show).not.toHaveBeenCalled();
       expect(expoFetch).toHaveBeenCalledTimes(1);
       expect(mockReconnect).not.toHaveBeenCalled();
-      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything());
+      expect(load).toHaveBeenCalledWith(SERVER_CONFIG, expect.anything(), null);
     } finally {
       load.mockRestore();
     }
