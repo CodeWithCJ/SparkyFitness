@@ -151,6 +151,7 @@ function knownError(
  * /v2/coaches/read:
  *   post:
  *     summary: Mark a coach's messages read
+ *     description: With `up_to_message_id` only the messages up to that chat message are marked, so one that arrived later stays unread.
  *     tags: [AI & Insights]
  *     responses:
  *       200:
@@ -244,7 +245,11 @@ router.post('/read', async (req, res, next) => {
     const parsed = markCoachReadBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json(invalid(parsed.error));
     res.json(
-      await coachService.markThreadRead(req.userId, parsed.data.coach_id)
+      await coachService.markThreadRead(
+        req.userId,
+        parsed.data.coach_id,
+        parsed.data.up_to_message_id
+      )
     );
   } catch (error) {
     next(error);

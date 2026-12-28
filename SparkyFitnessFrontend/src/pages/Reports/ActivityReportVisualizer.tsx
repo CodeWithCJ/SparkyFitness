@@ -4,6 +4,7 @@ import {
   ActivityDynamicsCard,
   ActivityPowerCard,
 } from '@/components/ExerciseCharts/ActivityPowerDynamicsCards';
+import { ActivityCyclingPowerCard } from '@/components/ExerciseCharts/ActivityCyclingPowerCard';
 import { ActivityElevationChart } from '@/components/ExerciseCharts/ActivityElevationChart';
 import { ActivityHeartRateChart } from '@/components/ExerciseCharts/ActivityHeartRateChart';
 import { ActivityHeartRateZonesChart } from '@/components/ExerciseCharts/ActivityHeartRateZoneChart';
@@ -151,6 +152,9 @@ const ActivityReportVisualizer = ({
   // classified against running critical power.
   const isRun = exerciseEntry
     ? exerciseEntrySport(exerciseEntry) === 'running'
+    : false;
+  const isRide = exerciseEntry
+    ? exerciseEntrySport(exerciseEntry) === 'cycling'
     : false;
   const powerTrack = useMemo(
     () =>
@@ -580,7 +584,7 @@ const ActivityReportVisualizer = ({
 
   const cadenceFormatted =
     stats.cadence != null && stats.cadence > 0
-      ? `${stats.cadence.toFixed(0)} spm`
+      ? `${stats.cadence.toFixed(0)} ${isCycling ? 'rpm' : 'spm'}`
       : null;
 
   const waterLossFormatted =
@@ -951,6 +955,7 @@ const ActivityReportVisualizer = ({
         )}
         {runCadenceData && runCadenceData.length > 0 && (
           <ActivityCadenceChart
+            isCycling={isCycling}
             data={runCadenceData}
             xAxisMode={effectiveXAxisMode}
             getXAxisDataKey={getXAxisDataKey}
@@ -960,6 +965,9 @@ const ActivityReportVisualizer = ({
         )}
 
         {isRun && powerTrack && <ActivityPowerCard points={powerTrack} />}
+        {isRide && powerTrack && (
+          <ActivityCyclingPowerCard points={powerTrack} entryDate={entryDate} />
+        )}
         {powerData && powerData.length > 0 && (
           <ActivitySensorChart
             data={powerData}
@@ -1062,6 +1070,7 @@ const ActivityReportVisualizer = ({
           <ZoomableChart title={t('reports.activityReport.lapsTable')}>
             {(isMaximized, zoomLevel) => (
               <ActivityReportLapTable
+                isCycling={isCycling}
                 lapDTOs={effectiveLaps}
                 isMaximized={isMaximized}
                 zoomLevel={zoomLevel}

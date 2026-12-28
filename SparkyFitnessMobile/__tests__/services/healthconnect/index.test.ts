@@ -342,7 +342,10 @@ describe('requestHealthPermissions', () => {
     expect(result).toBe(false);
   });
 
-  test('deduplicates repeated permissions before requesting them', async () => {
+  test('deduplicates requests and retains native write grants across profile changes', async () => {
+    mockGetGrantedPermissions.mockResolvedValueOnce([
+      { recordType: 'Weight', accessType: 'write' },
+    ]);
     const permissions: PermissionRequest[] = [
       { recordType: 'Distance', accessType: 'read' },
       { recordType: 'ExerciseSession', accessType: 'read' },
@@ -360,6 +363,7 @@ describe('requestHealthPermissions', () => {
     expect(mockRequestPermission).toHaveBeenCalledWith([
       { recordType: 'Distance', accessType: 'read' },
       { recordType: 'ExerciseSession', accessType: 'read' },
+      { recordType: 'Weight', accessType: 'write' },
     ]);
   });
 });

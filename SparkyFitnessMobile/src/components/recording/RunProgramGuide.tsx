@@ -2,13 +2,23 @@ import React, { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { isZone2Program } from '@workspace/shared';
+import { findProgram, isZone2Program } from '@workspace/shared';
 import Icon from '../Icon';
 import { programName } from './RunProgramCard';
 
 /** What the weeks of a program look like, in a sentence or two. */
 export function programStructure(t: TFunction, id: string): string {
   switch (id) {
+    case 'startRiding':
+      return t('runPrograms.guide.structure.startRiding', {
+        defaultValue:
+          'Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter.',
+      });
+    case 'buildEndurance':
+      return t('runPrograms.guide.structure.buildEndurance', {
+        defaultValue:
+          'Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts.',
+      });
     case 'beginner5k':
       return t('runPrograms.guide.structure.beginner5k', {
         defaultValue:
@@ -148,6 +158,12 @@ export function programRest(t: TFunction, id: string): string {
         defaultValue:
           'Give the speed session and the longer run an easy day or a rest day on each side. Never do them back to back. Spend the free days resting or cross-training gently.',
       });
+    case 'startRiding':
+    case 'buildEndurance':
+      return t('runPrograms.guide.ride.rest', {
+        defaultValue:
+          'Leave a day between rides where you can, and keep the day before the longest ride easy or free.',
+      });
     case 'returnToRunning':
       return t('runPrograms.guide.rest.returnToRunning', {
         defaultValue:
@@ -190,6 +206,45 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
   </View>
 );
 
+/** The guide for a ride program: effort and heart rate, no pace or walking. */
+const RideGuide: React.FC<{ programId: string }> = ({ programId }) => {
+  const { t } = useTranslation();
+  return (
+    <View testID="ride-program-guide">
+      <Section title={programName(t, programId)}>
+        {programStructure(t, programId)}
+      </Section>
+      <Section
+        title={t('runPrograms.guide.workout.title', {
+          defaultValue: 'Each workout',
+        })}
+      >
+        {t('runPrograms.guide.ride.workout', {
+          defaultValue:
+            'A ride starts with 10 minutes of easy spinning, then its steps in order, then a 10 minute cool-down. The app tells you when to switch. Weeks are not tied to the calendar: if you miss a workout, the same one stays due.',
+        })}
+      </Section>
+      <Section
+        title={t('runPrograms.guide.ride.effortTitle', {
+          defaultValue: 'How hard to ride',
+        })}
+      >
+        {t('runPrograms.guide.ride.effort', {
+          defaultValue:
+            'Easy riding is heart rate zone 2: you can talk in full sentences. Tempo is comfortably hard, in zone 3. The harder efforts are zone 4, where only a few words come easily. With a threshold power set or estimated, each step also shows watts. Without a heart rate or power reading, go by effort.',
+        })}
+      </Section>
+      <Section
+        title={t('runPrograms.guide.rest.title', {
+          defaultValue: 'Rest days',
+        })}
+      >
+        {programRest(t, programId)}
+      </Section>
+    </View>
+  );
+};
+
 /**
  * "How the plans work": what a workout is made of, how hard each part should
  * feel, and what pace to walk at. Effort-based on purpose, since the same pace
@@ -205,6 +260,9 @@ const RunProgramGuide: React.FC<{
   const title = t('runPrograms.guide.title', {
     defaultValue: 'How the plans work',
   });
+  const riding = programId
+    ? findProgram(programId)?.activity === 'ride'
+    : false;
 
   return (
     <View className="bg-surface rounded-xl p-4 mt-4" testID="run-program-guide">
@@ -223,7 +281,9 @@ const RunProgramGuide: React.FC<{
           color="#999"
         />
       </Pressable>
-      {open ? (
+      {open && riding && programId ? (
+        <RideGuide programId={programId} />
+      ) : open ? (
         <View>
           {programId ? (
             <Section title={programName(t, programId)}>

@@ -21,7 +21,7 @@ If you leave the screen mid-recording, it doesn't disappear. A bar appears above
 
 The saved activity is an ordinary diary entry with its route, distance, elevation gain and loss, and splits. It appears in Exercise Statistics and opens in the same cardio session view as activities imported from Garmin, Apple Health or Health Connect.
 
-Distance, pace and splits follow your distance unit (kilometres or miles).
+Distance, pace and splits follow your distance unit (kilometres or miles). On the phone a ride shows speed (km/h or mph) wherever a walk or run shows pace: while you record, in the voice cues, in the splits and laps, on the summary and in the saved activity's chart.
 
 ---
 
@@ -318,6 +318,31 @@ A chart of power over the run sits under the figures.
 - **Ground contact change** compares the first third of the run with the last third (runs of 10 minutes or more). A steady rise is a sign of tiring.
 
 On the web, each reading has its own chart over the run. The mobile dynamics card charts ground contact time.
+
+## Cycling power
+
+A ride with at least a minute of power adds a **Cycling Power** section on the cardio session screen (mobile) and the activity report (web). The power comes from a bike computer or watch sync; the app does not connect to a power meter itself.
+
+| Shown                           | What it means                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Average, Max                    | Power in watts. Zeros while coasting count toward the average.                                          |
+| Normalized                      | The same surge-weighted average as for a run.                                                           |
+| Intensity                       | Normalized power divided by your threshold power. 1.00 is riding at threshold.                          |
+| Average W/kg                    | Average power divided by your weight on the ride's day. Hidden with no weight logged.                   |
+| Power zones                     | Time in seven zones: under 56% of threshold, 56-75%, 76-90%, 91-105%, 106-120%, 121-150% and over 150%. |
+| Set / Change my threshold power | Whole watts from 50 to 600. **Use the estimate** clears it.                                             |
+
+**Threshold power (FTP)** is your own value when you have set it. Otherwise it is estimated as 95% of your best 20 minutes on rides in the last 90 days, and the card says which day that ride was. With neither, no zones or intensity are shown. The zones and intensity on an older ride use your threshold as it is today. Cycling threshold power and running critical power are separate settings; neither is ever used for the other.
+
+### 20-minute test
+
+Under the ride's figures, **20-minute test** reads your threshold power from one hard effort. The app cannot read a power meter itself, so record the ride on a watch or bike computer that does, then sync it.
+
+| Control | What it does |
+| --- | --- |
+| Result line | Shown on any ride with 20 unbroken minutes of power: the best 20 minutes and 95% of it. |
+| **Use … W** | Saves that figure as your threshold power. Nothing changes unless you tap it. |
+| **How to do the test** | The steps: warm up 15 to 20 minutes, ride 20 minutes as hard as you can hold evenly, cool down. |
 
 ## Cadence and stride length
 

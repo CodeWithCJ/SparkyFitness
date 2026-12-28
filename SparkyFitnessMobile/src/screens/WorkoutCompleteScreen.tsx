@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -379,6 +380,8 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
             prRows={summary.prRows}
             weightUnit={weightUnit}
           />
+
+          <ShareRow request={{ kind: 'strength', session: sessionForDetail }} />
 
           <WorkoutFeedbackCard
             presetEntryId={session.id}

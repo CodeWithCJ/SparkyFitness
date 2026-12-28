@@ -7,6 +7,7 @@ import {
   instantToDay,
   moveTo,
   planMinutes,
+  programActivity,
   ProgramAdjustError,
   realignInputFromProgram,
   realignProgram,
@@ -15,6 +16,7 @@ import {
   suggestFromEffort,
   todayInZone,
   type FitnessTestResponse,
+  type ProgramActivity,
   type RaceDistance,
   type RunProgramRealignPreview,
   type RunProgramResponse,
@@ -51,9 +53,19 @@ const runSeconds = (workout: RunProgramResponse['workouts'][number]): number =>
     .reduce((sum, step) => sum + step.seconds, 0);
 
 function describeWorkout(
-  workout: RunProgramResponse['workouts'][number]
+  workout: RunProgramResponse['workouts'][number],
+  activity: ProgramActivity = 'run'
 ): string {
-  return `week ${workout.week + 1}, run ${workout.day + 1}: ${planMinutes(workout.plan)} min in all, ${Math.round(runSeconds(workout) / 60)} min of running`;
+  const where = `week ${workout.week + 1}`;
+  const total = `${planMinutes(workout.plan)} min in all`;
+  const work = Math.round(runSeconds(workout) / 60);
+  if (activity === 'ride') {
+    return `${where}, ride ${workout.day + 1}: ${total}, ${work} min main set`;
+  }
+  if (activity === 'walk') {
+    return `${where}, walk ${workout.day + 1}: ${total}, ${work} min brisk`;
+  }
+  return `${where}, run ${workout.day + 1}: ${total}, ${work} min of running`;
 }
 
 function summarise(program: RunProgramResponse): string {
@@ -73,8 +85,9 @@ function summarise(program: RunProgramResponse): string {
   const upcoming = program.workouts.slice(done, done + 3);
   if (upcoming.length > 0) {
     lines.push('', 'Next workouts:');
+    const activity = program.activity ?? programActivity(program.program_id);
     upcoming.forEach((workout, i) =>
-      lines.push(`${i + 1}. ${describeWorkout(workout)}`)
+      lines.push(`${i + 1}. ${describeWorkout(workout, activity)}`)
     );
   }
   const efforts = program.effort_log.slice(-5);

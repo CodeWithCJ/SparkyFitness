@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { formatSpeedNumber, speedFromPace } from './rideSpeed';
 import { formatClock, METERS_PER_KM, METERS_PER_MILE } from './gpsRecording';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -8,6 +9,7 @@ import {
   type IntervalStyle,
   type PaceAlertKind,
   type StepDistanceUnit,
+  type ProgramActivity,
 } from '@workspace/shared';
 
 /** Miles to two decimals at most: 0.25, 0.5, 1, 1.5. */
@@ -125,12 +127,31 @@ export function splitCue(
     /** How long the split before took; adds a faster or slower note when it differs enough. */
     previousSplitSeconds?: number;
     unit: CueUnit;
+    /** A ride: the last split is said as a speed. */
+    isRide?: boolean;
   }
 ): string {
   const time = spokenDuration(t, options.totalSeconds);
   const distance = spokenDistance(t, options.completed, options.unit);
   const split = spokenDuration(t, options.splitSeconds);
-  const base =
+  const speed = formatSpeedNumber(speedFromPace(options.splitSeconds));
+  const rideBase =
+    options.unit === 'miles'
+      ? t('recordActivity.cues.splitMilesRide', {
+          distance,
+          time,
+          speed,
+          defaultValue:
+            '{{distance}}. Time {{time}}. Last mile at {{speed}} miles per hour.',
+        })
+      : t('recordActivity.cues.splitKmRide', {
+          distance,
+          time,
+          speed,
+          defaultValue:
+            '{{distance}}. Time {{time}}. Last kilometer at {{speed}} kilometers per hour.',
+        });
+  const footBase =
     options.unit === 'miles'
       ? t('recordActivity.cues.splitMiles', {
           distance,
@@ -145,6 +166,7 @@ export function splitCue(
           defaultValue:
             '{{distance}}. Time {{time}}. Last kilometer {{split}}.',
         });
+  const base = options.isRide ? rideBase : footBase;
   const trend = splitTrendNote(
     t,
     options.splitSeconds,
@@ -442,6 +464,8 @@ export function checkInCue(
     distanceMeters: number | null;
     secondsPerUnit: number | null;
     unit: CueUnit;
+    /** A ride: the average is said as a speed. */
+    isRide?: boolean;
   }
 ): string {
   const time = spokenDuration(t, options.totalSeconds);
@@ -464,6 +488,24 @@ export function checkInCue(
       defaultValue: '{{time}}. {{distance}}.',
     });
   }
+  if (options.isRide) {
+    const speed = formatSpeedNumber(speedFromPace(options.secondsPerUnit));
+    return options.unit === 'miles'
+      ? t('recordActivity.cues.checkInMilesRide', {
+          time,
+          distance,
+          speed,
+          defaultValue:
+            '{{time}}. {{distance}}. Average speed {{speed}} miles per hour.',
+        })
+      : t('recordActivity.cues.checkInKmRide', {
+          time,
+          distance,
+          speed,
+          defaultValue:
+            '{{time}}. {{distance}}. Average speed {{speed}} kilometers per hour.',
+        });
+  }
   const pace = spokenDuration(t, Math.round(options.secondsPerUnit));
   return options.unit === 'miles'
     ? t('recordActivity.cues.checkInMiles', {
@@ -484,8 +526,15 @@ export function checkInCue(
 /** "Week 2, run 3" or "Week 2, walk 3", spoken. */
 function spokenProgramPlace(
   t: TFunction,
-  options: { activity: 'run' | 'walk'; week: number; day: number }
+  options: { activity: ProgramActivity; week: number; day: number }
 ): string {
+  if (options.activity === 'ride') {
+    return t('recordActivity.cues.programPlaceRide', {
+      week: options.week,
+      day: options.day,
+      defaultValue: 'Week {{week}}, ride {{day}}',
+    });
+  }
   return options.activity === 'walk'
     ? t('recordActivity.cues.programPlaceWalk', {
         week: options.week,
@@ -506,7 +555,7 @@ function spokenProgramPlace(
 export function programStartCue(
   t: TFunction,
   options: {
-    activity: 'run' | 'walk';
+    activity: ProgramActivity;
     week: number;
     day: number;
     totalSeconds: number;
@@ -565,7 +614,7 @@ export function customProgramDoneCue(
 export function programDoneCue(
   t: TFunction,
   options: {
-    activity: 'run' | 'walk';
+    activity: ProgramActivity;
     done: number;
     total: number;
     next: { week: number; day: number } | null;

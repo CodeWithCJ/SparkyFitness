@@ -1,3 +1,5 @@
+import type { WritebackAccount } from './writebackAccount';
+import type { PreferenceFunctions } from './preferences';
 import { HEALTH_METRICS } from '../../HealthMetrics';
 import { healthMetricPermissions } from '../../utils/healthPermissionGrants';
 import {
@@ -61,35 +63,50 @@ export const enabledReadPermissionsForRecordType = (
       healthMetricStates[metric.stateKey] === true
   ).flatMap((metric) => healthMetricPermissions(metric));
 
-/**
- * Every permission the user currently has enabled, across both read metrics and
- * writeback metrics, read directly from persisted preferences.
- *
- * Unlike the two helpers above, this does not take React state — it is meant for
- * callers with no component state to read from (e.g. a dev seed action), and for
- * toggle handlers to fold into their own request so enabling or seeding one thing
- * always re-affirms everything else already granted, instead of asking narrowly and
- * risking the authorization sheet committing an omitted-but-enabled direction back to
- * off (see the module comment above).
- */
-export const loadAllEnabledPermissions = async (
-  loadHealthPreference: <T>(key: string) => Promise<T | null>
-): Promise<PermissionRequest[]> => {
+// Local read setup also works without a verified export profile. Native
+// request adapters preserve existing OS write grants independently.
+async function loadEnabledReads(
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference']
+) {
   const read: PermissionRequest[] = [];
   for (const metric of HEALTH_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        metric.preferenceKey,
+        'permission'
+      )) === true
+    ) {
       read.push(...healthMetricPermissions(metric));
     }
   }
 
+  return read;
+}
+
+// Device reads are independent of the current profile. Profile preferences
+// can only add requests for that verified account. Native adapters separately
+// preserve granted write types even when the profile is unavailable.
+export const loadAllEnabledPermissions = async (
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
+  account: WritebackAccount | null
+): Promise<PermissionRequest[]> => {
+  account?.check();
+  const read = await loadEnabledReads(loadHealthPreference);
+  if (!account) return read;
   const write: PermissionRequest[] = [];
   for (const metric of WRITEBACK_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        account.key(metric.preferenceKey),
+        'permission'
+      )) === true
+    ) {
       write.push(
         ...(writebackMetricPermissions(metric) as PermissionRequest[])
       );
     }
   }
 
+  account.check();
   return [...read, ...write];
 };

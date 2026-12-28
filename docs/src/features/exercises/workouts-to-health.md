@@ -6,6 +6,8 @@ The mobile app can write the workouts you log in SparkyFitness to Apple Health o
 
 ## Turning it on
 
+**Upgrading from device-wide settings?** Turn exports on again for each account. Changing the address of the same server keeps the profile’s export history. Avoid switching back to an older app, which can reuse previous switches and remove records across accounts.
+
 1. Open **Settings → Health Sync**.
 2. Under **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android), turn on **Exercise**.
 3. Allow the permission request for workouts, active energy and distance, and for reading workouts.
@@ -44,7 +46,7 @@ Heart rate does not need a link: a Strava activity recorded without a heart rate
 
 ## Removing what was written
 
-**Remove from Apple Health** / **Remove from Health Connect** on the same screen deletes what SparkyFitness wrote, either for a date range or for all time. It deletes only the workouts and records SparkyFitness wrote, never workouts from the Apple Watch app or other apps.
+**Remove from Apple Health** / **Remove from Health Connect** deletes only records tracked for the current SparkyFitness account on this device. You can choose a date range or all time. Removing all time also turns off exports for this account. Records from older versions without account information stay in the health app. Your diary and other apps’ records are unchanged.
 
 ## If it does not work
 

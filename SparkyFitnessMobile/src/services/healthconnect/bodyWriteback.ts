@@ -1,13 +1,19 @@
+import { trackedInsert } from './trackedInsert';
+import { hasLegacyExports } from '../shared/writebackTracking';
+import type { WritebackAccount } from '../shared/writebackAccount';
 import { readForDuplicateCheck } from './duplicateCheck';
 import {
-  insertRecords,
   deleteRecordsByUuids,
   readRecords,
   RecordingMethod,
   type HealthConnectRecord,
 } from 'react-native-health-connect';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import { bodyReadingTime, isOwnWrittenBodyRecord } from './dataTransformation';
 import {
   BODY_CLIENT_RECORD_PREFIX,
@@ -201,6 +207,7 @@ export const bodyIdsKeyPrefixFor = (recordType: string): string | null => {
  * on a quota error.
  */
 export const writeBodyMetricForDate = async (
+  account: WritebackAccount,
   metric: HealthConnectBodyMetricId,
   date: string,
   row: CheckInMeasurementRange | undefined,
@@ -208,6 +215,8 @@ export const writeBodyMetricForDate = async (
   canReadOthers: boolean,
   now: Date = new Date()
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(metric, date)))
+    return;
   const label = `[Writeback] Body ${metric} ${date}`;
   const value = bodyValueForDay(metric, row);
   const time = value === null ? null : bodyRecordTime(date, now);
@@ -218,7 +227,8 @@ export const writeBodyMetricForDate = async (
 
   const signature = bodyWriteSignature(value, time);
   if (
-    signature === (await loadHealthPreference<string>(sigKey(metric, date)))
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(metric, date))))
   ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
@@ -244,23 +254,17 @@ export const writeBodyMetricForDate = async (
   // The stored signature describes the last complete write. Drop it before the
   // old record is touched, so a failure part way never leaves it matching a
   // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(sigKey(metric, date), '');
+  await saveHealthPreference(account.key(sigKey(metric, date)), '');
 
   const previous =
-    (await loadHealthPreference<string[]>(idsKey(metric, date))) ?? [];
+    (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
+    [];
   if (previous.length > 0) {
+    account.check();
     await deleteRecordsByUuids(RECORD_TYPE[metric], [], previous);
-    await saveHealthPreference(idsKey(metric, date), []);
+    await saveHealthPreference(account.key(idsKey(metric, date)), []);
   }
-  if (records.length > 0) {
-    await insertRecords(records);
-  }
-  await saveHealthPreference(
-    idsKey(metric, date),
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => id != null)
-  );
-  await saveHealthPreference(sigKey(metric, date), signature);
+  await trackedInsert(account, idsKey(metric, date), records);
+  await saveHealthPreference(account.key(sigKey(metric, date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

@@ -93,7 +93,7 @@ Set targets and get consolidated performance reviews.
 
 Because the AI has access to all these tools, it can do things a standard app cannot:
 
-- **Correlation Detection**: "I noticed your sleep quality is 20% better on days you finish your last meal before 7 PM."
+- **Correlation Detection**: "On days you stretched in the evening, you slept 24 minutes longer." It reports only the tested findings shown under **What affects me**, and says nothing when none is strong enough.
 - **Smart Planning**: "Based on your current weight trend and yesterday's activity, I recommend increasing your protein by 20g today."
 - **Inventory Logic**: "You've logged Greek Yogurt 5 times this week. Should I add it to your high-protein shopping list?"
 

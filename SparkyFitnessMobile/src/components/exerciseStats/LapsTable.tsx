@@ -9,6 +9,7 @@ import {
 } from '../../utils/gpsRecording';
 import type { LapType } from '@workspace/shared';
 import type { LapRow } from '../../utils/activityLaps';
+import { formatSpeedNumber, speedFromPace } from '../../utils/rideSpeed';
 
 const TABULAR = { fontVariant: ['tabular-nums' as const] };
 
@@ -20,6 +21,8 @@ interface LapsTableProps {
   distanceUnitLabel: string;
   /** The pace unit for the column header: "/km" or "/mi". */
   paceUnitLabel: string;
+  /** A ride: the column is speed, headed by `paceUnitLabel` as its unit. */
+  asSpeed?: boolean;
   /** The lap highlighted on the charts, or null. */
   selectedLap: number | null;
   onSelectLap: (index: number | null) => void;
@@ -35,6 +38,7 @@ const LapsTable: React.FC<LapsTableProps> = ({
   unitMeters,
   distanceUnitLabel,
   paceUnitLabel,
+  asSpeed = false,
   selectedLap,
   onSelectLap,
 }) => {
@@ -87,10 +91,12 @@ const LapsTable: React.FC<LapsTableProps> = ({
         </Text>
         {showDistance ? (
           <Text className="flex-1 text-right text-text-muted text-xs">
-            {t('exerciseStatistics.cardio.lapsTable.paceIn', {
-              unit: paceUnitLabel,
-              defaultValue: 'Pace ({{unit}})',
-            })}
+            {asSpeed
+              ? paceUnitLabel
+              : t('exerciseStatistics.cardio.lapsTable.paceIn', {
+                  unit: paceUnitLabel,
+                  defaultValue: 'Pace ({{unit}})',
+                })}
           </Text>
         ) : null}
         {showHeartRate ? (
@@ -179,7 +185,11 @@ const LapsTable: React.FC<LapsTableProps> = ({
                 className="flex-1 text-right text-text-primary text-sm"
                 style={TABULAR}
               >
-                {pace != null ? formatPace(pace) : '–'}
+                {pace == null
+                  ? '–'
+                  : asSpeed
+                    ? formatSpeedNumber(speedFromPace(pace))
+                    : formatPace(pace)}
               </Text>
             ) : null}
             {showHeartRate ? (
