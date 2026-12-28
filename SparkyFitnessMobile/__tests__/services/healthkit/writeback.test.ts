@@ -469,6 +469,44 @@ describe('runWriteback (cursor)', () => {
     expect(mockSaveCursor).toHaveBeenCalled();
   });
 
+  it('keeps the cursor but recovers other metrics when one retry preference is unreadable', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthkit/preferences'
+    );
+    const day = '2021-05-01';
+    const weight = 'writebackBodyWeightSig:' + day;
+    const height = 'writebackBodyHeightSig:' + day;
+    const range = fetchMeasurementsRange as jest.Mock;
+    await AsyncStorage.clear();
+    try {
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      await real.saveHealthPreference('writebackWeightEnabled', true);
+      await real.saveHealthPreference('writebackHeightEnabled', true);
+      await real.saveHealthPreference(weight, '');
+      await real.saveHealthPreference(height, '');
+      // Corrupt only Weight after the normal preference check, before recovery.
+      range
+        .mockImplementationOnce(async () => {
+          await real.saveHealthPreference('writebackWeightEnabled', 'invalid');
+          return [];
+        })
+        .mockResolvedValue([]);
+      await runWriteback();
+      expect(mockSaveCursor).not.toHaveBeenCalled();
+      expect(await real.loadHealthPreference(weight)).toBe('');
+      expect(await real.loadHealthPreference(height)).toBe('none');
+
+      await real.saveHealthPreference('writebackWeightEnabled', true);
+      await runWriteback();
+      expect(await real.loadHealthPreference(weight)).toBe('none');
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+    } finally {
+      await AsyncStorage.clear();
+      prefs({});
+    }
+  });
+
   it('retries an interrupted weight replacement outside the capped window without replaying the diary', async () => {
     await AsyncStorage.clear();
     const day = '2021-06-01';

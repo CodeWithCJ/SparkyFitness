@@ -1,3 +1,4 @@
+import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
 import {
   retryBodyWrites,
   type WritebackOutcome,
@@ -433,7 +434,7 @@ const writeMindfulnessForDate = async (
 
 // Holding the cursor does not pin individual dates in the rolling window.
 const RETRY_NOTICE =
-  'Deferred exports are retried within the sync window. Interrupted body exports remain pending beyond it.';
+  'Deferred exports are retried within the sync window. Interrupted body exports remain pending beyond it, as do edits awaiting duplicate checks.';
 
 // A restricted read can recur for every metric and date, including older
 // retries. Summarize once for the whole sync, even on an early quota stop.
@@ -477,16 +478,12 @@ const runWritebackWindow = async (
   deferrals: Deferrals,
   retryMetrics?: Set<string>
 ): Promise<WritebackOutcome> => {
-  const candidates = retryMetrics
-    ? WRITEBACK_METRICS.filter((m) => retryMetrics.has(m.id))
-    : WRITEBACK_METRICS;
-  const enabled = await Promise.all(
-    candidates.map((m) =>
-      loadHealthPreference<boolean>(account.key(m.preferenceKey))
-    )
+  const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
+    account,
+    loadHealthPreference,
+    retryMetrics
   );
-  const active = candidates.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return 'complete';
+  if (active.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   let granted: GrantedPermission[];
   try {
@@ -500,7 +497,7 @@ const runWritebackWindow = async (
     return 'failed';
   }
   const writable = writableMetrics(active, granted);
-  if (writable.length === 0) return 'complete';
+  if (writable.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   // Also the clientRecordId suffix, so each run writes fresh ids (see writebackMappers).
   const version = Date.now();
@@ -524,7 +521,7 @@ const runWritebackWindow = async (
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let failed = false;
+  let failed = settingsFailed;
   const reportFailure = (
     metric: WritebackMetric,
     date: string,

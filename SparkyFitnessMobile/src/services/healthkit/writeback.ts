@@ -1,3 +1,4 @@
+import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
 import {
   retryBodyWrites,
   type WritebackOutcome,
@@ -622,19 +623,15 @@ const runWritebackPhase = async (
   dates: string[],
   retryMetrics?: Set<string>
 ): Promise<WritebackOutcome> => {
-  const candidates = retryMetrics
-    ? WRITEBACK_METRICS.filter((m) => retryMetrics.has(m.id))
-    : WRITEBACK_METRICS;
-  const enabled = await Promise.all(
-    candidates.map((m) =>
-      loadHealthPreference<boolean>(account.key(m.preferenceKey))
-    )
+  const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
+    account,
+    loadHealthPreference,
+    retryMetrics
   );
-  const active = candidates.filter((_, i) => enabled[i] === true);
-  if (active.length === 0) return 'complete';
+  if (active.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   const writable = writableMetrics(active);
-  if (writable.length === 0) return 'complete';
+  if (writable.length === 0) return settingsFailed ? 'failed' : 'complete';
 
   // Traceability marker stamped into written samples' metadata (no clientRecordId on iOS).
   const version = Date.now();
@@ -667,7 +664,7 @@ const runWritebackPhase = async (
     }
   }
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let failed = false;
+  let failed = settingsFailed;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(

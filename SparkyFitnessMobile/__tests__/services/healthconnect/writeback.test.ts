@@ -364,6 +364,46 @@ describe('runWriteback (cursor)', () => {
     expect(mockSaveCursor).toHaveBeenCalled();
   });
 
+  it('holds the cursor on a failed retry preference read and still attempts the next day', async () => {
+    await AsyncStorage.clear();
+    const days = ['2021-05-01', '2021-05-02'];
+    for (const day of days) {
+      await AsyncStorage.setItem(
+        '@HealthConnect:writebackBodyWeightSig:' + day,
+        JSON.stringify('')
+      );
+    }
+    prefs({ writebackWeightEnabled: true });
+    mockGranted.mockResolvedValue([
+      { recordType: 'Weight', accessType: 'write' },
+    ]);
+    let reads = 0;
+    mockLoadPref.mockImplementation(async (key: string, mode?: string) => {
+      if (key === 'writebackWeightEnabled' && ++reads === 2) {
+        // Only strict preference reads distinguish a storage error from a missing switch.
+        if (mode === 'permission') throw new Error('storage unavailable');
+        return null;
+      }
+      return store[key] ?? null;
+    });
+    const range = fetchMeasurementsRange as jest.Mock;
+    range.mockResolvedValue([]);
+    try {
+      await runWriteback();
+      expect(mockSaveCursor).not.toHaveBeenCalled();
+      expect(reads).toBe(3);
+      expect(
+        range.mock.calls.filter(([day]) => days.includes(day))
+      ).toHaveLength(1);
+      range.mockClear();
+      await runWriteback();
+      for (const day of days) expect(range).toHaveBeenCalledWith(day, day);
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+    } finally {
+      await AsyncStorage.clear();
+    }
+  });
+
   it('retries an interrupted weight replacement outside the capped window without replaying the diary', async () => {
     await AsyncStorage.clear();
     const day = '2021-06-01';
@@ -472,6 +512,77 @@ describe('runWriteback (cursor)', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
+  it.each([80, 81])(
+    'rechecks an older deferred edit at %i kg without replaying a reverted edit',
+    async (latest) => {
+      const previous = AppState.currentState;
+      const day = '2021-06-01';
+      const current = '2021-06-12';
+      const real = jest.requireActual(
+        '../../../src/services/healthconnect/preferences'
+      );
+      mockScope = 'wb:owner:';
+      const signature = mockScope + 'writebackBodyWeightSig:' + day;
+      let weight = 80;
+      const range = fetchMeasurementsRange as jest.Mock;
+      range.mockImplementation(async (start: string) =>
+        start === day ? [{ entry_date: day, weight }] : []
+      );
+      try {
+        await AsyncStorage.clear();
+        mockLoadPref.mockImplementation(real.loadHealthPreference);
+        mockSavePref.mockImplementation(real.saveHealthPreference);
+        await real.saveHealthPreference(
+          mockScope + 'writebackWeightEnabled',
+          true
+        );
+        mockGranted.mockResolvedValue([
+          { recordType: 'Weight', accessType: 'write' },
+          { recordType: 'Weight', accessType: 'read' },
+        ]);
+        AppState.currentState = 'active';
+        await expect(writebackPhase([day])).resolves.toBe(true);
+        expect(mockInsert).toHaveBeenCalledTimes(1);
+        const original = await real.loadHealthPreference(signature);
+        weight = 81;
+        jest
+          .mocked(readRecords)
+          .mockRejectedValueOnce(new Error('read failed'));
+        await expect(writebackPhase([day])).resolves.toBe(false);
+        expect(await real.loadHealthPreference(signature)).not.toBe('');
+        expect(mockDelete).not.toHaveBeenCalled();
+        expect(mockInsert).toHaveBeenCalledTimes(1);
+
+        // Now outside the rolling window. A restricted background retry must
+        // keep the old signature available in case the user undoes the edit.
+        AppState.currentState = 'background';
+        await expect(writebackPhase([current])).resolves.toBe(false);
+        expect(mockDelete).not.toHaveBeenCalled();
+        AppState.currentState = 'active';
+        weight = latest;
+        await expect(writebackPhase([current])).resolves.toBe(true);
+        if (latest === 80) {
+          expect(await real.loadHealthPreference(signature)).toBe(original);
+          expect(mockDelete).not.toHaveBeenCalled();
+          expect(mockInsert).toHaveBeenCalledTimes(1);
+        } else {
+          expect(mockDelete).toHaveBeenCalledTimes(1);
+          expect(mockInsert).toHaveBeenCalledTimes(2);
+          expect(mockInsert.mock.calls[1][0][0].weight.value).toBe(81);
+        }
+        range.mockClear();
+        await expect(writebackPhase([current])).resolves.toBe(true);
+        expect(range).toHaveBeenCalledTimes(1);
+        expect(range).toHaveBeenCalledWith(current, current);
+      } finally {
+        AppState.currentState = previous;
+        mockScope = '';
+        await AsyncStorage.clear();
+        prefs({});
+      }
+    }
+  );
+
   it('summarizes restricted reads once across the normal window and older retries', async () => {
     const previous = AppState.currentState;
     const current = '2023-06-01';
@@ -511,7 +622,7 @@ describe('runWriteback (cursor)', () => {
       );
       expect(mockInsert).not.toHaveBeenCalled();
       expect(mockDelete).not.toHaveBeenCalled();
-      // A deferred check must neither create a new attempt nor erase a pending one.
+      // A first export has no prior signature to defer. Interrupted writes stay pending.
       expect(await real.loadHealthPreference(signature(current))).toBeNull();
       for (const day of older)
         expect(await real.loadHealthPreference(signature(day))).toBe('');

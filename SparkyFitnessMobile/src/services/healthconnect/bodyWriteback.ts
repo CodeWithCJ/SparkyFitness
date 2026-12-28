@@ -1,3 +1,4 @@
+import { DEFERRED_BODY_PREFIX } from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
@@ -226,15 +227,24 @@ export const writeBodyMetricForDate = async (
   }
 
   const signature = bodyWriteSignature(value, time);
-  if (
-    signature ===
-    (await loadHealthPreference<string>(account.key(sigKey(metric, date))))
-  ) {
+  const key = account.key(sigKey(metric, date));
+  const stored = await loadHealthPreference<string>(key);
+  const completed = stored?.startsWith(DEFERRED_BODY_PREFIX)
+    ? stored.slice(DEFERRED_BODY_PREFIX.length)
+    : stored;
+  const deferred = completed !== stored;
+  if (signature === completed) {
+    if (deferred) await saveHealthPreference(key, signature);
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
+    // Only an edit to a completed export needs a deferred marker. A first
+    // attempt has no previous export, and an interrupted write must stay
+    // interrupted even if its duplicate check fails again.
+    if (canReadOthers && stored && !deferred)
+      await saveHealthPreference(key, DEFERRED_BODY_PREFIX + stored);
     const duplicate =
       canReadOthers &&
       matchesOtherAppValue(
@@ -254,7 +264,7 @@ export const writeBodyMetricForDate = async (
   // The stored signature describes the last complete write. Drop it before the
   // old record is touched, so a failure part way never leaves it matching a
   // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(account.key(sigKey(metric, date)), '');
+  await saveHealthPreference(key, '');
 
   const previous =
     (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
@@ -265,6 +275,6 @@ export const writeBodyMetricForDate = async (
     await saveHealthPreference(account.key(idsKey(metric, date)), []);
   }
   await trackedInsert(account, idsKey(metric, date), records);
-  await saveHealthPreference(account.key(sigKey(metric, date)), signature);
+  await saveHealthPreference(key, signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

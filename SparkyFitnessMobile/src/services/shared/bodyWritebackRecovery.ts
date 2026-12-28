@@ -6,6 +6,25 @@ import type { WritebackAccount } from './writebackAccount';
 // Quota exhaustion and account changes stop the whole run.
 export type WritebackOutcome = 'complete' | 'failed' | 'stop';
 
+// A duplicate check can fail before the previous export is touched.
+// Keep its signature so reverting an edit can cancel the retry without
+// recreating a record the user may have removed from Health Connect.
+export const DEFERRED_BODY_PREFIX = 'deferred:';
+
+function needsRetry(raw: string | null): boolean {
+  if (!raw) return false;
+  try {
+    const value: unknown = JSON.parse(raw);
+    return (
+      value === '' ||
+      (typeof value === 'string' && value.startsWith(DEFERRED_BODY_PREFIX))
+    );
+  } catch {
+    // Corrupt storage is not evidence of an unfinished export.
+    return false;
+  }
+}
+
 // Both native writers invalidate the previous signature before deleting a
 // record, then replace it only after saving and tracking its replacement.
 // Use that durable state to find interrupted dates outside the normal overlap.
@@ -35,7 +54,7 @@ export async function retryBodyWrites(
     for (const [key, value] of await AsyncStorage.multiGet(
       candidates.slice(i, i + 200)
     )) {
-      if (value !== JSON.stringify('')) continue;
+      if (!needsRetry(value)) continue;
       const day = key.slice(-10);
       const metric = names.get(key.slice(prefix.length, -11));
       if (!metric) continue;
