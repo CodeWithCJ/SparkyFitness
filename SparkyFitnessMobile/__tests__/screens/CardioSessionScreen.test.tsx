@@ -1060,7 +1060,10 @@ describe('CardioSessionScreen', () => {
           from: number,
           to: number,
           type: string
-        ) => ({ ...lap(index, from, to), lap_type: type });
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
         // Zone 2 is 114 to 132 bpm. Walking in it does not count.
         const bpms = [120, 120, 120, 125, 125, 125, 150, 120];
         mockDetail.mockReturnValue(
