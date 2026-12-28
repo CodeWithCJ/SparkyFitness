@@ -1086,7 +1086,6 @@ describe('CardioSessionScreen', () => {
         );
       });
 
-
       it('gives no running pace when the laps have no kind', () => {
         mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
         const screen = render(<CardioSessionScreen {...props()} />);
