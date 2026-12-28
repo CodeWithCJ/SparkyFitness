@@ -1872,7 +1872,7 @@ export default function ChatScreen({
             <Pressable
               accessibilityRole="button"
               onPress={() => void refetchHistory()}
-              className="rounded-lg border border-border-subtle bg-surface px-4 py-2"
+              className="rounded-lg border border-border-subtle bg-surface px-4 py-2 active:opacity-70"
             >
               <Text className="text-text-primary text-sm font-semibold">
                 {t('chat.retry', { defaultValue: 'Retry' })}
