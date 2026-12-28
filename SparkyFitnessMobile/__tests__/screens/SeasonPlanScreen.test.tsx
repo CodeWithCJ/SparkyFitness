@@ -139,14 +139,12 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockToday = '2026-01-05';
   mockPickers = {};
-  jest
-    .mocked(useRunProgram)
-    .mockReturnValue({
-      program: null,
-      loaded: true,
-      isError: false,
-      refetch: jest.fn(),
-    } as never);
+  jest.mocked(useRunProgram).mockReturnValue({
+    program: null,
+    loaded: true,
+    isError: false,
+    refetch: jest.fn(),
+  } as never);
 });
 
 describe('SeasonPlanScreen', () => {
