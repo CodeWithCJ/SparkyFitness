@@ -35,7 +35,7 @@ export const seasonSchema = z.object({
   /** First to last; the race block closes it. */
   blocks: z.array(seasonBlockSchema),
 });
-export type Season = z.infer<typeof seasonSchema>;
+export type PlannedSeason = z.infer<typeof seasonSchema>;
 
 /** Response of GET /api/v2/season-plan and of every change but a start. */
 export const seasonPlanResponseSchema = z.object({
