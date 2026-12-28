@@ -61,8 +61,13 @@ const DashboardNutrientPicker: React.FC = () => {
   // list as the last accepted press left it, so a second press before a render
   // starts from it rather than from the cached list, and `pending` counts the
   // saves not yet answered, so the list is read again only when all are.
+  // confirmed is the last list the server accepted, put back if the final save
+  // and the refresh after it both fail. All three belong to owner, the account
+  // that pressed, and start over when another account presses.
   const latest = useRef<string[] | undefined>(undefined);
   const pending = useRef(0);
+  const confirmed = useRef<string[] | undefined>(undefined);
+  const owner = useRef<number | undefined>(undefined);
 
   const mutation = useMutation({
     scope: { id: 'dashboard-nutrients' },
@@ -84,10 +89,30 @@ const DashboardNutrientPicker: React.FC = () => {
         }),
       });
     },
-    onSettled: (_data, _err, { startedUnder }) => {
+    onSuccess: (_data, { visibleNutrients, startedUnder }) => {
+      if (startedUnder === owner.current) confirmed.current = visibleNutrients;
+    },
+    onSettled: (_data, err, { startedUnder }) => {
+      if (
+        startedUnder !== accountGeneration() ||
+        startedUnder !== owner.current
+      ) {
+        return;
+      }
       pending.current = Math.max(0, pending.current - 1);
-      if (startedUnder !== accountGeneration() || pending.current > 0) return;
+      if (pending.current > 0) return;
+      const restore = err ? confirmed.current : undefined;
       latest.current = undefined;
+      if (restore) {
+        // The refresh below may fail too, which would leave the unsaved list.
+        queryClient.setQueryData<NutrientDisplayPreference[]>(
+          nutrientDisplayPreferencesQueryKey,
+          (old) =>
+            old?.map((p) =>
+              isSummaryRow(p) ? { ...p, visible_nutrients: restore } : p
+            )
+        );
+      }
       queryClient.invalidateQueries({
         queryKey: nutrientDisplayPreferencesQueryKey,
       });
@@ -124,6 +149,14 @@ const DashboardNutrientPicker: React.FC = () => {
       });
       return;
     }
+    const startedUnder = accountGeneration();
+    if (owner.current !== startedUnder) {
+      owner.current = startedUnder;
+      latest.current = undefined;
+      pending.current = 0;
+      confirmed.current = undefined;
+    }
+    if (latest.current === undefined) confirmed.current = picked;
     const visibleNutrients = toggleNutrientVisibility(
       latest.current ?? picked,
       key,
@@ -144,7 +177,7 @@ const DashboardNutrientPicker: React.FC = () => {
     mutation.mutate({
       visibleNutrients,
       serverConfig,
-      startedUnder: accountGeneration(),
+      startedUnder,
     });
   };
 
