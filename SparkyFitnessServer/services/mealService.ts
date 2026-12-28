@@ -252,12 +252,21 @@ async function validateMealIngredients(
 // Recursively flattens a meal's ingredient list into leaf food items for
 // meal-plan -> diary logging, composing quantities through any linked sub-meals
 // (a child meal contributes its foods scaled by its own serving yield).
+// Every ingredient visited counts against one budget and each child meal is read
+// once, so a recipe that repeats a deep chain is refused as the diary writer
+// refuses it, before it is walked.
+const MAX_PLAN_ITEMS = 500;
+type PlanFlattenBudget = {
+  count: number;
+  meals: Map<string, Awaited<ReturnType<typeof mealRepository.getMealById>>>;
+};
 async function flattenMealFoodsForPlan(
   userId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   foods: any,
   factor: number,
-  depth = 0
+  depth = 0,
+  budget: PlanFlattenBudget = { count: 0, meals: new Map() }
 ): Promise<
   Array<{ food_id: string; variant_id: string; quantity: number; unit: string }>
 > {
@@ -269,11 +278,20 @@ async function flattenMealFoodsForPlan(
   }> = [];
   if (depth > MAX_MEAL_NESTING_DEPTH + 1) return leaves;
   for (const item of foods || []) {
-    if (isMealIngredient(item) && item.child_meal_id) {
-      const child = await mealRepository.getMealById(
-        item.child_meal_id,
-        userId
+    budget.count += 1;
+    if (budget.count > MAX_PLAN_ITEMS) {
+      throw new ValidationError(
+        `Expanded meal exceeds the maximum of ${MAX_PLAN_ITEMS} food entries.`
       );
+    }
+    if (isMealIngredient(item) && item.child_meal_id) {
+      if (!budget.meals.has(item.child_meal_id)) {
+        budget.meals.set(
+          item.child_meal_id,
+          await mealRepository.getMealById(item.child_meal_id, userId)
+        );
+      }
+      const child = budget.meals.get(item.child_meal_id);
       if (child) {
         const servingSize = Number(child.serving_size) || 1.0;
         const totalServings = Number(child.total_servings) || 1.0;
@@ -291,7 +309,8 @@ async function flattenMealFoodsForPlan(
             userId,
             child.foods,
             factor * childFactor,
-            depth + 1
+            depth + 1,
+            budget
           ))
         );
         continue;
@@ -849,6 +868,22 @@ async function deleteMealPlanEntry(userId: string, planId: string) {
 }
 // --- Logging Meal Plan to Food Entries ---
 
+const sameText = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+const sameNumber = (a: unknown, b: unknown) => Number(a ?? 0) === Number(b ?? 0);
+
+/** Whether two reads of one plan line hold what a diary entry is made from. */
+function sameLineSnapshot(a: object, b: object): boolean {
+  const first = a as Record<string, unknown>;
+  const second = b as Record<string, unknown>;
+  return (
+    sameText(first.meal_id, second.meal_id) &&
+    sameText(first.food_id, second.food_id) &&
+    sameText(first.variant_id, second.variant_id) &&
+    sameText(first.unit, second.unit) &&
+    sameNumber(first.quantity, second.quantity)
+  );
+}
+
 /**
  * Logs one plan line to a date. On its own planned date the diary entry and
  * the planner link are one transaction, as in the dated planner, so neither
@@ -903,6 +938,14 @@ async function logMealPlanEntryToDiary(
     );
     const linkedLine =
       plannerLine?.plan_date === diaryDay ? plannerLine : undefined;
+    // The entry is written from the first read, so the second must agree.
+    if (linkedLine && !sameLineSnapshot(mealPlanEntry, linkedLine)) {
+      throw new MealPlannerError(
+        409,
+        'PLAN_CHANGED',
+        'The line was changed while it was being logged.'
+      );
+    }
     const link = linkedLine && plannerLogHooks(userId, linkedLine);
     let createdFoodEntries: Record<string, unknown>[] = [];
     if (mealPlanEntry.meal_id) {
@@ -943,7 +986,29 @@ async function logMealPlanEntryToDiary(
           _clientMealModelVersion: 2,
         },
         {
-          beforeInsert: link?.beforeInsert,
+          beforeInsert: async (client) => {
+            await link?.beforeInsert(client);
+            // The writer scales the recipe by the yield it read, so it must
+            // still be the one the whole-recipe amount above was worked from.
+            const now = await client.query(
+              `SELECT serving_size, total_servings, serving_unit
+                 FROM meals WHERE id = $1`,
+              [mealPlanEntry.meal_id]
+            );
+            const yieldNow = now.rows[0];
+            if (
+              !yieldNow ||
+              !sameNumber(yieldNow.serving_size, meal.serving_size) ||
+              !sameNumber(yieldNow.total_servings, meal.total_servings) ||
+              !sameText(yieldNow.serving_unit, meal.serving_unit)
+            ) {
+              throw new MealPlannerError(
+                409,
+                'PLAN_CHANGED',
+                'The recipe was changed while it was being logged.'
+              );
+            }
+          },
           afterInsert: async (client, entryId) => {
             await link?.afterInsert(client, entryId);
             const components = await client.query(
