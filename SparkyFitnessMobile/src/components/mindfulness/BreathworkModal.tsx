@@ -322,6 +322,7 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
           {isPicking && savedPattern && (
             <View className="flex-row justify-center gap-6">
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={handleEditSaved}
                 className="flex-row items-center gap-1.5 p-2"
                 accessibilityRole="button"
@@ -334,6 +335,7 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={handleDeleteSaved}
                 className="flex-row items-center gap-1.5 p-2"
                 accessibilityRole="button"
