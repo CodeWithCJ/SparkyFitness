@@ -50,6 +50,7 @@ interface SparkyChatInnerProps {
     id: string;
     content: string;
     isUser: boolean;
+    timestamp?: Date | string | null;
     parts?: MessagePart[];
     metadata?: unknown;
   }>;
@@ -124,7 +125,11 @@ const SparkyChatInner = ({
       role: msg.isUser ? ('user' as const) : ('assistant' as const),
       content: msg.content,
       parts,
-      metadata: savedChatMessageMetadata(msg.metadata, msg.id),
+      metadata: savedChatMessageMetadata(
+        msg.metadata,
+        msg.id,
+        msg.timestamp ?? null
+      ),
       attachments,
     };
   }) as unknown as NonNullable<

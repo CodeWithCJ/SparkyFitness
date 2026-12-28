@@ -84,6 +84,12 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
   const setOnDeviceLabelScanEnabled = useAppPreferencesStore(
     (s) => s.setOnDeviceLabelScanEnabled
   );
+  const chatTimestampsVisible = useAppPreferencesStore(
+    (s) => s.chatTimestampsVisible
+  );
+  const setChatTimestampsVisible = useAppPreferencesStore(
+    (s) => s.setChatTimestampsVisible
+  );
   const {
     status: onDeviceStatus,
     isChecking: onDeviceChecking,
@@ -138,6 +144,20 @@ const AiSettingsScreen: React.FC<AiSettingsScreenProps> = ({ navigation }) => {
         }
       >
         <ChatWriteModeSettings />
+        <SettingsTarget id="chatTimestamps">
+          <ToggleCard
+            testID="chat-timestamps-switch"
+            title={t('aiSettings.chatTimestamps.title', {
+              defaultValue: 'Show message timestamps',
+            })}
+            description={t('aiSettings.chatTimestamps.description', {
+              defaultValue:
+                'Display the date and time on Sparky chat and coach messages.',
+            })}
+            value={chatTimestampsVisible}
+            onValueChange={setChatTimestampsVisible}
+          />
+        </SettingsTarget>
         {serversLoading && (
           <Text className="text-text-secondary text-sm">
             {t('aiSettings.chatMcp.loading', {

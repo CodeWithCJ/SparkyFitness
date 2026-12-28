@@ -20,8 +20,12 @@ import { becauseText, coachName } from '../../utils/coachLabels';
 
 const SCALE = [1, 2, 3, 4, 5] as const;
 
-/** The coach's name above a message it sent, and the numbers behind it. */
-export function CoachMessageHeader() {
+/** The coach's name above a message it sent, optional timestamp, and the numbers behind it. */
+export function CoachMessageHeader({
+  timestampLabel,
+}: {
+  timestampLabel?: string | null;
+}) {
   const { t } = useTranslation();
   const message = useAuiState((s) => s.message);
   const coach =
@@ -31,11 +35,16 @@ export function CoachMessageHeader() {
   if (!coach) return null;
   return (
     <View testID="coach-message-header" className="mb-1 ml-1">
-      <View className="flex-row items-center gap-1.5">
+      <View className="flex-row flex-wrap items-center gap-x-1.5">
         <Icon name="sparkles" size={13} color="#888" />
         <Text className="text-text-secondary text-xs font-semibold">
           {coachName(t, coach.builtinKey, coach.name)}
         </Text>
+        {timestampLabel && (
+          <Text testID="message-timestamp" className="text-text-muted text-xs">
+            {`· ${timestampLabel}`}
+          </Text>
+        )}
       </View>
       {coach.because.length > 0 && (
         <Text className="text-text-muted text-xs">

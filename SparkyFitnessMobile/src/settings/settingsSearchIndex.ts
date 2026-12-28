@@ -1855,6 +1855,18 @@ export function buildSettingsSearchIndex(
         route: 'CycleSettings',
         settingId: 'discreetMode',
       },
+    a.connected && {
+      id: 'chatTimestamps',
+      title: t('aiSettings.chatTimestamps.title', {
+        defaultValue: 'Show message timestamps',
+      }),
+      path: t('settings.rows.ai', { defaultValue: 'AI' }),
+      keywords: t('settings.search.keywords.chatTimestamps', {
+        defaultValue: 'date time clock history sparky coach',
+      }),
+      route: 'AiSettings',
+      settingId: 'chatTimestamps',
+    },
     a.connected &&
       a.onDeviceScan && {
         id: 'onDeviceScan',

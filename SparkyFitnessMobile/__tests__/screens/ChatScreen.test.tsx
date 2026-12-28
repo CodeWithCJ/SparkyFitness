@@ -32,6 +32,7 @@ import { fetch as expoFetch } from 'expo/fetch';
 import ChatScreen from '../../src/screens/ChatScreen';
 import { getActiveServerConfig } from '../../src/services/storage';
 import { useActiveAiServiceSetting, useChatHistory } from '../../src/hooks';
+import { useAppPreferencesStore } from '../../src/stores/appPreferencesStore';
 
 // The real @assistant-ui runtime pulls in web fetch globals + a chain of ESM
 // dependencies that don't load under jsdom without transforming the whole tree.
@@ -2633,6 +2634,69 @@ describe('ChatScreen coach messages', () => {
 
     expect(screen.getByText('Regular Sparky answer.')).toBeTruthy();
     expect(screen.getByText('Retry')).toBeTruthy();
+  });
+
+  it('shows timestamps on coach, assistant, and user messages and hides them when disabled', async () => {
+    useAppPreferencesStore.setState({ chatTimestampsVisible: true });
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = {
+      id: 'coach-ts-1',
+      role: 'assistant',
+      status: { type: 'complete' },
+      content: [{ type: 'text', text: 'Great job logging 38 minutes!' }],
+      parts: [{ type: 'text', text: 'Great job logging 38 minutes!' }],
+      attachments: [],
+      metadata: {
+        custom: {
+          createdAt: '2026-12-24T14:05:00.000Z',
+          savedMessageId: 'coach-ts-1',
+          coach: {
+            nudgeId: 'n-ts',
+            coachId: 'c-ts',
+            builtinKey: 'training',
+            name: null,
+            source: 'ai',
+            because: [],
+          },
+        },
+      },
+    };
+
+    const screen = renderScreen();
+    expect(
+      await screen.findByText('Great job logging 38 minutes!')
+    ).toBeTruthy();
+    expect(screen.getByTestId('coach-message-header')).toBeTruthy();
+    const coachTs = screen.getByTestId('message-timestamp');
+    expect(coachTs.props.children).toMatch(/^· /);
+
+    // Non-coach user message also shows its timestamp.
+    photoTestState.__mockMessageState = {
+      id: 'user-ts-1',
+      role: 'user',
+      content: [{ type: 'text', text: 'Thanks!' }],
+      parts: [{ type: 'text', text: 'Thanks!' }],
+      attachments: [],
+      metadata: {
+        custom: {
+          createdAt: '2026-12-24T14:10:00.000Z',
+          savedMessageId: 'user-ts-1',
+        },
+      },
+    };
+    screen.rerenderThread();
+    expect(screen.getByTestId('message-timestamp')).toBeTruthy();
+
+    // Turning the preference off hides timestamps everywhere.
+    act(() => {
+      useAppPreferencesStore.getState().setChatTimestampsVisible(false);
+    });
+    expect(screen.queryByTestId('message-timestamp')).toBeNull();
+
+    // Restore default so later tests stay clean.
+    act(() => {
+      useAppPreferencesStore.getState().setChatTimestampsVisible(true);
+    });
   });
 });
 

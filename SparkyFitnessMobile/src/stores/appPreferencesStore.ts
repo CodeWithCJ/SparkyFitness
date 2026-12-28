@@ -158,6 +158,7 @@ export const PREFERENCE_DEFAULTS = {
   moodCardVisible: true,
   progressPhotosCardVisible: true,
   onDeviceLabelScanEnabled: true,
+  chatTimestampsVisible: true,
   healthTrendsCardVisible: true,
   mindfulnessCardVisible: true,
   oralCareCardVisible: false,
@@ -297,6 +298,8 @@ export type AppPreferencesData = {
   moodCardVisible: boolean;
   progressPhotosCardVisible: boolean;
   onDeviceLabelScanEnabled: boolean;
+  /** Whether Sparky chat and AI Coach messages show date and time stamps. */
+  chatTimestampsVisible: boolean;
   healthTrendsCardVisible: boolean;
   mindfulnessCardVisible: boolean;
   oralCareCardVisible: boolean;
@@ -544,6 +547,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setMoodCardVisible: (value: boolean) => void;
   setProgressPhotosCardVisible: (value: boolean) => void;
   setOnDeviceLabelScanEnabled: (value: boolean) => void;
+  setChatTimestampsVisible: (value: boolean) => void;
   setHealthTrendsCardVisible: (value: boolean) => void;
   setMindfulnessCardVisible: (value: boolean) => void;
   setOralCareCardVisible: (value: boolean) => void;
@@ -769,6 +773,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ progressPhotosCardVisible: value }),
       setOnDeviceLabelScanEnabled: (value) =>
         set({ onDeviceLabelScanEnabled: value }),
+      setChatTimestampsVisible: (value) =>
+        set({ chatTimestampsVisible: value }),
       setHealthTrendsCardVisible: (value) =>
         set({ healthTrendsCardVisible: value }),
       setMindfulnessCardVisible: (value) =>
@@ -1154,6 +1160,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         moodCardVisible: state.moodCardVisible,
         progressPhotosCardVisible: state.progressPhotosCardVisible,
         onDeviceLabelScanEnabled: state.onDeviceLabelScanEnabled,
+        chatTimestampsVisible: state.chatTimestampsVisible,
         healthTrendsCardVisible: state.healthTrendsCardVisible,
         mindfulnessCardVisible: state.mindfulnessCardVisible,
         oralCareCardVisible: state.oralCareCardVisible,

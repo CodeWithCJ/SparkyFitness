@@ -305,6 +305,7 @@
         "birthControl": "pill iud contraception",
         "discreetMode": "privacy",
         "onDeviceScan": "label apple intelligence gemini",
+        "chatTimestamps": "date time clock history sparky coach",
         "voiceInput": "microphone dictation",
         "coachPause": "mute snooze",
         "coachAboutMe": "diet tone",
@@ -6348,6 +6349,11 @@
     "noProvider": "No active AI provider. Configure one in the web app first.",
     "copied": "Copied",
     "copy": "Copy",
+    "timestamp": {
+      "today": "Today, {{time}}",
+      "yesterday": "Yesterday, {{time}}",
+      "date": "{{date}}, {{time}}"
+    },
     "suggestions": {
       "breakfast": "Log two eggs and a banana for breakfast",
       "run": "Log a 30 minute run today",
@@ -9630,6 +9636,10 @@
     "saveFailed": "Failed to save category"
   },
   "aiSettings": {
+    "chatTimestamps": {
+      "title": "Show message timestamps",
+      "description": "Display the date and time on Sparky chat and coach messages."
+    },
     "chatMcp": {
       "title": "Outside tools",
       "description": "Your admin added these services from outside SparkyFitness. When one is on, Sparky can send it parts of your chat and read what it sends back. Each is off until you turn it on.",
