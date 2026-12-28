@@ -73,6 +73,9 @@ describe('LabImportRowEditScreen', () => {
   it('moves the result to a built-in marker and fills in its range', () => {
     const { getByLabelText, getByText, getByDisplayValue } = renderScreen();
     expect(getByText('New marker')).toBeTruthy();
+    expect(
+      getByText('On the report: Fasting Glucose (飯前血糖) · 95 mg/dL')
+    ).toBeTruthy();
 
     fireEvent.press(
       getByLabelText('Change the marker, now Fasting Glucose (飯前血糖)')

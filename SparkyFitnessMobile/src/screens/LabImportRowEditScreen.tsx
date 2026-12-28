@@ -24,6 +24,7 @@ import {
 } from '../utils/labReportImport';
 import {
   formatLabRange,
+  formatLabValue,
   labSexFromGender,
   parseLabValue,
 } from '../utils/labResults';
@@ -117,7 +118,7 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const printed = [
     row.result.name,
-    [String(row.result.value), row.result.unit ?? ''].join(' ').trim(),
+    formatLabValue(row.result.value, row.result.unit ?? ''),
     formatLabRange(row.result.ref_low, row.result.ref_high, ''),
   ]
     .filter(Boolean)
