@@ -1,5 +1,5 @@
 import { getClient } from '../db/poolManager.js';
-import { withTrainingLock } from '../utils/trainingLocks.js';
+import { lockTrainingInTransaction } from '../utils/trainingLocks.js';
 import {
   CUSTOM_PROGRAM_PREFIX,
   customProgramId,
@@ -111,9 +111,7 @@ export async function upsertRunProgram(
   authenticatedUserId?: string
 ): Promise<RunProgramResponse> {
   try {
-    return await withTrainingLock(userId, () =>
-      saveRunProgram(userId, body, authenticatedUserId)
-    );
+    return await saveRunProgram(userId, body, authenticatedUserId);
   } catch (error) {
     // The request body only checks a pair sent together; the table checks the
     // new value against the stored one (e.g. a goal day set before the start).
@@ -133,7 +131,14 @@ async function saveRunProgram(
 ): Promise<RunProgramResponse> {
   const client = await getClient(userId, authenticatedUserId);
   try {
-    return await upsertRunProgramWith(client, userId, body);
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
+    const saved = await upsertRunProgramWith(client, userId, body);
+    await client.query('COMMIT');
+    return saved;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -295,6 +300,9 @@ export async function completeRunProgramWorkout(
 ): Promise<RunProgramResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    // Under the training lock, so a better week sees this change or waits.
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     // A workout finished under one program must not tick off another's. The
     // link list keeps its newest entries: the subquery drops the oldest ones
     // past the cap.
@@ -331,7 +339,11 @@ export async function completeRunProgramWorkout(
         options.requireEntry ?? false,
       ]
     );
+    await client.query('COMMIT');
     return result.rows[0] ? mapRow(result.rows[0]) : null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -390,18 +402,7 @@ export async function rateRunProgramWorkout(
  * and place, and saves them with a log entry. `change` may throw to refuse.
  * Returns null when the person has no program.
  */
-export function adjustRunProgram(
-  userId: string,
-  source: RunProgramAdjustment['source'],
-  change: Parameters<typeof adjustRunProgramLocked>[2],
-  authenticatedUserId?: string
-): Promise<RunProgramResponse | null> {
-  return withTrainingLock(userId, () =>
-    adjustRunProgramLocked(userId, source, change, authenticatedUserId)
-  );
-}
-
-async function adjustRunProgramLocked(
+export async function adjustRunProgram(
   userId: string,
   source: RunProgramAdjustment['source'],
   change: (
@@ -412,6 +413,7 @@ async function adjustRunProgramLocked(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const current = await client.query(
       `SELECT ${COLUMNS} FROM run_programs WHERE user_id = $1 FOR UPDATE`,
       [userId]
@@ -543,6 +545,7 @@ export async function updateCustomRunProgram(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const workouts = JSON.stringify(numberCustomWorkouts(input.workouts));
     const result = await client.query(
       `UPDATE custom_run_programs

@@ -214,8 +214,11 @@ export function suggestTrainingWeek(
   );
   const startedToday = input.loggedToday === true || doneToday;
   const from = startedToday ? addDays(today, 1) : today;
+  // A session the diary already holds stays where it is, even one dated ahead.
+  const logged = (slot: PlanSlot) =>
+    ['done', 'partial'].includes(status.get(slot.id) ?? '');
   const movable = (slot: PlanSlot) =>
-    isOwn(slot) && compareDays(slot.day, from) >= 0;
+    isOwn(slot) && compareDays(slot.day, from) >= 0 && !logged(slot);
   const fixedSlots = input.slots.filter((slot) => !movable(slot));
   // Every option is judged as still to come, this week as it is included.
   const fixedIds = new Set(fixedSlots.map((slot) => slot.id));

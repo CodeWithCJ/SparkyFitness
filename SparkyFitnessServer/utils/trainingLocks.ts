@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { releaseWorkoutPresetLocks } from './workoutPresetLocks.js';
@@ -75,4 +76,19 @@ export async function withTrainingLock<T>(
   } finally {
     leave();
   }
+}
+
+/**
+ * The same lock for a writer that already holds its own connection and
+ * transaction: it needs no second connection, and `withTrainingLock` (apply)
+ * and this exclude each other because both use the one key. Held to the end of
+ * the transaction.
+ */
+export async function lockTrainingInTransaction(
+  client: Pick<PoolClient, 'query'>,
+  userId: string
+): Promise<void> {
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+    trainingLockKey(userId),
+  ]);
 }
