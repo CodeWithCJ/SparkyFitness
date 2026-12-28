@@ -11,6 +11,7 @@ import {
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
+  type TrainingConflictKind,
   DEFAULT_GUIDED_COUNTDOWN_SEC,
   DEFAULT_GUIDED_SPEECH_RATE,
   DEFAULT_WARMUP_DUMBBELL_ROUNDING,
@@ -253,6 +254,7 @@ export const PREFERENCE_DEFAULTS = {
   hiddenReports: [] as ReportKey[],
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
   hiddenReportSections: [] as ReportSectionKey[],
+  hiddenTrainingTips: [] as TrainingConflictKind[],
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
   seasonalGreetingShown: {} as Record<string, string>,
@@ -437,6 +439,8 @@ export type AppPreferencesData = {
   reportDefaultRange: TrendRange;
   /** Sections turned off inside a report, namespaced by report (`sleep.stages`). */
   hiddenReportSections: ReportSectionKey[];
+  /** Kinds of training calendar tips the person does not want to see. */
+  hiddenTrainingTips: TrainingConflictKind[];
   /** Recent Compare questions, newest first (at most five). */
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
@@ -629,6 +633,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   setReportHidden: (key: ReportKey, isHidden: boolean) => void;
   setReportDefaultRange: (value: TrendRange) => void;
   setReportSectionHidden: (key: ReportSectionKey, isHidden: boolean) => void;
+  hideTrainingTip: (kind: TrainingConflictKind) => void;
+  showAllTrainingTips: () => void;
   setNutritionMinimumPercent: (value: number) => void;
   setReportNutrientOrder: (order: string[]) => void;
   setReportNutrientShown: (key: string, isShown: boolean) => void;
@@ -1022,6 +1028,15 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             isHidden
           ),
         })),
+      hideTrainingTip: (kind) =>
+        set((state) => ({
+          hiddenTrainingTips: withMembership(
+            state.hiddenTrainingTips,
+            kind,
+            true
+          ),
+        })),
+      showAllTrainingTips: () => set({ hiddenTrainingTips: [] }),
       startChatConversation: (serviceConfigId) =>
         set({
           chatConversationId: newUuid(),
@@ -1233,6 +1248,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenReports: state.hiddenReports,
         reportDefaultRange: state.reportDefaultRange,
         hiddenReportSections: state.hiddenReportSections,
+        hiddenTrainingTips: state.hiddenTrainingTips,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
         yearInReviewDismissed: state.yearInReviewDismissed,

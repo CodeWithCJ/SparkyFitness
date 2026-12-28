@@ -356,6 +356,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'description',
         'schedule_type',
         'entry_mode',
+        'training_days',
         'is_active',
         'start_date',
         'end_date',

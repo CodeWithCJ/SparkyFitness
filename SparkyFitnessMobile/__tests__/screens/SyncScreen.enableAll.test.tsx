@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import SyncScreen from '../../src/screens/SyncScreen';
+import DateRangeSheet from '../../src/components/DateRangeSheet';
 import { HEALTH_METRICS } from '../../src/HealthMetrics';
 import { healthMetricPermissions } from '../../src/utils/healthPermissionGrants';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -143,6 +144,10 @@ const isHeartRate = (permission: PermissionRequest): boolean =>
 const metricSwitch = (label: string) =>
   screen.getByLabelText(`Sync ${label}`, { exact: true });
 
+// React Native exposes the native switch state as "on" on Android and "value" on iOS.
+const switchValue = ({ props }: ReturnType<typeof metricSwitch>): boolean =>
+  props.value ?? props.on;
+
 const pressEnableAll = async (): Promise<void> => {
   await act(async () => {
     fireEvent(
@@ -177,6 +182,14 @@ describe('SyncScreen Enable All Health Metrics', () => {
     alertSpy.mockRestore();
   });
 
+  test('warns that date-range removal leaves sync enabled', () => {
+    const sheet = screen.UNSAFE_getByType(DateRangeSheet);
+    expect(sheet.props.description).toContain(
+      'does not disable synchronization'
+    );
+    expect(sheet.props.description).toContain('may be exported again');
+  });
+
   test('keeps the metrics whose permissions were granted and warns on a partial grant', async () => {
     mockRequestGranted.mockResolvedValue(
       allPermissions().filter((permission) => !isHeartRate(permission))
@@ -192,15 +205,15 @@ describe('SyncScreen Enable All Health Metrics', () => {
     );
 
     // Granted metrics stay on.
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
     // Heart Rate was declined, and Exercise Session also needs it.
-    expect(metricSwitch('Heart Rate').props.value).toBe(false);
-    expect(metricSwitch('Exercise Session').props.value).toBe(false);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(false);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(false);
     // Not everything is on, so Enable All itself reads as off.
-    expect(screen.getByLabelText('Enable All Health Metrics').props.value).toBe(
-      false
-    );
+    expect(
+      switchValue(screen.getByLabelText('Enable All Health Metrics'))
+    ).toBe(false);
 
     // The same states are what the screen persists.
     expect(mockSavePreference).toHaveBeenCalledTimes(HEALTH_METRICS.length);
@@ -223,12 +236,12 @@ describe('SyncScreen Enable All Health Metrics', () => {
     for (const metric of HEALTH_METRICS) {
       expect(savedPreference(metric.preferenceKey)).toBe(true);
     }
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Heart Rate').props.value).toBe(true);
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
-    expect(screen.getByLabelText('Enable All Health Metrics').props.value).toBe(
-      true
-    );
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
+    expect(
+      switchValue(screen.getByLabelText('Enable All Health Metrics'))
+    ).toBe(true);
   });
 });
 
@@ -272,8 +285,8 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     for (const metric of HEALTH_METRICS) {
       expect(savedPreference(metric.preferenceKey)).toBe(true);
     }
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Heart Rate').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(true);
   });
 });
 
@@ -299,6 +312,47 @@ describe('SyncScreen optional workout enrichment permissions', () => {
     alertSpy.mockRestore();
   });
 
+  test.each([false, true])(
+    'warns only for write-only Weight access on Android (read granted: %s)',
+    async (read) => {
+      const os = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      try {
+        render(
+          <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+        );
+        await act(async () => {});
+        const permissions = [{ recordType: 'Weight', accessType: 'write' }];
+        if (read)
+          permissions.push({ recordType: 'Weight', accessType: 'read' });
+        mockRequestGranted.mockResolvedValue(permissions);
+        const toggle = screen.getByLabelText('Write Weight to Health Connect');
+        await act(async () => fireEvent(toggle, 'valueChange', true));
+        expect(savedPreference('writebackWeightEnabled')).toBe(true);
+        expect(mockSavePreference).not.toHaveBeenCalledWith(
+          'writebackWeightEnabled',
+          false
+        );
+        if (read) expect(alertSpy).not.toHaveBeenCalled();
+        else
+          expect(alertSpy).toHaveBeenCalledWith(
+            'Duplicate entries are possible',
+            expect.stringContaining(
+              'SparkyFitness can write Weight to Health Connect.'
+            )
+          );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          configurable: true,
+          value: os,
+        });
+      }
+    }
+  );
+
   test('enables Exercise Session individually when core permissions are granted and optional enrichment permissions are declined', async () => {
     render(
       <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
@@ -323,7 +377,7 @@ describe('SyncScreen optional workout enrichment permissions', () => {
       ])
     );
     expect(alertSpy).not.toHaveBeenCalled();
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
     expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
   });
 
@@ -352,7 +406,7 @@ describe('SyncScreen optional workout enrichment permissions', () => {
     });
 
     expect(alertSpy).not.toHaveBeenCalled();
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
     expect(savedPreference(weightMetric.preferenceKey)).toBe(true);
   });
 
@@ -371,9 +425,9 @@ describe('SyncScreen optional workout enrichment permissions', () => {
 
     await pressEnableAll();
 
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
     expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
   });
 });
