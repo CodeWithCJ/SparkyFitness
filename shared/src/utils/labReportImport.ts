@@ -133,11 +133,11 @@ const planRow = (
   const unit =
     edit.unit?.trim() ?? (printedUnit || (preset?.unit ?? custom?.unit ?? ''));
   // The marker's own range is in the marker's unit, so a result in another
-  // unit takes none rather than a range that does not fit it.
+  // unit, or with its unit cleared, takes none rather than a range that may
+  // not fit it.
   const fallbackRange =
-    unit !== '' &&
     defaultRangeUnit !== '' &&
-    !sameLabUnit(unit, defaultRangeUnit, preset?.key)
+    (unit === '' || !sameLabUnit(unit, defaultRangeUnit, preset?.key))
       ? { low: null, high: null }
       : defaultRange;
 

@@ -335,6 +335,14 @@ describe('planLabImport with corrections', () => {
     expect(row?.range).toEqual({ low: null, high: null });
   });
 
+  it('drops a marker range once the unit is cleared', () => {
+    const [row] = planLabImport([fasting], noMarkers, {}, null, {
+      0: { marker: { kind: 'builtin', key: 'fasting_glucose' }, unit: '' },
+    });
+    expect(row?.unit).toBe('');
+    expect(row?.range).toEqual({ low: null, high: null });
+  });
+
   it('keeps a range typed in the review over the printed one', () => {
     const [row] = planLabImport([scanned({})], noMarkers, {}, null, {
       0: { range: { low: 10, high: 90 } },
