@@ -6,6 +6,7 @@ import { applyRlsPolicies } from './applyRlsPolicies.js';
 import {
   finishUnfinishedRestore,
   reopenAfterInterruptedRestore,
+  restoreInProgress,
 } from '../services/restoreLock.js';
 import {
   retryOnConnectionError,
@@ -75,6 +76,9 @@ async function initializeDatabase(): Promise<void> {
   await finishUnfinishedRestore().catch((error) =>
     log('debug', 'Skipped finishing an unfinished restore:', error)
   );
+  // Another instance may hold the lock now: a check sets this one looking
+  // again on its own while the mark stays, with no traffic needed.
+  await restoreInProgress().catch(() => {});
 }
 
 export { initializeDatabase };
