@@ -144,6 +144,24 @@ describe('syncPolarData ranges', () => {
     expect(requested('activities')).toEqual([['2025-12-29', '2026-01-10']]);
   });
 
+  it('says so when the whole range is older than Polar keeps data', async () => {
+    const result = await sync('manual', '2025-12-10', '2025-12-20');
+
+    expect(requested('continuous-heart-rate')).toEqual([]);
+    expect(requested('activities')).toEqual([]);
+    expect(result).toMatchObject({
+      warnings: [expect.stringContaining('Choose dates from 2025-12-29')],
+    });
+  });
+
+  it('does not warn about days without data', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: { heart_rates: [], activities: [] },
+    });
+
+    expect(await sync('manual')).toMatchObject({ warnings: [] });
+  });
+
   it('keeps the other parts when one fails', async () => {
     const day = { heart_rates: [{ date: '2026-07-01' }] };
     vi.mocked(axios.get).mockImplementation(async (url: string) => {

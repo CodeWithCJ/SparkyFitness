@@ -287,6 +287,11 @@ async function syncPolarData(
     );
     // Shown to the user: parts of the range that were not synced.
     const warnings: string[] = [];
+    if (customStart && customEnd && compareDays(customStart, customEnd) > 0) {
+      warnings.push(
+        `Polar only keeps one year of data, so nothing was synced up to ${customEnd}. Choose dates from ${oldest}.`
+      );
+    }
     // Helper to safely fetch raw data (logging is handled inside the integration methods)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async function safeFetch(dataType: any, fetchFn: any) {
