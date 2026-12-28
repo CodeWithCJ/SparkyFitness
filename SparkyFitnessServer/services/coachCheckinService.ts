@@ -271,6 +271,9 @@ async function send(
 /** The strongest finding no coach message has mentioned yet. Never a reason to
  * lose the message: a failure, or running past the delivery deadline or the
  * shutdown signal, just leaves the finding out. */
+/** The most the optional finding may wait, so the composer keeps its time. */
+const PATTERN_LOOKUP_MAX_MS = 3000;
+
 async function newPattern(
   userId: string,
   dispatch?: { deadlineMs?: number; signal?: AbortSignal }
@@ -299,11 +302,16 @@ async function newPattern(
       : undefined;
   if (remaining !== undefined && remaining <= 0) return null;
   if (dispatch?.signal?.aborted) return null;
+  // At most half of what is left (and a fixed cap), so a slow lookup cannot
+  // take the whole budget the AI composition needs.
+  const wait = Math.min(
+    PATTERN_LOOKUP_MAX_MS,
+    remaining !== undefined ? remaining / 2 : PATTERN_LOOKUP_MAX_MS
+  );
   let timer: ReturnType<typeof setTimeout> | undefined;
   let onAbort: (() => void) | undefined;
   const stop = new Promise<null>((resolve) => {
-    if (remaining !== undefined)
-      timer = setTimeout(() => resolve(null), remaining);
+    timer = setTimeout(() => resolve(null), wait);
     onAbort = () => resolve(null);
     dispatch?.signal?.addEventListener('abort', onAbort, { once: true });
   });
