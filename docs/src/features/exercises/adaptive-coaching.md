@@ -174,6 +174,8 @@ Before you start a planned workout, the app checks it against your muscle recove
 
 ![On a day of low Recovery: each lift with three sets instead of four, and the reason](/screenshots/exercises/cards/adjust-todays-workout-low-recovery.png)
 
+![In the app: the suggestions, the accepted changes with Undo, the workout with two squat sets, and the muscle recovery list](/screenshots/exercises/cards/adjust-todays-workout-mobile.png)
+
 The [AI assistant](/features/mcp-server) can tell you the same: ask "How should I adjust today's workout?" It only suggests; it changes nothing.
 
 ---
