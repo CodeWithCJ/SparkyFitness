@@ -605,6 +605,10 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'workout-refuel',
+        t('calculationSettings.workoutRefuel.title', 'Workout refuel'),
+      ],
+      [
         'adjust-macros-with-exercise',
         t(
           'calculationSettings.adjustMacrosWithExercise',

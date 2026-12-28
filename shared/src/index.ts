@@ -257,6 +257,7 @@ export * from './challenges/scoring.ts';
 export * from './challenges/client.ts';
 export * from './utils/calorieRuleDefaults.ts';
 export * from './utils/exerciseMacroSplit.ts';
+export * from './utils/workoutRefuel.ts';
 export * from './utils/lactationEnergy.ts';
 export * from './utils/calorieCycling.ts';
 export * from './utils/exerciseCalorieLink.ts';

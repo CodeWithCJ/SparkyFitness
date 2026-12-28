@@ -158,6 +158,8 @@ export const userPreferencesSchema = z.object({
   exercise_macro_split: exerciseMacroSplitSchema,
   // Off by default (#2613): only explicit opt-in suppresses overlapping burns.
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES),
+  // Percentage of logged workouts added to an adaptive goal; 0 is off.
+  workout_refuel_percentage: z.number().int().min(0).max(100),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema,
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema,
@@ -304,6 +306,7 @@ export const userPreferencesInitializerSchema = z.object({
   exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
   exercise_macro_split: exerciseMacroSplitSchema.optional(),
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  workout_refuel_percentage: z.number().int().min(0).max(100).optional(),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),
@@ -440,6 +443,7 @@ export const userPreferencesMutatorSchema = z.object({
   exercise_macro_split_mode: z.enum(EXERCISE_MACRO_SPLIT_MODES).optional(),
   exercise_macro_split: exerciseMacroSplitSchema.optional(),
   calorie_burn_dedup_mode: z.enum(CALORIE_BURN_DEDUP_MODES).optional(),
+  workout_refuel_percentage: z.number().int().min(0).max(100).optional(),
   breastfeeding_mode: z.enum(BREASTFEEDING_MODES).optional(),
   breastfeeding_baby_birth_date: breastfeedingBirthDateSchema.optional(),
   breastfeeding_kcal_override: breastfeedingKcalOverrideSchema.optional(),

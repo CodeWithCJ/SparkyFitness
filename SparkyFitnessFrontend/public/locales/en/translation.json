@@ -1329,6 +1329,14 @@
     "autoCalculateApplySelected": "Auto-calculate Selected ({{count}})"
   },
   "calculationSettings": {
+    "workoutRefuel": {
+      "title": "Workout refuel",
+      "hint": "Adds part of the day's logged workouts to your calorie goal, as carbs. Your watch's all-day active calories are not counted. Changes apply from today; earlier days keep their setting.",
+      "amount": "How much to add back",
+      "effect": "Example: with {{workouts}} workouts of {{workout}} a week, {{percentage}}% adds {{added}} on each workout day. Eating it means losing about {{rate}} {{rateUnit}} less a week.",
+      "unavailable": "This does nothing with your current settings. It works with Adaptive goals; Dynamic, Percentage and Device goals already add activity, and Fixed goals stay the same.",
+      "pausedCycling": "Paused while calorie cycling is on, because cycling already gives some days more."
+    },
     "calorieBurnDedupMode": "Calorie burn deduplication",
     "calorieBurnDedupModeHint": "When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.",
     "calorieBurnDedupModeOff": "Off",
@@ -5560,6 +5568,10 @@
       "added": "+{{amount}} {{unit}} breastfeeding",
       "included": "Breastfeeding: included in measured expenditure",
       "stepLabel": "Breastfeeding:"
+    },
+    "workoutRefuel": {
+      "added": "+{{amount}} {{unit}} from your workouts",
+      "stepLabel": "Workout refuel ({{percentage}}% of {{workout}} {{unit}}):"
     },
     "fromExercise": "+{{grams}} g from exercise"
   },

@@ -244,6 +244,15 @@ export const dailySummaryResponseSchema = z.object({
   exerciseMacroAdded: z
     .object({ protein: z.number(), carbs: z.number(), fat: z.number() })
     .optional(),
+  // What the day's workouts added to an adaptive goal (Workout refuel), already
+  // in the goal. Omitted when nothing was added.
+  workoutRefuel: z
+    .object({
+      percentage: z.number(),
+      workoutKcal: z.number(),
+      addedKcal: z.number(),
+    })
+    .optional(),
   supplementTotals: supplementTotalsSchema,
 });
 

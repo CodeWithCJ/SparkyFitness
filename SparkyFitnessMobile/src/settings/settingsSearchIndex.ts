@@ -777,6 +777,18 @@ export function buildSettingsSearchIndex(
       settingId: 'calorieMode',
     },
     {
+      id: 'workoutRefuel',
+      title: t('calorieSettings.workoutRefuel.title', {
+        defaultValue: 'Workout refuel',
+      }),
+      path: t('settings.rows.calories', { defaultValue: 'Calories & BMR' }),
+      keywords: t('settings.search.keywords.workoutRefuel', {
+        defaultValue: 'exercise eat back run carbs adaptive',
+      }),
+      route: 'CalorieSettings',
+      settingId: 'workoutRefuel',
+    },
+    {
       id: 'exerciseMacros',
       title: t('calorieSettings.adjustMacrosWithExercise', {
         defaultValue: 'Adjust macro goals with exercise calories',

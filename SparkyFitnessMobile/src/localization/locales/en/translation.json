@@ -265,6 +265,7 @@
         "energyUnit": "kcal kilojoules kj",
         "calorieMode": "budget dynamic fixed adaptive tdee",
         "exerciseMacros": "protein carbs fat workout",
+        "workoutRefuel": "exercise eat back run carbs adaptive",
         "weighInMacros": "weight",
         "includeResting": "bmr",
         "goalMode": "cut bulk maintain deficit weekly",
@@ -1935,6 +1936,14 @@
       "customShort": "Custom",
       "chartHintTrainingShort": "Tap a bar to see that day. Tap a day below to switch training and rest.",
       "chartHintCustomHandle": "Tap a bar to see that day. Drag the handle on top of a bar to change it."
+    },
+    "workoutRefuel": {
+      "title": "Workout refuel",
+      "hint": "Adds part of the day's logged workouts to your calorie goal, as carbs. Your watch's all-day active calories are not counted. Changes apply from today; earlier days keep their setting.",
+      "amount": "How much to add back",
+      "effect": "Example: with {{workouts}} workouts of {{workout}} {{unit}} a week, {{percentage}}% adds {{added}} {{unit}} on each workout day. Eating it means losing about {{rate}} {{rateUnit}} less a week.",
+      "unavailable": "This does nothing with your current settings. It works with Adaptive goals; Dynamic, Percentage and Device goals already add activity, and Fixed goals stay the same.",
+      "pausedCycling": "Paused while calorie cycling is on, because cycling already gives some days more."
     },
     "exerciseMacroSplit": {
       "title": "Split extra calories",
@@ -4313,7 +4322,8 @@
       "added": "+{{amount}} {{unit}} breastfeeding",
       "included": "Breastfeeding: included in measured expenditure"
     },
-    "fromExercise": "+{{grams}} g from exercise"
+    "fromExercise": "+{{grams}} g from exercise",
+    "workoutRefuel": "+{{amount}} {{unit}} from your workouts"
   },
   "dateRange": {
     "removeTitle": "Select a date range to remove",
