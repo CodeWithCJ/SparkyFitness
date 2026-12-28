@@ -63,7 +63,7 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
     mealType && mealTypes.includes(mealType) ? mealType : null;
 
   const { toDisplay } = nutrientSourceField(nutrientKey);
-  const { sources } = useMemo(
+  const { sources, other } = useMemo(
     () =>
       buildTopSources(entries, nutrientSourceField(nutrientKey).key, {
         day: selectedDay,
@@ -156,120 +156,160 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
           })}
         </Text>
       ) : (
-        sources.map((source, index) => {
-          const isSupplements = source.key === SUPPLEMENTS_SOURCE_KEY;
-          const expanded = !isSupplements && source.key === expandedKey;
-          return (
-            <View
-              key={source.key}
-              className={
-                index < sources.length - 1
-                  ? 'border-b border-border-subtle'
-                  : ''
-              }
-              testID={`top-source-${index}`}
-            >
-              <TouchableOpacity
-                activeOpacity={0.7}
-                // Doses have no diary entry to list, so their row only reads.
-                disabled={isSupplements}
-                onPress={() => setExpandedKey(expanded ? null : source.key)}
-                accessibilityRole={isSupplements ? 'text' : 'button'}
-                accessibilityState={isSupplements ? undefined : { expanded }}
-                testID={`top-source-toggle-${index}`}
-                className="py-2"
+        <>
+          {sources.map((source, index) => {
+            const isSupplements = source.key === SUPPLEMENTS_SOURCE_KEY;
+            const expanded = !isSupplements && source.key === expandedKey;
+            return (
+              <View
+                key={source.key}
+                className={
+                  index < sources.length - 1 || other
+                    ? 'border-b border-border-subtle'
+                    : ''
+                }
+                testID={`top-source-${index}`}
               >
-                <View className="flex-row justify-between items-baseline">
-                  <View className="flex-1 mr-3">
-                    <Text
-                      className="text-text-primary text-sm font-semibold"
-                      numberOfLines={1}
-                    >
-                      {isSupplements
-                        ? t('nutrientTrends.topSources.supplements', {
-                            defaultValue: 'Supplements',
-                          })
-                        : source.name}
-                    </Text>
-                    {source.brand ? (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  // Doses have no diary entry to list, so their row only reads.
+                  disabled={isSupplements}
+                  onPress={() => setExpandedKey(expanded ? null : source.key)}
+                  accessibilityRole={isSupplements ? 'text' : 'button'}
+                  accessibilityState={isSupplements ? undefined : { expanded }}
+                  testID={`top-source-toggle-${index}`}
+                  className="py-2"
+                >
+                  <View className="flex-row justify-between items-baseline">
+                    <View className="flex-1 mr-3">
                       <Text
-                        className="text-text-muted text-xs"
+                        className="text-text-primary text-sm font-semibold"
                         numberOfLines={1}
                       >
-                        {source.brand}
+                        {isSupplements
+                          ? t('nutrientTrends.topSources.supplements', {
+                              defaultValue: 'Supplements',
+                            })
+                          : source.name}
                       </Text>
-                    ) : null}
+                      {source.brand ? (
+                        <Text
+                          className="text-text-muted text-xs"
+                          numberOfLines={1}
+                        >
+                          {source.brand}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View className="flex-row items-center gap-1">
+                      <Text className="text-text-primary text-sm font-semibold">
+                        {formatAmount(toDisplay(source.amount))} {unit}
+                      </Text>
+                      {isSupplements ? null : (
+                        <Icon
+                          name={expanded ? 'chevron-down' : 'chevron-forward'}
+                          size={14}
+                          color={chevronColor}
+                        />
+                      )}
+                    </View>
                   </View>
-                  <View className="flex-row items-center gap-1">
-                    <Text className="text-text-primary text-sm font-semibold">
-                      {formatAmount(toDisplay(source.amount))} {unit}
-                    </Text>
-                    {isSupplements ? null : (
-                      <Icon
-                        name={expanded ? 'chevron-down' : 'chevron-forward'}
-                        size={14}
-                        color={chevronColor}
+                  <View className="flex-row items-center mt-1.5">
+                    <View className="flex-1 h-1.5 rounded-full bg-background overflow-hidden">
+                      <View
+                        className="h-1.5 rounded-full bg-accent-primary"
+                        style={{ width: `${Math.round(source.share * 100)}%` }}
                       />
-                    )}
+                    </View>
+                    <Text className="text-text-muted text-xs ml-2 w-10 text-right">
+                      {t('nutrientTrends.topSources.share', {
+                        defaultValue: '{{percent}}%',
+                        percent: Math.round(source.share * 100),
+                      })}
+                    </Text>
                   </View>
-                </View>
-                <View className="flex-row items-center mt-1.5">
-                  <View className="flex-1 h-1.5 rounded-full bg-background overflow-hidden">
-                    <View
-                      className="h-1.5 rounded-full bg-accent-primary"
-                      style={{ width: `${Math.round(source.share * 100)}%` }}
-                    />
+                </TouchableOpacity>
+
+                {expanded ? (
+                  <View className="pb-2">
+                    {source.entries.map(({ entry, amount }) => (
+                      <TouchableOpacity
+                        key={entry.id}
+                        activeOpacity={0.7}
+                        onPress={() => onViewEntry(entry)}
+                        accessibilityRole="button"
+                        testID={`top-source-entry-${entry.id}`}
+                        className="flex-row justify-between items-center py-1.5 pl-3"
+                      >
+                        <View className="flex-1 mr-3">
+                          <Text className="text-text-secondary text-xs">
+                            {formatTooltipDate(entry.entry_date)}
+                          </Text>
+                          <Text className="text-text-muted text-xs">
+                            {mealLabel(entry.meal_type)} ·{' '}
+                            {t('nutrientTrends.topSources.servingAmount', {
+                              defaultValue: '{{quantity}} {{unit}}',
+                              quantity: formatAmount(entry.quantity),
+                              unit: entry.unit,
+                            })}
+                          </Text>
+                        </View>
+                        <View className="flex-row items-center gap-1">
+                          <Text className="text-text-secondary text-xs font-semibold">
+                            {formatAmount(toDisplay(amount))} {unit}
+                          </Text>
+                          <Icon
+                            name="chevron-forward"
+                            size={12}
+                            color={chevronColor}
+                          />
+                        </View>
+                      </TouchableOpacity>
+                    ))}
                   </View>
-                  <Text className="text-text-muted text-xs ml-2 w-10 text-right">
-                    {t('nutrientTrends.topSources.share', {
-                      defaultValue: '{{percent}}%',
-                      percent: Math.round(source.share * 100),
+                ) : null}
+              </View>
+            );
+          })}
+          {other ? (
+            <View className="py-2" testID="top-source-other">
+              <View className="flex-row justify-between items-baseline">
+                <View className="flex-1 mr-3">
+                  <Text className="text-text-muted text-sm font-semibold">
+                    {t('nutrientTrends.topSources.other', {
+                      defaultValue: 'Other',
+                    })}
+                  </Text>
+                  <Text className="text-text-muted text-xs">
+                    {t('nutrientTrends.topSources.moreFoods', {
+                      defaultValue: '{{count}} more foods',
+                      defaultValue_one: '{{count}} more food',
+                      defaultValue_other: '{{count}} more foods',
+                      count: other.count,
                     })}
                   </Text>
                 </View>
-              </TouchableOpacity>
-
-              {expanded ? (
-                <View className="pb-2">
-                  {source.entries.map(({ entry, amount }) => (
-                    <TouchableOpacity
-                      key={entry.id}
-                      activeOpacity={0.7}
-                      onPress={() => onViewEntry(entry)}
-                      accessibilityRole="button"
-                      testID={`top-source-entry-${entry.id}`}
-                      className="flex-row justify-between items-center py-1.5 pl-3"
-                    >
-                      <View className="flex-1 mr-3">
-                        <Text className="text-text-secondary text-xs">
-                          {formatTooltipDate(entry.entry_date)}
-                        </Text>
-                        <Text className="text-text-muted text-xs">
-                          {mealLabel(entry.meal_type)} ·{' '}
-                          {t('nutrientTrends.topSources.servingAmount', {
-                            defaultValue: '{{quantity}} {{unit}}',
-                            quantity: formatAmount(entry.quantity),
-                            unit: entry.unit,
-                          })}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center gap-1">
-                        <Text className="text-text-secondary text-xs font-semibold">
-                          {formatAmount(toDisplay(amount))} {unit}
-                        </Text>
-                        <Icon
-                          name="chevron-forward"
-                          size={12}
-                          color={chevronColor}
-                        />
-                      </View>
-                    </TouchableOpacity>
-                  ))}
+                <Text className="text-text-muted text-sm font-semibold">
+                  {formatAmount(toDisplay(other.amount))} {unit}
+                </Text>
+              </View>
+              <View className="flex-row items-center mt-1.5">
+                <View className="flex-1 h-1.5 rounded-full bg-background overflow-hidden">
+                  <View
+                    className="h-1.5 rounded-full bg-text-muted"
+                    style={{ width: `${Math.round(other.share * 100)}%` }}
+                  />
                 </View>
-              ) : null}
+                <Text className="text-text-muted text-xs ml-2 w-10 text-right">
+                  {t('nutrientTrends.topSources.share', {
+                    defaultValue: '{{percent}}%',
+                    percent: Math.round(other.share * 100),
+                  })}
+                </Text>
+              </View>
             </View>
-          );
-        })
+          ) : null}
+        </>
       )}
     </View>
   );

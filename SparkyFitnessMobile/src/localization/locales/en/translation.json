@@ -6742,7 +6742,10 @@
       "loadFailed": "Failed to load food sources",
       "share": "{{percent}}%",
       "servingAmount": "{{quantity}} {{unit}}",
-      "supplements": "Supplements"
+      "supplements": "Supplements",
+      "other": "Other",
+      "moreFoods_one": "{{count}} more food",
+      "moreFoods_other": "{{count}} more foods"
     }
   },
   "workoutPresetDetail": {
