@@ -421,7 +421,7 @@ describe('cycle card', () => {
       },
       { on, units: { locale: 'en' } as never, words }
     );
-    expect(card.ring?.label).toBe('discreetCycleDay');
+    expect(card.ring?.today?.label).toBe('discreetCycleDay');
     expect([card.title, ...card.stats!.map((s) => s.label)]).toEqual([
       'discreetTitle',
       'discreetAvgCycle',
@@ -445,6 +445,32 @@ describe('cycle card', () => {
     );
     expect(card.ring?.periodDays).toBeNull();
     expect(shareCardToText(card)).toContain('cycleDay: 9');
+  });
+
+  it('exports no day with that switch off, and localizes it with it on', () => {
+    const words = new Proxy(
+      { days: (d: number) => `${d}` } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? k }
+    ) as never;
+    const input = { cycleLength: 29, periodLength: 5, cycleDay: 9 };
+    const units = { locale: 'ar-EG' } as never;
+    const hidden = buildCycleCard(input, {
+      on: { ring: true, cycleDay: false },
+      units,
+      words,
+    });
+    expect(hidden.ring?.today).toBeUndefined();
+    expect(shareCardToText(hidden)).not.toContain('cycleDay');
+
+    const shown = buildCycleCard(input, {
+      on: { ring: true, cycleDay: true },
+      units,
+      words,
+    });
+    expect(shown.ring?.today?.text).toBe(
+      new Intl.NumberFormat('ar-EG').format(9)
+    );
+    expect(shown.ring?.today?.text).not.toBe('9');
   });
 
   it('gives no day or next date in pregnancy mode', () => {

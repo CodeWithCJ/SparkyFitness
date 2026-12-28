@@ -443,15 +443,20 @@ export function buildCycleCard(
     luteal: words.phaseLuteal,
   };
   const dayLabel = input.discreet ? words.discreetCycleDay : words.cycleDay;
+  // The graphic follows its own switch; the day and the period arc follow
+  // theirs, so nothing switched off can be read off the ring.
   const ring =
     on.ring && has(input.cycleLength) && has(input.cycleDay)
       ? {
           length: input.cycleLength,
-          day: input.cycleDay,
-          dayText: format.number(input.cycleDay),
-          // The arc shows the period length, so it follows that switch.
+          today: on.cycleDay
+            ? {
+                day: input.cycleDay,
+                text: format.number(input.cycleDay),
+                label: dayLabel,
+              }
+            : undefined,
           periodDays: on.periodLength ? input.periodLength : null,
-          label: dayLabel,
         }
       : undefined;
   return {

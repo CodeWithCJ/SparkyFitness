@@ -305,21 +305,25 @@ function ringBlock(model: ShareCardModel, width: number, ink: Ink): Block[] {
       draw: (x, y) => {
         const cx = x + width / 2;
         const cy = y + height / 2;
-        // The middle of the day, clockwise from the top.
-        const at = share(ring.day - 0.5) * 2 * Math.PI;
         const circle = `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke-width="12"`;
-        return (
+        const track =
           `${circle} stroke="${ink.soft}" stroke-opacity="0.25"/>` +
           (ring.periodDays
             ? `${circle} stroke="#ff5a7a" stroke-dasharray="${(share(ring.periodDays) * around).toFixed(1)} ${around.toFixed(1)}" transform="rotate(-90 ${cx} ${cy})"/>`
-            : '') +
+            : '');
+        const today = ring.today;
+        if (!today) return track;
+        // The middle of the day, clockwise from the top.
+        const at = share(today.day - 0.5) * 2 * Math.PI;
+        return (
+          track +
           `<circle cx="${(cx + radius * Math.sin(at)).toFixed(1)}" cy="${(cy - radius * Math.cos(at)).toFixed(1)}" r="9" fill="${ink.ink}" stroke="#ff5a7a" stroke-width="3"/>` +
           textNode(
             cx,
             cy + 6,
             34,
             ink.ink,
-            ring.dayText,
+            today.text,
             ' font-weight="700" text-anchor="middle"'
           ) +
           textNode(
@@ -327,7 +331,7 @@ function ringBlock(model: ShareCardModel, width: number, ink: Ink): Block[] {
             cy + 26,
             12,
             ink.soft,
-            fitText(ring.label, 12, radius * 1.6),
+            fitText(today.label, 12, radius * 1.6),
             ' text-anchor="middle"'
           )
         );

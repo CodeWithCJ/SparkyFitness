@@ -591,7 +591,12 @@ export function ShareDialog({
                 </Button>
               )}
               {canPost && social && (
-                <Button type="button" variant="outline" onClick={postDetails}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={postDetails}
+                >
                   {t('share.postDetails', 'Post diary details')}
                 </Button>
               )}

@@ -52,11 +52,14 @@ export interface ShareCardModel {
   /** Where a day sits in a cycle: a circle with the period days marked. */
   ring?: {
     length: number;
-    day: number;
-    /** The day written in the person's locale. */
-    dayText: string;
+    /** Absent when the cycle day is not shared: no marker, no number. */
+    today?: {
+      day: number;
+      /** The day written in the person's locale. */
+      text: string;
+      label: string;
+    };
     periodDays?: number | null;
-    label: string;
   };
   /** A dot for each day of a streak (capped when drawn). */
   dots?: number;

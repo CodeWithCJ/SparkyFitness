@@ -752,6 +752,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         variant="primary"
         className="py-3.5 items-center mb-2"
         testID="share-image"
+        accessibilityRole="button"
         disabled={unready || busy || photoPending}
         onPress={() =>
           void run(async () => {
@@ -766,6 +767,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-save"
+          accessibilityRole="button"
           disabled={unready || busy || photoPending}
           onPress={() => void run(save)}
         >
@@ -775,6 +777,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-copy-text"
+          accessibilityRole="button"
           disabled={unready}
           onPress={() => {
             Clipboard.setString(cardText());
@@ -792,6 +795,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-text"
+          accessibilityRole="button"
           disabled={unready}
           onPress={() =>
             void run(async () => {
@@ -807,6 +811,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
             variant="secondary"
             className="flex-1 py-3 items-center"
             testID="share-post"
+            accessibilityRole="button"
             disabled={unready || busy || photoPending}
             onPress={() => void run(post)}
           >
@@ -819,6 +824,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="py-3 items-center mt-2"
           testID="share-post-details"
+          accessibilityRole="button"
+          disabled={busy}
           onPress={postDetails}
         >
           {t('share.postDetails', { defaultValue: 'Post diary details' })}
