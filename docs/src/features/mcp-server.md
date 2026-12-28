@@ -66,7 +66,7 @@ Monitor your weight, sleep, mood, and daily habits.
 | **Daily Wizard**   | `sparky_daily_checkin_wizard` | "I'm ready for my daily check-in."              |
 | **Weight & Body**  | `log_biometrics`              | "My weight is 185 lbs today."                   |
 | **Sleep & Mood**   | `log_sleep`, `log_mood`       | "I slept 7 hours and feel like an 8/10."        |
-| **Fasting Status** | `get_fasting_status`          | "Am I still in my fasting window?"              |
+| **Fasting**        | `log_fasting`, `get_fasting_status`, `list_fasting`, `update_fasting`, `delete_fasting` | "Delete the fast I logged by mistake yesterday." |
 | **Weight History** | `get_biometrics_history`      | "Show me my weight trend for the last 30 days." |
 | **Custom Metrics** | `log_custom_metric`           | "Log 7 glasses of tea as a custom metric today." |
 | **Oral Care**      | `get_oral_care_summary`       | "Did I brush twice a day this week?"            |

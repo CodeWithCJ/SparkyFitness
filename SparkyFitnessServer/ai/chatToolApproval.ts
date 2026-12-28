@@ -44,6 +44,7 @@ export const CHAT_APPROVAL_EXEMPT_TOOLS = new Set([
 export const DESTRUCTIVE_ACTIONS: Readonly<Record<string, readonly string[]>> =
   {
     sparky_manage_allergens: ['remove_allergen'],
+    sparky_manage_checkin: ['delete_fasting'],
     sparky_manage_custom_nutrients: ['delete_custom_nutrient'],
     sparky_manage_exercise: [
       'delete_exercise_entry',
@@ -71,6 +72,10 @@ export function isDestructiveToolCall(name: string, input: unknown): boolean {
   if (resetsGoalDirection(name, input)) return true;
   if (!Object.hasOwn(DESTRUCTIVE_ACTIONS, name)) return false;
   if (!input || typeof input !== 'object') return false;
+  // A check-in call without an action is never read as a delete, so only one
+  // that names it asks.
+  if (name === 'sparky_manage_checkin')
+    return namesAction(input, DESTRUCTIVE_ACTIONS[name]);
   const args: Record<string, unknown> = { ...input };
   if (rewritesEntries(name, args)) return true;
   // Only action wrappers are lifted by the handlers. Ordinary nested data must
@@ -199,6 +204,7 @@ export function isEntryRewrite(
 // write action that is in neither list only adds, and
 // tests/chatToolApproval.test.ts fails until a new one is sorted.
 export const OVERRIDE_ACTIONS: Readonly<Record<string, readonly string[]>> = {
+  sparky_manage_checkin: ['update_fasting'],
   sparky_manage_custom_nutrients: ['update_custom_nutrient'],
   sparky_manage_exercise: [
     'update_exercise',
@@ -248,6 +254,11 @@ export function isOverrideToolCall(name: string, input: unknown): boolean {
     Object.keys(args).some((key) => !READ_ONLY_ARGS.has(key))
   )
     return true;
+  return namesAction(args, actions);
+}
+
+/** Whether a call names one of `actions` at any depth, wrappers included. */
+function namesAction(input: unknown, actions: readonly string[]): boolean {
   let found = false;
   let tooDeep = false;
   const seen = new Set<object>();
@@ -272,7 +283,7 @@ export function isOverrideToolCall(name: string, input: unknown): boolean {
     }
     Object.values(obj).forEach((v) => walk(v, depth + 1));
   };
-  walk(args);
+  walk(input);
   return found || tooDeep;
 }
 
