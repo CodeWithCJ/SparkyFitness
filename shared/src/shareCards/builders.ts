@@ -127,10 +127,16 @@ export function buildStrengthCard(
     )[0];
     // A negative weight is assistance on a bodyweight exercise.
     const load = Number(top?.weight) ? format.weight(Number(top!.weight)) : '';
-    const reps = has(Number(top?.reps)) ? String(top!.reps) : '';
+    // Older timed holds stored their seconds in reps.
+    const timedInReps = modality === 'duration' && top?.duration == null;
+    const seconds = Number(timedInReps ? top?.reps : top?.duration);
+    const reps =
+      modality !== 'duration' && has(Number(top?.reps))
+        ? format.number(Number(top!.reps))
+        : '';
     const best = [
       [reps, load].filter(Boolean).join(' @ '),
-      has(Number(top?.duration)) ? clock(Number(top!.duration)) : '',
+      has(seconds) ? clock(seconds) : '',
       has(Number(top?.distance))
         ? format.setDistance(Number(top!.distance))
         : '',
@@ -149,7 +155,7 @@ export function buildStrengthCard(
       has(input.durationMinutes) &&
         stat(words.time, words.minutes(Math.round(input.durationMinutes))),
       on.volume && volume > 0 && stat(words.volume, format.weight(volume, 0)),
-      on.records && records > 0 && stat(words.records, String(records)),
+      on.records && records > 0 && stat(words.records, format.number(records)),
       on.calories &&
         has(input.calories) &&
         stat(words.calories, format.energy(input.calories)),
@@ -236,7 +242,7 @@ export function buildRecordCard(
   ) =>
     [
       has(weightKg) ? format.weight(weightKg) : '',
-      has(reps) ? String(reps) : '',
+      has(reps) ? format.number(reps) : '',
     ]
       .filter(Boolean)
       .join(' × ');

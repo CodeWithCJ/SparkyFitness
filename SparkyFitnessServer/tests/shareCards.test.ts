@@ -361,6 +361,30 @@ describe('summarizeShareWorkouts', () => {
   });
 });
 
+describe('strength card timed holds', () => {
+  it('reads the seconds an older hold stored in reps', () => {
+    const words = new Proxy(
+      { setsCount: (n: number) => `${n} sets` } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? k }
+    ) as never;
+    const card = buildStrengthCard(
+      {
+        name: 'Core',
+        date: 'Jan 2',
+        exercises: [
+          {
+            name: 'Plank',
+            modality: 'duration',
+            sets: [{ reps: 60, duration: null }],
+          },
+        ],
+      },
+      { on: { sets: true }, units: { locale: 'en' } as never, words }
+    );
+    expect(card.rows).toEqual([{ label: 'Plank', value: '1 sets · 1:00' }]);
+  });
+});
+
 describe('cycle card', () => {
   const overview = {
     settings: { mode: 'standard', discreet_mode: false },

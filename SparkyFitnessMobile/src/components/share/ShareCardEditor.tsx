@@ -158,6 +158,14 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { width: screenWidth } = useWindowDimensions();
   const cardRef = useRef<ViewInstance>(null);
+  // Leaving the screen cancels a post still being captured.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const words = useShareWords();
   const units = useShareUnits();
   const { isAvailable, status } = useSocialStatus();
@@ -402,6 +410,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     await new Promise((resolve) => setTimeout(resolve, 200));
     try {
       const uri = await cardImageUri(image);
+      if (!mounted.current) return;
       navigation.navigate('SocialComposer', { initialPhotos: [uri] });
     } finally {
       setSize(chosen);
