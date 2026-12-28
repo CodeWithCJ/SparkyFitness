@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateGymMachineBody,
@@ -24,7 +25,15 @@ export function useGymMachines(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
   });
 
-  useRefetchOnFocus(query.refetch, options?.enabled ?? true);
+  // Every card on a workout screen calls this hook, so a focus refresh must
+  // join a read already on its way instead of cancelling and restarting it,
+  // or each card sends its own request.
+  const { refetch } = query;
+  const refetchShared = useCallback(
+    () => void refetch({ cancelRefetch: false }),
+    [refetch]
+  );
+  useRefetchOnFocus(refetchShared, options?.enabled ?? true);
 
   return {
     machines: query.data ?? [],

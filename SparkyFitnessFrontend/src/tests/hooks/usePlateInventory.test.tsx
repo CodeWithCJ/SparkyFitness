@@ -4,12 +4,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useLoadPlateInventory,
   usePlateInventory,
+  useResetPlateInventoryMutation,
   useSavePlateInventoryMutation,
 } from '@/hooks/PlateInventory/usePlateInventory';
 import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { HttpApiError } from '@/api/api';
 import { OPTIONAL_READ_WAIT_MS } from '@/utils/withDeadline';
 import {
+  deletePlateInventory,
   fetchPlateInventory,
   savePlateInventory,
 } from '@/api/PlateInventory/plateInventoryService';
@@ -77,6 +79,42 @@ describe('useSavePlateInventoryMutation', () => {
     expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
   });
 
+  it('caches the saved inventory, so a reopened form starts from its updated_at', async () => {
+    const saved = {
+      weight_unit: 'kg',
+      bars: [{ id: 'b', name: null, kind: 'barbell', weight: 20 }],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      updated_at: '2026-12-28T10:00:00.000Z',
+    };
+    (savePlateInventory as jest.Mock).mockResolvedValue(saved);
+    // The refresh never lands, as when the form is reopened at once.
+    (fetchPlateInventory as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const client = new QueryClient();
+    client.setQueryData(plateInventoryKeys.all, {
+      inventory: { ...saved, updated_at: '2026-12-01T10:00:00.000Z' },
+    });
+    const { result } = renderHook(() => useSavePlateInventoryMutation(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(() =>
+      result.current.mutateAsync({
+        weight_unit: 'kg',
+        bars: saved.bars,
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        expected_updated_at: '2026-12-01T10:00:00.000Z',
+      } as never)
+    );
+    expect(client.getQueryData(plateInventoryKeys.all)).toEqual({
+      inventory: saved,
+    });
+  });
+
   it('reads the inventory again when a save is refused as changed elsewhere', async () => {
     (savePlateInventory as jest.Mock).mockRejectedValue(
       new HttpApiError('changed', 409, 'PLATE_INVENTORY_CHANGED')
@@ -104,6 +142,36 @@ describe('useSavePlateInventoryMutation', () => {
       queryKey: plateInventoryKeys.all,
     });
     expect(mockInvalidateLinks).not.toHaveBeenCalled();
+  });
+});
+
+describe('useResetPlateInventoryMutation', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('caches no inventory, so a reopened form does not send the deleted one', async () => {
+    (deletePlateInventory as jest.Mock).mockResolvedValue({ success: true });
+    (fetchPlateInventory as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const client = new QueryClient();
+    client.setQueryData(plateInventoryKeys.all, {
+      inventory: {
+        weight_unit: 'kg',
+        bars: [],
+        plates: [],
+        collars_enabled: false,
+        collar_weight: 0,
+        updated_at: '2026-12-01T10:00:00.000Z',
+      },
+    });
+    const { result } = renderHook(() => useResetPlateInventoryMutation(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(() => result.current.mutateAsync());
+    expect(client.getQueryData(plateInventoryKeys.all)).toEqual({
+      inventory: null,
+    });
+    expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
   });
 });
 

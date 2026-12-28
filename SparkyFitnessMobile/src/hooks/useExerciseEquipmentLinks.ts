@@ -20,7 +20,15 @@ export function useExerciseEquipmentLinks() {
     queryFn: fetchExerciseEquipmentLinks,
   });
   // Links set on another device reach the cache when a screen regains focus.
-  useRefetchOnFocus(query.refetch);
+  // Every card on a workout screen calls this hook, so a focus refresh must
+  // join a read already on its way instead of cancelling and restarting it,
+  // or each card sends its own request.
+  const { refetch } = query;
+  const refetchShared = useCallback(
+    () => void refetch({ cancelRefetch: false }),
+    [refetch]
+  );
+  useRefetchOnFocus(refetchShared);
   const links = useMemo(
     () =>
       new Map<string, ExerciseEquipmentLink>(

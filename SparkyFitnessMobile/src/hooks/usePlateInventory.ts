@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   inventoryConfigFrom,
@@ -7,6 +7,7 @@ import {
   usesPlates,
   type PlateLoadedMachineFields,
   type PlateInventoryConfig,
+  type GetPlateInventoryResponse,
   type PlateUnit,
   type SavePlateInventoryBody,
 } from '@workspace/shared';
@@ -32,7 +33,15 @@ export function usePlateInventory(fallbackUnit: PlateUnit) {
     queryFn: fetchPlateInventory,
   });
 
-  useRefetchOnFocus(query.refetch);
+  // Every card on a workout screen calls this hook, so a focus refresh must
+  // join a read already on its way instead of cancelling and restarting it,
+  // or each card sends its own request.
+  const { refetch } = query;
+  const refetchShared = useCallback(
+    () => void refetch({ cancelRefetch: false }),
+    [refetch]
+  );
+  useRefetchOnFocus(refetchShared);
 
   const stored = query.data?.inventory ?? null;
   // Stable between renders so the calculator memos that depend on it hold.
@@ -77,7 +86,14 @@ export function usePlateInventoryMutations() {
 
   const saveMutation = useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Cache what was saved before the refresh, so the screen opened again
+      // while it is on its way starts from the new updated_at, not a stale
+      // one that the next save would be refused for.
+      queryClient.setQueryData<GetPlateInventoryResponse>(
+        plateInventoryQueryKey,
+        { inventory: saved }
+      );
       refresh();
       // A removed bar loses its exercise links, and a bar's kind decides the
       // equipment its linked exercises count as.
@@ -91,6 +107,12 @@ export function usePlateInventoryMutations() {
   const resetMutation = useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
+      // Nothing is saved now; the screen opened again before the refresh
+      // lands must not send the deleted inventory's updated_at.
+      queryClient.setQueryData<GetPlateInventoryResponse>(
+        plateInventoryQueryKey,
+        { inventory: null }
+      );
       refresh();
       // The bars are gone, and so are the exercise links to them.
       invalidateEquipmentLinkCaches(queryClient);

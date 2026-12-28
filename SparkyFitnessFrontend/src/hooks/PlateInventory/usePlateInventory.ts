@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import i18n from 'i18next';
 import {
   PLATE_INVENTORY_CHANGED,
+  type GetPlateInventoryResponse,
   type GymMachineResponse,
   type SavePlateInventoryBody,
 } from '@workspace/shared';
@@ -83,7 +84,14 @@ export const useSavePlateInventoryMutation = () => {
   const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Cache what was saved before the refresh, so a form reopened while it
+      // is on its way starts from the new updated_at, not a stale one that
+      // the next save would be refused for.
+      queryClient.setQueryData<GetPlateInventoryResponse>(
+        plateInventoryKeys.all,
+        { inventory: saved }
+      );
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
       // A removed bar loses its exercise links, and a bar's kind decides the
       // equipment its linked exercises count as.
@@ -112,6 +120,12 @@ export const useResetPlateInventoryMutation = () => {
   return useMutation({
     mutationFn: deletePlateInventory,
     onSuccess: () => {
+      // Nothing is saved now; a form reopened before the refresh lands must
+      // not send the deleted inventory's updated_at.
+      queryClient.setQueryData<GetPlateInventoryResponse>(
+        plateInventoryKeys.all,
+        { inventory: null }
+      );
       queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
       // The bars are gone, and so are the exercise links to them.
       invalidateLinks();
