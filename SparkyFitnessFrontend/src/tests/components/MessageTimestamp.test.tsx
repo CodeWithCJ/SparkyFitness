@@ -34,17 +34,26 @@ const t = ((
     (_, k: string) => opts?.[k] ?? ''
   )) as unknown as TFunction;
 
+const normalizeSpaces = (value: string | null | undefined) =>
+  value?.replace(/[\u202f\u00a0]/g, ' ');
+
 describe('formatChatMessageTimestamp', () => {
   it('formats today, yesterday, same-year, and prior-year timestamps with 12h and 24h formats', () => {
-    expect(
-      formatChatMessageTimestamp(new Date('2026-12-28T15:15:00.000Z'), {
+    const todayFormatted = formatChatMessageTimestamp(
+      new Date('2026-12-28T15:15:00.000Z'),
+      {
         today: '2026-12-28',
         locale: 'en-US',
         timeZone: 'America/Chicago',
         timeFormat: 'h:mm A',
         t,
-      })
-    ).toEqual({
+      }
+    );
+    expect({
+      ...todayFormatted,
+      label: normalizeSpaces(todayFormatted?.label),
+      fullTitle: normalizeSpaces(todayFormatted?.fullTitle),
+    }).toEqual({
       label: 'Today, 9:15 AM',
       fullTitle: 'Dec 28, 2026, 9:15 AM',
       iso: '2026-12-28T15:15:00.000Z',
@@ -65,49 +74,61 @@ describe('formatChatMessageTimestamp', () => {
     });
 
     expect(
-      formatChatMessageTimestamp(new Date('2026-12-24T14:05:00.000Z'), {
-        today: '2026-12-28',
-        locale: 'en-US',
-        timeZone: 'America/Chicago',
-        timeFormat: 'h:mm A',
-        t,
-      })?.label
+      normalizeSpaces(
+        formatChatMessageTimestamp(new Date('2026-12-24T14:05:00.000Z'), {
+          today: '2026-12-28',
+          locale: 'en-US',
+          timeZone: 'America/Chicago',
+          timeFormat: 'h:mm A',
+          t,
+        })?.label
+      )
     ).toBe('Dec 24, 8:05 AM');
 
     expect(
-      formatChatMessageTimestamp(new Date('2025-12-24T14:05:00.000Z'), {
-        today: '2026-12-28',
-        locale: 'en-US',
-        timeZone: 'America/Chicago',
-        timeFormat: 'h:mm A',
-        t,
-      })?.label
+      normalizeSpaces(
+        formatChatMessageTimestamp(new Date('2025-12-24T14:05:00.000Z'), {
+          today: '2026-12-28',
+          locale: 'en-US',
+          timeZone: 'America/Chicago',
+          timeFormat: 'h:mm A',
+          t,
+        })?.label
+      )
     ).toBe('Dec 24, 2025, 8:05 AM');
   });
 
   it('honors lowercase 12-hour h:mm a timeFormat preference', () => {
-    expect(
-      formatChatMessageTimestamp(new Date('2026-12-28T15:15:00.000Z'), {
+    const morning = formatChatMessageTimestamp(
+      new Date('2026-12-28T15:15:00.000Z'),
+      {
         today: '2026-12-28',
         locale: 'en-US',
         timeZone: 'America/Chicago',
         timeFormat: 'h:mm a',
         t,
-      })
-    ).toEqual({
+      }
+    );
+    expect({
+      ...morning,
+      label: normalizeSpaces(morning?.label),
+      fullTitle: normalizeSpaces(morning?.fullTitle),
+    }).toEqual({
       label: 'Today, 9:15 am',
       fullTitle: 'Dec 28, 2026, 9:15 am',
       iso: '2026-12-28T15:15:00.000Z',
     });
 
     expect(
-      formatChatMessageTimestamp(new Date('2026-12-27T22:32:00.000Z'), {
-        today: '2026-12-28',
-        locale: 'en-US',
-        timeZone: 'America/Chicago',
-        timeFormat: 'h:mm a',
-        t,
-      })?.label
+      normalizeSpaces(
+        formatChatMessageTimestamp(new Date('2026-12-27T22:32:00.000Z'), {
+          today: '2026-12-28',
+          locale: 'en-US',
+          timeZone: 'America/Chicago',
+          timeFormat: 'h:mm a',
+          t,
+        })?.label
+      )
     ).toBe('Yesterday, 4:32 pm');
   });
 
@@ -178,8 +199,8 @@ describe('MessageTimestamp & CoachMessageHeader', () => {
       );
       expect(timeEl).not.toBeNull();
       expect(timeEl).toHaveAttribute('dateTime', '2026-12-24T14:05:00.000Z');
-      expect(timeEl?.textContent).toContain('Dec 24');
-      expect(timeEl?.textContent).toContain('8:05 AM');
+      expect(normalizeSpaces(timeEl?.textContent)).toContain('Dec 24');
+      expect(normalizeSpaces(timeEl?.textContent)).toContain('8:05 AM');
     } finally {
       jest.useRealTimers();
     }
@@ -264,16 +285,16 @@ describe('MessageTimestamp & CoachMessageHeader', () => {
           <MessageTimestamp />
         </ChatbotVisibilityProvider>
       );
-      expect(container.querySelector('time')?.textContent).toBe(
-        'Today, 11:30 PM'
-      );
+      expect(
+        normalizeSpaces(container.querySelector('time')?.textContent)
+      ).toBe('Today, 11:30 PM');
 
       act(() => {
         jest.advanceTimersByTime(60_000);
       });
-      expect(container.querySelector('time')?.textContent).toBe(
-        'Yesterday, 11:30 PM'
-      );
+      expect(
+        normalizeSpaces(container.querySelector('time')?.textContent)
+      ).toBe('Yesterday, 11:30 PM');
     } finally {
       jest.useRealTimers();
     }
