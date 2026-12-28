@@ -1399,10 +1399,38 @@ interface CalendarEntryRow {
   /** The logged workout preset the exercise belongs to, when it does. */
   presetEntryId: string | null;
   presetName: string | null;
+  /** Written from a plan, never edited, with no set started or checked off. */
+  untouched: boolean;
 }
 
 /** Most diary rows one calendar request reads; the diary is user-controlled. */
 const MAX_CALENDAR_ENTRIES = 5000;
+
+/**
+ * The plan assignments a workout was logged from on one local day, whatever
+ * its length: a session written from a plan before it is timed counts as
+ * started for a rotation, though the calendar leaves it out until it has a
+ * length.
+ */
+async function getPlanAssignmentsLoggedOn(
+  userId: string,
+  day: string
+): Promise<number[]> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT DISTINCT workout_plan_assignment_id AS id
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date = $2
+         AND workout_plan_assignment_id IS NOT NULL
+         AND exercise_name != 'Active Calories'`,
+      [userId, day]
+    );
+    return result.rows.map((row: { id: string | number }) => Number(row.id));
+  } finally {
+    client.release();
+  }
+}
 
 /**
  * Every workout with a length logged between two local days (the same entries
@@ -1426,7 +1454,20 @@ async function getCalendarEntries(
                 ee.exercise_preset_entry_id AS preset_entry_id,
                 epe.name AS preset_name,
                 d.provider_name, d.detail_data,
-                x.source_id AS exercise_source_id
+                x.source_id AS exercise_source_id,
+                (ee.workout_plan_assignment_id IS NOT NULL
+                  AND ee.updated_at <= ee.created_at
+                  AND (epe.id IS NULL OR epe.updated_at <= epe.created_at)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entries edited
+                    WHERE edited.exercise_preset_entry_id = ee.exercise_preset_entry_id
+                      AND edited.updated_at > edited.created_at
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entry_sets ts
+                    WHERE ts.exercise_entry_id = ee.id
+                      AND (ts.started_at IS NOT NULL OR ts.completed_at IS NOT NULL)
+                  )) AS untouched
          FROM exercise_entries ee
          LEFT JOIN exercises x ON x.id = ee.exercise_id
          LEFT JOIN exercise_preset_entries epe
@@ -1466,6 +1507,7 @@ async function getCalendarEntries(
         workout_plan_assignment_id: number | null;
         preset_entry_id: string | null;
         preset_name: string | null;
+        untouched: boolean;
       }) => ({
         id: row.id,
         day: row.day,
@@ -1481,6 +1523,7 @@ async function getCalendarEntries(
         workoutPlanAssignmentId: row.workout_plan_assignment_id,
         presetEntryId: row.preset_entry_id,
         presetName: row.preset_name,
+        untouched: row.untouched === true,
       })
     );
   } finally {
@@ -2046,6 +2089,7 @@ export {
 export { getDayWorkoutClocks, getWorkoutClocks };
 export type { WorkoutClockRow };
 export { getCalendarEntries };
+export { getPlanAssignmentsLoggedOn };
 export { getEntryDays };
 export type { CalendarEntryRow };
 export { getReadinessVitals };
@@ -2074,6 +2118,7 @@ export default {
   getDayWorkoutClocks,
   getWorkoutClocks,
   getCalendarEntries,
+  getPlanAssignmentsLoggedOn,
   getEntryDays,
   getReadinessVitals,
   getRunCandidates,

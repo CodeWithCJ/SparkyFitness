@@ -62,7 +62,7 @@ The same session often arrives twice: the sets from you or a lifting app, the he
 
 A link joins two copies on one day: moving either one to another date ends it. Steps, workout sweat, lists and counts include a linked workout once. The Reports exercise table and its CSV export list both copies, with calories counted once.
 
-If a sync removes a linked copy and later brings it back under the same ID, the link is made again. A copy that returns with a new ID, or a Hevy workout that a sync removes, has to be linked by hand. Lifetime stats and lifting volume count a linked workout once. The app's run screen for a synced workout does not offer linking yet; link it on the web Diary.
+If a sync removes a linked copy and later brings it back under the same ID, the link is made again. A copy that returns with a new ID, or a Hevy workout that a sync removes, has to be linked by hand. Lifetime stats and lifting volume count a linked workout once. In the app, open a workout to link it, a synced run included.
 
 ## Try it first
 
