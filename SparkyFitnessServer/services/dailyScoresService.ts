@@ -17,6 +17,7 @@ import {
   type DailyScoresRangeResponse,
   type DailyScoresResponse,
   type HrSample,
+  type Readiness,
   type SleepScorePart,
   type StepsIntervalSample,
   type TimeWindow,
@@ -55,18 +56,26 @@ const toNumber = (value: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** Whether a readiness result is a score, still learning, or has nothing to go on. */
+function recoveryStatus(
+  readiness: Pick<Readiness, 'score' | 'learning'>
+): DailyScoresResponse['recovery']['status'] {
+  if (readiness.score !== null) return 'ok';
+  return readiness.learning && readiness.learning.length > 0
+    ? 'learning'
+    : 'noData';
+}
+
 async function getRecovery(
   userId: string,
   day: string
 ): Promise<DailyScoresResponse['recovery']> {
-  const { readiness } = await reportService.buildFitnessFatigue(userId, day);
-  const status =
-    readiness.score !== null
-      ? 'ok'
-      : readiness.learning && readiness.learning.length > 0
-        ? 'learning'
-        : 'noData';
-  return { score: readiness.score, status, readiness };
+  const readiness = await reportService.buildReadiness(userId, day);
+  return {
+    score: readiness.score,
+    status: recoveryStatus(readiness),
+    readiness,
+  };
 }
 
 /**
@@ -198,14 +207,24 @@ interface LocalDayRange {
   endMs: number;
 }
 
-/** The local day holding `ms` and when it ends; `ranges` is one read's own cache. */
+/**
+ * The local day holding `ms` and when it ends; `ranges` is one read's own
+ * cache, most recently used first, since a day's samples come together.
+ */
 function localDayOf(
   ms: number,
   timezone: string,
   ranges: LocalDayRange[]
 ): LocalDayRange {
-  const hit = ranges.find((r) => ms >= r.startMs && ms < r.endMs);
-  if (hit) return hit;
+  const index = ranges.findIndex((r) => ms >= r.startMs && ms < r.endMs);
+  const hit = ranges[index];
+  if (hit) {
+    if (index > 0) {
+      ranges.splice(index, 1);
+      ranges.unshift(hit);
+    }
+    return hit;
+  }
   const day = instantToDay(ms, timezone);
   const range = dayToUtcRange(day, timezone);
   const entry = {
@@ -214,8 +233,8 @@ function localDayOf(
     endMs: range.end.getTime(),
   };
   // Bounded: a read spans about 95 days.
-  if (ranges.length >= 400) ranges.shift();
-  ranges.push(entry);
+  if (ranges.length >= 400) ranges.pop();
+  ranges.unshift(entry);
   return entry;
 }
 
@@ -228,6 +247,9 @@ function splitAtLocalMidnight(
   const startMs = Date.parse(sample.t);
   if (!Number.isFinite(startMs) || !(sample.seconds > 0)) return [];
   const endMs = startMs + sample.seconds * 1000;
+  // Nearly every interval lies within one day and needs no new sample.
+  const first = localDayOf(startMs, timezone, ranges);
+  if (endMs <= first.endMs) return [{ day: first.day, sample }];
   const parts: Array<{ day: string; sample: StepsIntervalSample }> = [];
   let cursor = startMs;
   while (cursor < endMs) {
@@ -307,6 +329,21 @@ async function getStrainRange(
     if (window) windows.push(window);
   }
 
+  // The workouts that touch each day, so a day's samples are checked against a
+  // few windows instead of three months of them. The samples were split at
+  // local midnight, so no other window can reach them.
+  const windowsByDay = new Map<string, TimeWindow[]>();
+  for (const stepsDay of stepsByDay.keys()) {
+    const range = dayToUtcRange(stepsDay, timezone);
+    windowsByDay.set(
+      stepsDay,
+      windows.filter(
+        (w) =>
+          w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
+      )
+    );
+  }
+
   // One provider a day: the one with the most steps outside workouts, so a
   // phone's workout minutes cannot win and then be clipped away.
   const bestStepsByDay = new Map<string, StepsIntervalSample[]>();
@@ -314,7 +351,10 @@ async function getStrainRange(
     let best: StepsIntervalSample[] = [];
     let bestTotal = 0;
     for (const samples of candidates) {
-      const total = stepsOutsideWindows(samples, windows);
+      const total = stepsOutsideWindows(
+        samples,
+        windowsByDay.get(stepsDay) ?? []
+      );
       if (total > bestTotal) {
         best = samples;
         bestTotal = total;
@@ -329,16 +369,11 @@ async function getStrainRange(
   // walking, not only their workouts.
   const historyLoadByDay = new Map(workoutByDay);
   for (const [stepsDay, samples] of bestStepsByDay) {
-    // Only the workouts that touch this day, so each day scans a few windows.
-    const range = dayToUtcRange(stepsDay, timezone);
-    const dayWindows = windows.filter(
-      (w) => w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
-    );
     const walking = allDayActivityLoad(
       [],
       samples,
       zones.floors,
-      dayWindows
+      windowsByDay.get(stepsDay) ?? []
     ).walkingLoad;
     if (walking > 0)
       historyLoadByDay.set(
@@ -488,7 +523,8 @@ const RECOVERY_RANGE_CONCURRENCY = 4;
 /**
  * Recovery for each day. Readiness is worked out for one day at a time (its
  * own week of nights against the 60 before it), so this runs that per day, a
- * few at a time.
+ * few at a time. Only the headline is worked out: the training curve reads 174
+ * days of steps and never changes the score, so it must stay out of this loop.
  */
 async function getRecoveryRange(
   userId: string,
@@ -501,11 +537,14 @@ async function getRecoveryRange(
       const recovery = await settle(
         `recovery ${day}`,
         userId,
-        () => getRecovery(userId, day),
+        () => reportService.getReadinessHeadline(userId, day),
         null
       );
       if (recovery)
-        result.set(day, { score: recovery.score, status: recovery.status });
+        result.set(day, {
+          score: recovery.score,
+          status: recoveryStatus(recovery),
+        });
     }
   };
   await Promise.all(
