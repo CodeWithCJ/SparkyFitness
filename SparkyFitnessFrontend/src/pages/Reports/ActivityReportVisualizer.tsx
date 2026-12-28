@@ -178,19 +178,24 @@ const ActivityReportVisualizer = ({
     const rawZones = activityData?.activity?.hr_in_timezones as
       | Array<{ zoneNumber: number; zoneLowBoundary: number }>
       | undefined;
-    const storedRows = dbHrZones?.length
-      ? dbHrZones.map((zone) => ({
-          zone: zone.zone_index,
-          lowerBpm: zone.zone_lower_bpm,
-          upperBpm: zone.zone_upper_bpm,
-        }))
-      : Array.isArray(rawZones)
-        ? rawZones.map((zone) => ({
-            zone: zone.zoneNumber,
-            lowerBpm: zone.zoneLowBoundary,
-            upperBpm: null,
-          }))
-        : [];
+    let storedRows: {
+      zone: number;
+      lowerBpm: number | null;
+      upperBpm: number | null;
+    }[] = [];
+    if (dbHrZones?.length) {
+      storedRows = dbHrZones.map((zone) => ({
+        zone: zone.zone_index,
+        lowerBpm: zone.zone_lower_bpm,
+        upperBpm: zone.zone_upper_bpm,
+      }));
+    } else if (Array.isArray(rawZones)) {
+      storedRows = rawZones.map((zone) => ({
+        zone: zone.zoneNumber,
+        lowerBpm: zone.zoneLowBoundary,
+        upperBpm: null,
+      }));
+    }
     const stored = storedZone2Bounds(storedRows);
     if (!stored && resolvedZones.isDefault) return null;
     const trackHr = (gpsPoints ?? []).flatMap((point) =>
