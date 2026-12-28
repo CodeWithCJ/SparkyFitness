@@ -3,6 +3,7 @@ import {
   labImportBody,
   labImportEditFromForm,
   labImportMarkerSource,
+  labImportSearchStart,
   planLabImport,
   previewLabImportRow,
 } from '../../src/utils/labReportImport';
@@ -469,5 +470,15 @@ describe('previewLabImportRow', () => {
     expect(preview.title).toBe('Fasting Glucose');
     expect(preview.blocked).toBeNull();
     expect(labImportMarkerSource(preview.target)).toBe('builtin');
+  });
+});
+
+describe('labImportSearchStart', () => {
+  it('keeps a printed name that finds a marker', () => {
+    expect(labImportSearchStart('LDL', [])).toBe('LDL');
+  });
+
+  it('starts empty when the printed name finds nothing', () => {
+    expect(labImportSearchStart('Fasting Glucose (飯前血糖)', [])).toBe('');
   });
 });

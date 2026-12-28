@@ -70,6 +70,19 @@ const renderScreen = () =>
 describe('LabImportRowEditScreen', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it('starts the marker search empty when the printed name finds nothing', () => {
+    const { getByLabelText, getByText } = renderScreen();
+    fireEvent.press(
+      getByLabelText('Change the marker, now Fasting Glucose (飯前血糖)')
+    );
+
+    expect(getByLabelText('Search markers (HbA1c, LDL, ...)').props.value).toBe(
+      ''
+    );
+    fireEvent.press(getByText('Fasting Glucose'));
+    expect(getByText('Built-in')).toBeTruthy();
+  });
+
   it('moves the result to a built-in marker and fills in its range', () => {
     const { getByLabelText, getByText, getByDisplayValue } = renderScreen();
     expect(getByText('New marker')).toBeTruthy();

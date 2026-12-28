@@ -3,6 +3,7 @@ export {
   labImportBody,
   labImportEditFromForm,
   labImportMarkerSource,
+  labImportSearchStart,
   labImportUnitTooLong,
   planLabImport,
   previewLabImportRow,

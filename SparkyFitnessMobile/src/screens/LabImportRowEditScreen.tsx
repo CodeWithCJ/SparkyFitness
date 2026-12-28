@@ -19,6 +19,7 @@ import { useProfile } from '../hooks/useProfile';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportEditFromForm,
+  labImportSearchStart,
   labImportUnitTooLong,
   previewLabImportRow,
   type LabImportMarkerChoice,
@@ -155,7 +156,11 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
             <LabMarkerSearch
               markers={markers}
               labels={labels}
-              initialQuery={row.result.name}
+              initialQuery={labImportSearchStart(
+                row.result.name,
+                markers,
+                labels
+              )}
               inputClassName={INPUT_CLASS}
               onChoose={(choice) => {
                 setMarker(

@@ -861,6 +861,23 @@ describe('LabImportDialog', () => {
     ).toBeEnabled();
   });
 
+  it('starts the marker search empty when the printed name finds nothing', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit Ferritin x' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+
+    expect(screen.getByLabelText('Search markers')).toHaveValue('');
+    const newBefore = screen.getAllByText('New marker').length;
+    fireEvent.click(screen.getByRole('button', { name: /^Ferritin\b/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.queryAllByText('New marker')).toHaveLength(newBefore - 1);
+  });
+
   it('changes the value of a row with an open form only in that form', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();

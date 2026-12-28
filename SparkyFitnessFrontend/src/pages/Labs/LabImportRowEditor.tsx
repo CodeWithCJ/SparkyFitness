@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   labImportEditFromForm,
   labImportMarkerSource,
+  labImportSearchStart,
   labImportUnitTooLong,
   previewLabImportRow,
   type LabImportEdit,
@@ -119,7 +120,11 @@ const LabImportRowEditor = ({
           <LabMarkerSearch
             markers={markers}
             labels={labels}
-            initialQuery={row.result.name}
+            initialQuery={labImportSearchStart(
+              row.result.name,
+              markers,
+              labels
+            )}
             onChoose={(choice) => {
               setMarker(
                 choice.kind === 'builtin'

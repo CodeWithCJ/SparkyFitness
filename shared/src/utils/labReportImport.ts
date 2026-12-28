@@ -11,6 +11,7 @@ import {
 } from '../schemas/api/LabResults.api.zod.ts';
 import type { LabReportScanResult } from '../schemas/api/LabReportScan.api.zod.ts';
 import {
+  buildLabPickerOptions,
   labPresetName,
   parseRangeBound,
   sameLabUnit,
@@ -235,6 +236,19 @@ export function previewLabImportRow(
  */
 export const labImportUnitTooLong = (unit: string): boolean =>
   unit.length > LAB_UNIT_MAX_LENGTH;
+
+/**
+ * What the marker search of a row starts with: the printed name when it finds
+ * a marker, else nothing, so the whole list shows instead of only "Add as a
+ * new marker" (a name like "Fasting Glucose (飯前血糖)" matches no marker as a
+ * whole).
+ */
+export const labImportSearchStart = (
+  name: string,
+  markers: LabMarker[],
+  labels: LabMarkerLabels = {}
+): string =>
+  buildLabPickerOptions(markers, name, labels).length > 0 ? name : '';
 
 /** Where a row's result is saved, for the label on the row. */
 export const labImportMarkerSource = (
