@@ -305,7 +305,9 @@ const NutrientTopSourcesCard: React.FC<NutrientTopSourcesCardProps> = ({
                 <Text className="text-text-muted text-xs ml-2 w-10 text-right">
                   {t('nutrientTrends.topSources.share', {
                     defaultValue: '{{percent}}%',
-                    percent: formatLocalizedNumber(Math.round(other.share * 100)),
+                    percent: formatLocalizedNumber(
+                      Math.round(other.share * 100)
+                    ),
                   })}
                 </Text>
               </View>
