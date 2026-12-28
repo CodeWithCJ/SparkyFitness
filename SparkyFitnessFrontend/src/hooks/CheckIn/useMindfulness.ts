@@ -11,6 +11,8 @@ import {
 } from '@/api/CheckIn/mindfulnessService';
 import { mindfulnessKeys } from '@/api/keys/checkin';
 import type {
+  BreathingPatternResponse,
+  BreathingPatternsResponse,
   CreateMindfulnessSessionBody,
   SaveBreathingPatternBody,
   UpdateMindfulnessSessionBody,
@@ -70,15 +72,31 @@ export const useBreathingPatterns = ({ enabled }: { enabled: boolean }) =>
     enabled,
   });
 
+const withSavedPattern = (
+  old: BreathingPatternsResponse | undefined,
+  saved: BreathingPatternResponse
+): BreathingPatternsResponse | undefined =>
+  old && {
+    ...old,
+    patterns: [...old.patterns.filter(({ id }) => id !== saved.id), saved],
+  };
+
 export const useSaveBreathingPatternMutation = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: SaveBreathingPatternBody) => saveBreathingPattern(data),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
+    onSuccess: (saved) => {
+      // The saved pattern joins the list now, so choosing it does not depend on
+      // the refresh below succeeding.
+      queryClient.setQueryData<BreathingPatternsResponse>(
+        mindfulnessKeys.breathingPatterns(),
+        (old) => withSavedPattern(old, saved)
+      );
+      return queryClient.invalidateQueries({
         queryKey: mindfulnessKeys.breathingPatterns(),
-      }),
+      });
+    },
     meta: {
       errorMessage: t(
         'mindfulness.pacer.saveError',

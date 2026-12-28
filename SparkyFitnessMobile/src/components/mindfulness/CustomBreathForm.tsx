@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
@@ -18,12 +18,15 @@ interface BreathStepFieldProps {
   phase: BreathPhase;
   value: number;
   onCommit: (value: number) => void;
+  /** Whether what is typed has not become the value yet (empty or out of range). */
+  onPendingChange: (phase: BreathPhase, pending: boolean) => void;
 }
 
 const BreathStepField: React.FC<BreathStepFieldProps> = ({
   phase,
   value,
   onCommit,
+  onPendingChange,
 }) => {
   const { t } = useTranslation();
   const label = breathPhaseFieldLabel(phase, t);
@@ -33,6 +36,10 @@ const BreathStepField: React.FC<BreathStepFieldProps> = ({
     max: BREATH_PHASE_MAX_SECONDS,
     onCommit,
   });
+  const pending = stepper.value !== String(value);
+  useEffect(() => {
+    onPendingChange(phase, pending);
+  }, [phase, pending, onPendingChange]);
 
   return (
     <View className="flex-row items-center justify-between gap-3">
@@ -82,6 +89,20 @@ export const CustomBreathForm: React.FC<CustomBreathFormProps> = ({
   isSaving,
 }) => {
   const { t } = useTranslation();
+  // Steps whose typed seconds are not valid yet: they settle when the field is
+  // left, and saving before then would keep an earlier value.
+  const [pending, setPending] = useState<ReadonlySet<BreathPhase>>(new Set());
+  const handlePendingChange = useCallback(
+    (phase: BreathPhase, isPending: boolean) =>
+      setPending((current) => {
+        if (current.has(phase) === isPending) return current;
+        const next = new Set(current);
+        if (isPending) next.add(phase);
+        else next.delete(phase);
+        return next;
+      }),
+    []
+  );
 
   return (
     <View className="gap-3 p-4 my-2 bg-surface rounded-2xl border border-border-subtle">
@@ -91,6 +112,7 @@ export const CustomBreathForm: React.FC<CustomBreathFormProps> = ({
           phase={phase}
           value={timing[phase]}
           onCommit={(value) => onChangeTiming({ ...timing, [phase]: value })}
+          onPendingChange={handlePendingChange}
         />
       ))}
 
@@ -112,7 +134,7 @@ export const CustomBreathForm: React.FC<CustomBreathFormProps> = ({
             <Button
               variant="secondary"
               onPress={onSave}
-              disabled={!name.trim() || isSaving}
+              disabled={!name.trim() || isSaving || pending.size > 0}
             >
               {t('common.save', { defaultValue: 'Save' })}
             </Button>

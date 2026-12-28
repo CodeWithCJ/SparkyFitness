@@ -36,6 +36,13 @@ export async function saveBreathingPattern(
 ): Promise<BreathingPatternResponse | null> {
   const client = await getClient(userId, authenticatedUserId);
   try {
+    await client.query('BEGIN');
+    // One save at a time per person: the count below does not lock rows, so two
+    // saves under new names could both see room for one more.
+    await client.query("SET LOCAL lock_timeout = '5s'");
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      `breathing_patterns:${userId}`,
+    ]);
     const result = await client.query(
       `INSERT INTO breathing_patterns
          (user_id, name, inhale, hold_in, exhale, hold_out)
@@ -62,7 +69,11 @@ export async function saveBreathingPattern(
         BREATHING_PATTERNS_MAX,
       ]
     );
+    await client.query('COMMIT');
     return (result.rows[0] as BreathingPatternResponse | undefined) ?? null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }

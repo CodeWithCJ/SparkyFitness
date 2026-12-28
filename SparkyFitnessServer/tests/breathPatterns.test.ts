@@ -69,6 +69,15 @@ describe('breathing patterns', () => {
     );
   });
 
+  it('adds the timing when the name holds a longer one that starts the same', () => {
+    expect(breathingPatternCaption('Evening 4-6-2', timing(4, 0, 6, 0))).toBe(
+      'Evening 4-6-2 4-6'
+    );
+    expect(breathingPatternCaption('14-6', timing(4, 0, 6, 0))).toBe(
+      '14-6 4-6'
+    );
+  });
+
   it('needs whole seconds, and an inhale and exhale', () => {
     expect(isValidBreathTiming(timing(4, 0, 6, 0))).toBe(true);
     expect(isValidBreathTiming(timing(0, 0, 6, 0))).toBe(false);

@@ -98,7 +98,11 @@ describe.skipIf(!reachable)('breathing patterns (PostgreSQL)', () => {
   });
 
   it('refuses a new name at the limit but still replaces one', async () => {
-    for (let i = 1; i < BREATHING_PATTERNS_MAX; i += 1) {
+    // Seeded here, not left over from another test: exactly the limit.
+    await db.query('DELETE FROM public.breathing_patterns WHERE user_id = $1', [
+      userId,
+    ]);
+    for (let i = 1; i <= BREATHING_PATTERNS_MAX; i += 1) {
       await saveBreathingPattern(userId, { name: `Pattern ${i}`, ...TIMING });
     }
     expect(

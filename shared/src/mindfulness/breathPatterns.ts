@@ -155,5 +155,7 @@ export function breathingPatternCaption(
   timing: BreathTiming
 ): string {
   const short = formatBreathTiming(timing);
-  return name.includes(short) ? name : `${name} ${short}`;
+  // Only the whole timing counts: "4-6" inside "4-6-2" is another timing.
+  const spelledOut = new RegExp(`(^|[^\\d-])${short}($|[^\\d-])`);
+  return spelledOut.test(name) ? name : `${name} ${short}`;
 }

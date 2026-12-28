@@ -1,4 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type {
+  BreathingPatternResponse,
+  BreathingPatternsResponse,
+} from '@workspace/shared';
 import {
   deleteBreathingPattern,
   fetchBreathingPatterns,
@@ -25,7 +29,22 @@ export function useBreathingPatterns({ enabled }: { enabled: boolean }) {
 
   const saveMutation = useMutation({
     mutationFn: saveBreathingPattern,
-    onSuccess: refresh,
+    onSuccess: (saved: BreathingPatternResponse) => {
+      // The saved pattern joins the list now, so choosing it does not depend on
+      // the refresh succeeding.
+      queryClient.setQueryData<BreathingPatternsResponse>(
+        breathingPatternsQueryKey,
+        (old) =>
+          old && {
+            ...old,
+            patterns: [
+              ...old.patterns.filter(({ id }) => id !== saved.id),
+              saved,
+            ],
+          }
+      );
+      return refresh();
+    },
   });
   const deleteMutation = useMutation({
     mutationFn: deleteBreathingPattern,

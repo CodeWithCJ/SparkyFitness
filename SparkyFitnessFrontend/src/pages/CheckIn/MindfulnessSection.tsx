@@ -55,6 +55,7 @@ import {
   useUpdateMindfulnessSessionMutation,
   useDeleteMindfulnessSessionMutation,
 } from '@/hooks/CheckIn/useMindfulness';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { BreathingPacer } from './BreathingPacer';
 import { sessionBreathPatternLabel } from './breathingPatternLabels';
 import type {
@@ -70,6 +71,7 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
   selectedDate,
 }) => {
   const { t } = useTranslation();
+  const { activeUserId } = useActiveUser();
   const { data: summary, isLoading } = useMindfulnessDaySummary(selectedDate);
   const { mutateAsync: createSession, isPending: isCreating } =
     useCreateMindfulnessSessionMutation();
@@ -304,7 +306,9 @@ export const MindfulnessSection: React.FC<MindfulnessSectionProps> = ({
       </div>
 
       {/* Stays mounted while hidden, so a run goes on behind Hide Pacer */}
+      {/* Keyed on the profile, so a draft or a run never carries over to another */}
       <BreathingPacer
+        key={activeUserId}
         selectedDate={selectedDate}
         visible={activeTool === 'breathe'}
       />
