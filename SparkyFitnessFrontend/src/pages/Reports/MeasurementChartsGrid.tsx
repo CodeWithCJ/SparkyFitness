@@ -28,9 +28,11 @@ import { MedicationMarkLines } from '@/components/MedicationMarkLines';
 import type { MedicationMark } from '@/utils/medicationMarks';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { info, error } from '@/utils/logging';
+import { readingSourceName } from '@/utils/readingSourceMarkers';
 import { formatWeight, formatMeasurement } from '@/utils/numberFormatting';
 import {
   ageFromDateOfBirth,
+  BodyFatAlgorithm,
   computeDailyWeightTrend,
   computeDerivedBodyIndices,
   computeMeasurementTrend,
@@ -40,7 +42,6 @@ import {
   impliedGoalWeight,
   summarizeWeightTrend,
   WAIST_TO_HEIGHT_REFERENCE,
-  type BodyFatAlgorithm,
   type BodyFatGender,
   type DerivedBodyIndices,
 } from '@workspace/shared';
@@ -787,11 +788,18 @@ export function useMeasurementChartWidgets({
       },
       {
         key: 'body_fat_estimate_percentage',
-        titleKey: 'reports.bodyFatEstimatePercentage',
-        defaultTitle: 'Body Fat % (estimate)',
+        ...(bodyFatAlgorithm === BodyFatAlgorithm.BMI
+          ? {
+              titleKey: 'checkIn.derivedIndices.bodyFatBmiEstimate',
+              defaultTitle: 'Body Fat % (BMI estimate)',
+            }
+          : {
+              titleKey: 'checkIn.derivedIndices.navyBodyFat',
+              defaultTitle: 'Body Fat % (Navy estimate)',
+            }),
         dataKey: 'body_fat_estimate_percentage',
         rawKey: 'body_fat_estimate_percentage',
-        unit: '%',
+        unit: '',
         stroke: '#2980b9',
         icon: Percent,
         showHeaderIcon: false,
@@ -806,6 +814,7 @@ export function useMeasurementChartWidgets({
       convertEnergy,
       getEnergyUnitString,
       waistToHipReference,
+      bodyFatAlgorithm,
     ]
   );
 
@@ -1066,7 +1075,19 @@ export function useMeasurementChartWidgets({
                         tickFormatter={metric.axisTickFormat}
                       />
                       <Tooltip
-                        labelFormatter={(value) => formatDateForChart(value)}
+                        labelFormatter={(value, payload) => {
+                          const date = formatDateForChart(value);
+                          const source = readingSourceName(
+                            payload?.[0]?.payload?.sources?.[metric.dataKey]
+                          );
+                          return source
+                            ? `${date} · ${t(
+                                'reports.sourceMarkers.tooltip',
+                                'Source: {{source}}',
+                                { source }
+                              )}`
+                            : date;
+                        }}
                         formatter={(
                           _value: unknown,
                           name: unknown,

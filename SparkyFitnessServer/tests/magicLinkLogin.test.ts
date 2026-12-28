@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import express from 'express';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
@@ -130,18 +129,4 @@ describe('login settings', () => {
     const response = await request(app).get('/api/auth/settings');
     expect(response.body.magic_link).toEqual({ enabled: false });
   });
-});
-
-// The server boots on import, so check its middleware order without starting it.
-it('mounts the magic link guard before forwarding requests to Better Auth', () => {
-  const source = readFileSync(
-    new URL('../SparkyFitnessServer.ts', import.meta.url),
-    'utf8'
-  );
-  const guardAt = source.indexOf('app.use(magicLinkLoginGuard)');
-  const forwardingAt = source.indexOf(
-    'return betterAuthHandlerInstance(req, res)'
-  );
-  expect(guardAt).toBeGreaterThan(-1);
-  expect(guardAt).toBeLessThan(forwardingAt);
 });

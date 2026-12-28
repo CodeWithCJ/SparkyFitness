@@ -3,6 +3,7 @@ import {
   addDays,
   CompareModeError,
   dayOfWeek,
+  otherMarksCompared,
   todayInZone,
   type CompareSinceQuery,
 } from '@workspace/shared';
@@ -10,9 +11,18 @@ import compareRepository from '../models/compareRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import userRepository from '../models/userRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { getCompareSince } from '../services/compareService.js';
+import * as metricsRepository from '../models/customReportMetricsRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import medicationRepository from '../models/medicationRepository.js';
+import {
+  getCompareSince,
+  getCompareSinceMedication,
+} from '../services/compareService.js';
 
 vi.mock('../models/compareRepository.js');
+vi.mock('../models/customReportMetricsRepository.js');
+vi.mock('../models/medicationEntryRepository.js');
+vi.mock('../models/medicationRepository.js');
 vi.mock('../models/reportRepository.js');
 vi.mock('../models/preferenceRepository.js');
 vi.mock('../models/userRepository.js');
@@ -307,5 +317,143 @@ describe('getCompareSince: response', () => {
     const outcomeDays = Object.keys(outcome.values).sort();
     expect(outcomeDays[0]).toBe(addDays(start, 3));
     expect(outcomeDays[outcomeDays.length - 1]).toBe(YESTERDAY);
+  });
+});
+
+describe('getCompareSinceMedication', () => {
+  const MED = '11111111-1111-4111-8111-111111111111';
+  const STARTED = addDays(TODAY, -120);
+  const CHANGED = addDays(TODAY, -50);
+  const dose = (entry_date: string, strength: number) => ({
+    medication_id: MED,
+    schedule_id: null,
+    entry_type: 'entry',
+    status: 'taken',
+    taken_at: `${entry_date}T08:00:00Z`,
+    entry_date,
+    med_name_snapshot: 'Lisinopril',
+    dose_amount_snapshot: 1,
+    dose_unit_snapshot: 'tablet',
+    strength_value_snapshot: strength,
+    strength_unit_snapshot: 'mg',
+  });
+  const ask = (habitStart?: string) =>
+    getCompareSinceMedication(USER, {
+      mode: 'sinceMedication',
+      medicationId: MED,
+      b: 'systolic',
+      habitStart,
+    });
+
+  beforeEach(() => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue({
+      id: MED,
+      name: 'Lisinopril',
+      display_name: null,
+      is_active: true,
+      schedules: [],
+    });
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([dose(CHANGED, 20), dose(STARTED, 10)]);
+    // 150 before the start, 140 on 10 mg, 128 on 20 mg, a little up and down each day.
+    vi.mocked(metricsRepository.getBloodPressureDays).mockImplementation(
+      async (_user, _part, from, to) =>
+        Object.fromEntries(
+          daysFrom(from, to).map((day, i) => [
+            day,
+            (day < STARTED ? 150 : day < CHANGED ? 140 : 128) + (i % 3) - 1,
+          ])
+        )
+    );
+  });
+
+  it('starts from the first dose and names the other changes on record', async () => {
+    const answer = await ask();
+    expect(answer.medication).toEqual({
+      id: MED,
+      name: 'Lisinopril',
+      marks: [
+        { date: STARTED, kind: 'start', dose: '10 mg' },
+        { date: CHANGED, kind: 'change', dose: '20 mg' },
+      ],
+      earlierMarks: [],
+    });
+    expect(answer.result).toMatchObject({
+      status: 'ok',
+      start: STARTED,
+      suggestedStart: STARTED,
+    });
+    expect(answer.result.diff).toBeLessThan(-10);
+    expect(answer.result.regularity).toBeUndefined();
+    expect(otherMarksCompared(answer.medication.marks, answer.result)).toEqual([
+      { date: CHANGED, kind: 'change', dose: '20 mg' },
+    ]);
+  });
+
+  it('reads doses the way the database returns them, two on one day', async () => {
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([
+      {
+        ...dose(STARTED, 10),
+        taken_at: new Date(`${STARTED}T20:00:00Z`),
+      },
+      {
+        ...dose(STARTED, 10),
+        taken_at: new Date(`${STARTED}T08:00:00Z`),
+      },
+      dose(CHANGED, 20),
+    ] as never);
+    const answer = await ask();
+    expect(answer.medication.marks.map((m) => m.kind)).toEqual([
+      'start',
+      'change',
+    ]);
+  });
+
+  it('keeps a start older than the pickable days for the days compared', async () => {
+    const OLD_START = addDays(TODAY, -800);
+    const OLD_CHANGE = addDays(TODAY, -600);
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([dose(OLD_CHANGE, 20), dose(OLD_START, 10)]);
+    const answer = await ask(OLD_CHANGE);
+    expect(answer.medication.earlierMarks).toEqual([
+      { date: OLD_START, kind: 'start', dose: '10 mg' },
+    ]);
+    expect(answer.medication.marks.map((m) => m.date)).toEqual([OLD_CHANGE]);
+  });
+
+  it('compares around a dose change when that day is picked', async () => {
+    const { result, medication } = await ask(CHANGED);
+    expect(result.changed).toBe(true);
+    expect(result.before?.mean).toBeCloseTo(140, 0);
+    expect(result.since?.mean).toBeCloseTo(128, 0);
+    expect(otherMarksCompared(medication.marks, result)).toEqual([]);
+  });
+
+  it('asks for a day when no dose or schedule has one', async () => {
+    vi.mocked(
+      medicationEntryRepository.listEntriesWithInjections
+    ).mockResolvedValue([]);
+    const { result, medication, outcome } = await ask();
+    expect(medication.marks).toEqual([]);
+    expect(result.reason).toBe('noStart');
+    expect(outcome.values).toEqual({});
+  });
+
+  it('says so when too few days have passed', async () => {
+    const { result } = await ask(addDays(TODAY, -10));
+    expect(result).toMatchObject({ status: 'not_enough', reason: 'fewSince' });
+  });
+
+  it("refuses a medication that is not the person's", async () => {
+    vi.mocked(medicationRepository.getMedicationById).mockResolvedValue(null);
+    await expect(ask()).rejects.toThrow(CompareModeError);
+  });
+
+  it('refuses today as the start', async () => {
+    await expect(ask(TODAY)).rejects.toThrow('before today');
   });
 });

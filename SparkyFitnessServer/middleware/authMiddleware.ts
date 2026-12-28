@@ -7,10 +7,12 @@ import { log } from '../config/logging.js';
 import userRepository from '../models/userRepository.js';
 import { auth } from '../auth.js';
 import { canActForUser } from '../utils/actForUser.js';
+import { noteAccountAccess } from '../services/accountEventService.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { isConnectionError } from '../db/connectRetry.js';
 import {
+  forgetCachedSession,
   getCachedSession,
   setCachedSession,
 } from '../utils/apiKeySessionCache.js';
@@ -22,7 +24,7 @@ import {
   mustEnrollMfaFirst,
 } from '../utils/mfaRequirement.js';
 import {
-  isApiKeyReadOnly,
+  resolveApiKeyAccess,
   isRequestAllowedForReadOnlyKey,
 } from '../utils/apiKeyScope.js';
 import {
@@ -140,6 +142,7 @@ async function finishAuthentication<P extends ParamsDictionary>(
   if (activeUserId && activeUserId !== user.id) {
     if (await canActForUser(activeUserId, user.id)) {
       req.activeUserId = activeUserId;
+      noteAccountAccess(activeUserId, user.id);
       log(
         'info',
         `Authentication: Context switched. User ${user.id} acting as ${activeUserId}`
@@ -155,6 +158,9 @@ async function finishAuthentication<P extends ParamsDictionary>(
     req.activeUserId = user.id;
   }
   req.userId = req.activeUserId;
+  if (impersonatedBy) {
+    noteAccountAccess(user.id, impersonatedBy, 'admin_signed_in');
+  }
 
   try {
     await userRepository.ensureUserInitialization(
@@ -177,9 +183,9 @@ const authUnavailableRetryAfterSeconds = 5;
 const authenticate = async <P extends ParamsDictionary>(
   req: AuthRequest<P>,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  { inspectCredential = false } = {}
 ) => {
-  //log("debug", `authenticate middleware: req.path = ${req.path}, req.headers.cookie = ${req.headers.cookie}`);
   // 1. Better Auth Session & API Key Check (Unified Identity)
   // Tracks the raw API key when this request is API-key-authed, so we can
   // short-circuit Better Auth's per-request verify (which ticks the per-key
@@ -208,6 +214,9 @@ const authenticate = async <P extends ParamsDictionary>(
     // permissions lookup per cache window rather than one per request.
     let apiKeyReadOnly = false;
     if (apiKeyToken) {
+      // An explicit scope check must revalidate even within the normal TTL.
+      // Evict first so a failed check cannot leave a cached grant behind.
+      if (inspectCredential) forgetCachedSession(apiKeyToken);
       const cached = getCachedSession(apiKeyToken) as {
         session: typeof session;
         readOnly: boolean;
@@ -218,15 +227,23 @@ const authenticate = async <P extends ParamsDictionary>(
       }
     }
     if (!session) {
-      session = await auth.api.getSession({
-        headers: fromNodeHeaders(req.headers),
-      });
-      if (session && session.user && apiKeyToken) {
-        apiKeyReadOnly = await isApiKeyReadOnly(
+      const headers = fromNodeHeaders(req.headers);
+      // Never fall back to a browser session when inspecting an explicit key.
+      if (inspectCredential && apiKeyToken) headers.delete('cookie');
+      session = await auth.api.getSession({ headers });
+      if (session?.user && apiKeyToken) {
+        const access = await resolveApiKeyAccess(
           session.user.id,
           session.session?.id
         );
+        if (inspectCredential && !access) {
+          return res.status(401).json({ error: 'API key unavailable.' });
+        }
+        apiKeyReadOnly = access?.readOnly ?? true;
+        req.credentialExpiresAt = access?.expiresAt;
         setCachedSession(apiKeyToken, { session, readOnly: apiKeyReadOnly });
+      } else if (session?.user && inspectCredential) {
+        req.credentialExpiresAt = session.session.expiresAt;
       }
     }
     req.viaApiKey = !!apiKeyToken;
@@ -238,6 +255,8 @@ const authenticate = async <P extends ParamsDictionary>(
         typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
           ? impersonatedByRaw
           : undefined;
+      const createdAt = session.session?.createdAt;
+      req.sessionCreatedAt = createdAt ? new Date(createdAt) : undefined;
       return finishAuthentication(
         req,
         res,

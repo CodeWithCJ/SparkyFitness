@@ -1022,6 +1022,38 @@ describe('CardioSessionScreen', () => {
         );
       });
 
+      it('names the kind of each lap in the laps table', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            laps: [
+              typed(0, 0, 60, 'warmup'),
+              typed(1, 60, 96, 'active'),
+              typed(2, 96, 156, 'cooldown'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('lap-type-1')).toHaveTextContent('Warm-up');
+        expect(screen.getByTestId('lap-type-2')).toHaveTextContent('Active');
+        expect(screen.getByTestId('lap-type-3')).toHaveTextContent('Cool-down');
+      });
+
+      it('names no lap kind when the laps have none', () => {
+        mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.queryByTestId('lap-type-1')).toBeNull();
+      });
+
       it('gives no running pace when the laps have no kind', () => {
         mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
         const screen = render(<CardioSessionScreen {...props()} />);

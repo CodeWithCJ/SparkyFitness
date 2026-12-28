@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link2, Loader2 } from 'lucide-react';
 import {
@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
+import { PausedRecipeNotice } from './PausedRecipeNotice';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -28,6 +29,7 @@ import {
 
 interface RecipeSourceImportDialogProps {
   open: boolean;
+  paused?: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called with the recipe read; the caller opens the meal editor with it. */
   onImported: (recipe: ImportedRecipe) => void;
@@ -68,7 +70,7 @@ const readFileAsBase64 = (file: File) =>
  */
 export const RecipeSourceImportDialog: React.FC<
   RecipeSourceImportDialogProps
-> = ({ open, onOpenChange, onImported }) => {
+> = ({ open, paused = false, onOpenChange, onImported }) => {
   const { t } = useTranslation();
   const [tab, setTab] = useState<SourceTab>('url');
   const [url, setUrl] = useState('');
@@ -83,6 +85,16 @@ export const RecipeSourceImportDialog: React.FC<
   const readCount = useRef(0);
 
   const mutation = useRecipeSourceImport(() => undefined);
+
+  // A read started before a pause must never open a new editor on resume.
+  // The cleanup also invalidates a FileReader still encoding a photo on close.
+  const { reset } = mutation;
+  useLayoutEffect(() => {
+    if (paused) reset();
+    return () => {
+      activeRead.current = null;
+    };
+  }, [open, paused, reset]);
 
   const send = (request: RecipeSourceRequest, read: number) => {
     mutation.mutate(request, {
@@ -142,6 +154,7 @@ export const RecipeSourceImportDialog: React.FC<
   })();
 
   const canSubmit =
+    !paused &&
     !mutation.isPending &&
     !encoding &&
     ((tab === 'url' && url.trim().length > 0) ||
@@ -194,102 +207,110 @@ export const RecipeSourceImportDialog: React.FC<
             )}
           </DialogDescription>
         </DialogHeader>
-        <Tabs
-          value={tab}
-          onValueChange={(value) => {
-            setTab(value as SourceTab);
-            activeRead.current = null;
-            mutation.reset();
-          }}
+        {paused && <PausedRecipeNotice />}
+        {/* Keep the file input mounted so the selected filename stays visible on resume. */}
+        <fieldset
+          disabled={paused}
+          hidden={paused}
+          className={paused ? 'hidden' : 'grid min-w-0 gap-4'}
         >
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="url">
-              {t('recipes.import.tabUrl', 'Web link')}
-            </TabsTrigger>
-            <TabsTrigger value="text">
-              {t('recipes.import.tabText', 'Paste text')}
-            </TabsTrigger>
-            <TabsTrigger value="image">
-              {t('recipes.import.tabPhoto', 'Photo')}
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="url" className="space-y-2">
-            <Label htmlFor="recipeImportUrl">
-              {t('recipes.import.urlLabel', 'Recipe web address')}
-            </Label>
-            <div className="relative">
-              <Link2 className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                id="recipeImportUrl"
-                type="url"
-                inputMode="url"
-                className="pl-8"
-                placeholder="https://"
-                maxLength={RECIPE_SOURCE_LIMITS.urlMaxLength}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
+          <Tabs
+            value={tab}
+            onValueChange={(value) => {
+              setTab(value as SourceTab);
+              activeRead.current = null;
+              mutation.reset();
+            }}
+          >
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="url">
+                {t('recipes.import.tabUrl', 'Web link')}
+              </TabsTrigger>
+              <TabsTrigger value="text">
+                {t('recipes.import.tabText', 'Paste text')}
+              </TabsTrigger>
+              <TabsTrigger value="image">
+                {t('recipes.import.tabPhoto', 'Photo')}
+              </TabsTrigger>
+            </TabsList>
+            <TabsContent value="url" className="space-y-2">
+              <Label htmlFor="recipeImportUrl">
+                {t('recipes.import.urlLabel', 'Recipe web address')}
+              </Label>
+              <div className="relative">
+                <Link2 className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input
+                  id="recipeImportUrl"
+                  type="url"
+                  inputMode="url"
+                  className="pl-8"
+                  placeholder="https://"
+                  maxLength={RECIPE_SOURCE_LIMITS.urlMaxLength}
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'recipes.import.urlHint',
+                  'Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.'
+                )}
+              </p>
+            </TabsContent>
+            <TabsContent value="text" className="space-y-2">
+              <Label htmlFor="recipeImportText">
+                {t('recipes.import.textLabel', 'Recipe text')}
+              </Label>
+              <Textarea
+                id="recipeImportText"
+                rows={8}
+                maxLength={RECIPE_SOURCE_LIMITS.textMaxLength}
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={t(
+                  'recipes.import.textPlaceholder',
+                  'Paste the ingredients and steps'
+                )}
               />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {t(
-                'recipes.import.urlHint',
-                'Your server opens the page, so the recipe site sees your server rather than your browser. Pages without recipe data are read by your AI service, if one is set up.'
-              )}
+              <p className="text-xs text-muted-foreground">
+                {t('recipes.import.aiHint', 'Read by your AI service.')}
+              </p>
+            </TabsContent>
+            <TabsContent value="image" className="space-y-2">
+              <Label htmlFor="recipeImportPhoto">
+                {t('recipes.import.photoLabel', 'Photo of a recipe')}
+              </Label>
+              <Input
+                id="recipeImportPhoto"
+                type="file"
+                accept={RECIPE_SOURCE_IMAGE_TYPES.join(',')}
+                onChange={(e) => choosePhoto(e.target.files?.[0] ?? null)}
+              />
+              {photoError ? (
+                <p className="text-sm text-destructive">{photoError}</p>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                {t('recipes.import.aiHint', 'Read by your AI service.')}
+              </p>
+            </TabsContent>
+          </Tabs>
+          {errorText ? (
+            <p className="text-sm text-destructive" role="alert">
+              {errorText}
             </p>
-          </TabsContent>
-          <TabsContent value="text" className="space-y-2">
-            <Label htmlFor="recipeImportText">
-              {t('recipes.import.textLabel', 'Recipe text')}
-            </Label>
-            <Textarea
-              id="recipeImportText"
-              rows={8}
-              maxLength={RECIPE_SOURCE_LIMITS.textMaxLength}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              placeholder={t(
-                'recipes.import.textPlaceholder',
-                'Paste the ingredients and steps'
-              )}
-            />
-            <p className="text-xs text-muted-foreground">
-              {t('recipes.import.aiHint', 'Read by your AI service.')}
-            </p>
-          </TabsContent>
-          <TabsContent value="image" className="space-y-2">
-            <Label htmlFor="recipeImportPhoto">
-              {t('recipes.import.photoLabel', 'Photo of a recipe')}
-            </Label>
-            <Input
-              id="recipeImportPhoto"
-              type="file"
-              accept={RECIPE_SOURCE_IMAGE_TYPES.join(',')}
-              onChange={(e) => choosePhoto(e.target.files?.[0] ?? null)}
-            />
-            {photoError ? (
-              <p className="text-sm text-destructive">{photoError}</p>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-              {t('recipes.import.aiHint', 'Read by your AI service.')}
-            </p>
-          </TabsContent>
-        </Tabs>
-        {errorText ? (
-          <p className="text-sm text-destructive" role="alert">
-            {errorText}
-          </p>
-        ) : null}
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {t('common.cancel', 'Cancel')}
-          </Button>
-          <Button disabled={!canSubmit} onClick={() => void submit()}>
-            {mutation.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : null}
-            {t('recipes.import.submit', 'Read recipe')}
-          </Button>
-        </div>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>
+              {t('common.cancel', 'Cancel')}
+            </Button>
+            <Button disabled={!canSubmit} onClick={() => void submit()}>
+              {mutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              {t('recipes.import.submit', 'Read recipe')}
+            </Button>
+          </div>
+        </fieldset>
       </DialogContent>
     </Dialog>
   );

@@ -8,10 +8,6 @@ import {
   createFoodEntryCopy,
   updateFoodEntry,
   removeFoodEntry,
-  copyFoodEntries,
-  copyFoodEntriesFromYesterday,
-  copyAllFoodEntries,
-  copyAllFoodEntriesFromYesterday,
   getFoodEntryMealsByDate,
   getFoodEntryMealWithComponents,
   createFoodEntryMeal,
@@ -203,34 +199,21 @@ export const useCopyFoodEntriesMutation = () =>
       targetDates: [p.targetDate],
       targetMealTypeId: p.targetMealType,
       useCurrentTime: !!p.useCurrentTime,
-    }),
-    (p) =>
-      copyFoodEntries(
-        p.sourceDate,
-        p.sourceMealType,
-        p.targetDate,
-        p.targetMealType,
-        p.useCurrentTime
-      )
+    })
   );
 export const useCopyFoodEntriesFromYesterdayMutation = () =>
   useMealCopy(
     (p: MealTarget & { mealType: string }) =>
       yesterdaySelection(p.targetDate, [p.mealType], p.useCurrentTime),
-    (p) =>
-      copyFoodEntriesFromYesterday(p.mealType, p.targetDate, p.useCurrentTime),
     false
   );
 export const useCopyAllFoodEntriesMutation = () =>
-  useMealCopy(
-    (p: { sourceDate: string; targetDate: string }) => ({ kind: 'day', ...p }),
-    (p) => copyAllFoodEntries(p.sourceDate, p.targetDate)
-  );
+  useMealCopy((p: { sourceDate: string; targetDate: string }) => ({
+    kind: 'day',
+    ...p,
+  }));
 export const useCopyAllFoodEntriesFromYesterdayMutation = () =>
-  useMealCopy(
-    (p: { targetDate: string }) => yesterdaySelection(p.targetDate),
-    (p) => copyAllFoodEntriesFromYesterday(p.targetDate)
-  );
+  useMealCopy((p: { targetDate: string }) => yesterdaySelection(p.targetDate));
 
 export const useCreateFoodEntryMealMutation = () => {
   const { t } = useTranslation();

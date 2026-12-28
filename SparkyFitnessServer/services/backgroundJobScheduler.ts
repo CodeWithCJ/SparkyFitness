@@ -1,4 +1,5 @@
 import { runCoachCheckins } from './coachCheckinService.js';
+import { purgeOldAccountEvents } from './accountEventService.js';
 import { scheduleJob } from './scheduledJobs.js';
 import { scheduleBackupsOnStartup } from './backupScheduler.js';
 import { scheduleOpenFoodFactsAutoSyncOnStartup } from './openFoodFactsAutoSyncScheduler.js';
@@ -20,6 +21,7 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { sweepOrphanPhotos } from './social/photoService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -43,8 +45,23 @@ const scheduleSessionCleanup = async () => {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
     }
   });
+  // Photo folders left behind when removing a deleted post's files failed.
+  scheduleJob('social-photo-sweep', '40 3 * * *', async () => {
+    try {
+      await sweepOrphanPhotos();
+    } catch (error) {
+      log('error', '[CRON] Social photo sweep failed:', error);
+    }
+  });
   // Lab report scan results are medical data held only briefly after they are
   // read; sweep those and any that were never collected.
+  scheduleJob('account-history-cleanup', '30 3 * * *', async () => {
+    try {
+      await purgeOldAccountEvents();
+    } catch (error) {
+      log('error', '[CRON] Account history cleanup failed:', error);
+    }
+  });
   scheduleJob('lab-scan-job-cleanup', '*/15 * * * *', async () => {
     try {
       await deleteExpiredJobs();

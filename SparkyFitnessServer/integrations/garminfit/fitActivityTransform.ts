@@ -109,6 +109,8 @@ export interface FitStrengthExerciseGroup {
   activeDuration: number;
   startTime: number | null;
   endTime: number | null;
+  /** When each entry of `sets` started (ms), or null when the file has none. */
+  setStartTimes?: (number | null)[];
 }
 
 export interface FitWorkoutStepDto {
@@ -567,6 +569,7 @@ function parseStrengthSets(
         activeDuration: 0,
         startTime: startTimeMs,
         endTime: endTimeMs,
+        setStartTimes: [],
       };
       groups.push(currentGroup);
     }
@@ -588,6 +591,7 @@ function parseStrengthSets(
       notes: '',
     };
     currentGroup.sets.push(setRow);
+    currentGroup.setStartTimes?.push(startTimeMs);
     currentGroup.activeDuration += duration;
     currentGroup.totalDuration += duration;
     if (

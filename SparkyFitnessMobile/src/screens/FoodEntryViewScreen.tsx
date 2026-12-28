@@ -5,6 +5,7 @@ import React, {
   useEffect,
   useCallback,
 } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -74,6 +75,7 @@ import { useFoodVariants } from '../hooks/useFoodVariants';
 import { useDeleteFoodEntry } from '../hooks/useDeleteFoodEntry';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCopyFoodEntry } from '../hooks/useCopyFoodEntry';
+import { useOfferJumpToCopiedDay } from '../hooks/useOfferJumpToCopiedDay';
 import CopyMealSheet, {
   type CopyMealSheetRef,
 } from '../components/CopyMealSheet';
@@ -218,8 +220,12 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
   const calendarRef = useRef<CalendarSheetRef>(null);
   const timeSheetRef = useRef<TimeSheetRef>(null);
   const copySheetRef = useRef<CopyMealSheetRef>(null);
+  const offerJumpToCopiedDay = useOfferJumpToCopiedDay();
   const { copyFood, isPending: isCopyPending } = useCopyFoodEntry({
-    onSuccess: () => copySheetRef.current?.dismiss(),
+    onSuccess: (targetDate) => {
+      copySheetRef.current?.dismiss();
+      offerJumpToCopiedDay(normalizeDate(entry.entry_date), targetDate);
+    },
   });
 
   useEffect(() => {
@@ -1868,6 +1874,14 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             </>
           ) : null}
         </Animated.View>
+
+        {canEdit && !isEditing && !entry.food_entry_meal_id ? (
+          <ShareToSocialRow
+            kind="food"
+            id={entry.id}
+            label={entry.food_name ?? ''}
+          />
+        ) : null}
 
         {canEdit && !isEditing ? (
           <Button

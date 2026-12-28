@@ -127,7 +127,7 @@ describe('SettingsScreen Fasting row', () => {
     expect(queryByText('settings.rows.fasting')).toBeNull();
     // The rows around it stay.
     expect(getByText('settings.rows.cyclePregnancy')).toBeTruthy();
-    expect(getByText('settings.rows.addMenu')).toBeTruthy();
+    expect(getByText('settings.rows.workout')).toBeTruthy();
   });
 
   test('leaves the row out while disconnected', () => {

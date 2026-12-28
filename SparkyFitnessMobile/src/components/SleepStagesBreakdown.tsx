@@ -8,6 +8,7 @@ import { unstagedSleepSeconds } from '@workspace/shared';
 import type { SleepEntry } from '../types/sleep';
 import { formatSleepDuration } from '../utils/sleepDay';
 import { localizeSleepStage } from '../utils/sleepLocalization';
+import { restlessSecondsInStages } from './Hypnogram';
 
 interface StageDefinition {
   key: 'deep' | 'light' | 'rem' | 'asleep' | 'awake';
@@ -141,7 +142,14 @@ const SleepStagesBreakdown: React.FC<SleepStagesBreakdownProps> = ({
     STAGES.map((stage) => stage.colorVariable)
   ) as string[];
 
+  const restlessColor = useCSSVariable('--color-cat-amber') as string;
+
   const shares = buildStageShares(entry);
+  // Not a share of the night: it happens during the other stages.
+  const restless = restlessSecondsInStages(
+    entry.restless_segments,
+    entry.stage_events
+  );
   if (shares.length === 0) return null;
 
   return (
@@ -186,6 +194,30 @@ const SleepStagesBreakdown: React.FC<SleepStagesBreakdownProps> = ({
           </View>
         </View>
       ))}
+
+      {restless > 0 ? (
+        <View
+          testID="sleep-stage-restless"
+          className="flex-row items-center justify-between py-1.5"
+        >
+          <View className="flex-row items-center">
+            <View
+              className="w-2.5 h-2.5 rounded-full mr-2"
+              style={{ backgroundColor: restlessColor }}
+            />
+            <Text className="text-base text-text-primary">
+              {localizeSleepStage(t, 'restless')}
+            </Text>
+          </View>
+          <View className="flex-row items-center">
+            <Text className="text-base text-text-secondary mr-3">
+              {formatSleepDuration(restless, t)}
+            </Text>
+            {/* Keeps the time in line with the stages; it has no share. */}
+            <View className="w-12" />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };

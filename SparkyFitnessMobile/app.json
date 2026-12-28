@@ -21,7 +21,7 @@
           "android": {
             "compileSdkVersion": 37,
             "targetSdkVersion": 36,
-            "minSdkVersion": 26,
+            "minSdkVersion": 28,
             "enableMinifyInReleaseBuilds": false
           }
         }
@@ -76,6 +76,6 @@
       },
       "APP_VARIANT": "production"
     },
-    "version": "1.13.2"
+    "version": "1.14.1"
   }
 }

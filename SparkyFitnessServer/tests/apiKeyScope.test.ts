@@ -4,16 +4,16 @@ import {
   isReadOnlyApiKeyPermissions,
 } from '@workspace/shared';
 
-const { mockGetApiKeyPermissions } = vi.hoisted(() => ({
-  mockGetApiKeyPermissions: vi.fn(),
+const { mockGetApiKeyAccess } = vi.hoisted(() => ({
+  mockGetApiKeyAccess: vi.fn(),
 }));
 vi.mock('../models/apiKeyRepository.js', () => ({
-  getApiKeyPermissions: mockGetApiKeyPermissions,
-  default: { getApiKeyPermissions: mockGetApiKeyPermissions },
+  getApiKeyAccess: mockGetApiKeyAccess,
+  default: { getApiKeyAccess: mockGetApiKeyAccess },
 }));
 
 import {
-  isApiKeyReadOnly,
+  resolveApiKeyAccess,
   isMutatingMethod,
   isRequestAllowedForReadOnlyKey,
 } from '../utils/apiKeyScope.js';
@@ -94,23 +94,35 @@ describe('isRequestAllowedForReadOnlyKey (#2678)', () => {
   });
 });
 
-describe('isApiKeyReadOnly (#2678)', () => {
-  beforeEach(() => mockGetApiKeyPermissions.mockReset());
+describe('resolveApiKeyAccess (#2678)', () => {
+  beforeEach(() => mockGetApiKeyAccess.mockReset());
 
   it('looks the key up for its owner', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue('{"sparky":["read"]}');
-    await expect(isApiKeyReadOnly('u1', 'key-1')).resolves.toBe(true);
-    expect(mockGetApiKeyPermissions).toHaveBeenCalledWith('u1', 'key-1');
+    mockGetApiKeyAccess.mockResolvedValue({
+      permissions: '{"sparky":["read"]}',
+      expires_at: new Date(1000),
+    });
+    await expect(resolveApiKeyAccess('u1', 'key-1')).resolves.toEqual({
+      readOnly: true,
+      expiresAt: new Date(1000),
+    });
+    expect(mockGetApiKeyAccess).toHaveBeenCalledWith('u1', 'key-1');
   });
 
   it('gives an unscoped key full access', async () => {
-    mockGetApiKeyPermissions.mockResolvedValue(null);
-    await expect(isApiKeyReadOnly('u1', 'key-1')).resolves.toBe(false);
+    mockGetApiKeyAccess.mockResolvedValue({
+      permissions: null,
+      expires_at: null,
+    });
+    await expect(resolveApiKeyAccess('u1', 'key-1')).resolves.toEqual({
+      readOnly: false,
+      expiresAt: null,
+    });
   });
 
   it('fails closed without a key id or a visible key', async () => {
-    await expect(isApiKeyReadOnly('u1', undefined)).resolves.toBe(true);
-    mockGetApiKeyPermissions.mockResolvedValue(undefined);
-    await expect(isApiKeyReadOnly('u1', 'key-x')).resolves.toBe(true);
+    await expect(resolveApiKeyAccess('u1', undefined)).resolves.toBeUndefined();
+    mockGetApiKeyAccess.mockResolvedValue(undefined);
+    await expect(resolveApiKeyAccess('u1', 'key-x')).resolves.toBeUndefined();
   });
 });

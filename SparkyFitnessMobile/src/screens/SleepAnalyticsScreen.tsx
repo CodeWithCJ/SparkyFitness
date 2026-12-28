@@ -5,6 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useSleepAnalytics } from '../hooks/useSleepAnalytics';
 import { useSleepNeed } from '../hooks/useSleepNeed';
+import { useBedtime } from '../hooks/useBedtime';
+import { usePreferences } from '../hooks/usePreferences';
+import BedtimeCard from '../components/BedtimeCard';
 import { formatLocalizedNumber, getAppLocale } from '../localization';
 import ReportScreenLayout from '../components/reports/ReportScreenLayout';
 import ReportInsights from '../components/reports/ReportInsights';
@@ -108,6 +111,12 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
     refetch: refetchSleepNeed,
   } = useSleepNeed();
   const days = reportWindow.days;
+  const {
+    data: bedtime,
+    isError: bedtimeFailed,
+    refetch: refetchBedtime,
+  } = useBedtime();
+  const { preferences } = usePreferences();
 
   const header = useScreenHeader({
     title: t('sleepAnalytics.title', { defaultValue: 'Sleep Analytics' }),
@@ -287,10 +296,32 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
       />
     ) : null;
 
+  const bedtimeCard =
+    isSectionShown('sleep.need') && bedtime ? (
+      <BedtimeCard data={bedtime} timeFormat={preferences?.time_format} />
+    ) : isSectionShown('sleep.need') && bedtimeFailed ? (
+      <StatusView
+        icon="sleep-bedtime"
+        iconTone="muted"
+        inline
+        title={t('sleepAnalytics.bedtimeLoadFailed', {
+          defaultValue: "Couldn't load tonight's bedtime",
+        })}
+        action={{
+          label: t('common.retry', { defaultValue: 'Retry' }),
+          onPress: () => {
+            void refetchBedtime();
+          },
+          variant: 'secondary',
+        }}
+      />
+    ) : null;
+
   if (!isLoading && !isError && analytics && analytics.nightsWithData === 0) {
     return (
       <ReportScreenLayout header={header} {...rangeProps}>
         {sleepNeedCard}
+        {bedtimeCard}
         <StatusView
           icon="sleep-bedtime"
           iconTone="muted"
@@ -632,6 +663,7 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
       {isLoading || isError ? (
         <View>
           {sleepNeedCard}
+          {bedtimeCard}
           <StatusView
             loading={isLoading}
             icon="sleep-bedtime"
@@ -655,6 +687,7 @@ const SleepAnalyticsScreen: React.FC<SleepAnalyticsScreenProps> = () => {
             <ReportInsights lines={insightLines} testIDPrefix="sleep" />
           ) : null}
           {sleepNeedCard}
+          {bedtimeCard}
           {isSectionShown('sleep.stages') && analytics ? (
             <ReportSummaryCard
               title={t('sleepAnalytics.stages', {

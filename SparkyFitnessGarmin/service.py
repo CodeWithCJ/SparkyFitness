@@ -645,6 +645,24 @@ def _finite_number(value):
     return value
 
 
+def project_workout_effort(activity_summary):
+    """How hard the person rated an activity on the watch, 1 to 10, or None.
+
+    Only the activity's own summary carries it, not the activity list. Garmin
+    stores the rating times ten; 0 or a missing value means it was not rated.
+    """
+    if not isinstance(activity_summary, dict):
+        return None
+    summary = activity_summary.get("summaryDTO")
+    if not isinstance(summary, dict):
+        return None
+    stored = _finite_number(summary.get("directWorkoutRpe"))
+    if stored is None:
+        return None
+    effort = round(stored / 10)
+    return effort if 1 <= effort <= 10 else None
+
+
 def _short_text(value, limit=80):
     if not isinstance(value, str):
         return None

@@ -1,19 +1,19 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { parseISO } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { getMostRecentMeasurement } from '@/api/CheckIn/checkInService';
 import {
-  calculateBodyFatBmi,
-  calculateBodyFatNavy,
+  calculateBodyFatPercentage,
   computeDerivedBodyIndices,
+  resolveBodyFatInputs,
+  type BodyFatCalculationFailure,
   type BodyFatGender,
+  type BodyFatMeasurementInputs,
   type DerivedBodyIndices,
 } from '@/services/bodyCompositionService';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { usePregnancyOverview } from '@/hooks/usePregnancy';
-import { userManagementService } from '@/api/Admin/userManagementService';
 import {
   useCustomCategories,
   useDeleteCustomMeasurementMutation,
@@ -53,7 +53,6 @@ import {
   UpdateCheckInMeasurementsRequest,
   UpdateCustomMeasurementsRequest,
   ageFromDateOfBirth,
-  calculateAge,
   isRawSeriesCategory,
   withoutHiddenCategories,
 } from '@workspace/shared';
@@ -65,27 +64,25 @@ import { isManualSeriesRow } from '@/utils/rawStressSeries';
 import { addDays, isWithinPregnancy, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
-/**
- * Builds the check-in upsert payload with per-field edit semantics:
- * a filled field is set, an emptied field that has a value recorded on this
- * date is cleared (explicit null), and everything else is omitted so the
- * server leaves it untouched.
- */
+type StandardForm = {
+  weight: string;
+  neck: string;
+  waist: string;
+  hips: string;
+  steps: string;
+  height: string;
+  bodyFatPercentage: string;
+  muscleMassKg: string;
+  boneMassKg: string;
+  bodyWaterPercentage: string;
+  bmr: string;
+};
+
+// Omitted fields belong to the server. Only a deliberately emptied field
+// with a value on this day should be sent as a clear.
 export function buildCheckInMeasurementsPayload(
   entryDate: string,
-  form: {
-    weight: string;
-    neck: string;
-    waist: string;
-    hips: string;
-    steps: string;
-    height: string;
-    bodyFatPercentage: string;
-    muscleMassKg: string;
-    boneMassKg: string;
-    bodyWaterPercentage: string;
-    bmr: string;
-  },
+  form: Partial<StandardForm>,
   existing: CheckInMeasurementsResponse | null | undefined
 ): UpdateCheckInMeasurementsRequest {
   const payload: UpdateCheckInMeasurementsRequest = { entry_date: entryDate };
@@ -106,9 +103,13 @@ export function buildCheckInMeasurementsPayload(
     raw: string | undefined,
     parse: (value: string) => number
   ) => {
-    if (raw && raw.trim() !== '') {
+    if (raw === undefined) return;
+    if (raw.trim() !== '') {
       const parsed = parse(raw);
-      if (!Number.isNaN(parsed)) {
+      if (
+        Number.isFinite(parsed) &&
+        (existing?.[key] == null || Number(existing[key]) !== parsed)
+      ) {
         payload[key] = parsed;
       }
       return;
@@ -284,66 +285,65 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     return convertibleUnits.includes(unit.toLowerCase());
   }, []);
 
-  const derivedWeight = useMemo(() => {
-    const w = existingCheckIn?.weight;
-    if (w == null) return '';
-    // State should be Metric (kg). UnitInput handles preferred unit display.
-    return w.toString();
-  }, [existingCheckIn?.weight]);
-
-  const derivedNeck = useMemo(() => {
-    const n = existingCheckIn?.neck;
-    if (n == null) return '';
-    // State should be Metric (cm).
-    return n.toString();
-  }, [existingCheckIn?.neck]);
-
-  const derivedWaist = useMemo(() => {
-    const w = existingCheckIn?.waist;
-    if (w == null) return '';
-    // State should be Metric (cm).
-    return w.toString();
-  }, [existingCheckIn?.waist]);
-
-  const derivedHips = useMemo(() => {
-    const h = existingCheckIn?.hips;
-    if (h == null) return '';
-    // State should be Metric (cm).
-    return h.toString();
-  }, [existingCheckIn?.hips]);
-
-  const derivedHeight = useMemo(() => {
-    const h = existingCheckIn?.height;
-    if (h == null) return '';
-    // State should be Metric (cm).
-    return h.toString();
-  }, [existingCheckIn?.height]);
-
-  const derivedBodyFat = useMemo(() => {
-    return existingCheckIn?.body_fat_percentage?.toString() || '';
-  }, [existingCheckIn?.body_fat_percentage]);
-
-  const derivedSteps = useMemo(() => {
-    return existingCheckIn?.steps?.toString() || '';
-  }, [existingCheckIn?.steps]);
-
-  // Smart-scale composition. Masses are metric (kg) in state, like weight;
-  // UnitInput handles preferred-unit display.
-  const derivedMuscleMass = useMemo(() => {
-    return existingCheckIn?.muscle_mass_kg?.toString() || '';
-  }, [existingCheckIn?.muscle_mass_kg]);
-
-  const derivedBoneMass = useMemo(() => {
-    return existingCheckIn?.bone_mass_kg?.toString() || '';
-  }, [existingCheckIn?.bone_mass_kg]);
-
-  const derivedBodyWater = useMemo(() => {
-    return existingCheckIn?.body_water_percentage?.toString() || '';
-  }, [existingCheckIn?.body_water_percentage]);
-
-  const derivedBmr = useMemo(() => {
-    return existingCheckIn?.bmr?.toString() || '';
-  }, [existingCheckIn?.bmr]);
+  // Keep just the user's edits. Background check-ins can refresh every other
+  // field, and a successful save must not pin an old value over a later sync.
+  const dayKey = JSON.stringify([currentUserId, selectedDate]);
+  const [drafts, setDrafts] = useState<Record<string, Partial<StandardForm>>>(
+    {}
+  );
+  const draft = drafts[dayKey] ?? {};
+  const pendingDrafts = useRef(
+    new Map<
+      string,
+      { submitted: Partial<StandardForm>; latest: StandardForm }
+    >()
+  );
+  const loaded: StandardForm = {
+    weight: existingCheckIn?.weight?.toString() ?? '',
+    neck: existingCheckIn?.neck?.toString() ?? '',
+    waist: existingCheckIn?.waist?.toString() ?? '',
+    hips: existingCheckIn?.hips?.toString() ?? '',
+    steps: existingCheckIn?.steps?.toString() ?? '',
+    height: existingCheckIn?.height?.toString() ?? '',
+    bodyFatPercentage: existingCheckIn?.body_fat_percentage?.toString() ?? '',
+    muscleMassKg: existingCheckIn?.muscle_mass_kg?.toString() ?? '',
+    boneMassKg: existingCheckIn?.bone_mass_kg?.toString() ?? '',
+    bodyWaterPercentage:
+      existingCheckIn?.body_water_percentage?.toString() ?? '',
+    bmr: existingCheckIn?.bmr?.toString() ?? '',
+  };
+  // A background sync can change the baseline while the POST is in flight.
+  useEffect(() => {
+    const pending = pendingDrafts.current.get(dayKey);
+    if (pending) pending.latest = loaded;
+  });
+  const {
+    weight,
+    neck,
+    waist,
+    hips,
+    steps,
+    height,
+    bodyFatPercentage,
+    muscleMassKg,
+    boneMassKg,
+    bodyWaterPercentage,
+    bmr,
+  } = { ...loaded, ...draft };
+  const edit = (key: keyof StandardForm, value: string) => {
+    // While this field is being saved, even typing the displayed baseline
+    // is an edit. The pending write may replace that baseline.
+    const pending =
+      pendingDrafts.current.get(dayKey)?.submitted[key] !== undefined;
+    setDrafts((prev) => {
+      const next = { ...prev[dayKey] };
+      if (!pending && value === loaded[key]) delete next[key];
+      else next[key] = value;
+      return { ...prev, [dayKey]: next };
+    });
+  };
+  const setBodyFatPercentage = (value: string) =>
+    edit('bodyFatPercentage', value);
 
   const { derivedCustomValues, derivedCustomNotes } = useMemo(() => {
     const newCustomValues: Record<string, string> = {};
@@ -380,35 +380,6 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     };
   }, [existingCustom, customCategories]);
 
-  const [weight, setWeight] = useDerivedState<string>(
-    derivedWeight,
-    selectedDate
-  );
-  const [neck, setNeck] = useDerivedState<string>(derivedNeck, selectedDate);
-  const [waist, setWaist] = useDerivedState<string>(derivedWaist, selectedDate);
-  const [hips, setHips] = useDerivedState<string>(derivedHips, selectedDate);
-  const [height, setHeight] = useDerivedState<string>(
-    derivedHeight,
-    selectedDate
-  );
-  const [steps, setSteps] = useDerivedState<string>(derivedSteps, selectedDate);
-  const [muscleMassKg, setMuscleMassKg] = useDerivedState<string>(
-    derivedMuscleMass,
-    selectedDate
-  );
-  const [boneMassKg, setBoneMassKg] = useDerivedState<string>(
-    derivedBoneMass,
-    selectedDate
-  );
-  const [bodyWaterPercentage, setBodyWaterPercentage] = useDerivedState<string>(
-    derivedBodyWater,
-    selectedDate
-  );
-  const [bmr, setBmr] = useDerivedState<string>(derivedBmr, selectedDate);
-  const [bodyFatPercentage, setBodyFatPercentage] = useDerivedState<string>(
-    derivedBodyFat,
-    selectedDate
-  );
   const [customValues, setCustomValues] = useDerivedState<
     Record<string, string>
   >(derivedCustomValues, selectedDate);
@@ -434,9 +405,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
   // Derived body indices (#4440): computed on read from the values in the
   // form, falling back to the latest recorded value (the placeholders) for a
-  // field left empty — the same most-recent convention the body-fat
-  // calculation uses, so a day with only a weight still gets a BMI from the
-  // height recorded earlier. Height has no profile field to fall back to.
+  // field left empty, through the resolver Calculate also uses, so a day with
+  // only a weight still gets a BMI from the height recorded earlier. Height has
+  // no profile field to fall back to.
   // Sex and age-at-the-selected-date come from the profile; age is worked out
   // at the entry's date, not today, so history keeps the age it had then.
   const { data: profile } = useProfileQuery(currentUserId);
@@ -450,11 +421,31 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     enabled: !!profile && couldBePregnant && !isActingOnBehalf,
     silent: true,
   });
-  const derivedIndices: DerivedBodyIndices = useMemo(() => {
-    const effective = (formValue: string, latest: number | null) => {
-      const parsed = formValue.trim() === '' ? NaN : parseFloat(formValue);
-      return Number.isFinite(parsed) ? parsed : latest;
+  const ageYears = ageFromDateOfBirth(profile?.date_of_birth, selectedDate);
+  const formInputs: BodyFatMeasurementInputs = useMemo(() => {
+    const numberOrNull = (formValue: string) => {
+      const parsed = parseFloat(formValue);
+      return Number.isFinite(parsed) ? parsed : null;
     };
+    return {
+      weightKg: numberOrNull(weight),
+      heightCm: numberOrNull(height),
+      waistCm: numberOrNull(waist),
+      neckCm: numberOrNull(neck),
+      hipsCm: numberOrNull(hips),
+    };
+  }, [weight, height, waist, neck, hips]);
+  const recentInputs: BodyFatMeasurementInputs = useMemo(
+    () => ({
+      weightKg: placeholders.weight,
+      heightCm: placeholders.height,
+      waistCm: placeholders.waist,
+      neckCm: placeholders.neck,
+      hipsCm: placeholders.hips,
+    }),
+    [placeholders]
+  );
+  const derivedIndices: DerivedBodyIndices = useMemo(() => {
     const gender: BodyFatGender | null =
       profile?.gender === 'male' || profile?.gender === 'female'
         ? profile.gender
@@ -469,23 +460,20 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             isWithinPregnancy(pregnancyOverview.pregnancy, selectedDate)
           )));
     return computeDerivedBodyIndices({
-      weightKg: effective(weight, placeholders.weight),
-      heightCm: effective(height, placeholders.height),
-      waistCm: effective(waist, placeholders.waist),
-      hipsCm: effective(hips, placeholders.hips),
-      neckCm: effective(neck, placeholders.neck),
+      ...resolveBodyFatInputs({
+        useRecent: true,
+        formValues: formInputs,
+        recentValues: recentInputs,
+      }),
       gender,
-      ageYears: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
+      ageYears,
       pregnant: !pregnancyRuledOut,
       bodyFatAlgorithm,
     });
   }, [
-    weight,
-    height,
-    waist,
-    hips,
-    neck,
-    placeholders,
+    formInputs,
+    recentInputs,
+    ageYears,
     profile,
     selectedDate,
     pregnancyOverview,
@@ -729,31 +717,47 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleDeleteMoodCheckin = (entry: MoodEntry) =>
     runCheckinRequest(() => deleteMoodCheckin(entry.id));
 
-  const handleSubmit = async (e: React.SubmitEvent) => {
+  const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId) return;
+    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
         selectedDate,
-        {
-          weight,
-          neck,
-          waist,
-          hips,
-          steps,
-          height,
-          bodyFatPercentage,
-          muscleMassKg,
-          boneMassKg,
-          bodyWaterPercentage,
-          bmr,
-        },
+        draft,
         existingCheckIn
       );
+      const pending = { submitted: draft, latest: loaded };
+      if (Object.keys(measurementData).some((key) => key !== 'entry_date')) {
+        pendingDrafts.current.set(dayKey, pending);
+        try {
+          await saveCheckInMeasurements(measurementData);
+        } finally {
+          pendingDrafts.current.delete(dayKey);
+        }
+      }
 
-      await saveCheckInMeasurements(measurementData);
+      // A numerically equivalent edit (1600.0 vs 1600) needs no POST but
+      // must still release the field. A rejected POST skips this cleanup.
+      const submitted = Object.keys(draft) as (keyof StandardForm)[];
+      if (submitted.length) {
+        const { latest } = pending;
+        setDrafts((prev) => {
+          const next = { ...prev[dayKey] };
+          for (const key of submitted) {
+            // Preserve an intentional revert to the pre-save value. A match
+            // against a newer reading can follow the server again.
+            if (
+              next[key] === draft[key] ||
+              (latest[key] !== loaded[key] && next[key] === latest[key])
+            ) {
+              delete next[key];
+            }
+          }
+          return { ...prev, [dayKey]: next };
+        });
+      }
 
       const currentTime = new Date();
       const currentHour = currentTime.getHours();
@@ -809,124 +813,79 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     }
   };
 
-  const handleCalculateBodyFat = async () => {
+  const bodyFatFailureMessage = (reason: BodyFatCalculationFailure): string => {
+    switch (reason) {
+      case 'profile-required':
+        return t(
+          'checkIn.bodyFatProfileRequired',
+          'Set your gender in your profile to use this calculation.'
+        );
+      case 'bmi-required-fields':
+        return t(
+          'checkIn.bmiMethodRequiredFields',
+          'Weight, height, age, and gender are required for BMI Method.'
+        );
+      case 'navy-required-fields':
+        return t(
+          'checkIn.usNavyMethodRequiredFields',
+          'Gender, height, waist, neck, and (if female) hips measurements are required for U.S. Navy Method.'
+        );
+      case 'uncomputable':
+        return t(
+          'checkIn.bodyFatUncomputable',
+          'These measurements do not produce a valid body fat percentage. Check the waist, neck, height, and hips values.'
+        );
+    }
+  };
+
+  // Only fills the field; saving stays with the person.
+  const handleCalculateBodyFat = () => {
     if (!currentUserId) return;
 
-    try {
-      const userProfile = await userManagementService.getUserProfile();
+    if (!profile) {
+      toast({
+        title: t('common.error', 'Error'),
+        description: t(
+          'checkIn.couldNotLoadUserProfileOrPrefs',
+          'Could not load user profile or preferences for calculation.'
+        ),
+        variant: 'destructive',
+      });
+      return;
+    }
 
-      if (!userProfile) {
-        toast({
-          title: t('common.error', 'Error'),
-          description: t(
-            'checkIn.couldNotLoadUserProfileOrPrefs',
-            'Could not load user profile or preferences for calculation.'
-          ),
-          variant: 'destructive',
-        });
-        return;
-      }
+    const result = calculateBodyFatPercentage({
+      algorithm: bodyFatAlgorithm,
+      gender: profile.gender,
+      age: ageYears,
+      inputs: resolveBodyFatInputs({
+        useRecent: useMostRecentForCalculation,
+        formValues: formInputs,
+        recentValues: recentInputs,
+      }),
+    });
 
-      const age = userProfile.date_of_birth
-        ? calculateAge(userProfile.date_of_birth, timezone)
-        : 0;
-      const gender = userProfile.gender;
-
-      let weightKg: number;
-      let heightCm: number;
-      let waistCm: number;
-      let neckCm: number;
-      let hipsCm: number;
-
-      if (useMostRecentForCalculation) {
-        const [
-          recentWeight,
-          recentHeight,
-          recentWaist,
-          recentNeck,
-          recentHips,
-        ] = await Promise.all([
-          getMostRecentMeasurement('weight'),
-          getMostRecentMeasurement('height'),
-          getMostRecentMeasurement('waist'),
-          getMostRecentMeasurement('neck'),
-          getMostRecentMeasurement('hips'),
-        ]);
-
-        weightKg = recentWeight?.weight ?? parseFloat(weight);
-        heightCm = recentHeight?.height ?? parseFloat(height);
-        waistCm = recentWaist?.waist ?? parseFloat(waist);
-        neckCm = recentNeck?.neck ?? parseFloat(neck);
-        hipsCm = recentHips?.hips ?? parseFloat(hips);
-      } else {
-        weightKg = parseFloat(weight);
-        heightCm = parseFloat(height);
-        waistCm = parseFloat(waist);
-        neckCm = parseFloat(neck);
-        hipsCm = parseFloat(hips);
-      }
-
-      let bfp = 0;
-      let errorMessage = '';
-
-      if (bodyFatAlgorithm === 'BMI Method') {
-        if (isNaN(weightKg) || isNaN(heightCm) || age === 0 || !gender) {
-          errorMessage = t(
-            'checkIn.bmiMethodRequiredFields',
-            'Weight, height, age, and gender are required for BMI Method.'
-          );
-        } else {
-          bfp = calculateBodyFatBmi(weightKg, heightCm, age, gender);
-        }
-      } else {
-        if (
-          !gender ||
-          isNaN(heightCm) ||
-          isNaN(waistCm) ||
-          isNaN(neckCm) ||
-          (gender === 'female' && isNaN(hipsCm))
-        ) {
-          errorMessage = t(
-            'checkIn.usNavyMethodRequiredFields',
-            'Gender, height, waist, neck, and (if female) hips measurements are required for U.S. Navy Method.'
-          );
-        } else {
-          bfp = calculateBodyFatNavy(gender, heightCm, waistCm, neckCm, hipsCm);
-        }
-      }
-
-      if (errorMessage) {
-        toast({
-          title: t('common.error', 'Error'),
-          description: t(
-            'checkIn.failedToCalculateBodyFatWithError',
-            'Failed to calculate body fat: {{error}}',
-            { error: errorMessage }
-          ),
-          variant: 'destructive',
-        });
-      } else {
-        setBodyFatPercentage(bfp.toFixed(2));
-        toast({
-          title: t('common.success', 'Success'),
-          description: t(
-            'checkIn.bodyFatCalculated',
-            'Body fat percentage calculated.'
-          ),
-        });
-      }
-    } catch (err: unknown) {
-      const errorMsg = err instanceof Error ? err.message : 'Unknown error';
+    if (!result.ok) {
       toast({
         title: t('common.error', 'Error'),
         description: t(
           'checkIn.failedToCalculateBodyFatWithError',
           'Failed to calculate body fat: {{error}}',
-          { error: errorMsg }
+          { error: bodyFatFailureMessage(result.reason) }
         ),
         variant: 'destructive',
       });
+      return;
     }
+
+    setBodyFatPercentage(result.percentage.toFixed(2));
+    toast({
+      title: t('common.success', 'Success'),
+      description: t(
+        'checkIn.bodyFatCalculated',
+        'Body fat percentage calculated.'
+      ),
+    });
   };
 
   return {
@@ -940,6 +899,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     customPlaceholders,
     customValues,
     derivedIndices,
+    hasRecordedBodyFat: Number(existingCheckIn?.body_fat_percentage) > 0,
     handleCalculateBodyFat,
     handleDeleteMeasurementClick,
     handleSubmit,
@@ -951,20 +911,21 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     recentMeasurements,
     selectedDate,
     setBodyFatPercentage,
-    setBoneMassKg,
-    setBodyWaterPercentage,
-    setMuscleMassKg,
-    setBmr,
+    setBoneMassKg: (value: string) => edit('boneMassKg', value),
+    setBodyWaterPercentage: (value: string) =>
+      edit('bodyWaterPercentage', value),
+    setMuscleMassKg: (value: string) => edit('muscleMassKg', value),
+    setBmr: (value: string) => edit('bmr', value),
     setCustomNotes,
     setCustomValues,
-    setHeight,
-    setHips,
-    setNeck,
+    setHeight: (value: string) => edit('height', value),
+    setHips: (value: string) => edit('hips', value),
+    setNeck: (value: string) => edit('neck', value),
     setSelectedDate,
-    setSteps,
+    setSteps: (value: string) => edit('steps', value),
     setUseMostRecentForCalculation,
-    setWaist,
-    setWeight,
+    setWaist: (value: string) => edit('waist', value),
+    setWeight: (value: string) => edit('weight', value),
     shouldConvertCustomMeasurement,
     steps,
     useMostRecentForCalculation,

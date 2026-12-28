@@ -24,6 +24,9 @@ const mockPreferences = {
   getEnergyUnitString: () => 'kcal',
 };
 
+jest.mock('@/hooks/Account/useAccount', () => ({
+  useChildAccounts: () => ({ data: undefined }),
+}));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => mockPreferences,
 }));

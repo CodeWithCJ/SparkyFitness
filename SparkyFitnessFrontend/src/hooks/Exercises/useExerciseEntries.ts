@@ -1,7 +1,9 @@
+import type { CreateLoggedWorkoutRequest } from '@workspace/shared';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   fetchExerciseEntries,
+  addLoggedWorkout,
   createExerciseEntry,
   updateExerciseEntry,
   fetchExerciseProgressionStats,
@@ -134,6 +136,29 @@ export const useDeleteExerciseEntryMutation = () => {
       errorMessage: t(
         'diary.exerciseEntry.deleteError',
         'Failed to delete exercise entry.'
+      ),
+    },
+  });
+};
+
+export const useAddLoggedWorkoutMutation = () => {
+  const invalidate = useDiaryInvalidation();
+  const { t } = useTranslation();
+
+  return useMutation({
+    mutationFn: ({
+      entryId,
+      body,
+    }: {
+      entryId: string;
+      body: CreateLoggedWorkoutRequest;
+    }) => addLoggedWorkout(entryId, body),
+    onSuccess: invalidate,
+    meta: {
+      successMessage: t('exercise.addToSynced.success', 'Exercises added.'),
+      errorMessage: t(
+        'exercise.addToSynced.error',
+        'Failed to add the exercises.'
       ),
     },
   });

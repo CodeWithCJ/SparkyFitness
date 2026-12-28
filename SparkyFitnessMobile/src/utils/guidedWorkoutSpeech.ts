@@ -33,6 +33,10 @@ export function renderGuidedCue(cue: GuidedCue, t: TFunction): string {
       });
     case 'instruction':
       return cue.text;
+    case 'watchCounts':
+      return t('guidedWorkout.cue.watchCounts', {
+        defaultValue: 'Your watch will suggest your reps.',
+      });
     case 'halfway':
       return t('guidedWorkout.cue.halfway', { defaultValue: 'Halfway.' });
     case 'rest':

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolExecutionOptions } from 'ai';
 import { buildChatbotTools } from '../tools/index.js';
@@ -8,14 +9,6 @@ import {
   isToolAvailableReadOnly,
   isToolCallAllowedReadOnly,
 } from './toolAccess.js';
-
-// Registry handlers read only rawArgs (no abortSignal/messages/context), so a
-// stub satisfies the execute() signature.
-const EXEC_STUB: ToolExecutionOptions<Record<string, unknown>> = {
-  toolCallId: 'mcp',
-  messages: [],
-  context: {},
-};
 
 // The slice of an AI-SDK tool() this adapter uses; inputSchema is the bare
 // zod-4 object and execute returns a plain string by the registry contract.
@@ -84,7 +77,12 @@ function registerToolMap(
             isError: true,
           };
         }
-        const out = await t.execute!(args, EXEC_STUB);
+        // Identifies this execution only. A retry gets a new ID.
+        const out = await t.execute!(args, {
+          toolCallId: randomUUID(),
+          messages: [],
+          context: {},
+        });
         // Registry handlers return plain strings; guard anyway.
         const text = typeof out === 'string' ? out : JSON.stringify(out);
         // Registry failures come back as ERRORS.* strings by contract; flag

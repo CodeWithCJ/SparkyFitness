@@ -1255,11 +1255,12 @@ describe('ActiveWorkoutFocusSets', () => {
     it('replaces the set table with the duration and distance form for one-set cardio', () => {
       const { getByLabelText, getByText, queryByLabelText, queryByTestId } =
         renderSets({ modality: 'duration_distance', sets: [cardio()] });
-      expect(getByText('Duration (min)')).toBeTruthy();
+      expect(getByText('Duration (m:ss)')).toBeTruthy();
       expect(getByText('Distance (km)')).toBeTruthy();
       expect(
-        getByLabelText('Duration in minutes for Bench Press').props.value
-      ).toBe('30');
+        getByLabelText('Duration in minutes and seconds for Bench Press').props
+          .value
+      ).toBe('30:00');
       expect(getByLabelText('Distance in km for Bench Press').props.value).toBe(
         '5'
       );
@@ -1283,8 +1284,10 @@ describe('ActiveWorkoutFocusSets', () => {
         sets: [cardio({ duration: null, distance: null })],
         activeSetId: '101',
       });
-      const duration = getByLabelText('Duration in minutes for Bench Press');
-      fireEvent.changeText(duration, '20');
+      const duration = getByLabelText(
+        'Duration in minutes and seconds for Bench Press'
+      );
+      fireEvent.changeText(duration, '2000');
       fireEvent(duration, 'blur');
       expect(callbacks.onCommitField).toHaveBeenCalledWith('101', {
         duration: 1200,
@@ -1304,7 +1307,10 @@ describe('ActiveWorkoutFocusSets', () => {
         modality: 'duration_distance',
         sets: [cardio()],
       });
-      fireEvent(getByLabelText('Duration in minutes for Bench Press'), 'focus');
+      fireEvent(
+        getByLabelText('Duration in minutes and seconds for Bench Press'),
+        'focus'
+      );
       expect(callbacks.onActivateSet).toHaveBeenCalledWith(
         'key-101',
         'duration'
@@ -1353,7 +1359,7 @@ describe('ActiveWorkoutFocusSets', () => {
         modality: 'duration_distance',
         sets: [cardio(), cardio({ id: 102, set_number: 2 })],
       });
-      expect(queryByText('Duration (min)')).toBeNull();
+      expect(queryByText('Duration (m:ss)')).toBeNull();
       expect(getAllByTestId('set-row')).toHaveLength(2);
     });
   });

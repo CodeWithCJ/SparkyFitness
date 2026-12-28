@@ -1471,6 +1471,28 @@ describe('FoodSearchScreen', () => {
     );
   });
 
+  it('hands the recipe import ingredient to the barcode scanner', () => {
+    const recipeImportTarget = {
+      draftKey: 'recipe-draft',
+      ingredientId: 'rice',
+      quantity: 0.6,
+      unit: 'kg',
+    };
+    const screen = renderLanding({
+      ...route,
+      params: { pickerMode: 'meal-builder', recipeImportTarget },
+    } as unknown as typeof route);
+    fireEvent.press(screen.getByLabelText('Scan Food'));
+    expect(navigation.navigate).toHaveBeenCalledWith(
+      'FoodScan',
+      expect.objectContaining({
+        pickerMode: 'meal-builder',
+        returnDepth: 2,
+        recipeImportTarget,
+      })
+    );
+  });
+
   it('does not forward the food-search provider to the barcode scanner', () => {
     // A provider is actively selected in food search (no saved default, so the
     // screen falls back to providers[0] — the "First Available" case). The

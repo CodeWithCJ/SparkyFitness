@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { paginationSchema } from './Pagination.api.zod.ts';
 import {
+  exerciseDistanceUnitSchema,
   exerciseLoadConventionSchema,
   exerciseModalitySchema,
 } from './Exercises.api.zod.ts';
@@ -118,6 +119,11 @@ export const exerciseSnapshotResponseSchema = z
     category: z.string().nullable(),
     modality: exerciseModalitySchema.nullable().optional(),
     load_convention: exerciseLoadConventionSchema.optional(),
+    /**
+     * The library exercise's own distance unit (#4307), read live rather than
+     * copied since it only changes display. Optional: older servers omit it.
+     */
+    distance_unit: exerciseDistanceUnitSchema.nullable().optional(),
     bodyweight_percentage: z.coerce.number().nullable().optional(),
     images: z.array(z.string()).nullable(),
     primary_muscles: z.array(z.string()).nullable(),
@@ -380,6 +386,34 @@ export const createPresetSessionRequestSchema = z
       });
     }
   });
+/**
+ * Exercises added to a synced workout (#3262). The server creates a logged
+ * session on the synced workout's day and links the two in one step. A repeat
+ * with the same `id` returns the session already made.
+ */
+export const createLoggedWorkoutRequestSchema = z
+  .object({
+    id: z.string().uuid().optional(),
+    name: z.string().nullable().optional(),
+    notes: z.string().nullable().optional(),
+    location: workoutLocationRequestSchema,
+    /** The template the exercises came from, for its history. */
+    workout_preset_id: z.number().int().nullable().optional(),
+    exercises: z
+      .array(presetSessionExerciseRequestSchema)
+      .min(1)
+      .max(EXERCISE_SESSION_MAX_EXERCISES)
+      .refine(
+        (exercises) =>
+          exercises.reduce(
+            (sum, exercise) => sum + (exercise.sets?.length ?? 0),
+            0
+          ) <= WORKOUT_SESSION_MAX_TOTAL_SETS,
+        `A workout session may contain at most ${WORKOUT_SESSION_MAX_TOTAL_SETS} sets in total.`
+      ),
+  })
+  .strict();
+
 export const updatePresetSessionRequestSchema = z
   .object({
     name: z.string().min(1).optional(),
@@ -732,6 +766,8 @@ export const exerciseEntryResponseSchema = z.object({
   calorie_link_resolution: calorieLinkResolutionSchema.nullable().optional(),
   /** Set only on the sides of a link between two synced workouts. */
   calorie_link_role: calorieLinkRoleSchema.nullable().optional(),
+  /** Groups of details this side supplies to the linked workout; null for the defaults. */
+  link_supplies: z.array(z.string()).nullable().optional(),
   water_estimated: z.number().nullable().optional(),
   moving_time_seconds: z.number().nullable().optional(),
   elapsed_time_seconds: z.number().nullable().optional(),
@@ -765,6 +801,10 @@ export const exerciseProgressResponseSchema = z.object({
   workout_format: z.string().nullable().optional(),
   /** True when the entry has a route, laps or time in zone to draw, from any source; summary columns alone do not count. */
   has_telemetry: z.boolean().nullable().optional(),
+  /** Shared by the two copies of a linked workout, so a list shows them once. */
+  calorie_link_id: z.string().nullable().optional(),
+  /** The copy of a linked workout whose route and time are shown. */
+  supplies_route: z.boolean().optional(),
   category: z.string().nullable().optional(),
   /** The entry's modality; `bodyweight_reps` sets add body weight to load. */
   modality: exerciseModalitySchema.nullable().optional(),
@@ -1053,12 +1093,35 @@ export type SetExerciseEntryDistanceRequest = z.infer<
 // A strength session stores it on every exercise entry of the session.
 // --- Calorie link: one session logged here and synced from a watch (#2353) ---
 
+/** Seen from the workout the link is opened from, like `resolution`. */
+export const linkSupplySideSchema = z.enum(['this', 'other']);
+
+export const linkSuppliesSchema = z
+  .object({
+    exercises: linkSupplySideSchema,
+    route: linkSupplySideSchema,
+    heart_rate: linkSupplySideSchema,
+  })
+  .strict();
+
+export const linkSideDetailsSchema = z.object({
+  exercise_count: z.number(),
+  set_count: z.number(),
+  duration_minutes: z.number(),
+  distance: z.number().nullable(),
+  steps: z.number().nullable(),
+  avg_heart_rate: z.number().nullable(),
+  has_route: z.boolean(),
+});
+
 export const setCalorieLinkRequestSchema = z
   .object({
     synced_entry_id: z.string().uuid(),
     resolution: calorieLinkResolutionSchema,
     /** Calories the session counts in total; required for `custom`. */
     custom_calories: z.number().min(0).max(100000).optional(),
+    /** Omitted: the defaults, or what the link already has. */
+    supplies: linkSuppliesSchema.partial().optional(),
   })
   .strict()
   .refine(
@@ -1086,6 +1149,7 @@ export const calorieLinkCandidateSchema = z.object({
   calories_burned: z.number(),
   /** Why it looks like the same session; null when the person must decide. */
   match: z.enum(['sets_within', 'overlap']).nullable(),
+  details: linkSideDetailsSchema.optional(),
 });
 
 export const calorieLinkSuggestionsResponseSchema = z.object({
@@ -1097,12 +1161,15 @@ export const calorieLinkSuggestionsResponseSchema = z.object({
   anchor_synced: z.boolean().optional(),
   /** Sum of this workout's own estimates. */
   manual_total_calories: z.number(),
+  /** What this workout itself has, for the side-by-side preview. */
+  details: linkSideDetailsSchema.optional(),
   link: z
     .object({
       resolution: calorieLinkResolutionSchema,
       synced_entry_id: z.string().nullable(),
       /** Persisted custom session total in kcal; absent for other resolutions. */
       custom_calories: z.number().min(0).optional(),
+      supplies: linkSuppliesSchema.optional(),
     })
     .nullable(),
   candidates: z.array(calorieLinkCandidateSchema),
@@ -1185,6 +1252,9 @@ export type PresetSessionExerciseRequest = z.infer<
 >;
 export type CreatePresetSessionRequest = z.infer<
   typeof createPresetSessionRequestSchema
+>;
+export type CreateLoggedWorkoutRequest = z.infer<
+  typeof createLoggedWorkoutRequestSchema
 >;
 export type UpdatePresetSessionRequest = z.infer<
   typeof updatePresetSessionRequestSchema

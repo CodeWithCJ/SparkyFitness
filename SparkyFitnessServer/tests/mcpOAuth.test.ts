@@ -30,7 +30,6 @@ afterEach(() => {
 const disabledOAuthAuthApp = express();
 disabledOAuthAuthApp.use(
   createMcpOAuthAuthGate({
-    isAuthHandlerMounted: () => true,
     isOAuthEnabled: async () => false,
     isOAuthAvailable: () => true,
   })

@@ -23,8 +23,6 @@ on:
 
 permissions:
   contents: read
-  # dorny/paths-filter lists a pull request's changed files through the API.
-  pull-requests: read
 
 # A new push on a PR cancels the previous run; each push to main gets its own group.
 concurrency:
@@ -35,6 +33,9 @@ jobs:
   # Detect which components changed
   changes:
     name: Detect Changes
+    permissions:
+      contents: read
+      pull-requests: read # List changed files for the path filters.
     # Draft PRs do not use runners; CI starts when the PR is marked ready for review.
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
@@ -47,10 +48,12 @@ jobs:
       migrations: ${{ steps.filter.outputs.migrations }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check for changes
-        uses: dorny/paths-filter@v2
+        uses: dorny/paths-filter@4512585405083f25c027a35db413c2b3b9006d50 # v2.11.1
         id: filter
         with:
           filters: |
@@ -73,62 +76,41 @@ jobs:
             migrations:
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
-              - 'SparkyFitnessServer/tests/mainSleepOrder.integration.test.ts'
+              - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
+              - 'SparkyFitnessServer/vitest.config*.ts'
+              # schemaParity compares these with the migrated tables.
+              - 'shared/src/schemas/database/**'
+              - 'shared/src/index.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/db/grantPermissions.ts'
               - 'SparkyFitnessServer/utils/dbMigrations.ts'
               - 'SparkyFitnessServer/utils/applyRlsPolicies.ts'
               - 'SparkyFitnessServer/utils/initializeDatabase.ts'
               - 'SparkyFitnessServer/tests/migrate.script.ts'
-              - 'SparkyFitnessServer/tests/initializeDatabase.integration.test.ts'
-              - 'SparkyFitnessServer/tests/migrationTransactions.integration.test.ts'
-              - 'SparkyFitnessServer/tests/rlsPolicyApply.integration.test.ts'
-              - 'SparkyFitnessServer/tests/rlsPermissionMatrix.integration.test.ts'
-              - 'SparkyFitnessServer/tests/stravaActivityDetailCleanup.integration.test.ts'
-              - 'SparkyFitnessServer/tests/oidcProviderRepository.integration.test.ts'
-              - 'SparkyFitnessServer/tests/providerSyncClaim.integration.test.ts'
-              - 'SparkyFitnessServer/tests/uniqueWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/checkInConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/groupedWorkoutLockOrder.integration.test.ts'
-              - 'SparkyFitnessServer/tests/hevyWorkoutPersistence.integration.test.ts'
               - 'SparkyFitnessServer/integrations/hevy/**'
               - 'SparkyFitnessServer/services/CalorieCalculationService.ts'
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/activityDetailsRepository.ts'
+              - 'SparkyFitnessServer/models/familyAccessRepository.ts'
               - 'SparkyFitnessServer/models/workoutPresetRepository.ts'
               - 'SparkyFitnessServer/utils/manualFields.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
               - 'shared/src/utils/exerciseTrends.ts'
-              - 'SparkyFitnessServer/tests/dbConnectRetry.integration.test.ts'
               - 'SparkyFitnessServer/db/connectRetry.ts'
               - 'SparkyFitnessServer/db/clientScope.ts'
               - 'SparkyFitnessServer/db/poolManager.ts'
               - 'SparkyFitnessServer/db/poolBusy.ts'
               - 'SparkyFitnessServer/routes/healthRoutes.ts'
               - 'SparkyFitnessServer/services/exerciseEntryHistoryService.ts'
-              - 'SparkyFitnessServer/tests/calorieRuleHistory.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseCalorieLink.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseProgressModality.integration.test.ts'
               - 'SparkyFitnessServer/services/exerciseCalorieLinkService.ts'
               - 'SparkyFitnessServer/models/preferenceRepository.ts'
-              - 'SparkyFitnessServer/tests/featureChoices.integration.test.ts'
-              - 'SparkyFitnessServer/tests/activeCaloriesConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/healthResyncActiveCalories.integration.test.ts'
               - 'SparkyFitnessServer/services/measurementService.ts'
               - 'SparkyFitnessServer/tests/helpers/raceGate.ts'
               - 'SparkyFitnessServer/models/exerciseEntry.ts'
               - 'SparkyFitnessServer/models/exercise.ts'
-              - 'SparkyFitnessServer/tests/symptomSeverityRace.integration.test.ts'
               - 'SparkyFitnessServer/models/symptomRepository.ts'
               - 'SparkyFitnessServer/services/symptomService.ts'
-              - 'SparkyFitnessServer/tests/workoutUpdateConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/logWorkout.integration.test.ts'
-              - 'SparkyFitnessServer/tests/exerciseDiaryPage.integration.test.ts'
               - 'SparkyFitnessServer/models/userRepository.ts'
-              - 'SparkyFitnessServer/tests/adminUserFullName.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodUsageSearch.integration.test.ts'
-              - 'SparkyFitnessServer/tests/foodEntryCopy.integration.test.ts'
-              - 'SparkyFitnessServer/tests/latestFoodDiary.integration.test.ts'
               - 'SparkyFitnessServer/models/mealCopyRepository.ts'
               - 'SparkyFitnessServer/models/mealType.ts'
               - 'SparkyFitnessServer/services/mealCopyService.ts'
@@ -136,62 +118,50 @@ jobs:
               - 'shared/src/schemas/api/MealCopy.api.zod.ts'
               - 'SparkyFitnessServer/models/foodEntry.ts'
               - 'SparkyFitnessServer/models/foodEntryMealRepository.ts'
-              - 'SparkyFitnessServer/tests/diaryImageSnapshotLock.integration.test.ts'
               - 'SparkyFitnessServer/models/diaryImageSnapshotLock.ts'
               - 'SparkyFitnessServer/models/mealRepository.ts'
               - 'SparkyFitnessServer/middleware/imageUpload.ts'
               - 'SparkyFitnessServer/models/foodMisc.ts'
-              - 'SparkyFitnessServer/tests/importedWorkoutHeartRate.integration.test.ts'
               - 'SparkyFitnessServer/services/importedWorkoutHeartRate.ts'
               - 'SparkyFitnessServer/models/foodMerge.ts'
-              - 'SparkyFitnessServer/tests/exerciseMerge.integration.test.ts'
               - 'SparkyFitnessServer/models/exerciseMerge.ts'
               - 'SparkyFitnessServer/db/rls_policies.sql'
               - 'SparkyFitnessServer/models/food.ts'
               - 'SparkyFitnessServer/ai/tools/exerciseTools.ts'
               - 'SparkyFitnessServer/ai/tools/pagination.ts'
               - 'SparkyFitnessServer/utils/exerciseLoadSql.ts'
-              - 'SparkyFitnessServer/tests/workoutSessionCounts.integration.test.ts'
               - 'shared/src/utils/exerciseCalorieLink.ts'
               - 'SparkyFitnessServer/models/coachRepository.ts'
               - 'SparkyFitnessServer/models/reportRepository.ts'
               - 'SparkyFitnessServer/ai/tools/schemas/exercise.ts'
               - 'SparkyFitnessServer/services/exerciseService.ts'
-              - 'SparkyFitnessServer/tests/customMeasurementConcurrentWrites.integration.test.ts'
-              - 'SparkyFitnessServer/tests/shutdownDrain.integration.test.ts'
               - 'SparkyFitnessServer/tests/fixtures/shutdownDrainChild.ts'
               - 'SparkyFitnessServer/utils/gracefulShutdown.ts'
               - 'SparkyFitnessServer/models/measurementRepository.ts'
               - 'SparkyFitnessServer/models/habitRepository.ts'
-              - 'SparkyFitnessServer/tests/demoSeedConcurrency.integration.test.ts'
               - 'SparkyFitnessServer/services/demoSeedService.ts'
-              - 'SparkyFitnessServer/tests/corosFitBudget.integration.test.ts'
               - 'SparkyFitnessServer/models/corosFitBudgetRepository.ts'
               - 'SparkyFitnessServer/models/oidcProviderRepository.ts'
-              - 'SparkyFitnessServer/tests/weeklyGoalPlans.integration.test.ts'
-              - 'SparkyFitnessServer/tests/nutrientGoalDirections.integration.test.ts'
               - 'SparkyFitnessServer/models/nutrientGoalPreferenceRepository.ts'
               - 'SparkyFitnessServer/services/nutrientGoalPreferenceService.ts'
-              - 'SparkyFitnessServer/tests/waterAggregateLock.integration.test.ts'
+              - 'SparkyFitnessServer/models/foodTemplate.ts'
+              - 'SparkyFitnessServer/models/sleepRepository.ts'
+              - 'SparkyFitnessServer/models/nutrientDisplayPreferenceRepository.ts'
+              - 'SparkyFitnessServer/services/customNutrientService.ts'
               - 'SparkyFitnessServer/tests/helpers/singleClientPool.ts'
               - 'SparkyFitnessServer/utils/timezoneLoader.ts'
               - 'SparkyFitnessServer/services/foodEntryService.ts'
               - 'SparkyFitnessServer/models/weeklyGoalPlanRepository.ts'
-              - 'SparkyFitnessServer/tests/ipRateLimit.integration.test.ts'
               - 'SparkyFitnessServer/tests/fixtures/ipRateLimitChild.ts'
               - 'SparkyFitnessServer/middleware/ipRateLimit.ts'
               - 'SparkyFitnessServer/models/rateLimitWindowRepository.ts'
               - 'SparkyFitnessServer/db/applicationName.ts'
-              - 'SparkyFitnessServer/tests/restoreSwap.integration.test.ts'
               - 'SparkyFitnessServer/routes/backupRoutes.ts'
               - 'SparkyFitnessServer/services/backupService.ts'
               - 'SparkyFitnessServer/services/restoreLock.ts'
-              - 'SparkyFitnessServer/tests/scheduledJobs.integration.test.ts'
               - 'SparkyFitnessServer/services/scheduledJobs.ts'
               - 'SparkyFitnessServer/models/scheduledJobRepository.ts'
-              - 'SparkyFitnessServer/tests/bulkImports.integration.test.ts'
               - 'SparkyFitnessServer/services/bulkImports.ts'
-              - 'SparkyFitnessServer/tests/onBehalfOf.integration.test.ts'
               - 'SparkyFitnessServer/routes/mcpRoutes.ts'
               - 'SparkyFitnessServer/ai/mcp/mcpAdapter.ts'
               - 'SparkyFitnessServer/ai/tools/index.ts'
@@ -200,7 +170,6 @@ jobs:
               - 'SparkyFitnessServer/models/mealPlanTemplateRepository.ts'
               - 'SparkyFitnessServer/models/workoutFeedbackRepository.ts'
               - 'SparkyFitnessServer/services/planProposalService.ts'
-              - 'SparkyFitnessServer/tests/chatFamilyAccount.integration.test.ts'
               - 'SparkyFitnessServer/ai/tools/familyMembers.ts'
               - 'SparkyFitnessServer/ai/chatApprovalSummary.ts'
               - 'SparkyFitnessServer/middleware/onBehalfOfMiddleware.ts'
@@ -224,15 +193,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -252,13 +221,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -278,7 +249,7 @@ jobs:
           NODE_ENV: test
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: frontend-coverage
@@ -297,13 +268,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # 22.5 or newer: the offline tests run their SQL on Node's built-in
           # SQLite (node:sqlite). 24 matches the other jobs.
@@ -323,7 +296,7 @@ jobs:
           NODE_ENV: test
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: mobile-coverage
@@ -341,13 +314,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -367,13 +342,9 @@ jobs:
           # unset here on purpose: vitest.config.ts generates per-run random
           # fallbacks so no secret literal lives in the repo (secret scanners
           # like GitGuardian flag hardcoded keys on every push).
-          # This job has no database. The RLS matrix runs by default, so skip it
-          # here; it is exercised in the migration-check job (which provisions
-          # Postgres). Without this it would fail trying to connect.
-          SKIP_RLS_MATRIX: "1"
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: server-coverage
@@ -392,13 +363,13 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18.3-alpine
+        image: postgres:18.3-alpine@sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: sparky_test
         ports:
-          - 5432:5432
+          - "127.0.0.1:5432:5432"
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -407,13 +378,15 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -434,7 +407,7 @@ jobs:
           wait "$second_pid" || migration_status=1
           exit "$migration_status"
         env:
-          SPARKY_FITNESS_DB_HOST: localhost
+          SPARKY_FITNESS_DB_HOST: 127.0.0.1
           SPARKY_FITNESS_DB_PORT: "5432"
           SPARKY_FITNESS_DB_NAME: sparky_test
           SPARKY_FITNESS_DB_USER: postgres
@@ -451,13 +424,11 @@ jobs:
       # The schema + RLS policies are now applied and the non-superuser app role
       # exists, so the permission matrix can verify every table's real RLS
       # behaviour as the app role (superuser DB user seeds, app role is enforced).
-      - name: Verify RLS, Strava cleanup, OIDC providers, Better Auth schema, sign-in rate limits, provider sync claims, sleep entry and custom category uniqueness, concurrent check-ins, grouped workout locking, calorie rule history, linking a synced strength session, optional feature choices, one Active Calories entry per day, one custom measurement reading per slot, every symptom reading kept, overlapping workout edits, riding out a database restart, weekly goal plans, releasing sync claims on shutdown, restoring beside the live database and swapping it in or, without CREATEDB, in place, one scheduled job run per tick across instances, one food import per user across instances, family delegation with stored grants, migration transactions, startup RLS apply, per-address limits shared across instances, a shared COROS download budget, demo account seeding across instances and startup locking, Active Calories kept through a workout re-sync, chatbot coach and exercise aggregates, logging a whole workout from chat, food search by usage and merging duplicate foods, paging the exercise diary, an admin renaming another account, keeping heart rate entered by hand during an imported-workout fill, diary pictures following a saved recipe picture
+      - name: Run the database tests
         run: |
-          pnpm exec vitest run --no-file-parallelism tests/hevyWorkoutPersistence.integration.test.ts
-          # One file at a time: the cleanup migration tests and other files' fixture deletes lock the same tables and can deadlock.
-          pnpm exec vitest run --no-file-parallelism tests/rlsPermissionMatrix.integration.test.ts tests/stravaActivityDetailCleanup.integration.test.ts tests/betterAuthSchemaCheck.integration.test.ts tests/oidcProviderRepository.integration.test.ts tests/authRateLimitDatabase.integration.test.ts tests/providerSyncClaim.integration.test.ts tests/uniqueWrites.integration.test.ts tests/checkInConcurrentWrites.integration.test.ts tests/groupedWorkoutLockOrder.integration.test.ts tests/calorieRuleHistory.integration.test.ts tests/exerciseCalorieLink.integration.test.ts tests/exerciseProgressModality.integration.test.ts tests/featureChoices.integration.test.ts tests/activeCaloriesConcurrentWrites.integration.test.ts tests/customMeasurementConcurrentWrites.integration.test.ts tests/symptomSeverityRace.integration.test.ts tests/workoutUpdateConcurrentWrites.integration.test.ts tests/dbConnectRetry.integration.test.ts tests/weeklyGoalPlans.integration.test.ts tests/nutrientGoalDirections.integration.test.ts tests/migrationTransactions.integration.test.ts tests/shutdownDrain.integration.test.ts tests/rlsPolicyApply.integration.test.ts tests/ipRateLimit.integration.test.ts tests/restoreSwap.integration.test.ts tests/scheduledJobs.integration.test.ts tests/bulkImports.integration.test.ts tests/onBehalfOf.integration.test.ts tests/chatFamilyAccount.integration.test.ts tests/checkInPhotoFileAccess.integration.test.ts tests/corosFitBudget.integration.test.ts tests/demoSeedConcurrency.integration.test.ts tests/healthResyncActiveCalories.integration.test.ts tests/waterAggregateLock.integration.test.ts tests/coachAggregates.integration.test.ts tests/mainSleepOrder.integration.test.ts tests/workoutSessionCounts.integration.test.ts tests/dayStatus.integration.test.ts tests/logWorkout.integration.test.ts tests/foodUsageSearch.integration.test.ts tests/foodEntryCopy.integration.test.ts tests/latestFoodDiary.integration.test.ts tests/exerciseDiaryPage.integration.test.ts tests/adminUserFullName.integration.test.ts tests/exerciseMerge.integration.test.ts tests/importedWorkoutHeartRate.integration.test.ts tests/diaryImageSnapshotLock.integration.test.ts
+          pnpm run test:db
           # Initialization reapplies policies, so run it after the other database tests.
-          RUN_DATABASE_INITIALIZATION_TEST=1 pnpm exec vitest run tests/initializeDatabase.integration.test.ts
+          RUN_DATABASE_INITIALIZATION_TEST=1 pnpm run test:db tests/initializeDatabase.integration.test.ts
         env:
           # Default-on (SKIP_RLS_MATRIX unset) — runs against the Postgres this
           # job provisions, with policies already applied by the steps above.
@@ -465,7 +436,7 @@ jobs:
           REQUIRE_TEST_DB: "1"
           # betterAuthSchemaCheck catches a Better Auth upgrade that expects
           # columns no migration adds (the #2469 / #2470 auth outage).
-          SPARKY_FITNESS_DB_HOST: localhost
+          SPARKY_FITNESS_DB_HOST: 127.0.0.1
           SPARKY_FITNESS_DB_PORT: "5432"
           SPARKY_FITNESS_DB_NAME: sparky_test
           SPARKY_FITNESS_DB_USER: postgres
@@ -492,13 +463,13 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18.3-alpine
+        image: postgres:18.3-alpine@sha256:54451ecb8ab38c24c3ec123f2fd501303a3a1856a5c66e98cecf2460d5e1e9d7
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: sparky_test
         ports:
-          - 5432:5432
+          - "127.0.0.1:5432:5432"
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -507,16 +478,17 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # Full history so the base commit is reachable for the swap below.
           fetch-depth: 0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "26"
           cache: "pnpm"
@@ -531,7 +503,7 @@ jobs:
       - name: Apply base migrations, then this PR's migrations on top
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          SPARKY_FITNESS_DB_HOST: localhost
+          SPARKY_FITNESS_DB_HOST: 127.0.0.1
           SPARKY_FITNESS_DB_PORT: "5432"
           SPARKY_FITNESS_DB_NAME: sparky_test
           SPARKY_FITNESS_DB_USER: postgres
@@ -577,10 +549,12 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -595,14 +569,14 @@ jobs:
       - name: Run tests with coverage
         continue-on-error: true
         run: |
-          if [ -d tests ] || [ -f test_*.py ]; then
+          if [ -d tests ] || compgen -G 'test_*.py' >/dev/null; then
             pytest --cov=. --cov-report=xml --cov-report=html
           else
             echo "No tests found, skipping..."
           fi
 
       - name: Upload coverage report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: garmin-coverage

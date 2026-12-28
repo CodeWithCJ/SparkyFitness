@@ -1,10 +1,12 @@
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 
 /**
  * One night's device details and overnight series
  * (`sleep_entries.device_details` / `overnight_series`), and the health metric
  * samples recorded around it. Kept apart from sleepRepository's list readers
- * on purpose: those name their columns and never load the series.
+ * on purpose: those name their columns and never load the series, except the
+ * restless spans that have an end (`restless_segments`), for the hypnogram.
  */
 
 export interface SleepNightRow {
@@ -49,6 +51,34 @@ export async function saveSleepDeviceDetails(
   } finally {
     client.release();
   }
+}
+
+/**
+ * Stores a night's restless spans and their count in one statement, so the two
+ * never disagree. No spans clears both.
+ */
+export async function saveSleepRestlessness(
+  userId: string,
+  actingUserId: string,
+  entryId: string,
+  restless: { t: string; end: string }[]
+): Promise<void> {
+  await withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    (client) =>
+      client.query(
+        `UPDATE sleep_entries
+            SET restless_moments_count = $3,
+                overnight_series = $4::jsonb
+          WHERE id = $1 AND user_id = $2`,
+        [
+          entryId,
+          userId,
+          restless.length || null,
+          restless.length > 0 ? JSON.stringify({ restless }) : null,
+        ]
+      )
+  );
 }
 
 /** The night itself, or null when it is not this person's. */

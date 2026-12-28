@@ -17,19 +17,19 @@
  *
  * HOW TO RUN
  * ----------
- * It runs automatically whenever a database is actually reachable — locally as
- * part of `pnpm test` (creds from ../.env) and in the CI migration-check job —
- * so RLS regressions are caught before a PR. It uses the same DB env the server
+ * `pnpm run test:db` runs it locally (creds from ../.env), and so does the CI
+ * migration-check job. It uses the same DB env the server
  * uses (SPARKY_FITNESS_DB_* and SPARKY_FITNESS_APP_DB_*), pointed at a database
  * with the schema + `db/rls_policies.sql` applied (the server applies these on
  * boot). It seeds and deletes only its own synthetic `@example.test` users, but
  * still — do NOT point it at production data.
  *
  * The gate below does a real, short-timeout connection probe (not just an env
- * check), so it SKIPS cleanly when the database is missing OR not running — the
- * mocked unit suite, a contributor without a DB, or a stopped local Postgres —
- * instead of failing to connect. Set SKIP_RLS_MATRIX=1 to force-skip even when
- * a database is up.
+ * check), so it SKIPS cleanly when the database is missing OR not running — a
+ * contributor without a DB, or a stopped local Postgres —
+ * instead of failing to connect. With REQUIRE_TEST_DB=1 (CI) a failed
+ * connection fails the run instead. Set SKIP_RLS_MATRIX=1 to force-skip even
+ * when a database is up.
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -40,7 +40,6 @@ import exerciseEntryDb from '../models/exerciseEntry.js';
 import { deleteFoodAndDependencies } from '../models/food.js';
 import { getFoodEntriesByDateAndMealType } from '../models/foodEntry.js';
 import {
-  copyFoodEntries,
   copyFoodEntriesFromUser,
   copyFoodEntriesToUser,
   copyReviewedFoodEntriesFromUser,
@@ -58,6 +57,7 @@ import {
   vi,
 } from 'vitest';
 import { getClient, getSystemClient, endPool } from '../db/poolManager.js';
+import { recordSeenSourcesWithClient } from '../models/measurementSourceRepository.js';
 import challengeRepository, {
   type QueuedMemberDays,
 } from '../models/challengeRepository.js';
@@ -75,7 +75,7 @@ import {
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
-// than erroring when no DB is reachable.
+// than erroring when no DB is reachable, unless REQUIRE_TEST_DB=1 (CI).
 async function rlsTestDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
   if (
@@ -96,7 +96,8 @@ async function rlsTestDbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -237,6 +238,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    exercise_movement_guides: 'owner',
     custom_reports: 'owner',
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
@@ -258,6 +260,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     meal_plans: 'diary',
     shoes: 'diary',
     bikes: 'diary',
+    workout_link_memories: 'diary',
     bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',
@@ -272,6 +275,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     weekly_goal_plans: 'diary',
     // check-in / wellness
     check_in_measurements: 'checkin',
+    check_in_measurement_sources: 'checkin',
     check_in_photos: 'checkin',
     custom_categories: 'checkin',
     custom_measurements: 'checkin',
@@ -315,6 +319,13 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     workout_presets: 'library',
     // bespoke / custom policies
     admin_activity_logs: 'custom',
+    account_invites: 'custom',
+    child_accounts: 'custom',
+    child_account_parents: 'custom',
+    account_recovery_codes: 'owner',
+    account_recovery_contacts: 'custom',
+    account_recovery_requests: 'custom',
+    account_security_events: 'owner',
     custom_food_source_config: 'custom',
     ai_service_settings: 'custom',
     exercise_entry_activity_details: 'custom',
@@ -336,6 +347,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     // symptom_entries: symptom helpers plus a cycle-source carve-out, so it has
     // bespoke (pinned) policies rather than the generic generator's.
     symptom_entries: 'custom',
+    // Owner reads; diary and check-in delegates may only add.
+    measurement_sources_seen: 'custom',
     user_calorie_rule_history: 'custom',
     user_dashboard_layouts: 'custom',
     user_medication_display_preferences: 'custom',
@@ -369,6 +382,18 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Social: per-person audience rules (social.integration.test.ts).
+    social_profiles: 'custom',
+    social_follows: 'custom',
+    social_blocks: 'custom',
+    social_posts: 'custom',
+    social_post_attachments: 'custom',
+    social_post_photos: 'custom',
+    social_comments: 'custom',
+    social_likes: 'custom',
+    social_saves: 'custom',
+    social_notifications: 'custom',
+    social_reports: 'custom',
   };
 
   // Expected helper substrings for the generic-policy domains.
@@ -646,14 +671,16 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
 
       it('copies within the same diary', async () => {
-        await copyFoodEntries(
-          OWNER,
-          OWNER,
+        await createOrReplayMealCopy(OWNER, OWNER, {
+          client_id: randomUUID(),
+          expectedOwnerId: OWNER,
+          kind: 'meal',
           sourceDate,
-          mealTypeId,
-          '2026-10-21',
-          mealTypeId
-        );
+          sourceMealTypeId: mealTypeId,
+          targetMealTypeId: mealTypeId,
+          targetDates: ['2026-10-21'],
+          useCurrentTime: false,
+        });
         await expectCopy(OWNER, mealTypeId, '2026-10-21');
       });
 
@@ -741,6 +768,38 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       } finally {
         client.release();
       }
+    });
+  });
+
+  it('lets diary and check-in delegates add a seen source, and only them', async () => {
+    const added: Partial<Record<DelegateKey, boolean>> = {};
+    for (const key of Object.keys(D) as DelegateKey[]) {
+      const client = await getClient(OWNER, D[key]);
+      try {
+        // Twice: a source already there must not fail a delegate either.
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        await recordSeenSourcesWithClient(client, OWNER, ['Fitbit']);
+        added[key] = true;
+        const read = await client.query(
+          'SELECT 1 FROM measurement_sources_seen'
+        );
+        expect(read.rows).toEqual([]);
+      } catch (error) {
+        expect(error).toMatchObject({ code: '42501' });
+        added[key] = false;
+      } finally {
+        client.release();
+      }
+    }
+    expect(added).toEqual({
+      diary: true,
+      checkin: true,
+      meds: false,
+      reports: false,
+      foodlib: false,
+      exlib: false,
+      none: false,
+      symptoms: false,
     });
   });
 

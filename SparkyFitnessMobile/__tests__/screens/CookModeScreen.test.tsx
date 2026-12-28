@@ -1,5 +1,7 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { pressActionByAccessibilityLabel } from './helpers/nativeHeaderTestUtils';
 import CookModeScreen from '../../src/screens/CookModeScreen';
 import { useMeal } from '../../src/hooks';
 import { playRestCompleteSound } from '../../src/services/sounds';
@@ -9,11 +11,17 @@ import {
 } from '../../src/services/notifications';
 import type { Meal } from '../../src/types/meals';
 
+const mockNavigation = {
+  navigate: jest.fn(),
+  goBack: jest.fn(),
+  setOptions: jest.fn(),
+};
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => mockNavigation,
+}));
 jest.mock('expo-keep-awake', () => ({ useKeepAwake: jest.fn() }));
 jest.mock('../../src/hooks', () => ({ useMeal: jest.fn() }));
-jest.mock('../../src/hooks/useScreenHeader', () => ({
-  useScreenHeader: () => null,
-}));
 jest.mock('../../src/components/NoteMarkdown', () => {
   const { Text } = require('react-native');
   return { NoteMarkdown: ({ text }: { text: string }) => <Text>{text}</Text> };
@@ -62,11 +70,10 @@ const meal = {
   ],
 } as unknown as Meal;
 
-const navigation = { goBack: jest.fn() };
-function renderScreen() {
-  return render(
+function cookScreen() {
+  return (
     <CookModeScreen
-      navigation={navigation as never}
+      navigation={mockNavigation as never}
       route={{
         key: 'cook',
         name: 'CookMode',
@@ -74,6 +81,10 @@ function renderScreen() {
       }}
     />
   );
+}
+
+function renderScreen() {
+  return render(cookScreen());
 }
 
 describe('CookModeScreen', () => {
@@ -91,6 +102,31 @@ describe('CookModeScreen', () => {
     jest.useRealTimers();
   });
 
+  it('guards a restored cooking route before reading a meal', () => {
+    mockRecipeBook.enabled = false;
+    const screen = renderScreen();
+    expect(useMeal).not.toHaveBeenCalled();
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    fireEvent.press(screen.getByText('Turn on'));
+    expect(mockRecipeBook.setFeatureOn).toHaveBeenCalledWith(
+      'recipeBook',
+      true
+    );
+  });
+
+  it('keeps a close action when the recipe book turns off during cooking', () => {
+    const screen = renderScreen();
+    expect(screen.getByText('Step 1 of 2')).toBeTruthy();
+    // Only inspect header actions installed after the preference loads.
+    mockNavigation.setOptions.mockClear();
+    mockRecipeBook.enabled = false;
+    screen.rerender(cookScreen());
+    expect(screen.getByTestId('feature-off-view')).toBeTruthy();
+    pressActionByAccessibilityLabel(screen, mockNavigation, 'Close');
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    expect(mockRecipeBook.setFeatureOn).not.toHaveBeenCalled();
+  });
+
   it('steps through the recipe and finishes on the last step', () => {
     const { getByText, queryByText } = renderScreen();
     expect(getByText('Step 1 of 2')).toBeTruthy();
@@ -100,7 +136,7 @@ describe('CookModeScreen', () => {
     fireEvent.press(getByText('Next'));
     expect(getByText('Step 2 of 2')).toBeTruthy();
     fireEvent.press(getByText('Done cooking'));
-    expect(navigation.goBack).toHaveBeenCalled();
+    expect(mockNavigation.goBack).toHaveBeenCalled();
   });
 
   it('runs the timer read from a step and rings when it ends', () => {

@@ -24,7 +24,7 @@ export function isActivityOfWorkout(
   activityName: string,
   name: string
 ): boolean {
-  const sent = name.slice(0, GARMIN_NAME_LENGTH).trim();
+  const sent = Array.from(name).slice(0, GARMIN_NAME_LENGTH).join('').trim();
   const recorded = activityName.trim();
   const uncopied = recorded.replace(/\.\d+$/, '');
   return [recorded, uncopied].some(

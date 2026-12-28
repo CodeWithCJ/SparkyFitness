@@ -42,7 +42,7 @@ import {
   calculateRepsVsWeightScatterData,
   calculateTimeUnderTensionData,
   calculateVolumeTrendData,
-  extractTelemetryActivityEntries,
+  extractWorkoutActivityEntries,
 } from '@/utils/exerciseTrendUtils';
 import { ExerciseDashboardFilters } from '@/components/ExerciseCharts/ExerciseDashboardFilters';
 import { VolumeTrendChart } from '@/components/ExerciseCharts/VolumeTrendChart';
@@ -673,36 +673,16 @@ const ExerciseReportsDashboard = ({
     }
   };
 
-  // Collect all Garmin activity entries for the selected exercise(s)
-  const allTelemetryActivityEntries = extractTelemetryActivityEntries(
+  // One card per workout; the strength view keeps the ones with strength work.
+  const isStrengthEntry = (entry: ExerciseProgressResponse) =>
+    entry.sets.some((s) => (s.weight || 0) > 0 || (s.reps || 0) > 0) ||
+    (entry.category != null && STRENGTH_CATEGORIES.includes(entry.category));
+  const workoutActivityEntries = extractWorkoutActivityEntries(
     exerciseProgressData,
     selectedExercise,
-    parseISO
+    parseISO,
+    viewMode === 'strength' ? isStrengthEntry : undefined
   );
-
-  const filteredGarminActivityEntries = (() => {
-    if (viewMode === 'cardio') {
-      return allTelemetryActivityEntries.filter(
-        (entry) =>
-          (entry.distance && entry.distance > 0) ||
-          !entry.sets ||
-          entry.sets.length === 0
-      );
-    }
-    if (viewMode === 'strength') {
-      return allTelemetryActivityEntries.filter((entry) => {
-        const hasStrengthSets =
-          entry.sets &&
-          entry.sets.length > 0 &&
-          entry.sets.some((s) => (s.weight || 0) > 0 || (s.reps || 0) > 0);
-        const isStrengthCategory =
-          entry.category != null &&
-          STRENGTH_CATEGORIES.includes(entry.category);
-        return hasStrengthSets || isStrengthCategory;
-      });
-    }
-    return allTelemetryActivityEntries;
-  })();
 
   const chartTitle = (widgetId: string) => {
     switch (widgetId) {
@@ -1097,10 +1077,11 @@ const ExerciseReportsDashboard = ({
         </div>
       )}
 
-      {/* Tier 4: Synced Activity Logs (Filtered by domain) */}
+      {/* Tier 4: Workout history (filtered by domain) */}
       {(viewMode === 'all' || viewMode === 'strength') && (
         <ActivityTelemetryList
-          entries={filteredGarminActivityEntries}
+          key={`${viewMode}|${selectedExercise}|${startDate}|${endDate}`}
+          entries={workoutActivityEntries}
           formatDate={formatDateInUserTimezone}
           parseISO={parseISO}
           title={

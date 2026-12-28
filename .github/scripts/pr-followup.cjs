@@ -445,7 +445,8 @@ function blockerLines({ requiredActions, failedRuns, threads, validationUrl, prU
     const noun = threads.length === 1 ? 'thread' : 'threads';
     lines.push(
       `**Open review conversations:** ${threads.length} unresolved ${noun} where the last comment is from a bot or reviewer. ` +
-        `Reply or resolve ${threads.length === 1 ? 'it' : 'them'} in [Conversations](${prUrl}).`,
+        `**Action needed on each thread** in [Conversations](${prUrl}): fix it if you agree, or reply with your reason if you don't. ` +
+        'Then click **Resolve conversation**. A reply alone does not unblock the merge.',
     );
     lines.push('');
   }

@@ -89,7 +89,7 @@ export const DataManagementSettings = () => {
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-2">
-        <h3 className="text-lg font-medium">
+        <h3 id="data-export" className="text-lg font-medium">
           {t('settings.dataManagement.title', 'Data Export')}
         </h3>
         <p className="text-sm text-muted-foreground">
@@ -146,7 +146,7 @@ export const DataManagementSettings = () => {
       </div>
 
       <div className="flex flex-col gap-2 border-t pt-6">
-        <h3 className="text-lg font-medium">
+        <h3 id="delete-synced-data" className="text-lg font-medium">
           {t(
             'settings.dataManagement.deleteSynced.title',
             'Delete synced data'

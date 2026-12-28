@@ -24,14 +24,6 @@ vi.mock('../middleware/authMiddleware.js', () => ({
   },
 }));
 
-vi.mock('multer', () => {
-  const multer = () => ({
-    single: () => (_req: Request, _res: Response, next: NextFunction) => next(),
-  });
-  multer.diskStorage = () => ({});
-  return { default: multer };
-});
-
 const app = express();
 app.set('trust proxy', 1);
 app.use(express.json());

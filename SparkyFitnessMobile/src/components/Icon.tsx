@@ -16,6 +16,7 @@ const ICON_MAP = {
   'chevron-back': { sf: 'chevron.left', ion: 'chevron-back' },
   'chevron-expand': { sf: 'chevron.up.chevron.down', ion: 'chevron-expand' },
   journal: { sf: 'square.and.pencil', ion: 'journal-outline' },
+  notifications: { sf: 'bell', ion: 'notifications-outline' },
 
   // Actions
   expand: { sf: 'arrow.up.left.and.arrow.down.right', ion: 'expand-outline' },
@@ -102,6 +103,10 @@ const ICON_MAP = {
   'help-circle': { sf: 'questionmark.circle', ion: 'help-circle-outline' },
   wrench: { sf: 'wrench', ion: 'build-outline' },
   globe: { sf: 'globe', ion: 'globe-outline' },
+  comment: { sf: 'bubble.left', ion: 'chatbubble-outline' },
+  like: { sf: 'heart', ion: 'heart-outline' },
+  'like-filled': { sf: 'heart.fill', ion: 'heart' },
+  bell: { sf: 'bell', ion: 'notifications-outline' },
   people: { sf: 'person.2.fill', ion: 'people' },
   wifi: { sf: 'wifi', ion: 'wifi-outline' },
   nfc: { sf: 'wave.3.right.circle', ion: 'radio-outline' },

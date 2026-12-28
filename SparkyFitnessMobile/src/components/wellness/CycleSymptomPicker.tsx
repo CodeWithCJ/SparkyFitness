@@ -8,6 +8,8 @@ import {
 import CycleIcon from './CycleIcon';
 
 import { useCycleMode } from '../../hooks/useCycleMode';
+import { useAppLocale } from '../../localization';
+import { sortBySymptomLabel } from '../../utils/symptomLabels';
 
 interface CycleSymptomPickerProps {
   /** Draft selection of symptom display names; owned by the parent form. */
@@ -56,6 +58,7 @@ const CycleSymptomPicker: React.FC<CycleSymptomPickerProps> = ({
   loading,
 }) => {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const { mode } = useCycleMode();
   const symptomLabels: Record<string, string> = {
     cramps: t('cycleSymptoms.items.cramps', { defaultValue: 'Cramps' }),
@@ -178,6 +181,13 @@ const CycleSymptomPicker: React.FC<CycleSymptomPickerProps> = ({
         activeSymptomSnapshots.includes(s.displayName.toLowerCase())
     );
   }, [isPregnant, showAll, activeSymptomSnapshots]);
+  const labelFor = (s: CycleSymptomDef) =>
+    symptomLabels[s.name] ?? s.displayName;
+  const sortedSymptoms = sortBySymptomLabel(
+    displayedSymptoms,
+    labelFor,
+    locale
+  );
 
   if (loading) {
     return (
@@ -206,7 +216,7 @@ const CycleSymptomPicker: React.FC<CycleSymptomPickerProps> = ({
       </View>
 
       <View className="flex-row flex-wrap gap-2">
-        {displayedSymptoms.map((s) => {
+        {sortedSymptoms.map((s) => {
           const isActive = activeSymptomSnapshots.includes(
             s.displayName.toLowerCase()
           );
@@ -230,7 +240,7 @@ const CycleSymptomPicker: React.FC<CycleSymptomPickerProps> = ({
                     : 'text-text-secondary font-medium'
                 }`}
               >
-                {symptomLabels[s.name] ?? s.displayName}
+                {labelFor(s)}
               </Text>
             </TouchableOpacity>
           );

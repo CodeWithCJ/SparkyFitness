@@ -53,7 +53,10 @@ import {
   toHourMinute,
   userHourMinute,
   isCookedWeightUnit,
+  canAddFoodUnit,
+  quantityInExistingUnit,
 } from '@workspace/shared';
+import { useAuth } from '@/hooks/useAuth';
 import {
   CookedWeightSection,
   type CookedWeightResult,
@@ -143,6 +146,7 @@ const EditFoodEntryDialog = ({
   // without saving discards them.
   const imageDraft = useEntryImageDraft(entry?.id ?? '', entry?.images, 'food');
   const createFoodVariantMutation = useCreateFoodVariantMutation();
+  const { user } = useAuth();
 
   // The food's own note can reference the food's photos, which
   // `diaryEntryImages` hides once the entry has an override of its own — so
@@ -173,6 +177,13 @@ const EditFoodEntryDialog = ({
   }, [open, loading]);
 
   const isFoodFound = !!foodData;
+  // Saving a new unit edits the food, which only its owner may do.
+  const canSaveUnit = canAddFoodUnit({
+    saved: isFoodFound,
+    ownerId: foodData?.user_id,
+    viewerId: user?.id,
+    actingOnBehalf: !!user?.activeUserId && user.activeUserId !== user.id,
+  });
 
   const snapshotVariant = useMemo((): FoodVariant | null => {
     if (!entry) return null;
@@ -347,7 +358,17 @@ const EditFoodEntryDialog = ({
       setConversionError('');
       try {
         let variantWithId: FoodVariant = convertedVariant;
-        if (isFoodFound && entry.food_id) {
+        let loggedQuantity = quantity;
+        const factor = autoConversionFactor ?? conversionFactor;
+        if (
+          isFoodFound &&
+          !canSaveUnit &&
+          conversionBaseVariant &&
+          typeof factor === 'number'
+        ) {
+          variantWithId = conversionBaseVariant;
+          loggedQuantity = quantityInExistingUnit(quantity, factor);
+        } else if (isFoodFound && entry.food_id) {
           const savedVariant = await createFoodVariantMutation.mutateAsync({
             foodId: entry.food_id,
             variant: convertedVariant,
@@ -358,7 +379,7 @@ const EditFoodEntryDialog = ({
           };
         }
         const data: FoodEntryUpdateData = {
-          quantity,
+          quantity: loggedQuantity,
           unit: variantWithId.serving_unit,
           variant_id:
             variantWithId.id === 'default-variant' ||

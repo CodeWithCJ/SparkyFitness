@@ -186,7 +186,11 @@ describe('processHealthData default units (#567)', () => {
       expect(
         measurementRepository.bulkUpsertCheckInMeasurements
       ).toHaveBeenCalledWith(userId, actingUserId, [
-        { entryDate: '2025-02-01', measurements: { height: expectedHeight } },
+        {
+          entryDate: '2025-02-01',
+          measurements: { height: expectedHeight },
+          source,
+        },
       ]);
       expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
       expect(
@@ -225,6 +229,28 @@ describe('processHealthData default units (#567)', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['weight', '70kg'],
+    ['weight', 'Infinity'],
+    ['weight', 0],
+    ['body_fat', '21%'],
+    ['body_fat_percentage', 101],
+  ] as const)(
+    'rejects invalid %s input %s without storing a partial number',
+    async (type, value) => {
+      measurementRepository.bulkUpsertCheckInMeasurements = vi.fn();
+      const result = await measurementService.processHealthData(
+        [{ type, value, date: '2025-02-01', source: 'HealthConnect' }],
+        userId,
+        actingUserId
+      );
+      expect(result.errors).toHaveLength(1);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).not.toHaveBeenCalled();
+    }
+  );
+
   it('stores Health Connect body_fat in check-in measurements as body_fat_percentage', async () => {
     measurementRepository.bulkUpsertCheckInMeasurements = vi
       .fn()
@@ -251,6 +277,7 @@ describe('processHealthData default units (#567)', () => {
       {
         entryDate: '2025-02-01',
         measurements: { body_fat_percentage: 18.4 },
+        source: 'HealthConnect',
       },
     ]);
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalled();
@@ -289,8 +316,16 @@ describe('processHealthData default units (#567)', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-      { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { steps: 5000 },
+        source: 'HealthKit',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { weight: 70.5 },
+        source: 'HealthKit',
+      },
     ]);
   });
 });

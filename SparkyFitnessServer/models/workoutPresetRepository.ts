@@ -345,6 +345,7 @@ async function getWorkoutPresetByName(
                e.category as category,
                e.modality as modality,
                e.load_convention as load_convention,
+               e.distance_unit as distance_unit,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -426,6 +427,7 @@ async function getWorkoutPresets(userId: any, page = 1, limit = 10) {
                 e.category as category,
                 e.modality as modality,
                 e.load_convention as load_convention,
+                e.distance_unit as distance_unit,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -500,6 +502,7 @@ async function getWorkoutPresetById(
                 e.category as category,
                 e.modality as modality,
                 e.load_convention as load_convention,
+                e.distance_unit as distance_unit,
                 e.equipment as equipment,
                 COALESCE(
                   (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -934,6 +937,7 @@ async function searchWorkoutPresets(
                e.category as category,
                e.modality as modality,
                e.load_convention as load_convention,
+               e.distance_unit as distance_unit,
                e.equipment as equipment,
                COALESCE(
                  (SELECT json_agg(set_data ORDER BY set_data.set_number)
@@ -979,7 +983,35 @@ export { getAccessibleWorkoutPresetIds };
 export { searchWorkoutPresets };
 export { getWorkoutPresetByName };
 export { addExerciseToWorkoutPreset };
+/**
+ * The person's own presets as the source ids of their exercises, oldest first.
+ * An exercise from another source reads as null.
+ */
+async function getOwnPresetSourceIds(
+  userId: string,
+  source: string
+): Promise<{ id: number; sourceIds: (string | null)[] }[]> {
+  const client: PoolClient = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT wp.id,
+              array_agg(CASE WHEN e.source = $2 THEN e.source_id END) AS "sourceIds"
+         FROM workout_presets wp
+         JOIN workout_preset_exercises wpe ON wpe.workout_preset_id = wp.id
+         LEFT JOIN exercises e ON e.id = wpe.exercise_id
+        WHERE wp.user_id = $1
+        GROUP BY wp.id
+        ORDER BY wp.id`,
+      [userId, source]
+    );
+    return result.rows;
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getOwnPresetSourceIds,
   createWorkoutPreset,
   getWorkoutPresets,
   getWorkoutPresetById,

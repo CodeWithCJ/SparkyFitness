@@ -63,7 +63,7 @@ const syncInfoPlist = (appGroup, bundleIdentifier) => {
     <key>NSHealthUpdateUsageDescription</key>
     <string>Used to record workout sessions started from SparkyFitness.</string>
     <key>NSMotionUsageDescription</key>
-    <string>Used to count your steps so an indoor walk or run pauses when you stop.</string>
+    <string>Used to count reps during a strength set, and steps so an indoor walk or run pauses when you stop.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Used to record the route and distance of an outdoor walk or run you start from your watch.</string>
   </dict>

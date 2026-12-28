@@ -65,7 +65,9 @@ describe('Onboarding step: What do you want to track?', () => {
     const offered = FEATURE_KEYS.filter(
       (key) =>
         OPTIONAL_FEATURES[key].storage === 'choices' &&
-        OPTIONAL_FEATURES[key].defaultEnabled
+        OPTIONAL_FEATURES[key].defaultEnabled &&
+        // Decoration, not something a person tracks.
+        key !== 'seasonal'
     );
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes.map((item) => item.id).sort()).toEqual(
@@ -98,14 +100,15 @@ describe('Onboarding step: What do you want to track?', () => {
     const { onContinue } = renderStep();
 
     fireEvent.click(box('Medications'));
+    fireEvent.click(box('Recipe book'));
     fireEvent.click(box('Fasting'));
     fireEvent.click(press('Continue'));
 
     await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
     expect(updateMock).toHaveBeenCalledTimes(1);
     expect(updateMock.mock.calls[0][0]).toEqual({
-      web: { medications: false, fasting: false },
-      mobile: { medications: false, fasting: false },
+      web: { medications: false, fasting: false, recipeBook: false },
+      mobile: { medications: false, fasting: false, recipeBook: false },
     });
   });
 
