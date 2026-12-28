@@ -39,7 +39,8 @@ async function isDbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});

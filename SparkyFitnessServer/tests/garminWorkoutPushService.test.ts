@@ -4,13 +4,13 @@ import {
   resolveHeartRateZones,
 } from '@workspace/shared';
 import {
-  garminWorkoutName,
   pushNextRunWorkoutToGarmin,
   pushPresetToGarmin,
   pushRunProgramWeekToGarmin,
   pushWorkoutPlanToGarmin,
   toGarminRunSteps,
 } from '../services/garminWorkoutPushService.js';
+import { garminWorkoutName } from '../services/garmin/garminWorkoutName.js';
 import heartRateZoneService from '../services/heartRateZoneService.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';

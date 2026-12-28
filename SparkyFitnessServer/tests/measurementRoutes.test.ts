@@ -13,6 +13,8 @@ vi.mock('../services/measurementService.js', () => ({
     getWaterIntake: vi.fn(),
     getWaterIntakeByDateRange: vi.fn(),
     getCheckInMeasurements: vi.fn(),
+    updateCheckInMeasurements: vi.fn(),
+    deleteCheckInMeasurements: vi.fn(),
     getLatestCheckInMeasurementsOnOrBeforeDate: vi.fn(),
     getCustomMeasurementEntriesByDate: vi.fn(),
     getCustomMeasurementTimelineEntries: vi.fn(),
@@ -38,23 +40,27 @@ vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
     req.userId = 'test-user-id';
-    req.authenticatedUserId = 'test-user-id';
+    req.authenticatedUserId = req.originalUserId ?? req.userId;
     next();
   },
   isAdmin: (req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
-const injectUser = (req: Request, res: Response, next: NextFunction) => {
-  req.userId = 'test-user-id';
-  next();
-};
+function createApp(originalUserId?: string) {
+  const app = express();
+  // Simulate the global JSON parser in SparkyFitnessServer.ts
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    req.userId = 'test-user-id';
+    if (originalUserId) req.originalUserId = originalUserId;
+    next();
+  });
+  app.use('/api/measurements', measurementRoutes);
+  app.use(errorHandler);
+  return app;
+}
 
-const app = express();
-// Simulate the global JSON parser in SparkyFitnessServer.ts
-app.use(express.json());
-app.use(injectUser);
-app.use('/api/measurements', measurementRoutes);
-app.use(errorHandler);
+const app = createApp();
 
 describe('Measurement Routes - POST /health-data', () => {
   beforeEach(() => {
@@ -893,4 +899,80 @@ describe('Measurement Routes - routines', () => {
       .send({ date: '2026-06-26', done: false });
     expect(forbidden.statusCode).toBe(403);
   });
+});
+
+describe('check-in row identity', () => {
+  const id = '3ceff154-638e-47e1-b3f2-2c9aedfbcc13';
+  const url = `/api/measurements/check-in/${id}`;
+  const day = '2026-09-24';
+  const callers = [
+    { scenario: 'owner fallback', app, actor: 'test-user-id' },
+    {
+      scenario: 'delegate',
+      app: createApp('delegate-id'),
+      actor: 'delegate-id',
+    },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(callers)(
+    'forwards the row id and actor on edit and returns 404 for a stale id ($scenario)',
+    async ({ app, actor }) => {
+      vi.mocked(
+        measurementService.updateCheckInMeasurements
+      ).mockRejectedValueOnce(
+        new Error('Check-in measurement not found or not authorized to update.')
+      );
+      await request(app)
+        .put(url)
+        .send({ entry_date: day, weight: 75 })
+        .expect(404);
+      expect(measurementService.getCheckInMeasurements).not.toHaveBeenCalled();
+      expect(measurementService.updateCheckInMeasurements).toHaveBeenCalledWith(
+        'test-user-id',
+        actor,
+        day,
+        { weight: 75 },
+        id
+      );
+    }
+  );
+
+  it('requires the day before attempting the edit', async () => {
+    await request(app).put(url).send({ weight: 75 }).expect(400);
+    expect(measurementService.updateCheckInMeasurements).not.toHaveBeenCalled();
+  });
+
+  it('keeps forbidden edits and deletes distinct from missing records', async () => {
+    const denied = new Error('Forbidden: check-in access denied');
+    vi.mocked(
+      measurementService.updateCheckInMeasurements
+    ).mockRejectedValueOnce(denied);
+    vi.mocked(
+      measurementService.deleteCheckInMeasurements
+    ).mockRejectedValueOnce(denied);
+    await request(app)
+      .put(url)
+      .send({ entry_date: day, weight: 75 })
+      .expect(403);
+    await request(app).delete(url).expect(403);
+  });
+
+  it.each(callers)(
+    'forwards the actor on delete ($scenario)',
+    async ({ app, actor }) => {
+      vi.mocked(
+        measurementService.deleteCheckInMeasurements
+      ).mockResolvedValueOnce({ message: 'Deleted' });
+      await request(app).delete(url).expect(200);
+      expect(measurementService.deleteCheckInMeasurements).toHaveBeenCalledWith(
+        'test-user-id',
+        id,
+        actor
+      );
+    }
+  );
 });

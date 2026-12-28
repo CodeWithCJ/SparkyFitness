@@ -359,7 +359,8 @@
         "guidedMode": "voice coach cues",
         "guidedVoice": "spoken guided speech",
         "guidedRate": "guided speech speed",
-        "guidedCountdown": "guided count in"
+        "guidedCountdown": "guided count in",
+        "bedtimeReminder": "sleep, wind down, bedtime"
       }
     },
     "rows": {
@@ -548,7 +549,8 @@
       "challenges": "Challenges",
       "coaches": "Coaches",
       "immunizations": "Vaccine reminders",
-      "cooking": "Cooking timers"
+      "cooking": "Cooking timers",
+      "bedtime": "Bedtime reminders"
     },
     "moodCheckin": {
       "title": "How are you feeling?",
@@ -643,6 +645,11 @@
       "title": "Running low",
       "body": "Time to refill {{name}}.",
       "bodyHidden": "Time to refill a medication."
+    },
+    "bedtime": {
+      "title": "Wind down",
+      "suggestionBody": "Suggested bedtime tonight: {{time}}.",
+      "targetBody": "The bedtime in your settings is {{time}}."
     }
   },
   "activeWorkout": {
@@ -2119,7 +2126,18 @@
     "challenges": "Challenges",
     "immunizations": "Vaccines",
     "immunizationReminders": "Vaccine reminders",
-    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day"
+    "immunizationRemindersSubtitle": "A reminder a week before a vaccine is due, and on the day",
+    "bedtime": "Sleep",
+    "bedtimeReminder": "Bedtime reminder",
+    "bedtimeReminderSubtitle": "A nudge to wind down before bed",
+    "bedtimeLead": "How long before",
+    "bedtimeLeadOption": "{{minutes}}m",
+    "bedtimeSource": "Remind me before",
+    "bedtimeSourceSuggestion": "Suggestion",
+    "bedtimeSourceTarget": "My setting",
+    "bedtimeSourceSuggestionHint": "No reminder until 7 recent nights have bed and wake times.",
+    "bedtimeInSettings": "Bedtime in your settings",
+    "bedtimeSaveFailed": "Couldn't save your bedtime."
   },
   "workoutSettings": {
     "variationSuggestions": "Variation suggestions",
@@ -9200,13 +9218,22 @@
       "overlayA11y": "Lay another metric over the {{metric}} chart",
       "laps": "Laps",
       "lapNumber": "Lap {{lap}}",
+      "runningPace": "Running pace {{value}}, without warm-up, recovery and cool-down laps",
       "lapsTable": {
         "lap": "Lap",
         "distanceIn": "Dist ({{unit}})",
         "time": "Time",
         "paceIn": "Pace ({{unit}})",
         "hr": "HR",
-        "lapA11y": "Lap {{lap}}, show it on the charts"
+        "lapA11y": "Lap {{lap}}, show it on the charts",
+        "lapKindA11y": "Lap {{lap}}, {{kind}}, show it on the charts",
+        "type": {
+          "warmup": "Warm-up",
+          "active": "Active",
+          "recovery": "Recovery",
+          "rest": "Rest",
+          "cooldown": "Cool-down"
+        }
       },
       "trends": {
         "title": "Running, last 12 weeks",
@@ -10954,6 +10981,7 @@
     "stageShare": "{{pct}}% of the night",
     "negativeDuration": "-{{duration}}",
     "needLoadFailed": "Couldn't load tonight's sleep need",
+    "bedtimeLoadFailed": "Couldn't load tonight's bedtime",
     "needTonight": "Sleep need tonight",
     "needTotal": "Total",
     "needBaseline": "Baseline",
@@ -10984,7 +11012,15 @@
     "insightWeekendShorter": "You sleep {{hours}} less on weekends than on weeknights.",
     "insightFullNights": "{{full}} of {{total}} nights reached 7 hours.",
     "insightIrregular": "Your bedtime varies by about ±{{minutes}} min.",
-    "insightDurationChange": "Time asleep is {{change}} on the previous period."
+    "insightDurationChange": "Time asleep is {{change}} on the previous period.",
+    "bedtimeTonight": "Bedtime tonight",
+    "bedtimeSuggested": "Suggested",
+    "bedtimeReasonWeekday": "To wake at {{wake}}, your usual time on that day, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeReasonOverall": "To wake at {{wake}}, your usual time, with {{hours}} h {{minutes}} min of sleep and {{settling}} min to settle.",
+    "bedtimeSmallStep": "A small step earlier than usual.",
+    "bedtimeNotEnough": "Not enough nights yet: {{nightsUsed}} of {{nightsNeeded}} recent nights have bed and wake times.",
+    "bedtimeInSettings": "Bedtime in your settings",
+    "bedtimeChangeHint": "Change it under Settings > Notifications"
   },
   "reportsSettings": {
     "reset": "Reset",
@@ -15526,6 +15562,34 @@
     },
     "unknownExercise": "This exercise is not one the camera knows, so it watches your knees. Save a movement guide to choose the joint.",
     "cameraFailed": "The camera could not start"
+  },
+  "mealPlanner": {
+    "tabPlanner": "Planner",
+    "tabRepeating": "Repeating",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "thisWeek": "This week",
+    "weekOf": "{{start}} to {{end}}",
+    "plannedOfGoal": "{{planned}} of {{goal}} {{unit}}",
+    "planned": "{{planned}} {{unit}} planned",
+    "addToMeal": "Add to {{meal}}",
+    "unavailable": "No longer available",
+    "isLogged": "Logged",
+    "log": "Log",
+    "logDay": "Log day",
+    "remove": "Remove {{name}}",
+    "copyLastWeek": "Copy last week",
+    "fillFrom": "Fill from a repeating plan",
+    "shopWeek": "Add week to shopping list",
+    "logged": "Logged to your diary",
+    "loggedDay": "Logged {{number}} to your diary",
+    "loadError": "The meal planner could not be loaded.",
+    "errors": {
+      "alreadyLogged": "Already logged.",
+      "targetNotFound": "That meal or food is no longer available.",
+      "templateNotFound": "That repeating plan was not found.",
+      "generic": "The meal planner could not be changed."
+    }
   },
   "runnerRoutines": {
     "add": "Add",

@@ -49,6 +49,22 @@ Two kinds of existing reports deserve special attention during review.
 
 ---
 
+#### `issue-version-check.yml`
+
+**Purpose**: Keep bug reports to the latest release, and help reporters who installed the mobile app from the App Store check which version they really have.
+
+**Triggers**: Issues (`opened`, `edited`), a daily sweep and manual runs.
+
+**What it does**:
+
+- Labels a report `outdated-version` when it answers "No, I'm on an older version" to the latest-release question, and closes it after 7 days unless the answer changes to "Yes".
+- When a report answers "App Store" to "Where did you install the mobile app from?", posts one notice and adds the `app-store-build` label. The notice asks the reporter to check Settings → About against the latest release, and says the newest build is on TestFlight first.
+- The notice runs when the report opens with that answer or the answer changes to it. Other edits do not repeat it.
+- The notice carries a hidden marker, and only a comment by `github-actions[bot]` with that marker counts as delivered. The step posts the notice first and adds the label after, so a rerun after a failed step posts it once and still adds the label.
+- The installation-source answer does not mark a report outdated or close it.
+
+---
+
 #### `pr-validation.yml`
 
 **Purpose**: Validate that PR submissions follow contribution guidelines and required checkboxes are checked.

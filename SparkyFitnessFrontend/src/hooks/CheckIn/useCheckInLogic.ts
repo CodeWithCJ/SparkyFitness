@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { parseISO } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
@@ -64,27 +64,25 @@ import { isManualSeriesRow } from '@/utils/rawStressSeries';
 import { addDays, isWithinPregnancy, todayInZone } from '@workspace/shared';
 import { sortRecentMeasurements } from '@/utils/recentMeasurements';
 
-/**
- * Builds the check-in upsert payload with per-field edit semantics:
- * a filled field is set, an emptied field that has a value recorded on this
- * date is cleared (explicit null), and everything else is omitted so the
- * server leaves it untouched.
- */
+type StandardForm = {
+  weight: string;
+  neck: string;
+  waist: string;
+  hips: string;
+  steps: string;
+  height: string;
+  bodyFatPercentage: string;
+  muscleMassKg: string;
+  boneMassKg: string;
+  bodyWaterPercentage: string;
+  bmr: string;
+};
+
+// Omitted fields belong to the server. Only a deliberately emptied field
+// with a value on this day should be sent as a clear.
 export function buildCheckInMeasurementsPayload(
   entryDate: string,
-  form: {
-    weight: string;
-    neck: string;
-    waist: string;
-    hips: string;
-    steps: string;
-    height: string;
-    bodyFatPercentage: string;
-    muscleMassKg: string;
-    boneMassKg: string;
-    bodyWaterPercentage: string;
-    bmr: string;
-  },
+  form: Partial<StandardForm>,
   existing: CheckInMeasurementsResponse | null | undefined
 ): UpdateCheckInMeasurementsRequest {
   const payload: UpdateCheckInMeasurementsRequest = { entry_date: entryDate };
@@ -105,9 +103,13 @@ export function buildCheckInMeasurementsPayload(
     raw: string | undefined,
     parse: (value: string) => number
   ) => {
-    if (raw && raw.trim() !== '') {
+    if (raw === undefined) return;
+    if (raw.trim() !== '') {
       const parsed = parse(raw);
-      if (!Number.isNaN(parsed)) {
+      if (
+        Number.isFinite(parsed) &&
+        (existing?.[key] == null || Number(existing[key]) !== parsed)
+      ) {
         payload[key] = parsed;
       }
       return;
@@ -283,66 +285,65 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     return convertibleUnits.includes(unit.toLowerCase());
   }, []);
 
-  const derivedWeight = useMemo(() => {
-    const w = existingCheckIn?.weight;
-    if (w == null) return '';
-    // State should be Metric (kg). UnitInput handles preferred unit display.
-    return w.toString();
-  }, [existingCheckIn?.weight]);
-
-  const derivedNeck = useMemo(() => {
-    const n = existingCheckIn?.neck;
-    if (n == null) return '';
-    // State should be Metric (cm).
-    return n.toString();
-  }, [existingCheckIn?.neck]);
-
-  const derivedWaist = useMemo(() => {
-    const w = existingCheckIn?.waist;
-    if (w == null) return '';
-    // State should be Metric (cm).
-    return w.toString();
-  }, [existingCheckIn?.waist]);
-
-  const derivedHips = useMemo(() => {
-    const h = existingCheckIn?.hips;
-    if (h == null) return '';
-    // State should be Metric (cm).
-    return h.toString();
-  }, [existingCheckIn?.hips]);
-
-  const derivedHeight = useMemo(() => {
-    const h = existingCheckIn?.height;
-    if (h == null) return '';
-    // State should be Metric (cm).
-    return h.toString();
-  }, [existingCheckIn?.height]);
-
-  const derivedBodyFat = useMemo(() => {
-    return existingCheckIn?.body_fat_percentage?.toString() || '';
-  }, [existingCheckIn?.body_fat_percentage]);
-
-  const derivedSteps = useMemo(() => {
-    return existingCheckIn?.steps?.toString() || '';
-  }, [existingCheckIn?.steps]);
-
-  // Smart-scale composition. Masses are metric (kg) in state, like weight;
-  // UnitInput handles preferred-unit display.
-  const derivedMuscleMass = useMemo(() => {
-    return existingCheckIn?.muscle_mass_kg?.toString() || '';
-  }, [existingCheckIn?.muscle_mass_kg]);
-
-  const derivedBoneMass = useMemo(() => {
-    return existingCheckIn?.bone_mass_kg?.toString() || '';
-  }, [existingCheckIn?.bone_mass_kg]);
-
-  const derivedBodyWater = useMemo(() => {
-    return existingCheckIn?.body_water_percentage?.toString() || '';
-  }, [existingCheckIn?.body_water_percentage]);
-
-  const derivedBmr = useMemo(() => {
-    return existingCheckIn?.bmr?.toString() || '';
-  }, [existingCheckIn?.bmr]);
+  // Keep just the user's edits. Background check-ins can refresh every other
+  // field, and a successful save must not pin an old value over a later sync.
+  const dayKey = JSON.stringify([currentUserId, selectedDate]);
+  const [drafts, setDrafts] = useState<Record<string, Partial<StandardForm>>>(
+    {}
+  );
+  const draft = drafts[dayKey] ?? {};
+  const pendingDrafts = useRef(
+    new Map<
+      string,
+      { submitted: Partial<StandardForm>; latest: StandardForm }
+    >()
+  );
+  const loaded: StandardForm = {
+    weight: existingCheckIn?.weight?.toString() ?? '',
+    neck: existingCheckIn?.neck?.toString() ?? '',
+    waist: existingCheckIn?.waist?.toString() ?? '',
+    hips: existingCheckIn?.hips?.toString() ?? '',
+    steps: existingCheckIn?.steps?.toString() ?? '',
+    height: existingCheckIn?.height?.toString() ?? '',
+    bodyFatPercentage: existingCheckIn?.body_fat_percentage?.toString() ?? '',
+    muscleMassKg: existingCheckIn?.muscle_mass_kg?.toString() ?? '',
+    boneMassKg: existingCheckIn?.bone_mass_kg?.toString() ?? '',
+    bodyWaterPercentage:
+      existingCheckIn?.body_water_percentage?.toString() ?? '',
+    bmr: existingCheckIn?.bmr?.toString() ?? '',
+  };
+  // A background sync can change the baseline while the POST is in flight.
+  useEffect(() => {
+    const pending = pendingDrafts.current.get(dayKey);
+    if (pending) pending.latest = loaded;
+  });
+  const {
+    weight,
+    neck,
+    waist,
+    hips,
+    steps,
+    height,
+    bodyFatPercentage,
+    muscleMassKg,
+    boneMassKg,
+    bodyWaterPercentage,
+    bmr,
+  } = { ...loaded, ...draft };
+  const edit = (key: keyof StandardForm, value: string) => {
+    // While this field is being saved, even typing the displayed baseline
+    // is an edit. The pending write may replace that baseline.
+    const pending =
+      pendingDrafts.current.get(dayKey)?.submitted[key] !== undefined;
+    setDrafts((prev) => {
+      const next = { ...prev[dayKey] };
+      if (!pending && value === loaded[key]) delete next[key];
+      else next[key] = value;
+      return { ...prev, [dayKey]: next };
+    });
+  };
+  const setBodyFatPercentage = (value: string) =>
+    edit('bodyFatPercentage', value);
 
   const { derivedCustomValues, derivedCustomNotes } = useMemo(() => {
     const newCustomValues: Record<string, string> = {};
@@ -379,35 +380,6 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     };
   }, [existingCustom, customCategories]);
 
-  const [weight, setWeight] = useDerivedState<string>(
-    derivedWeight,
-    selectedDate
-  );
-  const [neck, setNeck] = useDerivedState<string>(derivedNeck, selectedDate);
-  const [waist, setWaist] = useDerivedState<string>(derivedWaist, selectedDate);
-  const [hips, setHips] = useDerivedState<string>(derivedHips, selectedDate);
-  const [height, setHeight] = useDerivedState<string>(
-    derivedHeight,
-    selectedDate
-  );
-  const [steps, setSteps] = useDerivedState<string>(derivedSteps, selectedDate);
-  const [muscleMassKg, setMuscleMassKg] = useDerivedState<string>(
-    derivedMuscleMass,
-    selectedDate
-  );
-  const [boneMassKg, setBoneMassKg] = useDerivedState<string>(
-    derivedBoneMass,
-    selectedDate
-  );
-  const [bodyWaterPercentage, setBodyWaterPercentage] = useDerivedState<string>(
-    derivedBodyWater,
-    selectedDate
-  );
-  const [bmr, setBmr] = useDerivedState<string>(derivedBmr, selectedDate);
-  const [bodyFatPercentage, setBodyFatPercentage] = useDerivedState<string>(
-    derivedBodyFat,
-    selectedDate
-  );
   const [customValues, setCustomValues] = useDerivedState<
     Record<string, string>
   >(derivedCustomValues, selectedDate);
@@ -745,31 +717,47 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleDeleteMoodCheckin = (entry: MoodEntry) =>
     runCheckinRequest(() => deleteMoodCheckin(entry.id));
 
-  const handleSubmit = async (e: React.SubmitEvent) => {
+  const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId) return;
+    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
         selectedDate,
-        {
-          weight,
-          neck,
-          waist,
-          hips,
-          steps,
-          height,
-          bodyFatPercentage,
-          muscleMassKg,
-          boneMassKg,
-          bodyWaterPercentage,
-          bmr,
-        },
+        draft,
         existingCheckIn
       );
+      const pending = { submitted: draft, latest: loaded };
+      if (Object.keys(measurementData).some((key) => key !== 'entry_date')) {
+        pendingDrafts.current.set(dayKey, pending);
+        try {
+          await saveCheckInMeasurements(measurementData);
+        } finally {
+          pendingDrafts.current.delete(dayKey);
+        }
+      }
 
-      await saveCheckInMeasurements(measurementData);
+      // A numerically equivalent edit (1600.0 vs 1600) needs no POST but
+      // must still release the field. A rejected POST skips this cleanup.
+      const submitted = Object.keys(draft) as (keyof StandardForm)[];
+      if (submitted.length) {
+        const { latest } = pending;
+        setDrafts((prev) => {
+          const next = { ...prev[dayKey] };
+          for (const key of submitted) {
+            // Preserve an intentional revert to the pre-save value. A match
+            // against a newer reading can follow the server again.
+            if (
+              next[key] === draft[key] ||
+              (latest[key] !== loaded[key] && next[key] === latest[key])
+            ) {
+              delete next[key];
+            }
+          }
+          return { ...prev, [dayKey]: next };
+        });
+      }
 
       const currentTime = new Date();
       const currentHour = currentTime.getHours();
@@ -923,20 +911,21 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     recentMeasurements,
     selectedDate,
     setBodyFatPercentage,
-    setBoneMassKg,
-    setBodyWaterPercentage,
-    setMuscleMassKg,
-    setBmr,
+    setBoneMassKg: (value: string) => edit('boneMassKg', value),
+    setBodyWaterPercentage: (value: string) =>
+      edit('bodyWaterPercentage', value),
+    setMuscleMassKg: (value: string) => edit('muscleMassKg', value),
+    setBmr: (value: string) => edit('bmr', value),
     setCustomNotes,
     setCustomValues,
-    setHeight,
-    setHips,
-    setNeck,
+    setHeight: (value: string) => edit('height', value),
+    setHips: (value: string) => edit('hips', value),
+    setNeck: (value: string) => edit('neck', value),
     setSelectedDate,
-    setSteps,
+    setSteps: (value: string) => edit('steps', value),
     setUseMostRecentForCalculation,
-    setWaist,
-    setWeight,
+    setWaist: (value: string) => edit('waist', value),
+    setWeight: (value: string) => edit('weight', value),
     shouldConvertCustomMeasurement,
     steps,
     useMostRecentForCalculation,

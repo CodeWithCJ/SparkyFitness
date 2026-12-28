@@ -18,6 +18,10 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({ isShown: () => true }),
 }));
 jest.mock('@/api/api', () => ({ apiCall: jest.fn() }));
+// The dated meal planner has its own tests; these tests are about food rows.
+jest.mock('@/components/mealPlanner/MealPlanSection', () => ({
+  MealPlanSection: () => null,
+}));
 let mockActiveUserId = 'test-user-id';
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({

@@ -19,6 +19,8 @@ interface ActivityStatsGridProps {
   distance: string | null;
   duration: string | null;
   pace: string | null;
+  /** Pace of the active laps alone, without the warm-up and cool-down. */
+  runningPace?: string | null;
   avgSpeed?: string | null;
   ascent: string | null;
   calories: string | null;
@@ -39,6 +41,7 @@ export const ActivityStatsGrid = ({
   distance,
   duration,
   pace,
+  runningPace = null,
   avgSpeed = null,
   ascent,
   calories,
@@ -93,6 +96,19 @@ export const ActivityStatsGrid = ({
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{pace}</div>
+          </CardContent>
+        </Card>
+      )}
+      {runningPace !== null && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
+            <CardTitle className="text-sm font-medium">
+              {t('reports.activityReport.runningPace', 'Running Pace')}
+            </CardTitle>
+            <FaRunning className="h-5 w-5 text-purple-500" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{runningPace}</div>
           </CardContent>
         </Card>
       )}

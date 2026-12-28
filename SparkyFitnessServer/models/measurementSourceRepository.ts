@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import type { TransactionClient } from '../db/clientScope.js';
 import {
   isUserOriginatedSource,
   MAX_MEASUREMENT_SOURCE_LENGTH,
@@ -47,7 +48,7 @@ export async function getSourcePriorityWithClient(
  * any read or row lock. Held until the transaction ends.
  */
 export async function lockCheckInSourcesWithClient(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string
 ): Promise<void> {
   await client.query(
@@ -90,7 +91,7 @@ export interface CheckInSourceWrite {
 
 /** Records who wrote each value, in the same transaction as the values. */
 export async function recordCheckInSourcesWithClient(
-  client: PoolClient,
+  client: TransactionClient,
   userId: string,
   writes: CheckInSourceWrite[]
 ): Promise<void> {

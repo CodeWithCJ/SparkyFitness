@@ -4,7 +4,7 @@ import { log } from '../config/logging.js';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
-import { todayInZone } from '@workspace/shared';
+import { isDayString, todayInZone } from '@workspace/shared';
 const router = express.Router();
 /**
  * @swagger
@@ -36,10 +36,13 @@ router.get(
   checkPermissionMiddleware('reports'),
   async (req, res, next) => {
     try {
+      const target = req.query.targetUserId;
+      if (target !== undefined && typeof target !== 'string') {
+        res.status(400).json({ error: 'Expected a single targetUserId.' });
+        return;
+      }
       const targetUserId =
-        req.query.targetUserId && req.query.targetUserId !== 'undefined'
-          ? req.query.targetUserId
-          : req.userId;
+        target && target !== 'undefined' ? target : req.userId;
       const data = await sleepScienceService.calculateSleepDebt(targetUserId);
       res.status(200).json(data);
     } catch (error) {
@@ -164,11 +167,79 @@ router.get(
       const targetUserId =
         target && target !== 'undefined' ? target : req.userId;
       const tz = await loadUserTimezone(targetUserId);
-      const date = req.query.date || todayInZone(tz);
+      const date =
+        typeof req.query.date === 'string' && req.query.date
+          ? req.query.date
+          : todayInZone(tz);
       const data = await sleepScienceService.getDailyNeed(targetUserId, date);
       res.status(200).json(data);
     } catch (error) {
       log('error', 'Error getting daily need:', error);
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /sleep-science/bedtime:
+ *   get:
+ *     summary: Get the suggested bedtime for a night and what it is based on
+ *     tags: [SleepScience]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: date
+ *         schema:
+ *           type: string
+ *           format: date
+ *         description: Day the night starts on (defaults to today)
+ *       - in: query
+ *         name: targetUserId
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: Suggested bedtime, or a reason why there is none yet
+ */
+router.get(
+  '/bedtime',
+  authenticate,
+  checkPermissionMiddleware('reports'),
+  async (req, res, next) => {
+    try {
+      const target = req.query.targetUserId;
+      if (target !== undefined && typeof target !== 'string') {
+        res.status(400).json({ error: 'Expected a single targetUserId.' });
+        return;
+      }
+      const date = req.query.date;
+      if (
+        date !== undefined &&
+        (typeof date !== 'string' || !isDayString(date))
+      ) {
+        res.status(400).json({ error: 'Expected date as YYYY-MM-DD.' });
+        return;
+      }
+      const targetUserId =
+        target && target !== 'undefined' ? target : req.userId;
+      const today = todayInZone(await loadUserTimezone(targetUserId));
+      // The calculation needs a few nights around today; a far date would only
+      // widen the history read.
+      if (
+        date !== undefined &&
+        Math.abs(Date.parse(date) - Date.parse(today)) > 7 * 86_400_000
+      ) {
+        res.status(400).json({ error: 'Expected a date within 7 days.' });
+        return;
+      }
+      const data = await sleepScienceService.getBedtime(
+        targetUserId,
+        date ?? today
+      );
+      res.status(200).json(data);
+    } catch (error) {
+      log('error', 'Error getting bedtime guidance:', error);
       next(error);
     }
   }

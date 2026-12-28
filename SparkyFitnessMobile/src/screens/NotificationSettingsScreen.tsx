@@ -16,6 +16,7 @@ import NotificationPermissionBanner, {
 } from '../components/NotificationPermissionBanner';
 import SegmentedControl from '../components/SegmentedControl';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
+import BedtimeReminderSettings from '../components/BedtimeReminderSettings';
 import Switch from '../components/ui/Switch';
 import {
   maybePromptForExactAlarmPermission,
@@ -985,6 +986,8 @@ const NotificationSettingsScreen: React.FC<NotificationSettingsScreenProps> = ({
             </SettingsTarget>
           </SettingsRowGroup>
         )}
+
+        {notificationsEnabled && <BedtimeReminderSettings />}
       </SettingsTargetScrollView>
 
       {checkinReminderRows.sheet}

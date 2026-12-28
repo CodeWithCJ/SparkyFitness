@@ -28,7 +28,11 @@ import { useServerConnection } from './useServerConnection';
 import { refreshHealthSyncCache } from './refreshHealthSyncCache';
 import { invalidateWaterIntakeQueries } from './invalidateWaterIntake';
 import { invalidateExerciseCache } from './invalidateExerciseCache';
-import { bikesQueryKey, externalProvidersQueryKey } from './queryKeys';
+import {
+  bikesQueryKey,
+  externalProvidersQueryKey,
+  runProgramQueryKey,
+} from './queryKeys';
 import { getTodayDate } from '../utils/dateUtils';
 import type { TranslateFn } from '../localization/translateFn';
 
@@ -307,6 +311,8 @@ export function useManualSync() {
         invalidateWaterIntakeQueries(queryClient, today);
         invalidateExerciseCache(queryClient, today);
         void queryClient.invalidateQueries({ queryKey: bikesQueryKey });
+        // A synced Garmin run can complete a program workout.
+        void queryClient.invalidateQueries({ queryKey: runProgramQueryKey });
         void queryClient.invalidateQueries({
           queryKey: externalProvidersQueryKey,
         });
