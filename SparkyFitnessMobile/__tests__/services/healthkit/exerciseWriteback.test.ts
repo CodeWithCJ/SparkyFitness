@@ -166,9 +166,9 @@ describe('writeExerciseForDate', () => {
   it('saves a logged walk and tracks its key', async () => {
     await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(mockSave).toHaveBeenCalledTimes(1);
-    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
-      `sparky-exercise-individual-e1@${DAY}`,
-    ]);
+    expect(store[`writebackExerciseKeys:${DAY}`]).toMatchObject({
+      HKWorkoutTypeIdentifier: [`sparky-exercise-individual-e1@${DAY}`],
+    });
     expect(store.writebackExerciseFilterOwn).toBe(true);
   });
 
@@ -209,7 +209,7 @@ describe('writeExerciseForDate', () => {
     await writeExerciseForDate(account, DAY, [], 2, context);
     expect(mockDelete).toHaveBeenCalled();
     expect(mockSave).not.toHaveBeenCalled();
-    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([]);
+    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual({});
   });
 
   it('does not write a walk another workout already covers', async () => {
@@ -269,7 +269,7 @@ describe('writeExerciseForDate', () => {
     const scoped = { ...account, key: (name: string) => 'wb:owner:' + name };
     await writeExerciseForDate(scoped, DAY, [walk()], 1, context);
     expect(mockSave).not.toHaveBeenCalled();
-    expect(store[scoped.key(`writebackExerciseKeys:${DAY}`)]).toEqual([]);
+    expect(store[scoped.key(`writebackExerciseKeys:${DAY}`)]).toEqual({});
   });
 
   it('still writes a walk logged on the phone when a watch run is remembered', async () => {
@@ -306,11 +306,108 @@ describe('writeExerciseForDate', () => {
     mockDelete.mockRejectedValue(new Error('nope'));
     await expect(
       writeExerciseForDate(account, DAY, [], 2, context)
-    ).rejects.toThrow('remove previous workouts');
-    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
-      `sparky-exercise-individual-e1@${DAY}`,
-    ]);
+    ).rejects.toThrow('nope');
+    expect(store[`writebackExerciseKeys:${DAY}`]).toMatchObject({
+      HKWorkoutTypeIdentifier: [`sparky-exercise-individual-e1@${DAY}`],
+    });
   });
+  it('replaces a workout after energy is revoked and cleans up even a removed session when regranted', async () => {
+    const energy = 'HKQuantityTypeIdentifierActiveEnergyBurned';
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
+    mockAuthStatus.mockImplementation((type: string) =>
+      type === energy ? 1 : 2
+    );
+    mockDelete.mockImplementation(async (type: string) => {
+      if (type === energy) throw new Error('sharing denied');
+      return 1;
+    });
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      2,
+      context
+    );
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    expect(mockSave.mock.calls[1][1]).toEqual([
+      expect.objectContaining({
+        quantityType: 'HKQuantityTypeIdentifierDistanceWalkingRunning',
+        quantity: 3000,
+      }),
+    ]);
+    await writeExerciseForDate(account, DAY, [], 3, context);
+    expect(mockDelete).not.toHaveBeenCalledWith(energy, expect.anything());
+    mockDelete.mockClear();
+    await writeExerciseForDate(account, DAY, [], 4, context);
+    expect(mockDelete).not.toHaveBeenCalled();
+
+    mockAuthStatus.mockReturnValue(2);
+    mockDelete.mockResolvedValue(1);
+    await writeExerciseForDate(account, DAY, [], 5, context);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockDelete).toHaveBeenCalledWith(energy, {
+      metadata: {
+        withMetadataKey: EXERCISE_WRITEBACK_METADATA_KEY,
+        value: 'sparky-exercise-individual-e1@' + DAY,
+      },
+    });
+    expect(mockSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries an authorized quantity deletion failure before replacing the workout', async () => {
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
+    mockDelete.mockImplementation(async (type: string) => {
+      if (type === 'HKQuantityTypeIdentifierActiveEnergyBurned')
+        throw new Error('locked');
+      return 1;
+    });
+    const edited = [walk({ distance: 3 })];
+    await expect(
+      writeExerciseForDate(account, DAY, edited, 2, context)
+    ).rejects.toThrow();
+    expect(mockDelete).not.toHaveBeenCalledWith(
+      'HKWorkoutTypeIdentifier',
+      expect.anything()
+    );
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    mockDelete.mockResolvedValue(1);
+    await writeExerciseForDate(account, DAY, edited, 3, context);
+    expect(mockSave).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps older account-scoped keys for optional types with revoked access', async () => {
+    const scoped = { ...account, key: (name: string) => 'wb:owner:' + name };
+    const tracking = scoped.key('writebackExerciseKeys:' + DAY);
+    const key = scoped.key('sparky-exercise-individual-e1@' + DAY);
+    store[tracking] = [key];
+    const energy = 'HKQuantityTypeIdentifierActiveEnergyBurned';
+    mockAuthStatus.mockImplementation((type: string) =>
+      type === energy ? 1 : 2
+    );
+    await writeExerciseForDate(scoped, DAY, [], 1, context);
+    expect(store[tracking]).toEqual({ [energy]: [key] });
+    expect(mockDelete).toHaveBeenCalledWith('HKWorkoutTypeIdentifier', {
+      metadata: {
+        withMetadataKey: EXERCISE_WRITEBACK_METADATA_KEY,
+        value: key,
+      },
+    });
+  });
+
+  it('leaves the original workout intact if permission lookup fails', async () => {
+    await writeExerciseForDate(account, DAY, [walk()], 1, context);
+    mockAuthStatus.mockImplementation((type: string) => {
+      if (type === 'HKQuantityTypeIdentifierActiveEnergyBurned')
+        throw new Error('locked');
+      return 2;
+    });
+    await expect(
+      writeExerciseForDate(account, DAY, [walk({ distance: 3 })], 2, context)
+    ).rejects.toThrow('locked');
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
   it('leaves out a quantity whose sharing is denied and rewrites once granted', async () => {
     mockAuthStatus.mockImplementation((type: string) =>
       type === 'HKQuantityTypeIdentifierActiveEnergyBurned' ? 1 : 2
@@ -322,17 +419,36 @@ describe('writeExerciseForDate', () => {
     expect(types).not.toContain('HKQuantityTypeIdentifierActiveEnergyBurned');
     expect(types).toContain('HKQuantityTypeIdentifierDistanceWalkingRunning');
 
+    // A type never exported must not block editing or require later cleanup.
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      2,
+      context
+    );
+    expect(mockDelete).not.toHaveBeenCalledWith(
+      'HKQuantityTypeIdentifierActiveEnergyBurned',
+      expect.anything()
+    );
+    expect(mockSave).toHaveBeenCalledTimes(2);
     mockSave.mockClear();
     mockAuthStatus.mockReturnValue(2);
-    await writeExerciseForDate(account, DAY, [walk()], 2, context);
+    await writeExerciseForDate(
+      account,
+      DAY,
+      [walk({ distance: 3 })],
+      3,
+      context
+    );
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
   it('scopes the marker to the day, so a move never deletes the new copy', async () => {
     await writeExerciseForDate(account, DAY, [walk()], 1, context);
-    expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
-      `sparky-exercise-individual-e1@${DAY}`,
-    ]);
+    expect(store[`writebackExerciseKeys:${DAY}`]).toMatchObject({
+      HKWorkoutTypeIdentifier: [`sparky-exercise-individual-e1@${DAY}`],
+    });
     await writeExerciseForDate(
       account,
       '2026-06-02',
@@ -340,9 +456,9 @@ describe('writeExerciseForDate', () => {
       1,
       context
     );
-    expect(store['writebackExerciseKeys:2026-06-02']).toEqual([
-      'sparky-exercise-individual-e1@2026-06-02',
-    ]);
+    expect(store['writebackExerciseKeys:2026-06-02']).toMatchObject({
+      HKWorkoutTypeIdentifier: ['sparky-exercise-individual-e1@2026-06-02'],
+    });
   });
 
   it('clears the signature before deleting, so a failed save is retried', async () => {

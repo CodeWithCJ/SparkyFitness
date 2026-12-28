@@ -60,7 +60,7 @@ import i18n from '../../localization/i18n';
 import { runTasksInBatches } from '../../utils/concurrency';
 import {
   WORKOUT_TYPE,
-  deleteByKey,
+  deleteTrackedExercise,
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
@@ -833,13 +833,12 @@ export const removeWrittenData = (
               0
             );
           }
+          if (name === 'ExerciseKeys') {
+            const deferred = await deleteTrackedExercise(account, value);
+            return Object.keys(deferred).length === 0;
+          }
           const ids = trackedIds(value);
           if (!ids.length) return true;
-          if (name === 'ExerciseKeys') {
-            for (const key of ids)
-              if (!(await deleteByKey(account, key))) return false;
-            return true;
-          }
           const type =
             name === 'HydrationUuids'
               ? DIETARY_WATER_IDENTIFIER

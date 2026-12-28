@@ -288,6 +288,7 @@ it('distinguishes missing permissions from storage failures and invalid preferen
 it.each([
   ['NutritionUuids', { energy: ['id'] }],
   ['ExerciseKeys', ['id']],
+  ['ExerciseKeys', { HKWorkoutTypeIdentifier: ['id'] }],
   ['ExerciseSig', null],
   ['Vo2MaxIds', ['id']],
   ['MindfulnessSessionIds', ['id']],

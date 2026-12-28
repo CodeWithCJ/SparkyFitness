@@ -550,6 +550,33 @@ describe('removeWrittenData', () => {
     );
     mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
   });
+  it('reports partial removal until previously exported workout energy can be deleted', async () => {
+    const tracking = '@HealthKit:writebackExerciseKeys:2026-06-01';
+    const energy = 'HKQuantityTypeIdentifierActiveEnergyBurned';
+    await AsyncStorage.setItem(
+      tracking,
+      JSON.stringify({ [energy]: ['old-session'] })
+    );
+    mockAuthStatus.mockImplementation((type: string) =>
+      type === energy ? SHARING_DENIED : SHARING_AUTHORIZED
+    );
+    expect(await removeWrittenData(null)).toEqual({ ok: false });
+    expect(await AsyncStorage.getItem(tracking)).not.toBeNull();
+    expect(mockDeleteObjects).not.toHaveBeenCalledWith(
+      energy,
+      expect.anything()
+    );
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
+    expect(await removeWrittenData(null)).toEqual({ ok: true });
+    expect(mockDeleteObjects).toHaveBeenCalledWith(
+      energy,
+      expect.objectContaining({
+        metadata: expect.objectContaining({ value: 'old-session' }),
+      })
+    );
+    expect(await AsyncStorage.getItem(tracking)).toBeNull();
+  });
+
   it('limits removal to tracked IDs within the day range and leaves switches enabled', async () => {
     expect(
       await removeWrittenData({ from: '2026-06-01', to: '2026-06-01' })

@@ -1,4 +1,4 @@
-import { hasLegacyExports } from '../shared/writebackTracking';
+import { hasLegacyExports, recordIds } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   authorizationStatusFor,
@@ -188,13 +188,11 @@ export const buildWorkoutSave = (
 // HKAuthorizationStatus.sharingAuthorized; HealthKit reports share status
 // reliably (only read status is hidden).
 const SHARING_AUTHORIZED = 2;
-const isShareAuthorized = (type: SampleTypeIdentifierWriteable): boolean => {
-  try {
-    return authorizationStatusFor(type) === SHARING_AUTHORIZED;
-  } catch {
-    return false;
-  }
-};
+// A failed status lookup must leave the day retryable.
+const grantedExerciseTypes = () =>
+  exerciseWriteTypes().filter(
+    (type) => authorizationStatusFor(type) === SHARING_AUTHORIZED
+  );
 
 const exerciseKeysKey = (date: string): string =>
   `writebackExerciseKeys:${date}`;
@@ -213,14 +211,42 @@ const hashString = (value: string): string => {
 // Bump when what is written changes shape, so written days are rewritten once.
 const EXERCISE_WRITE_SCHEMA = 'workout-v3'; // v2: gym activities marked indoor
 
-/** Delete everything written for one session key, per type. Returns false if any delete failed. */
-export const deleteByKey = async (
+type ExerciseKeys = Record<string, string[]>;
+
+// Earlier account-scoped lists tracked keys without types. Keep those
+// handles until cleared. For new exports track only the types actually saved.
+export async function deleteTrackedExercise(
   account: WritebackAccount,
-  key: string
-): Promise<boolean> => {
-  let ok = true;
-  for (const type of exerciseWriteTypes()) {
-    try {
+  value: unknown,
+  granted = grantedExerciseTypes()
+): Promise<ExerciseKeys> {
+  const types = exerciseWriteTypes();
+  const tracked = Array.isArray(value)
+    ? Object.fromEntries(types.map((type) => [type, recordIds(value)]))
+    : value;
+  if (!tracked || typeof tracked !== 'object')
+    throw new Error('Invalid exercise tracking');
+  const byType = new Map<SampleTypeIdentifierWriteable, string[]>();
+  for (const [name, ids] of Object.entries(tracked)) {
+    const type = types.find((t) => t === name);
+    const keys = recordIds(ids);
+    if (!type || keys.some((key) => !key.startsWith(account.key(''))))
+      throw new Error('Invalid tracked exercise type or key');
+    if (keys.length) byType.set(type, keys);
+  }
+
+  const deferred: ExerciseKeys = {};
+  // Delete quantities before workouts so a failed quantity delete leaves the
+  // workout intact. Keep denied types even for a removed session. A change
+  // in grants invalidates the signature and retries these markers.
+  for (const type of types.reverse()) {
+    const keys = byType.get(type);
+    if (!keys) continue;
+    if (!granted.includes(type)) {
+      deferred[type] = keys;
+      continue;
+    }
+    for (const key of keys) {
       account.check();
       await deleteObjects(type, {
         metadata: {
@@ -228,16 +254,10 @@ export const deleteByKey = async (
           value: key,
         },
       });
-    } catch (error) {
-      ok = false;
-      addLog(
-        `[Writeback] Failed to delete ${type} for ${key}: ${message(error)}`,
-        'WARNING'
-      );
     }
   }
-  return ok;
-};
+  return deferred;
+}
 
 interface OtherWorkout {
   start: Date;
@@ -387,7 +407,9 @@ export const writeExerciseForDate = async (
   // Energy and distance are attached only when sharing them is allowed; a
   // single denied sample type fails the whole save. The grants are part of
   // the signature, so a later grant rewrites the day with them.
-  const grantedTypes = exerciseWriteTypes().filter(isShareAuthorized);
+  const grantedTypes = grantedExerciseTypes();
+  if (!grantedTypes.includes(WORKOUT_TYPE as SampleTypeIdentifierWriteable))
+    throw new Error('Workout sharing unavailable');
   const signature = hashString(
     [
       EXERCISE_WRITE_SCHEMA,
@@ -407,27 +429,37 @@ export const writeExerciseForDate = async (
   // is deleted, so clear it first: a failed save then leaves the day to be
   // rewritten next run instead of looking unchanged.
   await saveHealthPreference(account.key(exerciseSigKey(date)), null);
-  const previous =
-    (await loadHealthPreference<string[]>(
-      account.key(exerciseKeysKey(date))
-    )) ?? [];
-  const tracked = new Set<string>();
-  let allSucceeded = true;
-  for (const key of previous) {
-    if (!(await deleteByKey(account, key))) {
-      tracked.add(key); // retried next run, never orphaned
-      allSucceeded = false;
-    }
-  }
-
-  if (!allSucceeded) throw new Error('Could not remove previous workouts');
-  // Every sample in this workout carries the same deletion key. Reserve
-  // all candidates before the first native save, including partial failures.
-  await saveHealthPreference(
-    account.key(exerciseKeysKey(date)),
-    writes.map((write) => account.key(write.key))
+  const trackingKey = account.key(exerciseKeysKey(date));
+  const previous = await loadHealthPreference<unknown>(trackingKey);
+  const deferred = await deleteTrackedExercise(
+    account,
+    previous ?? {},
+    grantedTypes
   );
-  for (const write of writes) {
+
+  // Reserve each type and marker before the first native save. A partial
+  // write must remain removable even if the app exits before the next await.
+  const candidates = writes.map((write) => {
+    const key = account.key(write.key);
+    const save = buildWorkoutSave({ ...write, key }, version, context.timezone);
+    const quantities = save.quantities.filter((q) =>
+      grantedTypes.includes(q.quantityType as SampleTypeIdentifierWriteable)
+    );
+    return { write, key, save, quantities };
+  });
+  const track = (sessions: typeof candidates) => {
+    const tracked: ExerciseKeys = { ...deferred };
+    for (const { key, quantities } of sessions) {
+      (tracked[WORKOUT_TYPE] ??= []).push(key);
+      for (const q of quantities) (tracked[q.quantityType] ??= []).push(key);
+    }
+    return saveHealthPreference(trackingKey, tracked);
+  };
+  await track(candidates);
+  const saved: typeof candidates = [];
+  let allSucceeded = true;
+  for (const candidate of candidates) {
+    const { write, save, quantities } = candidate;
     // Read again at the point of the write: a watch run noted during the
     // Health reads above is not in the first snapshot, and its watch workout
     // may not have synced yet for the overlap check to catch it.
@@ -438,12 +470,6 @@ export const writeExerciseForDate = async (
       );
       continue;
     }
-    // Keep the session ID readable until the final Watch check above.
-    const key = account.key(write.key);
-    const save = buildWorkoutSave({ ...write, key }, version, context.timezone);
-    const quantities = save.quantities.filter((q) =>
-      grantedTypes.includes(q.quantityType as SampleTypeIdentifierWriteable)
-    );
     try {
       // Set before saving: a workout that lands while a later step fails must
       // already be left out of the daily totals.
@@ -457,7 +483,7 @@ export const writeExerciseForDate = async (
         undefined,
         save.metadata
       );
-      tracked.add(key);
+      saved.push(candidate);
     } catch (error) {
       addLog(
         `[Writeback] Failed to save workout "${write.title}" for ${date}: ${message(error)}`,
@@ -468,10 +494,7 @@ export const writeExerciseForDate = async (
   }
 
   if (!allSucceeded) throw new Error('Could not save all workouts');
-  await saveHealthPreference(account.key(exerciseKeysKey(date)), [...tracked]);
+  if (saved.length !== candidates.length) await track(saved);
   await saveHealthPreference(account.key(exerciseSigKey(date)), signature);
-  addLog(
-    `[Writeback] Exercise ${date}: ${writes.length} workout(s) -> tracking ${tracked.size}`,
-    'INFO'
-  );
+  addLog(`[Writeback] Exercise ${date}: ${saved.length} workout(s)`, 'INFO');
 };

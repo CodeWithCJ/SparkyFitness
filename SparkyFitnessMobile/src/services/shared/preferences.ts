@@ -21,9 +21,12 @@ function validateTracking(key: string, data: unknown) {
       return;
     throw new Error('Invalid writeback signature');
   }
-  if (key.includes(':writebackNutritionUuids:')) {
+  if (
+    key.includes(':writebackNutritionUuids:') ||
+    (key.includes(':writebackExerciseKeys:') && !Array.isArray(data))
+  ) {
     if (!data || typeof data !== 'object' || Array.isArray(data))
-      throw new Error('Invalid nutrition tracking');
+      throw new Error('Invalid tracking by type');
     for (const ids of Object.values(data)) recordIds(ids);
   } else recordIds(data);
 }
