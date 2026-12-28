@@ -16,6 +16,7 @@ import {
   suggestFromEffort,
   todayInZone,
   type FitnessTestResponse,
+  type ProgramActivity,
   type RaceDistance,
   type RunProgramRealignPreview,
   type RunProgramResponse,
@@ -53,7 +54,7 @@ const runSeconds = (workout: RunProgramResponse['workouts'][number]): number =>
 
 function describeWorkout(
   workout: RunProgramResponse['workouts'][number],
-  activity: RunProgramResponse['activity'] = 'run'
+  activity: ProgramActivity = 'run'
 ): string {
   const where = `week ${workout.week + 1}`;
   const total = `${planMinutes(workout.plan)} min in all`;
