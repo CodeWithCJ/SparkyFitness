@@ -124,8 +124,10 @@ function renderInChild(
       clearTimeout(timer);
       clearInterval(memoryCheck);
       child.kill('SIGKILL');
-      // The slot frees once the child is gone, so two renders never overlap
-      // a third still letting go of its memory.
+      // The slot frees once the child is gone, so a new render does not start
+      // beside one still letting go of its memory. A child that has not exited
+      // after EXIT_WAIT_MS frees it anyway: a stuck exit must not stop every
+      // later scan, so for that long the two-child limit can be exceeded.
       if (child.exitCode !== null || child.signalCode !== null) {
         resolve(result);
         return;
