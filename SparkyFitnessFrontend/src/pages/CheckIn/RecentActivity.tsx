@@ -66,6 +66,8 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
   const {
     weightUnit: defaultWeightUnit,
     measurementUnit: defaultMeasurementUnit,
+    energyUnit,
+    convertEnergy,
     measurementDecimalPlaces,
     formatDateInUserTimezone,
     formatTime,
@@ -156,20 +158,33 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                     displayString = `${val} ${unit}`.trim();
                   }
                 } else if (measurement.type === 'standard') {
-                  if (measurement.display_name === 'Weight') {
+                  const field = measurement.standardField;
+                  if (
+                    field === 'weight' ||
+                    field === 'muscle_mass_kg' ||
+                    field === 'bone_mass_kg'
+                  ) {
                     displayString = formatWeight(
                       Number(measurement.value),
                       defaultWeightUnit
                     );
                   } else if (
-                    ['Neck', 'Waist', 'Hips', 'Height'].includes(
-                      measurement.display_name
-                    )
+                    field === 'neck' ||
+                    field === 'waist' ||
+                    field === 'hips' ||
+                    field === 'height'
                   ) {
                     displayString = formatHeight(
                       Number(measurement.value),
                       defaultMeasurementUnit
                     );
+                  } else if (field === 'bmr') {
+                    const energy = convertEnergy(
+                      Number(measurement.value),
+                      'kcal',
+                      energyUnit
+                    );
+                    displayString = `${Number(energy.toFixed(measurementDecimalPlaces))} ${energyUnit}`;
                   } else {
                     const unit =
                       measurement.display_unit === 'N/A'

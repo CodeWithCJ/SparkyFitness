@@ -1,3 +1,5 @@
+import { transformHealthRecords } from '../../../src/services/healthconnect/dataTransformation';
+import { AppState } from 'react-native';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -15,6 +17,9 @@ import {
 import type { CheckInMeasurementRange } from '../../../src/types/measurements';
 
 jest.mock('react-native-health-connect', () => ({
+  getGrantedPermissions: jest
+    .fn()
+    .mockResolvedValue([{ accessType: 'read', recordType: 'Weight' }]),
   insertRecords: jest.fn().mockResolvedValue([]),
   deleteRecordsByUuids: jest.fn().mockResolvedValue(undefined),
   readRecords: jest.fn().mockResolvedValue({ records: [] }),
@@ -32,6 +37,7 @@ const mockRead = readRecords as jest.Mock;
 
 let store: Record<string, unknown> = {};
 beforeEach(() => {
+  AppState.currentState = 'active';
   jest.clearAllMocks();
   store = {};
   (loadHealthPreference as jest.Mock).mockImplementation((key: string) =>
@@ -207,7 +213,13 @@ describe('writeBodyMetricForDate', () => {
 
   it('skips a day another app already recorded with the same value', async () => {
     mockRead.mockResolvedValue({
-      records: [{ weight: { inKilograms: 80.02 }, metadata: {} }],
+      records: [
+        {
+          time: NOON.toISOString(),
+          weight: { inKilograms: 80.02 },
+          metadata: {},
+        },
+      ],
     });
     await writeBodyMetricForDate(
       'weight',
@@ -220,10 +232,68 @@ describe('writeBodyMetricForDate', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['2026-05-31T23:59:59.123Z', 345],
+    ['2026-06-02T07:59:59.000Z', -480],
+  ] as const)(
+    'does not export an imported weight again across midnight (%s)',
+    async (time, minutes) => {
+      const sample = {
+        time,
+        zoneOffset: { totalSeconds: minutes * 60 },
+        weight: { inKilograms: 80 },
+      };
+      const [imported] = transformHealthRecords([sample], {
+        recordType: 'Weight',
+        type: 'weight',
+        unit: 'kg',
+      });
+      expect(imported).toMatchObject({ date: DATE, value: 80 });
+      // Honor the actual query window so a phone-local lookup cannot pass
+      // just because the mock always returns the imported record.
+      mockRead.mockImplementation(async (_, { timeRangeFilter: range }) => ({
+        records:
+          time >= range.startTime && time < range.endTime ? [sample] : [],
+      }));
+
+      await writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      );
+      expect(mockInsert).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not suppress an equal weight from a different recorded day', async () => {
+    mockRead.mockResolvedValue({
+      records: [
+        {
+          time: '2026-06-01T23:59:59Z',
+          zoneOffset: { totalSeconds: 20700 },
+          weight: { inKilograms: 80 },
+        },
+      ],
+    });
+    await writeBodyMetricForDate(
+      'weight',
+      DATE,
+      row({ weight: 80 }),
+      1,
+      true,
+      AFTER
+    );
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+  });
+
   it('does not count its own records as another app', async () => {
     mockRead.mockResolvedValue({
       records: [
         {
+          time: NOON.toISOString(),
           weight: { inKilograms: 80 },
           metadata: { clientRecordId: `sparky-body-weight-${DATE}-0` },
         },
@@ -265,4 +335,54 @@ describe('writeBodyMetricForDate', () => {
     expect(mockInsert).not.toHaveBeenCalled();
     expect(store[`writebackBodyWeightSig:${DATE}`]).toBeUndefined();
   });
+});
+
+it('defers Weight without changing records or tracking when background reads are restricted', async () => {
+  const previous = AppState.currentState;
+  AppState.currentState = 'background';
+  try {
+    await expect(
+      writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      )
+    ).rejects.toThrow('Cannot check other apps');
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  } finally {
+    AppState.currentState = previous;
+  }
+});
+
+it('discards paginated results when the app leaves and returns during the read', async () => {
+  const subscribe = jest.spyOn(AppState, 'addEventListener');
+  try {
+    mockRead.mockImplementationOnce(async () => {
+      const change = subscribe.mock.calls[0][1] as (state: string) => void;
+      change('background');
+      change('active');
+      return { records: [], pageToken: 'second' };
+    });
+    await expect(
+      writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      )
+    ).rejects.toThrow('Cannot check other apps');
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  } finally {
+    subscribe.mockRestore();
+  }
 });

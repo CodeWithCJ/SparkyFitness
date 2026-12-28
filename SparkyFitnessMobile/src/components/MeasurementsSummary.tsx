@@ -11,10 +11,13 @@ import {
 import type { CheckInMeasurement } from '../types/measurements';
 import type { CustomMeasurementEntry } from '../types/customMeasurements';
 import { isManualSource } from '../utils/customMeasurementsForm';
-import { isRawSeriesCategory } from '@workspace/shared';
+import { formatLocalizedNumber } from '../localization';
+import { formatEnergy } from '../utils/energyUnit';
+import { isRawSeriesCategory, type EnergyUnit } from '@workspace/shared';
 
 interface MeasurementsSummaryProps {
   measurements: CheckInMeasurement | undefined;
+  energyUnit?: EnergyUnit;
   weightMode?: 'kg' | 'lbs' | 'st_lbs';
   bodyUnit?: 'cm' | 'inches';
   heightMode?: 'cm' | 'inches' | 'ft_in';
@@ -23,7 +26,7 @@ interface MeasurementsSummaryProps {
 }
 
 const formatNumber = (value: number): string =>
-  String(Math.round(value * 10) / 10);
+  formatLocalizedNumber(Math.round(value * 10) / 10);
 
 const formatHeight = (cm: number, mode: 'cm' | 'inches' | 'ft_in'): string => {
   if (mode === 'ft_in') {
@@ -56,6 +59,7 @@ const formatCustomValue = (
 
 const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
   measurements,
+  energyUnit = 'kcal',
   weightMode = 'kg',
   bodyUnit = 'cm',
   heightMode = 'cm',
@@ -110,13 +114,49 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
     rows.push({
       kind: 'weight',
       label: localizedMeasurement('weight'),
-      value: formatWeightDisplay(measurements.weight, weightMode),
+      value: formatWeightDisplay(measurements.weight, weightMode, formatNumber),
     });
   if (measurements?.body_fat_percentage != null)
     rows.push({
       kind: 'body_fat_percentage',
       label: localizedMeasurement('bodyFatPercentage'),
       value: `${formatNumber(measurements.body_fat_percentage)}%`,
+    });
+  if (measurements?.muscle_mass_kg != null)
+    rows.push({
+      kind: 'muscle_mass_kg',
+      label: t('measurements.fields.muscleMass', {
+        defaultValue: 'Muscle mass',
+      }),
+      value: formatWeightDisplay(
+        measurements.muscle_mass_kg,
+        weightMode,
+        formatNumber
+      ),
+    });
+  if (measurements?.bone_mass_kg != null)
+    rows.push({
+      kind: 'bone_mass_kg',
+      label: t('measurements.fields.boneMass', { defaultValue: 'Bone mass' }),
+      value: formatWeightDisplay(
+        measurements.bone_mass_kg,
+        weightMode,
+        formatNumber
+      ),
+    });
+  if (measurements?.body_water_percentage != null)
+    rows.push({
+      kind: 'body_water_percentage',
+      label: t('measurements.fields.bodyWaterPercentage', {
+        defaultValue: 'Body water %',
+      }),
+      value: `${formatNumber(measurements.body_water_percentage)}%`,
+    });
+  if (measurements?.bmr != null)
+    rows.push({
+      kind: 'bmr',
+      label: t('measurements.fields.bmr', { defaultValue: 'BMR' }),
+      value: formatEnergy(measurements.bmr, energyUnit, t, 1),
     });
   if (measurements?.height != null)
     rows.push({

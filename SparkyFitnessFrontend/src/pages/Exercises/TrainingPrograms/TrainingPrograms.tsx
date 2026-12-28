@@ -13,6 +13,7 @@ import {
 } from '@workspace/shared';
 import { ArrowLeft } from 'lucide-react';
 import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
@@ -97,9 +98,16 @@ const TrainingPrograms = () => {
     <div className="space-y-6">
       {heading}
       <div>
-        <h1 className="text-2xl font-bold">
-          {t('trainingPrograms.page.title', 'Training programs')}
-        </h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold">
+            {t('trainingPrograms.page.title', 'Training programs')}
+          </h1>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/exercises/training-calendar">
+              {t('trainingCalendar.title', 'Training calendar')}
+            </Link>
+          </Button>
+        </div>
         <p className="text-sm text-muted-foreground">
           {t(
             'trainingPrograms.page.intro',

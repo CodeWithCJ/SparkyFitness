@@ -654,9 +654,18 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const stepValue = parseInt(entry.value, 10);
-      if (isNaN(stepValue) || !Number.isInteger(stepValue)) {
+      const raw: unknown = entry.value;
+      const parsed = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
         return { error: 'Invalid value for step. Must be an integer.' };
+      }
+      // Keep truncating fractional totals from imports, but require the whole
+      // value to be numeric so a string like "12abc" cannot become 12 steps.
+      const stepValue = Math.trunc(parsed);
+      // Reject overflow before taking the daily maximum. Otherwise one bad
+      // count can abort the entire check-in batch at the PostgreSQL integer cast.
+      if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
+        return { error: 'Step count is outside the supported integer range.' };
       }
       return { measurements: { steps: stepValue } };
     }
@@ -790,7 +799,7 @@ function bodyWaterFromWeight(
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
 // all valid records go through one bulkUpsertCheckInMeasurements call (one
 // client + one transaction), with same-date records merged server-side
-// (later record wins per column, matching the old sequential upserts).
+// (highest steps, last eligible value for each other column).
 /**
  * Sources whose BMR is a running daily total rather than a rate, so a value read
  * before the day ends is only part of it.
@@ -823,7 +832,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ACCUMULATING_BMR_SOURCES.has(entry.source.toLowerCase());
   const hasGuardedBmrWrite = entries.some(
     (e) =>
-      (e.entry?.type === 'bmr' || e.entry?.type === 'basal_metabolic_rate') &&
+      (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'bmr' &&
       isAccumulatingBmrSource(e.entry)
   );
   const todayForUser = hasGuardedBmrWrite

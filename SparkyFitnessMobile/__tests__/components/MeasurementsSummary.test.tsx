@@ -1,5 +1,6 @@
 import React from 'react';
 import { render } from '@testing-library/react-native';
+import i18n, { initializeI18n } from '../../src/localization/i18n';
 import MeasurementsSummary from '../../src/components/MeasurementsSummary';
 
 jest.mock('../../src/components/Icon', () => 'Icon');
@@ -37,6 +38,55 @@ describe('MeasurementsSummary', () => {
     );
     expect(getByText('Weight')).toBeTruthy();
     expect(getByText('Steps')).toBeTruthy();
+  });
+
+  test('uses preferred mass and energy units and keeps body water a percentage', () => {
+    const { getByText } = render(
+      <MeasurementsSummary
+        measurements={{
+          entry_date: '2024-06-15',
+          muscle_mass_kg: 20,
+          bone_mass_kg: 3,
+          body_water_percentage: 50.5,
+          bmr: 1000,
+        }}
+        weightMode="lbs"
+        energyUnit="kJ"
+      />
+    );
+    expect(getByText('44.1 lbs')).toBeTruthy();
+    expect(getByText('6.6 lbs')).toBeTruthy();
+    expect(getByText('50.5%')).toBeTruthy();
+    expect(getByText(/4,?184 kJ/)).toBeTruthy();
+  });
+
+  test('uses decimal commas for Polish and retains stone rollover', async () => {
+    const language = i18n.language;
+    await initializeI18n('pl');
+    try {
+      const measurements = {
+        entry_date: '2024-06-15',
+        muscle_mass_kg: 20.5,
+        bone_mass_kg: 3.2,
+        body_water_percentage: 50.5,
+      };
+      const { getByText, rerender, unmount } = render(
+        <MeasurementsSummary measurements={measurements} />
+      );
+      expect(getByText('20,5 kg')).toBeTruthy();
+      expect(getByText('3,2 kg')).toBeTruthy();
+      expect(getByText('50,5%')).toBeTruthy();
+      rerender(
+        <MeasurementsSummary
+          measurements={{ ...measurements, muscle_mass_kg: 63.5 }}
+          weightMode="st_lbs"
+        />
+      );
+      expect(getByText('10st 0lb')).toBeTruthy();
+      unmount();
+    } finally {
+      await i18n.changeLanguage(language);
+    }
   });
 
   test('renders custom measurement rows', () => {

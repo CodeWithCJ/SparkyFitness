@@ -47,4 +47,10 @@
     <string name="widget_kj_left">%1$s kJ restantes</string>
     <string name="widget_kj_left_empty">- kJ restantes</string>
     <string name="widget_kj_eaten">%1$s kJ consumidos</string>
+    <string name="widget_fasting_eating_window">Ventana de alimentación</string>
+    <string name="widget_fasting_auto">Auto</string>
+    <string name="widget_fasting_stage_fat_burning">Quema de grasa</string>
+    <string name="widget_fasting_stage_ketosis">Cetosis</string>
+    <string name="widget_fasting_stage_deep_ketosis">Cetosis profunda</string>
+    <string name="widget_fasting_status_failed">No se pudo actualizar el ayuno</string>
 </resources>

@@ -341,6 +341,31 @@ describe('workoutPlanForm', () => {
     expect(flipped.is_active).toBe(false);
   });
 
+  test('training days belong to a sequential plan and survive a round trip', () => {
+    const template: WorkoutPlanTemplate = {
+      id: '1',
+      user_id: 'u',
+      plan_name: 'Full body',
+      start_date: '2026-10-01',
+      is_active: true,
+      schedule_type: 'sequential',
+      training_days: [1, 3, 5],
+      assignments: [],
+    };
+    const draft = createWorkoutPlanDraft('2026-10-08', template);
+    expect(buildWorkoutPlanPayload(draft).training_days).toEqual([1, 3, 5]);
+    expect(
+      buildWorkoutPlanPayload(changeScheduleType(draft, 'weekly')).training_days
+    ).toEqual([]);
+    expect(workoutPlanTemplateToPayload(template).training_days).toEqual([
+      1, 3, 5,
+    ]);
+    // A server that does not know them is not told to clear them.
+    expect(
+      workoutPlanTemplateToPayload({ ...template, training_days: undefined })
+    ).not.toHaveProperty('training_days');
+  });
+
   test('a sequential template always round-trips as prompt entry mode', () => {
     const template = {
       id: 'plan-10',

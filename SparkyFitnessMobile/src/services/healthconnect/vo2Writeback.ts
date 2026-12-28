@@ -1,3 +1,4 @@
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -112,7 +113,13 @@ export const writeVo2MaxForDate = async (
   // before anything is changed.
   let target = value;
   if (value !== null && canReadOthers) {
-    if (hasOtherAppVo2Reading(await otherAppReadings(date))) {
+    if (
+      hasOtherAppVo2Reading(
+        await readForDuplicateCheck(VO2_RECORD_TYPE, () =>
+          otherAppReadings(date)
+        )
+      )
+    ) {
       addLog(`${label}: another app has a reading — skipped`, 'INFO');
       target = null;
     }

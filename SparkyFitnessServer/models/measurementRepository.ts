@@ -618,8 +618,8 @@ async function getKeptWeightsWithClient(
  * Batch counterpart of upsertCheckInMeasurements/upsertStepData for health-data
  * ingestion: one client + one transaction for the whole batch instead of one
  * client per record. Same-date measurement objects are merged with
- * later-entry-wins-per-column semantics, matching the net effect of today's
- * sequential per-record upserts. Identity handling mirrors the per-record
+ * the highest step total and the last eligible value for other fields.
+ * This matches sequential per-record upserts. Identity handling mirrors the per-record
  * functions: getClient(actingUserId) for RLS context, rows target userId, and
  * actingUserId stamps the audit columns.
  *
@@ -652,7 +652,7 @@ async function bulkUpsertCheckInMeasurements(
       entries,
       priority
     );
-    // Merge measurements per date (later record wins per column), whitelisting
+    // Merge measurements per date, whitelisting
     // columns exactly as upsertCheckInMeasurements does.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mergedByDate = new Map<string, Record<string, any>>();
@@ -700,6 +700,18 @@ async function bulkUpsertCheckInMeasurements(
           }
         }
         standingFields[index].add(key);
+        // Match sequential GREATEST updates, including keeping the first
+        // source on a tie. Each valid step entry still gets the merged row.
+        if (
+          key === 'steps' &&
+          merged.steps !== undefined &&
+          merged.steps !== null &&
+          (filteredMeasurements.steps === undefined ||
+            filteredMeasurements.steps === null ||
+            Number(filteredMeasurements.steps) <= Number(merged.steps))
+        ) {
+          continue;
+        }
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
       }

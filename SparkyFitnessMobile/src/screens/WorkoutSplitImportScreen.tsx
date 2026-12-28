@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import { getWorkoutSplit } from '@workspace/shared';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import FormInput from '../components/FormInput';
+import PlanTrainingDays from '../components/PlanTrainingDays';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
 import Switch from '../components/ui/Switch';
@@ -40,6 +41,7 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
     split ? `${splitName(t, split.id)} (${venueLabel(t, split.venue)})` : ''
   );
   const [activate, setActivate] = useState(true);
+  const [trainingDays, setTrainingDays] = useState<number[]>([]);
   const [accepted, setAccepted] = useState(false);
 
   const header = useScreenHeader({
@@ -87,6 +89,7 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
             ])
           ),
           activate,
+          trainingDays,
           trainer: route.params.trainer,
         },
       });
@@ -143,6 +146,8 @@ const WorkoutSplitImportScreen: React.FC<Props> = ({ navigation, route }) => {
             defaultValue: 'Plan name',
           })}
         />
+
+        <PlanTrainingDays days={trainingDays} onChange={setTrainingDays} />
 
         <View className="flex-row items-center justify-between mt-5">
           <Text className="text-text-primary text-base flex-1 mr-3">

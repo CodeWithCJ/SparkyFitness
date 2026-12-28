@@ -1,5 +1,9 @@
 import { getClient } from '../db/poolManager.js';
 import {
+  checkoutForTraining,
+  lockTrainingInTransaction,
+} from '../utils/trainingLocks.js';
+import {
   CUSTOM_PROGRAM_PREFIX,
   customProgramId,
   findProgram,
@@ -128,11 +132,21 @@ async function saveRunProgram(
   body: UpsertRunProgramBody,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
-    return await upsertRunProgramWith(client, userId, body);
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
+    const saved = await upsertRunProgramWith(client, userId, body);
+    await client.query('COMMIT');
+    return saved;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -290,8 +304,14 @@ export async function completeRunProgramWorkout(
     requireEntry?: boolean;
   } = {}
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
+    // Under the training lock, so a better week sees this change or waits.
+    await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     // A workout finished under one program must not tick off another's. The
     // link list keeps its newest entries: the subquery drops the oldest ones
     // past the cap.
@@ -328,9 +348,13 @@ export async function completeRunProgramWorkout(
         options.requireEntry ?? false,
       ]
     );
+    await client.query('COMMIT');
     return result.rows[0] ? mapRow(result.rows[0]) : null;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -395,9 +419,13 @@ export async function adjustRunProgram(
   ) => AdjustResult,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const current = await client.query(
       `SELECT ${COLUMNS} FROM run_programs WHERE user_id = $1 FOR UPDATE`,
       [userId]
@@ -434,7 +462,7 @@ export async function adjustRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -526,9 +554,13 @@ export async function updateCustomRunProgram(
   input: CustomRunProgramInput,
   authenticatedUserId?: string
 ): Promise<CustomRunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
+    await lockTrainingInTransaction(client, userId);
     const workouts = JSON.stringify(numberCustomWorkouts(input.workouts));
     const result = await client.query(
       `UPDATE custom_run_programs
@@ -571,7 +603,7 @@ export async function updateCustomRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 

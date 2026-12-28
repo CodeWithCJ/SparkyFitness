@@ -11,6 +11,7 @@ import CalendarSheet, {
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import FormInput from '../components/FormInput';
 import Icon from '../components/Icon';
+import PlanTrainingDays from '../components/PlanTrainingDays';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
 import Button from '../components/ui/Button';
@@ -860,6 +861,13 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
                   'Workouts form a cycle. You do the next session whenever you train.',
               })}
         </Text>
+
+        {draft.scheduleType === 'sequential' ? (
+          <PlanTrainingDays
+            days={draft.trainingDays}
+            onChange={(days) => updateDraft('trainingDays', days)}
+          />
+        ) : null}
 
         {draft.scheduleType === 'weekly' ? (
           <View className="bg-surface rounded-xl px-4 py-4 mt-4 flex-row items-center justify-between">

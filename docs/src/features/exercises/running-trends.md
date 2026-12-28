@@ -10,12 +10,13 @@ How your running is going over the last twelve weeks, from the runs you already 
 
 You see the Running Trends cards at the top of the view. They show once you have a run in the last twelve weeks.
 
-| Card | What it shows |
-| --- | --- |
-| This week | The distance so far, against the average of the four weeks before it. Weeks start on your first day of the week (**Settings → Preferences → Start Day of the Week**), Monday if you have not set one |
-| Weekly bars | Twelve bars, oldest to newest, with the current week marked |
-| Longest run | Your longest single run in the window |
-| Efficiency | How far you run per heartbeat, earlier weeks against recent ones |
+| Card                    | What it shows                                                                                                                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| This week               | The distance so far, against the average of the four weeks before it. Weeks start on your first day of the week (**Settings → Preferences → Start Day of the Week**), Monday if you have not set one   |
+| Weekly bars             | Twelve bars, oldest to newest, with the current week marked                                                                                                                                            |
+| Longest run             | Your longest single run in the window                                                                                                                                                                  |
+| Efficiency              | How far you run per heartbeat, earlier weeks against recent ones                                                                                                                                       |
+| Pace by Heart Rate Zone | Your average pace each month on runs in Zone 2 and Zone 3, for the last four months, and whether you are getting faster at the same effort. Labelled warm-up, recovery and cool-down laps are left out |
 
 **Efficiency** compares your earlier weeks with your recent ones, on runs of 20 minutes or more that have a heart rate. It needs two such weeks in each half of the window. A positive figure means more ground for the same effort, which is a sign of improving fitness. It shows a dash until there is enough data.
 

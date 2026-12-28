@@ -114,6 +114,16 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     ] as const) {
       expect(isToolCallAllowedReadOnly(tool, { action }), action).toBe(false);
     }
+    expect(
+      isToolCallAllowedReadOnly('sparky_plan_training_week', {
+        action: 'suggest_training_week',
+      })
+    ).toBe(true);
+    expect(
+      isToolCallAllowedReadOnly('sparky_plan_training_week', {
+        action: 'apply_training_week',
+      })
+    ).toBe(false);
     // Reading the run program is allowed; rebuilding it is not.
     expect(
       isToolCallAllowedReadOnly('sparky_manage_run_program', {

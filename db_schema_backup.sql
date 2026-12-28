@@ -5034,7 +5034,10 @@ CREATE TABLE public.meal_plans (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     meal_type_id uuid NOT NULL,
-    CONSTRAINT chk_meal_or_food CHECK ((((meal_id IS NOT NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (quantity IS NULL) AND (unit IS NULL)) OR ((meal_id IS NULL) AND (food_id IS NOT NULL) AND (variant_id IS NOT NULL) AND (quantity IS NOT NULL) AND (unit IS NOT NULL))))
+    note character varying(200),
+    logged_food_entry_id uuid,
+    logged_food_entry_meal_id uuid,
+    CONSTRAINT chk_meal_or_food CHECK ((((meal_id IS NOT NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (note IS NULL) AND ((quantity IS NULL) = (unit IS NULL))) OR ((meal_id IS NULL) AND (food_id IS NOT NULL) AND (variant_id IS NOT NULL) AND (quantity IS NOT NULL) AND (unit IS NOT NULL) AND (note IS NULL)) OR ((meal_id IS NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (quantity IS NULL) AND (unit IS NULL) AND (note IS NOT NULL) AND (char_length(btrim((note)::text)) > 0))))
 );
 
 
@@ -8192,8 +8195,10 @@ CREATE TABLE public.workout_plan_templates (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     schedule_type character varying(20) DEFAULT 'sequential'::character varying NOT NULL,
     entry_mode character varying(20) DEFAULT 'prompt'::character varying NOT NULL,
+    training_days smallint[] DEFAULT '{}'::smallint[] NOT NULL,
     CONSTRAINT chk_workout_plan_entry_mode CHECK (((entry_mode)::text = ANY ((ARRAY['prompt'::character varying, 'prefill'::character varying])::text[]))),
-    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[])))
+    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[]))),
+    CONSTRAINT chk_workout_plan_training_days CHECK ((training_days <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint]))
 );
 
 
@@ -8876,6 +8881,14 @@ ALTER TABLE ONLY public.child_accounts
 
 ALTER TABLE public.exercise_entries
     ADD CONSTRAINT chk_exercise_entries_calorie_link_role CHECK (((calorie_link_role IS NULL) OR ((calorie_link_id IS NOT NULL) AND (calorie_link_role = ANY (ARRAY['primary'::text, 'secondary'::text]))))) NOT VALID;
+
+
+--
+-- Name: meal_plans chk_meal_plans_quantity; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_plans
+    ADD CONSTRAINT chk_meal_plans_quantity CHECK (((quantity IS NULL) OR ((quantity > (0)::numeric) AND (quantity < (100000)::numeric)))) NOT VALID;
 
 
 --
@@ -11602,6 +11615,27 @@ CREATE INDEX idx_lab_results_user_key_date ON public.lab_results USING btree (us
 --
 
 CREATE INDEX idx_meal_foods_child_meal_id ON public.meal_foods USING btree (child_meal_id);
+
+
+--
+-- Name: idx_meal_plans_logged_food_entry_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_logged_food_entry_id ON public.meal_plans USING btree (logged_food_entry_id) WHERE (logged_food_entry_id IS NOT NULL);
+
+
+--
+-- Name: idx_meal_plans_logged_food_entry_meal_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_logged_food_entry_meal_id ON public.meal_plans USING btree (logged_food_entry_meal_id) WHERE (logged_food_entry_meal_id IS NOT NULL);
+
+
+--
+-- Name: idx_meal_plans_user_plan_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_user_plan_date ON public.meal_plans USING btree (user_id, plan_date);
 
 
 --
@@ -14554,6 +14588,22 @@ ALTER TABLE ONLY public.meal_plans
 
 
 --
+-- Name: meal_plans meal_plans_logged_food_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_plans
+    ADD CONSTRAINT meal_plans_logged_food_entry_id_fkey FOREIGN KEY (logged_food_entry_id) REFERENCES public.food_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: meal_plans meal_plans_logged_food_entry_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_plans
+    ADD CONSTRAINT meal_plans_logged_food_entry_meal_id_fkey FOREIGN KEY (logged_food_entry_meal_id) REFERENCES public.food_entry_meals(id) ON DELETE SET NULL;
+
+
+--
 -- Name: meal_plans meal_plans_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14582,7 +14632,7 @@ ALTER TABLE ONLY public.meal_plans
 --
 
 ALTER TABLE ONLY public.meal_plans
-    ADD CONSTRAINT meal_plans_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.food_variants(id) ON DELETE SET NULL;
+    ADD CONSTRAINT meal_plans_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.food_variants(id) ON DELETE CASCADE;
 
 
 --

@@ -101,6 +101,11 @@
       "regionMexico": "Méjico",
       "saveFailed": "No se pudo guardar los ajustes de la etiqueta.",
       "loadFailed": "No se pudo cargar la preferencia. Pulsa para reintentar."
+    },
+    "screenOrientation": {
+      "auto": "Auto",
+      "portrait": "Vertical",
+      "landscape": "Horizontal"
     }
   },
   "common": {
@@ -2317,7 +2322,7 @@
     "metricE1rmShort": "1RM",
     "metricTenrmShort": "10RM",
     "kg": "kg",
-    "lbs": "lbs",
+    "lbs": "lb",
     "prev": "Ant",
     "mi": "mi",
     "km": "km",
@@ -5096,7 +5101,7 @@
       "dailyAdjustment": "Ajuste diario estimado: {{sign}}{{amount}} {{unit}}",
       "estimateHint": "Tu objetivo semanal se convierte en un ajuste diario de calorías. Esto es una estimación; tu límite de seguridad configurado puede limitar la pérdida de peso."
     },
-    "adjustMacrosWithExercise": "Ajustar objetivos porcentuales de macronutrientes con calorías de ejercicio",
+    "adjustMacrosWithExercise": "Ajustar objetivos de macronutrientes con calorías de ejercicio",
     "adjustMacrosWithExerciseHint": "Incrementa las metas de proteínas, carbohidratos y grasas usando tus porcentajes guardados cuando el ejercicio añade calorías a tu presupuesto diario. Respeta la configuración de compensación de ejercicio. Los objetivos introducidos en gramos no cambian. Se aplica desde hoy; los días anteriores mantienen su configuración.",
     "useMoveRingActiveCalories": "Usar anillo Mover para calorías activas",
     "useMoveRingActiveCaloriesHint": "Desactivado por defecto, las calorías activas provienen del total de Energía Activa de Apple Health. Cuando se activa, provienen de tu anillo Mover para coincidir con la aplicación Fitness. El anillo cuenta lo medido por tu Apple Watch e iPhone, e incluye entrenamientos guardados por otras apps en Apple Health. Los días sin anillo (como cuando el acceso a Actividad está desactivado) usan el total de Energía Activa. Se aplica a los días sincronizados tras el cambio.",
@@ -5159,7 +5164,7 @@
       "mg": "mg",
       "oz": "oz",
       "lb": "lb",
-      "lbs": "lb",
+      "lbs": "lbs",
       "ml": "ml",
       "l": "l",
       "liter": "l",
@@ -8162,7 +8167,8 @@
     "saved": "Ajustes de ayuno guardados",
     "saveFailed": "Error al guardar los ajustes de ayuno",
     "calorieThresholdWithUnit": "Umbral de calorías ({{unit}})",
-    "calorieThresholdRangeWithUnit": "Introduce un número entero de 0 a {{max}}."
+    "calorieThresholdRangeWithUnit": "Introduce un número entero de 0 a {{max}}.",
+    "mealDurationOff": "Desactivado"
   },
   "fastingReport": {
     "range": {
@@ -10698,7 +10704,7 @@
       "choosePdf": "Seleccionar un PDF",
       "choosePhoto": "Seleccionar foto o captura de pantalla",
       "intro": "Elige un PDF de análisis o una foto/captura del mismo. Tu proveedor de IA lo leerá para que revises los resultados antes de guardar. El documento original no se almacena.",
-      "pickFailed": "No se pudo abrir el archivo.",
+      "pickFailed": "No se pudo abrir ese archivo.",
       "takePhoto": "Tomar foto",
       "tooLarge": "El archivo PDF es demasiado grande para leerse (límite de 14 MB).",
       "editHint": "Compara los datos con tu informe. Toca un valor para corregirlo. Cada resultado se guarda con la unidad y rango de referencia impresos.",
@@ -10900,7 +10906,7 @@
     "incompleteCoreNutrition": "La nutrición básica está incompleta. Elige una variante de alimento completa.",
     "sourceAmount": "Cantidad original para la receta completa: {{quantity}} {{unit}}",
     "notProvided": "no proporcionado",
-    "title": "Importar ingredientes de Mealie",
+    "title": "Importar ingredientes de la receta",
     "loadingRecipes": "Cargando recetas…",
     "noRecipes": "No se encontraron recetas.",
     "mealName": "Nombre de la comida",
@@ -11242,7 +11248,10 @@
     "unreachableTitle": "Sin conexión con el servidor",
     "unreachableSubtitle": "Revisa tu conexión o inténtalo de nuevo.",
     "tryAgain": "Reintentar",
-    "offlineWorkouts": "Iniciar un entrenamiento guardado sin conexión"
+    "offlineWorkouts": "Iniciar un entrenamiento guardado sin conexión",
+    "updateApp": "Actualización de la app recomendada",
+    "updateServer": "Actualización del servidor recomendada",
+    "versionMismatch": "La app {{appVersion}} y el servidor {{serverVersion}} tienen versiones diferentes. Algunas funcionalidades pueden no comportarse como se espera."
   },
   "waterLog": {
     "title": "Bebidas",
@@ -12410,5 +12419,36 @@
   },
   "mfaSetup": {
     "continue": "Continuar"
+  },
+  "fuelingPlan": {
+    "drink": {
+      "summary": "{{ml}} ml cada {{interval}} minutos, {{perHour}} ml por hora.",
+      "high": "Esto es demasiado fluido por hora. Beber más de lo que pierdes puede ser peligroso.",
+      "running_one": "{{count}} recordatorio de hidratación de {{ml}} ml programado.",
+      "running_other": "{{count}} recordatorios de hidratación de {{ml}} ml programados.",
+      "running_many": "{{count}} recordatorios de hidratación de {{ml}} ml programados."
+    },
+    "startNow": "Ahora",
+    "startIn15": "15 min",
+    "startIn30": "30 min",
+    "startIn60": "1 hora",
+    "start": "Programar recordatorios",
+    "restart": "Reemplazar recordatorios"
+  },
+  "immunizations": {
+    "add": "Agregar vacuna",
+    "administeredBy": "Administrada por",
+    "code": "Código de vacuna (opcional)",
+    "deleteFailed": "No se pudo eliminar la vacuna",
+    "deleteMessage": "¿Eliminar este registro de vacunación? Esta acción es irreversible.",
+    "deleteTitle": "Eliminar vacuna",
+    "dose": "Número de dosis",
+    "doseInvalid": "El número de dosis debe estar entre 1 y 20.",
+    "doseShort": "Dosis {{n}}",
+    "import": {
+      "alreadyRecorded": "Ya registrada",
+      "intro": "Escoge un registro de vaccunación PDF, o una foto o captura de pantalla de uno. Tu proveedor de IA lo lee y tú examinas las vacuans antes de guardarlas. El archivo en sí no se guarda.",
+      "pickFailed": "No se pudo abrir ese archivo."
+    }
   }
 }
