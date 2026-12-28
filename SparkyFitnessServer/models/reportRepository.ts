@@ -1399,7 +1399,7 @@ interface CalendarEntryRow {
   /** The logged workout preset the exercise belongs to, when it does. */
   presetEntryId: string | null;
   presetName: string | null;
-  /** Written from a plan ahead of time, with no set started or checked off. */
+  /** Written from a plan, never edited, with no set started or checked off. */
   untouched: boolean;
 }
 
@@ -1455,11 +1455,19 @@ async function getCalendarEntries(
                 epe.name AS preset_name,
                 d.provider_name, d.detail_data,
                 x.source_id AS exercise_source_id,
-                (ee.workout_plan_assignment_id IS NOT NULL AND NOT EXISTS (
-                  SELECT 1 FROM exercise_entry_sets ts
-                  WHERE ts.exercise_entry_id = ee.id
-                    AND (ts.started_at IS NOT NULL OR ts.completed_at IS NOT NULL)
-                )) AS untouched
+                (ee.workout_plan_assignment_id IS NOT NULL
+                  AND ee.updated_at <= ee.created_at
+                  AND (epe.id IS NULL OR epe.updated_at <= epe.created_at)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entries edited
+                    WHERE edited.exercise_preset_entry_id = ee.exercise_preset_entry_id
+                      AND edited.updated_at > edited.created_at
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM exercise_entry_sets ts
+                    WHERE ts.exercise_entry_id = ee.id
+                      AND (ts.started_at IS NOT NULL OR ts.completed_at IS NOT NULL)
+                  )) AS untouched
          FROM exercise_entries ee
          LEFT JOIN exercises x ON x.id = ee.exercise_id
          LEFT JOIN exercise_preset_entries epe
