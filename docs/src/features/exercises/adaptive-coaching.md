@@ -101,7 +101,7 @@ Adaptive suggestions are **on by default**. Until you give feedback, the only th
 | **Web** | Settings → Guided workouts → **Adaptive workout suggestions** |
 | **Mobile** | Settings → Workout Settings → **Adaptive suggestions** |
 
-It's one account setting, so turning it off on one device turns it off everywhere. With it off, suggestions behave exactly as they did before feedback existed.
+It's one account setting, so turning it off on one device turns it off everywhere. With it off, suggestions behave exactly as they did before feedback existed, and [Adjust today's workout](#adjust-today-s-workout) is off too.
 
 ---
 
@@ -168,7 +168,9 @@ Before you start a planned workout, the app checks it against your muscle recove
 - An exercise with fewer sets on purpose doesn't count as a missed goal or as a success: your next weight suggestion looks at the workouts before it. If you do all your usual sets anyway, it counts as normal.
 - At least three exercises stay in. If the workout still takes longer than you have, the card says so.
 - After the workout, **Update preset?** leaves these changes out and only offers the ones you made yourself.
-- You won't see the card for interval, WOD, Tabata or EMOM workouts, on days with several workouts in one session, without a connection, for a workout started on the watch, or with **Adaptive suggestions** turned off.
+- You won't see the card for interval, WOD, Tabata or EMOM workouts, on days with several workouts in one session, without a connection, for a workout started on the watch, or with it turned off.
+
+To turn it off, use **Suggest changes to today's workout** in Settings → Guided workouts (web) or Settings → Workout Settings (mobile). It's one account setting, on by default, and your weight suggestions carry on without it. With **Adaptive suggestions** off, this is off too.
 
 ![The day before a long run: each leg lift with two sets instead of four, and the reason](/screenshots/exercises/cards/adjust-todays-workout-long-run.png)
 

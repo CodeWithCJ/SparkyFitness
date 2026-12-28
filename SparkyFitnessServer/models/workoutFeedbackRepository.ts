@@ -245,6 +245,48 @@ export async function setVariationSuggestionsSetting(
   }
 }
 
+export async function getSessionAdjustmentsSetting(
+  userId: string,
+  authenticatedUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      'SELECT session_adjustments_enabled FROM user_preferences WHERE user_id = $1',
+      [userId]
+    );
+    const row = result.rows[0] as
+      { session_adjustments_enabled: boolean } | undefined;
+    // No preferences row yet means the column default: on.
+    return row?.session_adjustments_enabled ?? true;
+  } finally {
+    client.release();
+  }
+}
+
+export async function setSessionAdjustmentsSetting(
+  userId: string,
+  enabled: boolean
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `INSERT INTO user_preferences (
+         user_id, session_adjustments_enabled, created_at, updated_at
+       ) VALUES ($1, $2, now(), now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         session_adjustments_enabled = EXCLUDED.session_adjustments_enabled,
+         updated_at = now()
+       RETURNING session_adjustments_enabled`,
+      [userId, enabled]
+    );
+    return (result.rows[0] as { session_adjustments_enabled: boolean })
+      .session_adjustments_enabled;
+  } finally {
+    client.release();
+  }
+}
+
 export async function setAdaptiveSuggestionsSetting(
   userId: string,
   enabled: boolean

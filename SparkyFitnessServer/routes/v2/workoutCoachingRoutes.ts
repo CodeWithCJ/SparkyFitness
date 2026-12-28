@@ -57,13 +57,13 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *       - cookieAuth: []
  *     responses:
  *       200:
- *         description: '{ adaptive_suggestions: boolean, variation_suggestions: boolean }'
+ *         description: '{ adaptive_suggestions: boolean, variation_suggestions: boolean, session_adjustments: boolean }'
  *       401:
  *         description: Unauthenticated.
  *   put:
- *     summary: Turn adaptive or variation workout suggestions on or off
+ *     summary: Turn workout suggestions on or off
  *     tags: [Exercise & Workouts]
- *     description: Owner only; a delegate acting for someone else gets 403. Only the switches sent change; the other keeps its stored value.
+ *     description: Owner only; a delegate acting for someone else gets 403. Only the switches sent change; the others keep their stored value.
  *     security:
  *       - cookieAuth: []
  *     requestBody:
@@ -77,9 +77,12 @@ function sendKnownError(res: Response, error: unknown): boolean {
  *                 type: boolean
  *               variation_suggestions:
  *                 type: boolean
+ *               session_adjustments:
+ *                 type: boolean
+ *                 description: Suggest changes to a planned workout before it starts; no effect while adaptive_suggestions is off.
  *     responses:
  *       200:
- *         description: The saved settings, { adaptive_suggestions, variation_suggestions }.
+ *         description: The saved settings, { adaptive_suggestions, variation_suggestions, session_adjustments }.
  *       400:
  *         description: Invalid body.
  *       403:
@@ -369,7 +372,7 @@ router.get('/recovery', checkPermissionMiddleware('diary'), getRecoveryHandler);
  *       Suggests replacing, shortening or skipping exercises whose main muscle is still tired and, when `minutes`
  *       is sent, shortening or skipping accessories until the workout fits. When the owner's own Recovery score is
  *       low today, they are also offered fewer sets of the rest; someone acting for them never sees that. Nothing is saved and the saved workout never changes.
- *       `available` is false when the person turned adaptive suggestions off, for timed formats (EMOM, Tabata,
+ *       `available` is false when the person turned adaptive suggestions or `session_adjustments` off, for timed formats (EMOM, Tabata,
  *       AMRAP, intervals) and for a planned session made of several plan assignments.
  *     security:
  *       - cookieAuth: []

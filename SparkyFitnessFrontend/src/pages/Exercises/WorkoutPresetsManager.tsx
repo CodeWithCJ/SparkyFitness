@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { todayInZone, type SessionAdjustmentChange } from '@workspace/shared';
+import {
+  areSessionAdjustmentsOn,
+  todayInZone,
+  type SessionAdjustmentChange,
+} from '@workspace/shared';
+import { useWorkoutCoachingSettings } from '@/hooks/Exercises/useWorkoutCoaching';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -100,6 +105,8 @@ const WorkoutPresetsManager = () => {
   const [isAddPresetDialogOpen, setIsAddPresetDialogOpen] = useState(false);
   const [isStartWorkoutDialogOpen, setIsStartWorkoutDialogOpen] =
     useState(false);
+  const { data: coachingSettings } = useWorkoutCoachingSettings();
+  const adjustmentsOn = areSessionAdjustmentsOn(coachingSettings);
   // The workout being adjusted for today, and what was accepted for it.
   const [adjusting, setAdjusting] = useState<{
     preset: WorkoutPreset;
@@ -430,7 +437,7 @@ const WorkoutPresetsManager = () => {
                   <Play className="mr-2 h-4 w-4" />
                   {t('workoutPresetsManager.startWorkout', 'Start Workout')}
                 </DropdownMenuItem>
-                {preset.exercises.length > 0 && (
+                {adjustmentsOn && preset.exercises.length > 0 && (
                   <DropdownMenuItem
                     onClick={() => setAdjusting({ preset, accepted: [] })}
                   >
@@ -506,6 +513,7 @@ const WorkoutPresetsManager = () => {
       },
     ],
     [
+      adjustmentsOn,
       t,
       exportProgram,
       isExporting,

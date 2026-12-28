@@ -10374,10 +10374,12 @@
   },
   "workoutCoaching": {
     "settingsTitle": "Adaptive workout suggestions",
-    "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).",
+    "settingsSubtitle": "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags). Also needed for suggested changes to today's workout.",
     "settingsLoadFailed": "Could not load workout coaching settings",
     "settingsSaved": "Settings saved",
     "settingsSaveFailed": "Could not save workout coaching settings",
+    "sessionAdjustmentsTitle": "Suggest changes to today's workout",
+    "sessionAdjustmentsSubtitle": "Before a planned workout, suggests swaps or fewer sets for tired muscles, upcoming runs or a short day.",
     "variationTitle": "Variation suggestions",
     "variationSubtitle": "Suggests swapping an exercise you have done in most recent workouts."
   },

@@ -26,11 +26,27 @@ export const workoutCoachingSettingsSchema = z
      * carries it, on by default.
      */
     variation_suggestions: z.boolean().optional(),
+    /**
+     * Whether changes to a planned workout are suggested before it starts. Has
+     * no effect while `adaptive_suggestions` is off. The answer always carries
+     * it, on by default; a server that leaves it out has no such switch.
+     */
+    session_adjustments: z.boolean().optional(),
   })
   .strict();
 export type WorkoutCoachingSettings = z.infer<
   typeof workoutCoachingSettingsSchema
 >;
+
+/** Whether changes to a planned workout are suggested; on until known. */
+export function areSessionAdjustmentsOn(
+  settings: WorkoutCoachingSettings | undefined
+): boolean {
+  return (
+    settings?.adaptive_suggestions !== false &&
+    settings?.session_adjustments !== false
+  );
+}
 
 /**
  * A change to the settings: only the switches sent are written, so saving one
@@ -40,6 +56,7 @@ export const workoutCoachingSettingsUpdateSchema = z
   .object({
     adaptive_suggestions: z.boolean().optional(),
     variation_suggestions: z.boolean().optional(),
+    session_adjustments: z.boolean().optional(),
   })
   .strict();
 export type WorkoutCoachingSettingsUpdate = z.infer<

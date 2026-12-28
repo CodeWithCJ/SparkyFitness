@@ -163,6 +163,7 @@ export const recoveryCorrectionsKeys = {
 };
 
 export const sessionAdjustmentKeys = {
+  all: ['sessionAdjustment'] as const,
   forRequest: (userId: string | null, request: SessionAdjustmentRequest) =>
-    ['sessionAdjustment', userId, request] as const,
+    [...sessionAdjustmentKeys.all, userId, request] as const,
 };

@@ -6,7 +6,9 @@ import type {
 } from '@workspace/shared';
 import {
   getAdaptiveSuggestionsSetting,
+  getSessionAdjustmentsSetting,
   getVariationSuggestionsSetting,
+  setSessionAdjustmentsSetting,
   setVariationSuggestionsSetting,
   getExerciseEntrySessionId,
   getSessionFeedbackRows,
@@ -168,6 +170,10 @@ export async function getWorkoutCoachingSettings(
       userId,
       authenticatedUserId
     ),
+    session_adjustments: await getSessionAdjustmentsSetting(
+      userId,
+      authenticatedUserId
+    ),
   };
 }
 
@@ -175,7 +181,7 @@ export async function updateWorkoutCoachingSettings(
   userId: string,
   settings: WorkoutCoachingSettingsUpdate
 ): Promise<WorkoutCoachingSettings> {
-  // Only a switch that is sent changes; the other keeps its stored value.
+  // Only a switch that is sent changes; the others keep their stored value.
   const adaptive =
     settings.adaptive_suggestions === undefined
       ? await getAdaptiveSuggestionsSetting(userId, userId)
@@ -190,7 +196,18 @@ export async function updateWorkoutCoachingSettings(
           userId,
           settings.variation_suggestions
         );
-  return { adaptive_suggestions: adaptive, variation_suggestions: variation };
+  const adjustments =
+    settings.session_adjustments === undefined
+      ? await getSessionAdjustmentsSetting(userId, userId)
+      : await setSessionAdjustmentsSetting(
+          userId,
+          settings.session_adjustments
+        );
+  return {
+    adaptive_suggestions: adaptive,
+    variation_suggestions: variation,
+    session_adjustments: adjustments,
+  };
 }
 
 export class WorkoutEntryNotInSessionError extends Error {

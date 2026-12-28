@@ -3,6 +3,7 @@ import {
   SettingsTargetScrollView,
 } from '../components/SettingsTarget';
 import React, { useRef } from 'react';
+import { areSessionAdjustmentsOn } from '@workspace/shared';
 import { useVariationSuggestions } from '../hooks/useVariationSuggestions';
 import { useTranslation } from 'react-i18next';
 import { View, Platform } from 'react-native';
@@ -35,6 +36,7 @@ import {
   saveWorkoutCoachingSettings,
 } from '../services/api/workoutCoachingApi';
 import {
+  sessionAdjustmentRootQueryKey,
   workoutCoachingSettingsQueryKey,
   workoutSuggestionsQueryKeyRoot,
 } from '../hooks/queryKeys';
@@ -64,6 +66,9 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
         queryClient.setQueryData(workoutCoachingSettingsQueryKey, saved);
         queryClient.invalidateQueries({
           queryKey: workoutSuggestionsQueryKeyRoot,
+        });
+        queryClient.invalidateQueries({
+          queryKey: sessionAdjustmentRootQueryKey,
         });
       },
     });
@@ -487,7 +492,7 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
             })}
             subtitle={t('workoutSettings.adaptiveCoachingSubtitle', {
               defaultValue:
-                'Adapts upcoming sets and exercise suggestions based on your logged session feedback.',
+                "Adapts upcoming sets and exercise suggestions based on your logged session feedback. Also needed for suggested changes to today's workout.",
             })}
             subtitleNumberOfLines={0}
             rightAccessory={
@@ -507,6 +512,36 @@ const WorkoutSettingsScreen: React.FC<WorkoutSettingsScreenProps> = ({
             }
           />
         </SettingsTarget>
+
+        {/* Left out for a server that has no such switch. */}
+        {coachingSettings?.session_adjustments !== undefined && (
+          <SettingsTarget id="sessionAdjustments" spaced>
+            <SettingsRow
+              title={t('workoutSettings.sessionAdjustments', {
+                defaultValue: "Suggest changes to today's workout",
+              })}
+              subtitle={t('workoutSettings.sessionAdjustmentsSubtitle', {
+                defaultValue:
+                  'Before a planned workout, suggests swaps or fewer sets for tired muscles, upcoming runs or a short day.',
+              })}
+              subtitleNumberOfLines={0}
+              rightAccessory={
+                <Switch
+                  value={areSessionAdjustmentsOn(coachingSettings)}
+                  disabled={
+                    isUpdatingCoaching || !coachingSettings.adaptive_suggestions
+                  }
+                  onValueChange={(value) =>
+                    updateCoachingSettings({ session_adjustments: value })
+                  }
+                  accessibilityLabel={t('workoutSettings.sessionAdjustments', {
+                    defaultValue: "Suggest changes to today's workout",
+                  })}
+                />
+              }
+            />
+          </SettingsTarget>
+        )}
 
         <SettingsTarget id="variations" spaced>
           <SettingsRow

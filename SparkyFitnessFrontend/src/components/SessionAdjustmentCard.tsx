@@ -95,10 +95,11 @@ const SessionAdjustmentCard = ({
     onAcceptedChange([]);
   };
 
-  // Another time keeps the picker up while its suggestions load.
-  if (!choosingTime && !data?.available) return null;
-
   const isAccepted = accepted.length > 0;
+  // Another time keeps the picker up while its suggestions load, and accepted
+  // changes stay in view: the workout still starts with them.
+  if (!choosingTime && !isAccepted && !data?.available) return null;
+
   const shown = isAccepted ? accepted : dismissed ? [] : (data?.changes ?? []);
 
   return (

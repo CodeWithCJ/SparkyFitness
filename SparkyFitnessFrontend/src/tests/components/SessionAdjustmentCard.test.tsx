@@ -185,4 +185,14 @@ describe('SessionAdjustmentCard', () => {
     rerender(<Host />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('keeps accepted changes in view when suggestions become unavailable', () => {
+    answer();
+    const { rerender } = render(<Host />);
+    fireEvent.click(screen.getByText('Use this'));
+    answer({ available: false, changes: [] });
+    rerender(<Host />);
+    expect(screen.getByText('Changed for this workout')).toBeInTheDocument();
+    expect(screen.getAllByText('Undo')).toHaveLength(2);
+  });
 });

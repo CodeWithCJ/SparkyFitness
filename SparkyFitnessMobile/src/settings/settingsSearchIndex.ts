@@ -1693,6 +1693,18 @@ export function buildSettingsSearchIndex(
       settingId: 'adaptiveCoaching',
     },
     {
+      id: 'sessionAdjustments',
+      title: t('workoutSettings.sessionAdjustments', {
+        defaultValue: "Suggest changes to today's workout",
+      }),
+      path: t('settings.rows.workout', { defaultValue: 'Workout' }),
+      keywords: t('settings.search.keywords.sessionAdjustments', {
+        defaultValue: 'recovery tired muscles short on time',
+      }),
+      route: 'WorkoutSettings',
+      settingId: 'sessionAdjustments',
+    },
+    {
       id: 'variations',
       title: t('workoutSettings.variationSuggestions', {
         defaultValue: 'Variation suggestions',

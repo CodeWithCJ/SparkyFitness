@@ -16,3 +16,13 @@ ALTER TABLE exercise_entries
 
 COMMENT ON COLUMN exercise_entries.planned_set_count IS
   'Working sets planned before the exercise was shortened on purpose; NULL when it was not.';
+
+-- The switch for "Suggested for today" on a planned workout. On by default, so
+-- nothing changes for anyone who does not touch it. The existing owner policy
+-- on user_preferences covers it.
+
+ALTER TABLE user_preferences
+  ADD COLUMN IF NOT EXISTS session_adjustments_enabled boolean NOT NULL DEFAULT TRUE;
+
+COMMENT ON COLUMN user_preferences.session_adjustments_enabled IS
+  'Suggest changes to a planned workout before it starts; also off while adaptive_workout_suggestions is off.';

@@ -25,7 +25,10 @@ import {
   type PerformedExerciseRow,
 } from '../models/sessionAdjustmentRepository.js';
 import { log } from '../config/logging.js';
-import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackRepository.js';
+import {
+  getAdaptiveSuggestionsSetting,
+  getSessionAdjustmentsSetting,
+} from '../models/workoutFeedbackRepository.js';
 import workoutPlanTemplateRepository from '../models/workoutPlanTemplateRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -188,8 +191,9 @@ export async function getSessionAdjustment(
   }
   if (presetId === null) return NOT_ADJUSTABLE;
 
-  const [enabled, preset, ...otherPresets] = await Promise.all([
+  const [adaptive, adjustments, preset, ...otherPresets] = await Promise.all([
     getAdaptiveSuggestionsSetting(userId, authenticatedUserId),
+    getSessionAdjustmentsSetting(userId, authenticatedUserId),
     ...[presetId, ...planPresetIds.filter((id) => id !== presetId)].map(
       (id) =>
         workoutPresetRepository.getWorkoutPresetById(id, userId) as Promise<
@@ -199,7 +203,8 @@ export async function getSessionAdjustment(
   ]);
   if (!preset) throw new PlannedWorkoutNotFoundError();
   if (
-    !enabled ||
+    !adaptive ||
+    !adjustments ||
     (preset.workout_format ?? 'standard') !== 'standard' ||
     preset.exercises.length === 0
   ) {

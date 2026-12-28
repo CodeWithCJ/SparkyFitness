@@ -10,7 +10,10 @@ import {
   getPlannedSessionContext,
   type PerformedExerciseRow,
 } from '../models/sessionAdjustmentRepository.js';
-import { getAdaptiveSuggestionsSetting } from '../models/workoutFeedbackRepository.js';
+import {
+  getAdaptiveSuggestionsSetting,
+  getSessionAdjustmentsSetting,
+} from '../models/workoutFeedbackRepository.js';
 import workoutPresetRepository from '../models/workoutPresetRepository.js';
 import { loadMuscleRecovery } from '../services/muscleRecoveryService.js';
 import { buildFitnessFatigue } from '../services/reportService.js';
@@ -23,6 +26,7 @@ import {
 vi.mock('../models/sessionAdjustmentRepository.js');
 vi.mock('../models/workoutFeedbackRepository.js', () => ({
   getAdaptiveSuggestionsSetting: vi.fn(),
+  getSessionAdjustmentsSetting: vi.fn(),
 }));
 vi.mock('../models/workoutPlanTemplateRepository.js', () => ({ default: {} }));
 vi.mock('../models/workoutPresetRepository.js', () => ({
@@ -130,6 +134,7 @@ describe('getSessionAdjustment', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(true);
+    vi.mocked(getSessionAdjustmentsSetting).mockResolvedValue(true);
     vi.mocked(getPlannedSessionContext).mockResolvedValue({
       workout_preset_id: 1,
       session_assignments: 1,
@@ -304,6 +309,10 @@ describe('getSessionAdjustment', () => {
     [
       'the setting is off',
       () => vi.mocked(getAdaptiveSuggestionsSetting).mockResolvedValue(false),
+    ],
+    [
+      'only these suggestions are off',
+      () => vi.mocked(getSessionAdjustmentsSetting).mockResolvedValue(false),
     ],
     [
       'the session has several assignments',

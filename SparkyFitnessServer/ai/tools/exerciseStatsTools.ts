@@ -347,7 +347,7 @@ function formatSessionAdjustment(
 ): string {
   if (!adjustment) return 'No planned workout for today.';
   if (!adjustment.available) {
-    return 'This workout is not adjusted: suggestions are off, it is a timed format, or the session is made of several plan entries.';
+    return 'This workout is not adjusted: these suggestions are turned off in the workout settings, it is a timed format, or the session is made of several plan entries.';
   }
   const lines = adjustment.changes.map((change) => {
     const reason =

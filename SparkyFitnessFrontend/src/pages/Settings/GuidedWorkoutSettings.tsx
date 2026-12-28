@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Volume2 } from 'lucide-react';
 import {
+  areSessionAdjustmentsOn,
   GUIDED_COUNTDOWN_MAX_SEC,
   GUIDED_COUNTDOWN_MIN_SEC,
   GUIDED_SPEECH_RATE_MAX,
@@ -251,7 +252,7 @@ export const GuidedWorkoutSettings = () => {
             <p className="text-sm text-muted-foreground">
               {t(
                 'workoutCoaching.settingsSubtitle',
-                'Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags).'
+                "Adapts upcoming sets and exercise suggestions based on your logged session feedback (difficulty, pain flags). Also needed for suggested changes to today's workout."
               )}
             </p>
           </div>
@@ -261,6 +262,35 @@ export const GuidedWorkoutSettings = () => {
             disabled={coachingLoading || isUpdatingCoaching}
             onCheckedChange={(checked) =>
               updateCoachingSettings({ adaptive_suggestions: checked })
+            }
+          />
+        </div>
+
+        <div className="flex items-start justify-between gap-4 pt-4 border-t">
+          <div className="space-y-1">
+            <Label htmlFor="session-adjustments-enabled">
+              {t(
+                'workoutCoaching.sessionAdjustmentsTitle',
+                "Suggest changes to today's workout"
+              )}
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              {t(
+                'workoutCoaching.sessionAdjustmentsSubtitle',
+                'Before a planned workout, suggests swaps or fewer sets for tired muscles, upcoming runs or a short day.'
+              )}
+            </p>
+          </div>
+          <Switch
+            id="session-adjustments-enabled"
+            checked={areSessionAdjustmentsOn(coachingSettings)}
+            disabled={
+              coachingLoading ||
+              isUpdatingCoaching ||
+              coachingSettings?.adaptive_suggestions === false
+            }
+            onCheckedChange={(checked) =>
+              updateCoachingSettings({ session_adjustments: checked })
             }
           />
         </div>
