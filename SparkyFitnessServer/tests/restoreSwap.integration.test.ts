@@ -799,7 +799,7 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     fs.rmSync(retired, { recursive: true });
   });
 
-  it('leaves nothing under the staged name when removing it is cut short', async () => {
+  it('counts the move as done and leaves nothing under the staged name when removing it is cut short', async () => {
     await resetLive();
     const staged = fs.mkdtempSync(path.join(root, 'staged-'));
     const retired = path.join(root, `retired-${Date.now()}`);
@@ -815,9 +815,8 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
         throw new Error('stopped');
       });
     try {
-      await expect(
-        backupService.swapUploads(staged, retired, async () => true)
-      ).rejects.toThrow('stopped');
+      // Done all the same: the restored uploads are in.
+      await backupService.swapUploads(staged, retired, async () => true);
     } finally {
       rm.mockRestore();
     }

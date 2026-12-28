@@ -1116,7 +1116,12 @@ async function swapUploads(
     `${UPLOADS_STAGING_PREFIX}done-${randomBytes(6).toString('hex')}`
   );
   await fsp.rename(staged, done);
-  await fsp.rm(done, { recursive: true, force: true });
+  // The move is done by now; what is left is only the empty folder.
+  await fsp
+    .rm(done, { recursive: true, force: true })
+    .catch((error: unknown) =>
+      log('warn', `Could not remove ${done}; a later restore does:`, error)
+    );
 }
 
 async function pathExists(file: string): Promise<boolean> {
