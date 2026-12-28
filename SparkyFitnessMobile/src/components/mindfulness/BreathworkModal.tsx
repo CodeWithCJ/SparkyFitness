@@ -219,7 +219,10 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
           text: t('common.delete', { defaultValue: 'Delete' }),
           style: 'destructive',
           onPress: () => {
-            deletePattern(id).then(() => setChoice('box'), showError);
+            deletePattern(id).then(
+              () => setChoice((current) => (current === id ? 'box' : current)),
+              showError
+            );
           },
         },
       ]
@@ -237,7 +240,8 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
       label: t('mindfulness.breathwork.customName', { defaultValue: 'Custom' }),
     },
   ];
-  const isPicking = !isActive && elapsedSeconds === 0;
+  // A run that has started is frozen, so its pattern is not picked again.
+  const isPicking = !isActive && elapsedSeconds === 0 && runPattern === null;
 
   const formatMinutesSeconds = (sec: number) => {
     const m = Math.floor(sec / 60);
