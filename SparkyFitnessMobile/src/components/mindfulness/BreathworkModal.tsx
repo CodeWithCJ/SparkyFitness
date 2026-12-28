@@ -1,12 +1,13 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Modal,
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  ScrollView,
+  Alert,
 } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -16,60 +17,37 @@ import Animated, {
 import * as Haptics from 'expo-haptics';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
+import {
+  advanceBreath,
+  BUILTIN_BREATHING_PATTERN_KEYS,
+  CUSTOM_BREATHING_PATTERN_KEY,
+  formatBreathTiming,
+  isBuiltinBreathingPatternKey,
+  resolveBreathingPattern,
+  startBreath,
+  type BreathTiming,
+  type ResolvedBreathingPattern,
+  type SessionBreathPattern,
+} from '@workspace/shared';
 import FullScreenModalBody from '../FullScreenModalBody';
 import Icon from '../Icon';
+import { CustomBreathForm } from './CustomBreathForm';
+import { useBreathingPatterns } from '../../hooks/useBreathingPatterns';
 import { useSaveOncePerRun } from '../../hooks/useSaveOncePerRun';
-
-type ProtocolKey = 'box' | 'relax' | 'coherence';
-
-interface ProtocolConfig {
-  name: string;
-  descriptionKey: string;
-  defaultDescription: string;
-  inhale: number;
-  holdIn: number;
-  exhale: number;
-  holdOut: number;
-}
-
-const PROTOCOLS: Record<ProtocolKey, ProtocolConfig> = {
-  box: {
-    name: 'Box Breathing',
-    descriptionKey: 'mindfulness.breathwork.boxDescription',
-    defaultDescription: '4-4-4-4 • Focus & Calm',
-    inhale: 4,
-    holdIn: 4,
-    exhale: 4,
-    holdOut: 4,
-  },
-  relax: {
-    name: '4-7-8 Relax',
-    descriptionKey: 'mindfulness.breathwork.relaxDescription',
-    defaultDescription: 'Deep calm & sleep prep',
-    inhale: 4,
-    holdIn: 7,
-    exhale: 8,
-    holdOut: 0,
-  },
-  coherence: {
-    name: 'Coherence',
-    descriptionKey: 'mindfulness.breathwork.coherenceDescription',
-    defaultDescription: '5-5 • Balance & HR drop',
-    inhale: 5,
-    holdIn: 0,
-    exhale: 5,
-    holdOut: 0,
-  },
-};
-
-type BreathPhase = 'inhale' | 'holdIn' | 'exhale' | 'holdOut';
+import {
+  breathingPatternName,
+  breathPhasePrompt,
+  builtinPatternDescription,
+  builtinPatternName,
+} from '../../utils/breathingPatterns';
 
 interface BreathworkModalProps {
   visible: boolean;
   onClose: () => void;
   onSave: (
     durationSeconds: number,
-    sessionType: string
+    sessionType: string,
+    breathPattern: SessionBreathPattern
   ) => void | Promise<unknown>;
 }
 
@@ -80,20 +58,35 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
 }) => {
   const { t } = useTranslation();
   const [textPrimary] = useCSSVariable(['--color-text-primary']) as [string];
-  const [protocolKey, setProtocolKey] = useState<ProtocolKey>('box');
+  const { patterns, canSave, savePattern, deletePattern, isSaving } =
+    useBreathingPatterns({ enabled: visible });
+
+  // A built-in pattern's key, a saved pattern's id, or `custom`.
+  const [choice, setChoice] = useState<string>('box');
+  const [customTiming, setCustomTiming] = useState<BreathTiming>({
+    inhale: 4,
+    hold_in: 0,
+    exhale: 6,
+    hold_out: 0,
+  });
+  const [customName, setCustomName] = useState('');
+  const isCustom = choice === CUSTOM_BREATHING_PATTERN_KEY;
+  const savedPattern = patterns.find(({ id }) => id === choice);
+
+  // The pattern of the run in progress, held so nothing can change it midway.
+  const [runPattern, setRunPattern] = useState<ResolvedBreathingPattern | null>(
+    null
+  );
+  const pattern =
+    runPattern ?? resolveBreathingPattern(choice, patterns, customTiming);
+
   const [isActive, setIsActive] = useState(false);
-  const [phase, setPhase] = useState<BreathPhase>('inhale');
-  const [phaseCountdown, setPhaseCountdown] = useState(4);
+  const [breath, setBreath] = useState(() => startBreath(pattern));
+  const { phase } = breath;
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [cyclesCompleted, setCyclesCompleted] = useState(0);
 
   const scale = useSharedValue(1);
   const opacity = useSharedValue(0.7);
-
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const protocol = PROTOCOLS[protocolKey];
 
   const triggerHaptic = useCallback((style: Haptics.ImpactFeedbackStyle) => {
     try {
@@ -103,19 +96,15 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
     }
   }, []);
 
-  const resetState = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
+  const resetState = () => {
     setIsActive(false);
-    setPhase('inhale');
-    setPhaseCountdown(protocol.inhale);
+    setRunPattern(null);
     setElapsedSeconds(0);
-    setCyclesCompleted(0);
-  }, [protocol.inhale]);
+  };
 
   // Declarative animation driven by breathing phase
   useEffect(() => {
-    if (!isActive) {
+    if (!isActive || !runPattern) {
       scale.value = withTiming(1, { duration: 300 });
       opacity.value = withTiming(0.7, { duration: 300 });
       return;
@@ -123,85 +112,37 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
 
     if (phase === 'inhale') {
       scale.value = withTiming(1.6, {
-        duration: protocol.inhale * 1000,
+        duration: runPattern.inhale * 1000,
         easing: Easing.inOut(Easing.ease),
       });
-      opacity.value = withTiming(1, { duration: protocol.inhale * 1000 });
+      opacity.value = withTiming(1, { duration: runPattern.inhale * 1000 });
       triggerHaptic(Haptics.ImpactFeedbackStyle.Heavy);
     } else if (phase === 'exhale') {
       scale.value = withTiming(1, {
-        duration: protocol.exhale * 1000,
+        duration: runPattern.exhale * 1000,
         easing: Easing.inOut(Easing.ease),
       });
-      opacity.value = withTiming(0.6, { duration: protocol.exhale * 1000 });
+      opacity.value = withTiming(0.6, { duration: runPattern.exhale * 1000 });
       triggerHaptic(Haptics.ImpactFeedbackStyle.Medium);
     } else {
       triggerHaptic(Haptics.ImpactFeedbackStyle.Light);
     }
-  }, [phase, isActive, protocol, triggerHaptic, scale, opacity]);
+  }, [phase, isActive, runPattern, triggerHaptic, scale, opacity]);
 
   useEffect(() => {
-    if (!isActive) return;
-
-    elapsedTimerRef.current = setInterval(() => {
+    if (!isActive || !runPattern) return;
+    const timer = setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
+      setBreath((prev) => advanceBreath(runPattern, prev));
     }, 1000);
-
-    return () => {
-      if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
-    };
-  }, [isActive]);
-
-  const advancePhase = useCallback(() => {
-    if (phase === 'inhale') {
-      if (protocol.holdIn > 0) {
-        setPhase('holdIn');
-        setPhaseCountdown(protocol.holdIn);
-      } else {
-        setPhase('exhale');
-        setPhaseCountdown(protocol.exhale);
-      }
-    } else if (phase === 'holdIn') {
-      setPhase('exhale');
-      setPhaseCountdown(protocol.exhale);
-    } else if (phase === 'exhale') {
-      if (protocol.holdOut > 0) {
-        setPhase('holdOut');
-        setPhaseCountdown(protocol.holdOut);
-      } else {
-        setCyclesCompleted((prev) => prev + 1);
-        setPhase('inhale');
-        setPhaseCountdown(protocol.inhale);
-      }
-    } else if (phase === 'holdOut') {
-      setCyclesCompleted((prev) => prev + 1);
-      setPhase('inhale');
-      setPhaseCountdown(protocol.inhale);
-    }
-  }, [phase, protocol]);
-
-  useEffect(() => {
-    if (!isActive) return;
-
-    timerRef.current = setInterval(() => {
-      setPhaseCountdown((prev) => {
-        if (prev <= 1) {
-          advancePhase();
-          return 1;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isActive, advancePhase]);
+    return () => clearInterval(timer);
+  }, [isActive, runPattern]);
 
   const startSession = () => {
+    setRunPattern(pattern);
+    // Resuming begins a new breath and keeps the ones already counted.
+    setBreath((prev) => startBreath(pattern, runPattern ? prev.cycles : 0));
     setIsActive(true);
-    setPhase('inhale');
-    setPhaseCountdown(protocol.inhale);
   };
 
   const pauseSession = () => {
@@ -213,7 +154,7 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
   const saveRunOnce = useSaveOncePerRun(canFinish);
   const handleFinish = () =>
     saveRunOnce(
-      () => onSave(elapsedSeconds, 'breathwork'),
+      () => onSave(elapsedSeconds, 'breathwork', pattern),
       () => {
         resetState();
         onClose();
@@ -230,39 +171,82 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
     opacity: opacity.value,
   }));
 
-  const getPhaseText = () => {
-    switch (phase) {
-      case 'inhale':
-        return t('mindfulness.breathwork.inhale', { defaultValue: 'Inhale' });
-      case 'holdIn':
-      case 'holdOut':
-        return t('mindfulness.breathwork.hold', { defaultValue: 'Hold' });
-      case 'exhale':
-        return t('mindfulness.breathwork.exhale', { defaultValue: 'Exhale' });
+  // An alert, since a toast would show behind this full-screen modal.
+  const showError = () =>
+    Alert.alert(
+      t('common.error', { defaultValue: 'Error' }),
+      t('common.tryAgain', { defaultValue: 'Please try again.' })
+    );
+
+  const handleSavePattern = async () => {
+    try {
+      const saved = await savePattern({
+        name: customName.trim(),
+        ...customTiming,
+      });
+      // Null: another account took over while it saved, so it is not theirs.
+      if (saved) setChoice(saved.id);
+    } catch {
+      showError();
     }
   };
+
+  const handleEditSaved = () => {
+    if (!savedPattern) return;
+    const { name, inhale, hold_in, exhale, hold_out } = savedPattern;
+    setCustomTiming({ inhale, hold_in, exhale, hold_out });
+    setCustomName(name);
+    setChoice(CUSTOM_BREATHING_PATTERN_KEY);
+  };
+
+  const handleDeleteSaved = () => {
+    if (!savedPattern) return;
+    const { id, name } = savedPattern;
+    Alert.alert(
+      t('mindfulness.breathwork.deletePatternTitle', {
+        name,
+        defaultValue: 'Delete “{{name}}”?',
+      }),
+      t('mindfulness.breathwork.deletePatternDescription', {
+        defaultValue: 'Sessions you already logged with it stay as they are.',
+      }),
+      [
+        {
+          text: t('common.cancel', { defaultValue: 'Cancel' }),
+          style: 'cancel',
+        },
+        {
+          text: t('common.delete', { defaultValue: 'Delete' }),
+          style: 'destructive',
+          onPress: () => {
+            deletePattern(id).then(
+              () => setChoice((current) => (current === id ? 'box' : current)),
+              showError
+            );
+          },
+        },
+      ]
+    );
+  };
+
+  const choices = [
+    ...BUILTIN_BREATHING_PATTERN_KEYS.map((key) => ({
+      id: key as string,
+      label: builtinPatternName(key, t),
+    })),
+    ...patterns.map(({ id, name }) => ({ id, label: name })),
+    {
+      id: CUSTOM_BREATHING_PATTERN_KEY,
+      label: t('mindfulness.breathwork.customName', { defaultValue: 'Custom' }),
+    },
+  ];
+  // A run that has started is frozen, so its pattern is not picked again.
+  const isPicking = !isActive && elapsedSeconds === 0 && runPattern === null;
 
   const formatMinutesSeconds = (sec: number) => {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${m}:${s < 10 ? '0' : ''}${s}`;
-  };
-
-  const getProtocolDescription = (key: ProtocolKey) => {
-    switch (key) {
-      case 'box':
-        return t('mindfulness.breathwork.boxDescription', {
-          defaultValue: '4-4-4-4 • Focus & Calm',
-        });
-      case 'relax':
-        return t('mindfulness.breathwork.relaxDescription', {
-          defaultValue: 'Deep calm & sleep prep',
-        });
-      case 'coherence':
-        return t('mindfulness.breathwork.coherenceDescription', {
-          defaultValue: '5-5 • Balance & HR drop',
-        });
-    }
   };
 
   return (
@@ -276,14 +260,17 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
       <FullScreenModalBody className="justify-between px-6">
         {/* Header */}
         <View className="flex-row justify-between items-center">
-          <View>
+          <View className="flex-1 mr-3">
             <Text className="text-text-primary text-xl font-bold">
               {t('mindfulness.breathwork.title', {
                 defaultValue: 'Breathwork',
               })}
             </Text>
             <Text className="text-text-secondary text-xs mt-0.5">
-              {protocol.name} • {getProtocolDescription(protocolKey)}
+              {breathingPatternName(pattern, t)} •{' '}
+              {isBuiltinBreathingPatternKey(pattern.key)
+                ? builtinPatternDescription(pattern.key, t)
+                : formatBreathTiming(pattern)}
             </Text>
           </View>
           <TouchableOpacity
@@ -297,39 +284,86 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
         </View>
 
         {/* Scrolls in a short landscape window, so the actions stay reachable. */}
-        <ScrollView
+        <KeyboardAwareScrollView
           className="flex-1"
+          keyboardShouldPersistTaps="handled"
+          bottomOffset={16}
           contentContainerClassName="flex-grow justify-center"
           showsVerticalScrollIndicator={false}
         >
-          {/* Protocol Selector (only when not active) */}
-          {!isActive && elapsedSeconds === 0 && (
-            <View className="flex-row justify-center gap-2 my-2">
-              {(Object.keys(PROTOCOLS) as ProtocolKey[]).map((key) => {
-                const isSelected = key === protocolKey;
+          {/* Pattern picker (only before a run) */}
+          {isPicking && (
+            <View className="flex-row flex-wrap justify-center gap-2 my-2">
+              {choices.map(({ id, label }) => {
+                const isSelected = id === choice;
                 return (
                   <TouchableOpacity
-                    key={key}
-                    onPress={() => setProtocolKey(key)}
-                    className={`px-3 py-1.5 rounded-full border ${
+                    key={id}
+                    onPress={() => setChoice(id)}
+                    className={`max-w-full px-3 py-1.5 rounded-full border ${
                       isSelected
                         ? 'bg-blue-500/20 border-blue-500'
                         : 'bg-surface border-border-subtle'
                     }`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                   >
                     <Text
+                      numberOfLines={1}
                       className={`text-xs font-semibold ${
                         isSelected
                           ? 'text-blue-600 dark:text-blue-400'
                           : 'text-text-secondary'
                       }`}
                     >
-                      {PROTOCOLS[key].name}
+                      {label}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
+          )}
+
+          {isPicking && savedPattern && (
+            <View className="flex-row justify-center gap-6">
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleEditSaved}
+                className="flex-row items-center gap-1.5 p-2"
+                accessibilityRole="button"
+              >
+                <Icon name="pencil" size={14} color={textPrimary} />
+                <Text className="text-text-primary text-sm">
+                  {t('mindfulness.breathwork.editPattern', {
+                    defaultValue: 'Edit pattern',
+                  })}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={handleDeleteSaved}
+                className="flex-row items-center gap-1.5 p-2"
+                accessibilityRole="button"
+              >
+                <Icon name="trash" size={14} color="#EF4444" />
+                <Text className="text-red-500 text-sm">
+                  {t('mindfulness.breathwork.deletePattern', {
+                    defaultValue: 'Delete pattern',
+                  })}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {isPicking && isCustom && (
+            <CustomBreathForm
+              timing={customTiming}
+              onChangeTiming={setCustomTiming}
+              name={customName}
+              onChangeName={setCustomName}
+              onSave={canSave ? handleSavePattern : undefined}
+              isSaving={isSaving}
+            />
           )}
 
           {/* Central Animated Breathing Bubble */}
@@ -343,14 +377,14 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
             <View className="absolute items-center">
               <Text className="text-text-primary text-3xl font-extrabold tracking-wider">
                 {isActive
-                  ? getPhaseText()
+                  ? breathPhasePrompt(phase, t)
                   : t('mindfulness.breathwork.ready', {
                       defaultValue: 'Ready',
                     })}
               </Text>
               {isActive && (
                 <Text className="text-blue-600 dark:text-blue-400 text-4xl font-bold mt-2">
-                  {phaseCountdown}
+                  {breath.secondsLeft}
                 </Text>
               )}
             </View>
@@ -371,11 +405,11 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
                 {t('mindfulness.breathwork.cycles', { defaultValue: 'Cycles' })}
               </Text>
               <Text className="text-text-primary text-base font-semibold mt-0.5">
-                {cyclesCompleted}
+                {runPattern ? breath.cycles : 0}
               </Text>
             </View>
           </View>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* Actions */}
         <View className="flex-row gap-3 mt-4">

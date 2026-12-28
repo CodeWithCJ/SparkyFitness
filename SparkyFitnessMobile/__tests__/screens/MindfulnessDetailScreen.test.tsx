@@ -8,6 +8,10 @@ import {
 } from '../../src/hooks/useMindfulness';
 import { initializeI18n } from '../../src/localization/i18n';
 
+jest.mock('../../src/hooks/useBreathingPatterns', () => ({
+  useBreathingPatterns: () => ({ patterns: [], canSave: false }),
+}));
+
 jest.mock('../../src/hooks/useMindfulness', () => ({
   useMindfulnessDay: jest.fn(),
   useMindfulnessMutations: jest.fn(),

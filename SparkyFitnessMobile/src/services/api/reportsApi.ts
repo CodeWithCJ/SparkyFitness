@@ -124,7 +124,10 @@ export type MorningRecoveryDay = Pick<
   'date' | 'score' | 'nightInputs'
 > &
   Partial<
-    Pick<RecoveryRow, 'source' | 'status' | 'missing' | 'referenceNights'>
+    Pick<
+      RecoveryRow,
+      'source' | 'status' | 'missing' | 'referenceNights' | 'skinTempDeviationC'
+    >
   > & {
     morning: Pick<Morning, 'state' | 'score' | 'fixedAt'> & {
       point?: Partial<

@@ -44,7 +44,7 @@ it('keeps only matching and unambiguous in-night wrist values', async () => {
     focus: 2,
   };
   query.mockResolvedValueOnce({
-    rows: [base, { ...base, source: 'Garmin' }],
+    rows: [base, { ...base, source: 'Garmin', skin_temp_deviation: 0.5 }],
   });
   query.mockResolvedValueOnce({
     rows: [
@@ -86,7 +86,10 @@ it('keeps only matching and unambiguous in-night wrist values', async () => {
     wrist: 35.4,
     energy: 4,
   });
+  expect(result[0]).not.toHaveProperty('skinTempDeviationC');
+  // Garmin's difference is never taken for a temperature.
   expect(result[1]?.wrist).toBeNull();
+  expect(result[1]?.skinTempDeviationC).toBe(0.5);
   expect(release).toHaveBeenCalledOnce();
 });
 
