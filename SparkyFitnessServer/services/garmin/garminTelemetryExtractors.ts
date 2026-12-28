@@ -8,6 +8,8 @@
 // logic only exists once — the "rule of two" in AGENTS.md applies here since this is
 // already the third caller if you count both processor paths as one.
 
+import { lapTypeFromProvider, type LapType } from '@workspace/shared';
+
 export type UnknownRecord = Record<string, unknown>;
 
 export function asRecord(val: unknown): UnknownRecord | null {
@@ -120,6 +122,8 @@ export interface ExtractedLap {
   elevation_loss_meters: number | null;
   moving_time_seconds: number | null;
   avg_moving_speed_mps: number | null;
+  /** Warm-up, active, recovery, ...; null when Garmin did not say. */
+  lap_type: LapType | null;
   /** epoch ms, used only for windowing laps to the right exercise entry; not persisted */
   startMs: number;
   /** epoch ms, used only for windowing laps to the right exercise entry; not persisted */
@@ -228,6 +232,7 @@ export function extractGarminLaps(payload: UnknownRecord): ExtractedLap[] {
           'avg_moving_speed_mps',
           'averageMovingSpeed',
         ]),
+        lap_type: lapTypeFromProvider(lap.lap_type ?? lap.intensityType),
         startMs: startTime.getTime(),
         endMs: endTime.getTime(),
       },

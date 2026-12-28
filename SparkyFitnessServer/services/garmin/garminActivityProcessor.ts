@@ -19,6 +19,10 @@ import { upsertSamplesByDay } from '../healthMetricSampleWriter.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { getOrCreateGarminExercise } from './garminExerciseMapper.js';
 import {
+  completeRunProgramFromGarmin,
+  type NewGarminActivity,
+} from './garminRunProgramCompletion.js';
+import {
   extractGarminLaps,
   extractGarminGpsPoints,
   calibrateIndoorTelemetry,
@@ -139,6 +143,8 @@ export interface GarminSyncWrites {
     entryId: string;
     readings: Array<{ t: string; bpm: number }>;
   }>;
+  /** Activities stored for the first time, to tick off program workouts. */
+  newActivities?: NewGarminActivity[];
 }
 
 const GARMIN_SOURCE = 'garmin';
@@ -392,6 +398,7 @@ export async function processActivitiesAndWorkouts(
     entryIds: [],
     sessionIds: [],
     heartRateSeries: [],
+    newActivities: [],
   };
   try {
     await client.query('BEGIN');
@@ -486,6 +493,11 @@ export async function processActivitiesAndWorkouts(
   }
 
   await storeIndoorHeartRateSeries(userId, writes.heartRateSeries ?? []);
+  await completeRunProgramFromGarmin(
+    userId,
+    writes.newActivities ?? [],
+    todayInZone(timezone)
+  );
 
   // Workout definitions are library rows written outside the transaction, so
   // a failure here must not roll back the activities committed above. Each
@@ -1281,7 +1293,7 @@ export async function processGarminSimpleActivity(
     ...telemetryFields,
     sets: extractedSets,
   };
-  const { entry: newEntry } =
+  const { entry: newEntry, operation } =
     await exerciseEntryRepository._createExerciseEntryWithClient(
       client,
       userId,
@@ -1290,6 +1302,15 @@ export async function processGarminSimpleActivity(
       GARMIN_SOURCE
     );
   writes?.entryIds.push(newEntry.id);
+  if (operation === 'created' && activity.activityName) {
+    writes?.newActivities?.push({
+      entryId: String(newEntry.id),
+      name: activity.activityName,
+      day: entryDate,
+      startedAt: activity.startTimeLocal ?? entryDate,
+      minutes: activity.duration || 0,
+    });
+  }
   await replaceGarminActivityDetail(
     client,
     userId,

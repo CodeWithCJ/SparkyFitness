@@ -61,6 +61,11 @@ vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
     .mockResolvedValue({ id: 'exercise-1', name: 'running' }),
 }));
 
+vi.mock('../services/garmin/garminRunProgramCompletion.js', () => ({
+  completeRunProgramFromGarmin: vi.fn(),
+}));
+
+import { completeRunProgramFromGarmin } from '../services/garmin/garminRunProgramCompletion.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
@@ -387,5 +392,39 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
       workoutPresetRepository.addExerciseToWorkoutPreset
     ).toHaveBeenCalledTimes(1);
     expect(result).toEqual({ processedEntries: 2, failedDefinitions: 1 });
+  });
+});
+
+describe('run program completion', () => {
+  const offered = () =>
+    vi.mocked(completeRunProgramFromGarmin).mock.calls[0]?.[1];
+  const sync = () =>
+    processActivitiesAndWorkouts(
+      UID,
+      { activities: [simpleActivity] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+  it('offers an activity stored for the first time', async () => {
+    await sync();
+    expect(offered()).toEqual([
+      {
+        entryId: 'entry-1',
+        name: 'Morning Run',
+        day: '2026-08-01',
+        startedAt: '2026-08-01T07:00:00.0',
+        minutes: 0,
+      },
+    ]);
+  });
+
+  it('does not offer a re-synced activity again', async () => {
+    vi.mocked(
+      exerciseEntryRepository._createExerciseEntryWithClient
+    ).mockResolvedValue({ entry: { id: 'entry-1' }, operation: 'updated' });
+    await sync();
+    expect(offered()).toEqual([]);
   });
 });

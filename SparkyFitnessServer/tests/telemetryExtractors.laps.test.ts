@@ -369,3 +369,22 @@ describe('findGroupForTimestamp', () => {
     expect(findGroupForTimestamp(largeGroups, 20100)?.id).toBe('20');
   });
 });
+
+describe('Garmin lap kind', () => {
+  it.each([
+    ['WARMUP', 'warmup'],
+    ['ACTIVE', 'active'],
+    ['INTERVAL', 'active'],
+    ['RECOVERY', 'recovery'],
+    ['REST', 'rest'],
+    ['COOLDOWN', 'cooldown'],
+    ['cooldown', 'cooldown'],
+    ['OTHER', null],
+    [undefined, null],
+  ])('stores %s as %s', (intensityType, expected) => {
+    const [result] = extractGarminLaps({
+      splits: { lapDTOs: [lap({ intensityType })] },
+    });
+    expect(result.lap_type).toBe(expected);
+  });
+});

@@ -59,6 +59,8 @@ interface LapDto {
   distance?: number;
   duration?: number;
   movingDuration?: number;
+  /** Warm-up, active, recovery, ... from the workout step the lap belongs to. */
+  intensityType?: string;
   elapsedDuration?: number;
   averageSpeed?: number;
   averageMovingSpeed?: number;
@@ -305,6 +307,7 @@ function buildLapDtos(laps: LapMesg[], cadenceMultiplier: number): LapDto[] {
     }
     if (lap.totalElapsedTime !== undefined)
       dto.elapsedDuration = lap.totalElapsedTime;
+    if (typeof lap.intensity === 'string') dto.intensityType = lap.intensity;
     const averageSpeed = lap.enhancedAvgSpeed ?? lap.avgSpeed;
     if (averageSpeed !== undefined) {
       dto.averageSpeed = averageSpeed;

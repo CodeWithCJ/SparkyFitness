@@ -9196,13 +9196,22 @@
       "overlayA11y": "Lay another metric over the {{metric}} chart",
       "laps": "Laps",
       "lapNumber": "Lap {{lap}}",
+      "runningPace": "Running pace {{value}}, without warm-up, recovery and cool-down laps",
       "lapsTable": {
         "lap": "Lap",
         "distanceIn": "Dist ({{unit}})",
         "time": "Time",
         "paceIn": "Pace ({{unit}})",
         "hr": "HR",
-        "lapA11y": "Lap {{lap}}, show it on the charts"
+        "lapA11y": "Lap {{lap}}, show it on the charts",
+        "lapKindA11y": "Lap {{lap}}, {{kind}}, show it on the charts",
+        "type": {
+          "warmup": "Warm-up",
+          "active": "Active",
+          "recovery": "Recovery",
+          "rest": "Rest",
+          "cooldown": "Cool-down"
+        }
       },
       "trends": {
         "title": "Running, last 12 weeks",
