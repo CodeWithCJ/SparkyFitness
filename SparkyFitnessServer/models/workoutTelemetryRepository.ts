@@ -914,33 +914,52 @@ function taggedReadingDays(day: string): [string, string] {
 }
 
 /**
+ * Runs `work` on the caller's transaction as the entry's owner. Readings need
+ * check-in access, which someone syncing the owner's diary may not have: they
+ * would see none of them, and could not free the ones a fill claimed. The fill
+ * writes those as the owner too. A failure rolls the transaction back, and the
+ * actor with it, so only success has to put it back.
+ */
+async function asOwner<T>(
+  client: TelemetryDbClient,
+  userId: string,
+  work: () => Promise<T>
+): Promise<T> {
+  const { rows } = (await client.query(
+    "SELECT current_setting('app.authenticated_user_id') AS actor"
+  )) as { rows: { actor: string }[] };
+  const setActor = (actor: string) =>
+    client.query('SELECT public.set_app_context($1, $2)', [userId, actor]);
+  await setActor(userId);
+  const result = await work();
+  await setActor(rows[0]!.actor);
+  return result;
+}
+
+/**
  * Whether a watch uploaded its own series to this entry. That sets the same
  * observed time as a fill but is a measurement of the workout itself, so it
- * must not be undone as one. The route keeps the id's case as it was sent.
+ * must not be undone as one. The route keeps the id's case as it was sent. Not
+ * limited to days near the entry: its activity may have moved since.
  */
 async function hasWatchSeries(
   client: TelemetryDbClient,
   userId: string,
-  entryId: string,
-  day: string
+  entryId: string
 ): Promise<boolean> {
-  const { rows } = await client.query(
-    `SELECT 1 FROM health_metric_samples h
-     WHERE h.user_id = $1
-       AND h.metric = 'heart_rate'
-       AND h.source_provider = $5
-       AND h.entry_date BETWEEN $2::date AND $3::date
-       AND EXISTS (
-         SELECT 1 FROM jsonb_array_elements(h.samples) s
-         WHERE lower(s ->> 'ex') = $4::text
-       )
-     LIMIT 1`,
-    [
-      userId,
-      ...taggedReadingDays(day),
-      entryId.toLowerCase(),
-      WATCH_SERIES_SOURCE,
-    ]
+  const { rows } = await asOwner(client, userId, () =>
+    client.query(
+      `SELECT 1 FROM health_metric_samples h
+       WHERE h.user_id = $1
+         AND h.metric = 'heart_rate'
+         AND h.source_provider = $3
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(h.samples) s
+           WHERE lower(s ->> 'ex') = $2::text
+         )
+       LIMIT 1`,
+      [userId, entryId.toLowerCase(), WATCH_SERIES_SOURCE]
+    )
   );
   return rows.length > 0;
 }
@@ -960,19 +979,20 @@ async function dropFilledSeries(
     [entryId, userId]
   );
   const tagged = [userId, ...taggedReadingDays(day), entryId.toLowerCase()];
-  // Locked oldest day first, the order the sample writer takes them in.
-  await client.query(
-    `SELECT id FROM health_metric_samples
+  await asOwner(client, userId, async () => {
+    // Locked oldest day first, the order the sample writer takes them in.
+    await client.query(
+      `SELECT id FROM health_metric_samples
      WHERE user_id = $1
        AND metric = 'heart_rate'
        AND entry_date BETWEEN $2::date AND $3::date
        AND samples @> jsonb_build_array(jsonb_build_object('ex', $4::text))
      ORDER BY entry_date, source_provider
      FOR UPDATE`,
-    tagged
-  );
-  await client.query(
-    `UPDATE health_metric_samples h
+      tagged
+    );
+    await client.query(
+      `UPDATE health_metric_samples h
      SET samples = (
            SELECT jsonb_agg(
                     CASE WHEN s ->> 'ex' = $4::text THEN s - 'ex' ELSE s END
@@ -984,8 +1004,9 @@ async function dropFilledSeries(
        AND metric = 'heart_rate'
        AND entry_date BETWEEN $2::date AND $3::date
        AND samples @> jsonb_build_array(jsonb_build_object('ex', $4::text))`,
-    tagged
-  );
+      tagged
+    );
+  });
 }
 
 /**
@@ -1016,8 +1037,7 @@ export async function releaseFilledHeartRateWithClient(
   }
   if (old.startMs === newStart && old.seconds === newSeconds) return false;
 
-  const day = instantToDay(old.startMs, 'UTC');
-  if (await hasWatchSeries(client, userId, entryId, day)) return false;
+  if (await hasWatchSeries(client, userId, entryId)) return false;
   const { rows: cleared } = await client.query(
     `UPDATE exercise_entries
      SET avg_heart_rate = NULL,
@@ -1033,7 +1053,12 @@ export async function releaseFilledHeartRateWithClient(
     [entryId, userId]
   );
   if (cleared.length === 0) return false;
-  await dropFilledSeries(client, userId, entryId, day);
+  await dropFilledSeries(
+    client,
+    userId,
+    entryId,
+    instantToDay(old.startMs, 'UTC')
+  );
   return true;
 }
 
@@ -1042,10 +1067,11 @@ export async function releaseFilledHeartRateWithClient(
  * the source's own average over a tracker's: the observed time is what tells
  * `releaseFilledHeartRateWithClient` the average came from the tracker. What
  * else a fill stored (max, zones, the tags on its readings) describes another
- * device's readings, so it goes too; a watch's own upload to the entry keeps
- * its zones and series. An average a person entered was not replaced, so its
- * entry is left alone. Call it where the release is called; the source's own
- * max is written after it. Answers whether anything changed.
+ * device's readings, so it goes too. A watch's own upload to the entry keeps
+ * its zones, series and observed time, which still refuses an older snapshot
+ * of it. An average a person entered was not replaced, so its entry is left
+ * alone. Call it where the release is called; the source's own max is written
+ * after it. Answers whether anything changed.
  */
 export async function markHeartRateFromSourceWithClient(
   client: TelemetryDbClient,
@@ -1053,10 +1079,19 @@ export async function markHeartRateFromSourceWithClient(
   entryId: string,
   providerName: string
 ): Promise<boolean> {
+  // Most re-synced entries were never filled; skip the search for those.
+  const { rows: measured } = await client.query(
+    `SELECT 1 FROM exercise_entries
+     WHERE id = $1 AND user_id = $2 AND watch_telemetry_observed_at IS NOT NULL`,
+    [entryId, userId]
+  );
+  if (measured.length === 0) return false;
+  if (await hasWatchSeries(client, userId, entryId)) return false;
   const { rows } = (await client.query(
     `UPDATE exercise_entries
      SET watch_telemetry_observed_at = NULL,
-         hr_source = NULL
+         hr_source = NULL,
+         max_heart_rate = NULL
      WHERE id = $1
        AND user_id = $2
        AND watch_telemetry_observed_at IS NOT NULL
@@ -1067,15 +1102,12 @@ export async function markHeartRateFromSourceWithClient(
   if (!rows[0]) return false;
   // The entry may just have moved to another day; its readings have not.
   const { startMs } = await storedActivityTiming(client, entryId, providerName);
-  const day = Number.isFinite(startMs)
-    ? instantToDay(startMs, 'UTC')
-    : rows[0].entry_date;
-  if (await hasWatchSeries(client, userId, entryId, day)) return true;
-  await client.query(
-    'UPDATE exercise_entries SET max_heart_rate = NULL WHERE id = $1 AND user_id = $2',
-    [entryId, userId]
+  await dropFilledSeries(
+    client,
+    userId,
+    entryId,
+    Number.isFinite(startMs) ? instantToDay(startMs, 'UTC') : rows[0].entry_date
   );
-  await dropFilledSeries(client, userId, entryId, day);
   return true;
 }
 

@@ -12,7 +12,7 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { endPool } from '../db/poolManager.js';
+import { dbContextStorage, endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { processStravaActivities } from '../integrations/strava/stravaDataProcessor.js';
@@ -669,6 +669,29 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
         expect(await heartRate(id)).toEqual(native);
       }
     );
+
+    it('frees the readings when a delegate with diary access alone syncs', async () => {
+      const { id, resync } = await filled();
+      const setPermissions = (permissions: object) =>
+        db.query(
+          `UPDATE public.family_access SET access_permissions = $2::jsonb
+           WHERE owner_user_id = $1`,
+          [userId, JSON.stringify(permissions)]
+        );
+      await setPermissions({ can_manage_diary: true });
+      try {
+        await dbContextStorage.run({ authenticatedUserId: delegateId }, () =>
+          resync(600)
+        );
+        expect(await heartRate(id)).toEqual({ avg: null, max: null, zones: 0 });
+        expect(await taggedWith(id)).toBe(0);
+      } finally {
+        await setPermissions({
+          can_manage_diary: true,
+          can_manage_checkin: true,
+        });
+      }
+    });
 
     it.each(['watch', undefined] as const)(
       'keeps what a watch uploaded to the entry (label %s)',

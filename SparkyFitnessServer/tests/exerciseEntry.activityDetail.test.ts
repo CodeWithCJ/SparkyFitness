@@ -296,7 +296,6 @@ describe('createExerciseEntry with a provider activity detail', () => {
         } else if (/SET watch_telemetry_observed_at = NULL/i.test(sql)) {
           row.watch_telemetry_observed_at = null;
           row.hr_source = null;
-        } else if (/SET max_heart_rate = NULL/i.test(sql)) {
           row.max_heart_rate = null;
         } else if (/avg_heart_rate = \$9/.test(sql)) {
           row.avg_heart_rate = params![8] as number | null;
@@ -336,6 +335,78 @@ describe('createExerciseEntry with a provider activity detail', () => {
       expect(await sync(900)).toEqual({ processed: 1, failed: 0 });
       expect(detail.elapsed_time).toBe(900);
       expect(row.avg_heart_rate).toBe(140);
+    });
+
+    describe('a sync run by a delegate without check-in access', () => {
+      const OWNER = 'user-1';
+      const DELEGATE = 'delegate-1';
+      const timing = { ...activityDetailPatch.fields, elapsed_time: 900 };
+
+      /** Runs a re-sync; readings are visible only to the owner. */
+      const resync = async (
+        watchSeries: boolean,
+        options: Parameters<typeof exerciseEntryDb.createExerciseEntry>[5]
+      ) => {
+        let actor = DELEGATE;
+        let untagged = false;
+        mockClient.query.mockImplementation(
+          (sql: string, params?: unknown[]) => {
+            if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { rows: [] };
+            if (/set_app_context/i.test(sql)) {
+              actor = String(params![1]);
+              return { rows: [{}] };
+            }
+            if (/current_setting/i.test(sql)) return { rows: [{ actor }] };
+            if (/FROM exercises WHERE id/i.test(sql)) {
+              return { rows: [{ name: 'Row', modality: 'cardio' }] };
+            }
+            if (/^\s*SELECT detail_data/i.test(sql)) {
+              const detail_data = { ...timing, elapsed_time: 600 };
+              return { rows: [{ detail_data }] };
+            }
+            if (/^\s*SELECT 1 FROM health_metric_samples/i.test(sql)) {
+              return { rows: watchSeries && actor === OWNER ? [{}] : [] };
+            }
+            if (/UPDATE health_metric_samples/i.test(sql)) {
+              untagged = actor === OWNER;
+            }
+            return {
+              rows: [{ id: ENTRY_ID, user_id: OWNER, ...entryData }],
+              rowCount: 1,
+            };
+          }
+        );
+        await exerciseEntryDb.createExerciseEntry(
+          OWNER,
+          entryData,
+          DELEGATE,
+          'Strava',
+          null,
+          { activityDetailPatch, ...options }
+        );
+        expect(actor).toBe(DELEGATE);
+        return { untagged };
+      };
+
+      it.each([
+        ['new timing', { currentTimingWithoutHeartRate: timing }],
+        ["Strava's own average", { heartRateFromSource: true }],
+      ])('frees the readings of a fill on %s', async (_name, options) => {
+        expect(await resync(false, options)).toEqual({ untagged: true });
+      });
+
+      it.each([
+        ['new timing', { currentTimingWithoutHeartRate: timing }],
+        ["Strava's own average", { heartRateFromSource: true }],
+      ])('keeps what a watch uploaded on %s', async (_name, options) => {
+        expect(await resync(true, options)).toEqual({ untagged: false });
+        expect(indexOfStatement(/watch_telemetry_observed_at = NULL/i)).toBe(
+          -1
+        );
+        expect(indexOfStatement(/DELETE FROM exercise_entry_hr_zones/i)).toBe(
+          -1
+        );
+      });
     });
 
     const INSERT = /INSERT INTO exercise_entry_activity_details/i;
