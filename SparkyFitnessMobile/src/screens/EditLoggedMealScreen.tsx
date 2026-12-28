@@ -164,6 +164,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const [selectedNonWeightTotal, setSelectedNonWeightTotal] = useState<
     number | null
   >(null);
+  const [capturedOriginalTotal, setCapturedOriginalTotal] = useState<
+    number | null
+  >(null);
   const [batchWeightText, setBatchWeightText] = useState<string | null>(null);
   const [batchWeightSource, setBatchWeightSource] = useState<
     'entry' | 'template' | 'ingredients' | 'custom'
@@ -284,7 +287,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
   const originalEntryTotal =
     meal?.entry_total_servings && meal.entry_total_servings > 0
       ? meal.entry_total_servings
-      : templateTotalAmount;
+      : (capturedOriginalTotal ?? templateTotalAmount);
 
   // Rescale stored component quantities by the change in consumed fraction,
   // preserving legacy serving-unit semantics only when the server's template-or-yield
@@ -483,6 +486,9 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
       parsedBatchWeight <= 0
     ) {
       return;
+    }
+    if (capturedOriginalTotal === null && originalEntryTotal > 0) {
+      setCapturedOriginalTotal(originalEntryTotal);
     }
     const currentUnitTotal = isMealWeightUnit(fromUnit)
       ? parsedBatchWeight

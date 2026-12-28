@@ -1274,4 +1274,70 @@ describe('EditLoggedMealScreen', () => {
     pressAction(screen, navigation, 'Save');
     expect(mockUpdateMeal).not.toHaveBeenCalled();
   });
+
+  it('snapshots the source yield during serving-to-gram conversion so a later template refetch does not skew preview calories', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      calories: 250,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+        { ...rice, quantity: 200, unit: 'g', serving_size: 100, calories: 0 },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('175');
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '700'
+    );
+    expect(screen.getByText('250 calories')).toBeTruthy();
+
+    // Simulate a late template refetch changing yield from 4 to 2.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+      isLoading: false,
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('250 calories')).toBeTruthy();
+  });
 });

@@ -391,7 +391,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     'template' | 'ingredients' | 'custom' | 'entry'
   >(foodEntryId ? 'entry' : 'template');
   const [diaryYieldKnown, setDiaryYieldKnown] = useState(
-    !(source === 'food-diary' && Boolean(foodEntryId) && !initialFoods)
+    !(source === 'food-diary' && Boolean(foodEntryId))
   );
   const queryClient = useQueryClient();
 
@@ -408,7 +408,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   // A ref (not state) so updating it neither triggers a render nor needs to be
   // an effect dependency.
   const loadedIdRef = useRef<string | null>(null);
-  const portionEditedRef = useRef(false);
+  const yieldEditedRef = useRef(false);
   const entrySnapshotRef = useRef<{
     unit: string;
     total: number | null;
@@ -580,19 +580,21 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 }));
                 setDiaryYieldKnown(true);
 
-                if (snapshotTotal === null && !portionEditedRef.current) {
+                if (snapshotTotal === null && !yieldEditedRef.current) {
                   setTotalServings(templateYield.toString());
                   if (entryUnit !== 'serving') {
                     setTotalAmountText(templateYield.toString());
                   }
                 }
-              } else if (snapshotTotal === null && !portionEditedRef.current) {
+              } else if (snapshotTotal === null && !yieldEditedRef.current) {
                 setTotalServings('1');
                 if (entryUnit !== 'serving') {
                   setTotalAmountText('1');
                 }
               }
             }
+          } else if (initialFoods) {
+            setDiaryYieldKnown(true);
           }
         } catch (err) {
           error(
@@ -676,7 +678,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       // Mark as seeded before the async fetch so a re-render mid-fetch does not
       // kick off a second seed for the same source.
       loadedIdRef.current = currentId;
-      portionEditedRef.current = false;
+      yieldEditedRef.current = false;
       entrySnapshotRef.current = null;
       retainedBatchWeightRef.current = null;
       fetchMealData();
@@ -1527,7 +1529,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     ) {
       return;
     }
-    portionEditedRef.current = true;
+    yieldEditedRef.current = true;
     if (!isTemplateOrLoggedMeal) {
       setServingUnit(value);
       if (value === 'serving') {
@@ -2098,7 +2100,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       min="0"
                       value={totalServings}
                       onChange={(e) => {
-                        portionEditedRef.current = true;
+                        yieldEditedRef.current = true;
                         setTotalServings(e.target.value);
                       }}
                       placeholder="1"
@@ -2120,7 +2122,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       min="0"
                       value={totalAmountText}
                       onChange={(e) => {
-                        portionEditedRef.current = true;
+                        yieldEditedRef.current = true;
                         const nextText = e.target.value;
                         setTotalAmountText(nextText);
                         setBatchWeightSource('custom');
@@ -2199,7 +2201,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                         size="sm"
                         className="h-7 px-2 text-xs"
                         onClick={() => {
-                          portionEditedRef.current = true;
+                          yieldEditedRef.current = true;
                           retainedBatchWeightRef.current = {
                             grams: convertMealWeight(
                               activeWeightBatch.templateWeightInUnit!,
@@ -2238,7 +2240,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                         size="sm"
                         className="h-7 px-2 text-xs"
                         onClick={() => {
-                          portionEditedRef.current = true;
+                          yieldEditedRef.current = true;
                           retainedBatchWeightRef.current = {
                             grams: convertMealWeight(
                               activeWeightBatch.ingredientsWeightInUnit!,
@@ -2292,7 +2294,6 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       : Number(consumedQuantity)
                   }
                   onValueChange={(value) => {
-                    portionEditedRef.current = true;
                     setConsumedQuantity(value?.toString() ?? '');
                   }}
                   placeholder="1"

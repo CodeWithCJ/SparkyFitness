@@ -298,9 +298,9 @@ describe('MealBuilder', () => {
       expect(
         screen.getByLabelText('Quantity Consumed (serving)')
       ).toBeInTheDocument();
+      expect(screen.getByRole('combobox')).not.toBeDisabled();
     });
     const unitTrigger = screen.getByRole('combobox');
-    expect(unitTrigger).not.toBeDisabled();
     fireEvent.click(unitTrigger);
     expect(
       await screen.findByRole('option', { name: /serving/i })
@@ -1431,6 +1431,76 @@ describe('MealBuilder', () => {
       await waitFor(() => {
         expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue(
           '175'
+        );
+      });
+    });
+
+    it('keeps unit conversion disabled while entry details load even when initialFoods is passed, and initializes template yield after a quantity-only edit', async () => {
+      let resolveEntry!: (entry: Record<string, unknown>) => void;
+      const pendingEntry = new Promise<Record<string, unknown>>((resolve) => {
+        resolveEntry = resolve;
+      });
+      let resolveTemplate!: (meal: typeof chiliTemplate) => void;
+      const pendingTemplate = new Promise<typeof chiliTemplate>((resolve) => {
+        resolveTemplate = resolve;
+      });
+      (getFoodEntryMealWithComponents as jest.Mock).mockReturnValueOnce(
+        pendingEntry
+      );
+      mockGetMealById.mockReturnValueOnce(pendingTemplate);
+
+      renderWithClient(
+        <MealBuilder
+          initialFoods={chiliTemplate.foods}
+          initialMealName="Homemade Chili"
+          source="food-diary"
+          foodEntryId="logged-null-yield-qty-edit"
+          foodEntryDate="2026-12-25"
+          foodEntryMealType="Lunch"
+        />
+      );
+
+      // Even with preloaded initialFoods, conversion must stay disabled until details load.
+      expect(screen.getByRole('combobox')).toBeDisabled();
+
+      resolveEntry({
+        id: 'logged-null-yield-qty-edit',
+        meal_template_id: 'meal-chili',
+        name: 'Homemade Chili',
+        description: '',
+        notes: '',
+        unit: 'serving',
+        quantity: 1,
+        entry_total_servings: null,
+        legacy_serving_unit_math: false,
+        foods: chiliTemplate.foods,
+      });
+
+      await waitFor(() => {
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('1');
+      });
+      expect(screen.getByRole('combobox')).toBeDisabled();
+
+      // Edit consumed quantity from 1 -> 2 while template yield is still pending.
+      fireEvent.change(screen.getByLabelText('Quantity Consumed (serving)'), {
+        target: { value: '2' },
+      });
+
+      resolveTemplate(chiliTemplate);
+
+      await waitFor(() => {
+        expect(screen.getByRole('combobox')).not.toBeDisabled();
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+      });
+
+      fireEvent.click(screen.getByRole('combobox'));
+      fireEvent.click(await screen.findByRole('option', { name: /grams/i }));
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Quantity Consumed (g)')).toHaveValue(
+          '350'
         );
       });
     });
