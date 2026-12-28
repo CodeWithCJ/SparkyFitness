@@ -571,7 +571,10 @@ describe('runCoachCheckins', () => {
         without: { count: 14, mean: 70 },
         difference: 10,
       });
-      const run = async (source: 'ai' | 'template') => {
+      const run = async (
+        source: 'ai' | 'template',
+        text = 'Your week. Walk goes with a better mood.'
+      ) => {
         mocks.repo.listCoaches.mockResolvedValue([
           coach('weekly_review', 'c-weekly', { settings: { weekday: 3 } }),
         ]);
@@ -580,7 +583,7 @@ describe('runCoachCheckins', () => {
           facts: { days_logged: 6 },
         });
         mocks.composeCoachMessage.mockResolvedValue({
-          text: 'Your week.',
+          text,
           source,
           templateKey: null,
           templateParams: null,
@@ -610,6 +613,12 @@ describe('runCoachCheckins', () => {
 
         expect(asked.pattern).toContain('On days with Walk');
         expect(saved.templateParams).toEqual({ insight: 'r2:mood' });
+      });
+
+      it('keeps a finding eligible when the saved text leaves it out', async () => {
+        const { saved } = await run('ai', 'Your week.');
+
+        expect(saved.templateParams).toBeNull();
       });
 
       it('does not use a finding up on a fixed text', async () => {

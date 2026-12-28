@@ -15,8 +15,8 @@ jest.mock('../../../src/services/api/measurementsApi', () => ({
 jest.mock('../../../src/hooks/useMobileFeatures', () => ({
   useMobileFeatures: () => ({ isEnabled: () => mockFeatureOn }),
 }));
-jest.mock('../../../src/hooks/useTodayOnFocus', () => ({
-  useTodayOnFocus: () => '2026-10-20',
+jest.mock('../../../src/hooks/useDeviceClock', () => ({
+  useToday: () => '2026-10-20',
 }));
 jest.mock('../../../src/hooks/useRoutines', () => ({
   useRoutinesForDay: () => ({

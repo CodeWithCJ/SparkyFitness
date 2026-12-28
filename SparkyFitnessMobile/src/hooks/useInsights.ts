@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { InsightsResponse } from '@workspace/shared';
+import { subscribeAccountChanged } from '../offline/events';
 import { fetchInsights } from '../services/api/insightsApi';
 import { insightsQueryKey } from './queryKeys';
 import { useMobileFeatures } from './useMobileFeatures';
@@ -13,6 +15,12 @@ export function useInsights(): { data: InsightsResponse | undefined } {
     queryKey: insightsQueryKey(isEnabled('routines'), isEnabled('mindfulness')),
     queryFn: fetchInsights,
   });
+  // queryClient.clear() does not tell this mounted observer, so a Compare view
+  // left open would keep the previous account's findings: refetch on the change.
+  useEffect(
+    () => subscribeAccountChanged(() => void query.refetch()),
+    [query]
+  );
   // The app's default staleTime is Infinity, so follow new logs on focus.
   useRefetchOnFocus(() => void query.refetch(), true);
   return { data: query.data };

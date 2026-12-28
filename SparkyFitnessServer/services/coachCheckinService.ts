@@ -269,21 +269,48 @@ async function send(
 }
 
 /** The strongest finding no coach message has mentioned yet. Never a reason to
- * lose the message: a failure just leaves the finding out. */
+ * lose the message: a failure, or running past the delivery deadline or the
+ * shutdown signal, just leaves the finding out. */
 async function newPattern(
-  userId: string
-): Promise<{ id: string; sentence: string } | null> {
+  userId: string,
+  dispatch?: { deadlineMs?: number; signal?: AbortSignal }
+): Promise<{ id: string; sentence: string; name: string } | null> {
+  const lookup = (async () => {
+    try {
+      const { findings } = await getInsights(userId);
+      if (findings.length === 0) return null;
+      const mentioned = await aiCoachRepository.listMentionedInsights(userId);
+      const finding = findings.find((f) => !mentioned.has(insightId(f)));
+      return finding
+        ? {
+            id: insightId(finding),
+            sentence: insightSentence(finding),
+            name: finding.thing.name,
+          }
+        : null;
+    } catch (error) {
+      log('warn', `Coach message: no pattern for user ${userId}:`, error);
+      return null;
+    }
+  })();
+  const remaining =
+    dispatch?.deadlineMs !== undefined
+      ? dispatch.deadlineMs - Date.now()
+      : undefined;
+  if (remaining !== undefined && remaining <= 0) return null;
+  if (dispatch?.signal?.aborted) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = new Promise<null>((resolve) => {
+    if (remaining !== undefined)
+      timer = setTimeout(() => resolve(null), remaining);
+    dispatch?.signal?.addEventListener('abort', () => resolve(null), {
+      once: true,
+    });
+  });
   try {
-    const { findings } = await getInsights(userId);
-    if (findings.length === 0) return null;
-    const mentioned = await aiCoachRepository.listMentionedInsights(userId);
-    const finding = findings.find((f) => !mentioned.has(insightId(f)));
-    return finding
-      ? { id: insightId(finding), sentence: insightSentence(finding) }
-      : null;
-  } catch (error) {
-    log('warn', `Coach message: no pattern for user ${userId}:`, error);
-    return null;
+    return await Promise.race([lookup, stop]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -398,7 +425,7 @@ async function deliver(
 
   const pattern =
     coach.builtin_key === 'weekly_review' && planned.ruleId === 'weekly'
-      ? await newPattern(userId)
+      ? await newPattern(userId, dispatch)
       : null;
 
   const composed = await composeCoachMessage({
@@ -414,10 +441,12 @@ async function deliver(
     ruleKey: planned.ruleId,
     kind: planned.kind,
     because,
-    // Remembered only when the AI had it to say, so the fixed text (which
-    // cannot carry it) does not use a finding up.
+    // Remembered only when the saved text names it: the AI may leave the
+    // finding out, and the fixed text cannot carry it, so neither uses it up.
     composed:
-      pattern && composed.source === 'ai'
+      pattern &&
+      composed.source === 'ai' &&
+      composed.text.toLowerCase().includes(pattern.name.toLowerCase())
         ? { ...composed, templateParams: { insight: pattern.id } }
         : composed,
     suggestion,

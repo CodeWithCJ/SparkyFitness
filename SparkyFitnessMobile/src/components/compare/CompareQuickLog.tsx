@@ -21,7 +21,7 @@ import {
 } from '../../hooks/queryKeys';
 import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { useRoutinesForDay, useSetRoutineDone } from '../../hooks/useRoutines';
-import { useTodayOnFocus } from '../../hooks/useTodayOnFocus';
+import { useToday } from '../../hooks/useDeviceClock';
 
 /** Yes or no for the day's routines, and a way to start tracking a new thing. */
 const CompareQuickLog: React.FC = () => {
@@ -32,7 +32,7 @@ const CompareQuickLog: React.FC = () => {
 function QuickLog() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const today = useTodayOnFocus();
+  const today = useToday();
   const [day, setDay] = useState<'today' | 'yesterday'>('today');
   const [name, setName] = useState('');
   const date = day === 'today' ? today : addDays(today, -1);
@@ -150,12 +150,15 @@ function QuickLog() {
                   chip(
                     answer.label,
                     routine.done === answer.done,
-                    () =>
+                    () => {
+                      // One answer at a time, so a slow earlier write cannot land last.
+                      if (setDone.isPending) return;
                       setDone.mutate({
                         routineId: routine.id,
                         date,
                         done: answer.done,
-                      }),
+                      });
+                    },
                     `${label}: ${answer.label}`
                   )
                 )}

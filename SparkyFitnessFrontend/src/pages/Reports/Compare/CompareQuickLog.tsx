@@ -6,7 +6,6 @@ import {
   QUICK_LOG_NAME_MAX,
   QUICK_LOG_SUGGESTIONS,
   quickLogRoutinePayload,
-  todayInZone,
   type QuickLogSuggestion,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -19,6 +18,7 @@ import {
 import { useAddCategoryMutation } from '@/hooks/Settings/useCustomCategories';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useAuth } from '@/hooks/useAuth';
+import { useToday } from '@/hooks/useToday';
 
 /** Yes or no for the day's routines, and a way to start tracking a new thing. */
 export function CompareQuickLog() {
@@ -32,7 +32,7 @@ function QuickLog() {
   const { user } = useAuth();
   const [day, setDay] = useState<'today' | 'yesterday'>('today');
   const [name, setName] = useState('');
-  const today = todayInZone(timezone);
+  const today = useToday(timezone);
   const date = day === 'today' ? today : addDays(today, -1);
   const { data } = useRoutinesForDay(date);
   const setDone = useSetRoutineDone();
@@ -113,6 +113,7 @@ function QuickLog() {
                       routine.done === answer.done ? 'default' : 'outline'
                     }
                     aria-pressed={routine.done === answer.done}
+                    disabled={setDone.isPending}
                     onClick={() =>
                       setDone.mutate({
                         categoryId: routine.id,
