@@ -566,26 +566,36 @@ Actions:
                     'This fast overlaps another fast. Find it with list_fasting and change it with update_fasting instead.'
                   );
                 }
+              } else if (status === 'CANCELLED') {
+                // The row starts out active, so both writes go together.
+                await fastingRepository.withUserLock(userId, async (client) => {
+                  const created = await fastingRepository.createFastingLog(
+                    userId,
+                    start,
+                    null,
+                    args.fasting_type || null,
+                    null,
+                    client
+                  );
+                  const updates: FastUpdate = { status };
+                  if (end !== null) {
+                    updates.end_time = end;
+                    updates.duration_minutes = durationMinutes;
+                  }
+                  await fastingRepository.updateFast(
+                    created.id,
+                    userId,
+                    updates,
+                    client
+                  );
+                });
               } else {
-                const created = await fastingRepository.createFastingLog(
+                await fastingRepository.createFastingLog(
                   userId,
                   start,
                   null,
                   args.fasting_type || null
                 );
-                const updates: FastUpdate = {};
-                if (end !== null) {
-                  updates.end_time = end;
-                  updates.duration_minutes = durationMinutes;
-                }
-                if (status !== 'ACTIVE') updates.status = status;
-                if (Object.keys(updates).length > 0) {
-                  await fastingRepository.updateFast(
-                    created.id,
-                    userId,
-                    updates
-                  );
-                }
               }
               return formatConfirmation(
                 `Fasting window logged (${status})${args.fasting_type ? ' — ' + args.fasting_type : ''}${formatFastLength(durationMinutes)}.`

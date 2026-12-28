@@ -200,7 +200,7 @@ describe('Fasting Routes', () => {
 
     it('brings the mood into the range the mood column carries', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -221,7 +221,7 @@ describe('Fasting Routes', () => {
       const lateEnd = '2026-10-20T03:30:00.000Z';
       vi.mocked(loadUserTimezone).mockResolvedValue('America/Chicago');
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -338,14 +338,14 @@ describe('Fasting Routes', () => {
 
       expect(res.statusCode).toEqual(400);
       expect(res.body.error).toBe('Mood value must be a number');
-      expect(fastingRepository.getFastingById).not.toHaveBeenCalled();
+      expect(fastingRepository.lockFast).not.toHaveBeenCalled();
       expect(fastingRepository.endFast).not.toHaveBeenCalled();
       expect(moodRepository.createCheckin).not.toHaveBeenCalled();
     });
 
     it('logs the mood only after the fast has ended', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -363,7 +363,7 @@ describe('Fasting Routes', () => {
 
     it('logs no mood when ending the fast fails', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockRejectedValueOnce(new Error('db down'));
 
@@ -396,7 +396,7 @@ describe('Fasting Routes', () => {
 
     it('logs no second mood when a retried end finds the first check-in', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValueOnce({
+      fastingRepository.lockFast.mockResolvedValueOnce({
         ...activeFast,
         status: 'COMPLETED',
       });
@@ -420,7 +420,7 @@ describe('Fasting Routes', () => {
     it('recovers the mood on a retry after its first write failed', async () => {
       // First attempt: the fast ends, then the mood write fails.
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValueOnce(activeFast);
+      fastingRepository.lockFast.mockResolvedValueOnce(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
       vi.mocked(moodRepository.createCheckin).mockRejectedValueOnce(
@@ -433,7 +433,7 @@ describe('Fasting Routes', () => {
 
       // Retry: the fast is already completed and no check-in was stored.
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValueOnce({
+      fastingRepository.lockFast.mockResolvedValueOnce({
         ...activeFast,
         status: 'COMPLETED',
       });
@@ -571,7 +571,7 @@ describe('Fasting Routes', () => {
 
     it('ends the fast without logging a mood that carries no value', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -888,7 +888,7 @@ describe('Fasting Routes', () => {
 
     it('stores the outcome, reasons, difficulty and note when a fast ends', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -925,7 +925,7 @@ describe('Fasting Routes', () => {
 
     it('ends a fast without outcome fields exactly as before', async () => {
       // @ts-expect-error TS(2339)
-      fastingRepository.getFastingById.mockResolvedValue(activeFast);
+      fastingRepository.lockFast.mockResolvedValue(activeFast);
       // @ts-expect-error TS(2339)
       fastingRepository.endFast.mockResolvedValue({ id: 'fast-id' });
 
@@ -934,9 +934,9 @@ describe('Fasting Routes', () => {
         .send({ id: 'fast-id', end_time: endTime })
         .expect(200);
 
-      expect(vi.mocked(fastingRepository.endFast).mock.calls[0]).toHaveLength(
-        5
-      );
+      const [, , , , , , outcome] = vi.mocked(fastingRepository.endFast).mock
+        .calls[0]!;
+      expect(outcome).toBeUndefined();
     });
 
     it.each([

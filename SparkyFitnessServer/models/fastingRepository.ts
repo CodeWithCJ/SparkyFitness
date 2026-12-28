@@ -55,9 +55,10 @@ async function createFastingLog(
   startTime: string | Date,
   targetEndTime: string | Date | null,
   fastingType: string | null,
-  clientId: string | null = null
+  clientId: string | null = null,
+  dbClient?: PoolClient
 ): Promise<FastingLogRow> {
-  const client = await getClient(userId);
+  const client = dbClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `INSERT INTO fasting_logs (user_id, start_time, target_end_time, fasting_type, status, client_id)
@@ -67,7 +68,9 @@ async function createFastingLog(
     );
     return result.rows[0] as FastingLogRow;
   } finally {
-    client.release();
+    if (!dbClient) {
+      client.release();
+    }
   }
 }
 

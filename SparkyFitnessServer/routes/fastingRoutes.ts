@@ -570,37 +570,45 @@ router.post('/end', async (req, res) => {
       return res.json(outcomeResult.resultFast);
     }
 
-    const fast = await fastingRepository.getFastingById(id, userId);
-    if (!fast) return res.status(404).json({ error: 'Fast not found' });
-    const startUsed = start_time || fast.start_time;
-    if (new Date(startUsed) > new Date(end_time)) {
-      return res
-        .status(400)
-        .json({ error: 'start_time must be before end_time' });
-    }
-    const durationMinutes = Math.max(
-      0,
-      Math.round(
-        (new Date(end_time).getTime() - new Date(startUsed).getTime()) / 60000
-      )
-    );
-    const updatedFast = outcomeFields
-      ? await fastingRepository.endFast(
-          fast.id,
-          userId,
-          end_time,
-          durationMinutes,
-          startUsed,
-          undefined,
-          outcomeFields
-        )
-      : await fastingRepository.endFast(
-          fast.id,
-          userId,
-          end_time,
-          durationMinutes,
-          startUsed
+    // Locked, so an edit made at the same time is not undone by the start read
+    // here.
+    const ended = await fastingRepository.withUserLock(
+      userId,
+      async (client) => {
+        const fast = await fastingRepository.lockFast(id, userId, client);
+        if (!fast) return { status: 404 as const, error: 'Fast not found' };
+        const startUsed = start_time || fast.start_time;
+        if (new Date(startUsed) > new Date(end_time)) {
+          return {
+            status: 400 as const,
+            error: 'start_time must be before end_time',
+          };
+        }
+        const durationMinutes = Math.max(
+          0,
+          Math.round(
+            (new Date(end_time).getTime() - new Date(startUsed).getTime()) /
+              60000
+          )
         );
+        return {
+          status: 200 as const,
+          fast: await fastingRepository.endFast(
+            fast.id,
+            userId,
+            end_time,
+            durationMinutes,
+            startUsed,
+            client,
+            outcomeFields
+          ),
+        };
+      }
+    );
+    if (ended.status !== 200) {
+      return res.status(ended.status).json({ error: ended.error });
+    }
+    const updatedFast = ended.fast;
     // A retry of an already completed fast still reaches here; the mood write
     // is keyed on the end time, so it is made once and only once.
     if (updatedFast) {

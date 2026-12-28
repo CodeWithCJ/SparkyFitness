@@ -1108,11 +1108,16 @@ describe('log_fasting', () => {
       end_time: '2026-06-01T22:00:00Z',
       fasting_status: 'CANCELLED',
     });
-    expect(fastingRepository.updateFast).toHaveBeenCalledWith('f1', 'user-1', {
-      end_time: '2026-06-01T22:00:00.000Z',
-      duration_minutes: 120,
-      status: 'CANCELLED',
-    });
+    expect(fastingRepository.updateFast).toHaveBeenCalledWith(
+      'f1',
+      'user-1',
+      {
+        end_time: '2026-06-01T22:00:00.000Z',
+        duration_minutes: 120,
+        status: 'CANCELLED',
+      },
+      LOCKED
+    );
   });
 
   it('refuses a window that overlaps another fast', async () => {
