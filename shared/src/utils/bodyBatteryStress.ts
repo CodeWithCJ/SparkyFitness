@@ -112,7 +112,11 @@ interface LevelReading {
 }
 
 const BUCKET_MS = 5 * 60_000;
-/** A reading never stands for longer than this, whatever the usual spacing. */
+/**
+ * The most the usual spacing counts for, so a sparse series does not stretch
+ * every reading. A gap of up to twice that spacing is still filled to the next
+ * reading; a longer one is a break, not stress or rest.
+ */
 const MAX_READING_MS = 15 * 60_000;
 const DEFAULT_SPACING_MS = 3 * 60_000;
 /** A level this long before a moment still tells what it was then. */
