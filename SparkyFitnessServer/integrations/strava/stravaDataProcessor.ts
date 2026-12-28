@@ -263,6 +263,8 @@ async function processStravaActivities(
             entryData.avg_heart_rate === undefined
               ? stravaTiming(detailedActivity ?? activity)
               : undefined,
+          heartRateFromSource:
+            entryData.avg_heart_rate === undefined ? undefined : true,
         }
       );
       if (newEntry && newEntry.id) {

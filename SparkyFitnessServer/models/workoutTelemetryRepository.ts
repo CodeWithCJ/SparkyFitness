@@ -974,6 +974,32 @@ export async function releaseFilledHeartRateWithClient(
   return true;
 }
 
+/**
+ * Marks an entry's average heart rate as its source's own, once a refresh has
+ * written that over a tracker's fill: the observed time is what tells
+ * `releaseFilledHeartRateWithClient` the average came from the tracker. An
+ * average a person entered was not replaced, so its entry is left alone.
+ * Answers whether anything changed.
+ */
+export async function markHeartRateFromSourceWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string
+): Promise<boolean> {
+  const { rows } = await client.query(
+    `UPDATE exercise_entries
+     SET watch_telemetry_observed_at = NULL,
+         hr_source = NULL
+     WHERE id = $1
+       AND user_id = $2
+       AND watch_telemetry_observed_at IS NOT NULL
+       AND NOT ('avg_heart_rate' = ANY(COALESCE(manual_fields, '{}')))
+     RETURNING id`,
+    [entryId, userId]
+  );
+  return rows.length > 0;
+}
+
 /** `getImportedEntriesWithoutHeartRateWithClient` on a connection of its own. */
 export async function getImportedEntriesWithoutHeartRate(
   userId: string,

@@ -1839,6 +1839,11 @@ async function createExerciseEntry(
       start_date?: unknown;
       elapsed_time?: unknown;
     };
+    /**
+     * The source sent its own average heart rate, which replaces one filled in
+     * from a tracker: the entry stops counting as filled.
+     */
+    heartRateFromSource?: boolean;
     preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
@@ -1867,6 +1872,16 @@ async function createExerciseEntry(
         );
       // Read before the release, so it still carries the cleared heart rate.
       if (released) {
+        entry = await _getExerciseEntryByIdWithClient(client, entry.id);
+      }
+    } else if (operation === 'updated' && options.heartRateFromSource) {
+      const marked =
+        await workoutTelemetryRepository.markHeartRateFromSourceWithClient(
+          client,
+          userId,
+          entry.id
+        );
+      if (marked) {
         entry = await _getExerciseEntryByIdWithClient(client, entry.id);
       }
     }

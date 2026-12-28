@@ -314,6 +314,8 @@ describe('processStravaActivities', () => {
       .mock.calls.map((call) => call[5]);
     expect(options[0]!.currentTimingWithoutHeartRate).toEqual(timing);
     expect(options[1]!.currentTimingWithoutHeartRate).toBeUndefined();
+    expect(options[0]!.heartRateFromSource).toBeUndefined();
+    expect(options[1]!.heartRateFromSource).toBe(true);
   });
 
   it('leaves timing the summary does not carry out of the patch', async () => {

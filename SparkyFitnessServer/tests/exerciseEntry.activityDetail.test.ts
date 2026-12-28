@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import exerciseRepository from '../models/exercise.js';
+import { processStravaActivities } from '../integrations/strava/stravaDataProcessor.js';
 import * as poolManager from '../db/poolManager.js';
 
 vi.mock('../db/poolManager.js', () => ({
@@ -254,6 +256,69 @@ describe('createExerciseEntry with a provider activity detail', () => {
 
       expect(entry.avg_heart_rate).toBe(average);
       expect(poolManager.getClient).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps Strava's own average when a later sync brings only new timing", async () => {
+      // As a tracker's fill left it.
+      const row = {
+        id: ENTRY_ID,
+        user_id: 'user-1',
+        ...entryData,
+        avg_heart_rate: 117 as number | null,
+        hr_source: 'watch' as string | null,
+        watch_telemetry_observed_at: '2026-08-30T10:10:00Z' as string | null,
+      };
+      const detail: Record<string, unknown> = {
+        ...activityDetailPatch.fields,
+        elapsed_time: 600,
+      };
+      mockClient.query.mockImplementation((sql: string, params?: unknown[]) => {
+        if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { rows: [] };
+        if (/FROM exercises WHERE id/i.test(sql)) {
+          return { rows: [{ name: 'Row', modality: 'cardio' }] };
+        }
+        if (/^\s*SELECT detail_data/i.test(sql)) {
+          return { rows: [{ detail_data: { ...detail } }] };
+        }
+        if (PATCH.test(sql)) {
+          Object.assign(detail, JSON.parse(String(params![3])));
+        } else if (/SET avg_heart_rate = NULL/i.test(sql)) {
+          if (row.watch_telemetry_observed_at === null) return { rows: [] };
+          row.avg_heart_rate = null;
+        } else if (/SET watch_telemetry_observed_at = NULL/i.test(sql)) {
+          row.watch_telemetry_observed_at = null;
+          row.hr_source = null;
+        } else if (/avg_heart_rate = \$9/.test(sql)) {
+          row.avg_heart_rate = params![8] as number | null;
+        }
+        return { rows: [{ ...row }], rowCount: 1 };
+      });
+      vi.spyOn(
+        exerciseRepository,
+        'findExerciseByNameAndUserId'
+      ).mockResolvedValue({ id: 'ex-1', name: 'Row' });
+      const sync = (elapsed_time: number, average_heartrate?: number) =>
+        processStravaActivities('user-1', 'user-1', [
+          {
+            id: 9,
+            name: 'Row',
+            start_date: '2026-08-30T10:00:00Z',
+            start_date_local: '2026-08-30T10:00:00Z',
+            elapsed_time,
+            average_heartrate,
+          },
+        ]);
+
+      expect(await sync(600, 140.4)).toEqual({ processed: 1, failed: 0 });
+      expect(row).toMatchObject({
+        avg_heart_rate: 140,
+        hr_source: null,
+        watch_telemetry_observed_at: null,
+      });
+
+      expect(await sync(900)).toEqual({ processed: 1, failed: 0 });
+      expect(detail.elapsed_time).toBe(900);
+      expect(row.avg_heart_rate).toBe(140);
     });
 
     const INSERT = /INSERT INTO exercise_entry_activity_details/i;

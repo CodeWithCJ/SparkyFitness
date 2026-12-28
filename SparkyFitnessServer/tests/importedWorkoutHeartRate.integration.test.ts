@@ -15,6 +15,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
+import { processStravaActivities } from '../integrations/strava/stravaDataProcessor.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import {
   attachHeartRateToImportedWorkouts,
@@ -627,6 +628,41 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
       await resync(600);
       expect((await heartRate(id)).avg).toBe(117);
     });
+
+    // 117 is also the fill's own average: the number alone proves nothing.
+    it.each([140, 117])(
+      "keeps Strava's own average of %i when the timing then changes",
+      async (average) => {
+        const activity = {
+          id: Math.floor(Math.random() * 1e9),
+          name: `Row ${randomUUID()}`,
+          sport_type: 'Rowing',
+          start_date: '2026-11-25T12:16:00Z',
+          start_date_local: '2026-11-25T12:16:00Z',
+          moving_time: 780,
+          elapsed_time: 780,
+        };
+        const sync = async (changes: object) =>
+          expect(
+            await processStravaActivities(userId, userId, [
+              { ...activity, ...changes },
+            ])
+          ).toEqual({ processed: 1, failed: 0 });
+        await sync({});
+        const id = (
+          await db.query(
+            `SELECT id FROM public.exercise_entries
+             WHERE user_id = $1 AND source_id = $2`,
+            [userId, String(activity.id)]
+          )
+        ).rows[0].id as string;
+        expect(await fill(id, await confirmAsReadNow(id, 'Strava'))).toBe(true);
+
+        await sync({ average_heartrate: average });
+        await sync({ elapsed_time: 600 });
+        expect((await heartRate(id)).avg).toBe(average);
+      }
+    );
   });
 
   describe('a pass started by a delegate', () => {
