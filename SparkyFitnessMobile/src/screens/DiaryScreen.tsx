@@ -570,6 +570,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
                 duration_minutes: 0,
                 notes: null,
                 superset_group: ex.superset_group ?? null,
+                ...(ex.planned_set_count !== undefined
+                  ? { planned_set_count: ex.planned_set_count }
+                  : {}),
                 workout_plan_assignment_id: a.id ? Number(a.id) : null,
                 sets:
                   ex.sets.length === 0
