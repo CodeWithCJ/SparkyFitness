@@ -11,10 +11,13 @@ import {
   type SuggestTrainingWeekResponse,
   type TrainingWeekMove,
 } from '@workspace/shared';
-import type { WorkoutPlanTemplateRow } from '../models/workoutPlanTemplateRepository.js';
+import workoutPlanTemplateRepository, {
+  type WorkoutPlanTemplateRow,
+} from '../models/workoutPlanTemplateRepository.js';
 import { withTrainingLock } from '../utils/trainingLocks.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
+  assignmentHoldsRun,
   loadFirstDayOfWeek,
   loadPlannedTraining,
 } from './plannedTrainingService.js';
@@ -206,7 +209,8 @@ async function undoTrainingWeek(
   // Under the same lock as apply, and refused the way apply refuses: a plan
   // that holds a run now (a preset gained one since) is not to be rescheduled.
   return withTrainingLock(userId, async () => {
-    if (await planHoldsRun(userId, body.planId)) {
+    const movedFrom = body.moves.flatMap((m) => (m.to === null ? [] : [m.to]));
+    if (await planHoldsRun(userId, body.planId, movedFrom)) {
       throw new TrainingWeekChangedError();
     }
     return save(
@@ -220,22 +224,30 @@ async function undoTrainingWeek(
   });
 }
 
-/** Whether a rotating plan has a run in it, as a run or inside a preset. */
+/**
+ * Whether undoing would move a run: a rotation that holds one at all, or a
+ * weekly plan with one on a weekday the undo would move. The plan is read by
+ * its id, whatever its dates.
+ */
 async function planHoldsRun(
   userId: string,
-  planId: string | number
+  planId: string | number,
+  movedFrom: readonly number[]
 ): Promise<boolean> {
-  const today = todayInZone(await loadUserTimezone(userId));
-  const training = await loadPlannedTraining(userId, userId, {
-    start: today,
-    end: today,
-    today,
-    firstDayOfWeek: await loadFirstDayOfWeek(userId),
-  });
-  const plan = training.plans.find((p) => String(p.id) === String(planId));
-  return (
-    plan?.scheduleType === 'sequential' &&
-    plan.assignments.some((a) => a.sport === 'running' || a.runsInside)
+  const { getPlanTemplatesForCalendar } = workoutPlanTemplateRepository;
+  const rows = await getPlanTemplatesForCalendar(
+    userId,
+    '1970-01-01',
+    '9999-12-31',
+    planId
+  );
+  const plan = rows.find((p) => String(p.id) === String(planId));
+  if (!plan) return false;
+  const sequential = plan.schedule_type === 'sequential';
+  return plan.assignments.some(
+    (a) =>
+      (sequential || movedFrom.includes(a.day_of_week ?? -1)) &&
+      assignmentHoldsRun(a)
   );
 }
 

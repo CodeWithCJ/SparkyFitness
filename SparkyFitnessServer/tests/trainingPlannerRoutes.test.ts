@@ -238,6 +238,36 @@ describe('training planner', () => {
     expect(mocks.updateWorkoutPlanTemplate).not.toHaveBeenCalled();
   });
 
+  it('refuses to undo a weekday that now holds a run, in a weekly plan', async () => {
+    mocks.getPlanTemplatesForCalendar.mockResolvedValue([
+      {
+        ...weeklyPlan,
+        assignments: [
+          {
+            ...calendarAssignment(2, 3, false),
+            exercises: [
+              {
+                name: 'Easy run',
+                category: 'cardio',
+                primary_muscles: [],
+                secondary_muscles: [],
+                set_types: [],
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    mocks.updateWorkoutPlanTemplate.mockClear();
+    const res = await post('undo', {
+      planId: 7,
+      updatedAt: UPDATED,
+      moves: [{ from: 5, to: 3 }],
+    });
+    expect(res.status).toBe(409);
+    expect(mocks.updateWorkoutPlanTemplate).not.toHaveBeenCalled();
+  });
+
   it('checks and saves a better week while the run program is held still', async () => {
     mocks.withTrainingLock.mockClear();
     const suggestion = await suggest();

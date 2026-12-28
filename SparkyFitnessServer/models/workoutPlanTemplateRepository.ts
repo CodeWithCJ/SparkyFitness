@@ -705,7 +705,8 @@ export interface PlanCalendarTemplateRow {
 async function getPlanTemplatesForCalendar(
   userId: string,
   startDate: string,
-  endDate: string
+  endDate: string,
+  planId?: string | number
 ): Promise<PlanCalendarTemplateRow[]> {
   const client = await getClient(userId);
   try {
@@ -783,6 +784,7 @@ async function getPlanTemplatesForCalendar(
            AND is_active = TRUE
            AND start_date <= $3
            AND COALESCE(end_date, '9999-12-31') >= $2
+           AND ($8::text IS NULL OR id::text = $8::text)
          ORDER BY created_at ASC
          LIMIT $4
        ) t
@@ -795,6 +797,7 @@ async function getPlanTemplatesForCalendar(
         MAX_PLAN_ASSIGNMENTS,
         EXERCISE_ENTRY_MAX_SETS,
         MAX_CALENDAR_EXERCISES,
+        planId === undefined ? null : String(planId),
       ]
     );
     return result.rows as PlanCalendarTemplateRow[];

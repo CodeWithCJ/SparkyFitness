@@ -48,6 +48,27 @@ function assignmentSport(
   return group === 'other' ? 'strength' : group;
 }
 
+/** Whether an assignment is a run, or a preset that has one in it. */
+export function assignmentHoldsRun(a: {
+  name: string | null;
+  is_preset: boolean;
+  exercises?: ReadonlyArray<{
+    name?: string | null;
+    category?: string | null;
+  }> | null;
+}): boolean {
+  return (
+    assignmentSport(a.name, a.is_preset) === 'running' ||
+    (a.exercises ?? []).some(
+      (x) =>
+        classifyActivitySport({
+          exerciseName: x.name ?? null,
+          category: x.category ?? null,
+        }).sport === 'running'
+    )
+  );
+}
+
 function toEntry(
   row: CalendarEntryRow,
   programIndexByEntry: Map<string, number>
