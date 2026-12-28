@@ -108,7 +108,7 @@ export function ShareDialog({
   const [busy, setBusy] = useState(false);
   // This dialog has no Radix trigger, so it gives focus back itself.
   const [opener] = useState(() => document.activeElement);
-  const [manualText, setManualText] = useState<string | null>(null);
+  const [showText, setShowText] = useState(false);
 
   useEffect(() => {
     try {
@@ -218,7 +218,7 @@ export function ShareDialog({
     const value = cardText();
     if (!navigator.clipboard) {
       // Plain HTTP has no clipboard: show the text to select by hand.
-      setManualText(value);
+      setShowText(true);
       return;
     }
     await navigator.clipboard.writeText(value);
@@ -507,11 +507,11 @@ export function ShareDialog({
                 </Button>
               )}
             </div>
-            {manualText !== null && (
+            {showText && model && (
               <textarea
                 readOnly
                 rows={6}
-                value={manualText}
+                value={cardText()}
                 aria-label={t('share.copyText', 'Copy text')}
                 className="w-full rounded-md border bg-background p-2 text-sm"
                 onFocus={(event) => event.target.select()}

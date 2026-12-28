@@ -4,6 +4,7 @@ import {
   buildMealCard,
   buildPhotosCard,
   buildProgressCard,
+  averageSessionHeartRate,
   buildStrengthCard,
   initialShareChoices,
   isStrengthShareEntry,
@@ -15,6 +16,8 @@ import {
   shareRoute,
   SHARE_CARD_BACKGROUNDS,
   SHARE_CARD_SIZES,
+  summarizeShareWorkouts,
+  type ExerciseSessionResponse,
   type ShareCardSize,
   type ShareCardWords,
   type ShareContext,
@@ -268,5 +271,72 @@ describe('share cards', () => {
       )
     ).toBe(3);
     expect(longestLoggingStreak([], '2026-12-10')).toBe(0);
+  });
+});
+
+describe('summarizeShareWorkouts', () => {
+  const single = (over: Record<string, unknown>) =>
+    ({
+      type: 'individual',
+      id: String(over['name'] ?? 'x'),
+      entry_date: '2026-12-28',
+      duration_minutes: 10,
+      source: 'manual',
+      sets: [],
+      exercise_snapshot: {
+        name: 'Run',
+        modality: 'duration_distance',
+        category: 'cardio',
+      },
+      ...over,
+    }) as unknown as ExerciseSessionResponse;
+  const lift = (name: string) =>
+    single({
+      name,
+      exercise_snapshot: {
+        name,
+        modality: 'weight_reps',
+        category: 'strength',
+      },
+    });
+
+  it('counts lifts logged one by one as one workout', () => {
+    expect(
+      summarizeShareWorkouts([lift('Squat'), lift('Bench'), single({})])
+    ).toEqual({ workouts: 2, minutes: 30 });
+  });
+
+  it('leaves out untouched plan rows and Active Calories', () => {
+    const planned = single({ source: 'Workout Plan' });
+    const tracker = single({
+      exercise_snapshot: { name: 'Active Calories' },
+    });
+    const plannedSession = {
+      type: 'preset',
+      id: 'p',
+      entry_date: '2026-12-28',
+      status: 'planned',
+      total_duration_minutes: 45,
+      exercises: [],
+    } as unknown as ExerciseSessionResponse;
+    expect(summarizeShareWorkouts([planned, tracker, plannedSession])).toEqual({
+      workouts: 0,
+      minutes: 0,
+    });
+  });
+});
+
+describe('averageSessionHeartRate', () => {
+  it('weights each exercise by its length', () => {
+    expect(
+      averageSessionHeartRate([
+        { avg_heart_rate: 100, duration_minutes: 10 },
+        { avg_heart_rate: 160, duration_minutes: 50 },
+      ])
+    ).toBe(150);
+  });
+
+  it('is null with no heart rate', () => {
+    expect(averageSessionHeartRate([{ duration_minutes: 10 }])).toBeNull();
   });
 });

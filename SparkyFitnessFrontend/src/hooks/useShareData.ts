@@ -39,11 +39,17 @@ export const useShareDay = (date: string, userId?: string) => ({
   }),
 });
 
-export const useShareReport = (start: string, end: string) =>
+export const useShareWeek = (start: string, days: string[]) =>
   useQuery({
     gcTime: 0,
-    queryKey: ['share', 'week', start, end],
-    queryFn: () => loadReportsData(start, end),
+    queryKey: ['share', 'week', start],
+    queryFn: async () => {
+      const [report, summaries] = await Promise.all([
+        loadReportsData(start, days[days.length - 1]!),
+        Promise.all(days.map((day) => loadDailySummary(day))),
+      ]);
+      return { report, summaries };
+    },
   });
 
 export const useShareStreak = () =>

@@ -67,6 +67,8 @@ export interface ShareCardEditorProps {
   /** Fields that do not apply here (a feature that is off). */
   hiddenFields?: string[];
   controls?: React.ReactNode;
+  /** Pictures drawn inside the card: export waits until they are decoded. */
+  pictures?: string[];
 }
 
 const MAX_PREVIEW_WIDTH = 360;
@@ -131,6 +133,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   text,
   hiddenFields = [],
   controls,
+  pictures,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -150,6 +153,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   // The photo behind the card is captured only once it has been drawn.
   const [drawnPhoto, setDrawnPhoto] = useState<string | null>(null);
+  const [decoded, setDecoded] = useState<ReadonlySet<string>>(new Set());
   const [brand, setBrand] = useState(true);
   const [busy, setBusy] = useState(false);
   // Saving before the stored choices are read would overwrite them.
@@ -298,7 +302,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   };
   const image = { cardRef, name: fileName };
   const photoPending =
-    background === 'photo' && photoUri !== null && drawnPhoto !== photoUri;
+    (background === 'photo' && photoUri !== null && drawnPhoto !== photoUri) ||
+    (pictures ?? []).some((uri) => !decoded.has(uri));
   const cardText = () => (text ? text(on) : shareCardToText(model!));
 
   const save = async () => {
@@ -451,6 +456,16 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         </View>
       )}
 
+      {/* The SVG reports no image load, so decode the same pictures here. */}
+      {pictures?.map((uri, index) => (
+        <Image
+          key={index}
+          testID={`share-picture-${index}`}
+          source={{ uri }}
+          onLoad={() => setDecoded((current) => new Set(current).add(uri))}
+          style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
+        />
+      ))}
       {controls}
       <Chips
         label={t('share.size.label', { defaultValue: 'Size' })}

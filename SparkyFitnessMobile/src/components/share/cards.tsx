@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
   addDays,
+  averageSessionHeartRate,
   bodyWeightOnDay,
   buildCardioCard,
   buildDayCard,
@@ -20,6 +21,7 @@ import {
   loggingStreakResponseSchema,
   PROGRESS_PERIODS,
   resolveExerciseModality,
+  summarizeShareWorkouts,
   type ProgressPeriod,
 } from '@workspace/shared';
 import { useAuthedImageSource } from '../../hooks/useAuthedImageSource';
@@ -79,25 +81,6 @@ const macroTotal = (
     Number(summary.supplementTotals?.[key] ?? 0)
   );
 
-/** The day's logged workouts, without the device's "Active Calories" row. */
-const workoutsOf = (summary: DaySummary) =>
-  summary.exerciseEntries.filter(
-    (s) =>
-      s.type === 'preset' || s.exercise_snapshot?.name !== 'Active Calories'
-  );
-const minutesOf = (summary: DaySummary) =>
-  workoutsOf(summary).reduce(
-    (sum, s) =>
-      sum +
-      (s.type === 'preset'
-        ? s.exercises.reduce(
-            (total, e) => total + Number(e.duration_minutes || 0),
-            0
-          )
-        : Number(s.duration_minutes || 0)),
-    0
-  );
-
 const useStreak = () =>
   useQuery({
     gcTime: 0,
@@ -132,7 +115,6 @@ const StrengthShare: React.FC<Request<'strength'>> = ({ session }) => {
   const { t } = useTranslation();
   const units = useShareUnits();
   const exercises = session.exercises;
-  const withHeartRate = exercises.filter((e) => Number(e.avg_heart_rate) > 0);
   const name = session.name ?? '';
   const today = useToday();
   const bodyWeight = useShareWeightOnDay(
@@ -150,10 +132,11 @@ const StrengthShare: React.FC<Request<'strength'>> = ({ session }) => {
     <ShareCardEditor
       kind="strength"
       loading={bodyWeight.isLoading}
+      onRetry={bodyWeight.isError ? () => void bodyWeight.refetch() : undefined}
       fileName={name}
       social={{ kind: 'session', id: session.id, label: name }}
       build={
-        bodyWeight.isLoading
+        bodyWeight.isLoading || bodyWeight.isError
           ? null
           : (context) =>
               buildStrengthCard(
@@ -168,12 +151,7 @@ const StrengthShare: React.FC<Request<'strength'>> = ({ session }) => {
                     (sum, e) => sum + Number(e.calories_burned || 0),
                     0
                   ),
-                  avgHeartRate: withHeartRate.length
-                    ? withHeartRate.reduce(
-                        (sum, e) => sum + Number(e.avg_heart_rate),
-                        0
-                      ) / withHeartRate.length
-                    : null,
+                  avgHeartRate: averageSessionHeartRate(exercises),
                   notes: session.notes,
                   bodyWeightKg: bodyWeight.data,
                   exercises: exercises.map((e) => ({
@@ -234,8 +212,11 @@ const ExerciseShare: React.FC<Request<'exercise'>> = ({ entry }) => {
         fileName={name}
         social={social}
         loading={bodyWeight.isLoading}
+        onRetry={
+          bodyWeight.isError ? () => void bodyWeight.refetch() : undefined
+        }
         build={
-          bodyWeight.isLoading
+          bodyWeight.isLoading || bodyWeight.isError
             ? null
             : (context) =>
                 buildStrengthCard(
@@ -345,7 +326,8 @@ const DayShare: React.FC<Request<'day'>> = ({ date }) => {
                 {
                   date: day(date),
                   steps: measurements.data?.[0]?.steps,
-                  exerciseMinutes: minutesOf(data),
+                  exerciseMinutes: summarizeShareWorkouts(data.exerciseEntries)
+                    .minutes,
                   calories: macroTotal(data, 'calories'),
                   protein: macroTotal(data, 'protein'),
                   carbs: macroTotal(data, 'carbs'),
@@ -398,9 +380,12 @@ const WeekShare: React.FC = () => {
               buildWeekCard(
                 {
                   subtitle: `${day(start)} – ${day(end)}`,
-                  dailyExerciseMinutes: data.summaries.map(minutesOf),
+                  dailyExerciseMinutes: data.summaries.map(
+                    (s) => summarizeShareWorkouts(s.exerciseEntries).minutes
+                  ),
                   workouts: data.summaries.reduce(
-                    (sum, s) => sum + workoutsOf(s).length,
+                    (sum, s) =>
+                      sum + summarizeShareWorkouts(s.exerciseEntries).workouts,
                     0
                   ),
                   steps: data.measurements.reduce(
@@ -539,18 +524,23 @@ const RecordShare: React.FC<Request<'pr'>> = ({ record }) => {
       kind="pr"
       fileName={record.exerciseName}
       hiddenFields={['previous']}
-      build={(context) =>
-        buildRecordCard(
-          {
-            exerciseName: record.exerciseName,
-            date: day(record.achievedAt),
-            weightKg: record.weightKg,
-            reps: record.reps,
-            oneRepMaxKg: record.estimatedOneRMKg,
-            bodyWeightKg: bodyWeight.data,
-          },
-          context
-        )
+      loading={bodyWeight.isLoading}
+      onRetry={bodyWeight.isError ? () => void bodyWeight.refetch() : undefined}
+      build={
+        bodyWeight.isLoading || bodyWeight.isError
+          ? null
+          : (context) =>
+              buildRecordCard(
+                {
+                  exerciseName: record.exerciseName,
+                  date: day(record.achievedAt),
+                  weightKg: record.weightKg,
+                  reps: record.reps,
+                  oneRepMaxKg: record.estimatedOneRMKg,
+                  bodyWeightKg: bodyWeight.data,
+                },
+                context
+              )
       }
     />
   );
@@ -591,6 +581,7 @@ const PhotosShare: React.FC<Request<'photos'>> = ({ before, after }) => {
     <ShareCardEditor
       kind="photos"
       fileName="before-after"
+      pictures={pictures.data}
       loading={pictures.isLoading}
       onRetry={pictures.isError ? () => void pictures.refetch() : undefined}
       build={

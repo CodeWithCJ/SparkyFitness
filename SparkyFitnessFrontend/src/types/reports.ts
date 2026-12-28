@@ -90,8 +90,6 @@ export interface DailyExerciseEntry {
   notes?: string;
   exercises: Exercise; // Use the comprehensive Exercise interface
   exercise_entry_id?: string; // New field
-  /** The server's workout key: rows of one workout share it. */
-  workout_key?: string | null;
   provider_name?: string; // New field
   sets: {
     // Define the structure of sets

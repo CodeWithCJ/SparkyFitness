@@ -2,6 +2,7 @@
 import { useTranslation } from 'react-i18next';
 import {
   addDays,
+  averageSessionHeartRate,
   buildCardioCard,
   buildDayCard,
   buildMealCard,
@@ -11,6 +12,7 @@ import {
   formatWorkoutAsText,
   isStrengthShareEntry,
   resolveExerciseModality,
+  summarizeShareWorkouts,
   todayInZone,
   type PresetSessionResponse,
   type StrengthShareInput,
@@ -20,7 +22,7 @@ import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useShareDay,
-  useShareReport,
+  useShareWeek,
   useShareWeightOnDay,
 } from '@/hooks/useShareData';
 import { useWorkoutGpsPoints } from '@/hooks/useGenericHealth';
@@ -54,7 +56,6 @@ export function SessionShare({
         ) === 'bodyweight_reps'
     )
   );
-  const withHeartRate = exercises.filter((e) => Number(e.avg_heart_rate) > 0);
   const input: StrengthShareInput = {
     name: session.name ?? '',
     date: session.entry_date ? formatDate(session.entry_date) : '',
@@ -66,10 +67,7 @@ export function SessionShare({
       (sum, e) => sum + Number(e.calories_burned || 0),
       0
     ),
-    avgHeartRate: withHeartRate.length
-      ? withHeartRate.reduce((sum, e) => sum + Number(e.avg_heart_rate), 0) /
-        withHeartRate.length
-      : null,
+    avgHeartRate: averageSessionHeartRate(exercises),
     notes: session.notes,
     bodyWeightKg: bodyWeight.data,
     exercises: exercises.map((e) => ({
@@ -116,8 +114,9 @@ export function SessionShare({
       kind="strength"
       fileName={input.name}
       loading={bodyWeight.isLoading}
+      onRetry={bodyWeight.isError ? () => void bodyWeight.refetch() : undefined}
       build={
-        bodyWeight.isLoading
+        bodyWeight.isLoading || bodyWeight.isError
           ? null
           : (context) => buildStrengthCard(input, context)
       }
@@ -160,29 +159,35 @@ export function ExerciseShare({
         fileName={name}
         social={social}
         loading={bodyWeight.isLoading}
-        build={(context) =>
-          buildStrengthCard(
-            {
-              bodyWeightKg: bodyWeight.data,
-              name,
-              date,
-              durationMinutes: positive(entry.duration_minutes),
-              calories: positive(entry.calories_burned),
-              avgHeartRate: positive(entry.avg_heart_rate),
-              notes: entry.notes,
-              exercises: [
-                {
-                  name,
-                  modality: snapshot?.modality,
-                  category: snapshot?.category,
-                  loadConvention: snapshot?.load_convention,
-                  bodyweightPercentage: snapshot?.bodyweight_percentage,
-                  sets: entry.sets ?? [],
-                },
-              ],
-            },
-            context
-          )
+        onRetry={
+          bodyWeight.isError ? () => void bodyWeight.refetch() : undefined
+        }
+        build={
+          bodyWeight.isLoading || bodyWeight.isError
+            ? null
+            : (context) =>
+                buildStrengthCard(
+                  {
+                    bodyWeightKg: bodyWeight.data,
+                    name,
+                    date,
+                    durationMinutes: positive(entry.duration_minutes),
+                    calories: positive(entry.calories_burned),
+                    avgHeartRate: positive(entry.avg_heart_rate),
+                    notes: entry.notes,
+                    exercises: [
+                      {
+                        name,
+                        modality: snapshot?.modality,
+                        category: snapshot?.category,
+                        loadConvention: snapshot?.load_convention,
+                        bodyweightPercentage: snapshot?.bodyweight_percentage,
+                        sets: entry.sets ?? [],
+                      },
+                    ],
+                  },
+                  context
+                )
         }
       />
     );
@@ -266,9 +271,7 @@ export function DayShare({ date, onClose }: Closable & { date: string }) {
   // Supplements count toward the day, as they do in the Diary.
   const total = (key: 'calories' | 'protein' | 'carbs' | 'fat') =>
     food(key) + Number(data?.supplementTotals?.[key] ?? 0);
-  const minutes = report.data?.exerciseEntries
-    ?.filter((e) => e.exercises?.name !== 'Active Calories')
-    .reduce((sum, e) => sum + Number(e.duration_minutes || 0), 0);
+  const minutes = summarizeShareWorkouts(data?.exerciseSessions ?? []).minutes;
   const measurement = report.data?.measurementData?.[0];
   return (
     <ShareDialog
@@ -313,13 +316,13 @@ export function WeekShare({ onClose }: Closable) {
   const { formatDate, timezone } = usePreferences();
   const end = todayInZone(timezone);
   const start = addDays(end, -6);
-  const report = useShareReport(start, end);
-  const data = report.data;
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const day = (value: string | Date) => String(value).slice(0, 10);
-  const entries = (data?.exerciseEntries ?? []).filter(
-    (e) => e.exercises?.name !== 'Active Calories'
+  const week = useShareWeek(start, days);
+  const data = week.data?.report;
+  const worked = (week.data?.summaries ?? []).map((summary) =>
+    summarizeShareWorkouts(summary.exerciseSessions)
   );
+  const day = (value: string | Date) => String(value).slice(0, 10);
   const weights = (data?.measurementData ?? [])
     .filter((m) => Number(m.weight) > 0)
     .map((m) => ({ date: day(m.entry_date), weight: Number(m.weight) }))
@@ -330,25 +333,16 @@ export function WeekShare({ onClose }: Closable) {
       onClose={onClose}
       kind="week"
       fileName={`week-${end}`}
-      loading={report.isLoading}
-      onRetry={report.isError ? () => void report.refetch() : undefined}
+      loading={week.isLoading}
+      onRetry={week.isError ? () => void week.refetch() : undefined}
       build={
         data
           ? (context) =>
               buildWeekCard(
                 {
                   subtitle: `${formatDate(start)} – ${formatDate(end)}`,
-                  dailyExerciseMinutes: days.map((d) =>
-                    entries
-                      .filter((e) => day(e.entry_date) === d)
-                      .reduce(
-                        (sum, e) => sum + Number(e.duration_minutes || 0),
-                        0
-                      )
-                  ),
-                  // A workout of several exercises counts once.
-                  workouts: new Set(entries.map((e) => e.workout_key ?? e.id))
-                    .size,
+                  dailyExerciseMinutes: worked.map((d) => d.minutes),
+                  workouts: worked.reduce((sum, d) => sum + d.workouts, 0),
                   steps: (data.measurementData ?? []).reduce(
                     (sum, m) => sum + Number(m.steps ?? 0),
                     0

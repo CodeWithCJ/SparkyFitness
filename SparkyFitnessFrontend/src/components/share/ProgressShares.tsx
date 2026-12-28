@@ -59,6 +59,7 @@ export function ProgressShare({ onClose }: Closable) {
       kind="progress"
       fileName="progress"
       loading={weights.isLoading}
+      onRetry={weights.isError ? () => void weights.refetch() : undefined}
       hiddenFields={medication.data ? [] : ['medication', 'dose']}
       controls={
         <div className="space-y-1.5">
@@ -122,18 +123,23 @@ export function RecordShare({
       kind="pr"
       fileName={record.exerciseName}
       hiddenFields={['previous']}
-      build={(context) =>
-        buildRecordCard(
-          {
-            exerciseName: record.exerciseName,
-            date: formatDate(record.achievedAt),
-            weightKg: record.weightKg,
-            reps: record.reps,
-            oneRepMaxKg: record.estimatedOneRMKg,
-            bodyWeightKg: bodyWeight.data,
-          },
-          context
-        )
+      loading={bodyWeight.isLoading}
+      onRetry={bodyWeight.isError ? () => void bodyWeight.refetch() : undefined}
+      build={
+        bodyWeight.isLoading || bodyWeight.isError
+          ? null
+          : (context) =>
+              buildRecordCard(
+                {
+                  exerciseName: record.exerciseName,
+                  date: formatDate(record.achievedAt),
+                  weightKg: record.weightKg,
+                  reps: record.reps,
+                  oneRepMaxKg: record.estimatedOneRMKg,
+                  bodyWeightKg: bodyWeight.data,
+                },
+                context
+              )
       }
     />
   );
@@ -148,6 +154,7 @@ export function StreakShare({ onClose }: Closable) {
       kind="streak"
       fileName="streak"
       loading={streak.isLoading}
+      onRetry={streak.isError ? () => void streak.refetch() : undefined}
       build={
         streak.data && streak.data.current > 0
           ? (context) =>
