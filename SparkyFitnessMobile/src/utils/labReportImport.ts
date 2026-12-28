@@ -1,8 +1,13 @@
 // The import planner is shared with the web app.
 export {
   labImportBody,
+  labImportEditFromForm,
+  labImportMarkerSource,
   planLabImport,
+  previewLabImportRow,
   type LabImportBlock,
+  type LabImportEdit,
+  type LabImportMarkerChoice,
   type LabImportRow,
   type LabImportWarning,
   type RangeBounds,
