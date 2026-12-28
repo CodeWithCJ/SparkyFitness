@@ -106,7 +106,7 @@ SparkyFitness; sağlık, beslenme ve fitness alanlarında harici platformlar, gi
 
 ### Gıda ve Beslenme Veritabanları
 
-Uygulamada on üç sağlayıcı kullanılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
+Uygulamada on beş sağlayıcı kullanılabilir: aşağıdaki veritabanları (Nutritionix hariç) ile Tarif Yöneticileri altındaki Mealie ve Tandoor.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,12 @@ Uygulamada on üç sağlayıcı kullanılabilir: aşağıdaki veritabanları (Nu
 - **NutrientGraph** (USDA ve Fransız CIQUAL veri setlerini içeren çok dilli graf veritabanı)
 - **food-info.org** (gıda bileşimi paneli)
 - **FatSecret**
-- **Nutritionix** (eski; etkin bir Nutritionix sağlayıcısının zaten yapılandırıldığı yerde hâlâ aranabilir, 13'e dahil değildir)
+- **Nutritionix** (eski; etkin bir Nutritionix sağlayıcısının zaten yapılandırıldığı yerde hâlâ aranabilir, 15'e dahil değildir)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
 - **Norish**
 - **Yazio** (resmi olmayan API kullanır)
 

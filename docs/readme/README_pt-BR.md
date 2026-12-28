@@ -106,7 +106,7 @@ O SparkyFitness se integra a plataformas externas, wearables e bancos de dados d
 
 ### Bancos de dados de alimentos e nutrição
 
-Treze provedores estão disponíveis no app: os bancos de dados abaixo (exceto o Nutritionix), mais Mealie e Tandoor em Gerenciadores de receitas.
+Quinze provedores estão disponíveis no app: os bancos de dados abaixo (exceto o Nutritionix), mais Mealie e Tandoor em Gerenciadores de receitas.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,12 @@ Treze provedores estão disponíveis no app: os bancos de dados abaixo (exceto o
 - **NutrientGraph** (banco de dados em grafo multilíngue com os conjuntos de dados do USDA e do CIQUAL francês)
 - **food-info.org** (painel de composição de alimentos)
 - **FatSecret**
-- **Nutritionix** (legado; ainda pesquisável onde já há um provedor Nutritionix ativo configurado, não contado entre os 13)
+- **Nutritionix** (legado; ainda pesquisável onde já há um provedor Nutritionix ativo configurado, não contado entre os 15)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
 - **Norish**
 - **Yazio** (usa uma API não oficial)
 
