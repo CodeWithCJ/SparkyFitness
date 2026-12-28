@@ -12,6 +12,7 @@ import PaceChart from '../components/exerciseStats/PaceChart';
 import { paceSeriesFromDistance } from '../utils/cardioSession';
 import { SplitRow, Stat } from '../components/recording/SplitRow';
 import SplitsTable from '../components/recording/SplitsTable';
+import { rateDisplay } from '../utils/rideSpeed';
 import {
   EASY_RATING,
   HARD_RATING,
@@ -39,7 +40,6 @@ import { parseDecimalInput } from '../utils/numericInput';
 import { distanceStandardLabel, recordsHeldBy } from '../utils/personalRecords';
 import {
   formatClock,
-  formatPace,
   METERS_PER_KM,
   METERS_PER_MILE,
   paceSecondsPerUnit,
@@ -79,10 +79,8 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
   const unitLabel = miles
     ? t('recordActivity.unitMi', { defaultValue: 'mi' })
     : t('recordActivity.unitKm', { defaultValue: 'km' });
-  const paceUnit = t('recordActivity.perUnit', {
-    defaultValue: '/{{unit}}',
-    unit: unitLabel,
-  });
+  const isRide = summary.activity === 'ride';
+  const rateShown = rateDisplay(t, isRide, summary.distanceUnit);
   const number = (value: number, digits = 2) =>
     formatLocalizedNumber(value, {
       minimumFractionDigits: digits,
@@ -348,9 +346,13 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
           />
           {summary.activity !== 'jumpRope' ? (
             <Stat
-              label={t('recordActivity.avgPace', { defaultValue: 'Avg pace' })}
-              value={formatPace(avgPace)}
-              unit={paceUnit}
+              label={
+                isRide
+                  ? t('recordActivity.avgSpeed', { defaultValue: 'Avg speed' })
+                  : t('recordActivity.avgPace', { defaultValue: 'Avg pace' })
+              }
+              value={rateShown.format(avgPace)}
+              unit={rateShown.unit}
             />
           ) : null}
           {summary.activity === 'jumpRope' &&
@@ -645,9 +647,14 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
         {paceSeries.length >= 2 ? (
           <View className="bg-surface rounded-xl p-4 mb-4">
             <Text className="text-text-primary text-base font-bold mb-2">
-              {t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' })}
+              {isRide
+                ? t('exerciseStatistics.cardio.speed', {
+                    defaultValue: 'Speed',
+                  })
+                : t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' })}
             </Text>
             <PaceChart
+              asSpeed={isRide}
               data={paceSeries}
               xAxisCaption={
                 miles
@@ -679,13 +686,13 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
                       number: row.index,
                     })}
                     detail={`${number(row.distanceMeters / unitMeters, 2)} ${unitLabel} · ${formatClock(row.durationSeconds)}`}
-                    pace={`${formatPace(
+                    pace={rateShown.text(
                       paceSecondsPerUnit(
                         row.distanceMeters,
                         row.durationSeconds,
                         unitMeters
                       )
-                    )} ${paceUnit}`}
+                    )}
                     fraction={bars[i].fraction}
                     fastest={bars[i].fastest}
                     fastestLabel={fastestLabel}
@@ -697,6 +704,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
                 splits={rows}
                 unitMeters={unitMeters}
                 unit={summary.distanceUnit}
+                asSpeed={isRide}
               />
             )}
           </View>

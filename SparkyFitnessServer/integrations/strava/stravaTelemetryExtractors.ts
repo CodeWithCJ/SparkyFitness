@@ -19,7 +19,8 @@ import {
 } from '../../services/garmin/garminTelemetryExtractors.js';
 
 export interface StravaExerciseEntryTelemetry {
-  max_heart_rate: number | null;
+  /** Undefined when Strava has none, so a stored value is kept. */
+  max_heart_rate: number | undefined;
   avg_speed_mps: number | null;
   max_speed_mps: number | null;
   avg_cadence: number | null;
@@ -58,7 +59,7 @@ export function extractStravaTelemetryFields(
   activity: UnknownRecord
 ): StravaExerciseEntryTelemetry {
   return {
-    max_heart_rate: firstInt(activity, ['max_heartrate']),
+    max_heart_rate: firstInt(activity, ['max_heartrate']) ?? undefined,
     avg_speed_mps: firstNum(activity, ['average_speed']),
     max_speed_mps: firstNum(activity, ['max_speed']),
     avg_cadence: firstInt(activity, ['average_cadence']),

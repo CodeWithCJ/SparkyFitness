@@ -1,3 +1,4 @@
+import { isMealWeightUnit } from '@workspace/shared';
 import type { FoodEntry } from '../types/foodEntries';
 import type { FoodDefaultVariant } from '../types/foods';
 import { buildMealDisplayValuesFromFoods } from '../utils/mealNutrition';
@@ -148,7 +149,13 @@ export async function previewFromQueuedMeal(
 ): Promise<FoodEntry | null> {
   const payload = row.payload as FoodEntryMealPayload;
   if (!payload.meal_template_id) return null;
-  if ((payload.unit || 'serving') !== 'serving') return null;
+  const payloadUnit = payload.unit || 'serving';
+  const entryTotal = Number(payload.entry_total_servings);
+  const isWeightLogged =
+    isMealWeightUnit(payloadUnit) &&
+    Number.isFinite(entryTotal) &&
+    entryTotal > 0;
+  if (payloadUnit !== 'serving' && !isWeightLogged) return null;
   // Customised ingredients replace the saved meal's own, and carry their own
   // nutrition; a row with none cannot be previewed.
   const customised = payload.foods ?? [];
@@ -170,15 +177,18 @@ export async function previewFromQueuedMeal(
   );
   if (!meal) return null;
   const quantity = Number(payload.quantity) > 0 ? Number(payload.quantity) : 1;
-  const perServing = buildMealDisplayValuesFromFoods(
+  const foods =
     customised.length > 0
       ? (customised as unknown as typeof meal.foods)
-      : meal.foods,
+      : meal.foods;
+  const basis = buildMealDisplayValuesFromFoods(
+    foods,
     meal,
-    'perServing'
+    isWeightLogged ? 'total' : 'perServing'
   );
+  const factor = isWeightLogged ? quantity / entryTotal : quantity;
   const scaled = (value: number | undefined) =>
-    value === undefined ? undefined : value * quantity;
+    value === undefined ? undefined : value * factor;
   return {
     id: pendingEntryId(row.entityId),
     meal_id: meal.id,
@@ -194,26 +204,26 @@ export async function previewFromQueuedMeal(
     // the Diary's "value x quantity / serving size" gives the portion itself.
     serving_size: quantity,
     serving_unit: payload.unit,
-    calories: perServing.calories * quantity,
-    protein: scaled(perServing.protein),
-    carbs: scaled(perServing.carbs),
-    fat: scaled(perServing.fat),
-    dietary_fiber: scaled(perServing.fiber),
-    saturated_fat: scaled(perServing.saturatedFat),
-    sodium: scaled(perServing.sodium),
-    sugars: scaled(perServing.sugars),
-    trans_fat: scaled(perServing.transFat),
-    potassium: scaled(perServing.potassium),
-    calcium: scaled(perServing.calcium),
-    iron: scaled(perServing.iron),
-    caffeine_mg: scaled(perServing.caffeineMg),
-    water_ml: scaled(perServing.waterMl),
-    alcohol_g: scaled(perServing.alcoholG),
+    calories: basis.calories * factor,
+    protein: scaled(basis.protein),
+    carbs: scaled(basis.carbs),
+    fat: scaled(basis.fat),
+    dietary_fiber: scaled(basis.fiber),
+    saturated_fat: scaled(basis.saturatedFat),
+    sodium: scaled(basis.sodium),
+    sugars: scaled(basis.sugars),
+    trans_fat: scaled(basis.transFat),
+    potassium: scaled(basis.potassium),
+    calcium: scaled(basis.calcium),
+    iron: scaled(basis.iron),
+    caffeine_mg: scaled(basis.caffeineMg),
+    water_ml: scaled(basis.waterMl),
+    alcohol_g: scaled(basis.alcoholG),
     added_sugars:
-      perServing.addedSugars == null
-        ? perServing.addedSugars
-        : perServing.addedSugars * quantity,
-    cholesterol: scaled(perServing.cholesterol),
+      basis.addedSugars == null
+        ? basis.addedSugars
+        : basis.addedSugars * factor,
+    cholesterol: scaled(basis.cholesterol),
   };
 }
 

@@ -48,6 +48,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatDateToYYYYMMDD } from '@/lib/utils';
 import { DAYS_OF_WEEK } from '@/constants/exercises';
 import { useWorkoutPlanAssignments } from '@/hooks/Exercises/useWorkoutPlanAssignments';
+import PlanTrainingDays from './PlanTrainingDays';
 import { SortableExerciseItem } from './SortableExerciseItem';
 
 interface AddWorkoutPlanDialogProps {
@@ -130,6 +131,10 @@ const AddWorkoutPlanDialog = ({
     () => initialData?.is_active ?? true
   );
 
+  const [trainingDays, setTrainingDays] = useState<number[]>(
+    () => initialData?.training_days ?? []
+  );
+
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -164,6 +169,7 @@ const AddWorkoutPlanDialog = ({
       is_active: isActive,
       schedule_type: scheduleType,
       entry_mode: scheduleType === 'sequential' ? 'prompt' : entryMode,
+      training_days: scheduleType === 'sequential' ? trainingDays : [],
       assignments: buildAssignmentsForSave(),
     };
 
@@ -299,6 +305,13 @@ const AddWorkoutPlanDialog = ({
                 </button>
               </div>
             </div>
+
+            {scheduleType === 'sequential' && (
+              <PlanTrainingDays
+                days={trainingDays}
+                onChange={setTrainingDays}
+              />
+            )}
 
             {scheduleType === 'weekly' && (
               <div className="space-y-2">

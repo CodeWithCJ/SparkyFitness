@@ -5,6 +5,10 @@ import express, {
 } from 'express';
 import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
+import {
+  getLatestAppleHealthNight,
+  getNativeRecoveryV4,
+} from '../services/recoveryV4Service.js';
 import reportService from '../services/reportService.js';
 import dailyScoresService from '../services/dailyScoresService.js';
 import trainingCalendarService from '../services/trainingCalendarService.js';
@@ -13,6 +17,8 @@ import {
   DAILY_SCORES_RANGE_MAX_DAYS,
   daysBetween,
   isDayString,
+  latestAppleHealthNightSchema,
+  recoveryV4ResponseSchema,
   MAX_TRAINING_CALENDAR_DAYS,
   trainingCalendarQuerySchema,
   trainingConsistencyQuerySchema,
@@ -50,6 +56,18 @@ async function ensureReportsPermission(
 const dailyScoresRateLimiter = createUserRateLimiter(60, 60_000);
 // A range scores up to a month of days, so it gets a smaller budget.
 const dailyScoresRangeRateLimiter = createUserRateLimiter(20, 60_000);
+const recoveryV4RateLimiter = createUserRateLimiter(60, 60_000);
+const appleHealthNightRateLimiter = createUserRateLimiter(20, 60_000);
+
+function isReportOwner(req: Request, targetUserId: string) {
+  return (
+    req.authenticatedUserId === req.userId &&
+    (!req.originalUserId || req.originalUserId === req.authenticatedUserId) &&
+    targetUserId === req.authenticatedUserId &&
+    !req.isImpersonatedSession
+  );
+}
+
 /**
  * @swagger
  * /reports:
@@ -453,6 +471,144 @@ router.get(
 );
 /**
  * @swagger
+ * /reports/recovery-v4:
+ *   get:
+ *     summary: Calculate Recovery V4 from stored sleep and morning measurements
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: end
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: days
+ *         schema: { type: 'string', enum: ['7', '30', '90'], default: '7' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Recovery V4 points ordered by wake day.
+ *       400:
+ *         description: Invalid date or range.
+ *       403:
+ *         description: Reports permission is required for another profile.
+ */
+// codeql[js/missing-rate-limiting] recoveryV4RateLimiter is this repo's user-scoped limiter.
+router.get('/recovery-v4', authenticate, async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const actorId = req.authenticatedUserId ?? req.userId;
+  if (!actorId)
+    return res.status(401).json({ error: 'Authentication required.' });
+
+  const retryAfter = recoveryV4RateLimiter.hit(actorId);
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many requests. Please try again later.' });
+  }
+
+  const query = z
+    .object({
+      end: z.string().refine(isDayString).optional(),
+      days: z
+        .enum(['7', '30', '90'])
+        .default('7')
+        .transform((days): 7 | 30 | 90 =>
+          days === '7' ? 7 : days === '30' ? 30 : 90
+        ),
+      userId: z.uuid().optional(),
+    })
+    .safeParse(req.query);
+  if (!query.success) {
+    return res.status(400).json({ error: 'Invalid V4 report date or range.' });
+  }
+  const { end, days, userId } = query.data;
+  const targetUserId = userId ?? req.userId;
+  if (!targetUserId) {
+    return res.status(400).json({ error: 'Target User ID is required.' });
+  }
+  try {
+    if (!(await ensureReportsPermission(req, res, targetUserId))) return;
+    const result = await getNativeRecoveryV4(targetUserId, days, end, {
+      ownerView: isReportOwner(req, targetUserId),
+    });
+    if (!result) {
+      return res
+        .status(400)
+        .json({ error: 'End date cannot be in the future.' });
+    }
+    return res.json(recoveryV4ResponseSchema.parse(result));
+  } catch (error) {
+    next(error);
+  }
+});
+/**
+ * @swagger
+ * /reports/apple-health-night:
+ *   get:
+ *     summary: Get the owner's latest Apple Health night in an inclusive date range
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: start
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: end
+ *         required: true
+ *         schema: { type: 'string', format: 'date' }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: 'string', format: 'uuid' }
+ *     responses:
+ *       200:
+ *         description: Latest Apple Health wake date and measurements, or null.
+ *       400:
+ *         description: Invalid or reversed date range.
+ *       403:
+ *         description: Apple Health measurements are only available to the owner.
+ */
+// codeql[js/missing-rate-limiting] appleHealthNightRateLimiter is the user-scoped limiter.
+router.get('/apple-health-night', authenticate, async (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  const actorId = req.authenticatedUserId;
+  if (!actorId)
+    return res.status(401).json({ error: 'Authentication required.' });
+  const query = z
+    .object({
+      start: z.string().refine(isDayString),
+      end: z.string().refine(isDayString),
+      userId: z.uuid().optional(),
+    })
+    .safeParse(req.query);
+  if (!query.success || query.data.start > query.data.end)
+    return res.status(400).json({ error: 'Invalid report date range.' });
+  const { start, end, userId } = query.data;
+  if (!isReportOwner(req, userId ?? actorId))
+    return res
+      .status(403)
+      .json({ error: 'Only the owner can view Apple Health measurements.' });
+  const retryAfter = appleHealthNightRateLimiter.hit(actorId);
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    return res
+      .status(429)
+      .json({ error: 'Too many requests. Please try again later.' });
+  }
+  try {
+    const night = await getLatestAppleHealthNight(actorId, start, end);
+    return res.json(latestAppleHealthNightSchema.parse(night));
+  } catch (error) {
+    next(error);
+  }
+});
+/**
+ * @swagger
  * /reports/daily-scores/range:
  *   get:
  *     summary: Get the headline Recovery, Strain and Sleep scores for each day of a range (at most 31 days)
@@ -579,7 +735,7 @@ router.get('/daily-scores', authenticate, (req, res, next) => {
  *         schema: { type: 'string', format: 'uuid' }
  *     responses:
  *       200:
- *         description: Planned items (run program, workout plans) with a status, completed diary workouts, weekly totals and training load per sport group.
+ *         description: Planned items (run program, workout plans) with a status, completed diary workouts, planned days that clash (conflicts), weekly totals and training load per sport group.
  *       400:
  *         description: Missing or invalid range (at most 120 days), or a range with more workouts than one request reads.
  */

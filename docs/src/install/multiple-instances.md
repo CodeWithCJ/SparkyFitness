@@ -51,7 +51,7 @@ A backup schedule saved in the admin settings reaches every instance within 5 mi
 
 ## Restoring a backup
 
-A restore from the admin page runs with every instance up. While it loads the backup beside the live data, every instance keeps serving reads, refuses changes with `503` and stops scheduled jobs from using the database. It then ends every instance's connections to the old database and swaps the restored one in, so requests fail for a moment and work again on the next try. Only one restore runs at a time across all instances. When the database user cannot create databases, or cannot end every connection to the live database, the restore replaces the data in place instead: it ends the database user's connections like the swap does, and reads on every instance then wait until the load has finished. See [Manual Backup and Restore](/administration/manual_backup_restore) for what it needs and how to roll back.
+A restore from the admin page runs with every instance up. While it loads the backup beside the live data, every instance keeps serving reads, refuses changes with `503` and stops scheduled jobs from using the database. It then ends every instance's connections to the old database and swaps the restored one in, so requests fail for a moment and work again on the next try. Only one restore runs at a time across all instances. When the database user cannot create databases, or cannot end every connection to the live database, the restore replaces the data in place instead: it ends the database user's connections like the swap does, and reads on every instance then wait until the load has finished. Restore only once every instance runs the same version: an instance still on an older one does not notice a restore in place, and can keep writing or back up what it read before it. See [Manual Backup and Restore](/administration/manual_backup_restore) for what it needs and how to roll back.
 
 ## What to expect during a rolling update
 
@@ -61,3 +61,11 @@ When you change an environment variable and redeploy one instance at a time, old
 - **The OIDC provider** from `SPARKY_FITNESS_OIDC_*` is written to the database by each instance when it starts, so whichever instance writes it last wins. In a normal rolling update that is a new instance. If an old instance restarts partway through, restart one new instance after the update finishes to put the new configuration back.
 
 Once every instance runs the new configuration, they all agree again.
+
+### First upgrade to Morning Recovery
+
+Follow the [Morning Recovery upgrade and rollback steps](docker-compose.md#first-upgrade-to-morning-recovery) for all instances. For Helm, set `server.strategy.type: Recreate` before upgrading.
+
+If an old instance ran unexpectedly against the upgraded database, stop it before returning to the current release. If you cannot account for every provider cleanup handled by the old instance, clear the saved morning readings as described in the rollback steps before reopening the service. When the affected accounts and providers are known, keep the service unavailable until those deletions have been reapplied on the current release.
+
+If an unrelated incident requires restoring a backup, keep the restored database out of service until deletions made after the backup have been reconciled. A backup may still contain previously deleted provider data.

@@ -64,15 +64,17 @@ export const fetchCoachUnread = (): Promise<CoachUnreadResponse> =>
     operation: 'get unread coach messages',
   });
 
+/** Marks a thread read up to the newest message it showed. */
 export const markCoachThreadRead = (
-  coachId: string
+  coachId: string,
+  upToMessageId: string
 ): Promise<CoachUnreadResponse> =>
   apiFetch<CoachUnreadResponse>({
     endpoint: `${BASE}/read`,
     serviceName: SERVICE,
     operation: 'mark coach messages read',
     method: 'POST',
-    body: { coach_id: coachId },
+    body: { coach_id: coachId, up_to_message_id: upToMessageId },
   });
 
 /** Unread messages with their text, newest first, for notifications. */

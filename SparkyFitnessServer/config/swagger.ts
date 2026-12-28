@@ -1490,6 +1490,12 @@ const options = {
             start_date: { type: 'string', format: 'date-time' },
             end_date: { type: 'string', format: 'date-time', nullable: true },
             is_active: { type: 'boolean' },
+            training_days: {
+              type: 'array',
+              items: { type: 'integer', minimum: 0, maximum: 6 },
+              description:
+                'Weekdays a sequential plan is trained on, 0 = Sunday. Leave it out of an update to keep the stored days; an empty list clears them.',
+            },
             assignments: {
               type: 'array',
               items: {

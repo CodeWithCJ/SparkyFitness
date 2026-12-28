@@ -1,13 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import ShareToSocialRow from '../components/social/ShareToSocialRow';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
 import Vo2EstimateCard from '../components/Vo2EstimateCard';
 import EditableSetList from '../components/EditableSetList';
-import LinkSyncedWorkoutSheet, {
-  type LinkSyncedWorkoutSheetRef,
-} from '../components/LinkSyncedWorkoutSheet';
+import LinkSyncedWorkoutCard from '../components/LinkSyncedWorkoutCard';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
@@ -110,7 +108,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
 
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
-  const linkSheetRef = useRef<LinkSyncedWorkoutSheetRef>(null);
 
   const [accentPrimary, borderSubtle, textMuted] = useCSSVariable([
     '--color-accent-primary',
@@ -126,10 +123,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const normalizedDate = normalizeDate(entryDate);
   const { name, duration, calories } = getWorkoutSummary(session, t);
 
-  // App-logged workouts and stable Hevy imports can link to a synced session,
-  // and a synced workout to the same one from another source.
-  const canLinkSynced = canOpenWorkoutLink(session);
-  const linkToOtherSource = !isLoggedWorkoutSource(session.source);
+  // A synced workout can take exercises of the person's own.
+  const canAddExercises =
+    canOpenWorkoutLink(session) &&
+    !isLoggedWorkoutSource(session.source) &&
+    !session.calorie_link_resolution;
 
   // Only a run feeds the estimated VO2 max, so only a run offers the switch.
   const isRun = exerciseEntrySport(session) === 'running';
@@ -175,6 +173,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Edit mode state ---
   const [isEditing, setIsEditing] = useState(false);
+  const [savingLink, setSavingLink] = useState(false);
   const [activeField, setActiveField] = useState<EditableField | null>(null);
 
   // --- Set editing state ---
@@ -744,7 +743,9 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
           identifier: 'activity-detail-save',
         }
-      : canEditSource
+      : // Hidden while a link save is pending, so the form cannot open with the
+        // counted calories from before it.
+        canEditSource && !savingLink
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),
@@ -860,57 +861,38 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         {/* Stats grid */}
         {renderStatsGrid()}
 
-        {!isEditing &&
-          canLinkSynced &&
-          linkToOtherSource &&
-          !session.calorie_link_resolution && (
-            <TouchableOpacity
-              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
-              onPress={() =>
-                navigation.navigate('WorkoutAdd', {
-                  date: normalizedDate,
-                  addToSynced: { entryId: session.id, name },
-                })
-              }
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              testID="add-exercises-to-synced"
-            >
-              <Icon name="add" size={16} color={accentPrimary} />
-              <Text className="flex-1 ml-2 text-base text-text-primary">
-                {t('calorieLink.addExercises', {
-                  defaultValue: 'Add exercises',
-                })}
-              </Text>
-              <Icon name="chevron-forward" size={16} color={textMuted} />
-            </TouchableOpacity>
-          )}
-
-        {!isEditing && canLinkSynced && (
+        {!isEditing && canAddExercises && (
           <TouchableOpacity
             className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
-            onPress={() => linkSheetRef.current?.present()}
+            onPress={() =>
+              navigation.navigate('WorkoutAdd', {
+                date: normalizedDate,
+                addToSynced: { entryId: session.id, name },
+              })
+            }
             activeOpacity={0.7}
             accessibilityRole="button"
-            testID="link-synced-workout"
+            testID="add-exercises-to-synced"
           >
-            <Icon name="link" size={16} color={accentPrimary} />
+            <Icon name="add" size={16} color={accentPrimary} />
             <Text className="flex-1 ml-2 text-base text-text-primary">
-              {session.calorie_link_resolution
-                ? t('calorieLink.linked', {
-                    defaultValue: 'Linked to a synced workout',
-                  })
-                : linkToOtherSource
-                  ? t('calorieLink.actionSynced', {
-                      defaultValue:
-                        'Link to the same workout from another source',
-                    })
-                  : t('calorieLink.action', {
-                      defaultValue: 'Link a synced workout',
-                    })}
+              {t('calorieLink.addExercises', {
+                defaultValue: 'Add exercises',
+              })}
             </Text>
             <Icon name="chevron-forward" size={16} color={textMuted} />
           </TouchableOpacity>
+        )}
+
+        {!isEditing && (
+          <LinkSyncedWorkoutCard
+            entry={session}
+            className="mt-4"
+            onSavingChange={setSavingLink}
+            onChanged={(patch) =>
+              setSession((current) => ({ ...current, ...patch }))
+            }
+          />
         )}
 
         {!isEditing &&
@@ -1143,11 +1125,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         {!isEditing && (
-          <ShareToSocialRow
-            kind="exercise"
-            id={session.id}
-            label={session.name ?? session.exercise_snapshot?.name ?? ''}
-          />
+          <ShareRow request={{ kind: 'exercise', entry: session }} />
         )}
 
         {/* Delete */}
@@ -1174,22 +1152,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         selectedDate={isEditing ? formState.entryDate : normalizedDate}
         onSelectDate={setDate}
       />
-
-      {canLinkSynced && (
-        <LinkSyncedWorkoutSheet
-          ref={linkSheetRef}
-          entryId={session.id}
-          entryDate={normalizedDate}
-          onLinkChange={(resolution, applied, role) =>
-            setSession((current) => ({
-              ...current,
-              calorie_link_resolution: resolution,
-              calorie_link_role: role,
-              calories_applied: applied[current.id] ?? null,
-            }))
-          }
-        />
-      )}
     </View>
   );
 };

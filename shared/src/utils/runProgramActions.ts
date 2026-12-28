@@ -2,6 +2,7 @@ import type {
   RunProgramResponse,
   UpsertRunProgramBody,
 } from '../schemas/api/RunProgram.api.zod.ts';
+import { toggleTrainingDay } from './trainingDays.ts';
 
 /**
  * Request bodies for the changes a person makes to their run program. Each is
@@ -55,9 +56,7 @@ export const toggleDayBody = (
   day: number
 ): UpsertRunProgramBody => ({
   program_id: program.program_id,
-  run_days: program.run_days.includes(day)
-    ? program.run_days.filter((d) => d !== day)
-    : [...program.run_days, day].sort((a, b) => a - b),
+  run_days: toggleTrainingDay(program.run_days, day),
 });
 
 /** null clears a day; omitting a field leaves it as it is. */

@@ -79,6 +79,7 @@ export default defineConfig({
           { text: 'Immunizations', link: '/features/immunizations' },
           { text: 'Challenges', link: '/features/challenges' },
           { text: 'Social', link: '/features/social' },
+          { text: 'Share Cards', link: '/features/share-cards' },
           { text: 'AI Nutrition Assistant', link: '/features/ai-assistant' },
           { text: 'AI Coaches', link: '/features/ai-coaches' },
           { text: 'Daily Scores', link: '/features/daily-scores' },
@@ -218,6 +219,7 @@ export default defineConfig({
             { text: 'Sending Workouts to Health Apps', link: '/features/exercises/workouts-to-health' },
             { text: 'Training Programs', link: '/features/exercises/training-programs' },
             { text: 'Workout Programs', link: '/features/exercises/workout-programs' },
+            { text: 'Training Calendar', link: '/features/exercises/training-calendar' },
             { text: 'Running Trends', link: '/features/exercises/running-trends' },
             { text: 'Mobility Statistics', link: '/features/exercises/mobility-statistics' },
             { text: 'Fitness Tests', link: '/features/exercises/fitness-tests' },
@@ -296,6 +298,7 @@ export default defineConfig({
           items: [
             { text: 'Challenges', link: '/features/challenges' },
             { text: 'Social', link: '/features/social' },
+            { text: 'Share Cards', link: '/features/share-cards' },
           ],
         },
         {

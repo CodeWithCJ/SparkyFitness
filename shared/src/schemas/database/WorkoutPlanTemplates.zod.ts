@@ -23,6 +23,8 @@ export const workoutPlanTemplatesSchema = z.object({
   // Keep on regen. #1836: sequential workout plan mode & entry mode.
   schedule_type: z.enum(['weekly', 'sequential']),
   entry_mode: z.enum(['prompt', 'prefill']),
+  // Weekdays a sequential plan is trained on, 0 = Sunday; empty = no set days.
+  training_days: z.array(z.number()),
 });
 
 export const workoutPlanTemplatesInitializerSchema = z.object({
@@ -37,6 +39,7 @@ export const workoutPlanTemplatesInitializerSchema = z.object({
   updated_at: z.date().optional().nullable(),
   schedule_type: z.enum(['weekly', 'sequential']).optional(),
   entry_mode: z.enum(['prompt', 'prefill']).optional(),
+  training_days: z.array(z.number()).optional(),
 });
 
 export const workoutPlanTemplatesMutatorSchema = z.object({
@@ -51,6 +54,7 @@ export const workoutPlanTemplatesMutatorSchema = z.object({
   updated_at: z.date().optional().nullable(),
   schedule_type: z.enum(['weekly', 'sequential']).optional(),
   entry_mode: z.enum(['prompt', 'prefill']).optional(),
+  training_days: z.array(z.number()).optional(),
 });
 
 export type WorkoutPlanTemplates = z.infer<typeof workoutPlanTemplatesSchema>;

@@ -112,6 +112,8 @@ describe('every program', () => {
       'beginnerMarathon4',
       'marathon',
       'advancedMarathon',
+      'startRiding',
+      'buildEndurance',
     ]);
     for (const p of RUN_PROGRAMS) expect(findProgram(p.id)).toBe(p);
   });

@@ -3,7 +3,8 @@ import type { PoolClient } from 'pg';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import userRepository from '../models/userRepository.js';
 import { attachWatchTelemetryToExerciseEntry } from '../services/exerciseEntryService.js';
-import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { upsertSamplesByDayWithClient } from '../services/healthMetricSampleWriter.js';
 
 vi.mock('../config/logging', () => ({ log: vi.fn() }));
 vi.mock('../models/exercise', () => ({ default: {} }));
@@ -23,7 +24,7 @@ vi.mock('../models/workoutPresetRepository', () => ({ default: {} }));
 vi.mock('../models/activityDetailsRepository', () => ({ default: {} }));
 vi.mock('../models/preferenceRepository', () => ({ default: {} }));
 vi.mock('../services/healthMetricSampleWriter', () => ({
-  upsertSamplesByDay: vi.fn(),
+  upsertSamplesByDayWithClient: vi.fn(),
 }));
 vi.mock('../utils/timezoneLoader', () => ({
   loadUserTimezone: vi.fn(() => Promise.resolve('UTC')),
@@ -45,6 +46,8 @@ vi.mock('../models/workoutTelemetryRepository', () => ({
 }));
 
 const userId = 'user-1';
+/** The telemetry transaction's client, as the repository hands it over. */
+const txClient = { query: vi.fn().mockResolvedValue({ rows: [] }) };
 const entryId = 'entry-1';
 
 /** A flat series, so the zone it lands in is decided purely by the max-HR ceiling. */
@@ -64,7 +67,7 @@ describe('attachWatchTelemetryToExerciseEntry', () => {
     exerciseEntryRepository.applyWatchTelemetryAtomically.mockImplementation(
       async (...args: unknown[]) => {
         const onAccepted = args[5];
-        if (typeof onAccepted === 'function') await onAccepted();
+        if (typeof onAccepted === 'function') await onAccepted(txClient);
       }
     );
     // @ts-expect-error TS(2339): mock method not on typed function.
@@ -594,7 +597,15 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       exerciseEntryRepository.getExerciseEntryOwnerId
     ).mockResolvedValue(userId);
     vi.mocked(userRepository.getUserProfile).mockResolvedValue(null as never);
-    vi.mocked(upsertSamplesByDay).mockReset();
+    vi.mocked(upsertSamplesByDayWithClient).mockReset();
+    txClient.query.mockClear();
+    vi.mocked(loadUserTimezone).mockClear();
+    vi.mocked(exerciseEntryRepository.applyWatchTelemetryAtomically)
+      .mockReset()
+      .mockImplementation(async (...args) => {
+        await args[5]?.(txClient as unknown as PoolClient);
+        return true;
+      });
   });
 
   it('stores the series tagged with the entry, replacing only its own span', async () => {
@@ -604,9 +615,10 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       entryId,
       series(150)
     );
-    expect(upsertSamplesByDay).toHaveBeenCalledTimes(1);
-    const [, , metric, , samples, options] =
-      vi.mocked(upsertSamplesByDay).mock.calls[0];
+    expect(upsertSamplesByDayWithClient).toHaveBeenCalledTimes(1);
+    const [, , , metric, , samples, options] = vi.mocked(
+      upsertSamplesByDayWithClient
+    ).mock.calls[0];
     expect(metric).toBe('heart_rate');
     expect(samples).toHaveLength(10);
     expect(samples[0]).toMatchObject({ ex: entryId, bpm: 150 });
@@ -620,7 +632,7 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       entryId,
       series(150)
     );
-    expect(vi.mocked(upsertSamplesByDay).mock.calls[0][3]).toBe(
+    expect(vi.mocked(upsertSamplesByDayWithClient).mock.calls[0][4]).toBe(
       'SparkyFitness Watch'
     );
   });
@@ -638,7 +650,7 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       undefined,
       'Google Health'
     );
-    expect(vi.mocked(upsertSamplesByDay).mock.calls[0][3]).toBe(
+    expect(vi.mocked(upsertSamplesByDayWithClient).mock.calls[0][4]).toBe(
       'Google Health'
     );
   });
@@ -646,14 +658,14 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
   it('writes no series when the snapshot was rejected', async () => {
     vi.mocked(
       exerciseEntryRepository.applyWatchTelemetryAtomically
-    ).mockResolvedValue(true);
+    ).mockResolvedValueOnce(true);
     await attachWatchTelemetryToExerciseEntry(
       userId,
       userId,
       entryId,
       series(150)
     );
-    expect(upsertSamplesByDay).not.toHaveBeenCalled();
+    expect(upsertSamplesByDayWithClient).not.toHaveBeenCalled();
   });
 
   it('writes no series for a calories-only post', async () => {
@@ -664,11 +676,13 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       undefined,
       300
     );
-    expect(upsertSamplesByDay).not.toHaveBeenCalled();
+    expect(upsertSamplesByDayWithClient).not.toHaveBeenCalled();
   });
 
   it('does not fail the post when the series cannot be stored', async () => {
-    vi.mocked(upsertSamplesByDay).mockRejectedValueOnce(new Error('db down'));
+    vi.mocked(upsertSamplesByDayWithClient).mockRejectedValueOnce(
+      new Error('db down')
+    );
     // Resolves: a lost series never fails the post.
     await attachWatchTelemetryToExerciseEntry(
       userId,
@@ -676,5 +690,53 @@ describe('attachWatchTelemetryToExerciseEntry heart rate series', () => {
       entryId,
       series(150)
     );
+    // Undoes only the series: without the savepoint the failed statement
+    // would abort the telemetry's own transaction.
+    expect(txClient.query.mock.calls.map(([sql]) => sql)).toEqual([
+      'SAVEPOINT heart_rate_series',
+      'ROLLBACK TO SAVEPOINT heart_rate_series',
+    ]);
+  });
+
+  it('writes the series on the telemetry transaction, with the zone read before it', async () => {
+    await attachWatchTelemetryToExerciseEntry(
+      userId,
+      userId,
+      entryId,
+      series(150)
+    );
+    expect(vi.mocked(upsertSamplesByDayWithClient).mock.calls[0]![0]).toBe(
+      txClient
+    );
+    expect(
+      vi.mocked(loadUserTimezone).mock.invocationCallOrder[0]!
+    ).toBeLessThan(
+      vi.mocked(exerciseEntryRepository.applyWatchTelemetryAtomically).mock
+        .invocationCallOrder[0]!
+    );
+  });
+
+  it('fails the whole write when a required series cannot be stored', async () => {
+    vi.mocked(upsertSamplesByDayWithClient).mockRejectedValueOnce(
+      new Error('db down')
+    );
+    await expect(
+      attachWatchTelemetryToExerciseEntry(
+        userId,
+        userId,
+        entryId,
+        series(150),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'Google Health',
+        undefined,
+        { requireHeartRateSeries: true }
+      )
+    ).rejects.toThrow('db down');
+    // The repository rolls everything back; no savepoint keeps half of it.
+    expect(txClient.query).not.toHaveBeenCalled();
   });
 });

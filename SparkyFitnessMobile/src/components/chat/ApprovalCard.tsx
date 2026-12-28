@@ -27,7 +27,14 @@ import Button from '../ui/Button';
 import Icon from '../Icon';
 import { approvalDescription } from './approvalDescription';
 
-export default function ApprovalCard({ part }: { part: ToolCallMessagePart }) {
+export default function ApprovalCard({
+  part,
+  readOnly = false,
+}: {
+  part: ToolCallMessagePart;
+  /** No AI provider: nothing can carry out the answer. */
+  readOnly?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const aui = useAui();
   const message = useAuiState((s) => s.message);
@@ -87,7 +94,7 @@ export default function ApprovalCard({ part }: { part: ToolCallMessagePart }) {
       );
   }, [state.pending, t]);
   if (!part.approval) return null;
-  const disabled = !state.pending || running;
+  const disabled = readOnly || !state.pending || running;
   const summary = sources.approvalSummaries[part.toolCallId];
   const servers = sources.approvalSources[part.toolCallId] ?? sources.servers;
   const otherPending =

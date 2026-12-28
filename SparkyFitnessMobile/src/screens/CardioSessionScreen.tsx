@@ -12,6 +12,8 @@ import {
   classifyActivitySport,
   resolvedHeartRateZonesFromResponse,
   runningPartOfLaps,
+  storedZone2Bounds,
+  zone2ShareOfRun,
   type ActivitySport,
   powerCurve,
   trackHasPower,
@@ -22,7 +24,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
 import { useHeartRateZones } from '../hooks/useHeartRateZones';
 import { useBestEfforts } from '../hooks/useBestEfforts';
-import { getAppLocale } from '../localization';
+import { formatLocalizedNumber, getAppLocale } from '../localization';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   METERS_PER_KM,
@@ -53,15 +55,18 @@ import HeartRateChart from '../components/exerciseStats/HeartRateChart';
 import PaceChart from '../components/exerciseStats/PaceChart';
 import ActivityTelemetryCharts from '../components/exerciseStats/ActivityTelemetryCharts';
 import SplitsTable from '../components/recording/SplitsTable';
+import { rateDisplay } from '../utils/rideSpeed';
 import LapsTable from '../components/exerciseStats/LapsTable';
 import { lapRows } from '../utils/activityLaps';
 import RunBestEfforts from '../components/exerciseStats/RunBestEfforts';
 import HeartRateZones from '../components/exerciseStats/HeartRateZones';
 import RunningPowerCard from '../components/exerciseStats/RunningPowerCard';
+import CyclingPowerCard from '../components/exerciseStats/CyclingPowerCard';
 import RunningDynamicsCard from '../components/exerciseStats/RunningDynamicsCard';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
 import ActivityFitnessTestCard from '../components/recording/ActivityFitnessTestCard';
+import { LinkSyncedWorkoutForEntry } from '../components/LinkSyncedWorkoutCard';
 import ShoePickerCard from '../components/ShoePickerCard';
 import Vo2EstimateForEntry from '../components/Vo2EstimateForEntry';
 import { WorkoutNotesForEntry } from '../components/WorkoutNotesCard';
@@ -97,6 +102,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [savingNote, setSavingNote] = React.useState(false);
+  const [savingLink, setSavingLink] = React.useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
 
   const header = useScreenHeader({
@@ -106,25 +112,33 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     nativeTitle: session.exerciseName,
     left: { kind: 'back' },
     // A run or walk made in the app opens here from the diary; its editor is
-    // the activity screen, which this hands over to. Hide while a note save
-    // is pending so the editor cannot open with a stale pre-save note.
+    // the activity screen, which this hands over to. Hide while a note or
+    // link save is pending so the editor cannot open with stale values.
     right:
-      diaryEntry && !savingNote
+      diaryEntry && !savingNote && !savingLink
         ? {
             kind: 'text',
             label: t('common.edit', { defaultValue: 'Edit' }),
             role: 'secondary',
             onPress: () => {
               const cached = queryClient.getQueryData<ExerciseEntryResponse>(
-                cardioSessionDetailQueryKey('entry', session.id)
+                cardioSessionDetailQueryKey('entry', diaryEntry.id)
               );
               navigation.replace('ActivityDetail', {
-                // A linked workout can show another copy's recording; its
-                // notes stay with that copy.
-                session:
-                  cached && diaryEntry.id === session.id
-                    ? { ...diaryEntry, notes: cached.notes }
-                    : diaryEntry,
+                session: cached
+                  ? {
+                      ...diaryEntry,
+                      // A linked workout can show another copy's recording;
+                      // its notes stay with that copy.
+                      ...(diaryEntry.id === session.id
+                        ? { notes: cached.notes }
+                        : {}),
+                      // A link made on this screen since the diary was read.
+                      calorie_link_resolution: cached.calorie_link_resolution,
+                      calorie_link_role: cached.calorie_link_role,
+                      calories_applied: cached.calories_applied,
+                    }
+                  : diaryEntry,
               });
             },
             accessibilityLabel: t('activityDetail.accessibility.edit', {
@@ -230,6 +244,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     [isRide, detail.route]
   );
   const powerBests = usePowerCurve(rideCurve != null);
+  const rate = rateDisplay(t, isRide, distanceUnit);
   const paceUnitLabel =
     distanceUnit === 'miles'
       ? t('exerciseStatistics.cardio.perMile', { defaultValue: '/mi' })
@@ -347,7 +362,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     detail.zones.length === 0 &&
     detail.heartRate.length > 1;
   const { zones: userHeartRateZones, isLoading: isUserHeartRateZonesLoading } =
-    useHeartRateZones(needsFallbackZones);
+    useHeartRateZones(needsFallbackZones || (isRun && detail.laps.length > 0));
   const displayZones = React.useMemo(() => {
     if (detail.zones.length > 0) return detail.zones;
     if (!needsFallbackZones || isUserHeartRateZonesLoading) return [];
@@ -360,6 +375,20 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     isUserHeartRateZonesLoading,
     userHeartRateZones,
   ]);
+  const zone2Share = React.useMemo(() => {
+    if (!isRun) return null;
+    // The run's own stored zones, as the chart draws them, come first.
+    const stored = storedZone2Bounds(detail.zones);
+    if (!stored && !userHeartRateZones) return null;
+    return zone2ShareOfRun(
+      detail.laps,
+      detail.heartRate,
+      userHeartRateZones
+        ? resolvedHeartRateZonesFromResponse(userHeartRateZones)
+        : null,
+      stored
+    );
+  }, [isRun, userHeartRateZones, detail.zones, detail.laps, detail.heartRate]);
 
   return (
     <View className="flex-1 bg-background">
@@ -407,6 +436,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
             defaultValue: 'Share as image',
           })}
         </Button>
+        {/* A linked workout can show the other copy's recording; its link is
+            changed from the copy the diary row stands for. */}
+        <LinkSyncedWorkoutForEntry
+          exerciseEntryId={diaryEntry?.id ?? session.id}
+          onSavingChange={setSavingLink}
+        />
         <ShoePickerCard exerciseEntryId={session.id} />
         <Vo2EstimateForEntry exerciseEntryId={session.id} />
         <ActivityFitnessTestCard
@@ -494,22 +529,27 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
 
         {!streamPace && paceSeries.length >= 2 ? (
           <Card
-            title={t('exerciseStatistics.cardio.pace', {
-              defaultValue: 'Pace',
-            })}
+            title={
+              isRide
+                ? t('exerciseStatistics.cardio.speed', {
+                    defaultValue: 'Speed',
+                  })
+                : t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' })
+            }
           >
             <View className="flex-row mb-2">
               <Text className="text-text-secondary text-sm mr-4">
                 {t('exerciseStatistics.cardio.bestPace', {
                   defaultValue: 'Best {{value}}',
-                  value: `${formatPace(
+                  value: rate.text(
                     Math.min(...paceSeries.map((p) => p.paceSeconds))
-                  )} ${paceUnitLabel}`,
+                  ),
                 })}
               </Text>
             </View>
             <PaceChart
               data={paceSeries}
+              asSpeed={isRide}
               xAxisCaption={
                 distanceUnit === 'miles'
                   ? t('exerciseStatistics.cardio.milesAxis', {
@@ -542,6 +582,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           >
             <SplitsTable
               splits={splits}
+              asSpeed={isRide}
               unitMeters={unitMeters}
               unit={distanceUnit}
             />
@@ -579,7 +620,8 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
                         defaultValue: 'km',
                       })
                 }
-                paceUnitLabel={paceUnitLabel}
+                paceUnitLabel={isRide ? rate.unit : paceUnitLabel}
+                asSpeed={isRide}
                 selectedLap={selectedLap}
                 onSelectLap={setSelectedLap}
               />
@@ -644,17 +686,41 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        {displayZones.length > 0 ? (
+        {displayZones.length > 0 || zone2Share ? (
           <Card
             title={t('exerciseStatistics.cardio.zones', {
               defaultValue: 'Heart Rate Zones',
             })}
           >
-            <HeartRateZones zones={displayZones} />
+            {displayZones.length > 0 ? (
+              <HeartRateZones zones={displayZones} />
+            ) : null}
+            {zone2Share ? (
+              <Text
+                testID="zone2-share"
+                className="text-text-secondary text-sm mt-1"
+              >
+                {t('exerciseStatistics.cardio.zone2Share', {
+                  defaultValue:
+                    'While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.',
+                  inZone: formatLocalizedNumber(zone2Share.inZonePercent),
+                  above: formatLocalizedNumber(zone2Share.abovePercent),
+                  below: formatLocalizedNumber(zone2Share.belowPercent),
+                  lower: formatLocalizedNumber(zone2Share.lowerBpm),
+                  upper: formatLocalizedNumber(zone2Share.upperBpm),
+                })}
+              </Text>
+            ) : null}
           </Card>
         ) : null}
 
         {isRun ? <RunningPowerCard points={mergedTrack} /> : null}
+        {isRide ? (
+          <CyclingPowerCard
+            points={mergedTrack}
+            entryDate={session.entryDate.slice(0, 10)}
+          />
+        ) : null}
         {isRun ? (
           <RunningDynamicsCard
             points={mergedTrack}

@@ -347,6 +347,7 @@ describe('appPreferencesStore', () => {
       expect(state.dashboardCardOrder).toEqual([
         'calorieRing',
         'dailyScores',
+        'bodyBatteryStress',
         'askSparky',
         'macros',
         'exercise',

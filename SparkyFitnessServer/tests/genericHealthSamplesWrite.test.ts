@@ -209,8 +209,25 @@ describe('POST /api/generic-health/samples', () => {
 
     expect(res.statusCode).toBe(200);
     expect(upsertMock).toHaveBeenCalledTimes(1);
+    // Marked, so a later sync running as the owner does not use them either.
+    expect(upsertMock.mock.calls[0]?.[4]).toEqual([
+      expect.objectContaining({ bpm: 58, checkin_only: true }),
+      expect.objectContaining({ bpm: 61, checkin_only: true }),
+    ]);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(attachHeartRateToImportedWorkouts).not.toHaveBeenCalled();
+  });
+
+  it('refuses a checkin_only mark sent by the client', async () => {
+    const res = await request(app)
+      .post('/api/generic-health/samples')
+      .send({
+        ...heartRateBody,
+        samples: [{ ...heartRateBody.samples[0], checkin_only: true }],
+      });
+
+    expect(res.statusCode).toBe(400);
+    expect(upsertMock).not.toHaveBeenCalled();
   });
 
   it('fills workouts for a delegate with diary access, written as the delegate', async () => {
@@ -226,6 +243,9 @@ describe('POST /api/generic-health/samples', () => {
         { actingUserId: 'delegate-1', waitForLock: true }
       )
     );
+    for (const sample of upsertMock.mock.calls[0]?.[4] ?? []) {
+      expect(sample).not.toHaveProperty('checkin_only');
+    }
   });
 
   it('registers the fill so a graceful shutdown waits for it', async () => {
