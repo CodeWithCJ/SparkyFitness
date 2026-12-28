@@ -275,11 +275,11 @@ export const DataImportSettings = () => {
           icon={Activity}
           title={t(
             'settings.dataImport.garminFit.title',
-            'Workout Activities (FIT)'
+            'Workout Activities (FIT, GPX, TCX)'
           )}
           description={t(
             'settings.dataImport.garminFit.description',
-            'Import workouts and activity data from binary .fit files.'
+            'Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.'
           )}
         >
           {(_, onDirtyChange) => (

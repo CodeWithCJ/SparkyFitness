@@ -352,7 +352,7 @@ export function buildSettingsSearchIndex(
         t('settings.dataImport.title', 'Data Import'),
         t(
           'settings.search.keywords.dataImport',
-          'CSV, FIT, Flo, diary, exercise'
+          'CSV, FIT, GPX, TCX, Flo, diary, exercise'
         ),
       ],
       [

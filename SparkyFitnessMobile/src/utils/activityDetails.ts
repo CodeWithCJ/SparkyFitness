@@ -1,4 +1,7 @@
-import type { ActivityDetailResponse } from '@workspace/shared';
+import {
+  WORKOUT_FILE_SOURCE,
+  type ActivityDetailResponse,
+} from '@workspace/shared';
 import type { TFunction } from 'i18next';
 import { formatLocalizedNumber } from '../localization';
 import { wodScoreFormat } from './wodScore';
@@ -221,7 +224,11 @@ export function extractActivitySummary(
 
     const providerName = detail.provider_name.toLowerCase();
 
-    if (providerName === 'garmin' || providerName === 'garmin_fit') {
+    if (
+      providerName === 'garmin' ||
+      providerName === 'garmin_fit' ||
+      providerName === WORKOUT_FILE_SOURCE
+    ) {
       const directActivity = toRecord(record.activity);
       const nestedActivity = toRecord(directActivity?.activity);
       const garminActivity = nestedActivity ?? directActivity;

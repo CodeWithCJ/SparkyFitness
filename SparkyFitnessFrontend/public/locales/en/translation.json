@@ -1846,8 +1846,8 @@
       "stepCount": "Step {{currentInstructionIndex}} of {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Import FIT Files",
-      "description": "Upload FIT activity files exported from your device or app (up to 10 at a time). Each file becomes a diary entry with heart rate, laps, and other report data. Re-uploading a file updates its entry.",
+      "title": "Import Workout Files",
+      "description": "Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.",
       "importButton": "Import {{count}} file(s)",
       "importing": "Importing...",
       "successTitle": "Import complete",
@@ -1862,7 +1862,11 @@
       "detailsColumn": "Details",
       "statusCreated": "Imported",
       "statusUpdated": "Updated",
-      "statusFailed": "Failed"
+      "statusSkipped": "Skipped",
+      "statusFailed": "Failed",
+      "skippedDescription": "{{imported}} imported, {{skipped}} already in your diary.",
+      "alreadyInDiary": "Already in your diary: {{name}}, {{date}} ({{source}}).",
+      "importAnyway": "Import anyway"
     },
     "importHistoryCSV": {
       "fileTooLarge": "The selected file is too large. Please upload a file smaller than 25MB.",
@@ -3307,8 +3311,8 @@
         "title": "Food Database (CSV)"
       },
       "garminFit": {
-        "description": "Import workouts and activity data from binary .fit files.",
-        "title": "Workout Activities (FIT)"
+        "description": "Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.",
+        "title": "Workout Activities (FIT, GPX, TCX)"
       },
       "googleTakeout": {
         "categories": {
@@ -4367,7 +4371,7 @@
         "chatModel": "active AI service",
         "visionModel": "photo, label scan",
         "zoneDisplay": "bpm, percentage",
-        "dataImport": "CSV, FIT, Flo, diary, exercise",
+        "dataImport": "CSV, FIT, GPX, TCX, Flo, diary, exercise",
         "allergens": "allergy, Open Food Facts",
         "calculationMethod": "adaptive TDEE, formula",
         "customPercentage": "deficit, surplus",
