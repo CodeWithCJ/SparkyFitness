@@ -73,7 +73,7 @@
     <string name="fasting_title">Ayuno</string>
     <string name="fasting_title_active">Ayuno (%1$s)</string>
     <string name="fasting_progress_of">%1$d%% de %2$dh</string>
-    <string name="fasting_end_button">Finalizar ayuno</string>
+    <string name="fasting_end_button">Terminar ayuno</string>
     <string name="fasting_start_prompt">Iniciar un ayuno</string>
     <string name="steps_title">Pasos diarios</string>
     <string name="steps_remaining">Quedan %1$s pasos para el objetivo</string>
@@ -464,4 +464,6 @@
         <item quantity="many">%1$s porciones</item>
         <item quantity="other">%1$s porciones</item>
     </plurals>
+    <string name="complication_custom_off">Desactivado</string>
+    <string name="complication_fasting_off_short">Desactivado</string>
 </resources>

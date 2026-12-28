@@ -304,6 +304,7 @@ const SleepReport = ({ startDate, endDate }: SleepReportProps) => {
         return {
           date,
           segments,
+          restless: entries.flatMap((entry) => entry.restless_segments ?? []),
           record_timezone: mainEntry?.record_timezone,
           record_utc_offset_minutes: mainEntry?.record_utc_offset_minutes,
         };

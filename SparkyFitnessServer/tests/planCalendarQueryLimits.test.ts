@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MAX_CALENDAR_PLANS, MAX_PLAN_ASSIGNMENTS } from '@workspace/shared';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_CALENDAR_PLANS,
+  MAX_PLAN_ASSIGNMENTS,
+} from '@workspace/shared';
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock('../db/poolManager.js', () => ({
@@ -15,7 +19,7 @@ beforeEach(() => {
 });
 
 describe('getPlanTemplatesForCalendar limits', () => {
-  it('passes both limits to the database', async () => {
+  it('passes every limit to the database', async () => {
     await getPlanTemplatesForCalendar('u', '2026-10-01', '2026-10-31');
     const [, params] = query.mock.calls[0]!;
     expect(params).toEqual([
@@ -24,6 +28,11 @@ describe('getPlanTemplatesForCalendar limits', () => {
       '2026-10-31',
       MAX_CALENDAR_PLANS,
       MAX_PLAN_ASSIGNMENTS,
+      EXERCISE_ENTRY_MAX_SETS,
+      // Exercises read per session.
+      100,
+      // No single plan asked for.
+      null,
     ]);
   });
 

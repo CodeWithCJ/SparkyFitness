@@ -106,7 +106,7 @@ describe('MfaRequirementGate', () => {
     );
     expect(screen.queryByText('The app')).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Two-step sign-in is on\. Save your recovery codes/)
+      screen.getByText(/Two-step sign-in is on\. Press Continue/)
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));

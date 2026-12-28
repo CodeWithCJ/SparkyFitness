@@ -1,7 +1,11 @@
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import Clipboard from '@react-native-clipboard/clipboard';
+import { File, Paths } from 'expo-file-system';
+import { Platform, Image } from 'react-native';
 import { isDayString } from '@workspace/shared';
 import { addLog } from '../services/LogService';
+import { newUuid } from './ids';
 
 /**
  * Camera / photo-library capture for food and meal photos, downscaled before
@@ -160,6 +164,25 @@ export async function pickImagesFromLibrary(
     }
   }
   return picked;
+}
+
+/** The picture on the clipboard, or null when it holds none. */
+export async function pasteImage(): Promise<PickedImage | null> {
+  if (!(await Clipboard.hasImage())) return null;
+  // iOS answers with bare base64, Android with a data URI.
+  const data = await (Platform.OS === 'ios'
+    ? Clipboard.getImagePNG()
+    : Clipboard.getImage());
+  const base64 = data.replace(/^data:[^,]*,/, '');
+  if (!base64) return null;
+  const file = new File(Paths.cache, `pasted-${newUuid()}.png`);
+  file.write(base64, { encoding: 'base64' });
+  try {
+    const { width, height } = await Image.getSize(file.uri);
+    return await downscale({ uri: file.uri, width, height });
+  } finally {
+    file.delete();
+  }
 }
 
 function normalizeChatPhotoName(

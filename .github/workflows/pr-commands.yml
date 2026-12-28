@@ -6,14 +6,15 @@ on:
   issue_comment:
     types: [created]
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: write
+permissions: {}
 
 jobs:
   command:
     name: Handle /bot command
+    permissions:
+      contents: read
+      issues: write # Post commands and react to the requesting comment.
+      pull-requests: write # Post replies on PRs with the built-in token.
     # Job-level concurrency: a skipped non-maintainer job never joins the queue,
     # so it cannot replace a pending maintainer run.
     concurrency:
@@ -35,7 +36,7 @@ jobs:
     steps:
       # Command rules come from the default branch, never the PR head.
       - name: Check out command rules
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts

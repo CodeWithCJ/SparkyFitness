@@ -19,6 +19,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
   SheetScrollBody,
 } from './ui/sheetChrome';
 import { useMarkedDayComponent } from './calendarMarkedDays';
@@ -293,10 +294,23 @@ const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
         '--color-text-secondary',
       ]) as [string, string, string, string, string];
     const renderBackdrop = useSheetBackdrop();
+    const [isOpen, setIsOpen] = useState(false);
+    const dismissSheet = useCallback(() => {
+      bottomSheetRef.current?.dismiss();
+    }, []);
+    // Back closes the calendar instead of the screen under it.
+    useSheetHardwareBack(isOpen, dismissSheet);
+    const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+      if (toIndex >= 0) setIsOpen(true);
+    }, []);
+    const handleSheetChange = useCallback((index: number) => {
+      if (index >= 0) setIsOpen(true);
+    }, []);
+    const handleDismiss = useCallback(() => setIsOpen(false), []);
 
     useImperativeHandle(ref, () => ({
       present: () => bottomSheetRef.current?.present(),
-      dismiss: () => bottomSheetRef.current?.dismiss(),
+      dismiss: dismissSheet,
     }));
     useEffect(() => {
       const sheetRef = bottomSheetRef.current;
@@ -313,6 +327,9 @@ const CalendarSheet = React.forwardRef<CalendarSheetRef, CalendarSheetProps>(
         containerComponent={sheetContainer}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
+        onAnimate={handleAnimate}
+        onChange={handleSheetChange}
+        onDismiss={handleDismiss}
       >
         <CalendarContent
           key={selectedDate}

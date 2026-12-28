@@ -12,9 +12,18 @@ Let another person log food, check-ins or medications for you, with only the per
 4. Set an **Access End Date (Optional)**, or leave it empty.
 5. Press **Grant Access**.
 
-The rule then shows under **Rules I Created** with its status: **Pending** until they make an account, then **Active**.
+Nothing is shared until the person signs in and accepts. For a coach, press **Coach preset: reports only, 3 months**.
 
-They get access once they make a SparkyFitness account; you do not wait for a reply.
+The rule shows under **Rules I Created** with its status:
+
+| Status | What it means |
+| --- | --- |
+| **Pending** | They have not answered yet |
+| **Waiting for you** | They accepted, but their email is not verified. Press **Confirm** to start |
+| **Active** | They have the access you ticked |
+| **Inactive** | You switched the rule off |
+
+How the other person answers is on [Family & Friends Sharing](/features/family-friends-sharing).
 
 Tick what they may do:
 
@@ -35,9 +44,11 @@ Tick what they may do:
 
 ## Manage the rules
 
-**Rules I Created** lists each person with the permissions, the end date and the status: **Active**, **Pending** or **Inactive**. The switch beside the status turns the rule off and on again. The pencil opens the rule; the bin deletes it.
+**Rules I Created** lists each person with the permissions, the end date and the status. The switch beside the status turns the rule off and on again. The pencil opens the rule; the bin deletes it.
 
 **Rules Given to Me** lists what someone else granted you. Those rows are read-only.
+
+On a server that allows it, the **Child accounts** card sits above the rules. See [Child Accounts](/features/child-accounts).
 
 With no rules the section says **No family access granted yet**.
 

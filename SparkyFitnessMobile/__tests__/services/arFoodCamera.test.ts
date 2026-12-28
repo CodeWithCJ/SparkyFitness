@@ -112,7 +112,12 @@ describe('ar-food-camera wrapper', () => {
         cameraDistanceCm: 60,
         tiltDegrees: 10,
       })
-    ).toEqual({ frameWidthCm: 42, frameHeightCm: 31.5, cameraDistanceCm: 60 });
+    ).toEqual({
+      frameWidthCm: 42,
+      frameHeightCm: 31.5,
+      cameraDistanceCm: 60,
+      tiltDegrees: 10,
+    });
 
     expect(
       mod.scaleMetadataToContext({
@@ -120,7 +125,7 @@ describe('ar-food-camera wrapper', () => {
         frameWidthCm: 42,
         frameHeightCm: 31.5,
         cameraDistanceCm: null,
-        tiltDegrees: 10,
+        tiltDegrees: null,
       })
     ).toEqual({ frameWidthCm: 42, frameHeightCm: 31.5 });
 

@@ -12,7 +12,14 @@ export type CompareWeeklyRule = 'sum' | 'mean' | 'daysYes' | null; // null = not
 
 export interface CompareMetricDef {
   key: CompareMetricKey;
-  group: 'feelings' | 'sleep' | 'meditation' | 'food' | 'training' | 'body';
+  group:
+    | 'feelings'
+    | 'sleep'
+    | 'meditation'
+    | 'food'
+    | 'training'
+    | 'bloodPressure'
+    | 'body';
   kind: CompareMetricKind;
   unit: string;
   missing: CompareMissingRule;
@@ -50,6 +57,9 @@ export const COMPARE_METRIC_KEYS = [
   'cardioMinutes',
   'strengthVolume',
   'trainingLoad',
+  'systolic',
+  'diastolic',
+  'cuffPulse',
   'weightTrend',
   'steps',
   'vo2Max',
@@ -119,6 +129,10 @@ export const COMPARE_METRICS: Record<CompareMetricKey, CompareMetricDef> = {
   cardioMinutes: metric('cardioMinutes', 'training', 'min', EVENT),
   strengthVolume: metric('strengthVolume', 'training', 'kg', EVENT),
   trainingLoad: metric('trainingLoad', 'training', 'points', EVENT),
+  // The mean of the day's readings.
+  systolic: metric('systolic', 'bloodPressure', 'mmHg'),
+  diastolic: metric('diastolic', 'bloodPressure', 'mmHg'),
+  cuffPulse: metric('cuffPulse', 'bloodPressure', 'bpm'),
   weightTrend: metric('weightTrend', 'body', 'kg', { since: false }),
   steps: metric('steps', 'body', 'steps'),
   // Real device readings only. It drifts over weeks, so the before-and-after
@@ -149,6 +163,7 @@ export const COMPARE_GROUP_FEATURES: Partial<
   Record<CompareMetricDef['group'], FeatureKey>
 > = {
   meditation: 'mindfulness',
+  bloodPressure: 'bloodPressure',
 };
 
 /** Whether a metric is offered under the app's feature switches (`isShown`, as in `isShownByFeature`). */

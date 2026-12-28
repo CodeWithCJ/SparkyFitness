@@ -1,4 +1,5 @@
 import { log } from '../config/logging.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
 import { withTransaction } from '../db/clientScope.js';
 import measurementRepository, {
@@ -29,6 +30,7 @@ import {
   updateCustomCategoriesRequestSchema,
   routineScheduleIssue,
   type DatabaseCustomCategoriesMutator,
+  type DatabaseCheckInMeasurementsMutator,
 } from '@workspace/shared';
 import {
   recomputeSleepAggregatesFromStages,
@@ -355,7 +357,9 @@ async function processHealthData(
   await preCleanEntriesBySourceAndDate(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     healthDataArray.filter(
-      (d: any) => d.type === 'ExerciseSession' || d.type === 'Workout'
+      (d: any) =>
+        (d.type === 'ExerciseSession' || d.type === 'Workout') &&
+        d.source !== 'google_fit_takeout'
     ),
     tz,
     userId,
@@ -581,6 +585,15 @@ async function processHealthData(
       'DEBUG',
       `[processHealthData] Timezone metadata present by type: ${details}`
     );
+  }
+  // The workouts were replaced above; link again those that came back.
+  if (
+    healthDataArray.some(
+      (d: { type?: string }) =>
+        d.type === 'ExerciseSession' || d.type === 'Workout'
+    )
+  ) {
+    await restoreRememberedCalorieLinks(userId);
   }
   // Per-record error contract: the request succeeded even if individual
   // records did not, so per-record failures are reported in the body rather
@@ -1407,87 +1420,42 @@ async function getLatestCheckInMeasurementsOnOrBeforeDate(
   }
 }
 async function updateCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticatedUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  updateData: DatabaseCheckInMeasurementsMutator,
+  id: string
 ) {
-  log(
-    'info',
-    `[measurementService] updateCheckInMeasurements called with: authenticatedUserId=${authenticatedUserId}, actingUserId=${actingUserId}, entryDate=${entryDate}, updateData=`,
-    updateData
+  const updated = await measurementRepository.updateCheckInMeasurements(
+    userId,
+    actingUserId,
+    entryDate,
+    updateData,
+    'manual',
+    id
   );
-  try {
-    // Verify ownership using entry_date and user_id
-    const existingMeasurement =
-      await measurementRepository.getCheckInMeasurementsByDate(
-        authenticatedUserId,
-        entryDate
-      );
-    if (!existingMeasurement) {
-      log(
-        'warn',
-        `[measurementService] Check-in measurement not found for user ${authenticatedUserId} on date: ${entryDate}`
-      );
-      throw new Error('Check-in measurement not found.');
-    }
-    const updatedMeasurement =
-      await measurementRepository.updateCheckInMeasurements(
-        authenticatedUserId,
-        actingUserId,
-        entryDate,
-        updateData,
-        'manual'
-      );
-    if (!updatedMeasurement) {
-      log(
-        'warn',
-        `[measurementService] Check-in measurement not found or not authorized to update after repository call for user ${authenticatedUserId} on date: ${entryDate}`
-      );
-      throw new Error(
-        'Check-in measurement not found or not authorized to update.'
-      );
-    }
-    log(
-      'info',
-      `[measurementService] Successfully updated check-in measurement for user ${authenticatedUserId} on date: ${entryDate}`
+  if (!updated) {
+    throw new Error(
+      'Check-in measurement not found or not authorized to update.'
     );
-    return updatedMeasurement;
-  } catch (error) {
-    log(
-      'error',
-      `[measurementService] Error updating check-in measurements for user ${authenticatedUserId} on date ${entryDate}:`,
-      error
-    );
-    throw error;
   }
+  return updated;
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCheckInMeasurements(authenticatedUserId: any, id: any) {
-  try {
-    // deleteCheckInMeasurements is scoped by user_id, so it already enforces
-    // both existence and ownership; no separate owner pre-check is needed.
-    const success = await measurementRepository.deleteCheckInMeasurements(
-      id,
-      authenticatedUserId
-    );
-    if (!success) {
-      throw new Error('Check-in measurement not found.');
-    }
-    return { message: 'Check-in measurement deleted successfully.' };
-  } catch (error) {
-    log(
-      'error',
-      `Error deleting check-in measurements ${id} by ${authenticatedUserId}:`,
-      error
-    );
-    throw error;
-  }
+
+async function deleteCheckInMeasurements(
+  userId: string,
+  id: string,
+  actingUserId: string
+) {
+  const deleted = await measurementRepository.deleteCheckInMeasurements(
+    id,
+    userId,
+    actingUserId
+  );
+  if (!deleted) throw new Error('Check-in measurement not found.');
+  return { message: 'Check-in measurement deleted successfully.' };
 }
+
 const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
   FEATURE_CUSTOM_CATEGORIES.cycle ?? []
 );

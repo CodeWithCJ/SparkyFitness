@@ -59,7 +59,7 @@ const ArScaleGuide: React.FC = () => {
         pose="best"
         color={success}
         caption={t('foodPhotoIntro.tableScaleFlat', {
-          defaultValue: 'Hold flat, 25–35 cm up',
+          defaultValue: 'Hold flat, 35–50 cm up',
         })}
       />
       <Pose

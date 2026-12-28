@@ -1,4 +1,5 @@
 import { serverMayBeDown } from '../utils/serverErrors';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import React, {
   useCallback,
   useEffect,
@@ -117,8 +118,10 @@ import {
   canEditGroupedWorkout,
   entryCaloriesCounted,
   formatWorkoutAsText,
-  isCalorieLinkWorkoutSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   isBodyweightModality,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
@@ -225,8 +228,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const canEdit = canEditGroupedWorkout(session.source);
   // Linking works on the whole session, including stable Hevy imports.
   const linkEntryId =
-    session.exercises.length > 0 &&
-    isCalorieLinkWorkoutSource(session.exercises[0].source)
+    session.exercises.length > 0 && canOpenWorkoutLink(session.exercises[0])
       ? session.exercises[0].id
       : null;
   const isLinked = session.exercises.some((ex) => !!ex.calorie_link_resolution);
@@ -886,6 +888,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Read-only render helpers ---
 
+  // Rests are measured across the whole workout: the set after an exercise's
+  // last one belongs to the next exercise.
+  const workoutSets = session.exercises.flatMap((exercise) => exercise.sets);
+
   const renderViewExercises = () => (
     <View className="mt-4">
       {session.exercises.map((exercise) => {
@@ -905,6 +911,9 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             getImageSource={getImageSource}
             excludePresetEntryId={session.id}
             showRestChip={canEdit}
+            measuredRests={exercise.sets.flatMap(
+              (set) => measuredRestSeconds(set, workoutSets) ?? []
+            )}
             onPressThumb={handleViewExercise}
             onToggleExpanded={toggleSection}
             onPressMetricHeader={handlePressMetricHeader}
@@ -1429,6 +1438,32 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </Button>
         )}
 
+        {!isEditing &&
+          linkEntryId &&
+          !isLinked &&
+          !isLoggedWorkoutSource(session.exercises[0].source) && (
+            <TouchableOpacity
+              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
+              onPress={() =>
+                navigation.navigate('WorkoutAdd', {
+                  date: normalizedDate,
+                  addToSynced: { entryId: linkEntryId, name: session.name },
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              testID="add-exercises-to-synced"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text className="flex-1 ml-2 text-base text-text-primary">
+                {t('calorieLink.addExercises', {
+                  defaultValue: 'Add exercises',
+                })}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </TouchableOpacity>
+          )}
+
         {!isEditing && linkEntryId && (
           <TouchableOpacity
             className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
@@ -1558,6 +1593,16 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {renderActivityDetails()}
 
+        {!isEditing && (
+          <View className="px-4">
+            <ShareToSocialRow
+              kind="session"
+              id={session.id}
+              label={session.name}
+            />
+          </View>
+        )}
+
         {/* Delete button */}
         {isEditing && (
           <FadeView>
@@ -1588,12 +1633,13 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={linkEntryId}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) => {
+          onLinkChange={(resolution, applied, role) => {
             setSession((current) => ({
               ...current,
               exercises: current.exercises.map((exercise) => ({
                 ...exercise,
                 calorie_link_resolution: resolution,
+                calorie_link_role: role,
                 calories_applied: applied[exercise.id] ?? null,
               })),
             }));

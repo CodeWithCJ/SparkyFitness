@@ -13,6 +13,8 @@ jest.mock('@/hooks/Exercises/useWorkoutSplits', () => ({
   useImportWorkoutSplitMutation: jest.fn(),
 }));
 
+jest.mock('@/pages/Exercises/WorkoutSplits/RunnerRoutines', () => () => null);
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
@@ -106,6 +108,8 @@ describe('WorkoutSplits', () => {
     expect(add).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox'));
     expect(add).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Fri' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mon' }));
     fireEvent.click(add);
 
     expect(mutate).toHaveBeenCalledWith(
@@ -115,6 +119,7 @@ describe('WorkoutSplits', () => {
           planName: 'Linear 5x5 (Garage gym)',
           sessionNames: { workout_a: 'Workout A', workout_b: 'Workout B' },
           activate: true,
+          trainingDays: [1, 5],
         },
       },
       expect.any(Object)

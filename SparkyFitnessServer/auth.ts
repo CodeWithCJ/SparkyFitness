@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { isSignupAllowed } from './utils/signupBypass.js';
 import { APIError } from 'better-auth/api';
 import pg from 'pg';
 import { log } from './config/logging.js';
@@ -14,6 +15,7 @@ import {
 import userRepository from './models/userRepository.js';
 import { resolveTwoFactorDisableUserUpdate } from './utils/twoFactorState.js';
 import { putNewSessionTokenInTotpAnswer } from './utils/totpSetupSessionToken.js';
+import { acceptRecoveryCodeAtSignIn } from './utils/recoveryCodeSignIn.js';
 import {
   isSmtpConfigured,
   sendPasswordResetEmail,
@@ -479,6 +481,7 @@ const auth = betterAuth({
     },
   },
   hooks: {
+    before: acceptRecoveryCodeAtSignIn,
     after: putNewSessionTokenInTotpAnswer,
   },
   // Session configuration
@@ -607,6 +610,12 @@ const auth = betterAuth({
     sendOnSignUp: isSmtpConfigured(),
     sendOnSignIn: isSmtpConfigured(),
     autoSignInAfterVerification: true,
+    // Parent access to a child account starts once its address is verified.
+    afterEmailVerification: async (user) => {
+      const servicePath = './services/childAccountService.js';
+      const { activateParentLinks } = await import(servicePath);
+      await activateParentLinks(user.id);
+    },
     expiresIn: 900, // 15 minutes, matching magicLink.expiresIn
     sendVerificationEmail: async ({ user, url }) => {
       const lang = await resolveEmailLanguage({
@@ -738,7 +747,10 @@ const auth = betterAuth({
             `[AUTH] user.create.before hook triggered. Path: ${ctx.path}`
           );
           // 1. MASTER TOGGLE: Global signup blockade
-          if (process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true') {
+          if (
+            process.env.SPARKY_FITNESS_DISABLE_SIGNUP === 'true' &&
+            !isSignupAllowed()
+          ) {
             log(
               'info',
               '[AUTH] Blocking signup: SPARKY_FITNESS_DISABLE_SIGNUP is true'
@@ -864,6 +876,18 @@ const auth = betterAuth({
               path: ctx.path,
             })
           );
+          if (account.providerId !== 'credential') {
+            const servicePath = './services/childAccountService.js';
+            const { isUnverifiedParentCreatedAccount } = await import(
+              servicePath
+            );
+            if (await isUnverifiedParentCreatedAccount(account.userId)) {
+              throw new APIError('FORBIDDEN', {
+                message:
+                  'This account cannot use single sign-on until its email address is verified.',
+              });
+            }
+          }
           return { data: account };
         },
         after: async (account) => {
@@ -1009,6 +1033,9 @@ const auth = betterAuth({
         process.env.NODE_ENV === 'production'
           ? 'SparkyFitness'
           : 'SparkyFitnessDev',
+      // Recovery codes are one set, made under Account Security (#3006), so
+      // turning two-step sign-in on makes none of its own.
+      backupCodeOptions: { customBackupCodesGenerate: () => [] },
       schema: {
         user: {
           fields: {

@@ -3,6 +3,7 @@ import {
   isValidTimeZone,
   scaleMax,
   symptomEntryDays,
+  type SymptomDefinitionResponse,
 } from '@workspace/shared';
 import WaitingMark from '../components/WaitingMark';
 import { useState, useMemo } from 'react';
@@ -16,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
-import { getAppLocale } from '../localization';
+import { useAppLocale } from '../localization';
 import {
   useSymptomEntriesDetailed,
   useOngoingEpisodes,
@@ -29,6 +30,11 @@ import SymptomCalendar from '../components/symptoms/SymptomCalendar';
 import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
 import { addDays } from '../utils/dateUtils';
 import { monthGrid } from '../utils/symptomReport';
+import {
+  getBuiltInSymptomLabels,
+  getSymptomNameLabel,
+  sortBySymptomLabel,
+} from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 
@@ -36,6 +42,7 @@ type Props = NativeStackScreenProps<RootStackParamList, 'SymptomHistory'>;
 
 export default function SymptomHistoryScreen({ navigation }: Props) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const today = useToday();
   const deviceTimezone = useDeviceTimezone();
   const thirtyDaysAgo = addDays(today, -29);
@@ -57,7 +64,16 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     string | null
   >(null);
 
-  const { definitions } = useSymptomDefinitions();
+  const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
+  const builtInLabels = getBuiltInSymptomLabels(t);
+  const labelFor = (d: SymptomDefinitionResponse) =>
+    getSymptomNameLabel(builtInLabels, d.name, d.display_name || d.name);
+  const filterChoices = sortBySymptomLabel(
+    definitions,
+    labelFor,
+    locale,
+    (d) => d.is_pinned
+  );
   // A symptom can be rated on 1-5 or 1-10; show each severity against its own
   // scale. A text-scale symptom has no numeric maximum, so it gets no badge.
   const maxFor = (symptomId: string | null | undefined) => {
@@ -166,10 +182,29 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
     [listEntries, selectedDate, zoneToday, timezone]
   );
 
+  const selectedDefinition = selectedSymptomFilter
+    ? definitions.find((d) => d.id === selectedSymptomFilter)
+    : undefined;
+  if (definitionsLoaded && selectedSymptomFilter && !selectedDefinition) {
+    setSelectedSymptomFilter(null);
+  }
+
+  const resolveUnlinkedDefinitionId = (snapshot: string | null | undefined) => {
+    if (!snapshot) return null;
+    const matched =
+      definitions.find((d) => d.display_name === snapshot) ??
+      definitions.find((d) => d.name === snapshot);
+    return matched?.id ?? null;
+  };
   const filteredEntries = selectedSymptomFilter
-    ? dayEntries.filter(
-        (e) => e.symptom_name_snapshot === selectedSymptomFilter
-      )
+    ? selectedDefinition
+      ? dayEntries.filter((e) =>
+          e.symptom_id
+            ? e.symptom_id === selectedDefinition.id
+            : resolveUnlinkedDefinitionId(e.symptom_name_snapshot) ===
+              selectedDefinition.id
+        )
+      : []
     : dayEntries;
 
   const formatDuration = (start: string | null, end: string | null) => {
@@ -227,13 +262,13 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
             </Text>
           </TouchableOpacity>
 
-          {definitions.map((d) => {
-            const isSelected = selectedSymptomFilter === d.name;
+          {filterChoices.map((d) => {
+            const isSelected = selectedSymptomFilter === d.id;
             return (
               <TouchableOpacity
                 key={d.id}
                 onPress={() =>
-                  setSelectedSymptomFilter(isSelected ? null : d.name)
+                  setSelectedSymptomFilter(isSelected ? null : d.id)
                 }
                 className={`px-3 py-1.5 rounded-full border ${
                   isSelected
@@ -246,7 +281,7 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
                     isSelected ? 'text-white' : 'text-text-primary'
                   }`}
                 >
-                  {d.name}
+                  {labelFor(d)}
                 </Text>
               </TouchableOpacity>
             );
@@ -410,13 +445,10 @@ export default function SymptomHistoryScreen({ navigation }: Props) {
                   <Text className="text-xs text-text-muted">
                     {t('symptoms.timing.started', { defaultValue: 'Started' })}{' '}
                     {ep.started_at
-                      ? new Date(ep.started_at).toLocaleTimeString(
-                          getAppLocale(),
-                          {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          }
-                        )
+                      ? new Date(ep.started_at).toLocaleTimeString(locale, {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })
                       : ''}{' '}
                     · {formatDuration(ep.started_at, null)}
                   </Text>

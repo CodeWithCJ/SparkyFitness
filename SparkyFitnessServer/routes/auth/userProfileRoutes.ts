@@ -4,9 +4,9 @@ import {
   demoGuard,
   isDemoEmail,
 } from '../../middleware/demoGuardMiddleware.js';
+import { requireInteractiveSession } from '../../middleware/requireInteractiveSession.js';
 import authService from '../../services/authService.js';
 import { menstruationStatusSchema } from '@workspace/shared';
-import { makeIpRateLimit } from '../../middleware/ipRateLimit.js';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { getClientIp } from '../../utils/clientIp.js';
 import type { MfaStatusResponse } from '@workspace/shared';
@@ -26,6 +26,12 @@ import {
 } from '../../utils/uploadsPath.js';
 
 const router = express.Router();
+
+// The login email and second factor are the person's own to change, so these
+// routes need a signed-in session.
+const requireSessionForSignInSecurity = requireInteractiveSession(
+  'Sign-in security cannot be changed with an API key.'
+);
 // The sign-in gate asks for this on open and on resume; keep a stuck client
 // from asking in a loop.
 const mfaStatusRateLimiter = rateLimit({
@@ -38,7 +44,6 @@ const mfaStatusRateLimiter = rateLimit({
 const UPLOADS_DIR = path.join(UPLOADS_BASE_DIR, 'avatars');
 // Email->userId lookup is an existence/UUID oracle; without a limit it can be
 // enumerated freely by any authenticated caller (including read-only API keys).
-const findByEmailRateLimit = makeIpRateLimit('find-by-email', 20, 60 * 1000);
 /**
  * @swagger
  * /identity/user:
@@ -167,62 +172,6 @@ router.post('/switch-context', authenticate, async (req, res, next) => {
     next(error);
   }
 });
-/**
- * @swagger
- * /identity/users/find-by-email:
- *   get:
- *     summary: Find a user by email
- *     tags: [Identity & Security]
- *     description: Retrieves the user ID for a given email address.
- *     parameters:
- *       - in: query
- *         name: email
- *         required: true
- *         schema:
- *           type: string
- *           format: email
- *     responses:
- *       200:
- *         description: The user ID.
- *       400:
- *         description: Email parameter is missing.
- *       404:
- *         description: User not found.
- */
-router.get(
-  '/users/find-by-email',
-  findByEmailRateLimit,
-  // codeql[js/missing-rate-limiting] findByEmailRateLimit above (makeIpRateLimit,
-  // DB-backed) is this repo's own rate limiter; CodeQL's query only recognizes a
-  // fixed set of known libraries (e.g. express-rate-limit) and does not credit
-  // an in-house one, so it still flags this route as unprotected. The same
-  // limiter already guards /auth/mfa-factors elsewhere in this file without
-  // complaint, because CodeQL only reports NEW alerts in a diff — this route is
-  // simply the first new one to carry it.
-  authenticate,
-  async (req, res, next) => {
-    const { email } = req.query;
-    if (!email) {
-      return res.status(400).json({ error: 'Email parameter is required.' });
-    }
-    try {
-      const userId = await authService.findUserIdByEmail(email);
-      res.status(200).json({ userId });
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message === 'User not found.') {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(404).json({ error: error.message });
-      }
-      next(error);
-    }
-  }
-);
 /**
  * @swagger
  * /identity/profiles:
@@ -374,6 +323,8 @@ router.put('/profiles', authenticate, async (req, res, next) => {
  *         description: New email is required.
  *       401:
  *         description: Unauthorized, authentication token is missing or invalid.
+ *       403:
+ *         description: The request was made with an API key.
  *       404:
  *         description: User not found.
  *       409:
@@ -384,6 +335,7 @@ router.put('/profiles', authenticate, async (req, res, next) => {
 router.post(
   '/update-email',
   authenticate,
+  requireSessionForSignInSecurity,
   demoGuard,
   async (req, res, next) => {
     const { newEmail, currentPassword } = req.body;
@@ -639,18 +591,12 @@ router.get(
 router.post(
   '/mfa/email-toggle',
   authenticate,
+  requireSessionForSignInSecurity,
   demoGuard,
   async (req, res, next) => {
     const { enabled, currentPassword } = req.body ?? {};
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled must be a boolean.' });
-    }
-    // Sign-in security is the person's own to change: a key (which this route
-    // stays open to before enrolment) must not be able to satisfy it for them.
-    if (req.viaApiKey) {
-      return res.status(403).json({
-        error: 'Sign-in security cannot be changed with an API key.',
-      });
     }
     // Codes are sent by email, so without the server's email settings they
     // could never arrive and the person could not sign in again.

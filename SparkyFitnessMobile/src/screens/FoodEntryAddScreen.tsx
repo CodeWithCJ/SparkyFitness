@@ -86,17 +86,26 @@ import {
   toStoredTotalCarbs,
   buildFoodUnitVariant,
   canAddFoodUnit,
+  quantityInExistingUnit,
   checkFoodUnitName,
   foodPortionReference,
   getFoodPortionUnit,
   isGtinBarcode,
   normalizeBarcodeValue,
+  calculateMealIngredientsWeightGrams,
+  convertMealPortionOnUnitSwitch,
+  convertMealWeight,
+  formatMealWeightInput,
+  isMealWeightUnit,
+  mealLoggingUnitOptions,
+  resolveMealBatchWeight,
 } from '@workspace/shared';
 import FoodUnitAmountSheet from '../components/FoodUnitAmountSheet';
 import { useAddFoodUnit } from '../hooks/useAddFoodUnit';
 import CookedWeightSection, {
   type CookedWeightResult,
 } from '../components/CookedWeightSection';
+import MealBatchWeightSection from '../components/MealBatchWeightSection';
 import { useLastCookedFoodEntry } from '../hooks/useLastCookedFoodEntry';
 import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import { formatTimeLabel } from '../utils/entryTimeDisplay';
@@ -746,6 +755,85 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // added starts from the setting: one carrying its own amount (an entry being
   // edited), a meal, a recipe import and a unit already chosen keep theirs.
   const { quantityMode, foodServingUnit } = useFoodLoggingPreferences();
+
+  const canLogMealByWeight = isMealItem && !isSelectionMode;
+  const mealTemplateUnit = activeItem.servingUnit || 'serving';
+  const mealYieldCount =
+    activeItem.mealTotalServings && activeItem.mealTotalServings > 0
+      ? activeItem.mealTotalServings
+      : 1;
+  const mealTemplateTotalAmount =
+    mealTemplateUnit === 'serving'
+      ? mealYieldCount
+      : (activeItem.servingSize || 1) * mealYieldCount;
+  const [mealLogUnit, setMealLogUnit] = useState<string>(mealTemplateUnit);
+  const [mealBatchWeightText, setMealBatchWeightText] = useState<string>(
+    isMealWeightUnit(mealTemplateUnit) ? String(mealTemplateTotalAmount) : ''
+  );
+  const [mealBatchWeightSource, setMealBatchWeightSource] = useState<
+    'template' | 'ingredients' | 'custom'
+  >('template');
+  const [retainedMealBatchWeight, setRetainedMealBatchWeight] = useState<{
+    grams: number;
+    source: 'template' | 'ingredients' | 'custom';
+  } | null>(null);
+  const mealIngredientsWeightGrams = useMemo(
+    () =>
+      effectiveMealFoods
+        ? calculateMealIngredientsWeightGrams(effectiveMealFoods)
+        : 0,
+    [effectiveMealFoods]
+  );
+  const rawMealBatchWeight = parseDecimalInput(mealBatchWeightText) || 0;
+  const parsedMealBatchWeight = Number.isFinite(rawMealBatchWeight)
+    ? rawMealBatchWeight
+    : 0;
+  const isWeightLoggingMeal =
+    canLogMealByWeight && isMealWeightUnit(mealLogUnit);
+  const mealWeightIncomplete =
+    isWeightLoggingMeal && parsedMealBatchWeight <= 0;
+
+  const [prevMealIngredientsGrams, setPrevMealIngredientsGrams] =
+    useState<number>(mealIngredientsWeightGrams);
+  if (mealIngredientsWeightGrams !== prevMealIngredientsGrams) {
+    setPrevMealIngredientsGrams(mealIngredientsWeightGrams);
+    if (isWeightLoggingMeal && mealBatchWeightSource === 'ingredients') {
+      if (mealIngredientsWeightGrams > 0) {
+        const nextWeight = convertMealWeight(
+          mealIngredientsWeightGrams,
+          'g',
+          mealLogUnit
+        );
+        setMealBatchWeightText(formatMealWeightInput(nextWeight));
+      } else {
+        setMealBatchWeightText('');
+      }
+    }
+  }
+
+  const mealUnitOptions = useMemo(
+    () =>
+      canLogMealByWeight
+        ? mealLoggingUnitOptions(mealTemplateUnit, foodServingUnit)
+        : [],
+    [canLogMealByWeight, mealTemplateUnit, foodServingUnit]
+  );
+
+  const activeMealBatchWeight = useMemo(() => {
+    if (!isWeightLoggingMeal) return null;
+    return resolveMealBatchWeight({
+      targetUnit: mealLogUnit,
+      templateUnit: mealTemplateUnit,
+      templateTotalAmount: mealTemplateTotalAmount,
+      ingredientsWeightGrams: mealIngredientsWeightGrams,
+    });
+  }, [
+    isWeightLoggingMeal,
+    mealLogUnit,
+    mealTemplateUnit,
+    mealTemplateTotalAmount,
+    mealIngredientsWeightGrams,
+  ]);
   // A food from search, recents or the library carries its default variant's id, which is
   // no choice of the person's; only another variant counts as one.
   const defaultVariantId =
@@ -1095,6 +1183,31 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   ]);
 
   const displayValues = useMemo(() => {
+    if (isWeightLoggingMeal) {
+      const perServingWeight =
+        parsedMealBatchWeight > 0 ? parsedMealBatchWeight / mealYieldCount : 0;
+      if (effectiveMealFoods && effectiveMealFoods.length > 0) {
+        const computed = buildMealDisplayValuesFromFoods(
+          effectiveMealFoods,
+          {
+            serving_size: perServingWeight > 0 ? perServingWeight : 1,
+            serving_unit: mealLogUnit,
+            total_servings: mealYieldCount,
+          },
+          'perServing'
+        );
+        return {
+          ...computed,
+          servingSize: perServingWeight,
+          servingUnit: mealLogUnit,
+        };
+      }
+      return {
+        ...activeVariant,
+        servingSize: perServingWeight,
+        servingUnit: mealLogUnit,
+      };
+    }
     if (isMealItem && effectiveMealFoods && effectiveMealFoods.length > 0) {
       return buildMealDisplayValuesFromFoods(
         effectiveMealFoods,
@@ -1140,6 +1253,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     adjustedValues,
     adjustedState?.basis,
     activeVariant,
+    isWeightLoggingMeal,
+    parsedMealBatchWeight,
+    mealYieldCount,
+    mealLogUnit,
     isMealItem,
     effectiveMealFoods,
     activeItem.servingSize,
@@ -2120,11 +2237,105 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     }
   };
 
+  const handleMealUnitChange = (nextUnit: string) => {
+    if (nextUnit === mealLogUnit) return;
+    const fromUnit = mealLogUnit;
+    const fromTotalAmount = isMealWeightUnit(fromUnit)
+      ? parsedMealBatchWeight
+      : mealTemplateTotalAmount;
+    const currentQty = quantity > 0 ? quantity : 1;
+
+    if (isMealWeightUnit(nextUnit)) {
+      let nextBatchWeight: number | null;
+      let nextSource: 'template' | 'ingredients' | 'custom';
+
+      if (isMealWeightUnit(fromUnit) && parsedMealBatchWeight > 0) {
+        nextBatchWeight = convertMealWeight(
+          parsedMealBatchWeight,
+          fromUnit,
+          nextUnit
+        );
+        nextSource = mealBatchWeightSource;
+      } else if (retainedMealBatchWeight !== null) {
+        if (retainedMealBatchWeight.source === 'ingredients') {
+          nextBatchWeight =
+            mealIngredientsWeightGrams > 0
+              ? convertMealWeight(mealIngredientsWeightGrams, 'g', nextUnit)
+              : null;
+          nextSource = 'ingredients';
+        } else {
+          nextBatchWeight = convertMealWeight(
+            retainedMealBatchWeight.grams,
+            'g',
+            nextUnit
+          );
+          nextSource = retainedMealBatchWeight.source;
+        }
+      } else {
+        const resolved = resolveMealBatchWeight({
+          targetUnit: nextUnit,
+          templateUnit: mealTemplateUnit,
+          templateTotalAmount: mealTemplateTotalAmount,
+          ingredientsWeightGrams: mealIngredientsWeightGrams,
+        });
+        nextBatchWeight = resolved.weight;
+        nextSource = resolved.source === 'none' ? 'custom' : resolved.source;
+      }
+
+      setMealBatchWeightText(
+        nextBatchWeight !== null ? formatMealWeightInput(nextBatchWeight) : ''
+      );
+      setMealBatchWeightSource(nextSource);
+
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit,
+        toUnit: nextUnit,
+        fromTotalAmount,
+        toTotalAmount: nextBatchWeight,
+      });
+      setQuantityEdited(true);
+      setQuantityText(
+        convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
+      );
+    } else {
+      if (isMealWeightUnit(fromUnit) && parsedMealBatchWeight > 0) {
+        setRetainedMealBatchWeight({
+          grams: convertMealWeight(parsedMealBatchWeight, fromUnit, 'g'),
+          source: mealBatchWeightSource,
+        });
+      }
+      setMealBatchWeightSource('template');
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit,
+        toUnit: nextUnit,
+        fromTotalAmount,
+        toTotalAmount: mealTemplateTotalAmount,
+      });
+      setQuantityEdited(true);
+      setQuantityText(
+        convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
+      );
+    }
+
+    setMealLogUnit(nextUnit);
+  };
+
   const buildFoodEntryMealPayload = (): FoodEntryMealCreateData => {
     if (item.source !== 'meal') {
       throw new Error('buildFoodEntryMealPayload called for non-meal item');
     }
     const mealTypeName = selectedMealType?.name ?? '';
+    const foodsForPayload =
+      mealCustomizedFoods && mealCustomizedFoods.length > 0
+        ? mealCustomizedFoods
+        : isWeightLoggingMeal &&
+            parsedMealBatchWeight > 0 &&
+            effectiveMealFoods &&
+            effectiveMealFoods.length > 0
+          ? effectiveMealFoods
+          : null;
     return {
       meal_template_id: item.id,
       meal_type: mealTypeName,
@@ -2137,9 +2348,12 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       // when the item is a meal.
       notes: entryNotes.trim() || null,
       quantity,
-      unit: displayValues.servingUnit,
-      ...(mealCustomizedFoods && mealCustomizedFoods.length > 0
-        ? { foods: mealFoodsToPayload(mealCustomizedFoods) }
+      unit: isWeightLoggingMeal ? mealLogUnit : displayValues.servingUnit,
+      ...(isWeightLoggingMeal && parsedMealBatchWeight > 0
+        ? { entry_total_servings: parsedMealBatchWeight }
+        : {}),
+      ...(foodsForPayload
+        ? { foods: mealFoodsToPayload(foodsForPayload) }
         : {}),
     };
   };
@@ -2610,6 +2824,36 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   // A unit picked under "Convert to" does not exist on the food yet: save it
   // first, then log the entry against it, so the unit is there next time.
   const addConvertedUnitEntry = async (unit: FoodUnitVariant) => {
+    // Saving a unit edits the food, which only its owner may do; anyone else
+    // logs the same amount in the serving they converted from.
+    const factor = shownUnitVariant
+      ? convertQuantityToUnit(
+          1,
+          unit.serving_unit,
+          shownUnitVariant.serving_unit
+        )
+      : undefined;
+    if (
+      shownUnitVariant?.id &&
+      factor !== undefined &&
+      !canAddFoodUnit({
+        saved: true,
+        ownerId: activeItem.userId,
+        viewerId: profile?.id,
+      })
+    ) {
+      const payload = buildFoodEntryPayload();
+      addEntry({
+        createEntryPayload: {
+          ...payload,
+          quantity: quantityInExistingUnit(payload.quantity, factor),
+          variant_id: shownUnitVariant.id,
+          unit: shownUnitVariant.serving_unit,
+        },
+        ...entryPhotoInput(),
+      });
+      return;
+    }
     let created: FoodVariantDetail;
     try {
       created = await createVariant(
@@ -3094,9 +3338,42 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 onBlur: () => setQuantityFieldFocused(false),
               }}
             />
-            {variantPickerOptions.length > 1 ||
-            convertibleUnits.length > 0 ||
-            canAddUnit ? (
+            {canLogMealByWeight ? (
+              <BottomSheetPicker
+                value={mealLogUnit}
+                options={mealUnitOptions.map((unit) => ({
+                  label: localizeFoodUnit(unit, t),
+                  value: unit,
+                }))}
+                onSelect={handleMealUnitChange}
+                title={t('mealWeight.selectUnit', {
+                  defaultValue: 'Select Unit',
+                })}
+                renderTrigger={({ onPress }) => (
+                  <TouchableOpacity
+                    onPress={onPress}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('mealWeight.selectUnit', {
+                      defaultValue: 'Select Unit',
+                    })}
+                    className="flex-1 flex-row items-center justify-between bg-raised border border-border-subtle rounded-lg px-3 py-3 ml-2 gap-2"
+                  >
+                    <Text className="text-text-primary text-base font-medium flex-1">
+                      {localizeFoodUnit(mealLogUnit, t)}
+                    </Text>
+                    <Icon
+                      name="chevron-down"
+                      size={16}
+                      color={textPrimary}
+                      weight="medium"
+                    />
+                  </TouchableOpacity>
+                )}
+              />
+            ) : variantPickerOptions.length > 1 ||
+              convertibleUnits.length > 0 ||
+              canAddUnit ? (
               <BottomSheetPicker
                 createOption={canAddUnit ? createUnitOption : undefined}
                 searchPlaceholder={
@@ -3222,6 +3499,26 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
                 </Text>
               )}
           </View>
+          {isWeightLoggingMeal && activeMealBatchWeight ? (
+            <MealBatchWeightSection
+              unit={mealLogUnit}
+              batchWeightText={mealBatchWeightText}
+              resolved={activeMealBatchWeight}
+              onChangeBatchWeight={(text, source) => {
+                setMealBatchWeightText(text);
+                setMealBatchWeightSource(source);
+                const parsed = parseDecimalInput(text);
+                setRetainedMealBatchWeight(
+                  Number.isFinite(parsed) && parsed > 0
+                    ? {
+                        grams: convertMealWeight(parsed, mealLogUnit, 'g'),
+                        source,
+                      }
+                    : null
+                );
+              }}
+            />
+          ) : null}
           {cookedSectionShown ? (
             <CookedWeightSection
               key={`${activeItem.id}-${displayValues.servingUnit}`}
@@ -3628,7 +3925,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           !recipeSelectionAvailable ||
           (!isSelectionMode && !effectiveMealId) ||
           quantity <= 0 ||
-          (quantityLocked && !cookedResult)
+          (quantityLocked && !cookedResult) ||
+          mealWeightIncomplete
         }
         onPress={() => {
           if (isSelectionMode) {
@@ -3639,6 +3937,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           if (!effectiveMealId) return;
 
           if (activeItem.source === 'meal') {
+            if (quantity <= 0 || mealWeightIncomplete) return;
             addMeal(buildFoodEntryMealPayload());
             return;
           }

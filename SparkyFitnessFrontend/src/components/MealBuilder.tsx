@@ -37,7 +37,19 @@ import {
   MEAL_SERVING_UNITS,
   type MealServingUnit,
   importedLineAmount,
+  calculateMealIngredientsWeightGrams,
+  convertMealPortionOnUnitSwitch,
+  convertMealWeight,
+  formatMealWeightInput,
+  isMealWeightUnit,
+  isSameMealWeightInput,
+  mealLoggingUnitOptions,
+  preferredMealWeightUnit,
+  resolveMealBatchWeight,
+  roundMealWeightForDisplay,
 } from '@workspace/shared';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
+import { useOnChange } from '@/hooks/useOnChange';
 import {
   mealViewOptions,
   useCreateMealMutation,
@@ -61,6 +73,7 @@ import { MarkdownEditor } from '@/components/ui/MarkdownEditor';
 import { MarkdownView } from '@/components/ui/MarkdownView';
 import { RecipeDetailsEditor } from '@/components/recipes/RecipeDetailsEditor';
 import { ImportedIngredientsPanel } from '@/components/recipes/ImportedIngredientsPanel';
+import { PausedRecipeNotice } from '@/components/recipes/PausedRecipeNotice';
 import { MealMacroBars } from '@/components/recipes/MealMacroBars';
 import {
   emptyRecipeDraft,
@@ -121,6 +134,7 @@ interface MealBuilderProps {
   // `loggedMealId` is the diary meal a new food-diary log created.
   onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
+  showRecipeBook?: boolean;
   /** Tags used on the person's other meals, offered in the recipe editor. */
   recipeTagSuggestions?: readonly string[];
   /** A recipe read from a web page, text or a photo: pre-fills a new meal and
@@ -185,6 +199,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   initialTotalAmount,
   onSave,
   initialEntryTime,
+  showRecipeBook = true,
   recipeTagSuggestions,
   importedRecipe,
 }) => {
@@ -197,6 +212,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     timezone,
     showNetCarbs,
   } = usePreferences();
+  const { foodServingUnit } = useFoodLoggingPreferences();
   const { t } = useTranslation();
 
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
@@ -231,7 +247,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   const [mealNotes, setMealNotes] = useState(initialNotes || '');
   // Steps, times, tags and source: only saved meals carry them, never a
   // logged diary meal.
-  const [recipeDraft, setRecipeDraft] = useState<RecipeDraft>(() =>
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
     importedRecipe
       ? recipeDraftFromMeal({
           prep_minutes: importedRecipe.prepMinutes,
@@ -242,6 +258,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         })
       : emptyRecipeDraft()
   );
+  const [recipeDraft, setRecipeDraft] = useState(initialRecipe);
+  // A feature refresh can unmount the editor before the user commits a tag.
+  const [pendingRecipeTag, setPendingRecipeTag] = useState('');
   // The imported recipe's ingredient lines not matched to a food yet, and the
   // one being matched now (its name searches, its amount fills the selector).
   const [ingredientsToMatch, setIngredientsToMatch] = useState<
@@ -359,13 +378,29 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     unit: string;
     total_servings: number;
     legacy_serving_unit_math: boolean;
+    has_server_scaling: boolean;
   }>({
     id: null,
     size: 1,
     unit: 'serving',
     total_servings: 1,
     legacy_serving_unit_math: false,
+    has_server_scaling: false,
   });
+  const [batchWeightSource, setBatchWeightSource] = useState<
+    'template' | 'ingredients' | 'custom' | 'entry'
+  >(foodEntryId ? 'entry' : 'template');
+  const [diaryYieldKnown, setDiaryYieldKnown] = useState(
+    !(source === 'food-diary' && Boolean(foodEntryId))
+  );
+  const [diaryTemplateYieldUnavailable, setDiaryTemplateYieldUnavailable] =
+    useState(
+      source === 'food-diary' &&
+        Boolean(foodEntryId) &&
+        initialTotalServings === null
+    );
+  const [templateYieldRetryError, setTemplateYieldRetryError] = useState(false);
+  const [retryingTemplateYield, setRetryingTemplateYield] = useState(false);
   const queryClient = useQueryClient();
 
   const { mutateAsync: updateMeal } = useUpdateMealMutation();
@@ -381,6 +416,19 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   // A ref (not state) so updating it neither triggers a render nor needs to be
   // an effect dependency.
   const loadedIdRef = useRef<string | null>(null);
+  const yieldEditedRef = useRef(false);
+  const entrySnapshotRef = useRef<{
+    unit: string;
+    total: number | null;
+  } | null>(null);
+  const retainedBatchWeightRef = useRef<{
+    grams: number;
+    source: 'template' | 'ingredients' | 'custom' | 'entry';
+  } | null>(null);
+  const retainedNonWeightYieldRef = useRef<{
+    unit: string;
+    total: number;
+  } | null>(null);
   // String value (not the `t` function) so it is referentially stable across
   // renders. It only changes when the active language changes, and even then
   // the loadedId guard below prevents a re-seed.
@@ -410,7 +458,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             setMealImageItems(toSavedImages(meal.images));
             setMealDescription(meal.description || '');
             setMealNotes(meal.notes || '');
-            setRecipeDraft(recipeDraftFromMeal(meal));
+            const savedRecipe = recipeDraftFromMeal(meal);
+            setInitialRecipe(savedRecipe);
+            setRecipeDraft(savedRecipe);
+            setPendingRecipeTag('');
             // A duplicate is always a fresh private meal owned by the current
             // user, even when cloning a Public, Family, or System meal.
             setIsPublic(isDuplicate ? false : meal.is_public || false);
@@ -446,68 +497,124 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           );
           if (loggedMeal) {
             const quantity = loggedMeal.quantity || 1;
+            const entryUnit = loggedMeal.unit || 'serving';
             setMealName(loggedMeal.name);
             setMealDescription(loggedMeal.description || '');
             setMealNotes(loggedMeal.notes || '');
             setTemplateNotes(loggedMeal.meal_notes || null);
             setTemplateImages(usableFoodImages(loggedMeal.meal_images));
             setConsumedQuantity(quantity.toString());
-            setServingUnit(loggedMeal.unit || 'serving');
+            setServingUnit(entryUnit);
 
             setMealFoods(loggedMeal.foods || []);
 
-            let effTotalServings = loggedMeal.entry_total_servings ?? null;
+            const snapshotTotal = loggedMeal.entry_total_servings ?? null;
+            entrySnapshotRef.current = {
+              unit: entryUnit,
+              total: snapshotTotal,
+            };
 
-            // Fallback for pre-migration entries without snapshotted yield
-            if (effTotalServings === null && !loggedMeal.meal_template_id) {
-              // Template-less entries (ad-hoc logs, grouped photo logs) have no
-              // whole-dish record at all: the server unscales them with a
-              // multiplier of 1, so the ingredient rows it just returned ARE
-              // the dish as recorded. Seeding the yield from the consumed
-              // amount keeps that identity — saving unchanged re-derives a
-              // multiplier of 1 — while still letting the user re-portion from
-              // here. Defaulting to 1 instead would rescale every ingredient by
-              // the consumed quantity on the next save.
-              effTotalServings = quantity;
-            } else if (
-              effTotalServings === null &&
-              loggedMeal.meal_template_id
-            ) {
-              try {
-                const templateMeal = await queryClient.fetchQuery(
-                  mealViewOptions(loggedMeal.meal_template_id)
-                );
-                if (templateMeal) {
-                  effTotalServings =
-                    templateMeal.serving_unit === 'serving'
-                      ? templateMeal.total_servings || 1
-                      : (templateMeal.serving_size || 1) *
-                        (templateMeal.total_servings || 1);
-                }
-              } catch (err) {
-                warn(
-                  loggingLevel,
-                  'Failed to fetch legacy template yield:',
-                  err
-                );
-              }
-            }
+            // Fallback for pre-migration entries without snapshotted yield:
+            // template-less entries (ad-hoc logs, grouped photo logs) have no
+            // whole-dish record at all, so seeding the yield from the consumed
+            // amount preserves the 1.0 server multiplier on unchanged saves.
+            const immediateTotal =
+              snapshotTotal !== null
+                ? snapshotTotal
+                : !loggedMeal.meal_template_id
+                  ? quantity
+                  : null;
 
+            const needsTemplateYield = Boolean(
+              loggedMeal.meal_template_id &&
+              snapshotTotal === null &&
+              !(
+                loggedMeal.legacy_serving_unit_math === true &&
+                entryUnit === 'serving'
+              )
+            );
+            setDiaryYieldKnown(!needsTemplateYield);
+            setDiaryTemplateYieldUnavailable(needsTemplateYield);
+
+            // Seed link, legacy flag, and snapshotted portion fields before
+            // the optional template metadata fetch so saving or switching units
+            // while that request is pending cannot drop meal_template_id or
+            // overwrite user edits when the fetch resolves.
             setTemplateInfo({
               id: loggedMeal.meal_template_id || null,
               size: 1,
-              unit: loggedMeal.unit || 'serving',
-              total_servings: effTotalServings || 1,
+              unit: entryUnit,
+              total_servings: immediateTotal ?? quantity,
               legacy_serving_unit_math:
                 loggedMeal.legacy_serving_unit_math === true,
+              has_server_scaling: Boolean(
+                loggedMeal.meal_template_id ||
+                (snapshotTotal !== null && snapshotTotal > 0)
+              ),
             });
-
-            const finalTotalServings = effTotalServings ?? 1;
+            setBatchWeightSource('entry');
             setServingSize('1');
-            setTotalServings(finalTotalServings.toString());
-            if (loggedMeal.unit !== 'serving') {
-              setTotalAmountText(finalTotalServings.toString());
+            if (immediateTotal !== null) {
+              setTotalServings(immediateTotal.toString());
+              if (entryUnit !== 'serving') {
+                setTotalAmountText(immediateTotal.toString());
+              }
             }
+
+            if (loggedMeal.meal_template_id) {
+              let loadedTemplate: Meal | null = null;
+              try {
+                loadedTemplate =
+                  (await queryClient.fetchQuery(
+                    mealViewOptions(loggedMeal.meal_template_id)
+                  )) ?? null;
+              } catch (err) {
+                warn(
+                  loggingLevel,
+                  'Failed to fetch meal template for logged meal:',
+                  err
+                );
+              }
+
+              if (loadedTemplate) {
+                const templateYield =
+                  loadedTemplate.serving_unit === 'serving'
+                    ? loadedTemplate.total_servings || 1
+                    : (loadedTemplate.serving_size || 1) *
+                      (loadedTemplate.total_servings || 1);
+
+                setTemplateInfo((prev) => ({
+                  ...prev,
+                  id: loggedMeal.meal_template_id || prev.id,
+                  size: loadedTemplate.serving_size || 1,
+                  unit: loadedTemplate.serving_unit || prev.unit,
+                  total_servings:
+                    loadedTemplate.total_servings || prev.total_servings,
+                }));
+                setDiaryYieldKnown(true);
+                setDiaryTemplateYieldUnavailable(false);
+                setTemplateYieldRetryError(false);
+
+                if (snapshotTotal === null && !yieldEditedRef.current) {
+                  setTotalServings(templateYield.toString());
+                  if (entryUnit !== 'serving') {
+                    setTotalAmountText(templateYield.toString());
+                  }
+                }
+              } else {
+                if (needsTemplateYield) {
+                  setTemplateYieldRetryError(true);
+                }
+                if (snapshotTotal === null && !yieldEditedRef.current) {
+                  setTotalServings('1');
+                  if (entryUnit !== 'serving') {
+                    setTotalAmountText('1');
+                  }
+                }
+              }
+            }
+          } else if (initialFoods) {
+            setDiaryYieldKnown(true);
           }
         } catch (err) {
           error(
@@ -544,7 +651,12 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               unit: meal.serving_unit || 'serving',
               total_servings: meal.total_servings || 1,
               legacy_serving_unit_math: false,
+              has_server_scaling: true,
             });
+            setBatchWeightSource('template');
+            setDiaryYieldKnown(true);
+            setDiaryTemplateYieldUnavailable(false);
+            setTemplateYieldRetryError(false);
           }
         } catch (err) {
           error(
@@ -554,6 +666,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           );
         }
       } else if (initialFoods) {
+        setDiaryYieldKnown(true);
+        setDiaryTemplateYieldUnavailable(false);
+        setTemplateYieldRetryError(false);
         // For new food-diary entries or when initialFoods are pre-loaded
         setMealFoods(initialFoods);
         setMealName(initialMealName || foodEntryMealType || 'Logged Meal');
@@ -568,6 +683,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           unit: initialUnit,
           total_servings: 1,
           legacy_serving_unit_math: false,
+          has_server_scaling: false,
         });
         // Also ensure state logic respects props if re-mounted or updated, but initial state handles first render.
         // If we want to support prop updates:
@@ -586,6 +702,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       // Mark as seeded before the async fetch so a re-render mid-fetch does not
       // kick off a second seed for the same source.
       loadedIdRef.current = currentId;
+      yieldEditedRef.current = false;
+      entrySnapshotRef.current = null;
+      retainedBatchWeightRef.current = null;
+      retainedNonWeightYieldRef.current = null;
       fetchMealData();
     }
   }, [
@@ -858,8 +978,65 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
 
   const [isConsumedQuantityValid, setIsConsumedQuantityValid] = useState(true);
 
+  const handleRetryTemplateYield = async () => {
+    const templateId = templateInfo.id;
+    if (!templateId || retryingTemplateYield) return;
+    setRetryingTemplateYield(true);
+    try {
+      const loadedTemplate =
+        (await queryClient.fetchQuery({
+          ...mealViewOptions(templateId),
+          staleTime: 0,
+        })) ?? null;
+      if (loadedTemplate) {
+        const entrySnapshot = entrySnapshotRef.current;
+        const entryUnit = entrySnapshot?.unit ?? servingUnit;
+        const snapshotTotal = entrySnapshot?.total ?? null;
+        const templateYield =
+          loadedTemplate.serving_unit === 'serving'
+            ? loadedTemplate.total_servings || 1
+            : (loadedTemplate.serving_size || 1) *
+              (loadedTemplate.total_servings || 1);
+        setTemplateInfo((prev) => ({
+          ...prev,
+          id: templateId,
+          size: loadedTemplate.serving_size || 1,
+          unit: loadedTemplate.serving_unit || prev.unit,
+          total_servings: loadedTemplate.total_servings || prev.total_servings,
+        }));
+        setDiaryYieldKnown(true);
+        setDiaryTemplateYieldUnavailable(false);
+        setTemplateYieldRetryError(false);
+        if (snapshotTotal === null && !yieldEditedRef.current) {
+          setTotalServings(templateYield.toString());
+          if (entryUnit !== 'serving') {
+            setTotalAmountText(templateYield.toString());
+          }
+        }
+      } else {
+        setTemplateYieldRetryError(true);
+      }
+    } catch (err) {
+      warn(
+        loggingLevel,
+        'Failed to retry meal template fetch for logged meal:',
+        err
+      );
+      setTemplateYieldRetryError(true);
+    } finally {
+      setRetryingTemplateYield(false);
+    }
+  };
+
   const handleSaveMeal = async () => {
     if (source === 'food-diary' && !isConsumedQuantityValid) return;
+    if (
+      source === 'food-diary' &&
+      Boolean(foodEntryId) &&
+      diaryTemplateYieldUnavailable
+    ) {
+      return;
+    }
     // One normalization for every payload built below: an empty or
     // whitespace-only note is the absence of a note, not an empty string.
     const normalizedMealNotes = mealNotes.trim() || null;
@@ -1027,8 +1204,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       const { order: mealImageOrder, files: mealImageFiles } =
         splitPickerImages(mealImageItems);
 
-      const recipe = recipeDraftToFields(recipeDraft);
-      if (!recipe.ok) {
+      // An edit preserves omitted fields. A duplicate creates a new row, so
+      // copy the original recipe even if the editor has since been hidden.
+      const draftToSave = showRecipeBook
+        ? recipeDraft
+        : duplicateFromMealId
+          ? initialRecipe
+          : null;
+      const recipe = draftToSave ? recipeDraftToFields(draftToSave) : null;
+      if (recipe && !recipe.ok) {
         toast({
           title: t('mealBuilder.errorTitle', 'Error'),
           description: t(`recipes.errors.${recipe.error}`, {
@@ -1050,7 +1234,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         serving_unit: servingUnit,
         total_servings: persistedTotalServings,
         images: mealImageOrder,
-        ...recipe.fields,
+        ...recipe?.fields,
         foods: resolvedFoods.map((mf) => ({
           item_type: mf.item_type || 'food',
           food_id: mf.food_id,
@@ -1335,10 +1519,13 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     { calories: 0, protein: 0, carbs: 0, fat: 0 }
   );
 
+  const usesLegacyServingMath =
+    templateInfo.legacy_serving_unit_math && templateInfo.has_server_scaling;
+
   let displayScale = 1;
   if (nutritionView === 'logged') {
     const qty = positiveOr(consumedQuantity, 1);
-    if (templateInfo.legacy_serving_unit_math && servingUnit === 'serving') {
+    if (usesLegacyServingMath && servingUnit === 'serving') {
       displayScale = qty;
     } else {
       const denominator = dishServingSize * dishYield;
@@ -1349,6 +1536,243 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   } else if (nutritionView === 'total') {
     displayScale = 1;
   }
+
+  const ingredientsWeightGrams = useMemo(
+    () => calculateMealIngredientsWeightGrams(mealFoods),
+    [mealFoods]
+  );
+  const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+  const isTemplateOrLoggedMeal = Boolean(
+    foodEntryId || mealId || templateInfo.id
+  );
+  const templateTotalAmount =
+    templateInfo.unit === 'serving'
+      ? templateInfo.total_servings || 1
+      : (templateInfo.size || 1) * (templateInfo.total_servings || 1);
+
+  const diaryUnitOptions = useMemo(() => {
+    if (!isTemplateOrLoggedMeal) return [...MEAL_SERVING_UNITS];
+    const opts = mealLoggingUnitOptions(templateInfo.unit, foodServingUnit);
+    if (servingUnit && !opts.includes(servingUnit)) {
+      opts.push(servingUnit);
+    }
+    return opts;
+  }, [isTemplateOrLoggedMeal, templateInfo.unit, foodServingUnit, servingUnit]);
+
+  const activeWeightBatch = useMemo(() => {
+    if (!isMealWeightUnit(servingUnit)) return null;
+    return resolveMealBatchWeight({
+      targetUnit: servingUnit,
+      templateUnit: templateInfo.unit,
+      templateTotalAmount,
+      ingredientsWeightGrams,
+    });
+  }, [
+    servingUnit,
+    templateInfo.unit,
+    templateTotalAmount,
+    ingredientsWeightGrams,
+  ]);
+
+  // Live ingredient edits update the auto-summed batch weight unless the user
+  // entered a custom dish weight.
+  useOnChange([ingredientsWeightGrams], () => {
+    if (
+      source !== 'food-diary' ||
+      !isMealWeightUnit(servingUnit) ||
+      batchWeightSource !== 'ingredients'
+    ) {
+      return;
+    }
+    if (ingredientsWeightGrams > 0) {
+      const nextWeight = convertMealWeight(
+        ingredientsWeightGrams,
+        'g',
+        servingUnit
+      );
+      setTotalAmountText(formatMealWeightInput(nextWeight));
+    } else {
+      setTotalAmountText('');
+    }
+  });
+
+  const handleDiaryUnitChange = (value: string) => {
+    const previousUnit = servingUnit;
+    if (value === previousUnit) return;
+    if (source === 'food-diary' && Boolean(foodEntryId) && !diaryYieldKnown) {
+      return;
+    }
+    const parsedFromWeight = parseFloat(totalAmountText);
+    if (
+      isTemplateOrLoggedMeal &&
+      isMealWeightUnit(previousUnit) &&
+      !isMealWeightUnit(value) &&
+      (!Number.isFinite(parsedFromWeight) || parsedFromWeight <= 0)
+    ) {
+      return;
+    }
+    yieldEditedRef.current = true;
+    if (!isTemplateOrLoggedMeal) {
+      setServingUnit(value);
+      if (value === 'serving') {
+        if (previousUnit !== 'serving') {
+          const parsedAmount = parseFloat(totalAmountText);
+          if (parsedAmount > 0 && Number.isFinite(parsedAmount)) {
+            setTotalServings(String(parsedAmount));
+          }
+        }
+        setServingSize('1');
+      } else if (previousUnit === 'serving') {
+        setServingSize('1');
+        setTotalAmountText(totalServings || '1');
+      }
+      return;
+    }
+
+    const rawFromTotal = isMealWeightUnit(previousUnit)
+      ? Number.isFinite(parsedFromWeight) && parsedFromWeight > 0
+        ? parsedFromWeight
+        : 0
+      : previousUnit === 'serving'
+        ? positiveOr(totalServings, 1)
+        : positiveOr(totalAmountText, 1);
+    const fromTotalAmount =
+      usesLegacyServingMath && previousUnit === 'serving' ? 1 : rawFromTotal;
+    const currentQty = positiveOr(consumedQuantity, 1);
+
+    if (isMealWeightUnit(value)) {
+      let nextBatchWeight: number | null;
+      let nextSource: 'template' | 'ingredients' | 'custom' | 'entry';
+
+      const parsedCurrentBatch = parseFloat(totalAmountText);
+      if (
+        isMealWeightUnit(previousUnit) &&
+        Number.isFinite(parsedCurrentBatch) &&
+        parsedCurrentBatch > 0
+      ) {
+        nextBatchWeight = convertMealWeight(
+          parsedCurrentBatch,
+          previousUnit,
+          value
+        );
+        nextSource =
+          batchWeightSource === 'entry' ? 'custom' : batchWeightSource;
+      } else if (retainedBatchWeightRef.current !== null) {
+        const retained = retainedBatchWeightRef.current;
+        if (retained.source === 'ingredients') {
+          nextBatchWeight =
+            ingredientsWeightGrams > 0
+              ? convertMealWeight(ingredientsWeightGrams, 'g', value)
+              : null;
+          nextSource = 'ingredients';
+        } else {
+          nextBatchWeight = convertMealWeight(retained.grams, 'g', value);
+          nextSource = retained.source;
+        }
+      } else {
+        const resolved = resolveMealBatchWeight({
+          targetUnit: value,
+          templateUnit: templateInfo.unit,
+          templateTotalAmount,
+          ingredientsWeightGrams,
+        });
+        nextBatchWeight = resolved.weight;
+        nextSource = resolved.source === 'none' ? 'custom' : resolved.source;
+      }
+
+      setServingSize('1');
+      setTotalAmountText(
+        nextBatchWeight !== null ? formatMealWeightInput(nextBatchWeight) : ''
+      );
+      setBatchWeightSource(nextSource);
+      // Saving after switching into a weight unit persists a positive
+      // entry_total_servings snapshot, so subsequent conversions/previews
+      // must follow the server's snapshotted legacy scaling model.
+      if (!templateInfo.has_server_scaling) {
+        setTemplateInfo((prev) => ({ ...prev, has_server_scaling: true }));
+      }
+
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit: previousUnit,
+        toUnit: value,
+        fromTotalAmount,
+        toTotalAmount: nextBatchWeight,
+      });
+      setConsumedQuantity(
+        convertedQty !== null ? formatMealWeightInput(convertedQty) : ''
+      );
+    } else {
+      const parsedCurrentBatch = parseFloat(totalAmountText);
+      if (
+        isMealWeightUnit(previousUnit) &&
+        Number.isFinite(parsedCurrentBatch) &&
+        parsedCurrentBatch > 0
+      ) {
+        retainedBatchWeightRef.current = {
+          grams: convertMealWeight(parsedCurrentBatch, previousUnit, 'g'),
+          source: batchWeightSource,
+        };
+      }
+
+      const targetTotal =
+        retainedNonWeightYieldRef.current &&
+        retainedNonWeightYieldRef.current.unit === value &&
+        retainedNonWeightYieldRef.current.total > 0
+          ? retainedNonWeightYieldRef.current.total
+          : entrySnapshotRef.current &&
+              entrySnapshotRef.current.unit === value &&
+              entrySnapshotRef.current.total !== null &&
+              entrySnapshotRef.current.total > 0
+            ? entrySnapshotRef.current.total
+            : templateTotalAmount > 0
+              ? templateTotalAmount
+              : 1;
+      // handleSaveMeal persists a positive entry_total_servings snapshot, so
+      // returning to servings on a legacy entry activates denominator-1 math.
+      const outgoingUsesLegacyServingMath =
+        templateInfo.legacy_serving_unit_math && value === 'serving';
+      if (outgoingUsesLegacyServingMath && !templateInfo.has_server_scaling) {
+        setTemplateInfo((prev) => ({ ...prev, has_server_scaling: true }));
+      }
+      const conversionToTotal = outgoingUsesLegacyServingMath ? 1 : targetTotal;
+      setServingSize('1');
+      if (value === 'serving') {
+        setTotalServings(formatMealWeightInput(targetTotal));
+      } else {
+        setTotalAmountText(formatMealWeightInput(targetTotal));
+      }
+      setBatchWeightSource('template');
+
+      const convertedQty = convertMealPortionOnUnitSwitch({
+        currentQuantity: currentQty,
+        fromUnit: previousUnit,
+        toUnit: value,
+        fromTotalAmount,
+        toTotalAmount: conversionToTotal,
+      });
+      if (convertedQty !== null) {
+        setConsumedQuantity(formatMealWeightInput(convertedQty));
+      }
+    }
+
+    setServingUnit(value);
+  };
+
+  const estimatedTotalWeightInPreferredUnit =
+    ingredientsWeightGrams > 0
+      ? roundMealWeightForDisplay(
+          convertMealWeight(ingredientsWeightGrams, 'g', preferredWeightUnit),
+          preferredWeightUnit
+        )
+      : null;
+  const estimatedPerServingWeight =
+    estimatedTotalWeightInPreferredUnit !== null && dishYield > 1
+      ? roundMealWeightForDisplay(
+          estimatedTotalWeightInPreferredUnit / dishYield,
+          preferredWeightUnit
+        )
+      : null;
 
   const servingModelFields = (
     // Meal-management serving model:
@@ -1473,8 +1897,47 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           <div />
         </div>
       )}
+      {estimatedTotalWeightInPreferredUnit !== null && (
+        <p className="text-xs text-muted-foreground">
+          {estimatedPerServingWeight !== null
+            ? t('mealBuilder.estimatedWeightPerServing', {
+                total: estimatedTotalWeightInPreferredUnit,
+                perServing: estimatedPerServingWeight,
+                unit: preferredWeightUnit,
+                defaultValue:
+                  'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+              })
+            : t('mealBuilder.estimatedWeightTotal', {
+                total: estimatedTotalWeightInPreferredUnit,
+                unit: preferredWeightUnit,
+                defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
+              })}
+        </p>
+      )}
     </div>
   );
+
+  // A preference refresh must not close the dialog: its discard confirmation
+  // and this component's matched foods and other edits still belong to the user.
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      pendingRecipeTag.trim() !== '' ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
+    return (
+      <PausedRecipeNotice
+        onDiscardChanges={
+          importedRecipe
+            ? undefined
+            : () => {
+                setRecipeDraft(initialRecipe);
+                setPendingRecipeTag('');
+              }
+        }
+      />
+    );
+  }
 
   if (!ingredientsLoaded) {
     return (
@@ -1722,7 +2185,22 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       step="any"
                       min="0"
                       value={totalServings}
-                      onChange={(e) => setTotalServings(e.target.value)}
+                      onChange={(e) => {
+                        yieldEditedRef.current = true;
+                        const nextText = e.target.value;
+                        setTotalServings(nextText);
+                        const parsed = parseFloat(nextText);
+                        if (Number.isFinite(parsed) && parsed > 0) {
+                          retainedNonWeightYieldRef.current = {
+                            unit: 'serving',
+                            total: parsed,
+                          };
+                        } else if (
+                          retainedNonWeightYieldRef.current?.unit === 'serving'
+                        ) {
+                          retainedNonWeightYieldRef.current = null;
+                        }
+                      }}
                       placeholder="1"
                     />
                   </>
@@ -1741,7 +2219,39 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       step="any"
                       min="0"
                       value={totalAmountText}
-                      onChange={(e) => setTotalAmountText(e.target.value)}
+                      onChange={(e) => {
+                        yieldEditedRef.current = true;
+                        const nextText = e.target.value;
+                        setTotalAmountText(nextText);
+                        setBatchWeightSource('custom');
+                        if (isMealWeightUnit(servingUnit)) {
+                          const parsed = parseFloat(nextText);
+                          retainedBatchWeightRef.current =
+                            Number.isFinite(parsed) && parsed > 0
+                              ? {
+                                  grams: convertMealWeight(
+                                    parsed,
+                                    servingUnit,
+                                    'g'
+                                  ),
+                                  source: 'custom',
+                                }
+                              : null;
+                        } else {
+                          const parsed = parseFloat(nextText);
+                          if (Number.isFinite(parsed) && parsed > 0) {
+                            retainedNonWeightYieldRef.current = {
+                              unit: servingUnit,
+                              total: parsed,
+                            };
+                          } else if (
+                            retainedNonWeightYieldRef.current?.unit ===
+                            servingUnit
+                          ) {
+                            retainedNonWeightYieldRef.current = null;
+                          }
+                        }
+                      }}
                       placeholder="1"
                     />
                   </>
@@ -1753,32 +2263,23 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 </Label>
                 <Select
                   value={servingUnit}
-                  disabled={Boolean(foodEntryId || mealId)}
-                  onValueChange={(value) => {
-                    const previousUnit = servingUnit;
-                    setServingUnit(value);
-                    if (value === 'serving') {
-                      if (previousUnit !== 'serving') {
-                        const parsedAmount = parseFloat(totalAmountText);
-                        if (parsedAmount > 0 && Number.isFinite(parsedAmount)) {
-                          setTotalServings(String(parsedAmount));
-                        }
-                      }
-                      setServingSize('1');
-                    } else if (previousUnit === 'serving') {
-                      setServingSize('1');
-                      setTotalAmountText(totalServings || '1');
-                    }
-                  }}
+                  onValueChange={handleDiaryUnitChange}
+                  disabled={
+                    source === 'food-diary' &&
+                    Boolean(foodEntryId) &&
+                    !diaryYieldKnown
+                  }
                 >
                   <SelectTrigger>
                     <SelectValue placeholder={t('mealBuilder.unit', 'Unit')} />
                   </SelectTrigger>
                   <SelectContent>
-                    {MEAL_SERVING_UNITS.map((unit) => (
+                    {diaryUnitOptions.map((unit) => (
                       <SelectItem key={unit} value={unit}>
                         {t(`mealBuilder.servingUnits.${unit}`, {
-                          defaultValue: MEAL_SERVING_UNIT_LABELS[unit],
+                          defaultValue:
+                            MEAL_SERVING_UNIT_LABELS[unit as MealServingUnit] ??
+                            unit,
                         })}
                       </SelectItem>
                     ))}
@@ -1786,6 +2287,100 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 </Select>
               </div>
             </div>
+            {isTemplateOrLoggedMeal &&
+              isMealWeightUnit(servingUnit) &&
+              activeWeightBatch &&
+              ((activeWeightBatch.templateWeightInUnit !== null &&
+                !isSameMealWeightInput(
+                  parseFloat(totalAmountText),
+                  activeWeightBatch.templateWeightInUnit
+                )) ||
+                (activeWeightBatch.ingredientsWeightInUnit !== null &&
+                  !isSameMealWeightInput(
+                    parseFloat(totalAmountText),
+                    activeWeightBatch.ingredientsWeightInUnit
+                  ))) && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {activeWeightBatch.templateWeightInUnit !== null &&
+                    !isSameMealWeightInput(
+                      parseFloat(totalAmountText),
+                      activeWeightBatch.templateWeightInUnit
+                    ) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          yieldEditedRef.current = true;
+                          retainedBatchWeightRef.current = {
+                            grams: convertMealWeight(
+                              activeWeightBatch.templateWeightInUnit!,
+                              servingUnit,
+                              'g'
+                            ),
+                            source: 'template',
+                          };
+                          setTotalAmountText(
+                            formatMealWeightInput(
+                              activeWeightBatch.templateWeightInUnit!
+                            )
+                          );
+                          setBatchWeightSource('template');
+                        }}
+                      >
+                        {t('mealBuilder.useRecipeWeight', {
+                          weight: roundMealWeightForDisplay(
+                            activeWeightBatch.templateWeightInUnit,
+                            servingUnit
+                          ),
+                          unit: servingUnit,
+                          defaultValue:
+                            'Use recipe weight ({{weight}} {{unit}})',
+                        })}
+                      </Button>
+                    )}
+                  {activeWeightBatch.ingredientsWeightInUnit !== null &&
+                    !isSameMealWeightInput(
+                      parseFloat(totalAmountText),
+                      activeWeightBatch.ingredientsWeightInUnit
+                    ) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => {
+                          yieldEditedRef.current = true;
+                          retainedBatchWeightRef.current = {
+                            grams: convertMealWeight(
+                              activeWeightBatch.ingredientsWeightInUnit!,
+                              servingUnit,
+                              'g'
+                            ),
+                            source: 'ingredients',
+                          };
+                          setTotalAmountText(
+                            formatMealWeightInput(
+                              activeWeightBatch.ingredientsWeightInUnit!
+                            )
+                          );
+                          setBatchWeightSource('ingredients');
+                        }}
+                      >
+                        {t('mealBuilder.useIngredientSum', {
+                          weight: roundMealWeightForDisplay(
+                            activeWeightBatch.ingredientsWeightInUnit,
+                            servingUnit
+                          ),
+                          unit: servingUnit,
+                          defaultValue:
+                            'Use ingredient sum ({{weight}} {{unit}})',
+                        })}
+                      </Button>
+                    )}
+                </div>
+              )}
 
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -1809,9 +2404,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       ? undefined
                       : Number(consumedQuantity)
                   }
-                  onValueChange={(value) =>
-                    setConsumedQuantity(value?.toString() ?? '')
-                  }
+                  onValueChange={(value) => {
+                    setConsumedQuantity(value?.toString() ?? '');
+                  }}
                   placeholder="1"
                 />
                 <p className="text-xs text-muted-foreground">
@@ -1986,7 +2581,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         </Button>
       </div>
 
-      {source === 'meal-management' ? (
+      {showRecipeBook && source === 'meal-management' ? (
         <ImportedIngredientsPanel
           ingredients={ingredientsToMatch}
           onMatch={(ingredient) => {
@@ -2128,10 +2723,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         what this screen is for, and a full recipe above them would push them
         off-screen.
       */}
-      {source === 'meal-management' ? (
+      {showRecipeBook && source === 'meal-management' ? (
         <RecipeDetailsEditor
           value={recipeDraft}
           onChange={setRecipeDraft}
+          pendingTag={{
+            value: pendingRecipeTag,
+            onChange: setPendingRecipeTag,
+          }}
           tagSuggestions={recipeTagSuggestions}
         />
       ) : null}
@@ -2159,13 +2758,43 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         />
       </div>
 
+      {source === 'food-diary' &&
+        Boolean(foodEntryId) &&
+        diaryTemplateYieldUnavailable &&
+        templateYieldRetryError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>
+              {t(
+                'mealBuilder.templateYieldLoadError',
+                'Could not load recipe yield. Retry before updating this entry.'
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={retryingTemplateYield}
+              onClick={handleRetryTemplateYield}
+            >
+              {t('mealBuilder.retryLoad', 'Retry loading meal')}
+            </Button>
+          </div>
+        )}
+
       <div className="flex justify-end space-x-2">
         <Button variant="outline" onClick={onCancel}>
           {t('common.cancel', 'Cancel')}
         </Button>
         <Button
           onClick={handleSaveMeal}
-          disabled={source === 'food-diary' && !isConsumedQuantityValid}
+          disabled={
+            source === 'food-diary' &&
+            (!isConsumedQuantityValid ||
+              (Boolean(foodEntryId) && diaryTemplateYieldUnavailable))
+          }
         >
           {source === 'food-diary'
             ? t('mealBuilder.updateEntryButton', 'Update Entry')

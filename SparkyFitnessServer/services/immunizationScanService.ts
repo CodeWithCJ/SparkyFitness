@@ -1,6 +1,7 @@
 import {
   immunizationExtractionSchema,
   type ImmunizationExtraction,
+  type ImmunizationReviewReason,
   type ImmunizationScanRecord,
   type ImmunizationResponse,
 } from '@workspace/shared';
@@ -14,11 +15,12 @@ const IMMUNIZATION_PROMPT =
   'Read this vaccine or immunization record and return a JSON object with one field: ' +
   'records (array, one entry for every vaccine that was GIVEN, in the order printed). ' +
   'Each record has vaccine_name (string, the vaccine as printed, e.g. "Influenza", "Tdap", "COVID-19"), ' +
-  'administered_on (string YYYY-MM-DD, the date it was given; leave the whole entry out when no date is shown), ' +
+  'administered_on (string YYYY-MM-DD, the date it was given; null when no date is shown or it cannot be read), ' +
   'dose_number (integer, which dose of a series it was; null when not shown), ' +
   'lot_number (string, null when not shown), ' +
   'administered_by (string, the pharmacy, clinic or person who gave it; null when not shown), ' +
-  'site (string, such as "Left arm"; null when not shown). ' +
+  'site (string, such as "Left arm"; null when not shown), ' +
+  'hard_to_read (boolean, true when you are not sure you read the vaccine name or the date correctly, as with unclear handwriting). ' +
   'Leave out vaccines that are only recommended, declined or due in the future, and leave out patient details. ' +
   'Never invent a value that is not printed. Return only the JSON object, no other text.';
 
@@ -29,7 +31,7 @@ const MIN_VACCINE_PDF_TEXT_CHARS = 20;
 export type ImmunizationScanErrorCategory = DocumentScanErrorCategory;
 
 export type ExtractImmunizationsResult =
-  | { success: true; extraction: ImmunizationExtraction }
+  | { success: true; extraction: ImmunizationExtraction; textOnly?: true }
   | {
       success: false;
       category: ImmunizationScanErrorCategory;
@@ -61,14 +63,69 @@ function asDose(value: unknown): number | null {
 }
 
 /**
+ * Which dates do not fit between the dated records printed just before and
+ * after. Records mostly run oldest to newest or the other way round, but a
+ * booklet starts over with each section, so a date is only suspect when its
+ * neighbors run in the document's direction and it lies outside them. The
+ * first and last date have one neighbor, so they are suspect when they go
+ * against the direction the next two dates run in.
+ */
+function outOfOrder(dates: (string | null)[]): Set<number> {
+  const dated = dates.flatMap((date, index) => (date ? [{ date, index }] : []));
+  const steps = dated
+    .slice(1)
+    .map(({ date }, i) => date.localeCompare(dated[i]!.date));
+  const rises = steps.filter((step) => step > 0).length;
+  const falls = steps.filter((step) => step < 0).length;
+  // Oldest first, whichever way the document runs.
+  const run = falls > rises ? [...dated].reverse() : dated;
+  const suspects = new Set<number>();
+  for (let i = 1; i < run.length - 1; i += 1) {
+    const before = run[i - 1]!.date;
+    const after = run[i + 1]!.date;
+    const { date, index } = run[i]!;
+    if (before <= after && (date < before || date > after)) suspects.add(index);
+  }
+  if (run.length >= 3) {
+    const [first, second, third] = run as [Dated, Dated, Dated];
+    if (
+      first.date > second.date &&
+      second.date <= third.date &&
+      !suspects.has(second.index)
+    ) {
+      suspects.add(first.index);
+    }
+    const [last, previous, beforePrevious] = run.slice(-3).reverse() as [
+      Dated,
+      Dated,
+      Dated,
+    ];
+    if (
+      last.date < previous.date &&
+      beforePrevious.date <= previous.date &&
+      !suspects.has(previous.index)
+    ) {
+      suspects.add(last.index);
+    }
+  }
+  return suspects;
+}
+
+interface Dated {
+  date: string;
+  index: number;
+}
+
+/**
  * Shapes a model's JSON into the extraction contract. A record without a name
- * or a real date is dropped, and so is one dated after `today` (the person's
- * day, when given); loose optional values become null. Returns null
- * when nothing usable is left.
+ * is dropped, and so is one dated after `today` (the person's day, when
+ * given); one without a real date is kept only when `includeUndated` is set.
+ * Loose optional values become null. Returns null when nothing usable is left.
  */
 export function normalizeImmunizations(
   raw: unknown,
-  today?: string
+  today?: string,
+  includeUndated = false
 ): ImmunizationExtraction | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const source = raw as Record<string, unknown>;
@@ -78,9 +135,9 @@ export function normalizeImmunizations(
       const item = row as Record<string, unknown>;
       const vaccine_name = asText(item.vaccine_name, 200);
       const administered_on = asDate(item.administered_on);
-      if (!vaccine_name || !administered_on) return [];
+      if (!vaccine_name || (!administered_on && !includeUndated)) return [];
       // A vaccine not given yet (a booked appointment) is not a record.
-      if (today && administered_on > today) return [];
+      if (today && administered_on && administered_on > today) return [];
       return [
         {
           vaccine_name,
@@ -89,11 +146,21 @@ export function normalizeImmunizations(
           lot_number: asText(item.lot_number, 80),
           administered_by: asText(item.administered_by, 200),
           site: asText(item.site, 80),
+          hard_to_read: item.hard_to_read === true,
         },
       ];
     }
   );
-  const parsed = immunizationExtractionSchema.safeParse({ records });
+  const suspects = outOfOrder(records.map((record) => record.administered_on));
+  const parsed = immunizationExtractionSchema.safeParse({
+    records: records.map(({ hard_to_read, ...record }, index) => {
+      const review_reasons: ImmunizationReviewReason[] = [
+        ...(hard_to_read ? (['hard_to_read'] as const) : []),
+        ...(suspects.has(index) ? (['out_of_order'] as const) : []),
+      ];
+      return review_reasons.length > 0 ? { ...record, review_reasons } : record;
+    }),
+  });
   return parsed.success && parsed.data.records.length > 0 ? parsed.data : null;
 }
 
@@ -109,7 +176,12 @@ export function flagAlreadyRecorded(
 ): ImmunizationScanRecord[] {
   return extraction.records.map((record) => ({
     ...record,
-    already_recorded: isShotRecorded(existing, record),
+    already_recorded:
+      record.administered_on !== null &&
+      isShotRecorded(existing, {
+        ...record,
+        administered_on: record.administered_on,
+      }),
   }));
 }
 
@@ -118,7 +190,8 @@ export async function extractImmunizations(
   mimeType: string,
   userId: string,
   actorIsAdmin = false,
-  today?: string
+  today?: string,
+  includeUndated = false
 ): Promise<ExtractImmunizationsResult> {
   const read = await extractDocumentJson({
     base64Document,
@@ -131,9 +204,11 @@ export async function extractImmunizations(
     items: 'vaccines',
     logLabel: 'Immunization scan',
     minPdfTextChars: MIN_VACCINE_PDF_TEXT_CHARS,
+    // Vaccination booklets are often scans with handwritten dates.
+    sendScannedPages: true,
   });
   if (!read.success) return read;
-  const extraction = normalizeImmunizations(read.json, today);
+  const extraction = normalizeImmunizations(read.json, today, includeUndated);
   if (!extraction) {
     return {
       success: false,
@@ -141,5 +216,9 @@ export async function extractImmunizations(
       error: 'No vaccines could be read from the record',
     };
   }
-  return { success: true, extraction };
+  return {
+    success: true,
+    extraction,
+    ...(read.textOnly && { textOnly: true }),
+  };
 }

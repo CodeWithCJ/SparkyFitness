@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
+import { requireInteractiveSession } from '../../middleware/requireInteractiveSession.js';
 import { auth } from '../../auth.js';
 import {
   API_KEY_SCOPE_PERMISSIONS,
@@ -8,25 +9,19 @@ import {
 } from '@workspace/shared';
 const router = express.Router();
 
-/** An API key cannot create or delete API keys: a leaked key must not be able to mint a successor or remove the owner's other keys. */
-const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
-  if (req.viaApiKey) {
-    return res.status(403).json({
-      error: 'Sign in to manage API keys. An API key cannot be used for this.',
-    });
-  }
-  next();
-};
+// authenticate normalizes Bearer API keys to x-api-key. Account-wide key
+// management belongs to interactive sessions, even for full-access keys.
+const requireSession = requireInteractiveSession(
+  'Sign in to manage API keys. An API key cannot be used for this.'
+);
 
-// auth is required lazily within handlers to avoid early initialization issues during migrations
-// const { auth } = require('../../auth');
 /**
  * @swagger
  * /identity/user/generate-api-key:
  *   post:
  *     summary: Generate an API key for the current user
  *     tags: [Identity & Security]
- *     description: Creates a new Better Auth API key for the currently authenticated user.
+ *     description: Creates a new Better Auth API key for the signed-in account. Requires an interactive session.
  *     requestBody:
  *       required: true
  *       content:
@@ -56,7 +51,7 @@ const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
 router.post(
   '/user/generate-api-key',
   authenticate,
-  requireInteractiveSession,
+  requireSession,
   demoGuard,
   async (req, res, next) => {
     const parsed = createApiKeyBodySchema.safeParse(req.body ?? {});
@@ -113,7 +108,7 @@ router.post(
  *   delete:
  *     summary: Delete an API key
  *     tags: [Identity & Security]
- *     description: Deletes a specific Better Auth API key for the currently authenticated user.
+ *     description: Deletes a specific Better Auth API key for the signed-in account. Requires an interactive session.
  *     parameters:
  *       - in: path
  *         name: apiKeyId
@@ -129,7 +124,7 @@ router.post(
 router.delete(
   '/user/api-key/:apiKeyId',
   authenticate,
-  requireInteractiveSession,
+  requireSession,
   demoGuard,
   async (req, res, next) => {
     const { apiKeyId } = req.params;
@@ -165,29 +160,34 @@ router.delete(
  *   get:
  *     summary: Get the current user's API keys
  *     tags: [Identity & Security]
- *     description: Retrieves a list of Better Auth API keys for the currently authenticated user.
+ *     description: Retrieves a list of Better Auth API keys for the signed-in account. Requires an interactive session.
  *     responses:
  *       200:
  *         description: A list of API keys.
  */
-router.get('/user-api-keys', authenticate, async (req, res, next) => {
-  try {
-    // @ts-expect-error TS(2339): Property 'listApiKeys' does not exist on type 'Inf... Remove this comment to see the full error message
-    // /api-key/list is a GET declared with `query`, not `body`, and it takes
-    // no `userId` — so unlike the other two this one is not a missing `body`
-    // wrapper. It runs behind sessionMiddleware, so the owner comes from the
-    // session. Forwarding the headers keeps the same guarantee the removed
-    // `userId` was there for: the session is the authenticated actor's, never
-    // the switched context, so a delegate cannot list the owner's keys.
-    const result = await auth.api.listApiKeys({
-      headers: req.headers,
-    });
-    // The endpoint returns { apiKeys, total, limit, offset }. The route has
-    // always been documented as returning "a list of API keys", so unwrap to
-    // the array rather than leaking the pagination envelope.
-    res.status(200).json(result?.apiKeys ?? []);
-  } catch (error) {
-    next(error);
+router.get(
+  '/user-api-keys',
+  authenticate,
+  requireSession,
+  async (req, res, next) => {
+    try {
+      // @ts-expect-error TS(2339): Property 'listApiKeys' does not exist on type 'Inf... Remove this comment to see the full error message
+      // /api-key/list is a GET declared with `query`, not `body`, and it takes
+      // no `userId` — so unlike the other two this one is not a missing `body`
+      // wrapper. It runs behind sessionMiddleware, so the owner comes from the
+      // session. Forwarding the headers keeps the same guarantee the removed
+      // `userId` was there for: the session is the authenticated actor's, never
+      // the switched context, so a delegate cannot list the owner's keys.
+      const result = await auth.api.listApiKeys({
+        headers: req.headers,
+      });
+      // The endpoint returns { apiKeys, total, limit, offset }. The route has
+      // always been documented as returning "a list of API keys", so unwrap to
+      // the array rather than leaking the pagination envelope.
+      res.status(200).json(result?.apiKeys ?? []);
+    } catch (error) {
+      next(error);
+    }
   }
-});
+);
 export default router;

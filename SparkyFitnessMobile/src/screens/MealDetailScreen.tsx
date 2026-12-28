@@ -8,11 +8,19 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
-import { toDisplayCarbs } from '@workspace/shared';
+import {
+  calculateMealIngredientsWeightGrams,
+  convertMealWeight,
+  preferredMealWeightUnit,
+  roundMealWeightForDisplay,
+  toDisplayCarbs,
+} from '@workspace/shared';
+import { useFoodLoggingPreferences } from '../hooks/useFoodLoggingPreferences';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
 import { NoteMarkdown } from '../components/NoteMarkdown';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import RecipeDetailsCard from '../components/recipes/RecipeDetailsCard';
 import { usableFoodImages } from '../utils/foodImages';
 import SegmentedControl from '../components/SegmentedControl';
@@ -72,6 +80,8 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
+  const { foodServingUnit } = useFoodLoggingPreferences();
   const recipeScope = useRecipeImportAccess();
   const { addMeal: addMealToShoppingList } = useShoppingListMutations();
   const energyUnit = useEnergyUnit();
@@ -319,6 +329,23 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
     }
 
     const foodCount = effectiveFoods.length;
+    const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+    const mealWeightGrams = calculateMealIngredientsWeightGrams(effectiveFoods);
+    const estimatedTotalWeight =
+      mealWeightGrams > 0
+        ? roundMealWeightForDisplay(
+            convertMealWeight(mealWeightGrams, 'g', preferredWeightUnit),
+            preferredWeightUnit
+          )
+        : null;
+    const mealServingsCount = meal.total_servings || 1;
+    const estimatedPerServingWeight =
+      estimatedTotalWeight !== null && mealServingsCount > 1
+        ? roundMealWeightForDisplay(
+            estimatedTotalWeight / mealServingsCount,
+            preferredWeightUnit
+          )
+        : null;
 
     return (
       <ScrollView
@@ -364,6 +391,25 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
               }),
             })}
           </Text>
+          {estimatedTotalWeight !== null ? (
+            <Text className="text-text-muted text-xs text-center">
+              {estimatedPerServingWeight !== null
+                ? t('mealWeight.estimatedWeightPerServing', {
+                    total: formatLocalizedNumber(estimatedTotalWeight),
+                    perServing: formatLocalizedNumber(
+                      estimatedPerServingWeight
+                    ),
+                    unit: preferredWeightUnit,
+                    defaultValue:
+                      'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+                  })
+                : t('mealWeight.estimatedWeightTotal', {
+                    total: formatLocalizedNumber(estimatedTotalWeight),
+                    unit: preferredWeightUnit,
+                    defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
+                  })}
+            </Text>
+          ) : null}
         </View>
 
         <FoodNutritionSummary
@@ -535,18 +581,20 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 
         {/* After the ingredients: the nutrition and the food list are what this
             screen is opened to check. */}
-        <RecipeDetailsCard
-          meal={meal}
-          images={usableFoodImages(meal.images)}
-          foods={effectiveFoods}
-          totalServings={meal.total_servings}
-          onStartCooking={() =>
-            navigation.navigate('CookMode', {
-              mealId: meal.id,
-              initialMeal: meal,
-            })
-          }
-        />
+        {showRecipeBook && (
+          <RecipeDetailsCard
+            meal={meal}
+            images={usableFoodImages(meal.images)}
+            foods={effectiveFoods}
+            totalServings={meal.total_servings}
+            onStartCooking={() =>
+              navigation.navigate('CookMode', {
+                mealId: meal.id,
+                initialMeal: meal,
+              })
+            }
+          />
+        )}
 
         {recipeScope && meal.foods.length > 0 ? (
           <Button

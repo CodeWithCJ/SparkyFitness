@@ -3,6 +3,11 @@
  * the default page leaves out. Skips unless a test database is reachable.
  */
 import { randomUUID } from 'node:crypto';
+import {
+  exerciseSessionResponseSchema,
+  workoutClockWindow,
+} from '@workspace/shared';
+import { getExerciseEntriesByDateV2 } from '../services/exerciseEntryHistoryService.js';
 import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
@@ -190,6 +195,70 @@ describe.runIf(RUN)('sparky_get_exercise_diary on a real database', () => {
       await endPool();
     }
   });
+
+  async function readDaySessions() {
+    const day = await dbContextStorage.run({ authenticatedUserId: OWNER }, () =>
+      getExerciseEntriesByDateV2(OWNER, DAY1)
+    );
+    return exerciseSessionResponseSchema.array().parse(day);
+  }
+
+  it('returns both individual and grouped entries from the v2 day read even with a missing snapshot name', async () => {
+    const sessions = await readDaySessions();
+    expect(sessions).toHaveLength(4);
+    expect(sessions.find((item) => item.id === unnamedId)).toMatchObject({
+      type: 'individual',
+      exercise_snapshot: null,
+    });
+    expect(sessions.find((item) => item.id === squatId)).toMatchObject({
+      type: 'individual',
+      exercise_snapshot: { name: 'diary Squat' },
+      sets: [{ reps: 5, weight: 100 }],
+    });
+    expect(sessions.find((item) => item.id === sessionId)).toMatchObject({
+      type: 'preset',
+      total_duration_minutes: 30,
+      exercises: [
+        { id: presetChildId, exercise_snapshot: { name: 'Active Calories' } },
+      ],
+    });
+  });
+
+  it.each([
+    { zone: 'America/New_York', startUtc: '12:00:00Z' },
+    { zone: null, startUtc: '15:00:00Z' },
+  ])(
+    'preserves record_timezone=$zone on standalone and grouped v2 entries',
+    async ({ zone, startUtc }) => {
+      const ids = [squatId, presetChildId];
+      try {
+        await query(
+          `UPDATE public.exercise_entries SET entry_time = '07:00', record_timezone = $1
+           WHERE id = ANY($2::uuid[])`,
+          [zone, ids]
+        );
+        const sessions = await readDaySessions();
+        const entries = sessions.flatMap((session) =>
+          session.type === 'preset' ? session.exercises : [session]
+        );
+        for (const id of ids) {
+          const entry = entries.find((item) => item.id === id);
+          expect(entry).toMatchObject({
+            entry_time: '07:00:00',
+            record_timezone: zone,
+          });
+          expect(
+            workoutClockWindow(entry, 'America/Los_Angeles')?.startMs
+          ).toBe(Date.parse(`${DAY1}T${startUtc}`));
+        }
+      } finally {
+        await query(
+          'UPDATE public.exercise_entries SET entry_time = NULL, record_timezone = NULL WHERE id = ANY($1::uuid[])',
+          [ids]
+        );
+      }
+    }
+  );
 
   it('leaves out only the daily summary, with its sets beside each entry', async () => {
     const page = await diary({ start_date: DAY1, end_date: DAY2 });

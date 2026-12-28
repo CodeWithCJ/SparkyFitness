@@ -26,6 +26,20 @@
       "actionPrompt": "Clique no link abaixo para verificar seu endereço de e-mail:",
       "expiry": "Este link expira em {{expiresInMinutes}} minutos.",
       "ignoreNotice": "Se você não criou uma conta, pode ignorar este e-mail com segurança."
+    },
+    "accountInvite": {
+      "subject": "Você recebeu um convite para o SparkyFitness",
+      "intro": "Um administrador convidou você para o SparkyFitness.",
+      "actionPrompt": "Abra este link para escolher seu nome e sua senha:",
+      "expiry": "Este link expira em {{expiresInDays}} dias.",
+      "ignoreNotice": "Se você não esperava este convite, pode ignorar este e-mail."
+    },
+    "recoveryStarted": {
+      "subject": "Uma redefinição de senha foi iniciada na sua conta do SparkyFitness",
+      "intro": "Seu contato de confiança {{contactEmail}} iniciou uma redefinição de senha. Ela poderá ser usada a partir de {{availableDate}}.",
+      "actionPrompt": "Se você não pediu isso, entre na sua conta e cancele:",
+      "expiry": "Nada muda antes dessa data.",
+      "ignoreNotice": "Se você pediu isso ao seu contato, pode ignorar este e-mail."
     }
   }
 }

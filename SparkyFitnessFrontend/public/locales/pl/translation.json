@@ -48,8 +48,8 @@
     "express": "Express",
     "postgreSQL": "PostgreSQL",
     "applicationVersion2": "Wersja aplikacji: <strong>{{version}}</strong>",
-    "joinOurCommunityOnDiscord": "Dołącz do naszej społeczności na Discordzie: <link>discord.gg/vcnMT5cPEA</link>",
-    "forMoreInformationVisitThe": "Więcej informacji znajdziesz w <link>repozytorium GitHub</link>."
+    "joinOurCommunityOnDiscord2": "Dołącz do naszej społeczności na Discordzie: <site>discord.gg/vcnMT5cPEA</site>",
+    "forMoreInformationVisitThe2": "Więcej informacji znajdziesz w <site>repozytorium GitHub</site>."
   },
   "exercise": {
     "title": "Ćwiczenia",
@@ -1554,7 +1554,6 @@
     "waistToHeightRatio": "Stosunek talii do wzrostu",
     "waistToHipRatio": "Stosunek talii do bioder",
     "relativeFatMass": "Względna masa tłuszczowa (szacunek)",
-    "bodyFatEstimatePercentage": "Tkanka tłuszczowa % (szacunek)",
     "referenceLine": "Wartość referencyjna"
   },
   "exerciseReportsDashboard": {
@@ -2200,7 +2199,6 @@
       "addDialogTitle": "Dodaj dostęp rodzinny",
       "familyMemberEmail": "Adres e-mail członka rodziny",
       "emailPlaceholder": "Wprowadź adres e-mail członka rodziny",
-      "accountHint": "Dostęp uzyska po utworzeniu konta SparkyFitness (jeśli jeszcze go nie ma)",
       "accessPermissions": "Uprawnienia dostępu",
       "canManageDiary": "Może zarządzać dziennikiem",
       "canManageDiaryHelp": "Umożliwia pełnomocnikowi rejestrowanie posiłków, treningów, wody i celów w Twoim imieniu. Wpisy dotyczące wellness (sen, nastrój, post) są zablokowane. Daje dostęp do profilu tylko do odczytu.",
@@ -2239,7 +2237,11 @@
       "deleteRule": "Usuń regułę dostępu",
       "canManageSymptoms": "Może zarządzać objawami",
       "canManageSymptomsHelp": "Umożliwia pełnomocnikowi rejestrowanie i edycję objawów, epizodów, wyzwalaczy, terapii i zdjęć w Twoim imieniu. Objawy cyklu miesiączkowego i ciąży nigdy nie są udostępniane. Wpisy dziennika są zablokowane.",
-      "managesSymptoms": "Zarządza objawami"
+      "managesSymptoms": "Zarządza objawami",
+      "statusAccepted": "Czeka na Ciebie",
+      "acceptHint": "Dostęp zaczyna się dopiero po zaakceptowaniu. Zobaczą prośbę po zalogowaniu.",
+      "coachPreset": "Ustawienie trenera: tylko raporty, 3 miesiące",
+      "confirm": "Potwierdź {{email}}"
     },
     "customCategories": {
       "title": "Własne kategorie",
@@ -2276,7 +2278,7 @@
         "adminTitle": "Zgłoszenia do Open Food Facts",
         "serverGateLabel": "Zezwól na zgłoszenia do Open Food Facts na tym serwerze",
         "serverGateHelp": "Ten przełącznik serwera udostępnia ręczne zgłoszenia. Każdy użytkownik musi przed publikacją zobaczyć podgląd i potwierdzić produkt oraz własne zdjęcie. Wspólne dane logowania są opcjonalnym rozwiązaniem zastępczym dla użytkowników bez konta osobistego.",
-        "onlyDataYouEnteredFrom": "Uprawnione są wyłącznie dane wprowadzone przez Ciebie z fizycznego opakowania. Open Food Facts publikuje dane ustrukturyzowane na licencji ODbL i Database Contents License, a własne zdjęcia na licencji CC BY-SA. Każdy wkład wymaga osobnego potwierdzenia praw do danych i zdjęć. <link>Regulamin współtworzenia</link>"
+        "onlyDataYouEnteredFrom2": "Kwalifikują się wyłącznie dane wprowadzone przez Ciebie z fizycznego opakowania. Open Food Facts publikuje dane strukturalne na licencji ODbL i Database Contents License, a Twoje zdjęcia na licencji CC BY-SA. Każdy wkład wymaga osobnego potwierdzenia praw do danych i zdjęć. <site>Warunki dla współtwórców</site>"
       },
       "yazio": {
         "unofficialApiTitle": "⚠️ Nieoficjalne API — korzystasz na własne ryzyko",
@@ -2307,7 +2309,9 @@
         "fitbit": "Fitbit Developer Dashboard",
         "oura": "Oura Developer Portal",
         "googlehealth": "Google Cloud Console",
-        "polar": "Polar AccessLink Admin"
+        "polar": "Polar AccessLink Admin",
+        "huawei": "Konsola HUAWEI Developers",
+        "dexcom": "Dexcom Developer Portal"
       }
     },
     "aiService": {
@@ -2994,7 +2998,8 @@
       "adaptivePlausibilityBandHint": "💡 W trybie adaptacyjnym ustawia to bazę wzorcową oraz pasmo wiarygodności ±{{band}} {{unit}} dla każdego kompletnego oszacowania. Wyświetlane oszacowanie zmienia się stopniowo i wraca w stronę bazy wzorcowej, gdy dane się starzeją, więc zaniżony poziom aktywności może je utrzymywać w dół.",
       "dynamicGoalAdaptiveMethod": "<span>Cel dynamiczny:</span> Przy metodzie obliczania adaptacyjnej Twój cel jest wyuczony z Twoich dzienników żywności i trendu masy ciała, więc już obejmuje Twoją zwykłą aktywność, a „Pozostało” to cel minus zjedzone. Włącz poniżej <span>Licz kalorie aktywności osobno</span>, aby dodawać kroki i treningi każdego dnia do bazy, która ich nie obejmuje.",
       "adaptiveFallbackActivityLevel": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu, a Twoje treningi nie są do niej doliczane. Wybierz poziom, który obejmuje Twoje treningi.",
-      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno."
+      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno.",
+      "safetyFloorChild": "Konta dzieci zawsze zachowują standardowe bezpieczne minimum."
     },
     "mfa": {
       "confirmPassword": "Potwierdź hasło, aby kontynuować",
@@ -3005,11 +3010,7 @@
       "enable": "Włącz",
       "enterCode": "Wprowadź 6-cyfrowy kod",
       "enterPassword": "Wprowadź hasło",
-      "generateNewCodes": "Wygeneruj nowe kody odzyskiwania",
       "passwordRequired": "Wprowadź hasło do konta, aby zmienić ustawienia zabezpieczeń.",
-      "recoveryCodesInfo": "Kodów odzyskiwania można użyć do uzyskania dostępu do konta w przypadku utraty dostępu do głównych metod MFA.",
-      "recoveryCodesTitle": "Kody odzyskiwania",
-      "saveCodesWarning": "WAŻNE: Zapisz te kody w bezpiecznym miejscu. Nie zostaną wyświetlone ponownie.",
       "scanQr": "Zeskanuj kod QR za pomocą aplikacji uwierzytelniającej i wprowadź wygenerowany kod, aby go zweryfikować.",
       "title": "Uwierzytelnianie wieloskładnikowe (MFA)",
       "totp": "Aplikacja uwierzytelniająca (TOTP)",
@@ -3017,9 +3018,9 @@
       "totpEnabled": "Aplikacja uwierzytelniająca jest obecnie włączona.",
       "verificationCode": "Kod weryfikacyjny",
       "verify": "Zweryfikuj i włącz",
-      "yourRecoveryCodes": "Twoje kody odzyskiwania",
       "passwordSsoHint": "Pozostaw puste, jeśli logujesz się przez SSO.",
-      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail."
+      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail.",
+      "recoveryCodesMoved": "Utwórz kody odzyskiwania w sekcji Zabezpieczenia konta, aby nadal móc się zalogować, jeśli zgubisz aplikację uwierzytelniającą."
     },
     "passkey": {
       "add": "Dodaj klucz dostępu",
@@ -3298,26 +3299,12 @@
       "daily": "Codziennie",
       "selectRegion": "Wybierz region",
       "activateThisProvider": "Aktywuj tego dostawcę",
-      "openFoodFactsIsA2": "Open Food Facts to baza tworzona przez społeczność, obsługująca lokalizację. Sparky automatycznie odpytuje produkty w języku ustawionym jako aktywny w SparkyFitness. Więcej informacji znajdziesz w <link>portalu Open Food Facts</link> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
       "noteForFatsecretYouNeed2": "Uwaga: dla Fatsecret musisz skonfigurować umieszczenie <strong>Twojego publicznego adresu IP</strong> na białej liście na koncie dewelopera Fatsecret. Ten proces może potrwać do 24 godzin.",
       "yazioIntegrationUsesAnUnofficial": "Integracja YAZIO korzysta z <strong>nieoficjalnego, nieudokumentowanego API</strong>, które nie jest udostępniane ani wspierane przez YAZIO. Jego użycie może <strong2>grozić zablokowaniem Twojego konta YAZIO</strong2>. API może też <strong3>przestać działać w każdej chwili</strong3> bez ostrzeżenia, jeśli YAZIO zmieni swoją warstwę serwerową.",
       "forMoreInformationClientCredentials2": "Więcej informacji i dane uwierzytelniające klienta znajdziesz w <link>saganos/yazio_public_api</link>.",
-      "getYourAppIDAnd2": "Pobierz App ID i App Key z <link>portalu deweloperskiego Nutritionix</link>.",
-      "getYourClientIDAnd2": "Pobierz Client ID i Client Secret z <link>panelu Fatsecret Platform Dashboard</link>, w sekcji <strong>REST API OAuth 2.0 Credentials</strong> (nie OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Pobierz swój klucz API z <link>przewodnika USDA FoodData Central API</link>.",
-      "withingsIntegrationUsesOAuth2You2": "Integracja Withings korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Withings w celu autoryzacji.<br/>W <link>panelu deweloperskim Withings</link> musisz ustawić adres URL wywołania zwrotnego na:",
       "noteGarminConnectIntegrationIs2": "Uwaga: integracja Garmin Connect była testowana tylko z kilkoma metrykami. Upewnij się, że Twój Docker Compose jest zaktualizowany o sekcję Garmin.<br/>Sparky Fitness nie przechowuje Twojego e-maila ani hasła Garmin. Są używane wyłącznie podczas logowania w celu uzyskania bezpiecznych tokenów.",
-      "fitbitIntegrationUsesOAuth2You2": "Integracja Fitbit korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Fitbit w celu autoryzacji.<br/>W <link>panelu deweloperskim Fitbit</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "ouraIntegrationUsesOAuth2You2": "Integracja Oura korzysta z OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Oura w celu autoryzacji.<br/>W <link>portalu deweloperskim Oura</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "stravaIntegrationUsesOAuth2You2": "Integracja Strava korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava w celu autoryzacji.<br/>W <link>panelu Strava API</link> musisz ustawić „Authorization Callback Domain” na:",
-      "googleHealthIntegrationUsesOAuth22": "Integracja Google Health korzysta z OAuth2. Po zapisaniu kliknij <strong>Połącz</strong> na karcie dostawcy, aby autoryzować.<br/>W <link>Google Cloud Console</link> Twój klient OAuth 2.0 Web Application musi mieć następujący adres URL wywołania zwrotnego:",
       "generateAnAPIKeyIn2": "Wygeneruj klucz API w aplikacji Liftosaur: Ustawienia > Klucze API (zaczyna się od <span>lftsk_</span>). Korzystanie z API Liftosaur wymaga subskrypcji Liftosaur Pro.",
       "theSwissFoodCompositionDatabase2": "API Szwajcarskiej Bazy Składu Żywności jest darmowe, publiczne i nie wymaga danych uwierzytelniających. Obsługiwane języki wyszukiwania i etykiet wartości odżywczych to <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Jeśli Twój aktywny język w SparkyFitness nie jest obsługiwany, zapytania API domyślnie użyją angielskiego. Szczegóły znajdziesz w oficjalnym portalu <link>Szwajcarska Baza Składu Żywności</link>.",
-      "theCanadianNutrientFileCNF2": "Kanadyjski Plik Składników Odżywczych (CNF) zawiera informacje opublikowane przez Health Canada na licencji <link>Open Government Licence – Canada</link>. Jest darmowy, publiczny i nie wymaga danych uwierzytelniających. Obsługiwane języki to <strong>angielski (en)</strong> i <strong2>francuski (fr)</strong2>.",
-      "forMoreDetailsSeeThe2": "Szczegóły znajdziesz w oficjalnym portalu <link>Kanadyjski Plik Składników Odżywczych (Health Canada)</link>.",
-      "theFreeExerciseDBProvider2": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(jeszcze nietestowane)</span>",
       "mainlandChinaMcpcnCorosCom": "Chiny kontynentalne (mcpcn.coros.com) <span>(jeszcze nietestowane)</span>",
       "ensureLocalUrl": "Upewnij się też, że lokalny adres URL jest poprawny, jeśli testujesz lokalnie.",
@@ -3325,7 +3312,28 @@
       "garminServiceUnreachable": "Usługa Garmin niedostępna",
       "garminServiceUnreachableDescription": "SparkyFitness nie może połączyć się z usługą Garmin, więc dane Garmina nie mogą być synchronizowane. Sprawdź, czy mikrousługa Garmin działa.",
       "hevyDaily": "Codziennie o 21:00",
-      "hevyDailyHelp": "Codzienna synchronizacja Hevy odbywa się o 21:00 lub później według Twojej strefy czasowej SparkyFitness. Za ten wieczór liczy się tylko udana synchronizacja o 21:00 lub później. Synchronizacja automatyczna wymaga aktywnego dostawcy."
+      "hevyDailyHelp": "Codzienna synchronizacja Hevy odbywa się o 21:00 lub później według Twojej strefy czasowej SparkyFitness. Za ten wieczór liczy się tylko udana synchronizacja o 21:00 lub później. Synchronizacja automatyczna wymaga aktywnego dostawcy.",
+      "enterHuaweiClientID": "Wprowadź Client ID Huawei",
+      "enterHuaweiClientSecret": "Wprowadź Client Secret Huawei",
+      "copyCallbackUrl": "Kopiuj adres URL wywołania zwrotnego",
+      "openFoodFactsIsA3": "Open Food Facts to tworzona przez społeczność baza danych obsługująca lokalizację. Sparky automatycznie wyszukuje produkty w aktywnym języku ustawionym w SparkyFitness. Więcej informacji znajdziesz w <site>portalu Open Food Facts</site> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
+      "getYourAppIDAnd3": "Pobierz swój App ID i App Key z <site>portalu deweloperskiego Nutritionix</site>.",
+      "getYourClientIDAnd3": "Pobierz swój Client ID i Client Secret z <site>panelu platformy Fatsecret</site> w sekcji <strong>REST API OAuth 2.0 Credentials</strong> (nie OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Pobierz swój klucz API z <site>przewodnika API USDA FoodData Central</site>.",
+      "withingsIntegrationUsesOAuth2You3": "Integracja Withings używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Withings, aby autoryzować dostęp.<br/>W swoim <site>panelu deweloperskim Withings</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "fitbitIntegrationUsesOAuth2You3": "Integracja Fitbit używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Fitbit, aby autoryzować dostęp.<br/>W swoim <site>panelu deweloperskim Fitbit</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "ouraIntegrationUsesOAuth2You3": "Integracja Oura używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Oura, aby autoryzować dostęp.<br/>W swoim <site>portalu deweloperskim Oura</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "huaweiIntegrationUsesOAuth2You": "Huawei Health korzysta z własnej aplikacji Huawei. Po dodaniu dostawcy zostaniesz przekierowany do Huawei, aby autoryzować dostęp.<br/>W <site>konsoli HUAWEI Developers</site> musisz ustawić adres URL wywołania zwrotnego aplikacji dokładnie na:",
+      "stravaIntegrationUsesOAuth2You3": "Integracja Strava używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava, aby autoryzować dostęp.<br/>W swoim <site>panelu API Strava</site> musisz ustawić pole „Authorization Callback Domain” na:",
+      "googleHealthIntegrationUsesOAuth23": "Integracja Google Health używa OAuth2. Po zapisaniu kliknij <strong>Połącz</strong> na karcie dostawcy, aby autoryzować dostęp.<br/>W Twojej <site>konsoli Google Cloud</site> aplikacja kliencka OAuth 2.0 Web Application musi mieć ten adres URL wywołania zwrotnego:",
+      "ifYourActiveLanguageIn3": "Jeśli aktywny język w SparkyFitness nie jest obsługiwany, zapytania API będą domyślnie używać angielskiego. Więcej szczegółów znajdziesz na oficjalnym portalu <site>Szwajcarskiej Bazy Składu Żywności</site>.",
+      "theCanadianNutrientFileCNF3": "Kanadyjski plik wartości odżywczych (Canadian Nutrient File, CNF) zawiera informacje opublikowane przez Health Canada na licencji <site>Open Government Licence – Canada</site>. Jest darmowy, publiczny i nie wymaga danych uwierzytelniających. Obsługiwane języki to <strong>angielski (en)</strong> i <strong2>francuski (fr)</strong2>.",
+      "forMoreDetailsSeeThe3": "Więcej szczegółów znajdziesz na oficjalnym portalu <site>Kanadyjski plik wartości odżywczych (Health Canada)</site>.",
+      "theFreeExerciseDBProvider3": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "enterDexcomClientID": "Wprowadź Client ID Dexcom",
+      "enterDexcomClientSecret": "Wprowadź Client Secret Dexcom",
+      "dexcomIntegrationUsesOAuth2You2": "Integracja Dexcom używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Dexcom, aby autoryzować dostęp.<br/>W swoim <link>portalu deweloperskim Dexcom</link> musisz ustawić adres URL wywołania zwrotnego na:"
     },
     "externalProviderList": {
       "dragToReorderProvider": "Przeciągnij, aby zmienić kolejność dostawców",
@@ -3364,7 +3372,6 @@
       "passwordIsRequired": "Hasło jest wymagane.",
       "scanQRCodeToVerify": "Zeskanuj kod QR, aby zweryfikować.",
       "totpDisabled": "TOTP wyłączone.",
-      "backupCodesGenerated": "Wygenerowano kody zapasowe.",
       "failedToPerformAction": "Nie udało się wykonać działania",
       "totpVerifiedAndEnabled": "TOTP zweryfikowane i włączone!",
       "failedToVerifyTOTP": "Nie udało się zweryfikować TOTP: {{message}}",
@@ -3403,11 +3410,7 @@
       "updated": "Zaktualizowano: {{updated}}",
       "howToImproveThis": "Jak to poprawić?",
       "helpImproveThisIntegrationBy": "Pomóż ulepszyć tę integrację, udostępniając zanonimizowane dane próbkowe!",
-      "supportedLanguagesEnglishEnGerman": "Obsługiwane języki: <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>. Domyślnie angielski, jeśli Twój aktywny język nie jest obsługiwany. <link>Szwajcarska Baza Składu Żywności</link>",
       "importingCatalogFoods": "Importowanie katalogu: {{processed}} / {{total}} produktów",
-      "fetchesExerciseDataDirectlyFrom2": "Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
-      "forMoreDetailsOrTo2": "Więcej szczegółów oraz zarządzanie integracją znajdziesz na <link>{{label}}</link>.",
       "lastSync2": "Ostatnia synchronizacja: {{value}}",
       "tokenExpires2": "Token wygasa: {{value}}",
       "noteFromCodewithCJIDon": "<strong>Uwaga od CodewithCJ:</strong> nie posiadam urządzenia/subskrypcji {{provider_name}}.",
@@ -3424,7 +3427,11 @@
       "mcpServerToolCount_many": "Czat może użyć {{count}} narzędzi",
       "mcpServerSendsUserId": "Mówi serwerowi, kto czatuje",
       "importingCatalogFoodsUnknownTotal": "Importowanie katalogu: przetworzono produktów: {{processed}}",
-      "mcpServerTrustsResults": "Dodaje produkty z wyników bez pytania"
+      "mcpServerTrustsResults": "Dodaje produkty z wyników bez pytania",
+      "supportedLanguagesEnglishEnGerman2": "Obsługiwane języki: <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>. Domyślnie używa angielskiego, jeśli aktywny język nie jest obsługiwany. <site>Szwajcarska Baza Składu Żywności</site>",
+      "fetchesExerciseDataDirectlyFrom3": "Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "forMoreDetailsOrTo3": "Więcej szczegółów lub zarządzanie integracją znajdziesz pod adresem <site>{{label}}</site>."
     },
     "providerSpecificFields": {
       "appURL": "Adres URL aplikacji",
@@ -3449,22 +3456,22 @@
       "getYourAPIKeyFrom": "Pobierz swój klucz API z Hevy: Ustawienia > Klucz API.",
       "syncEntireHistoryOnConnect": "Synchronizuj całą historię przy łączeniu",
       "selectRegion": "Wybierz region",
-      "openFoodFactsIsA2": "Open Food Facts to baza tworzona przez społeczność, obsługująca lokalizację. Sparky automatycznie odpytuje produkty w języku ustawionym jako aktywny w SparkyFitness. Więcej informacji znajdziesz w <link>portalu Open Food Facts</link> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
-      "thisIntegrationUsesOAuth2You2": "Ta integracja korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do niego w celu autoryzacji.<br/>W <link>{{dashboard}}</link> musisz ustawić adres URL wywołania zwrotnego na:",
-      "stravaIntegrationUsesOAuth2You2": "Integracja Strava korzysta z OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava w celu autoryzacji.<br/>W <link>panelu Strava API</link> musisz ustawić „Authorization Callback Domain” na:",
       "noteGarminConnectIntegrationIs2": "Uwaga: integracja Garmin Connect była testowana tylko z kilkoma metrykami. Upewnij się, że Twój Docker Compose jest zaktualizowany o sekcję Garmin.<br/>Sparky Fitness nie przechowuje Twojego e-maila ani hasła Garmin. Są używane wyłącznie podczas logowania w celu uzyskania bezpiecznych tokenów.",
       "generateAnAPIKeyIn2": "Wygeneruj klucz API w aplikacji Liftosaur: Ustawienia > Klucze API (zaczyna się od <span>lftsk_</span>). Korzystanie z API Liftosaur wymaga subskrypcji Liftosaur Pro.",
-      "getYourAppIDAnd2": "Pobierz App ID i App Key z <link>portalu deweloperskiego Nutritionix</link>.",
-      "noteForFatsecretYouNeed2": "Uwaga: dla Fatsecret musisz skonfigurować umieszczenie <strong>Twojego publicznego adresu IP</strong> na białej liście na koncie dewelopera Fatsecret. Ten proces może potrwać do 24 godzin.<br/>Pobierz Client ID i Client Secret z <link>Fatsecret Platform Dashboard</link>, w sekcji <strong2>REST API OAuth 2.0 Credentials</strong2> (nie OAuth 1.0 Consumer Key/Secret).",
-      "getYourAPIKeyFrom3": "Pobierz swój klucz API z <link>przewodnika USDA FoodData Central API</link>.",
       "theSwissFoodCompositionDatabase2": "API Szwajcarskiej Bazy Składu Żywności jest darmowe, publiczne i nie wymaga danych uwierzytelniających. Obsługiwane języki wyszukiwania i etykiet wartości odżywczych to <strong>angielski (en)</strong>, <strong2>niemiecki (de)</strong2>, <strong3>francuski (fr)</strong3> i <strong4>włoski (it)</strong4>.",
-      "ifYourActiveLanguageIn2": "Jeśli Twój aktywny język w SparkyFitness nie jest obsługiwany, zapytania API domyślnie użyją angielskiego. Szczegóły znajdziesz w oficjalnym portalu <link>Szwajcarska Baza Składu Żywności</link>.",
-      "theFreeExerciseDBProvider2": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności <link>yuhonas/free-exercise-db na GitHubie</link>.",
-      "theWgerProviderIsPublic2": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <link>strony projektu wger</link>.",
       "europeMcpeuCorosComNot": "Europa (mcpeu.coros.com) <span>(nieprzetestowane)</span>",
       "mainlandChinaMcpcnCorosCom": "Chiny kontynentalne (mcpcn.coros.com) <span>(nieprzetestowane)</span>",
       "ensureLocalUrl": "Upewnij się też, że lokalny adres URL jest poprawny, jeśli testujesz lokalnie.",
-      "stravaCallbackNote": "Uwaga: adres URL wywołania zwrotnego Strava na serwerze jest skonfigurowany na: <strong>{{value}}</strong>"
+      "stravaCallbackNote": "Uwaga: adres URL wywołania zwrotnego Strava na serwerze jest skonfigurowany na: <strong>{{value}}</strong>",
+      "openFoodFactsIsA3": "Open Food Facts to tworzona przez społeczność baza danych obsługująca lokalizację. Sparky automatycznie wyszukuje produkty w aktywnym języku ustawionym w SparkyFitness. Więcej informacji znajdziesz w <site>portalu Open Food Facts</site> lub w <link2>wiki tłumaczeń Open Food Facts</link2>.",
+      "thisIntegrationUsesOAuth2You3": "Ta integracja używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do dostawcy, aby autoryzować dostęp.<br/>W swoim <site>{{dashboard}}</site> musisz ustawić adres URL wywołania zwrotnego na:",
+      "stravaIntegrationUsesOAuth2You3": "Integracja Strava używa OAuth2. Po dodaniu lub zaktualizowaniu dostawcy zostaniesz przekierowany do Strava, aby autoryzować dostęp.<br/>W swoim <site>panelu API Strava</site> musisz ustawić pole „Authorization Callback Domain” na:",
+      "getYourAppIDAnd3": "Pobierz swój App ID i App Key z <site>portalu deweloperskiego Nutritionix</site>.",
+      "noteForFatsecretYouNeed3": "Uwaga: w przypadku Fatsecret musisz skonfigurować whitelistę <strong>swojego publicznego adresu IP</strong> w swoim koncie deweloperskim Fatsecret. Ten proces może potrwać do 24 godzin.<br/>Pobierz swój Client ID i Client Secret z <site>panelu platformy Fatsecret</site> w sekcji <strong2>REST API OAuth 2.0 Credentials</strong2> (nie OAuth 1.0 Consumer Key/Secret).",
+      "getYourAPIKeyFrom4": "Pobierz swój klucz API z <site>przewodnika API USDA FoodData Central</site>.",
+      "ifYourActiveLanguageIn3": "Jeśli aktywny język w SparkyFitness nie jest obsługiwany, zapytania API będą domyślnie używać angielskiego. Więcej szczegółów znajdziesz na oficjalnym portalu <site>Szwajcarskiej Bazy Składu Żywności</site>.",
+      "theFreeExerciseDBProvider3": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>."
     },
     "waterContainerManager": {
       "food": "Produkt",
@@ -3726,6 +3733,16 @@
       },
       "recipesTab": {
         "label": "Karta Przepisy"
+      },
+      "seasonal": {
+        "title": "Efekty sezonowe",
+        "description": "Śnieg w okresie Bożego Narodzenia, fajerwerki w okolicach Nowego Roku i Twoje Podsumowanie roku w Dzienniku."
+      },
+      "recipeBook": {
+        "label": "Książka przepisów",
+        "discardChanges": "Odrzuć zmiany w przepisie",
+        "paused": "Książka przepisów jest wyłączona. Włącz ją ponownie, aby kontynuować szkic.",
+        "description": "Pokazuj szczegóły przepisów, filtry, instrukcje gotowania oraz import z linku, tekstu lub zdjęcia. Zapisane posiłki pozostają dostępne po wyłączeniu."
       }
     },
     "foodProviders": {
@@ -3802,8 +3819,8 @@
       "testFailed": "Test webhooka nie powiódł się."
     },
     "bls": {
-      "dialogTitle": "Import masowy niemieckiego federalnego kodu żywności (Bundeslebensmittelschlüssel)",
-      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności niemieckiego federalnego kodu żywności (Bundeslebensmittelschlüssel) na tej instancji, aby można było przeszukiwać go jak każdego innego dostawcę produktów.",
+      "dialogTitle": "Import masowy niemieckiej bazy danych żywności (BLS)",
+      "dialogDescription": "Zaimportuj lub zaktualizuj katalog żywności Bundeslebensmittelschlüssel (BLS) na tej instancji, aby można było przeszukiwać go jak każdego innego dostawcę produktów.",
       "importingProgress": "Trwa importowanie katalogu...",
       "processed2": "Przetworzono: <processed>{{processed}}</processed> / <total>{{total}}</total>",
       "processedOnly": "Przetworzono: <processed>{{processed}}</processed>",
@@ -3817,22 +3834,21 @@
       "sourceLabel": "Źródło",
       "officialSource": "Pobierz z oficjalnego źródła (domyślnie)",
       "uploadZip": "Prześlij lokalne archiwum ZIP",
-      "customUrl": "Pobierz z linku",
-      "urlLabel": "Link do archiwum ZIP z BLS",
-      "urlHelp": "Link https do publicznego archiwum ZIP z BLS. W logach i przy wersji zapisywany jest tylko jego host.",
-      "urlInvalid": "Wprowadź pełny link rozpoczynający się od https://.",
-      "urlNotAllowed": "Link nie może zawierać nazwy użytkownika, hasła ani fragmentu #.",
       "zipFileLabel": "Archiwum ZIP z BLS",
       "uploadHelp": "Wybierz archiwum ZIP z BLS pobrane ze strony blsdb.de.",
       "catalogBusy": "Katalog jest właśnie finalizowany. Przyciski Rozpocznij import i Usuń będą znów dostępne za chwilę.",
       "licenceNotice": "Dane żywnościowe pochodzą z Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>.",
-      "providerCardLicence": "Zawiera informacje opublikowane przez Max Rubner-Institut (Bundeslebensmittelschlüssel, BLS) na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Obsługiwane języki: <3>niemiecki (de)</3> i <5>angielski (en)</5>. <7>Bundeslebensmittelschlüssel (BLS)</7>",
+      "providerCardLicence": "Bundeslebensmittelschlüssel (BLS), opublikowany przez Max Rubner-Institut na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Obsługiwane języki: <3>niemiecki (de)</3> i <5>angielski (en)</5>.",
       "clearCatalog": "Usuń katalog BLS",
       "startImport": "Rozpocznij import",
       "confirmDeleteTitle": "Usunąć katalog BLS?",
       "confirmDeleteDesc": "Spowoduje to usunięcie zaimportowanej wersji BLS z tej instancji. Produkty zapisane już w dziennikach zostaną zachowane jako migawki.",
       "importFailedToStart": "Nie udało się rozpocząć importu.",
-      "deleteFailed": "Nie udało się usunąć katalogu."
+      "deleteFailed": "Nie udało się usunąć katalogu.",
+      "needArchive": "Nie masz pliku?",
+      "downloadArchiveLink": "Pobierz oficjalne archiwum ZIP BLS (14 MB)",
+      "providerSpecificDescription": "Niemiecka baza danych żywności (Bundeslebensmittelschlüssel, BLS) jest publikowana przez Max Rubner-Institut i wydana na licencji <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Jest darmowa, publiczna i nie wymaga danych uwierzytelniających. Obsługiwane języki to <3>niemiecki (de)</3> i <5>angielski (en)</5>.",
+      "providerSpecificPortal": "Więcej szczegółów znajdziesz na oficjalnej stronie <1>Max Rubner-Institut BLS</1>."
     },
     "chatWrite": {
       "title": "Gdy Sparky chce zmienić Twoje dane",
@@ -3856,6 +3872,111 @@
       },
       "loadError": "Nie udało się wczytać tego ustawienia czatu.",
       "saveError": "Nie udało się zapisać tego ustawienia czatu."
+    },
+    "measurementSources": {
+      "title": "Źródła pomiarów",
+      "description": "Gdy ranking jest włączony i dwa źródła zapiszą ten sam pomiar ciała lub dzienne kalorie aktywne, zostaje wyższa wartość, a Twoje własne wpisy zawsze mają pierwszeństwo. Kroki zawsze zachowują najwyższą sumę.",
+      "rank": "Uszereguj źródła",
+      "unranked": "jeszcze nie uszeregowano",
+      "off": "Wyłączone: zostaje ostatnie zsynchronizowane źródło.",
+      "moveUp": "Przenieś {{source}} w górę",
+      "moveDown": "Przenieś {{source}} w dół",
+      "saved": "Zapisano kolejność źródeł.",
+      "failedToLoad": "Nie udało się wczytać źródeł pomiarów.",
+      "failedToSave": "Nie udało się zapisać kolejności źródeł."
+    },
+    "dexcomRegion": {
+      "label": "Region",
+      "us": "Stany Zjednoczone",
+      "eu": "Europa",
+      "jp": "Japonia",
+      "sandbox": "Piaskownica (dane testowe)",
+      "help": "Wybierz region, do którego należy Twoje konto Dexcom. Dane Dexcom docierają z godzinnym opóźnieniem w Stanach Zjednoczonych i z trzygodzinnym opóźnieniem w pozostałych regionach."
+    },
+    "search": {
+      "avatar": "Zdjęcie profilowe",
+      "keywords": {
+        "dateOfBirth": "wiek, data urodzenia",
+        "language": "tłumaczenie, język",
+        "weightUnit": "kg, lbs, funty, system metryczny",
+        "measurementUnit": "cm, cale, system metryczny",
+        "distanceUnit": "km, mile",
+        "glucoseUnit": "mg/dL, mmol/L, cukier",
+        "temperatureUnit": "celsjusz, fahrenheit",
+        "energyUnit": "kcal, kJ, kalorie",
+        "alcohol": "alkohol",
+        "bedtime": "sen",
+        "features": "wyłącz, ukryj, włącz, post, leki, cykl, uważność, higiena jamy ustnej",
+        "tabs": "nawigacja, menu",
+        "familyAccess": "udostępnianie, pełnomocnik, uprawnienia",
+        "accountHistory": "aktywność, audyt, logowania",
+        "recovery": "zaufane kontakty, nie pamiętam hasła",
+        "dataExport": "pobieranie, kopia zapasowa, CSV",
+        "email": "zmiana e-maila",
+        "mfa": "2FA, dwuetapowe, aplikacja uwierzytelniająca, kody odzyskiwania",
+        "customMeals": "kategorie posiłków, typy posiłków",
+        "calorieAdjustment": "kalorie z treningu",
+        "goalMode": "redukcja, masa, utrzymanie, utrata masy ciała",
+        "water": "nawodnienie, napój",
+        "customCategories": "pomiary, nawyki, rutyny",
+        "providers": "integracje, synchronizacja, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, model",
+        "apiKeys": "token",
+        "developer": "dokumentacja API, Swagger",
+        "negativeAdjustment": "ujemny, deficyt",
+        "externalBmr": "inteligentna waga, BMR urządzenia",
+        "weighInMacros": "białko na kg, masa ciała",
+        "calorieThreshold": "przerwanie postu, kawa, przekąska",
+        "preEndAlert": "przypomnienie, powiadomienie",
+        "mealDuration": "czas jedzenia",
+        "fertileWindow": "owulacja",
+        "variation": "zamiana ćwiczenia",
+        "chatModel": "aktywna usługa AI",
+        "visionModel": "zdjęcie, skan etykiety",
+        "zoneDisplay": "bpm, procent",
+        "dataImport": "CSV, FIT, Flo, dziennik, ćwiczenia",
+        "allergens": "alergia, Open Food Facts",
+        "calculationMethod": "adaptacyjne TDEE, wzór",
+        "customPercentage": "deficyt, nadwyżka",
+        "weeklyWeight": "utrata, przyrost, tygodniowo",
+        "calorieCycling": "dzień treningowy, dzień odpoczynku",
+        "exerciseSplit": "białko, węglowodany, tłuszcz",
+        "breastfeeding": "karmienie piersią, laktacja",
+        "conditions": "PCOS, endometrioza",
+        "coachTone": "osobowość, styl",
+        "checkInTimes": "harmonogram, godzina, powiadomienie",
+        "pauseCoaches": "choroba, podróż, wyciszenie",
+        "coachList": "regeneracja, odżywianie, sen, trening, nawyki",
+        "offContributions": "współtworzenie",
+        "chatWrite": "potwierdzanie zmian, uprawnienia",
+        "voiceInput": "mikrofon, mowa",
+        "voiceRecognition": "transkrypcja",
+        "clearHistory": "usuwanie wiadomości",
+        "tokenStats": "koszt",
+        "sourceRanking": "priorytet pomiarów, duplikaty, preferowane źródło"
+      },
+      "placeholder": "Szukaj w ustawieniach",
+      "clear": "Wyczyść wyszukiwanie",
+      "noResults": "Nie znaleziono ustawień",
+      "calorieThreshold": "Próg kalorii",
+      "zoneDisplay": "Wyświetlanie stref",
+      "customAllergen": "Własny alergen",
+      "energyUnit": "Jednostka energii",
+      "customPercentage": "Własny procent celu",
+      "weeklyWeightGoal": "Tygodniowy cel masy ciała",
+      "calorieCycling": "Cyklowanie kalorii",
+      "activitySeparate": "Licz kalorie aktywności osobno",
+      "exerciseSplit": "Podział makroskładników z kalorii treningu",
+      "breastfeeding": "Kalorie z karmienia piersią",
+      "barcodeFallback": "Zastępcze wyszukiwanie po kodzie kreskowym w Open Food Facts",
+      "offLanguage": "Język produktów Open Food Facts",
+      "chatWriteMode": "Zapis w czacie",
+      "voiceInput": "Wprowadzanie głosowe",
+      "voiceRecognition": "Rozpoznawanie mowy",
+      "voiceModel": "Model głosowy",
+      "autoClearHistory": "Automatycznie czyść historię czatu",
+      "aiConversions": "Przeliczanie jednostek z pomocą AI",
+      "tokenStats": "Pokazuj wykorzystanie tokenów"
     }
   },
   "admin": {
@@ -4076,7 +4197,13 @@
       "bulkDeleteConfirm": "Usunąć {{count}} użytkowników i wszystkie ich dane? Tej operacji nie można cofnąć. Twoje własne konto nie zostanie objęte.",
       "disable": "Wyłącz",
       "enable": "Włącz",
-      "unknownUser": "Użytkownik"
+      "unknownUser": "Użytkownik",
+      "inviteLabel": "Zaproś kogoś e-mailem",
+      "invite": "Zaproś",
+      "inviteLink": "Poczta e-mail nie jest skonfigurowana, więc wyślij ten link samodzielnie. Działa jednorazowo przez 7 dni.",
+      "inviteExpires": "wygasa {{date}}",
+      "revokeInvite": "Odbierz zaproszenie",
+      "childAccount": "Konto dziecka"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Globalni dostawcy danych",
@@ -4156,6 +4283,11 @@
       "saveError": "Nie udało się zapisać własnego źródła produktów.",
       "deleteSuccess": "Własne źródło produktów usunięte.",
       "deleteError": "Nie udało się usunąć własnego źródła produktów."
+    },
+    "childAccounts": {
+      "title": "Konta dzieci",
+      "label": "Zezwalaj na nowe konta dzieci",
+      "help": "Domyślnie wyłączone. Wyłączenie tej opcji zatrzymuje tworzenie nowych kont dzieci i nowych rodziców. Istniejące konta dzieci i ich rodzice nadal działają. Akceptowanie kont dzieci może nakładać obowiązki prawne, takie jak COPPA lub RODO, na osobę prowadzącą serwer."
     }
   },
   "goals": {
@@ -4702,7 +4834,6 @@
     "copyFamilyToSuccess": "Wpisy skopiowano do rodziny.",
     "copySourceTitleFamily": "Źródło (rodzina)",
     "copySourceTitleSelf": "Źródło (Ty)",
-    "copySuccess": "Wpisy skopiowano pomyślnie.",
     "deleteError": "Nie udało się usunąć wpisu.",
     "deleteSuccess": "Wpis usunięto.",
     "exerciseEntry": {
@@ -5083,7 +5214,7 @@
     "enterHeight": "Wzrost w",
     "bodyFatPercentage": "% tkanki tłuszczowej",
     "useRecent": "Użyj ostatnich",
-    "useMostRecentForCalculation": "Użyj najnowszych wymiarów do obliczenia tkanki tłuszczowej",
+    "useMostRecentForCalculation": "Wypełnij puste pola masy ciała, wzrostu, talii, szyi i bioder Twoimi ostatnio zapisanymi wartościami do obliczenia tkanki tłuszczowej",
     "enterBodyFatPercentage": "Wpisz procent tkanki tłuszczowej",
     "calculate": "Oblicz",
     "notesOptional": "Notatki (opcjonalnie)",
@@ -5248,8 +5379,11 @@
         "obesity_1": "Otyłość stopnia I",
         "obesity_2": "Otyłość stopnia II",
         "obesity_3": "Otyłość stopnia III"
-      }
-    }
+      },
+      "recordedBodyFat": "Ten dzień ma już zapisaną wartość tkanki tłuszczowej, więc nie pokazujemy szacunku. Obliczenia korzystają z zapisanej wartości."
+    },
+    "bodyFatProfileRequired": "Ustaw płeć w profilu, aby skorzystać z tego obliczenia.",
+    "bodyFatUncomputable": "Te pomiary nie dają prawidłowego procentu tkanki tłuszczowej. Sprawdź wartości talii, szyi, wzrostu i bioder."
   },
   "sleepTimelineEditor": {
     "sleepTimeline": "Oś czasu snu",
@@ -7749,7 +7883,8 @@
       "mindfulness": "Oddychanie i medytacja",
       "offInMobileApp": "Obecnie wyłączone w aplikacji mobilnej",
       "offOnWebsite": "Obecnie wyłączone na stronie",
-      "skip": "Pomiń ten krok"
+      "skip": "Pomiń ten krok",
+      "recipeBook": "Przepisy i kroki gotowania"
     }
   },
   "chat": {
@@ -8449,8 +8584,7 @@
       "title": "Skonfiguruj logowanie dwuetapowe",
       "description": "Twój serwer wymaga logowania dwuetapowego dla każdego konta. Skonfiguruj poniżej aplikację uwierzytelniającą lub kody e-mail, aby kontynuować.",
       "signOut": "Wyloguj się",
-      "continue": "Kontynuuj",
-      "done": "Logowanie dwuetapowe jest włączone. Zapisz poniżej kody odzyskiwania, a następnie kontynuuj."
+      "continue": "Kontynuuj"
     }
   },
   "pregnancy": {
@@ -8854,7 +8988,7 @@
   "error": "Błąd",
   "familyAccess": {
     "createError": "Nie udało się przyznać dostępu rodzinnego.",
-    "createSuccess": "Dostęp rodzinny przyznano pomyślnie.",
+    "createSuccess": "Prośba wysłana. Dostęp zacznie się, gdy ją zaakceptują.",
     "deleteError": "Nie udało się usunąć dostępu rodzinnego.",
     "deleteSuccess": "Dostęp rodzinny usunięto pomyślnie.",
     "toggleError": "Nie udało się zaktualizować stanu dostępu.",
@@ -8975,7 +9109,22 @@
     "garminWaterPushNow": "Wyślij wodę teraz",
     "garminWaterPushResult": "Wysłano {{count}} dzień/dni",
     "garminWaterPushRunError": "Nie udało się wysłać wody do Garmina.",
-    "garminWaterPushToggleError": "Nie udało się zapisać ustawienia wysyłania wody do Garmina."
+    "garminWaterPushToggleError": "Nie udało się zapisać ustawienia wysyłania wody do Garmina.",
+    "huaweiLinkError": "Nie udało się połączyć konta Huawei Health.",
+    "huaweiLinkSuccess": "Konto Huawei Health połączono pomyślnie!",
+    "huaweiCallback": {
+      "processing": "Przetwarzanie autoryzacji Huawei Health...",
+      "cancelled": "Autoryzacja Huawei została anulowana.",
+      "missingAuthorizationCodeInCallback": "Huawei nie autoryzował aplikacji. Sprawdź, czy Twoja aplikacja w HUAWEI Developers ma zatwierdzone wszystkie uprawnienia wymienione w przewodniku.",
+      "huaweiOAuthError": "Błąd OAuth Huawei Health"
+    },
+    "dexcomLinkError": "Nie udało się połączyć konta Dexcom.",
+    "dexcomLinkSuccess": "Pomyślnie połączono konto Dexcom!",
+    "dexcomCallback": {
+      "cancelled": "Autoryzacja Dexcom została anulowana.",
+      "dexcomOAuthError": "Błąd OAuth Dexcom",
+      "missingAuthorizationCodeInCallback": "Brak kodu autoryzacji w wywołaniu zwrotnym."
+    }
   },
   "mealCreation": {
     "convertToMeal": "Utwórz posiłek z dziennika",
@@ -10724,7 +10873,7 @@
     },
     "useBls": {
       "blsImport": "Import BLS",
-      "importStartedSuccessfully": "Import rozpoczęty pomyślnie.",
+      "importStartedSuccessfully": "Import działa w tle. Poczekaj, aż zostanie oznaczony jako zakończony.",
       "importError": "Błąd importu",
       "blsCatalogDeleted": "Katalog BLS usunięty",
       "catalogRemovedSuccessfully": "Katalog BLS został usunięty z tej instancji.",
@@ -11044,7 +11193,7 @@
     "published2": "Opublikowano: {{value}}",
     "iAcknowledgeThatThisRelease2": "Potwierdzam, że ta wersja zawiera <span>ZMIANĘ NIEZGODNĄ Z POPRZEDNIMI</span> i przeczytałem zmiany.",
     "toConfirmYouUnderstandPlease2": "Aby potwierdzić, że rozumiesz, wpisz poniżej <strong>BREAKING</strong>:",
-    "viewOnGitHub2": "Zobacz na GitHubie: <link>{{htmlUrl}}</link>"
+    "viewOnGitHub3": "Zobacz na GitHub: <site>{{htmlUrl}}</site>"
   },
   "oidcCallback": {
     "completingSecureLogin": "Kończenie bezpiecznego logowania…",
@@ -14205,7 +14354,6 @@
   },
   "routines": {
     "title": "Rutyny",
-    "empty": "Nie masz jeszcze rutyn. Oznacz kategorię tak/nie jako rutynę w <link>Ustawienia → Własne kategorie</link>.",
     "noneDue": "Na ten dzień nie zaplanowano żadnych rutyn.",
     "ungrouped": "Pozostałe rutyny",
     "notDueToday": "Niezaplanowane na dziś ({{count}})",
@@ -14215,7 +14363,8 @@
     "hideNotes": "Ukryj notatki",
     "errors": {
       "save": "Nie udało się zapisać rutyny."
-    }
+    },
+    "empty2": "Brak jeszcze rutyn. Oznacz kategorię tak/nie jako rutynę w <site>Ustawienia → Własne kategorie</site>."
   },
   "fueling": {
     "title": "Plan paliwa",
@@ -14446,16 +14595,15 @@
     "now": "Użyj bieżącej godziny",
     "times": "Zachowaj oryginalne godziny",
     "warning": "Pierwotna kopia mogła już zostać zapisana. Ponów ją bezpiecznie lub rozpocznij nową kopię z bieżącym wyborem. Nowa kopia może dodać kolejną porcję.",
-    "legacyTitle": "Wykryto starszy serwer",
-    "legacy": "Ten serwer może skopiować tylko część wyboru. Ponowienie może dodać duplikaty. Sprawdź dziennik przed ponownym skopiowaniem.",
     "all": "Wszystkie posiłki",
     "retry": "Ponów pierwotną kopię",
     "new": "Rozpocznij nową kopię",
-    "continue": "Kontynuuj",
     "refreshDiary": "Odśwież dziennik przed ponownym skopiowaniem.",
     "replayed": "Już zapisano. Nie dodano żadnych dodatkowych wpisów.",
     "result": "Skopiowane posiłki: {{copied}} · Pominięte puste posiłki: {{skipped}}",
-    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię."
+    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię.",
+    "updateTitle": "Wymagana aktualizacja serwera",
+    "updateServer": "Zaktualizuj serwer do wersji v1.14.1 lub nowszej, aby kopiować posiłki."
   },
   "mealTypes": {
     "defaultLabel": "{{name}} (Domyślny)",
@@ -14484,5 +14632,211 @@
       "unavailable": "Nie można odczytać jednego ze składników tego przepisu.",
       "generic": "Nie udało się zmienić listy zakupów."
     }
+  },
+  "seasonal": {
+    "posterLabel": "Wesołych Świąt i szczęśliwego Nowego Roku od SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Średni sen",
+    "volume": "Podniesiono {{amount}}",
+    "distance": "Pokonano {{amount}}",
+    "bestMonth": "Najlepszy miesiąc: {{month}}",
+    "favouriteWeekday": "Ulubiony dzień: {{day}}",
+    "topFoods": "Najczęściej zapisywane",
+    "summary": "Twój rok w liczbach",
+    "summaryVolume": "Podniesiony ciężar",
+    "summaryDistance": "Dystans",
+    "summaryStreak": "Najdłuższa seria",
+    "summaryFoodDays": "Dni z zapisanym jedzeniem",
+    "summarySteps": "Kroki",
+    "previousYear": "Poprzedni rok",
+    "nextYear": "Następny rok",
+    "open": "Podsumowanie roku",
+    "title": "Twój rok {{year}}",
+    "titleSoFar": "Twój rok {{year}} do tej pory",
+    "description": "Twoje treningi, serie, jedzenie, kroki i sen w tym roku",
+    "loadError": "Nie udało się wczytać Twojego roku.",
+    "empty": "Za mało zapisanych danych w tym roku.",
+    "previous": "Poprzedni slajd",
+    "next": "Następny slajd",
+    "cardTitle": "Twój rok {{year}} w podsumowaniu",
+    "view": "Zobacz",
+    "dismiss": "Zamknij",
+    "workouts": "Treningi",
+    "workoutsLabel_one": "zapisany trening",
+    "workoutsLabel_other": "workouts logged",
+    "workoutsLabel_few": "zapisane treningi",
+    "workoutsLabel_many": "zapisanych treningów",
+    "activeHours_one": "{{hours}} aktywna godzina",
+    "activeHours_other": "{{hours}} active hours",
+    "activeHours_few": "{{hours}} aktywne godziny",
+    "activeHours_many": "{{hours}} aktywnych godzin",
+    "consistency": "Regularność",
+    "streakLabel_one": "dzień z rzędu, Twoja najdłuższa seria",
+    "streakLabel_other": "days in a row, your longest streak",
+    "streakLabel_few": "dni z rzędu, Twoja najdłuższa seria",
+    "streakLabel_many": "dni z rzędu, Twoja najdłuższa seria",
+    "trainedDays_one": "Trenowałeś przez {{count}} dzień",
+    "trainedDays_other": "You trained on {{count}} days",
+    "trainedDays_few": "Trenowałeś przez {{count}} dni",
+    "trainedDays_many": "Trenowałeś przez {{count}} dni",
+    "favourites": "Ulubione ćwiczenia",
+    "onDays_one": "w {{count}} dzień",
+    "onDays_other": "on {{count}} days",
+    "onDays_few": "w {{count}} dni",
+    "onDays_many": "w {{count}} dni",
+    "food": "Dziennik posiłków",
+    "foodLabel_one": "dzień z zapisanym jedzeniem",
+    "foodLabel_other": "days with food logged",
+    "foodLabel_few": "dni z zapisanym jedzeniem",
+    "foodLabel_many": "dni z zapisanym jedzeniem",
+    "stepsAndSleep": "Kroki i sen",
+    "stepsLabel_one": "krok",
+    "stepsLabel_other": "steps",
+    "stepsLabel_few": "kroki",
+    "stepsLabel_many": "kroków",
+    "hoursMinutes": "{{hours}} godz. {{minutes}} min",
+    "sleepLabel": "średni sen"
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "Prośba wysłana.",
+      "started": "Rozpoczęto. Osoba została poinformowana.",
+      "codesTitle": "Kody odzyskiwania",
+      "codesHelp": "Każdy kod działa jednorazowo: przy weryfikacji dwuetapowej albo do zresetowania zapomnianego hasła. Zresetowanie hasła kodem anuluje pozostałe kody. Nowe kody zastępują stare.",
+      "remaining": "Niewykorzystane kody: {{count}}",
+      "shownOnce": "Skopiuj je teraz. Nie zostaną ponownie wyświetlone.",
+      "copy": "Kopiuj",
+      "newCodes": "Utwórz nowe kody",
+      "contactTitle": "Zaufane kontakty",
+      "contactHelp": "Do trzech osób. Każda z nich może rozpocząć resetowanie Twojego hasła; po okresie oczekiwania otrzyma link, o ile go nie anulujesz. Mogą przejąć Twoje konto, więc wybieraj osoby, którym całkowicie ufasz; trener to zły wybór. W ten sposób nigdy nie zobaczą Twoich danych.",
+      "pending": "Oczekujące",
+      "remove": "Usuń",
+      "email": "Ich e-mail",
+      "waitLabel": "Okres oczekiwania",
+      "days": "{{count}} dni",
+      "ask": "Poproś ich",
+      "trustedBy": "Osoby, które Ci ufają",
+      "startConfirm": "Rozpocząć resetowanie hasła dla {{name}}? Rób to tylko wtedy, gdy Cię o to poprosili.",
+      "start": "Rozpocznij reset",
+      "availableAt": "Link dostępny {{date}}",
+      "getLink": "Pobierz link",
+      "linkHelp": "Wyślij im ten link. Działa jednorazowo przez 24 godziny.",
+      "cancelled": "Resetowanie zostało anulowane.",
+      "code": "Kod odzyskiwania",
+      "useCode": "Zresetuj tym kodem",
+      "useEmail": "Wyślij mi link e-mailem",
+      "haveCode": "Mam kod odzyskiwania",
+      "waitSaved": "Zapisano okres oczekiwania.",
+      "waitFor": "Okres oczekiwania dla {{email}}"
+    },
+    "confirm": {
+      "title": "Potwierdź swoją tożsamość",
+      "description": "Wprowadź hasło. Jeśli logujesz się przez logowanie jednokrotne, pozostaw pole puste; musisz być zalogowany w ciągu ostatnich 15 minut.",
+      "password": "Hasło",
+      "continue": "Kontynuuj"
+    },
+    "banner": {
+      "reset": "{{name}} rozpoczął resetowanie hasła do Twojego konta. Link otrzyma {{date}}, o ile nie anulujesz.",
+      "cancelReset": "Anuluj resetowanie",
+      "requests": "Prośby czekające na Twoją odpowiedź: {{count}}",
+      "review": "Przegląd"
+    },
+    "requests": {
+      "share": "{{name}} ({{email}}) chce udostępnić Ci dane.",
+      "parent": "Gdybyś został rodzicem konta {{name}} ({{email}}), mógłbyś przeglądać i zarządzać danymi tej osoby do 18. urodzin.",
+      "recoveryContact": "{{name}} ({{email}}) prosi Cię, abyś był zaufanym kontaktem i pomógł odzyskać dostęp, jeśli zostanie zablokowany.",
+      "title": "Czeka na Twoją odpowiedź",
+      "accept": "Zaakceptuj",
+      "decline": "Odrzuć",
+      "needsConfirmation": "Zaakceptowano. Zacznie działać, gdy druga strona potwierdzi Twoją tożsamość.",
+      "permissions": "Otrzymasz: {{list}}",
+      "until": "Kończy się {{date}}",
+      "noEnd": "Bez daty końca"
+    },
+    "child": {
+      "verifyNotice": "Wysłano e-mail weryfikacyjny. Dostęp otrzymasz po potwierdzeniu.",
+      "addTitle": "Dodaj konto dziecka",
+      "addHelp": "Dla osoby poniżej 18. roku życia. Widzisz i zarządzasz jej danymi do 18. urodzin; może korzystać z Twoich bibliotek produktów i ćwiczeń. Cele kaloryczne są tworzone dla dorosłych, więc skonsultuj cele dla dziecka z lekarzem.",
+      "name": "Imię",
+      "email": "E-mail",
+      "password": "Hasło",
+      "dob": "Data urodzenia",
+      "fasting": "Włącz post",
+      "coaches": "Włącz trenerów AI",
+      "create": "Utwórz konto",
+      "parentAsked": "Prośba wysłana.",
+      "addingOff": "Dodawanie rodziców jest wyłączone na tym serwerze.",
+      "dobSaved": "Zapisano datę urodzenia.",
+      "passwordSaved": "Hasło zostało zmienione.",
+      "shareAsked": "Prośba wysłana.",
+      "until": "dostęp rodzica kończy się {{date}}",
+      "leaveLast": "Jesteś ostatnim rodzicem. Jeśli opuścisz konto, stanie się ono zwykłym kontem i żaden rodzic nie będzie go widział. Kontynuować?",
+      "leaveConfirm": "Przestać być rodzicem tego konta?",
+      "leave": "Opuść",
+      "parents": "Rodzice",
+      "pending": "Oczekujące",
+      "secondParent": "E-mail drugiego rodzica",
+      "addParent": "Dodaj",
+      "shares": "Udostępniane także dla",
+      "removeShare": "Usuń",
+      "shareEmail": "E-mail, na który udostępnić raporty",
+      "addShare": "Udostępnij",
+      "newPassword": "Nowe hasło dla tej osoby",
+      "setPassword": "Ustaw hasło",
+      "title": "Konta dzieci",
+      "youAreChild": "To konto dziecka. Twoi rodzice mogą je widzieć i nim zarządzać do 18. urodzin, a tylko oni mogą dodawać udostępnianie.",
+      "parentName": "Rodzic: {{name}}",
+      "add": "Dodaj dziecko",
+      "requestParent": "Czy to Twoje własne konto i masz mniej niż 18 lat? Poproś rodzica o zarządzanie nim",
+      "ask": "Poproś",
+      "toConfirm": "Czeka na Twoje potwierdzenie",
+      "confirm": "Potwierdź"
+    },
+    "history": {
+      "opened": "Otworzono Twoje konto",
+      "adminSignedIn": "Administrator zalogował się jako Ty",
+      "status": "Włączono lub wyłączono Twoje konto",
+      "role": "Zmieniono Twoją rolę",
+      "name": "Zmieniono Twoje imię i nazwisko",
+      "passwordEmail": "Wysłano Ci e-mail z linkiem do resetowania hasła",
+      "mfa": "Zresetowano Twoje logowanie dwuetapowe",
+      "shareRequested": "Poproszono o udostępnienie danych",
+      "shareUpdated": "Zmieniono regułę udostępniania",
+      "shareRemoved": "Usunięto regułę udostępniania",
+      "shareAccepted": "Zaakceptowano prośbę o udostępnienie",
+      "shareDeclined": "Odrzucono prośbę o udostępnienie",
+      "shareConfirmed": "Potwierdzono tożsamość osoby",
+      "childCreated": "Utworzono to konto",
+      "parentInvited": "Zaproszono rodzica",
+      "parentAccepted": "Został Twoim rodzicem",
+      "parentDeclined": "Odrzucono bycie Twoim rodzicem",
+      "parentLeft": "Przestał być Twoim rodzicem",
+      "dob": "Zmieniono Twoją datę urodzenia",
+      "password": "Ustawiono nowe hasło",
+      "codes": "Utworzono kody odzyskiwania",
+      "codeUsed": "Użyto kodu odzyskiwania",
+      "contactChosen": "Wybrano zaufany kontakt",
+      "contactRemoved": "Usunięto zaufany kontakt",
+      "contactAccepted": "Zgodzono się być Twoim zaufanym kontaktem",
+      "contactDeclined": "Odrzucono bycie Twoim zaufanym kontaktem",
+      "resetStarted": "Rozpoczęto resetowanie",
+      "resetCancelled": "Anulowano resetowanie",
+      "resetLink": "Wykorzystano link do resetowania",
+      "empty": "Nic jeszcze nie ma.",
+      "other": "Zmieniono Twoje konto",
+      "by": "przez {{name}}",
+      "description": "Kto i co zrobił z Twoim kontem",
+      "title": "Historia konta"
+    },
+    "invite": {
+      "title": "Skonfiguruj swoje konto",
+      "invalid": "Ten link zaproszenia nie jest już ważny. Poproś o nowy.",
+      "verify": "Konto utworzone. Sprawdź pocztę, aby zweryfikować adres, a następnie się zaloguj.",
+      "done": "Konto utworzone. Możesz się zalogować."
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "Zostanie to zapisane jako {{amount}} {{unit}}. Tylko właściciel produktu może dodać do niego jednostkę."
   }
 }

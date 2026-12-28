@@ -56,6 +56,7 @@ const renderList = (item: WorkoutPlaybackExerciseDraft) =>
       onRemoveSet={jest.fn()}
       onAddSet={jest.fn()}
       weightUnit="kg"
+      distanceUnit="km"
     />
   );
 

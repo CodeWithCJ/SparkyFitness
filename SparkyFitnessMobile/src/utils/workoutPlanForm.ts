@@ -44,6 +44,7 @@ export function createWorkoutPlanDraft(
       description: '',
       scheduleType: 'weekly',
       entryMode: 'prompt',
+      trainingDays: [],
       startDate: today,
       endDate: '',
       isActive: true,
@@ -86,6 +87,7 @@ export function createWorkoutPlanDraft(
     description: template.description ?? '',
     scheduleType,
     entryMode: template.entry_mode === 'prefill' ? 'prefill' : 'prompt',
+    trainingDays: template.training_days ?? [],
     startDate: calendarDay(template.start_date),
     endDate: calendarDay(template.end_date),
     isActive: template.is_active,
@@ -195,6 +197,7 @@ export function buildWorkoutPlanPayload(
     is_active: draft.isActive,
     schedule_type: draft.scheduleType,
     entry_mode: sequential ? 'prompt' : draft.entryMode,
+    training_days: sequential ? draft.trainingDays : [],
     assignments,
   };
 }
@@ -369,6 +372,9 @@ export function workoutPlanTemplateToPayload(
       : template.entry_mode === 'prefill'
         ? 'prefill'
         : 'prompt',
+    ...(template.training_days
+      ? { training_days: template.training_days }
+      : {}),
     assignments,
   };
 }

@@ -17,7 +17,11 @@ import BottomSheetPicker from '../components/BottomSheetPicker';
 import Button from '../components/ui/Button';
 import FormInput from '../components/FormInput';
 import MarkdownNotesField from '../components/MarkdownNotesField';
-import RecipeDetailsFields from '../components/recipes/RecipeDetailsFields';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
+import RecipeDetailsFields, {
+  type MobileRecipeDraft,
+} from '../components/recipes/RecipeDetailsFields';
 import {
   emptyRecipeDraft,
   recipeDraftFromMeal,
@@ -73,7 +77,11 @@ import { mealDetailQueryKey } from '../hooks/queryKeys';
 import {
   MEAL_SERVING_PRECISION,
   MEAL_SERVING_UNITS,
+  calculateMealIngredientsWeightGrams,
+  convertMealWeight,
   energyFromKcal,
+  preferredMealWeightUnit,
+  roundMealWeightForDisplay,
   toDisplayCarbs,
 } from '@workspace/shared';
 import {
@@ -82,7 +90,10 @@ import {
   toFiniteNumber,
 } from '../utils/numericInput';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
-import { useScreenHeader } from '../hooks/useScreenHeader';
+import {
+  useScreenHeader,
+  type ScreenHeaderConfig,
+} from '../hooks/useScreenHeader';
 import { energyUnitLabel } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import type { TranslateFn } from '../localization/translateFn';
@@ -139,11 +150,18 @@ const mealIngredientToPayload = ({
   ...ingredient
 }: MealIngredientDraft): MealFoodPayload => ingredient;
 
+// Mount only the active header so the off notice replaces the native Save
+// action and the editor can restore it when the import resumes.
+function MealFormHeader(config: ScreenHeaderConfig) {
+  return useScreenHeader(config);
+}
+
 const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const { preferences } = usePreferences();
-  const { carbDisplayBasis } = useFoodLoggingPreferences();
+  const { carbDisplayBasis, foodServingUnit } = useFoodLoggingPreferences();
   const showNetCarbs =
     preferences?.show_net_carbs === true ||
     carbDisplayBasis === 'excluding_fiber';
@@ -174,7 +192,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     () => importedRecipe?.description ?? ''
   );
   const [notes, setNotes] = useState('');
-  const [recipeDraft, setRecipeDraft] = useState<RecipeDraft>(() =>
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
     importedRecipe
       ? recipeDraftFromMeal({
           prep_minutes: importedRecipe.prepMinutes,
@@ -185,6 +203,8 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         })
       : emptyRecipeDraft()
   );
+  const [recipeDraft, setRecipeDraft] =
+    useState<MobileRecipeDraft>(initialRecipe);
   // The imported lines not yet matched to a food, and the one being matched
   // while food search is open (a ref, so setting it never re-runs the focus
   // effect before the search screen has opened).
@@ -230,7 +250,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
     setMealName(editMeal.name);
     setDescription(editMeal.description ?? '');
     setNotes(editMeal.notes ?? '');
-    setRecipeDraft(recipeDraftFromMeal(editMeal));
+    const savedRecipe = recipeDraftFromMeal(editMeal);
+    setInitialRecipe(savedRecipe);
+    setRecipeDraft(savedRecipe);
     const loadedServingSize = editMeal.serving_size ?? 1;
     const loadedTotalServings = editMeal.total_servings ?? 1;
     setServingSizeText(String(loadedServingSize));
@@ -280,6 +302,33 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   const totals = useMemo(() => toMealTotals(ingredients), [ingredients]);
   const totalServingsCount = parseDecimalInput(totalServingsText) ?? 0;
+  const preferredWeightUnit = preferredMealWeightUnit(foodServingUnit);
+  const ingredientsWeightGrams = useMemo(
+    () => calculateMealIngredientsWeightGrams(ingredients),
+    [ingredients]
+  );
+  const estimatedTotalWeight =
+    ingredientsWeightGrams > 0
+      ? roundMealWeightForDisplay(
+          convertMealWeight(ingredientsWeightGrams, 'g', preferredWeightUnit),
+          preferredWeightUnit
+        )
+      : null;
+  const parsedAmountForYield = parseDecimalInput(totalAmountText) ?? 0;
+  const parsedSizeForYield = parseDecimalInput(servingSizeText) ?? 0;
+  const effectiveYieldCount =
+    servingUnit === 'serving'
+      ? totalServingsCount
+      : parsedSizeForYield > 0
+        ? parsedAmountForYield / parsedSizeForYield
+        : 0;
+  const estimatedPerServingWeight =
+    estimatedTotalWeight !== null && effectiveYieldCount > 1
+      ? roundMealWeightForDisplay(
+          estimatedTotalWeight / effectiveYieldCount,
+          preferredWeightUnit
+        )
+      : null;
 
   const updateServingSize = (value: string) => {
     if (DECIMAL_INPUT_REGEX.test(value)) {
@@ -637,8 +686,9 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           });
       }
     };
-    const recipe = recipeDraftToFields(recipeDraft);
-    if (!recipe.ok) {
+    // Omitted fields keep the saved recipe intact when editing a meal.
+    const recipe = showRecipeBook ? recipeDraftToFields(recipeDraft) : null;
+    if (recipe && !recipe.ok) {
       Toast.show({
         type: 'error',
         text1: t('recipes.errors.title', {
@@ -657,7 +707,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
         serving_size: parsedServingSize,
         serving_unit: servingUnit,
         total_servings: parsedTotalServings,
-        ...recipe.fields,
+        ...recipe?.fields,
         foods: ingredients.map(mealIngredientToPayload),
       };
 
@@ -690,28 +740,50 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
 
   const isSaving = isPending || isUpdatePending;
 
-  const header = useScreenHeader({
-    topInset: 'android-only',
-    title: isEditMode
-      ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
-      : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' }),
-    left: {
-      kind: 'dismiss',
-      onPress: () => navigation.goBack(),
-      disabled: isSaving,
-      identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
-    },
-    right: {
-      kind: 'primary',
-      label: t('common.save', { defaultValue: 'Save' }),
-      busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
-      busy: isSaving,
-      disabled: isSaving,
-      placement: 'native-only',
-      onPress: () => void handleSaveMeal(),
-      identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
-    },
-  });
+  // Keep this draft and its focus handler alive while the picker is on top.
+  // A selection returning after a preference refresh belongs to this meal.
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
+    return (
+      <RecipeBookOffView
+        modal
+        paused
+        onDiscardChanges={
+          importedRecipe ? undefined : () => setRecipeDraft(initialRecipe)
+        }
+      />
+    );
+  }
+
+  const header = (
+    <MealFormHeader
+      topInset="android-only"
+      title={
+        isEditMode
+          ? t('mealBuilder.editTitle', { defaultValue: 'Edit Meal' })
+          : t('mealBuilder.createTitle', { defaultValue: 'Create Meal' })
+      }
+      left={{
+        kind: 'dismiss',
+        onPress: () => navigation.goBack(),
+        disabled: isSaving,
+        identifier: isEditMode ? 'meal-edit-cancel' : 'meal-create-cancel',
+      }}
+      right={{
+        kind: 'primary',
+        label: t('common.save', { defaultValue: 'Save' }),
+        busyLabel: t('common.saving', { defaultValue: 'Saving…' }),
+        busy: isSaving,
+        disabled: isSaving,
+        placement: 'native-only',
+        onPress: () => void handleSaveMeal(),
+        identifier: isEditMode ? 'meal-edit-save' : 'meal-create-save',
+      }}
+    />
+  );
 
   if (isEditMode && isEditMealLoading && !editMeal) {
     return (
@@ -912,6 +984,25 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
               <View className="flex-1" />
             </View>
           )}
+          {estimatedTotalWeight !== null ? (
+            <Text className="text-text-muted text-xs">
+              {estimatedPerServingWeight !== null
+                ? t('mealWeight.estimatedWeightPerServing', {
+                    total: formatLocalizedNumber(estimatedTotalWeight),
+                    perServing: formatLocalizedNumber(
+                      estimatedPerServingWeight
+                    ),
+                    unit: preferredWeightUnit,
+                    defaultValue:
+                      'Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving',
+                  })
+                : t('mealWeight.estimatedWeightTotal', {
+                    total: formatLocalizedNumber(estimatedTotalWeight),
+                    unit: preferredWeightUnit,
+                    defaultValue: 'Estimated weight: ~{{total}} {{unit}} total',
+                  })}
+            </Text>
+          ) : null}
         </View>
 
         {ingredients.length > 0 ? (
@@ -1132,7 +1223,7 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
             </Text>
           ) : null}
 
-          {formUntouched ? (
+          {showRecipeBook && formUntouched ? (
             <Button
               variant="secondary"
               onPress={() => navigation.replace('RecipeSourceImport')}
@@ -1154,14 +1245,14 @@ const MealAddScreen: React.FC<MealAddScreenProps> = ({ navigation, route }) => {
           off-screen.
         */}
         <View className="bg-surface rounded-xl p-4 shadow-sm">
-          <View>
+          {showRecipeBook && (
             <RecipeDetailsFields
               value={recipeDraft}
               onChange={setRecipeDraft}
             />
-          </View>
+          )}
 
-          <View className="mt-4">
+          <View className={showRecipeBook ? 'mt-4' : undefined}>
             <MarkdownNotesField
               images={usableFoodImages(editMeal?.images)}
               value={notes}

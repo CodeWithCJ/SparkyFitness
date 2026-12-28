@@ -1,5 +1,6 @@
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { parseLibraryDeleteMode } from '../utils/libraryDeleteMode.js';
 import exerciseService from '../services/exerciseService.js';
 import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
 import reportRepository from '../models/reportRepository.js';
@@ -1161,7 +1162,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *             properties:
  *               exerciseData:
  *                 type: string
- *                 description: JSON string of exercise data (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values are derived from the category.
+ *                 description: JSON string of exercise data (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume. distance_unit (km, miles or m; null follows the account) is the unit a cardio exercise's distance is typed and shown in, never the stored km. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values are derived from the category.
  *                 example: '{"name": "Push-up", "category": "Strength", "modality": "reps_only", "equipment": ["None"], "muscle_groups": ["Chest", "Triceps"], "description": "A classic bodyweight exercise.", "instructions": ["Start in a plank position.", "Lower your body until your chest nearly touches the floor.", "Push back up to the starting position."], "is_public": true}'
  *               images:
  *                 type: array
@@ -1413,7 +1414,7 @@ router.post(
  *             properties:
  *               exerciseData:
  *                 type: string
- *                 description: JSON string of exercise data to update (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public, images - existing image URLs). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume and also updates the exercise's logged entries; an omitted or unrecognized value leaves it untouched. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values leave the stored modality untouched, and changing the category alone never re-derives it.
+ *                 description: JSON string of exercise data to update (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public, images - existing image URLs). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume and also updates the exercise's logged entries; an omitted or unrecognized value leaves it untouched. distance_unit (km, miles or m) is the unit a cardio exercise's distance is typed and shown in; null clears it and an omitted value leaves it untouched. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values leave the stored modality untouched, and changing the category alone never re-derives it.
  *                 example: '{"name": "Updated Push-up", "category": "Strength", "modality": "reps_only", "equipment": ["None"], "muscle_groups": ["Chest", "Triceps"], "description": "An updated classic bodyweight exercise.", "instructions": ["Start in a plank position.", "Lower your body until your chest nearly touches the floor.", "Push back up to the starting position."], "is_public": true, "images": ["http://example.com/old_image.jpg"]}'
  *               images:
  *                 type: array
@@ -1604,12 +1605,6 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  *           entries are preserved. delete_with_history - also delete the
  *           caller's own diary entries. Another user's diary is never touched;
  *           if anyone else still references the exercise it is hidden instead.
- *       - in: query
- *         name: forceDelete
- *         schema:
- *           type: boolean
- *           default: false
- *         description: Deprecated alias for mode=delete_with_history.
  *     responses:
  *       200:
  *         description: Exercise deleted successfully.
@@ -1621,7 +1616,7 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  *                 message:
  *                   type: string
  *       400:
- *         description: Bad request, if exercise ID is invalid.
+ *         description: Invalid exercise ID, invalid mode or retired delete parameter.
  *       403:
  *         description: Forbidden, if the user does not have access to delete the exercise.
  *       404:
@@ -1631,11 +1626,7 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  */
 router.delete('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
-  const { forceDelete, mode, clientDate } = req.query as {
-    forceDelete?: string;
-    mode?: string;
-    clientDate?: string;
-  };
+  const { clientDate } = req.query;
   const uuidRegex =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   if (!id || !uuidRegex.test(id)) {
@@ -1643,20 +1634,13 @@ router.delete('/:id', authenticate, async (req, res, next) => {
       .status(400)
       .json({ error: 'Exercise ID is required and must be a valid UUID.' });
   }
+  const parsed = parseLibraryDeleteMode(req.query);
+  if ('error' in parsed) return res.status(400).json(parsed);
   try {
-    // `forceDelete=true` is the pre-mode spelling of delete_with_history; keep
-    // honouring it so an older client upgrading mid-release behaves the same.
-    const requestedMode =
-      mode ?? (forceDelete === 'true' ? 'delete_with_history' : 'delete');
-    if (!exerciseService.isExerciseDeleteMode(requestedMode)) {
-      return res.status(400).json({
-        error: 'mode must be one of: hide, delete, delete_with_history.',
-      });
-    }
     const result = await exerciseService.deleteExercise(
       req.userId,
       id,
-      requestedMode,
+      parsed.mode,
       typeof clientDate === 'string' ? clientDate : undefined
     );
     // Based on the result status, return appropriate messages and status codes

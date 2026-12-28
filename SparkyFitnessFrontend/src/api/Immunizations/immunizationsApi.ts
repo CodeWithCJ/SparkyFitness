@@ -32,7 +32,7 @@ export const scanImmunizations = (
 ): Promise<ImmunizationScanResponse> =>
   apiCall('/v2/immunizations/scan', {
     method: 'POST',
-    body: { document, mime_type: mimeType },
+    body: { document, mime_type: mimeType, include_undated: true },
     // The import dialog reports a failure inline for the current file only.
     suppressErrorToast: true,
   });

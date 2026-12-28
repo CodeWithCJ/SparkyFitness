@@ -1,6 +1,5 @@
 import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import express from 'express';
-import { log } from '../config/logging.js';
 import type { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
@@ -17,6 +16,7 @@ import {
   isEntryTimeString,
   isValidCookedQuantity,
   lastCookedFoodEntryQuerySchema,
+  deleteDiaryEntriesBodySchema,
   moveDiaryEntriesBodySchema,
   type LastCookedFoodEntryResponse,
   FOOD_DIARY_IMPORT_MAX_ROWS,
@@ -31,22 +31,6 @@ import {
   stagedFilesFrom,
 } from '../middleware/imageUpload.js';
 const router = express.Router();
-
-// Only successful HTTP calls indicate a client still needs these routes.
-// Never derive log text or rate-limit keys from user-controlled input.
-const warnedAt = new Map<string, number>();
-function warnLegacyCopy(
-  route: '/copy' | '/copy-yesterday' | '/copy-all' | '/copy-all-yesterday'
-) {
-  const now = Date.now();
-  const last = warnedAt.get(route);
-  if (last !== undefined && now - last < 60 * 60 * 1000) return;
-  warnedAt.set(route, now);
-  log(
-    'warn',
-    `Deprecated POST /api/food-entries${route}. Upgrade the client to use POST /api/v2/meal-copies.`
-  );
-}
 
 router.use(express.json());
 const actorScopedCopyPaths = new Set([
@@ -67,11 +51,6 @@ router.use((req, res, next) => {
   }
   diaryPermissionMiddleware(req, res, next);
 });
-
-// Older clients select a meal by name, newer ones can send its ID.
-function isMealTypeSelector(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
-}
 
 function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
   path: string,
@@ -99,6 +78,53 @@ function registerActorScopedCopyRoute<T extends { familyUserId: string }>(
     }
   });
 }
+
+/**
+ * @swagger
+ * /food-entries/delete-selected:
+ *   post:
+ *     summary: Delete selected standalone foods and whole logged meals in one transaction
+ *     tags: [Nutrition & Meals]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [sourceDate]
+ *             description: Supply at least one food or logged meal ID from the source day.
+ *             properties:
+ *               sourceDate: { type: string, format: date }
+ *               foodEntryIds: { type: array, items: { type: string, format: uuid } }
+ *               loggedMealIds: { type: array, items: { type: string, format: uuid } }
+ *     responses:
+ *       204: { description: Selection deleted. }
+ *       400: { description: Invalid or empty selection. }
+ *       403: { description: Diary write access required. }
+ *       409: { description: Selection unavailable or changed. Nothing deleted. }
+ */
+router.post('/delete-selected', authenticate, async (req, res, next) => {
+  const parsed = deleteDiaryEntriesBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid diary selection',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const userId = req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || userId;
+    await foodEntryService.deleteDiaryEntries(userId, actorId, parsed.data);
+    clearUserTdeeCache(userId);
+    res.sendStatus(204);
+  } catch (error) {
+    next(error);
+  }
+});
 
 router.post('/move', authenticate, async (req, res, next) => {
   const parsed = moveDiaryEntriesBodySchema.safeParse(req.body);
@@ -347,94 +373,6 @@ router.post(
       );
       clearUserTdeeCache(targetUserId);
       res.status(201).json(newEntry);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy:
- *   post:
- *     deprecated: true
- *     summary: Copy food entries from one meal to another
- *     tags: [Nutrition & Meals]
- *     description: Copies all food entries from a source meal on a specific date to a target meal on another date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - sourceDate
- *               - sourceMealType
- *               - targetDate
- *               - targetMealType
- *             properties:
- *               sourceDate:
- *                 type: string
- *                 format: date
- *               sourceMealType:
- *                 type: string
- *               targetDate:
- *                 type: string
- *                 format: date
- *               targetMealType:
- *                 type: string
- *               useCurrentTime:
- *                 type: boolean
- *                 default: false
- *                 description: Use the current time of day on the selected target date.
- *               copyTimezone:
- *                 type: string
- *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
- *     responses:
- *       201:
- *         description: The food entries were copied successfully.
- *       400:
- *         description: Invalid request body.
- *       403:
- *         description: User does not have permission to copy food entries.
- */
-router.post(
-  '/copy',
-  authenticate,
-  checkPermissionMiddleware('diary'), // Add permission check
-  async (req, res, next) => {
-    try {
-      const { sourceDate, sourceMealType, targetDate, targetMealType } =
-        req.body ?? {};
-      if (
-        !sourceDate ||
-        !isMealTypeSelector(sourceMealType) ||
-        !targetDate ||
-        !isMealTypeSelector(targetMealType)
-      ) {
-        return res.status(400).json({
-          error:
-            'sourceDate, sourceMealType, targetDate, and targetMealType are required.',
-        });
-      }
-      const copiedEntries = await foodEntryService.copyFoodEntries(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        sourceDate,
-        sourceMealType,
-        targetDate,
-        targetMealType,
-        req.body.useCurrentTime === true,
-        req.body.copyTimezone
-      );
-      warnLegacyCopy('/copy');
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       if (error.message.startsWith('Forbidden')) {
@@ -921,188 +859,6 @@ router.post(
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
         return res.status(403).json({ error: error.message });
       }
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy-yesterday:
- *   post:
- *     deprecated: true
- *     summary: Copy food entries from yesterday's meal
- *     tags: [Nutrition & Meals]
- *     description: Copies all food entries from a specific meal on the previous day to the same meal on a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - mealType
- *               - targetDate
- *             properties:
- *               mealType:
- *                 type: string
- *               targetDate:
- *                 type: string
- *                 format: date
- *               useCurrentTime:
- *                 type: boolean
- *                 default: false
- *                 description: Use the current time of day on the selected target date.
- *               copyTimezone:
- *                 type: string
- *                 description: IANA timezone for the current time of day. Defaults to the diary owner's timezone.
- *     responses:
- *       201:
- *         description: The food entries were copied successfully.
- *       400:
- *         description: Invalid request body.
- *       403:
- *         description: User does not have permission to copy food entries.
- */
-router.post(
-  '/copy-yesterday',
-  authenticate,
-  checkPermissionMiddleware('diary'), // Add permission check
-  async (req, res, next) => {
-    try {
-      const { mealType, targetDate } = req.body ?? {};
-      if (!isMealTypeSelector(mealType) || !targetDate) {
-        return res
-          .status(400)
-          .json({ error: 'mealType and targetDate are required.' });
-      }
-      const copiedEntries = await foodEntryService.copyFoodEntriesFromYesterday(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        mealType,
-        targetDate,
-        req.body.useCurrentTime === true,
-        req.body.copyTimezone
-      );
-      warnLegacyCopy('/copy-yesterday');
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      if (error.message.startsWith('Forbidden')) {
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        return res.status(403).json({ error: error.message });
-      }
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy-all:
- *   post:
- *     deprecated: true
- *     summary: Copy all food entries from one day to another
- *     tags: [Nutrition & Meals]
- *     description: Copies every food entry across all meal slots from a source date to a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - sourceDate
- *               - targetDate
- *             properties:
- *               sourceDate:
- *                 type: string
- *                 format: date
- *               targetDate:
- *                 type: string
- *                 format: date
- *     responses:
- *       201:
- *         description: All food entries were copied successfully.
- *       400:
- *         description: sourceDate and targetDate are required.
- *       403:
- *         description: User does not have permission.
- */
-router.post(
-  '/copy-all',
-  authenticate,
-  checkPermissionMiddleware('diary'),
-  async (req, res, next) => {
-    try {
-      const { sourceDate, targetDate } = req.body;
-      if (!sourceDate || !targetDate) {
-        return res
-          .status(400)
-          .json({ error: 'sourceDate and targetDate are required.' });
-      }
-      const copiedEntries = await foodEntryService.copyAllFoodEntries(
-        req.userId,
-
-        req.originalUserId || req.userId,
-        sourceDate,
-        targetDate
-      );
-      warnLegacyCopy('/copy-all');
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
-      next(error);
-    }
-  }
-);
-/**
- * @swagger
- * /food-entries/copy-all-yesterday:
- *   post:
- *     deprecated: true
- *     summary: Copy all food entries from yesterday
- *     tags: [Nutrition & Meals]
- *     description: Copies every food entry from the previous day to a target date.
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required:
- *               - targetDate
- *             properties:
- *               targetDate:
- *                 type: string
- *                 format: date
- *     responses:
- *       201:
- *         description: All food entries were copied successfully.
- *       400:
- *         description: targetDate is required.
- */
-router.post(
-  '/copy-all-yesterday',
-  authenticate,
-  checkPermissionMiddleware('diary'),
-  async (req, res, next) => {
-    try {
-      const { targetDate } = req.body;
-      if (!targetDate) {
-        return res.status(400).json({ error: 'targetDate is required.' });
-      }
-      const copiedEntries =
-        await foodEntryService.copyAllFoodEntriesFromYesterday(
-          req.userId,
-
-          req.originalUserId || req.userId,
-          targetDate
-        );
-      warnLegacyCopy('/copy-all-yesterday');
-      clearUserTdeeCache(req.userId);
-      res.status(201).json(copiedEntries);
-    } catch (error) {
       next(error);
     }
   }

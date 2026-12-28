@@ -49,6 +49,8 @@ type CopyTarget =
 
 type CopyFoodEntryDialogProps = {
   copyTimeChoice?: CopyTimeChoice;
+  selectionAction?: 'copy' | 'move';
+  multipleSources?: boolean;
   shortcut?: CopyTimeChoice;
   isOpen: boolean;
   onClose: () => void;
@@ -67,6 +69,8 @@ type CopyFoodEntryDialogProps = {
 
 const CopyFoodEntryDialog = ({
   copyTimeChoice,
+  selectionAction,
+  multipleSources,
   shortcut,
   isOpen,
   onClose,
@@ -81,7 +85,9 @@ const CopyFoodEntryDialog = ({
   const { loggingLevel, timezone } = usePreferences();
   const [target, setTarget] = useState<CopyTarget>({ shortcut: null });
   const quickTarget = 'shortcut' in target ? target.shortcut : null;
-  const [mealChoice, setMealChoice] = useState<string | null>(sourceMealTypeId);
+  // A mixed selection has no natural destination until the user chooses one.
+  const initialMeal = multipleSources ? '' : sourceMealTypeId;
+  const [mealChoice, setMealChoice] = useState<string | null>(initialMeal);
   const { data: mealTypes } = useMealTypes();
   const availableMealTypes = (mealTypes ?? []).filter(
     (meal) => meal.is_visible !== false
@@ -89,17 +95,20 @@ const CopyFoodEntryDialog = ({
   const labels = getMealTypeLabels(availableMealTypes, t);
 
   const isSingleFood = foodName !== undefined;
-  const timeChoice = isSingleFood || isAllDayCopy ? undefined : copyTimeChoice;
+  const moving = selectionAction === 'move';
+  const copyingRows = selectionAction === 'copy';
+  const timeChoice =
+    moving || isSingleFood || isAllDayCopy ? undefined : copyTimeChoice;
   // Now follows the diary clock until the user chooses a meal themselves.
   const selectedMealTypeId =
     mealChoice ??
     pickMealTypeForTime(availableMealTypes, userHourMinute(timezone))?.id ??
     sourceMealTypeId;
 
-  // Single foods have their own Now shortcut.
-  const quickTargets: CopyQuickTarget[] = isSingleFood
-    ? ['now', 'today', 'tomorrow']
-    : ['today', 'tomorrow'];
+  const quickTargets: CopyQuickTarget[] =
+    isSingleFood || copyingRows
+      ? ['now', 'today', 'tomorrow']
+      : ['today', 'tomorrow'];
 
   const applyQuickTarget = (shortcut: CopyQuickTarget) => {
     setTarget({ shortcut });
@@ -119,7 +128,7 @@ const CopyFoodEntryDialog = ({
     setPrevIsOpen(isOpen);
     if (isOpen) {
       setTarget({ shortcut: null });
-      setMealChoice(sourceMealTypeId);
+      setMealChoice(initialMeal);
     }
   }
 
@@ -133,6 +142,8 @@ const CopyFoodEntryDialog = ({
   const selectedDate = day ? dayToPickerDate(day) : undefined;
 
   const isSourceMeal = (day: string) =>
+    !copyingRows &&
+    !multipleSources &&
     !isSingleFood &&
     day === sourceDate &&
     (isAllDayCopy || selectedMealTypeId === sourceMealTypeId);
@@ -162,35 +173,46 @@ const CopyFoodEntryDialog = ({
       <DialogContent className="sm:max-w-[425px]">
         <DialogHeader>
           <DialogTitle>
-            {isSingleFood
-              ? t('copyFoodEntryDialog.titleFood', 'Copy {{food}}', {
-                  food: foodName,
-                })
-              : isAllDayCopy
-                ? t('copyFoodEntryDialog.titleAll', 'Copy Entire Day')
-                : t('copyFoodEntryDialog.title', 'Copy Food Entries')}
+            {moving
+              ? t('diarySelection.moveTitle', 'Move selected entries')
+              : copyingRows
+                ? t('diarySelection.copyTitle', 'Copy selected entries')
+                : isSingleFood
+                  ? t('copyFoodEntryDialog.titleFood', 'Copy {{food}}', {
+                      food: foodName,
+                    })
+                  : isAllDayCopy
+                    ? t('copyFoodEntryDialog.titleAll', 'Copy Entire Day')
+                    : t('copyFoodEntryDialog.title', 'Copy Food Entries')}
           </DialogTitle>
           <DialogDescription>
-            {isSingleFood
+            {moving
               ? t(
-                  'copyFoodEntryDialog.descriptionFood',
-                  'Log this food again now, or pick a date and meal type.'
+                  'diarySelection.moveDescription',
+                  'Choose a date and meal. Eaten times will stay the same.'
                 )
-              : isAllDayCopy
+              : isSingleFood
                 ? t(
-                    'copyFoodEntryDialog.descriptionAll',
-                    'Select the target date to copy all food entries from this day.'
+                    'copyFoodEntryDialog.descriptionFood',
+                    'Log this food again now, or pick a date and meal type.'
                   )
-                : t(
-                    'copyFoodEntryDialog.description',
-                    'Select the target date and meal type to copy the food entries.'
-                  )}
+                : isAllDayCopy
+                  ? t(
+                      'copyFoodEntryDialog.descriptionAll',
+                      'Select the target date to copy all food entries from this day.'
+                    )
+                  : t(
+                      'copyFoodEntryDialog.description',
+                      'Select the target date and meal type to copy the food entries.'
+                    )}
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-4">
           <div className="grid grid-cols-4 items-center gap-4">
             <Label className="text-right">
-              {t('copyFoodEntryDialog.copyTo', 'Copy to')}
+              {moving
+                ? t('diarySelection.moveTo', 'Move to')
+                : t('copyFoodEntryDialog.copyTo', 'Copy to')}
             </Label>
             <div className="col-span-3 flex flex-wrap gap-2">
               {quickTargets.map((target) => (
@@ -279,7 +301,20 @@ const CopyFoodEntryDialog = ({
             </div>
           )}
         </div>
-        {timeChoice && <CopyTimeToggle {...timeChoice} shortcut={shortcut} />}
+        {timeChoice && (
+          <CopyTimeToggle
+            {...timeChoice}
+            shortcut={shortcut}
+            enabled={quickTarget === 'now' || timeChoice.enabled}
+            change={(enabled) => {
+              if (quickTarget === 'now') {
+                setTarget({ day });
+                setMealChoice(selectedMealTypeId);
+              }
+              timeChoice.change(enabled);
+            }}
+          />
+        )}
         {sameMeal && (
           <p role="status" className="text-sm text-muted-foreground">
             {t(
@@ -293,7 +328,9 @@ const CopyFoodEntryDialog = ({
             {t('common.cancel', 'Cancel')}
           </Button>
           <Button onClick={handleCopyClick} disabled={!canCopy}>
-            {t('copyFoodEntryDialog.copyButton', 'Copy')}
+            {moving
+              ? t('diarySelection.move', 'Move')
+              : t('copyFoodEntryDialog.copyButton', 'Copy')}
           </Button>
         </DialogFooter>
       </DialogContent>

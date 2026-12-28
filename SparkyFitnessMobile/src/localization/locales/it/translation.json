@@ -934,7 +934,6 @@
       "exercise": "Esercizio",
       "workoutPreset": "Preset allenamento",
       "exerciseRoutine": "Routine esercizio",
-      "browse": "Sfoglia",
       "foods": "Cibi",
       "meals": "Pasti",
       "mealPlans": "Piani pasto",
@@ -6436,13 +6435,9 @@
     "numberOfBabies": "Numero di bambini"
   },
   "foodEntryCopy": {
-    "success": "Pasto copiato",
     "failed": "Impossibile copiare il pasto",
     "foodSuccess": "Alimento copiato",
-    "foodFailed": "Impossibile copiare l'alimento",
-    "successDays_one": "Pasto copiato in {{count}} giorno",
-    "successDays_other": "Pasto copiato in {{count}} giorni",
-    "failedDaysList": "Non copiato: {{days}}"
+    "foodFailed": "Impossibile copiare l'alimento"
   },
   "foodDelete": {
     "failed": "Impossibile eliminare l'alimento",
@@ -8287,7 +8282,6 @@
     "journalOptional": "Diario personale (facoltativo)",
     "journalPlaceholder": "Vuoi aggiungere qualche pensiero o emozione?",
     "reminderOfferTitle": "Vuoi un promemoria giornaliero?",
-    "reminderOfferBody": "Ricevi ogni sera un promemoria per fare il check-in. Puoi cambiare l'orario o aggiungerne altri in Impostazioni → Impostazioni app → Notifiche.",
     "reminderOfferAccept": "Ricordamelo",
     "ratingsUnsupported": "Il tuo server non salva ancora energia e concentrazione. Aggiorna SparkyFitness per conservarle.",
     "loggingForDate": "Registrazione per {{date}}",

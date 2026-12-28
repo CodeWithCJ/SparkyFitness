@@ -14,6 +14,7 @@ interface RowsState {
 let mockState: RowsState;
 const mockUseRows = jest.fn();
 jest.mock('../../src/hooks/useCustomReports', () => ({
+  useCustomReportMedicationMarks: () => [],
   useCustomReportRows: (...args: unknown[]) => {
     mockUseRows(...args);
     return { ...mockState, units: { energyUnit: 'kcal', weightUnit: 'kg' } };

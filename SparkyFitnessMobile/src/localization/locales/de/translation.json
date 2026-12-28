@@ -1636,7 +1636,6 @@
       "exercise": "Übung",
       "workoutPreset": "Trainingsvorlage",
       "exerciseRoutine": "Trainingsroutine",
-      "browse": "Durchsuchen",
       "foods": "Lebensmittel",
       "meals": "Mahlzeiten",
       "mealPlans": "Mahlzeitenpläne",
@@ -6452,14 +6451,9 @@
     "numberOfBabies": "Anzahl der Babys"
   },
   "foodEntryCopy": {
-    "success": "Mahlzeit kopiert",
     "failed": "Mahlzeit konnte nicht kopiert werden",
     "foodSuccess": "Lebensmittel kopiert",
-    "foodFailed": "Lebensmittel konnte nicht kopiert werden",
-    "successDays_one": "Mahlzeit auf {{count}} Tag kopiert",
-    "successDays_other": "Mahlzeit auf {{count}} Tage kopiert",
-    "failedDaysList": "Nicht kopiert: {{days}}",
-    "checkDays": "Prüfe vor einem erneuten Versuch dein Tagebuch: {{days}}"
+    "foodFailed": "Lebensmittel konnte nicht kopiert werden"
   },
   "foodDelete": {
     "failed": "Lebensmittel konnte nicht gelöscht werden",
@@ -8735,7 +8729,6 @@
       "trend7d": "7-Tage-Trend"
     },
     "reminderOfferTitle": "Täglich erinnern?",
-    "reminderOfferBody": "Lass dich jeden Abend an deinen Check-in erinnern. Uhrzeit ändern oder weitere hinzufügen kannst du unter Einstellungen → App-Einstellungen → Benachrichtigungen.",
     "reminderOfferAccept": "Erinnere mich"
   },
   "customNutrients": {

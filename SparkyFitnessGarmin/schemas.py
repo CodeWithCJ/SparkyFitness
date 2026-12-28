@@ -7,9 +7,17 @@ class GarminLoginRequest(BaseModel):
     user_id: str
 
 
+class PersonalApiTokenRequest(BaseModel):
+    user_id: str
+    api_key: str
+
+
 class HeartRateZonesRequest(BaseModel):
     user_id: str
-    tokens: str
+    tokens: str | None = None
+    # A Personal API bearer token, sent instead of `tokens` for a connection
+    # made with a Garmin Personal API key.
+    personal_api_token: str | None = None
 
 
 class GearRequest(BaseModel):
@@ -45,7 +53,8 @@ class PushWaterRequest(BaseModel):
 
 class HealthAndWellnessRequest(BaseModel):
     user_id: str
-    tokens: str
+    tokens: str | None = None
+    personal_api_token: str | None = None
     start_date: str
     end_date: str
     metric_types: list[str] = []
@@ -58,7 +67,8 @@ class HealthAndWellnessRequest(BaseModel):
 
 class ActivitiesAndWorkoutsRequest(BaseModel):
     user_id: str
-    tokens: str
+    tokens: str | None = None
+    personal_api_token: str | None = None
     start_date: str
     end_date: str
     activity_type: str | None = None
@@ -68,7 +78,8 @@ class ActivitiesAndWorkoutsRequest(BaseModel):
 
 class NutritionDiaryRequest(BaseModel):
     user_id: str
-    tokens: str
+    tokens: str | None = None
+    personal_api_token: str | None = None
     start_date: str
     end_date: str
     data_source: str | None = None

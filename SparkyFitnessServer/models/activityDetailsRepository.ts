@@ -1,3 +1,4 @@
+import { withClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 import type { ExerciseEntryActivityDetails } from '@workspace/shared';
 import { log } from '../config/logging.js';
@@ -229,7 +230,6 @@ async function getActivityDetailsByEntryOrPresetId(
   entryId: string | null = null,
   presetEntryId: string | null = null
 ) {
-  const client: PoolClient = await getClient(userId);
   let query: string;
   let values: string[];
   if (entryId && presetEntryId) {
@@ -257,26 +257,21 @@ async function getActivityDetailsByEntryOrPresetId(
   } else {
     throw new Error('Either entryId or presetEntryId must be provided.');
   }
-  try {
-    const result = await client.query<ExerciseEntryActivityDetails>(
-      query,
-      values
-    );
-    return result.rows.map((row) => parseDetailData(row));
-  } catch (error) {
-    log(
-      'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Failed to get activity details for entryId ${entryId} or presetEntryId ${presetEntryId}: ${error.message}`,
-      { error }
-    );
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    throw new Error(`Failed to get activity details: ${error.message}`, {
-      cause: error,
-    });
-  } finally {
-    client.release();
-  }
+  return withClient({ targetUserId: userId }, async (client) => {
+    try {
+      const result = await client.query<ExerciseEntryActivityDetails>(
+        query,
+        values
+      );
+      return result.rows.map((row) => parseDetailData(row));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log('error', 'Failed to get activity details', { error });
+      throw new Error(`Failed to get activity details: ${message}`, {
+        cause: error,
+      });
+    }
+  });
 }
 /**
  * Read-only: the `detail_data` of one detail type (e.g. `full_activity_data`)
@@ -318,69 +313,6 @@ export const SPORT_DETAIL_LATERAL_SQL = `SELECT provider_name, detail_data
          WHERE exercise_entry_id = ee.id
          ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
          LIMIT 1`;
-
-// Raw provider sync dumps (the JSON "backup" of everything Garmin returned for an
-// activity). These are large (can include thousands of GPS points) and are meant to be
-// fetched on demand via getActivityDetailsByEntryOrPresetId/the activity-details route,
-// never inlined into a list response like the diary.
-const RAW_PROVIDER_DUMP_DETAIL_TYPES = [
-  'full_activity_data',
-  'full_workout_data',
-];
-
-/**
- * Batched lookup of activity details for many exercise entries/preset entries at once
- * (e.g. one diary day), instead of one query per entry. Small user-authored detail rows
- * (added via ExerciseActivityDetailsEditor) come back with their data intact; rows
- * holding a raw provider sync dump come back with `detail_data: null` — the caller gets
- * enough to know a raw dump exists (to show a "view raw synced data" reference) without
- * the diary response ever carrying the full payload.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getActivityDetailsSummaryForEntriesAndPresets(
-  userId: any,
-  entryIds: string[],
-  presetEntryIds: string[]
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): Promise<{
-  byEntryId: Map<string, any[]>;
-  byPresetEntryId: Map<string, any[]>;
-}> {
-  const byEntryId = new Map<string, any[]>();
-  const byPresetEntryId = new Map<string, any[]>();
-  if (entryIds.length === 0 && presetEntryIds.length === 0) {
-    return { byEntryId, byPresetEntryId };
-  }
-  const client = await getClient(userId);
-  try {
-    const result = await client.query(
-      `SELECT id, exercise_entry_id, exercise_preset_entry_id, provider_name, detail_type,
-              created_by_user_id, created_at,
-              CASE WHEN detail_type = ANY($3::text[]) THEN NULL ELSE detail_data END AS detail_data
-       FROM exercise_entry_activity_details
-       WHERE created_by_user_id = $4
-         AND (exercise_entry_id = ANY($1::uuid[]) OR exercise_preset_entry_id = ANY($2::uuid[]))`,
-      [entryIds, presetEntryIds, RAW_PROVIDER_DUMP_DETAIL_TYPES, userId]
-    );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    for (const row of result.rows as any[]) {
-      parseDetailData(row);
-      if (row.exercise_entry_id) {
-        const list = byEntryId.get(row.exercise_entry_id) || [];
-        list.push(row);
-        byEntryId.set(row.exercise_entry_id, list);
-      }
-      if (row.exercise_preset_entry_id) {
-        const list = byPresetEntryId.get(row.exercise_preset_entry_id) || [];
-        list.push(row);
-        byPresetEntryId.set(row.exercise_preset_entry_id, list);
-      }
-    }
-    return { byEntryId, byPresetEntryId };
-  } finally {
-    client.release();
-  }
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function updateActivityDetail(userId: any, id: any, detail: any) {
@@ -534,14 +466,68 @@ async function deleteActivityDetailsByEntryIdAndProvider(
     client.release();
   }
 }
+/**
+ * Overwrites only the given top-level fields of an entry's stored raw record,
+ * for a sync that has newer values for some of it but not a complete record to
+ * replace it with. Returns false when the entry has none stored.
+ */
+async function _patchActivityDetailWithClient(
+  client: PoolClient,
+  entryId: string,
+  providerName: string,
+  detailType: string,
+  fields: Record<string, unknown>
+): Promise<boolean> {
+  const result = await client.query(
+    `UPDATE exercise_entry_activity_details
+     SET detail_data = detail_data || $4::jsonb,
+         updated_at = NOW()
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'object'`,
+    [entryId, providerName, detailType, JSON.stringify(fields)]
+  );
+  if ((result.rowCount ?? 0) > 0) return true;
+
+  // A record stored as JSON text inside the JSONB is still the entry's record
+  // (readers unwrap it), so it is merged as an object, not left beside a new row.
+  const encoded = await client.query<{ id: string; detail_data: unknown }>(
+    `SELECT id, detail_data
+     FROM exercise_entry_activity_details
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = $3
+       AND jsonb_typeof(detail_data) = 'string'
+     FOR UPDATE`,
+    [entryId, providerName, detailType]
+  );
+  let patched = false;
+  for (const row of encoded.rows) {
+    const stored = parseDetailData(row).detail_data;
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) {
+      continue;
+    }
+    await client.query(
+      `UPDATE exercise_entry_activity_details
+       SET detail_data = $2::jsonb,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [row.id, JSON.stringify({ ...stored, ...fields })]
+    );
+    patched = true;
+  }
+  return patched;
+}
 export { createActivityDetail };
 export { createActivityDetails };
 export { replaceActivityDetailsForEntry };
 export { replaceActivityDetail };
 export { _createActivityDetailWithClient };
+export { _patchActivityDetailWithClient };
+export { parseDetailData };
 export { getActivityDetailsByEntryOrPresetId };
 export { getActivityDetailsForOwnedEntry };
-export { getActivityDetailsSummaryForEntriesAndPresets };
 export { updateActivityDetail };
 export { deleteActivityDetail };
 export { deleteActivityDetailsByEntryIdAndProvider };
@@ -552,9 +538,9 @@ export default {
   replaceActivityDetailsForEntry,
   replaceActivityDetail,
   _createActivityDetailWithClient,
+  _patchActivityDetailWithClient,
   getActivityDetailsByEntryOrPresetId,
   getActivityDetailsForOwnedEntry,
-  getActivityDetailsSummaryForEntriesAndPresets,
   updateActivityDetail,
   deleteActivityDetail,
   deleteActivityDetailsByEntryIdAndProvider,

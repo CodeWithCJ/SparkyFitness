@@ -1,11 +1,20 @@
-import { useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo } from 'react';
+import {
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   buildCustomReportRows,
+  customReportCategoriesUsed,
   customReportMetricsUsed,
+  medicationDoseMarks,
   toWeekStart,
   type CustomReportResponse,
   type CustomReportRow,
+  type MedicationDoseMark,
+  type MedicationEntry,
   type SaveCustomReportBody,
 } from '@workspace/shared';
 import {
@@ -14,19 +23,34 @@ import {
   fetchCustomReports,
   saveCustomReport,
 } from '../services/api/customReportsApi';
+import { readMedicationEntries } from '../offline/medicationOffline';
 import { ApiError } from '../services/api/errors';
 import { normalizeWeightUnit } from '../utils/workoutSession';
 import {
   customReportDataQueryKey,
   customReportDataQueryKeyRoot,
   customReportsQueryKey,
+  medicationDoseHistoryQueryKey,
 } from './queryKeys';
+import { useToday } from './useDeviceClock';
 import { useEnergyUnit } from './useEnergyUnit';
+import { useMedications } from './useMedications';
+import { useMobileFeatures } from './useMobileFeatures';
 import { usePreferences } from './usePreferences';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 const NO_REPORTS: CustomReportResponse[] = [];
 const NO_ROWS: CustomReportRow[] = [];
+const NO_IDS: string[] = [];
+const NO_MARKS: MedicationDoseMark[] = [];
+
+/** Every medication's doses, or null until all are read: half a history draws wrong marks. */
+const combineDoses = (
+  results: { data: MedicationEntry[] | undefined }[]
+): MedicationEntry[] | null =>
+  results.every((result) => result.data !== undefined)
+    ? results.flatMap((result) => result.data ?? [])
+    : null;
 
 const isNotFound = (error: unknown): boolean =>
   error instanceof ApiError && error.statusCode === 404;
@@ -80,10 +104,20 @@ export function useCustomReportRows({
     () => (report ? customReportMetricsUsed(report.config) : []),
     [report]
   );
-  const enabled = report !== undefined && metrics.length > 0;
+  const categories = useMemo(
+    () => (report ? customReportCategoriesUsed(report.config) : []),
+    [report]
+  );
+  const enabled =
+    report !== undefined && metrics.length + categories.length > 0;
   const query = useQuery({
-    queryKey: customReportDataQueryKey(metrics, startDate, endDate),
-    queryFn: () => fetchCustomReportData(metrics, startDate, endDate),
+    queryKey: customReportDataQueryKey(
+      [...metrics, ...categories],
+      startDate,
+      endDate
+    ),
+    queryFn: () =>
+      fetchCustomReportData(metrics, startDate, endDate, categories),
     enabled,
   });
   useRefetchOnFocus(query.refetch, enabled);
@@ -94,6 +128,7 @@ export function useCustomReportRows({
         ? buildCustomReportRows(report.config, query.data.metrics, {
             firstDayOfWeek,
             units: { energyUnit, weightUnit },
+            categories: query.data.categories,
           })
         : NO_ROWS,
     [report, query.data, firstDayOfWeek, energyUnit, weightUnit]
@@ -101,12 +136,62 @@ export function useCustomReportRows({
 
   return {
     rows,
+    categories: query.data?.categories,
     units: { energyUnit, weightUnit },
+    firstDayOfWeek,
     isLoading: enabled && query.isLoading,
     isError: query.isError && !isNotFound(query.error),
     serverTooOld: isNotFound(query.error),
     refetch: query.refetch,
   };
+}
+
+/**
+ * The days in the window on which a medication the report names started, changed dose or
+ * stopped. Doses are read over the whole history, because an earlier one decides whether
+ * the first dose in the window is a start; they come from the server only, so a long
+ * history is not kept on the phone. Nothing is read while Medications is off, or for a
+ * report that names none; without them the chart is drawn as before.
+ */
+export function useCustomReportMedicationMarks({
+  report,
+  startDate,
+  endDate,
+}: UseCustomReportRowsOptions): MedicationDoseMark[] {
+  const today = useToday();
+  const { isEnabled } = useMobileFeatures();
+  const ids = isEnabled('medications')
+    ? (report?.config.medicationIds ?? NO_IDS)
+    : NO_IDS;
+  const wanted = ids.length > 0;
+  const { data: medications } = useMedications({ enabled: wanted });
+  const entries = useQueries({
+    queries: ids.map((medicationId) => ({
+      queryKey: medicationDoseHistoryQueryKey(medicationId),
+      queryFn: () => readMedicationEntries({ medicationId }, { fresh: true }),
+    })),
+    combine: combineDoses,
+  });
+  // The doses are kept as read until told otherwise, so a correction made elsewhere is
+  // read again when the screen is back in front, as the report's own rows are.
+  const queryClient = useQueryClient();
+  const refetchDoses = useCallback(() => {
+    for (const medicationId of ids) {
+      void queryClient.refetchQueries({
+        queryKey: medicationDoseHistoryQueryKey(medicationId),
+      });
+    }
+  }, [queryClient, ids]);
+  useRefetchOnFocus(refetchDoses, wanted);
+
+  return useMemo(() => {
+    if (!wanted || !medications || !entries) return NO_MARKS;
+    return medicationDoseMarks(
+      entries,
+      medications.filter((medication) => ids.includes(medication.id)),
+      { today }
+    ).filter((mark) => mark.date >= startDate && mark.date <= endDate);
+  }, [wanted, ids, medications, entries, today, startDate, endDate]);
 }
 
 /** A saved or edited report changes both the list and the values it plots. */

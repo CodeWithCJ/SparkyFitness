@@ -76,7 +76,8 @@ const roundForDisplay = (value: number): string =>
  */
 export function formatWeightDisplay(
   kg: number,
-  mode: WeightDisplayMode
+  mode: WeightDisplayMode,
+  format: (value: number) => string = roundForDisplay
 ): string {
   if (mode === 'st_lbs') {
     const { stones, lbs } = kgToStonesLbs(kg);
@@ -87,9 +88,9 @@ export function formatWeightDisplay(
     if (roundedLbs === LBS_PER_STONE) {
       return `${stones + 1}st 0lb`;
     }
-    return `${stones}st ${roundForDisplay(roundedLbs)}lb`;
+    return `${stones}st ${format(roundedLbs)}lb`;
   }
-  return `${roundForDisplay(weightFromKg(kg, mode))} ${mode}`;
+  return `${format(weightFromKg(kg, mode))} ${mode}`;
 }
 
 export function kmToMiles(km: number): number {

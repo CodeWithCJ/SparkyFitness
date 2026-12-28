@@ -8,18 +8,23 @@ on:
     types: [opened, converted_to_draft]
   workflow_dispatch: # Allows manual trigger from Actions tab for testing
 
-permissions:
-  pull-requests: write
-  issues: write
+permissions: {}
+
+concurrency:
+  group: draft-cleanup-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: false
 
 jobs:
   notify-draft:
     name: Notify on Draft PR
+    permissions:
+      issues: write # Post the inactivity notice.
+      pull-requests: write # Read and post comments on draft PRs.
     if: github.event_name == 'pull_request_target' && github.event.pull_request.draft == true
     runs-on: ubuntu-latest
     steps:
       - name: Post Draft Inactivity Notice
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const prNumber = context.payload.pull_request.number;
@@ -58,11 +63,15 @@ jobs:
 
   close-drafts:
     name: Close Inactive Draft PRs
+    permissions:
+      contents: read
+      pull-requests: write # Comment on drafts and close inactive pull requests.
+      issues: write # Manage comments and labels.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Close draft PRs inactive for 7 days
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;

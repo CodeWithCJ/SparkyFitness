@@ -2,7 +2,7 @@ import {
   calculateEstimated1RMTrendData,
   calculateMaxWeightTrendData,
   calculateVolumeTrendData,
-  extractTelemetryActivityEntries,
+  extractWorkoutActivityEntries,
 } from '@/utils/exerciseTrendUtils';
 import { providerLabel } from '@/utils/activityReportUtil';
 import type { ExerciseProgressResponse } from '@workspace/shared';
@@ -217,7 +217,7 @@ describe('bodyweight exercises', () => {
   });
 });
 
-describe('extractTelemetryActivityEntries', () => {
+describe('extractWorkoutActivityEntries', () => {
   const ids = (entries: ExerciseProgressResponse[]) =>
     entries.map((e) => e.exercise_entry_id);
 
@@ -252,16 +252,16 @@ describe('extractTelemetryActivityEntries', () => {
     ],
   };
 
-  it('returns entries with telemetry across all exercises, newest first', () => {
+  it('returns every workout across all exercises, newest first', () => {
     expect(
-      ids(extractTelemetryActivityEntries(progressData, 'All', parseISO))
-    ).toEqual(['fit-2', 'fit-1', 'connect-1']);
+      ids(extractWorkoutActivityEntries(progressData, 'All', parseISO))
+    ).toEqual(['fit-2', 'fit-1', 'typed-hr-1', 'connect-1']);
   });
 
   it('limits the list to the selected exercise', () => {
     expect(
-      ids(extractTelemetryActivityEntries(progressData, 'Tennis', parseISO))
-    ).toEqual(['fit-1', 'connect-1']);
+      ids(extractWorkoutActivityEntries(progressData, 'Tennis', parseISO))
+    ).toEqual(['fit-1', 'typed-hr-1', 'connect-1']);
   });
 
   it.each([
@@ -281,9 +281,9 @@ describe('extractTelemetryActivityEntries', () => {
         }),
       ],
     };
-    expect(ids(extractTelemetryActivityEntries(data, 'All', parseISO))).toEqual(
-      ['run-1']
-    );
+    expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual([
+      'run-1',
+    ]);
   });
 
   it.each([
@@ -291,27 +291,113 @@ describe('extractTelemetryActivityEntries', () => {
     ['null', null],
     ['absent (server predates the flag)', undefined],
   ])(
-    'drops entries whose telemetry flag is %s, Garmin included',
+    'keeps a hand-logged exercise whose telemetry flag is %s',
     (_label, hasTelemetry) => {
       const data = {
-        Walking: [
+        Hamstring: [
           makeEntry({
-            provider_name: 'garmin',
-            exercise_entry_id: 'garmin-empty',
-            has_telemetry: hasTelemetry,
-          }),
-          makeEntry({
-            provider_name: 'HealthKit',
-            exercise_entry_id: 'hk-empty',
+            provider_name: 'Manual',
+            exercise_entry_id: 'hamstring',
             has_telemetry: hasTelemetry,
           }),
         ],
       };
-      expect(extractTelemetryActivityEntries(data, 'All', parseISO)).toEqual(
-        []
+      expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual(
+        ['hamstring']
       );
     }
   );
+
+  it('leaves out empty rows, Active Calories and plan rows nobody started', () => {
+    const data = {
+      Mixed: [
+        makeEntry({
+          exercise_entry_id: 'empty',
+          duration_minutes: 0,
+          calories_burned: 0,
+        }),
+        makeEntry({
+          exercise_entry_id: 'active',
+          exercise_name: 'Active Calories',
+        }),
+        makeEntry({
+          exercise_entry_id: 'planned',
+          provider_name: 'Workout Plan',
+          edited: false,
+          session: null,
+        }),
+      ],
+    };
+    expect(extractWorkoutActivityEntries(data, 'All', parseISO)).toEqual([]);
+  });
+
+  it('shows a linked pair once, as the copy with the recording', () => {
+    const set = { set_number: 1, reps: 8, weight: 40 };
+    const data = {
+      Press: [
+        makeEntry({
+          exercise_entry_id: 'logged',
+          exercise_preset_entry_id: 'session-1',
+          calorie_link_id: 'link-1',
+          sets: [set] as ExerciseProgressResponse['sets'],
+        }),
+      ],
+      Walking: [
+        makeEntry({
+          exercise_entry_id: 'watch',
+          calorie_link_id: 'link-1',
+          has_telemetry: true,
+        }),
+      ],
+    };
+    const hasSets = (e: ExerciseProgressResponse) => e.sets.length > 0;
+    expect(
+      ids(extractWorkoutActivityEntries(data, 'All', parseISO, hasSets))
+    ).toEqual(['watch']);
+    expect(ids(extractWorkoutActivityEntries(data, 'Press', parseISO))).toEqual(
+      ['logged']
+    );
+  });
+
+  it('prefers the linked copy whose route is shown when both recorded', () => {
+    const copy = { calorie_link_id: 'link-1', has_telemetry: true };
+    const data = {
+      Run: [makeEntry({ exercise_entry_id: 'phone', ...copy })],
+      Running: [
+        makeEntry({
+          exercise_entry_id: 'watch',
+          supplies_route: true,
+          ...copy,
+        }),
+      ],
+    };
+    expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual([
+      'watch',
+    ]);
+    expect(ids(extractWorkoutActivityEntries(data, 'Run', parseISO))).toEqual([
+      'phone',
+    ]);
+  });
+
+  it('shows a linked pair without a recording as the copy with sets', () => {
+    const data = {
+      Walking: [
+        makeEntry({ exercise_entry_id: 'watch', calorie_link_id: 'link-1' }),
+      ],
+      Press: [
+        makeEntry({
+          exercise_entry_id: 'logged',
+          calorie_link_id: 'link-1',
+          sets: [
+            { set_number: 1, reps: 8 },
+          ] as ExerciseProgressResponse['sets'],
+        }),
+      ],
+    };
+    expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual([
+      'logged',
+    ]);
+  });
 
   it('drops entries without an id even when they have telemetry', () => {
     const data = {
@@ -323,7 +409,7 @@ describe('extractTelemetryActivityEntries', () => {
         }),
       ],
     };
-    expect(extractTelemetryActivityEntries(data, 'All', parseISO)).toEqual([]);
+    expect(extractWorkoutActivityEntries(data, 'All', parseISO)).toEqual([]);
   });
 
   it('shows one card per grouped workout', () => {
@@ -343,9 +429,9 @@ describe('extractTelemetryActivityEntries', () => {
         }),
       ],
     };
-    expect(ids(extractTelemetryActivityEntries(data, 'All', parseISO))).toEqual(
-      ['squat-1']
-    );
+    expect(ids(extractWorkoutActivityEntries(data, 'All', parseISO))).toEqual([
+      'squat-1',
+    ]);
   });
 });
 

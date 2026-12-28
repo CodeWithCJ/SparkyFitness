@@ -70,3 +70,50 @@ describe('POST /food-entries/move', () => {
     expect(clearUserTdeeCache).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /food-entries/delete-selected', () => {
+  const selection = {
+    sourceDate: body.sourceDate,
+    foodEntryIds: body.foodEntryIds,
+    loggedMealIds: body.loggedMealIds,
+  };
+  const submit = (data: object) =>
+    request(app).post('/food-entries/delete-selected').send(data);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('normalizes duplicate ids and deletes in the active diary with the real actor', async () => {
+    const response = await submit({
+      ...selection,
+      foodEntryIds: [...body.foodEntryIds, ...body.foodEntryIds],
+    });
+    expect(response.status).toBe(204);
+    expect(foodEntryService.deleteDiaryEntries).toHaveBeenCalledWith(
+      'diary-owner',
+      'actor',
+      selection
+    );
+    expect(clearUserTdeeCache).toHaveBeenCalledWith('diary-owner');
+  });
+
+  it.each([
+    { sourceDate: '2026-11-31' },
+    { loggedMealIds: ['invalid'] },
+    { foodEntryIds: [], loggedMealIds: [] },
+    { userId: 'another-user' },
+  ])('rejects invalid selections (%o)', async (invalid) => {
+    expect((await submit({ ...selection, ...invalid })).status).toBe(400);
+    expect(foodEntryService.deleteDiaryEntries).not.toHaveBeenCalled();
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+
+  it('reports a stale selection without clearing the cache', async () => {
+    vi.mocked(foodEntryService.deleteDiaryEntries).mockRejectedValueOnce(
+      Object.assign(new Error('Selection changed'), { statusCode: 409 })
+    );
+    expect((await submit(selection)).status).toBe(409);
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+});

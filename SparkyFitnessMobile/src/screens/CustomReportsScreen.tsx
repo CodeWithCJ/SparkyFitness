@@ -18,6 +18,7 @@ import {
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
   useCustomReportList,
+  useCustomReportMedicationMarks,
   useCustomReportRows,
 } from '../hooks/useCustomReports';
 import { useReportCustomization } from '../hooks/useReportCustomization';
@@ -80,6 +81,11 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
     startDate: reportWindow.startDate,
     endDate: reportWindow.endDate,
   });
+  const medicationMarks = useCustomReportMedicationMarks({
+    report,
+    startDate: reportWindow.startDate,
+    endDate: reportWindow.endDate,
+  });
 
   const pinnedButHidden =
     report !== undefined &&
@@ -89,8 +95,11 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
     );
 
   const unitById = useMemo(
-    () => (report ? customReportUnitsById(report.config, data.units, t) : {}),
-    [report, data.units, t]
+    () =>
+      report
+        ? customReportUnitsById(report.config, data.units, t, data.categories)
+        : {},
+    [report, data.units, t, data.categories]
   );
 
   const summaryRows = useMemo<ReportSummaryRow[]>(() => {
@@ -108,6 +117,10 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
         ? customReportTrend(data.rows, series.id, report.config.bucket)
         : null;
       const parts = [
+        t('customReports.latest', {
+          defaultValue: 'Latest {{value}}',
+          value: formatNumber(stats.last),
+        }),
         t('customReports.low', {
           defaultValue: 'Low {{value}}',
           value: formatNumber(stats.min),
@@ -270,6 +283,8 @@ const CustomReportsScreen: React.FC<CustomReportsScreenProps> = ({
               config={report.config}
               rows={data.rows}
               unitById={unitById}
+              medicationMarks={medicationMarks}
+              firstDayOfWeek={data.firstDayOfWeek}
             />
           )}
         </View>

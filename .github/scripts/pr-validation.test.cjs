@@ -8,7 +8,7 @@ const workflow = load(
   readFileSync(resolve(__dirname, '../workflows/pr-validation.yml'), 'utf8'),
 );
 const script = workflow.jobs.validate.steps.find(
-  (step) => step.uses === 'actions/github-script@v7',
+  (step) => /^actions\/github-script@[a-f0-9]{40}$/.test(step.uses),
 ).with.script;
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 const validate = new AsyncFunction(
@@ -457,9 +457,33 @@ test('app changes need proof unless No user-visible change has a reason', async 
   assert.match(both.summary, /Tick only one/);
 });
 
+test('PR validation runs the Zizmor tests with the same verified install as the audit', () => {
+  const validation = load(
+    readFileSync(resolve(__dirname, '../workflows/pr-validation-tests.yml'), 'utf8'),
+  );
+  const audit = load(
+    readFileSync(resolve(__dirname, '../workflows/zizmor.yml'), 'utf8'),
+  );
+  const suite = '.github/scripts/zizmor.test.cjs';
+  for (const event of ['pull_request', 'push']) {
+    assert.ok(validation.on[event].paths.includes(suite), event);
+  }
+
+  const steps = validation.jobs.test.steps;
+  const install = steps.findIndex((step) => step.name === 'Install Zizmor');
+  const tests = steps.findIndex(
+    (step) => step.run?.startsWith('node --test ') && step.run.split(/\s+/).includes(suite),
+  );
+  assert.ok(install >= 0 && install < tests);
+  assert.deepEqual(
+    steps[install],
+    audit.jobs.audit.steps.find((step) => step.name === 'Install Zizmor'),
+  );
+});
+
 test('policy checkout uses the workflow commit on the base branch, never the PR head', () => {
   const checkout = workflow.jobs.validate.steps.find(
-    (step) => step.uses === 'actions/checkout@v4',
+    (step) => /^actions\/checkout@[a-f0-9]{40}$/.test(step.uses),
   );
   assert.equal(checkout.with.ref, '${{ github.sha }}');
   assert.equal(checkout.with['persist-credentials'], false);

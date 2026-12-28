@@ -20,6 +20,8 @@ import {
   RECIPE_SCALE_MIN_SERVINGS,
 } from '@workspace/shared';
 import { useMeal } from '../hooks';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeBookOffView from '../components/recipes/RecipeBookOffView';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -49,7 +51,17 @@ interface RunningTimer {
  * ingredients for the chosen number of servings to tick off, and the screen
  * kept on. Nothing here is saved.
  */
-export default function CookModeScreen({
+export default function CookModeScreen(
+  props: RootStackScreenProps<'CookMode'>
+) {
+  return useMobileFeatures().isEnabled('recipeBook') ? (
+    <CookModeContent {...props} />
+  ) : (
+    <RecipeBookOffView modal />
+  );
+}
+
+function CookModeContent({
   navigation,
   route,
 }: RootStackScreenProps<'CookMode'>) {

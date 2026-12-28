@@ -25,6 +25,7 @@ import type {
   SuggestedExercisesResponse,
 } from '../../types/exercise';
 import {
+  isExerciseDistanceUnit,
   isExerciseLoadConvention,
   isExerciseModality,
 } from '@workspace/shared';
@@ -32,6 +33,7 @@ import type {
   ExerciseAlternativeMode,
   ExerciseAlternativesResponse,
   ExerciseHistoryResponse,
+  ExerciseDistanceUnit,
   ExerciseLoadConvention,
   ExerciseModality,
   ExerciseStatsResponse,
@@ -43,6 +45,7 @@ import type {
   AttachExerciseEntryGpsTrackRequest,
   AttachExerciseEntryLapsRequest,
   CalorieLinkSuggestionsResponse,
+  CreateLoggedWorkoutRequest,
   SetCalorieLinkRequest,
   SetCalorieLinkResponse,
   Pagination,
@@ -342,6 +345,8 @@ export interface CreateExercisePayload {
   health_activity_type?: string;
   /** Silently dropped by servers from before volume counting. */
   load_convention?: ExerciseLoadConvention;
+  /** Own distance unit (#4307); omitted follows the account's. Older servers drop it. */
+  distance_unit?: ExerciseDistanceUnit;
   /** Percentage of body weight moved for bodyweight_reps (#2929). */
   bodyweight_percentage?: number;
   /** Omit when blank — server defaults missing/falsy values to 0. */
@@ -371,6 +376,8 @@ export interface UpdateExercisePayload {
   health_activity_type?: string;
   /** Sent only when the user changes it; changing it also updates the exercise's logged entries. */
   load_convention?: ExerciseLoadConvention;
+  /** A unit sets it, null clears it, omitted preserves it. */
+  distance_unit?: ExerciseDistanceUnit | null;
   calories_per_hour?: number;
   /** Empty string clears, omitted/null preserves (server COALESCEs nulls). */
   description?: string | null;
@@ -449,6 +456,9 @@ export const transformExerciseRow = (
   ...(isExerciseLoadConvention(row.load_convention)
     ? { load_convention: row.load_convention }
     : {}),
+  distance_unit: isExerciseDistanceUnit(row.distance_unit)
+    ? row.distance_unit
+    : null,
   equipment: parseJsonArray(row.equipment),
   primary_muscles: parseJsonArray(row.primary_muscles),
   secondary_muscles: parseJsonArray(row.secondary_muscles),
@@ -577,6 +587,20 @@ export const createWorkout = async (
     ...(options?.serverConfig != null
       ? { serverConfig: options.serverConfig }
       : {}),
+  });
+};
+
+/** Logs exercises against a synced workout and links the two. */
+export const addLoggedWorkout = async (
+  entryId: string,
+  payload: CreateLoggedWorkoutRequest
+): Promise<PresetSessionResponse> => {
+  return apiFetch<PresetSessionResponse>({
+    endpoint: `/api/exercise-entries/${encodeURIComponent(entryId)}/logged-workout`,
+    serviceName: 'Exercise API',
+    operation: 'add exercises to synced workout',
+    method: 'POST',
+    body: payload,
   });
 };
 

@@ -53,6 +53,16 @@ jest.mock('../../src/hooks/useDeleteFoodEntryMeal', () => ({
   useDeleteFoodEntryMeal: jest.fn(),
 }));
 
+const mockUseTemplateMeal = jest.fn(
+  (): { meal: unknown; isLoading?: boolean } => ({
+    meal: null,
+    isLoading: false,
+  })
+);
+jest.mock('../../src/hooks/useMeals', () => ({
+  useMeal: () => mockUseTemplateMeal(),
+}));
+
 jest.mock('../../src/hooks', () => ({
   useMealTypes: jest.fn(),
   usePreferences: jest.fn(() => ({
@@ -128,7 +138,11 @@ jest.mock('../../src/components/FormInput', () => {
     default: React.forwardRef((props: any, ref: any) => (
       <TextInput
         ref={ref}
-        testID="meal-name-input"
+        testID={
+          props.testID ??
+          (props.placeholder === 'Meal name' ? 'meal-name-input' : undefined)
+        }
+        accessibilityLabel={props.accessibilityLabel}
         value={props.value}
         onChangeText={props.onChangeText}
         placeholder={props.placeholder}
@@ -741,5 +755,589 @@ describe('EditLoggedMealScreen', () => {
     // is the consumed total (200). The card must show 200, not the base 165.
     const screen = renderScreen();
     expect(screen.getByText('200 calories')).toBeTruthy();
+  });
+
+  it('switches a logged serving meal to grams with auto-summed batch weight and saves unit and entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 2,
+      foods: [
+        { ...chicken, quantity: 400, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    const batchInput = screen.getByLabelText('Total dish weight (g)');
+    expect(batchInput.props.value).toBe('600');
+    expect(screen.getByTestId('quantity-input').props.value).toBe('300');
+
+    fireEvent.changeText(screen.getByTestId('quantity-input'), '157');
+    pressAction(screen, navigation, 'Save');
+
+    const payload = mockUpdateMeal.mock.calls[0][0];
+    expect(payload).toEqual(
+      expect.objectContaining({
+        unit: 'g',
+        quantity: 157,
+        entry_total_servings: 600,
+      })
+    );
+  });
+
+  it('restores the exact gram portion after switching g -> serving -> g', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      foods: [
+        { ...chicken, quantity: 500, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('2');
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '700'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('350');
+  });
+
+  it('uses the entry snapshotted yield when returning to the original unit after template yield changed', () => {
+    // Template was later edited to 2 servings, while the diary entry still has
+    // its snapshotted 4-serving yield.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      foods: [
+        { ...chicken, quantity: 500, unit: 'g' },
+        { ...rice, quantity: 200, unit: 'g' },
+      ],
+    });
+
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('175');
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+  });
+
+  it('preserves legacy_serving_unit_math in both conversion directions and preview', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('500');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+  });
+
+  it('keeps historical weight entries with null entry_total_servings editable for metadata changes', () => {
+    mockUseTemplateMeal.mockReturnValue({ meal: undefined });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: null,
+      unit: 'g',
+      quantity: 250,
+      entry_total_servings: null,
+    });
+
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('meal-name-input'), 'Renamed');
+    pressAction(screen, navigation, 'Save');
+
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed',
+        unit: 'g',
+        quantity: 250,
+        entry_total_servings: null,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('preserves legacy_serving_unit_math when reopening a legacy entry saved in grams and switching back to servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 500,
+      entry_total_servings: 500,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+    expect(screen.getByText('1000 calories')).toBeTruthy();
+
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: 'serving',
+        quantity: 1,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('does not apply legacy denominator-one scaling to template-less entries with null entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({ meal: undefined });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: null,
+      unit: 'serving',
+      quantity: 2,
+      entry_total_servings: null,
+      legacy_serving_unit_math: true,
+      calories: 1000,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('500');
+  });
+
+  it('retains an explicit ingredient-sum reset across g -> serving -> g round trips', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      foods: [{ ...chicken, quantity: 500, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByText('Use ingredient sum (500 g)'));
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '500'
+    );
+    expect(screen.getByTestId('quantity-input').props.value).toBe('350');
+  });
+
+  it('snapshots the destination serving total when converting from grams so a later template refetch does not alter the portion', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 350,
+      entry_total_servings: 700,
+      calories: 500,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+        { ...rice, quantity: 200, unit: 'g', serving_size: 100, calories: 0 },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('2');
+
+    // Simulate a late template refetch changing the template yield from 4 to 2.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('500 calories')).toBeTruthy();
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        unit: 'serving',
+        quantity: 2,
+        entry_total_servings: 4,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('rejects non-finite batch weights so Save stays disabled instead of sending null entry_total_servings', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'g',
+      quantity: 250,
+      entry_total_servings: 500,
+    });
+
+    const screen = renderScreen();
+    fireEvent.changeText(
+      screen.getByLabelText('Total dish weight (g)'),
+      '9'.repeat(310)
+    );
+
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original logged unit available after switching to grams when the template unit changed', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'piece',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+
+    expect(screen.getByTestId('mealtype-serving')).toBeTruthy();
+    expect(screen.getByTestId('mealtype-piece')).toBeTruthy();
+  });
+
+  it('defers unit switching while a linked non-legacy entry without stored yield is still loading its template', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: undefined,
+      isLoading: true,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    const trigger = screen.getByLabelText('Select Unit');
+    expect(trigger.props.accessibilityState?.disabled).toBe(true);
+
+    // Trying to switch while template yield is still loading must be ignored.
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+
+    // Once the template resolves (4 servings), switching to grams converts 1/4 of 400g = 100g.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(
+      screen.getByLabelText('Select Unit').props.accessibilityState?.disabled
+    ).toBe(false);
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
+  });
+
+  it('keeps unit conversion disabled after a template lookup fails while still allowing independent edits', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: undefined,
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    expect(
+      screen.getByLabelText('Select Unit').props.accessibilityState?.disabled
+    ).toBe(true);
+
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('1');
+
+    fireEvent.changeText(screen.getByTestId('meal-name-input'), 'Renamed');
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Renamed',
+        unit: 'serving',
+        quantity: 1,
+      }),
+      expect.anything()
+    );
+  });
+
+  it('blocks switching from grams back to servings when the batch weight is empty', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: 4,
+      foods: [{ ...chicken, quantity: 400, unit: 'g' }],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
+
+    // Clear the batch weight, then try switching back to serving.
+    fireEvent.changeText(screen.getByLabelText('Total dish weight (g)'), '');
+    fireEvent.press(screen.getByTestId('mealtype-serving'));
+
+    // Unit and quantity remain unchanged instead of inflating to 100 servings.
+    expect(screen.getByLabelText('Total dish weight (g)')).toBeTruthy();
+    expect(screen.getByTestId('quantity-input').props.value).toBe('100');
+    pressAction(screen, navigation, 'Save');
+    expect(mockUpdateMeal).not.toHaveBeenCalled();
+  });
+
+  it('snapshots the source yield during serving-to-gram conversion so a later template refetch does not skew preview calories', () => {
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+      },
+      isLoading: false,
+    });
+    mockMeal({
+      ...baseMeal,
+      meal_template_id: 'tpl-1',
+      unit: 'serving',
+      quantity: 1,
+      entry_total_servings: null,
+      legacy_serving_unit_math: false,
+      calories: 250,
+      foods: [
+        {
+          ...chicken,
+          quantity: 500,
+          unit: 'g',
+          serving_size: 100,
+          calories: 200,
+        },
+        { ...rice, quantity: 200, unit: 'g', serving_size: 100, calories: 0 },
+      ],
+    });
+
+    const screen = renderScreen();
+    fireEvent.press(screen.getByTestId('mealtype-g'));
+    expect(screen.getByTestId('quantity-input').props.value).toBe('175');
+    expect(screen.getByLabelText('Total dish weight (g)').props.value).toBe(
+      '700'
+    );
+    expect(screen.getByText('250 calories')).toBeTruthy();
+
+    // Simulate a late template refetch changing yield from 4 to 2.
+    mockUseTemplateMeal.mockReturnValue({
+      meal: {
+        id: 'tpl-1',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 2,
+      },
+      isLoading: false,
+    });
+    screen.rerender(
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <EditLoggedMealScreen
+          navigation={navigation}
+          route={
+            {
+              key: 'k',
+              name: 'EditLoggedMeal',
+              params: { foodEntryMealId: 'fem-1' },
+            } as RootStackScreenProps<'EditLoggedMeal'>['route']
+          }
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('250 calories')).toBeTruthy();
   });
 });

@@ -31,6 +31,8 @@ export const SettingsRowGroup: React.FC<SettingsRowGroupProps> = ({
   className = '',
 }) => {
   const items = React.Children.toArray(children).filter(Boolean);
+  // A titled group whose rows are all hidden leaves its heading out too.
+  if (items.length === 0) return null;
   return (
     <SettingsRowGroupContext.Provider value={{ grouped: true }}>
       <View

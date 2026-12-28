@@ -338,6 +338,7 @@ describe('globalSettingsRepository', () => {
           null,
           null,
           null,
+          null,
         ]
       );
       expect(result).toEqual({

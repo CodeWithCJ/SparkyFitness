@@ -5,6 +5,7 @@ import { canActForUser } from '../../utils/actForUser.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import { ERRORS, isToolErrorText } from './errors.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './ownAccountOnlyTools.js';
+import { noteAccountAccess } from '../../services/accountEventService.js';
 
 /** Someone who gave the signed-in person access to their account. */
 export interface FamilyMember {
@@ -253,6 +254,8 @@ export function offerFamilyMembers(
         try {
           if (!(await canActForUser(id, actorUserId)))
             return ERRORS.NOT_A_FAMILY_MEMBER();
+          // Shows up in the owner's account history (#3006).
+          noteAccountAccess(id, actorUserId);
         } catch (error) {
           log('error', 'Could not check family access for a chat tool:', error);
           return ERRORS.DB_ERROR(error);

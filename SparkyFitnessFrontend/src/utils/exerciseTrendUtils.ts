@@ -2,6 +2,7 @@ import {
   effectiveLoadKg,
   countedTrendSets,
   exerciseTrendEntryValueKg,
+  isPlannedProgressEntry,
   resolveExerciseModality,
   type ExerciseProgressResponse,
 } from '@workspace/shared';
@@ -196,6 +197,7 @@ export const calculateEstimated1RMTrendData = (
   aggregationLevel: string = 'daily'
 ) => {
   const formatStr = getTrendDateFormat(aggregationLevel);
+  // A period with only long sets has no estimate, so it is left off the chart.
   return Object.values(exerciseProgressData)
     .flat()
     .filter(hasCountedSets)
@@ -242,6 +244,9 @@ export const calculateEstimated1RMTrendData = (
         estimated1RM: number;
         comparisonEstimated1RM: number;
       }[]
+    )
+    .filter(
+      (point) => point.estimated1RM > 0 || point.comparisonEstimated1RM > 0
     )
     .sort((a, b) => a.bucketDate.localeCompare(b.bucketDate));
 };
@@ -295,37 +300,67 @@ export const calculateTimeUnderTensionData = (
   }));
 };
 
-export const extractTelemetryActivityEntries = (
+/** Whether an entry has anything for a workout card to show. */
+const hasLoggedDetails = (entry: ExerciseProgressResponse): boolean =>
+  entry.has_telemetry === true ||
+  entry.sets.length > 0 ||
+  (entry.duration_minutes ?? 0) > 0 ||
+  (entry.distance ?? 0) > 0 ||
+  (entry.calories_burned ?? 0) > 0;
+
+/**
+ * One entry per workout for the activity list, newest first: every logged or
+ * synced workout, with or without a recording. A grouped session is one
+ * workout, and so are the two copies of a linked one. The entry that stands
+ * for a workout is the one with a recording (`has_telemetry`, whatever the
+ * source; the linked copy whose route is shown when both have one), else one with sets, else the first. Plan rows nobody started and
+ * the daily Active Calories total are not workouts. `matches` keeps a workout
+ * when any of its entries passes.
+ */
+export const extractWorkoutActivityEntries = (
   exerciseProgressData: Record<string, ExerciseProgressResponse[]>,
   selectedExercise: string,
-  parseISO: (dateString: string) => Date
+  parseISO: (dateString: string) => Date,
+  matches: (entry: ExerciseProgressResponse) => boolean = () => true
 ) => {
-  const allTelemetryActivityEntries: ExerciseProgressResponse[] = [];
-  const seenCardIds = new Set<string>();
+  const rows =
+    selectedExercise === 'All'
+      ? Object.values(exerciseProgressData).flat()
+      : (exerciseProgressData[selectedExercise] ?? []);
 
-  // The server sets has_telemetry from the data the card draws (route, laps,
-  // time in zone), whatever the source, so a new provider needs no change
-  // here. An absent flag (an older server) shows nothing rather than an empty
-  // card for every workout.
-  const processEntry = (entry: ExerciseProgressResponse) => {
-    if (!entry.exercise_entry_id || entry.has_telemetry !== true) return;
-    // One card per grouped workout: its entries share the session's data.
-    const cardId = entry.exercise_preset_entry_id ?? entry.exercise_entry_id;
-    if (seenCardIds.has(cardId)) return;
-    seenCardIds.add(cardId);
-    allTelemetryActivityEntries.push(entry);
-  };
-
-  if (selectedExercise === 'All') {
-    Object.values(exerciseProgressData).forEach((dataArray) => {
-      dataArray.forEach(processEntry);
-    });
-  } else if (selectedExercise && exerciseProgressData[selectedExercise]) {
-    exerciseProgressData[selectedExercise].forEach(processEntry);
+  const workouts = new Map<string, ExerciseProgressResponse[]>();
+  for (const entry of rows) {
+    if (
+      !entry.exercise_entry_id ||
+      entry.exercise_name === 'Active Calories' ||
+      !hasLoggedDetails(entry) ||
+      (entry.has_telemetry !== true && isPlannedProgressEntry(entry))
+    ) {
+      continue;
+    }
+    const workoutId =
+      entry.calorie_link_id ??
+      entry.exercise_preset_entry_id ??
+      entry.exercise_entry_id;
+    const entries = workouts.get(workoutId);
+    if (entries) entries.push(entry);
+    else workouts.set(workoutId, [entry]);
   }
 
-  return allTelemetryActivityEntries.sort(
-    (a, b) =>
-      parseISO(b.entry_date).getTime() - parseISO(a.entry_date).getTime()
-  );
+  return Array.from(workouts.values())
+    .filter((entries) => entries.some(matches))
+    .flatMap(
+      (entries) =>
+        entries.find(
+          (entry) => entry.has_telemetry === true && entry.supplies_route
+        ) ??
+        entries.find((entry) => entry.has_telemetry === true) ??
+        entries.find((entry) => entry.sets.length > 0) ??
+        entries[0] ??
+        []
+    )
+    .sort(
+      (a, b) =>
+        parseISO(b.entry_date).getTime() - parseISO(a.entry_date).getTime()
+    );
 };

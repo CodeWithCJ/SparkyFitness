@@ -28,6 +28,12 @@ on:
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
       - ".github/workflows/pr-review-activity.yml"
+      - ".github/workflows/zizmor.yml"
+      - ".github/scripts/zizmor.test.cjs"
+      - ".github/workflows/helm-release.yml"
+      - ".github/workflows/helm-chart-version.yml"
+      - ".github/workflows/release-published-notifier.yml"
+      - ".github/workflows/umbrel-app-update.yml"
       - ".github/workflows/pr-validation-tests.yml"
   push:
     branches: [main]
@@ -55,6 +61,12 @@ on:
       - ".github/workflows/pr-commands.yml"
       - ".github/workflows/pr-followup.yml"
       - ".github/workflows/pr-review-activity.yml"
+      - ".github/workflows/zizmor.yml"
+      - ".github/scripts/zizmor.test.cjs"
+      - ".github/workflows/helm-release.yml"
+      - ".github/workflows/helm-chart-version.yml"
+      - ".github/workflows/release-published-notifier.yml"
+      - ".github/workflows/umbrel-app-update.yml"
       - ".github/workflows/pr-validation-tests.yml"
 
 permissions:
@@ -66,9 +78,10 @@ concurrency:
 
 jobs:
   test:
+    name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
@@ -76,4 +89,14 @@ jobs:
         with:
           node-version: "26"
       - run: pnpm install --filter . --frozen-lockfile --ignore-scripts
-      - run: node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs
+
+      - name: Install Zizmor
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz -o zizmor.tar.gz
+          echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tar.gz' | sha256sum --check
+          tar -xzf zizmor.tar.gz zizmor
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - run: node --test .github/scripts/check-release-version.test.cjs .github/scripts/pr-validation.test.cjs .github/scripts/pr-commands.test.cjs .github/scripts/pr-followup.test.cjs .github/scripts/automation-allowlist.test.cjs .github/scripts/strip-invalid-plurals.test.cjs .github/scripts/zizmor.test.cjs
