@@ -11727,7 +11727,7 @@
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
       "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
-      "workoutRide": "Ride {{number}} · {{total}} min, {{effort}} min of riding"
+      "workoutRide": "Ride {{number}} · {{total}} min"
     }
   },
   "speechVoice": {

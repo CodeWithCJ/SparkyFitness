@@ -63,9 +63,7 @@ const RunProgramWeekPreview: React.FC<Props> = ({ program, testID }) => {
                       ? t('runPrograms.browse.workoutRide', {
                           number: formatLocalizedNumber(workout.day + 1),
                           total: formatLocalizedNumber(totalMinutes),
-                          effort: formatLocalizedNumber(effortMinutes),
-                          defaultValue:
-                            'Ride {{number}} · {{total}} min, {{effort}} min of riding',
+                          defaultValue: 'Ride {{number}} · {{total}} min',
                         })
                       : program.activity === 'walk'
                         ? t('runPrograms.browse.workoutWalk', {

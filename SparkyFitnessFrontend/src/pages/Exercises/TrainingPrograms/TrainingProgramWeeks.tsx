@@ -61,11 +61,10 @@ const TrainingProgramWeeks = ({ program }: TrainingProgramWeeksProps) => {
                       {program.activity === 'ride'
                         ? t(
                             'trainingPrograms.picker.workoutRide',
-                            'Ride {{number}} · {{total}} min, {{effort}} min of riding',
+                            'Ride {{number}} · {{total}} min',
                             {
                               number: workout.day + 1,
                               total: totalMinutes,
-                              effort: effortMinutes,
                             }
                           )
                         : program.activity === 'walk'

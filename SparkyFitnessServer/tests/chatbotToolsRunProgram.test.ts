@@ -126,6 +126,20 @@ describe('sparky_manage_run_program', () => {
     expect(text).toContain('Repeating week 2.');
   });
 
+  it('describes a ride program as rides, not runs', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(
+      program({
+        program_id: 'startRiding',
+        workouts: findProgram('startRiding')!.workouts,
+        next_index: 0,
+      })
+    );
+    const text = await run({ action: 'get_run_program' });
+    expect(text).toContain('week 1, ride 1:');
+    expect(text).toContain('min main set');
+    expect(text).not.toContain('min of running');
+  });
+
   it('asks for confirmation and changes nothing without it', async () => {
     vi.mocked(getRunProgram).mockResolvedValue(program());
     const text = await run({
