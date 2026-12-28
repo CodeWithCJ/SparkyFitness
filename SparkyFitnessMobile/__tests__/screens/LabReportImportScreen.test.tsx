@@ -522,6 +522,45 @@ describe('LabReportImportScreen', () => {
     });
   });
 
+  it('includes the other duplicate once the first is moved to another marker', async () => {
+    jest.mocked(useScanLabReport).mockReturnValue({
+      mutateAsync: jest.fn().mockResolvedValue({
+        report: {
+          ...scanned.report,
+          results: [scanned.report.results[0], scanned.report.results[0]],
+        },
+      }),
+      isPending: false,
+      isError: false,
+      reset: jest.fn(),
+    } as never);
+    const utils = await openReview();
+
+    utils.rerender(
+      <LabReportImportScreen
+        navigation={navigation}
+        route={
+          {
+            params: {
+              rowEdit: {
+                key: '0',
+                edit: { marker: { kind: 'custom', name: 'LDL direct' } },
+                value: '130',
+              },
+            },
+          } as never
+        }
+      />
+    );
+    fireEvent.press(utils.getByText('save-bar'));
+
+    await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
+    expect(importAsync.mock.calls[0][0].results).toEqual([
+      expect.objectContaining({ marker_name: 'LDL direct' }),
+      expect.objectContaining({ marker_key: 'ldl' }),
+    ]);
+  });
+
   it('keeps a row the person left out out after correcting it', async () => {
     const utils = await openReview();
     fireEvent(

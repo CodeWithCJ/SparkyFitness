@@ -111,6 +111,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const importReport = useImportLabReport();
 
   const [report, setReport] = useState<ScannedReport | null>(null);
+  // Rows the person unticked. A blocked row is left out until a correction
+  // unblocks it, its own or another row's, and then counts again.
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [pickMessage, setPickMessage] = useState<string | null>(null);
   // Typed corrections to a scanned value, by row key.
@@ -141,15 +143,6 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     if (rowEdit && !report?.locked && !importReport.isPending) {
       setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
       setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
-      // A row that was blocked is included once it has been corrected; one
-      // the person left out stays out.
-      if (rows.find((r) => r.key === rowEdit.key)?.blocked) {
-        setExcluded((prev) => {
-          const next = new Set(prev);
-          next.delete(rowEdit.key);
-          return next;
-        });
-      }
     }
   }
 
@@ -221,8 +214,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         document: picked.document,
         mimeType: picked.mimeType,
       });
-      const rows = planLabImport(response.report.results, markers, labels, sex);
-      setExcluded(new Set(rows.filter((r) => r.blocked).map((r) => r.key)));
+      setExcluded(new Set());
       setValueEdits({});
       setEdits({});
       setReport({

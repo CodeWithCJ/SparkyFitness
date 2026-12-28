@@ -833,6 +833,34 @@ describe('LabImportDialog', () => {
     ).toBeEnabled();
   });
 
+  it('includes the other duplicate once the first is moved to another marker', async () => {
+    api.scanLabReport.mockResolvedValue(scanResponse);
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    // The first HbA1c row is moved; the second, blocked, one is unblocked.
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Edit HbA1c' }))[0]!
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.change(screen.getByLabelText('Search markers'), {
+      target: { value: 'HbA1c (lab 2)' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Add "HbA1c (lab 2)" as a new marker',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      screen.queryByText('Already included from this report.')
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save 4 results' })
+    ).toBeEnabled();
+  });
+
   it('changes the value of a row with an open form only in that form', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();

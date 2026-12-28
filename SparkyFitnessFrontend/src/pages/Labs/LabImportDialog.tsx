@@ -81,7 +81,9 @@ const LabImportDialog = ({
       results ? planLabImport(results, markers, labels, sex, edits) : null,
     [results, markers, labels, sex, edits]
   );
-  const [included, setIncluded] = useState<Record<string, boolean>>({});
+  // Rows the person unticked. A blocked row is left out until a correction
+  // unblocks it, its own or another row's, and then counts again.
+  const [leftOut, setLeftOut] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [labName, setLabName] = useState('');
   const [date, setDate] = useState(todayInZone(timezone));
@@ -110,7 +112,7 @@ const LabImportDialog = ({
     setResults(null);
     setEdits({});
     setEditing(null);
-    setIncluded({});
+    setLeftOut({});
     setValues({});
     setLabName('');
     setFileError(null);
@@ -179,9 +181,7 @@ const LabImportDialog = ({
       // crypto it is not a UUID, and the import is sent without a key.
       const key = generateClientId();
       setRequestId(UUID_PATTERN.test(key) ? key : null);
-      setIncluded(
-        Object.fromEntries(planned.map((r) => [r.key, r.blocked === null]))
-      );
+      setLeftOut({});
       setValues(
         Object.fromEntries(
           planned.map((r) => [r.key, labNumber(r.result.value)])
@@ -206,7 +206,7 @@ const LabImportDialog = ({
   };
 
   const chosen = (rows ?? []).filter(
-    (row) => included[row.key] && row.blocked === null
+    (row) => !leftOut[row.key] && row.blocked === null
   );
   // An untouched row keeps the scanned number exactly; an edited one is parsed.
   const parsed = Object.fromEntries(
@@ -359,12 +359,12 @@ const LabImportDialog = ({
                   className="flex flex-wrap items-center gap-3 p-3"
                 >
                   <Checkbox
-                    checked={!!included[row.key] && row.blocked === null}
+                    checked={!leftOut[row.key] && row.blocked === null}
                     disabled={frozen || row.blocked !== null}
                     onCheckedChange={(on) =>
-                      setIncluded((prev) => ({
+                      setLeftOut((prev) => ({
                         ...prev,
-                        [row.key]: on === true,
+                        [row.key]: on !== true,
                       }))
                     }
                     aria-label={t(
@@ -469,11 +469,6 @@ const LabImportDialog = ({
                       onApply={(edit, value) => {
                         setEdits((prev) => ({ ...prev, [row.key]: edit }));
                         setValues((prev) => ({ ...prev, [row.key]: value }));
-                        // A row that was blocked is included once corrected;
-                        // one the person left out stays out.
-                        if (row.blocked !== null) {
-                          setIncluded((prev) => ({ ...prev, [row.key]: true }));
-                        }
                         setEditing(null);
                       }}
                     />
