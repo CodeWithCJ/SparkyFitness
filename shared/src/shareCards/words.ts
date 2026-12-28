@@ -1,0 +1,47 @@
+/** Every word on a card. Each app fills this from its own translations. */
+export interface ShareCardWords {
+  time: string;
+  volume: string;
+  records: string;
+  calories: string;
+  heartRate: string;
+  distance: string;
+  pace: string;
+  climb: string;
+  protein: string;
+  carbs: string;
+  fat: string;
+  steps: string;
+  exercise: string;
+  recovery: string;
+  sleep: string;
+  strain: string;
+  workouts: string;
+  avgProtein: string;
+  weight: string;
+  weightChange: string;
+  currentWeight: string;
+  medication: string;
+  dose: string;
+  daysLogged: string;
+  daysInARow: string;
+  bestStreak: string;
+  streakTitle: string;
+  progressTitle: string;
+  weekNumber: (week: number) => string;
+  sinceStart: string;
+  dayTitle: string;
+  weekTitle: string;
+  recordTitle: string;
+  previousBest: string;
+  oneRepMax: string;
+  bodyWeightRatio: string;
+  yearTitle: (year: number) => string;
+  yearSubtitle: string;
+  lifted: string;
+  covered: string;
+  topExercise: string;
+  photosTitle: (weeks: number) => string;
+  setsCount: (sets: number) => string;
+  minutes: (minutes: number) => string;
+}

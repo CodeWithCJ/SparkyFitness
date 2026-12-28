@@ -6,7 +6,8 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import ShareToSocialRow from '../components/social/ShareToSocialRow';
+import { getAppLocale } from '../localization';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 import { getLocalizedMealLabel } from '../constants/meals';
 import { View, Text, TouchableOpacity, ScrollView } from 'react-native';
@@ -49,7 +50,7 @@ import { useFoodEntryMealDetails } from '../hooks/useFoodEntryMealDetails';
 import { useUpdateFoodEntryMeal } from '../hooks/useUpdateFoodEntryMeal';
 import { useDeleteFoodEntryMeal } from '../hooks/useDeleteFoodEntryMeal';
 import { consumePendingMealIngredientSelection } from '../services/mealBuilderSelection';
-import { formatDateLabel, normalizeDate } from '../utils/dateUtils';
+import { formatDate, formatDateLabel, normalizeDate } from '../utils/dateUtils';
 import { getFoodEntryMealTypeLabel } from '../utils/mealNutrition';
 import { buildMealIngredientDraftFromEntryMealFood } from '../utils/mealBuilderDraft';
 import {
@@ -805,7 +806,24 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
 
         {/* The post is built from what is saved, not from unsaved edits. */}
         {meal && !dirty ? (
-          <ShareToSocialRow kind="meal" id={meal.id} label={meal.name} />
+          <ShareRow
+            request={{
+              kind: 'meal',
+              social: { kind: 'meal', id: meal.id, label: meal.name },
+              name: meal.name,
+              subtitle: formatDate(meal.entry_date, getAppLocale()),
+              nutrition: {
+                calories: meal.calories,
+                protein: meal.protein,
+                carbs: meal.carbs,
+                fat: meal.fat,
+              },
+              items: meal.foods.map((food) => ({
+                name: food.food_name ?? '',
+                amount: `${food.quantity} ${food.unit}`,
+              })),
+            }}
+          />
         ) : null}
 
         {/* Delete meal */}

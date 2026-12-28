@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildCardioCard,
+  buildMealCard,
+  buildProgressCard,
+  buildStrengthCard,
+  initialShareChoices,
+  longestLoggingStreak,
+  rememberableShareChoices,
+  renderShareCardSvg,
+  shareCardToText,
+  shareRoute,
+  SHARE_CARD_BACKGROUNDS,
+  SHARE_CARD_SIZES,
+  type ShareCardSize,
+  type ShareCardWords,
+  type ShareContext,
+} from '@workspace/shared';
+
+// Every word is its own key, so a test can see which label was drawn.
+const words = new Proxy(
+  {},
+  {
+    get: (_, key: string) =>
+      [
+        'weekNumber',
+        'yearTitle',
+        'photosTitle',
+        'setsCount',
+        'minutes',
+      ].includes(key)
+        ? (n: number) => `${key}:${n}`
+        : key,
+  }
+) as ShareCardWords;
+
+const context = (on: ShareContext['on']): ShareContext => ({
+  on,
+  words,
+  units: { weight: 'lbs', distance: 'miles', energy: 'kcal', locale: 'en-US' },
+});
+
+const progressInput = {
+  weights: [
+    { date: '2026-09-01', weightKg: 100 },
+    { date: '2026-12-01', weightKg: 90 },
+  ],
+  today: '2026-12-01',
+  period: 'all' as const,
+  formatDay: (day: string) => day,
+  medication: { name: 'Zepbound', dose: '5 mg', startDate: '2026-09-01' },
+  streakDays: 12,
+};
+
+describe('share cards', () => {
+  it('leaves private details off the progress card and its text by default', () => {
+    const card = buildProgressCard(
+      progressInput,
+      context(initialShareChoices('progress'))
+    );
+    const everything =
+      renderShareCardSvg(card, { size: 'post', background: 'dark' }) +
+      shareCardToText(card);
+    expect(everything).not.toContain('Zepbound');
+    expect(everything).not.toContain('5 mg');
+    // 90 kg, the current weight, in pounds.
+    expect(everything).not.toContain('198');
+    // The change is what is shown: 10 kg is 22 lb.
+    expect(everything).toContain('22');
+  });
+
+  it('shows private details once they are turned on', () => {
+    const card = buildProgressCard(
+      progressInput,
+      context({
+        ...initialShareChoices('progress'),
+        weight: true,
+        medication: true,
+        dose: true,
+      })
+    );
+    const text = shareCardToText(card);
+    expect(text).toContain('Zepbound');
+    expect(text).toContain('5 mg');
+    expect(text).toContain('198');
+  });
+
+  it('never remembers a private switch', () => {
+    const remembered = rememberableShareChoices('progress', {
+      trend: false,
+      weight: true,
+      medication: true,
+    });
+    expect(remembered).toEqual({ trend: false });
+    expect(
+      initialShareChoices('progress', { trend: false, weight: true })
+    ).toMatchObject({ trend: false, weight: false });
+  });
+
+  it('hides missing data instead of showing zero', () => {
+    const card = buildCardioCard(
+      { name: 'Walk', date: '1 Dec', distanceKm: null, durationMinutes: null },
+      context(initialShareChoices('cardio'))
+    );
+    expect(card.hero).toBeUndefined();
+    expect(card.stats ?? []).toEqual([]);
+  });
+
+  it('cuts both ends off a route unless asked not to', () => {
+    // About 1.1 km due north, one point every 11 m.
+    const points = Array.from({ length: 101 }, (_, i) => ({
+      lat: 51 + i * 0.0001,
+      lon: 0,
+    }));
+    const trimmed = shareRoute(points, true);
+    expect(trimmed[0]!.lat).toBeGreaterThan(51.0017);
+    expect(trimmed.at(-1)!.lat).toBeLessThan(51.0083);
+    expect(shareRoute(points, false)).toHaveLength(101);
+  });
+
+  it('escapes names that come from other people', () => {
+    const card = buildMealCard(
+      {
+        name: '<script>&"Soup"',
+        subtitle: 'Lunch',
+        calories: 100,
+        items: [{ name: '</text><image href="x">', amount: '1 g' }],
+      },
+      context(initialShareChoices('meal'))
+    );
+    const svg = renderShareCardSvg(card, {
+      size: 'square',
+      background: 'light',
+    });
+    expect(svg).not.toContain('<script>');
+    expect(svg).not.toContain('<image href="x">');
+  });
+
+  it('draws every size and background at its own dimensions', () => {
+    const card = buildStrengthCard(
+      {
+        name: 'A very long workout name '.repeat(10),
+        date: '1 Dec',
+        exercises: Array.from({ length: 20 }, (_, i) => ({
+          name: `Exercise ${i}`,
+          sets: [{ weight: 100, reps: 5 }],
+        })),
+      },
+      context(initialShareChoices('strength'))
+    );
+    for (const size of Object.keys(SHARE_CARD_SIZES) as ShareCardSize[]) {
+      for (const background of SHARE_CARD_BACKGROUNDS) {
+        const svg = renderShareCardSvg(card, { size, background });
+        expect(svg).toContain(`width="${SHARE_CARD_SIZES[size].width}"`);
+        expect(svg).not.toContain('NaN');
+      }
+    }
+  });
+
+  it('keeps every shown number on a short card', () => {
+    const card = buildProgressCard(
+      progressInput,
+      context({
+        trend: true,
+        streak: true,
+        weight: true,
+        medication: true,
+        dose: true,
+      })
+    );
+    for (const size of ['wide', 'square'] as const) {
+      const svg = renderShareCardSvg(card, { size, background: 'dark' });
+      expect(svg).toContain('Zepbound');
+      expect(svg).toContain('5 mg');
+      expect(svg).toContain('scale(');
+    }
+  });
+
+  it('uses the chosen color with text that can be read on it', () => {
+    const card = buildProgressCard(progressInput, context({}));
+    const draw = (color: string) =>
+      renderShareCardSvg(card, { size: 'post', background: 'color', color });
+    expect(draw('#FFCC00')).toContain('fill="#FFCC00"');
+    expect(draw('#FFCC00')).toContain('fill="#111a2e"');
+    expect(draw('#111111')).toContain('fill="#ffffff"');
+    // Anything that is not a color never reaches the SVG.
+    expect(draw('"/><script>')).not.toContain('script');
+  });
+
+  it('counts the longest run of logged days', () => {
+    expect(
+      longestLoggingStreak(
+        ['2026-12-10', '2026-12-05', '2026-12-04', '2026-12-03'],
+        '2026-12-10'
+      )
+    ).toBe(3);
+    expect(longestLoggingStreak([], '2026-12-10')).toBe(0);
+  });
+});

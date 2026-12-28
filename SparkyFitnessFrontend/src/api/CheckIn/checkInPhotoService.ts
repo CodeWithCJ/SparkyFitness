@@ -82,3 +82,12 @@ export const deleteCheckInPhoto = async (id: string): Promise<void> => {
     method: 'DELETE',
   });
 };
+
+/** The bytes of one progress photo, for drawing it onto a share card. */
+export const fetchCheckInPhotoBlob = async (id: string): Promise<Blob> => {
+  const response = await fetch(checkInPhotoFileUrl(id), {
+    credentials: 'include',
+  });
+  if (!response.ok) throw new Error('Could not read the photo');
+  return response.blob();
+};
