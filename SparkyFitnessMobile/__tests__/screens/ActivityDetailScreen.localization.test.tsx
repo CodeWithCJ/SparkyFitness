@@ -85,7 +85,21 @@ jest.mock('../../src/components/WorkoutNotesCard', () => {
     ),
   };
 });
-jest.mock('../../src/components/LinkSyncedWorkoutSheet', () => () => null);
+let mockLinkSheetProps: {
+  onSavingChange: (saving: boolean) => void;
+  onLinkChange: (
+    resolution: string | null,
+    applied: Record<string, number | null>,
+    role: 'primary' | null
+  ) => void;
+};
+jest.mock(
+  '../../src/components/LinkSyncedWorkoutSheet',
+  () => (props: typeof mockLinkSheetProps) => {
+    mockLinkSheetProps = props;
+    return null;
+  }
+);
 jest.mock('../../src/components/CalendarSheet', () => {
   const ReactModule = require('react');
   const MockCalendar = ReactModule.forwardRef(() => null);
@@ -261,6 +275,31 @@ describe('ActivityDetailScreen localization', () => {
   it('keeps the inline notes for a workout logged in the app', () => {
     const screen = renderScreen();
     expect(screen.queryByTestId('workout-notes-card')).toBeNull();
+  });
+
+  it('holds Edit back until an unlink has updated the counted calories', () => {
+    const screen = renderScreen({
+      ...session,
+      calorie_link_resolution: 'synced',
+      calories_applied: 0,
+    });
+
+    act(() => mockLinkSheetProps.onSavingChange(true));
+    expect(screen.queryByText('Edit')).toBeNull();
+
+    act(() => {
+      mockLinkSheetProps.onLinkChange(null, {}, null);
+      mockLinkSheetProps.onSavingChange(false);
+    });
+    fireEvent.press(screen.getByText('Edit'));
+    const { populate } = mockForm.mock.results.at(-1)!.value;
+    expect(populate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        calorie_link_resolution: null,
+        calories_applied: null,
+      }),
+      'km'
+    );
   });
 
   it('covers empty-note fallback, literal notes, and localized delete states', async () => {

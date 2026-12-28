@@ -1,9 +1,7 @@
 import type {
   CalendarWeekTotals,
-  CompletedItem,
   LoadBySport,
   LoadSportGroup,
-  PlannedItem,
   PlannedStatus,
   TrainingCalendarResponse,
 } from '@workspace/shared';
@@ -70,27 +68,6 @@ export function weekDays(day: string, firstDayOfWeek: number): string[] {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 }
 
-export interface DayItems {
-  planned: PlannedItem[];
-  completed: CompletedItem[];
-}
-
-export function itemsByDay(
-  data: TrainingCalendarResponse | undefined
-): Map<string, DayItems> {
-  const days = new Map<string, DayItems>();
-  const at = (day: string) => {
-    const found = days.get(day);
-    if (found) return found;
-    const created: DayItems = { planned: [], completed: [] };
-    days.set(day, created);
-    return created;
-  };
-  for (const item of data?.planned ?? []) at(item.day).planned.push(item);
-  for (const item of data?.completed ?? []) at(item.day).completed.push(item);
-  return days;
-}
-
 export interface SportShare {
   sport: LoadSportGroup;
   load: number;
@@ -143,37 +120,6 @@ export const SPORT_ICONS: Record<LoadSportGroup, IconName> = {
   strength: 'exercise-weights',
   other: 'exercise',
 };
-
-export interface DayMark {
-  key: string;
-  sport: LoadSportGroup;
-  /** A planned item's status, or `extra` for work nothing was planned for. */
-  status: PlannedStatus | 'extra';
-}
-
-/** What a day's cell draws: planned items first, then unplanned work. */
-export function dayMarks(items: DayItems): DayMark[] {
-  return [
-    ...items.planned.map((item): DayMark => ({
-      key: item.id,
-      sport: item.sport,
-      status: item.status,
-    })),
-    ...items.completed
-      // A completion that counted for an item planned on another day keeps its
-      // own mark here; it is hidden only when that item is on this same day.
-      .filter(
-        (item) =>
-          item.plannedItemId === null ||
-          !items.planned.some((p) => p.id === item.plannedItemId)
-      )
-      .map((item): DayMark => ({
-        key: item.id,
-        sport: item.sport,
-        status: item.plannedItemId === null ? 'extra' : 'done',
-      })),
-  ];
-}
 
 export interface WeekSummary {
   /** Planned sessions done (or partly done), or every session when none were planned. */

@@ -34,8 +34,8 @@ type VitalFactor = 'hrv' | 'restingHeartRate';
 const VITAL_FACTORS: VitalFactor[] = ['hrv', 'restingHeartRate'];
 
 /**
- * Today's readiness (recovery) and the fitness / fatigue / form numbers, with
- * the last four weeks of form. Readiness comes from the last seven nights of
+ * The 7-night recovery trend and the fitness / fatigue / form numbers, with
+ * the last four weeks of form. The trend uses the last seven nights of
  * HRV and resting heart rate against the person's usual, and recent sleep;
  * form is shown for context and not scored. A guide, not a measurement.
  */
@@ -73,11 +73,16 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{t('fitnessFatigue.title', 'Readiness and Form')}</CardTitle>
+        <CardTitle>
+          {t(
+            'fitnessFatigue.trendTitle',
+            '7-night recovery trend and training form'
+          )}
+        </CardTitle>
         <p className="text-xs text-muted-foreground">
           {t(
-            'fitnessFatigue.subtitleRecovery',
-            'How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.'
+            'fitnessFatigue.trendDescription',
+            'Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual range.'
           )}
         </p>
       </CardHeader>
@@ -88,7 +93,10 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
               {readiness.score === null ? '–' : number(readiness.score)}
             </span>
             <span className="text-sm text-muted-foreground mb-1">
-              {t('fitnessFatigue.outOf', 'readiness out of 100')}
+              {t(
+                'dailyScores.weeklyRecovery.outOf100',
+                'Seven-night score · out of 100'
+              )}
             </span>
           </div>
           <p className={`text-sm ${LEVEL_COLOR[readiness.level]}`}>
@@ -102,12 +110,11 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
                     'fitnessFatigue.level.noVitals',
                     'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.'
                   )
-              : t(`fitnessFatigue.level.${readiness.level}`, {
+              : t(`fitnessFatigue.trendLevel.${readiness.level}`, {
                   defaultValue: {
-                    high: 'Ready for a hard session.',
-                    moderate:
-                      'Fine for a normal session, but not your hardest.',
-                    low: 'Not recovered. An easy day or rest is the better call.',
+                    high: 'High 7-night score',
+                    moderate: 'Moderate 7-night score',
+                    low: 'Low 7-night score',
                   }[readiness.level],
                 })}
           </p>
@@ -115,13 +122,17 @@ const FitnessFatigueCard = ({ data }: FitnessFatigueCardProps) => {
             <p key={warning} className="text-sm text-orange-600">
               {warning === 'respiration'
                 ? t(
-                    'fitnessFatigue.warning.respiration',
-                    "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis."
+                    'fitnessFatigue.trendWarning.respiration',
+                    'Your breathing rate last night was well above your usual. This limits the 7-night score.'
                   )
                 : t(
-                    'fitnessFatigue.warning.skinTemperature',
-                    "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
-                  )}
+                    'fitnessFatigue.trendWarning.skinTemperature',
+                    'Your skin temperature has been well above your usual two nights running. This limits the 7-night score.'
+                  )}{' '}
+              {t(
+                'fitnessFatigue.trendWarningDisclaimer',
+                'It is not a diagnosis.'
+              )}
             </p>
           ))}
           {readiness.overreachingPattern ? (

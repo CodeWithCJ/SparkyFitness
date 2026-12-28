@@ -1,3 +1,5 @@
+import { ShareButton } from '@/components/share/ShareButton';
+import { PhotosShare } from '@/components/share/ProgressShares';
 import { useMemo, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -167,6 +169,28 @@ const CompareContent = ({ days, onLogWeight }: CompareContentProps) => {
               })}
             </span>
           )}
+        </div>
+      )}
+
+      {beforeDay.photos[angle] && afterDay.photos[angle] && (
+        <div className="flex justify-center">
+          <ShareButton withLabel>
+            {(close) => (
+              <PhotosShare
+                onClose={close}
+                before={{
+                  id: beforeDay.photos[angle]!.id,
+                  date: beforeDay.entry_date,
+                  weightKg: beforeDay.weight,
+                }}
+                after={{
+                  id: afterDay.photos[angle]!.id,
+                  date: afterDay.entry_date,
+                  weightKg: afterDay.weight,
+                }}
+              />
+            )}
+          </ShareButton>
         </div>
       )}
 

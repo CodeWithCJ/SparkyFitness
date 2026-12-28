@@ -12,10 +12,15 @@ vi.mock('../models/exercise.js', () => ({
     createExercise: vi.fn().mockResolvedValue({ id: 'exercise-new' }),
   },
 }));
+const { transactionClient } = vi.hoisted(() => ({ transactionClient: {} }));
+vi.mock('../db/clientScope.js', () => ({
+  withTransaction: vi.fn(async (_options, run) => run(transactionClient)),
+}));
 vi.mock('../models/sleepRepository.js', () => ({
   default: {
     upsertSleepEntry: vi.fn().mockResolvedValue({ id: 'sleep-1' }),
     mergeSleepStageEvents: vi.fn().mockResolvedValue([]),
+    rescoreSleepEntry: vi.fn().mockResolvedValue(undefined),
   },
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
@@ -119,8 +124,8 @@ describe('processZeppBridgeRecords', () => {
     );
 
     expect(result.sleepImported).toBe(1);
-    const [, , entry] = vi.mocked(sleepRepository.upsertSleepEntry).mock
-      .calls[0]!;
+    const [, , entry, , client] = vi.mocked(sleepRepository.upsertSleepEntry)
+      .mock.calls[0]!;
     expect(entry).toMatchObject({
       // The wake time's own offset decides the day, not the server's zone.
       entry_date: '2026-11-02',
@@ -137,14 +142,37 @@ describe('processZeppBridgeRecords', () => {
     // night differently replaces the old rows instead of adding to them.
     // 'mystery' is not a stage we know, so it is skipped.
     expect(sleepRepository.mergeSleepStageEvents).toHaveBeenCalledTimes(1);
-    const [, entryId, stages] = vi.mocked(sleepRepository.mergeSleepStageEvents)
-      .mock.calls[0]!;
+    const [, entryId, stages, , stageClient] = vi.mocked(
+      sleepRepository.mergeSleepStageEvents
+    ).mock.calls[0]!;
+    expect(client).toBe(transactionClient);
+    expect(stageClient).toBe(transactionClient);
+    expect(sleepRepository.rescoreSleepEntry).toHaveBeenCalledWith(
+      UID,
+      'sleep-1'
+    );
     expect(entryId).toBe('sleep-1');
     expect(stages).toHaveLength(2);
     expect(stages[1]).toMatchObject({
       stage_type: 'deep',
       duration_in_seconds: 3000,
     });
+  });
+
+  it('does not rescore a sleep session when the phase merge fails', async () => {
+    vi.mocked(sleepRepository.mergeSleepStageEvents).mockRejectedValueOnce(
+      new Error('Sleep stage limit exceeded')
+    );
+
+    const result = await processZeppBridgeRecords(
+      UID,
+      UID,
+      recordsOf(sleep),
+      TZ
+    );
+
+    expect(result).toMatchObject({ sleepImported: 0, sleepFailed: 1 });
+    expect(sleepRepository.rescoreSleepEntry).not.toHaveBeenCalled();
   });
 
   it('skips a sleep session that ends before it starts', async () => {

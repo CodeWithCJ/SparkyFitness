@@ -101,6 +101,8 @@ export interface WorkoutPlanTemplate {
   is_active?: boolean;
   schedule_type?: 'weekly' | 'sequential';
   entry_mode?: 'prompt' | 'prefill';
+  /** Weekdays a sequential plan is trained on, 0 = Sunday. */
+  training_days?: number[];
   created_at?: string;
   updated_at?: string;
   assignments?: WorkoutPlanAssignment[];

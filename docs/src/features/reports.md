@@ -279,6 +279,23 @@ The **Compare** tab answers one question: does one thing go with another? Build 
 
 The answer is a plain sentence, a chart over time and a table of the days behind it, with a note on how sure the answer is. A question about something that is turned off leaves both lists while it is off, and comes back with the feature.
 
+**What affects me** sits above the question. It checks the last 90 days of your own logs and lists up to five things that seem to go with better or worse time asleep, sleep score, overnight HRV, resting heart rate, mood or energy. It shows nothing rather than a weak finding, and these are links, not proof that one causes the other.
+
+![The What affects me card with four findings and the quick log](/screenshots/reports/cards/what-affects-me.png)
+
+| Control | What it does |
+|---|---|
+| A finding | Says what differed, with the days on each side. It opens the same question in Compare. |
+| A routine finding | Opens the average on the days you did it and the days you didn't. |
+| **needs … more days** | Shown when there is nothing to list: what the closest things still need before they can be checked. |
+| **Quick log**: **Today** / **Yesterday** | Picks the day you are answering for. |
+| **Yes** / **No** | Answers a routine due that day. A **No** counts as a day without it. |
+| **Something to track** and **Track** | Adds a daily yes/no [routine](/features/check-in), such as *Sauna*. |
+| **+ Late meal**, **+ Screen in bed**, **+ Nap** | Adds that routine in one tap. |
+| **Back to What affects me** | Shown while a question is open. |
+
+It checks your routines (the 10 you log most), caffeine, alcohol, protein, meditation, training load, workout minutes, steps and bedtime. A routine's due day counts as not done when you answered no, or logged any routine that day; other days are left out. Turned-off features are not checked, and cycle data never is. The quick log is shown only while Routines is on. The AI assistant answers pattern questions from these same findings.
+
 To see what changed around a medication, open the timing menu and choose **Started, changed or stopped** under **Since a medication**:
 
 ![Blood pressure before and since a medication changed](/screenshots/reports/cards/compare-since-medication.png)

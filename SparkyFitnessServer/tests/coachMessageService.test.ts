@@ -72,6 +72,48 @@ describe('composeCoachMessage', () => {
     expect(mocks.dispatchAiRequest).not.toHaveBeenCalled();
   });
 
+  it('asks whether a pattern was mentioned and reports it in any language', async () => {
+    mocks.dispatchAiRequest.mockResolvedValue({
+      ok: true,
+      text: '',
+      json: {
+        message: 'An Tagen mit mehr Koffein schläfst du später ein.',
+        mentioned_pattern: true,
+      },
+    });
+    const result = await composeCoachMessage({
+      ...input,
+      language: 'de',
+      pattern: 'On days with more caffeine, bedtime is later.',
+    });
+    expect(result.mentionedPattern).toBe(true);
+    const call = mocks.dispatchAiRequest.mock.calls[0][0];
+    expect(call.jsonSchema.required).toContain('mentioned_pattern');
+  });
+
+  it('reports a pattern the AI left out, and does not ask without one', async () => {
+    mocks.dispatchAiRequest.mockResolvedValue({
+      ok: true,
+      text: '',
+      json: { message: 'Keep it steady.', mentioned_pattern: false },
+    });
+    const withPattern = await composeCoachMessage({
+      ...input,
+      pattern: 'On days with Walk, mood is better.',
+    });
+    expect(withPattern.mentionedPattern).toBe(false);
+    mocks.dispatchAiRequest.mockClear();
+    mocks.dispatchAiRequest.mockResolvedValue({
+      ok: true,
+      text: '',
+      json: { message: 'Keep it steady.' },
+    });
+    const without = await composeCoachMessage(input);
+    expect(without.mentionedPattern).toBeUndefined();
+    const call = mocks.dispatchAiRequest.mock.calls[0][0];
+    expect(call.jsonSchema.required).toEqual(['message']);
+  });
+
   it('writes the message with the AI and gives it the facts, diet and allergies', async () => {
     mocks.dispatchAiRequest.mockResolvedValue({
       ok: true,

@@ -9,6 +9,10 @@ import type {
 } from '@workspace/shared';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
+import {
+  weeklyRecoveryLevel,
+  weeklyRecoveryWarning,
+} from '../../utils/dailyScoreCopy';
 
 interface FitnessFatigueCardProps {
   data: FitnessFatigueResponse | undefined;
@@ -28,7 +32,7 @@ const LEVEL_COLOR: Record<ReadinessLevel, string> = {
 };
 
 /**
- * Today's readiness (recovery) and the fitness / fatigue / form numbers, with
+ * Seven-night recovery and the fitness / fatigue / form numbers, with
  * the last four weeks of form. Readiness comes from the last seven nights of
  * HRV and resting heart rate against the person's usual, and recent sleep;
  * form is shown for context and not scored. A guide, not a measurement.
@@ -39,29 +43,6 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
   isError,
 }) => {
   const { t } = useTranslation();
-
-  const levelText = (level: ReadinessLevel): string => {
-    switch (level) {
-      case 'high':
-        return t('exerciseStatistics.fitness.level.high', {
-          defaultValue: 'Ready for a hard session.',
-        });
-      case 'moderate':
-        return t('exerciseStatistics.fitness.level.moderate', {
-          defaultValue: 'Fine for a normal session, but not your hardest.',
-        });
-      case 'low':
-        return t('exerciseStatistics.fitness.level.low', {
-          defaultValue:
-            'Not recovered. An easy day or rest is the better call.',
-        });
-      default:
-        return t('exerciseStatistics.fitness.level.noVitals', {
-          defaultValue:
-            'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
-        });
-    }
-  };
 
   const statusText = (status: FormStatus): string | null => {
     switch (status) {
@@ -189,8 +170,8 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
               : formatLocalizedNumber(readiness.score)}
           </Text>
           <Text className="text-text-secondary text-sm ml-1 mb-1">
-            {t('exerciseStatistics.fitness.outOf', {
-              defaultValue: 'readiness out of 100',
+            {t('exerciseStatistics.fitness.weeklyOutOf', {
+              defaultValue: 'out of 100 over 7 nights',
             })}
           </Text>
         </View>
@@ -200,19 +181,15 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
                 defaultValue:
                   'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.',
               })
-            : levelText(readiness.level)}
+            : (weeklyRecoveryLevel(t, readiness.level) ??
+              t('exerciseStatistics.fitness.level.noVitals', {
+                defaultValue:
+                  'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
+              }))}
         </Text>
-        {(readiness.warnings ?? []).map((warning) => (
-          <Text key={warning} className="text-text-warning text-sm mb-2">
-            {warning === 'respiration'
-              ? t('exerciseStatistics.fitness.warning.respiration', {
-                  defaultValue:
-                    "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
-                })
-              : t('exerciseStatistics.fitness.warning.skinTemperature', {
-                  defaultValue:
-                    "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis.",
-                })}
+        {readiness.warnings?.map((warning) => (
+          <Text key={warning} className="text-text-secondary text-sm mb-2">
+            {weeklyRecoveryWarning(t, warning)}
           </Text>
         ))}
         {readiness.overreachingPattern ? (
@@ -334,14 +311,14 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
   return (
     <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
       <Text className="text-text-primary text-base font-bold">
-        {t('exerciseStatistics.fitness.title', {
-          defaultValue: 'Readiness and Form',
+        {t('exerciseStatistics.fitness.titleWeekly', {
+          defaultValue: '7-night recovery and form',
         })}
       </Text>
       <Text className="text-text-secondary text-xs mt-0.5 mb-3">
-        {t('exerciseStatistics.fitness.subtitleRecovery', {
+        {t('exerciseStatistics.fitness.subtitleWeeklyRecovery', {
           defaultValue:
-            'How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.',
+            'Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual values. Training form is shown separately.',
         })}
       </Text>
       {renderBody()}

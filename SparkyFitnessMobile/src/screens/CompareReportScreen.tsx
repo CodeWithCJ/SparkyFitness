@@ -34,6 +34,7 @@ import CompareSinceRows from '../components/compare/CompareSinceRows';
 import CompareSinceMedication from '../components/compare/CompareSinceMedication';
 import CompareSinceCard from '../components/compare/CompareSinceCard';
 import CompareSinceChart from '../components/compare/CompareSinceChart';
+import CompareInsights from '../components/compare/CompareInsights';
 import type { CustomRange } from '../utils/trendRange';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -219,6 +220,12 @@ const CompareReportScreen: React.FC<CompareReportScreenProps> = () => {
     </>
   );
 
+  // An opened finding reads the same days the finding did, so it says the same.
+  const openFinding = (next: CompareQuestion) => {
+    setSpans(DEFAULT_COMPARE_SPAN);
+    setQuestion(next);
+  };
+
   if (asksMedication) {
     return (
       <ReportScreenLayout header={header}>
@@ -244,6 +251,21 @@ const CompareReportScreen: React.FC<CompareReportScreenProps> = () => {
 
   return (
     <ReportScreenLayout header={header}>
+      {askable ? (
+        <TouchableOpacity
+          onPress={() => setQuestion({})}
+          accessibilityRole="button"
+          className="mb-3 self-start"
+        >
+          <Text className="text-accent-primary text-sm font-semibold">
+            {t('compareReport.insights.back', {
+              defaultValue: 'Back to What affects me',
+            })}
+          </Text>
+        </TouchableOpacity>
+      ) : (
+        <CompareInsights onPick={openFinding} />
+      )}
       <CompareSentence
         question={question}
         onChange={setQuestion}

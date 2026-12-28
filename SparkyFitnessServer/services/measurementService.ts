@@ -1,7 +1,7 @@
 import { log } from '../config/logging.js';
 import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
-import { withTransaction } from '../db/clientScope.js';
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
   type CreateCustomCategoryData,
@@ -88,6 +88,7 @@ import {
   invalidWorkoutReason,
 } from './healthDataHandlers.js';
 import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
 import { isUserOriginatedSource } from '../models/syncedDataRepository.js';
 import type {
   HandleBatchFn,
@@ -2032,14 +2033,16 @@ async function storeSleepAggregatesFromStages(
   userId: string,
   entryId: string,
   actingUserId: string,
-  stages: SleepStageEventInput[]
+  stages: SleepStageEventInput[],
+  db: TransactionClient
 ) {
   const aggregates = recomputeSleepAggregatesFromStages(stages);
   await sleepRepository.updateSleepEntryAggregates(
     userId,
     entryId,
     actingUserId,
-    aggregates
+    aggregates,
+    db
   );
   return aggregates;
 }
@@ -2058,6 +2061,7 @@ async function processSleepEntry(
   },
   options: SleepEntryUpsertOptions = {}
 ): Promise<{ id: string } & Record<string, unknown>> {
+  assertSleepStageCount(sleepEntryData.stage_events?.length ?? 0);
   log(
     'debug',
     `[processSleepEntry] Received sleepEntryData: ${JSON.stringify(sleepEntryData)}`
@@ -2131,106 +2135,108 @@ async function processSleepEntry(
       '[processSleepEntry] entryToUpsert before upsert:',
       entryToUpsert
     );
-    // Pass actingUserId to upsertSleepEntry
-    const { created, ...newSleepEntry } =
-      await sleepRepository.upsertSleepEntry(
-        userId,
-        actingUserId,
-        entryToUpsert,
-        // storeSleepAggregatesFromStages below rescores once, from the totals
-        // the stages settle on.
-        { ...options, rescore: false }
-      );
-    if (originalHadStages && stage_events && stage_events.length > 0) {
-      // Stages merge by natural key (entry_id, start_time, end_time) inside one
-      // repository transaction so partial-window cleanup and reinserts are atomic.
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-    }
-    // Recompute sleep_entries aggregates from the stored stage rows so they reflect the
-    // durable merged state. For summary-only retries with no incoming stage data, preserve
-    // any previously stored detailed stages instead of layering a synthetic full-night
-    // fallback on top of them. If no stages exist at all, seed a single fallback stage.
-    let mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-      userId,
-      newSleepEntry.id
-    );
-    if (
-      !originalHadStages &&
-      mergedStages.length === 0 &&
-      stage_events.length > 0
-    ) {
-      await sleepRepository.mergeSleepStageEvents(
-        userId,
-        newSleepEntry.id,
-        stage_events.map((stageEvent) => ({
-          ...stageEvent,
-          duration_in_seconds:
-            Math.round(Number(stageEvent.duration_in_seconds)) || 0,
-        })),
-        actingUserId
-      );
-      mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
-        userId,
-        newSleepEntry.id
-      );
-    } else if (!originalHadStages && mergedStages.length > 0) {
-      log(
-        'info',
-        `[processSleepEntry] Preserving ${mergedStages.length} existing stage events for entry ${newSleepEntry.id} because the payload had no authoritative stage data.`
-      );
-    }
-    const aggregates = await storeSleepAggregatesFromStages(
-      userId,
-      newSleepEntry.id,
-      actingUserId,
-      mergedStages
-    );
-    // A new session whose stages an earlier sync merged into another entry
-    // of this night (a nap stored inside the night before #3240): take them
-    // out of that entry so they are not stored twice.
-    if (created && originalHadStages) {
-      const siblingIds =
-        await sleepRepository.removeSessionStagesFromSiblingEntries(
+    // A fixed Recovery reading must only see a complete import. Hold the
+    // night lock through stage reconciliation, sibling repair and totals.
+    const rescoreIds: string[] = [];
+    const result = await withTransaction(
+      { targetUserId: userId },
+      async (db) => {
+        const { created, ...newSleepEntry } =
+          await sleepRepository.upsertSleepEntry(
+            userId,
+            actingUserId,
+            entryToUpsert,
+            // Rescore once after the merged totals commit.
+            { ...options, rescore: false, deferStageAggregates: true },
+            db
+          );
+        // A summary-only retry must never overwrite previously synced detail.
+        let mergedStages = originalHadStages
+          ? []
+          : await sleepRepository.getSleepStageEventsByEntryId(
+              userId,
+              newSleepEntry.id,
+              db
+            );
+        if (!mergedStages.length) {
+          await sleepRepository.mergeSleepStageEvents(
+            userId,
+            newSleepEntry.id,
+            stage_events.map((stage) => ({
+              ...stage,
+              duration_in_seconds:
+                Math.round(Number(stage.duration_in_seconds)) || 0,
+            })),
+            actingUserId,
+            db
+          );
+          mergedStages = await sleepRepository.getSleepStageEventsByEntryId(
+            userId,
+            newSleepEntry.id,
+            db
+          );
+        }
+        const aggregates = await storeSleepAggregatesFromStages(
           userId,
           newSleepEntry.id,
-          entry_date,
-          source,
-          bedtime,
-          wake_time
+          actingUserId,
+          mergedStages,
+          db
         );
-      for (const siblingId of siblingIds) {
-        const siblingStages =
-          await sleepRepository.getSleepStageEventsByEntryId(userId, siblingId);
-        if (siblingStages.length > 0) {
-          await storeSleepAggregatesFromStages(
-            userId,
-            siblingId,
-            actingUserId,
-            siblingStages
-          );
-        } else {
-          // Every stage it held was this session's, so it was a copy of the
-          // entry above. Recomputing would leave it with no bedtime, and an
-          // entry without times matches any later write of that night. Delete
-          // it only if it is still empty under a row lock, so a concurrent
-          // sync that added stages after the read above is not cascaded away.
-          await sleepRepository.deleteSleepEntryIfEmpty(userId, siblingId);
+        rescoreIds.push(newSleepEntry.id);
+        // A new session whose stages an earlier sync merged into another entry
+        // of this night (a nap stored inside the night before #3240): take them
+        // out of that entry so they are not stored twice.
+        if (created && originalHadStages) {
+          const siblingIds =
+            await sleepRepository.removeSessionStagesFromSiblingEntries(
+              userId,
+              newSleepEntry.id,
+              entry_date,
+              source,
+              bedtime,
+              wake_time,
+              db
+            );
+          for (const siblingId of siblingIds) {
+            const siblingStages =
+              await sleepRepository.getSleepStageEventsByEntryId(
+                userId,
+                siblingId,
+                db
+              );
+            if (siblingStages.length > 0) {
+              await storeSleepAggregatesFromStages(
+                userId,
+                siblingId,
+                actingUserId,
+                siblingStages,
+                db
+              );
+              rescoreIds.push(siblingId);
+            } else {
+              // Every stage it held was this session's, so it was a copy of the
+              // entry above. Recomputing would leave it with no bedtime, and an
+              // entry without times matches any later write of that night. Delete
+              // it only if it is still empty under a row lock, so a concurrent
+              // sync that added stages after the read above is not cascaded away.
+              await sleepRepository.deleteSleepEntryIfEmpty(
+                userId,
+                siblingId,
+                db
+              );
+            }
+          }
         }
+        return {
+          ...newSleepEntry,
+          ...aggregates,
+        };
       }
-    }
-    return {
-      ...newSleepEntry,
-      ...aggregates,
-    };
+    );
+    for (const id of rescoreIds)
+      await sleepRepository.rescoreSleepEntry(userId, id);
+    return result;
   } catch (error) {
     log('error', `Error in processSleepEntry for user ${userId}:`, error);
     throw error;
@@ -2256,6 +2262,7 @@ async function updateSleepEntry(
       entry_date,
       ...entryDetails
     } = updateData;
+    assertSleepStageCount(stage_events?.length ?? 0);
     // Web edit path: derive time asleep the same way as sync (excludes awake/in_bed/
     // unknown) so editing a synced entry never re-inflates it with the in-bed envelope.
     const timeAsleepInSeconds = sumAsleepSeconds(stage_events);
@@ -2266,37 +2273,16 @@ async function updateSleepEntry(
       wake_time: wake_time ? new Date(wake_time) : undefined,
       duration_in_seconds: duration_in_seconds,
       time_asleep_in_seconds: timeAsleepInSeconds, // Populate time_asleep_in_seconds
+      stage_events,
     };
-    log(
-      'debug',
-      '[updateSleepEntry] updatedEntryDetails before update:',
-      updatedEntryDetails
-    );
-    // Update the main sleep entry details
-    // Pass actingUserId provided in the arguments
-    const updatedEntry = await sleepRepository.updateSleepEntry(
+    // Replace stages and update the parent in one transaction. Scoring follows
+    // the committed update, and readers never see a partially edited entry.
+    return await sleepRepository.updateSleepEntry(
       userId,
       entryId,
       actingUserId,
       updatedEntryDetails
     );
-    // Handle stage events if provided
-    if (stage_events !== undefined) {
-      // First, delete all existing stage events for this sleep entry
-      await sleepRepository.deleteSleepStageEventsByEntryId(userId, entryId);
-      // Then, insert the new stage events
-      if (stage_events.length > 0) {
-        for (const stageEvent of stage_events) {
-          await sleepRepository.upsertSleepStageEvent(
-            userId,
-            entryId,
-            stageEvent,
-            actingUserId
-          );
-        }
-      }
-    }
-    return updatedEntry;
   } catch (error) {
     log(
       'error',

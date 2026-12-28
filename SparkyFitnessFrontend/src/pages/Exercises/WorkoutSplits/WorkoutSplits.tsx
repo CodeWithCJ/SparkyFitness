@@ -237,9 +237,12 @@ const WorkoutSplits = () => {
         split={importing}
         busy={importSplit.isPending}
         onCancel={() => setImporting(null)}
-        onImport={(split, planName, sessionNames, activate) =>
+        onImport={(split, planName, sessionNames, activate, trainingDays) =>
           importSplit.mutate(
-            { splitId: split.id, body: { planName, sessionNames, activate } },
+            {
+              splitId: split.id,
+              body: { planName, sessionNames, activate, trainingDays },
+            },
             {
               onSuccess: () => {
                 setImporting(null);

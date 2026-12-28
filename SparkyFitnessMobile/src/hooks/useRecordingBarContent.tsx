@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { rateDisplay } from '../utils/rideSpeed';
 import { Alert, Pressable } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
@@ -15,7 +16,6 @@ import {
 import { addLog } from '../services/LogService';
 import {
   formatClock,
-  formatPace,
   METERS_PER_KM,
   METERS_PER_MILE,
   paceSecondsPerUnit,
@@ -97,10 +97,7 @@ export function useRecordingBarContent({
     distanceUnit === 'miles'
       ? t('recordActivity.unitMi', { defaultValue: 'mi' })
       : t('recordActivity.unitKm', { defaultValue: 'km' });
-  const paceUnit = t('recordActivity.perUnit', {
-    defaultValue: '/{{unit}}',
-    unit: unitLabel,
-  });
+  const rate = rateDisplay(t, session.activity === 'ride', distanceUnit);
   const finished = session.status === 'finished';
 
   const report = (failure: string, error: unknown) => {
@@ -195,13 +192,13 @@ export function useRecordingBarContent({
         : `${formatLocalizedNumber(summary.distanceMeters / unitMeters, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
-          })} ${unitLabel} · ${formatPace(
+          })} ${unitLabel} · ${rate.text(
             paceSecondsPerUnit(
               summary.distanceMeters,
               summary.activeSeconds,
               unitMeters
             )
-          )} ${paceUnit}`;
+          )}`;
 
   const leftButton = (
     <Pressable

@@ -354,6 +354,40 @@ describe('transformFitActivity — fixture end-to-end', () => {
 });
 
 describe('transformFitActivity — unit behaviour', () => {
+  it('keeps the power a ride recorded', () => {
+    const start = new Date('2026-01-15T08:00:00Z');
+    const result = transformFitActivity(
+      baseMessages({
+        sessionMesgs: [
+          {
+            sport: 'cycling',
+            startTime: start,
+            totalTimerTime: 2,
+            avgPower: 210,
+            maxPower: 250,
+            normalizedPower: 215,
+          },
+        ],
+        recordMesgs: [
+          { timestamp: start, power: 170 },
+          { timestamp: new Date(start.getTime() + 1000), power: 250 },
+        ],
+      }),
+      Buffer.from('ride')
+    );
+    if (!result.ok || result.kind !== 'simple') throw new Error('not simple');
+    const { activity, activityDetails } = result.detailData as unknown as {
+      activity: Record<string, unknown>;
+      activityDetails?: unknown;
+    };
+    expect(activity.avgPower).toBe(210);
+    expect(activity.maxPower).toBe(250);
+    expect(activity.normPower).toBe(215);
+    expect(JSON.stringify(activityDetails ?? result.detailData)).toContain(
+      'directPower'
+    );
+  });
+
   it('doubles cadence and derives steps for running', () => {
     const messages = baseMessages({
       sessionMesgs: [

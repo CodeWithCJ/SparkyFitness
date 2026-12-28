@@ -201,7 +201,7 @@ describe('preferenceRepository bootstrapUserTimezoneIfUnset', () => {
       ]);
       expect(params[84]).toBe('brazil');
       expect(params[85]).toBeUndefined();
-      expect(params).toHaveLength(88);
+      expect(params).toHaveLength(90);
     }
   );
 

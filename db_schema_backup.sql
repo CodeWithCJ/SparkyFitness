@@ -580,6 +580,28 @@ $$;
 
 
 --
+-- Name: delete_morning_for_removed_sleep_entry(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.delete_morning_for_removed_sleep_entry() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF TG_RELID <> 'public.sleep_entries'::regclass
+       OR TG_OP <> 'DELETE'
+       OR current_setting('sparky.explicit_sleep_deletion', true) IS DISTINCT FROM 'on' THEN
+        RETURN OLD;
+    END IF;
+    DELETE FROM public.recovery_v4_morning_snapshots AS morning
+    WHERE morning.user_id = OLD.user_id
+      AND OLD.id = ANY(morning.sleep_entry_ids);
+    RETURN OLD;
+END;
+$$;
+
+
+--
 -- Name: eligible_openfoodfacts_foods(uuid[], uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6112,6 +6134,24 @@ CREATE TABLE public.recipe_imports (
 
 
 --
+-- Name: recovery_v4_morning_snapshots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.recovery_v4_morning_snapshots (
+    user_id uuid NOT NULL,
+    wake_date date NOT NULL,
+    snapshot jsonb NOT NULL,
+    finalized_at timestamp with time zone DEFAULT now() NOT NULL,
+    sleep_entry_ids uuid[] DEFAULT ARRAY[]::uuid[] NOT NULL,
+    CONSTRAINT recovery_v4_morning_snapshot_valid CHECK ((
+CASE
+    WHEN (jsonb_typeof((snapshot -> 'score'::text)) = 'number'::text) THEN ((jsonb_typeof(snapshot) = 'object'::text) AND ((snapshot ->> 'date'::text) = to_char((wake_date)::timestamp with time zone, 'YYYY-MM-DD'::text)) AND ((snapshot ->> 'status'::text) = 'ok'::text) AND ((((snapshot ->> 'score'::text))::numeric >= (0)::numeric) AND (((snapshot ->> 'score'::text))::numeric <= (100)::numeric)) AND (NOT (snapshot ? 'appleHealthNight'::text)))
+    ELSE false
+END IS TRUE))
+);
+
+
+--
 -- Name: routes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7345,6 +7385,7 @@ CREATE TABLE public.user_preferences (
     garmin_push_water boolean DEFAULT false NOT NULL,
     chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
     measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
+    cycling_ftp_watts integer,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -7365,6 +7406,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_carb_display_basis_check CHECK ((carb_display_basis = ANY (ARRAY['total'::text, 'excluding_fiber'::text]))),
     CONSTRAINT user_preferences_chart_scale_mode_check CHECK ((chart_scale_mode = ANY (ARRAY['time'::text, 'point'::text]))),
     CONSTRAINT user_preferences_chat_write_mode_check CHECK ((chat_write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text]))),
+    CONSTRAINT user_preferences_cycling_ftp_watts_check CHECK (((cycling_ftp_watts IS NULL) OR ((cycling_ftp_watts >= 50) AND (cycling_ftp_watts <= 600)))),
     CONSTRAINT user_preferences_default_food_quantity_mode_check CHECK ((default_food_quantity_mode = ANY (ARRAY['current'::text, 'serving'::text, 'last_used'::text, 'blank'::text]))),
     CONSTRAINT user_preferences_default_food_serving_unit_check CHECK ((default_food_serving_unit = ANY (ARRAY['metric'::text, 'imperial'::text]))),
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
@@ -7655,6 +7697,13 @@ COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runne
 --
 
 COMMENT ON COLUMN public.user_preferences.measurement_source_priority IS 'Sources of body measurements and daily Active Calories, highest first. A lower source does not replace a higher one''s value for the day. Empty: the last write wins.';
+
+
+--
+-- Name: COLUMN user_preferences.cycling_ftp_watts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.cycling_ftp_watts IS 'Rider''s own threshold power (FTP) in watts (50 to 600), the base of the seven cycling power zones. NULL = estimate from recent rides.';
 
 
 --
@@ -8195,8 +8244,10 @@ CREATE TABLE public.workout_plan_templates (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     schedule_type character varying(20) DEFAULT 'sequential'::character varying NOT NULL,
     entry_mode character varying(20) DEFAULT 'prompt'::character varying NOT NULL,
+    training_days smallint[] DEFAULT '{}'::smallint[] NOT NULL,
     CONSTRAINT chk_workout_plan_entry_mode CHECK (((entry_mode)::text = ANY ((ARRAY['prompt'::character varying, 'prefill'::character varying])::text[]))),
-    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[])))
+    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[]))),
+    CONSTRAINT chk_workout_plan_training_days CHECK ((training_days <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint]))
 );
 
 
@@ -9935,6 +9986,14 @@ ALTER TABLE ONLY public.recipe_imports
 
 ALTER TABLE ONLY public.recipe_imports
     ADD CONSTRAINT recipe_imports_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: recovery_v4_morning_snapshots recovery_v4_morning_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.recovery_v4_morning_snapshots
+    ADD CONSTRAINT recovery_v4_morning_snapshots_pkey PRIMARY KEY (user_id, wake_date);
 
 
 --
@@ -12652,6 +12711,13 @@ CREATE TRIGGER cleanup_openfoodfacts_queue_on_preference_delete AFTER DELETE ON 
 
 
 --
+-- Name: sleep_entries delete_morning_for_removed_sleep_entry; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER delete_morning_for_removed_sleep_entry AFTER DELETE ON public.sleep_entries FOR EACH ROW WHEN ((current_setting('sparky.explicit_sleep_deletion'::text, true) = 'on'::text)) EXECUTE FUNCTION public.delete_morning_for_removed_sleep_entry();
+
+
+--
 -- Name: user ensure_first_user_is_admin; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15183,6 +15249,14 @@ ALTER TABLE ONLY public.recipe_imports
 
 ALTER TABLE ONLY public.recipe_imports
     ADD CONSTRAINT recipe_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: recovery_v4_morning_snapshots recovery_v4_morning_snapshots_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.recovery_v4_morning_snapshots
+    ADD CONSTRAINT recovery_v4_morning_snapshots_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17762,6 +17836,20 @@ ALTER TABLE public.openfoodfacts_sync_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.oral_care_sessions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: recovery_v4_morning_snapshots owner_delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE USING (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
+-- Name: recovery_v4_morning_snapshots owner_insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
 -- Name: action_tags owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -18146,6 +18234,13 @@ CREATE POLICY owner_policy ON public.workout_plan_template_assignments USING ((E
 
 
 --
+-- Name: recovery_v4_morning_snapshots owner_select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT USING (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
 -- Name: passkey_registration_tickets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -18210,6 +18305,12 @@ ALTER TABLE public.recipe_food_mappings ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.recipe_imports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: recovery_v4_morning_snapshots; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.recovery_v4_morning_snapshots ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: routes; Type: ROW SECURITY; Schema: public; Owner: -
@@ -19565,6 +19666,14 @@ GRANT ALL ON FUNCTION public.create_user_preferences() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.current_user_id() TO sparky_app;
+
+
+--
+-- Name: FUNCTION delete_morning_for_removed_sleep_entry(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.delete_morning_for_removed_sleep_entry() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.delete_morning_for_removed_sleep_entry() TO sparky_app;
 
 
 --
@@ -20979,6 +21088,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recipe_food_mappings TO sparky
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recipe_imports TO sparky_app;
+
+
+--
+-- Name: TABLE recovery_v4_morning_snapshots; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recovery_v4_morning_snapshots TO sparky_app;
 
 
 --

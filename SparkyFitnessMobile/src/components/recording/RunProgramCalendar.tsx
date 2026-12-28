@@ -232,7 +232,10 @@ const RunProgramCalendar: React.FC<{
                 'A workout you miss is not skipped: the dates after it move along.',
             })}
           </Text>
-          {garminLinked && enabled && schedule.days.length > 0 ? (
+          {garminLinked &&
+          enabled &&
+          schedule.days.length > 0 &&
+          status.program.activity !== 'ride' ? (
             <View className="mt-3">
               {sentThrough ? (
                 <Text
@@ -283,7 +286,8 @@ const RunProgramCalendar: React.FC<{
               const title = workoutTitle(t, status.program, workout);
               const focus = workoutFocusLabel(
                 t,
-                workoutFocus(workout.plan).focus
+                workoutFocus(workout.plan).focus,
+                status.program.activity
               );
               const date =
                 run.day === today

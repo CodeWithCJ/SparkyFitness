@@ -33,6 +33,18 @@ const MESSAGE_SCHEMA: JsonSchemaNode = {
   additionalProperties: false,
 };
 
+/** With a pattern offered, the composer also says whether the message
+ * conveys it, in any language and wording. */
+const MESSAGE_WITH_PATTERN_SCHEMA: JsonSchemaNode = {
+  type: 'object',
+  properties: {
+    message: { type: 'string' },
+    mentioned_pattern: { type: 'boolean' },
+  },
+  required: ['message', 'mentioned_pattern'],
+  additionalProperties: false,
+};
+
 function readPrompt(name: string): string {
   const file = path.join(__dirname, '../prompts/coaches', `${name}.md`);
   return existsSync(file) ? readFileSync(file, 'utf-8').trim() : '';
@@ -56,6 +68,8 @@ export interface ComposeCoachMessageInput {
   templateSubkey?: string;
   /** Words a change this message proposes, for the AI to mention. */
   proposes?: string;
+  /** A new "What affects me" finding the message may mention (AI text only). */
+  pattern?: string;
   /** Absolute epoch-ms deadline for the delivery (pre-dispatch awaits + AI call). */
   deadlineMs?: number;
   /** Optional abort signal (e.g. server shutdown) to cut off retries promptly. */
@@ -67,6 +81,9 @@ export interface ComposedCoachMessage {
   source: CoachNudgeSource;
   templateKey: string | null;
   templateParams: Record<string, number | string> | null;
+  /** AI text only, and only when a pattern was offered: whether the message
+   * conveys it, as the composer reported. */
+  mentionedPattern?: boolean;
 }
 
 /** Numbers behind a message, as `signal_name: value`, for the prompt and the
@@ -285,6 +302,9 @@ export async function composeCoachMessage(
     input.proposes
       ? `You are also offering this change, which the person can apply with one tap: ${input.proposes}`
       : '',
+    input.pattern
+      ? `A new pattern from their own logs, which you may mention in one sentence: ${input.pattern} Say only that these go together, never that one causes the other, and give no medical advice.`
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -293,7 +313,7 @@ export async function composeCoachMessage(
     provider: resolved.provider,
     networkPolicy: resolved.networkPolicy,
     prompt,
-    jsonSchema: MESSAGE_SCHEMA,
+    jsonSchema: input.pattern ? MESSAGE_WITH_PATTERN_SCHEMA : MESSAGE_SCHEMA,
     schemaName: 'coach_message',
     temperature: MESSAGE_TEMPERATURE,
     ...(remainingMs !== undefined ? { maxTimeoutMs: remainingMs } : {}),
@@ -314,11 +334,14 @@ export async function composeCoachMessage(
       ? result.json.message.trim()
       : '';
   if (!message) return fallback('template_fallback');
+  const mentionedPattern =
+    (result.json as { mentioned_pattern?: unknown }).mentioned_pattern === true;
   return {
     text: message.slice(0, MAX_MESSAGE_CHARS),
     source: 'ai',
     templateKey: null,
     templateParams: null,
+    ...(input.pattern ? { mentionedPattern } : {}),
   };
 }
 

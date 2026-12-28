@@ -356,6 +356,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'description',
         'schedule_type',
         'entry_mode',
+        'training_days',
         'is_active',
         'start_date',
         'end_date',
@@ -410,6 +411,7 @@ describe('published (flat) chatbot tool schemas', () => {
         'arm',
         'body_position',
         'taken_at',
+        'fast_id',
         'start_time',
         'end_time',
         'fasting_status',
@@ -433,6 +435,9 @@ describe('published (flat) chatbot tool schemas', () => {
         'create_category',
         'log_mood',
         'log_fasting',
+        'list_fasting',
+        'update_fasting',
+        'delete_fasting',
         'log_sleep',
         'list_checkin_diary',
         'get_fasting_status',
@@ -644,6 +649,54 @@ describe('published (flat) chatbot tool schemas', () => {
     expect(properties.quantity?.description).toContain(
       'serving_size/serving_unit'
     );
+  });
+
+  it('manageCheckinInput accepts a blank fast_id placeholder on unrelated actions', () => {
+    expect(
+      manageCheckinInput.safeParse({
+        action: 'log_biometrics',
+        entry_date: '2026-06-01',
+        weight: 80,
+        fast_id: '',
+      }).success
+    ).toBe(true);
+  });
+
+  it('caps fasting_type at 50 characters in both flat and log_fasting schemas', () => {
+    const ok = 'x'.repeat(50);
+    const tooLong = 'x'.repeat(51);
+    expect(
+      manageCheckinInput.safeParse({ action: 'log_fasting', fasting_type: ok })
+        .success
+    ).toBe(true);
+    expect(
+      manageCheckinInput.safeParse({
+        action: 'log_fasting',
+        fasting_type: tooLong,
+      }).success
+    ).toBe(false);
+    expect(
+      manageCheckinSchema.safeParse({
+        action: 'log_fasting',
+        start_time: '2026-06-01T20:00:00Z',
+        fasting_type: ok,
+      }).success
+    ).toBe(true);
+    expect(
+      manageCheckinSchema.safeParse({
+        action: 'log_fasting',
+        start_time: '2026-06-01T20:00:00Z',
+        fasting_type: tooLong,
+      }).success
+    ).toBe(false);
+  });
+
+  it('manageCheckinInput limit and offset descriptions cover list_fasting without changing bounds', () => {
+    const properties = toJson(manageCheckinInput).properties ?? {};
+    expect(properties.limit?.description).toContain('list_fasting');
+    expect(properties.limit?.description).toContain('max 50');
+    expect(properties.limit?.description).toContain('1-366');
+    expect(properties.offset?.description).toContain('list_fasting');
   });
 });
 

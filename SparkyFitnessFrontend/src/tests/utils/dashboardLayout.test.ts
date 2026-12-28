@@ -25,8 +25,9 @@ describe('buildWidgetKeys', () => {
       'energy',
       'nutrition',
       'water',
-      'healthMetrics',
       'dailyScores',
+      'healthMetrics',
+      'bodyBatteryStress',
       'weight',
       'meal:a',
       'meal:b',
@@ -40,6 +41,15 @@ describe('buildWidgetKeys', () => {
 });
 
 describe('generateDefaultLayouts', () => {
+  it('places compact scores directly below energy in the default phone layout', () => {
+    const { xs } = generateDefaultLayouts([]);
+    expect(xs.slice(0, 3).map((widget) => widget.i)).toEqual([
+      'energy',
+      'dailyScores',
+      'nutrition',
+    ]);
+  });
+
   it('includes every widget key on every breakpoint', () => {
     const keys = buildWidgetKeys(['a', 'b']);
     const layouts = generateDefaultLayouts([

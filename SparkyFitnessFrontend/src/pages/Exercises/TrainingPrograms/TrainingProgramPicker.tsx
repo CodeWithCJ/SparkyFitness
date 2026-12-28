@@ -115,23 +115,32 @@ const TrainingProgramPicker = ({
               </p>
               {outline ? (
                 <p className="text-xs text-muted-foreground">
-                  {program.activity === 'walk'
+                  {program.activity === 'ride'
                     ? t(
-                        'trainingPrograms.picker.outlineWalk',
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                        'trainingPrograms.picker.outlineRide',
+                        'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
                         {
                           weekOne: outline.firstWeek.join(', '),
                           peak: outline.peakRunMinutes,
                         }
                       )
-                    : t(
-                        'trainingPrograms.picker.outline',
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
-                        {
-                          weekOne: outline.firstWeek.join(', '),
-                          peak: outline.peakRunMinutes,
-                        }
-                      )}
+                    : program.activity === 'walk'
+                      ? t(
+                          'trainingPrograms.picker.outlineWalk',
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                          {
+                            weekOne: outline.firstWeek.join(', '),
+                            peak: outline.peakRunMinutes,
+                          }
+                        )
+                      : t(
+                          'trainingPrograms.picker.outline',
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
+                          {
+                            weekOne: outline.firstWeek.join(', '),
+                            peak: outline.peakRunMinutes,
+                          }
+                        )}
                 </p>
               ) : null}
               {full ? <TrainingProgramWeeks program={full} /> : null}
