@@ -461,8 +461,12 @@ export async function getOpenQuestions(userId: string) {
   return aiCoachRepository.listOpenQuestions(userId, todayInZone(tz));
 }
 
-export async function markThreadRead(userId: string, coachId: string) {
-  await aiCoachRepository.markRead(userId, coachId);
+export async function markThreadRead(
+  userId: string,
+  coachId: string,
+  upToMessageId?: string
+) {
+  await aiCoachRepository.markRead(userId, coachId, upToMessageId ?? null);
   return getUnread(userId);
 }
 

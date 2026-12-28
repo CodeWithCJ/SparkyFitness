@@ -428,6 +428,13 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+const mockCoaches = { available: false, markRead: jest.fn() };
+jest.mock('../../src/hooks/useCoaches', () => ({
+  ...jest.requireActual('../../src/hooks/useCoaches'),
+  useCoachesAvailable: () => mockCoaches.available,
+  useMarkCoachThreadRead: () => ({ mutate: mockCoaches.markRead }),
+}));
+
 jest.mock('../../src/components/Icon', () => {
   const React = require('react');
   const { Text } = require('react-native');
@@ -478,14 +485,17 @@ function createTestQueryClient() {
   });
 }
 
-function renderScreen() {
+function renderScreen(coachId?: string) {
   // A real QueryClient backs the screen's useQueryClient() call; useChatHistory
   // is mocked so no actual queries run through it.
   const queryClient = createTestQueryClient();
   const tree = () => (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={initialMetrics}>
-        <ChatScreen navigation={navigation} route={route} />
+        <ChatScreen
+          navigation={navigation}
+          route={coachId ? ({ params: { coachId } } as any) : route}
+        />
       </SafeAreaProvider>
     </QueryClientProvider>
   );
@@ -504,6 +514,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockAuiListeners.clear();
   mockVoicePreferences.enabled = true;
+  mockCoaches.available = false;
   (global as any).__mockChatIsRunning = false;
   (global as any).__mockChatIsEmpty = true;
   (global as any).__mockCapturedOnError = undefined;
@@ -2622,5 +2633,174 @@ describe('ChatScreen coach messages', () => {
 
     expect(screen.getByText('Regular Sparky answer.')).toBeTruthy();
     expect(screen.getByText('Retry')).toBeTruthy();
+  });
+});
+
+describe('ChatScreen coach thread without an AI provider', () => {
+  const REPLY_HINT = 'Add an AI provider in Settings to reply to your coaches.';
+  const coachMessage = {
+    id: 'coach-1',
+    role: 'assistant' as const,
+    status: { type: 'complete' as const },
+    content: [{ type: 'text' as const, text: 'You slept less this week.' }],
+    parts: [{ type: 'text' as const, text: 'You slept less this week.' }],
+    attachments: [],
+  };
+  const history = [
+    { id: 'coach-1', role: 'assistant', parts: coachMessage.parts },
+  ];
+
+  beforeEach(() => {
+    mockCoaches.available = true;
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: null,
+      isLoading: false,
+    } as any);
+    mockUseChatHistory.mockReturnValue({
+      data: history,
+      isLoading: false,
+    } as any);
+    photoTestState.__mockChatIsEmpty = false;
+    photoTestState.__mockMessageState = coachMessage;
+  });
+
+  it('shows the messages with a hint in place of the composer', async () => {
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByText('You slept less this week.')).toBeTruthy();
+    expect((global as any).__mockCapturedMessages).toEqual(history);
+    expect(screen.getByText(REPLY_HINT)).toBeTruthy();
+    expect(screen.queryByTestId('composer-send')).toBeNull();
+    expect(screen.queryByText(/No active AI provider/i)).toBeNull();
+  });
+
+  it('offers no Retry, because nothing can answer', async () => {
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByText('You slept less this week.')).toBeTruthy();
+    expect(screen.getByText('Copy')).toBeTruthy();
+    expect(screen.queryByText('Retry')).toBeNull();
+  });
+
+  it('offers no starter suggestions in an empty thread', async () => {
+    photoTestState.__mockChatIsEmpty = true;
+    photoTestState.__mockMessageState = undefined;
+    mockUseChatHistory.mockReturnValue({ data: [], isLoading: false } as any);
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(screen.queryByTestId(/^suggestion-/)).toBeNull();
+  });
+
+  it('keeps the provider prompt for the Sparky chat and marks nothing read', async () => {
+    const screen = renderScreen();
+
+    expect(await screen.findByText(/No active AI provider/i)).toBeTruthy();
+    expect(screen.queryByText('You slept less this week.')).toBeNull();
+    expect(mockCoaches.markRead).not.toHaveBeenCalled();
+  });
+
+  it('marks the thread read once its messages are on screen', async () => {
+    mockUseChatHistory.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+    } as any);
+    const screen = renderScreen('c1');
+    await act(async () => {});
+    expect(mockCoaches.markRead).not.toHaveBeenCalled();
+
+    mockUseChatHistory.mockReturnValue({
+      data: history,
+      isLoading: false,
+    } as any);
+    screen.rerenderThread();
+
+    expect(await screen.findByText('You slept less this week.')).toBeTruthy();
+    expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
+    expect(mockCoaches.markRead).toHaveBeenCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'coach-1',
+    });
+  });
+
+  it('leaves a message unread that a refetch brings in behind the open thread', async () => {
+    const screen = renderScreen('c1');
+    expect(await screen.findByText('You slept less this week.')).toBeTruthy();
+    expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
+
+    mockUseChatHistory.mockReturnValue({
+      data: [...history, { ...history[0], id: 'coach-2' }],
+      isLoading: false,
+    } as any);
+    screen.rerenderThread();
+    await act(async () => {});
+
+    expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks nothing read when the thread has no messages', async () => {
+    mockUseChatHistory.mockReturnValue({ data: [], isLoading: false } as any);
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(mockCoaches.markRead).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry and leaves the thread unread when loading its messages failed', async () => {
+    const refetch = jest.fn();
+    mockUseChatHistory.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      refetch,
+    } as any);
+    const screen = renderScreen('c1');
+
+    expect(
+      await screen.findByText('Something went wrong. Tap retry to try again.')
+    ).toBeTruthy();
+    expect(screen.queryByText(REPLY_HINT)).toBeNull();
+    expect(mockCoaches.markRead).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the open conversation when the provider goes away and comes back', async () => {
+    const withProvider = { data: ACTIVE_SETTING, isLoading: false } as any;
+    mockUseActiveAiServiceSetting.mockReturnValue(withProvider);
+    const screen = renderScreen('c1');
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+    const mounts = mockRuntimeMount.mock.calls.length;
+
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: null,
+      isLoading: false,
+    } as any);
+    screen.rerenderThread();
+    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(screen.queryByTestId('composer-send')).toBeNull();
+
+    mockUseActiveAiServiceSetting.mockReturnValue(withProvider);
+    screen.rerenderThread();
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+
+    // A new runtime would start from the history loaded on opening, without
+    // what was said since.
+    expect(mockRuntimeMount).toHaveBeenCalledTimes(mounts);
+  });
+
+  it('marks the thread read and keeps the composer with a provider', async () => {
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: ACTIVE_SETTING,
+      isLoading: false,
+    } as any);
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+    expect(screen.queryByText(REPLY_HINT)).toBeNull();
+    expect(mockCoaches.markRead).toHaveBeenCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'coach-1',
+    });
   });
 });
