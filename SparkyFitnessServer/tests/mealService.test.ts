@@ -812,7 +812,11 @@ describe('mealService validation', () => {
           total_servings: 1,
           foods: foodsOf(count),
         });
-        const result = flattenMealFoodsForPlan('user-1', parentWith('child'), 1);
+        const result = flattenMealFoodsForPlan(
+          'user-1',
+          parentWith('child'),
+          1
+        );
         if (accepted) {
           await expect(result).resolves.toHaveLength(count);
         } else {
