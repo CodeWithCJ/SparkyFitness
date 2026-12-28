@@ -3947,6 +3947,8 @@
     "title": "Measurements",
     "edit": "Edit measurements",
     "bodyScan": {
+      "dayFailed": "Could not check what that day already has.",
+      "waitingUpload": "Changes for this day are still waiting to upload. Save again once they have.",
       "bodyFat": "Body fat",
       "bodyFatMass": "Body fat mass",
       "skeletalMuscleMass": "Skeletal muscle mass",
@@ -3954,7 +3956,7 @@
       "visceralFatLevel": "Visceral fat level",
       "visceralFatArea": "Visceral fat area",
       "fills": "Fills {{name}}",
-      "categoryUnit": "Your \"{{name}}\" measurement is not a number in kg, so this cannot be added to it.",
+      "categoryUnit": "Your \"{{name}}\" measurement cannot take this value. Choose a different one.",
       "outOfRange": "This number is outside the possible range. Check it and the unit.",
       "notANumber": "Enter a number to save this.",
       "alreadySaved": "Already logged this day.",

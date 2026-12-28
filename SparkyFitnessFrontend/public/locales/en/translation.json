@@ -5895,6 +5895,7 @@
     },
     "failedToCalculateBodyFatWithError": "Failed to calculate body fat: {{error}}",
     "bodyScan": {
+      "dayFailed": "Could not check what that day already has.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "fileTooLarge": "That file is too large to read (limit 14 MB).",
       "scanFailed": "Could not read that sheet.",
@@ -5907,7 +5908,7 @@
       "visceralFatArea": "Visceral fat area",
       "bmr": "BMR",
       "fills": "Fills {{name}}",
-      "categoryUnit": "Your \"{{name}}\" measurement is not a number in kg, so this cannot be added to it.",
+      "categoryUnit": "Your \"{{name}}\" measurement cannot take this value. Choose a different one.",
       "outOfRange": "This number is outside the possible range. Check it and the unit.",
       "notANumber": "Enter a number to save this.",
       "aboveWeight": "This is not less than the weight. Check this number.",

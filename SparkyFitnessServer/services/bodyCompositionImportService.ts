@@ -1,13 +1,16 @@
 import {
   BODY_SCAN_TARGETS,
   bodyScanDayValues,
+  bodyScanNewCategory,
   isPlausibleBodyScanValue,
+  isSameStoredValue,
   matchBodyScanCategory,
   type BodyScanCategory,
   type BodyScanField,
   type ImportBodyCompositionBody,
   type ImportBodyCompositionResponse,
 } from '@workspace/shared';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   createCustomCategoryWithClient,
@@ -19,10 +22,49 @@ import { lockCheckInSourcesWithClient } from '../models/measurementSourceReposit
 import { ValidationError } from '../utils/errors.js';
 import { emitWebhookEvent, resolveWebhookInterface } from './webhookService.js';
 
-/** Stored values this close are the same reading, converted and rounded. */
-const sameValueTolerance = (value: number) =>
-  // A ratio such as ECW/TBW differs in its third decimal.
-  value < 1 ? 0.0005 : 0.05;
+/** The category a custom value goes to, created when there is none. */
+async function resolveDestination(
+  db: PoolClient,
+  userId: string,
+  actingUserId: string,
+  categories: readonly BodyScanCategory[],
+  { field, destination }: ImportBodyCompositionBody['items'][number]
+): Promise<string> {
+  const target = BODY_SCAN_TARGETS[field];
+  const unit = target.kind === 'custom' ? target.unit : '';
+  if (
+    destination &&
+    'category_id' in destination &&
+    !categories.some((c) => c.id === destination.category_id)
+  ) {
+    throw new ValidationError('The chosen custom measurement no longer exists');
+  }
+  const usable = (id: string, among: readonly BodyScanCategory[]) => {
+    const match = matchBodyScanCategory(field, among, { category_id: id });
+    return match.kind === 'existing';
+  };
+  const unusable = (name: string) =>
+    new ValidationError(
+      `The custom measurement "${name}" cannot take a daily number in ${unit}`
+    );
+  const match = matchBodyScanCategory(field, categories, destination);
+  if (match.kind === 'unusable') throw unusable(match.category.name);
+  if (match.kind === 'existing') return match.category.id;
+
+  const { name, displayName } = bodyScanNewCategory(field, destination);
+  const { id, created, category } = await createCustomCategoryWithClient(db, {
+    user_id: userId,
+    created_by_user_id: actingUserId,
+    name,
+    display_name: displayName,
+    frequency: 'Daily',
+    measurement_type: unit,
+    data_type: 'numeric',
+  });
+  // A concurrent request made it first, with settings of its own.
+  if (!created && !usable(id, [category])) throw unusable(name);
+  return id;
+}
 
 /**
  * Saves the reviewed values of one sheet, all or none. A value the day already
@@ -46,141 +88,105 @@ export async function importBodyComposition(
   const kept: BodyScanField[] = [];
   let savedWeight: number | undefined;
 
-  const client = await getClient(actingUserId); // RLS context of the person saving
+  const db = await getClient(actingUserId); // RLS context of the person saving
   try {
-    await client.query('BEGIN');
+    await db.query('BEGIN');
     // Taken first, as every check-in write does, so the day read below is
     // still current when the values land.
-    await lockCheckInSourcesWithClient(client, userId);
+    await lockCheckInSourcesWithClient(db, userId);
     const categories: BodyScanCategory[] = (
-      await client.query(
-        'SELECT id, name, display_name, measurement_type, data_type FROM custom_categories WHERE user_id = $1',
+      await db.query(
+        'SELECT id, name, display_name, measurement_type, data_type, frequency FROM custom_categories WHERE user_id = $1',
         [userId]
       )
     ).rows;
-    const categoryIds = items.flatMap((item) => {
-      const match = matchBodyScanCategory(
-        item.field,
-        categories,
-        item.destination
-      );
-      return BODY_SCAN_TARGETS[item.field].kind === 'custom' &&
-        match.kind === 'existing'
-        ? [match.category.id]
-        : [];
-    });
-    if (categoryIds.length > 0) {
-      await lockCustomMeasurementDaysWithClient(
-        client,
-        userId,
-        categoryIds,
-        categoryIds.map(() => entry_date)
-      );
-    }
 
-    const checkIn = await client.query(
-      'SELECT weight, body_fat_percentage, bmr FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
-      [userId, entry_date]
-    );
-    const custom = await client.query(
-      "SELECT category_id, value, source FROM custom_measurements WHERE user_id = $1 AND entry_date = $2 AND source = 'manual'",
-      [userId, entry_date]
-    );
-    const dayValues = bodyScanDayValues(
-      checkIn.rows[0] ?? null,
-      custom.rows,
-      categories,
-      Object.fromEntries(items.map((item) => [item.field, item.destination]))
-    );
-
+    // Every destination is settled and its day locked before any value is
+    // read, including one a concurrent request has just created.
+    const destinations = new Map<BodyScanField, string>();
     const usedCategoryIds = new Set<string>();
-    const checkInValues: Record<string, number> = {};
     for (const item of items) {
-      const target = BODY_SCAN_TARGETS[item.field];
-      const existing = dayValues[item.field];
-      const unchanged =
-        existing !== undefined &&
-        Math.abs(existing - item.value) < sameValueTolerance(item.value);
-      const keep = existing !== undefined && !unchanged && !item.replace;
-
-      if (target.kind === 'check_in') {
-        if (keep) kept.push(item.field);
-        else {
-          if (!unchanged) checkInValues[target.column] = item.value;
-          saved.push(item.field);
-        }
-        continue;
-      }
-
-      const picked = item.destination;
-      if (
-        picked &&
-        'category_id' in picked &&
-        !categories.some((c) => c.id === picked.category_id)
-      ) {
-        throw new ValidationError(
-          'The chosen custom measurement no longer exists'
-        );
-      }
-      const match = matchBodyScanCategory(item.field, categories, picked);
-      // A name the person typed is both the identifier and what they see.
-      const typed =
-        picked &&
-        'name' in picked &&
-        picked.name.toLowerCase() !== target.displayName.toLowerCase()
-          ? picked.name
-          : null;
-      if (match.kind === 'unusable') {
-        throw new ValidationError(
-          `The custom measurement "${match.category.name}" does not hold numbers in ${target.unit}`
-        );
-      }
-      const categoryId =
-        match.kind === 'existing'
-          ? match.category.id
-          : (
-              await createCustomCategoryWithClient(client, {
-                user_id: userId,
-                created_by_user_id: actingUserId,
-                name: typed ?? target.name,
-                display_name: typed ?? target.displayName,
-                frequency: 'Daily',
-                measurement_type: target.unit,
-                data_type: 'numeric',
-              })
-            ).id;
+      if (BODY_SCAN_TARGETS[item.field].kind !== 'custom') continue;
+      const categoryId = await resolveDestination(
+        db,
+        userId,
+        actingUserId,
+        categories,
+        item
+      );
       if (usedCategoryIds.has(categoryId)) {
         throw new ValidationError(
           'Two values cannot go to the same custom measurement'
         );
       }
       usedCategoryIds.add(categoryId);
+      destinations.set(item.field, categoryId);
+    }
+    if (usedCategoryIds.size > 0) {
+      const categoryIds = [...usedCategoryIds];
+      await lockCustomMeasurementDaysWithClient(
+        db,
+        userId,
+        categoryIds,
+        categoryIds.map(() => entry_date)
+      );
+    }
 
-      if (keep) {
+    const checkIn = await db.query(
+      'SELECT weight, body_fat_percentage, bmr FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2',
+      [userId, entry_date]
+    );
+    const custom = await db.query(
+      "SELECT category_id, value, source FROM custom_measurements WHERE user_id = $1 AND entry_date = $2 AND source = 'manual'",
+      [userId, entry_date]
+    );
+    const checkInDay = bodyScanDayValues(checkIn.rows[0] ?? null, [], []);
+
+    const checkInValues: Record<string, number> = {};
+    for (const item of items) {
+      const target = BODY_SCAN_TARGETS[item.field];
+      const categoryId = destinations.get(item.field);
+      const raw =
+        target.kind === 'check_in'
+          ? checkInDay[item.field]
+          : custom.rows.find(
+              (row: { category_id: string }) => row.category_id === categoryId
+            )?.value;
+      const existing =
+        raw === undefined || raw === null || raw === ''
+          ? undefined
+          : Number(raw);
+      const unchanged =
+        existing !== undefined && isSameStoredValue(existing, item.value);
+      if (existing !== undefined && !unchanged && !item.replace) {
         kept.push(item.field);
         continue;
       }
       if (!unchanged) {
-        await upsertCustomMeasurementWithClient(
-          client,
-          userId,
-          actingUserId,
-          categoryId,
-          item.value,
-          entry_date,
-          null,
-          null,
-          null,
-          'Daily',
-          'manual'
-        );
+        if (target.kind === 'check_in') {
+          checkInValues[target.column] = item.value;
+        } else if (categoryId) {
+          await upsertCustomMeasurementWithClient(
+            db,
+            userId,
+            actingUserId,
+            categoryId,
+            item.value,
+            entry_date,
+            null,
+            null,
+            null,
+            'Daily',
+            'manual'
+          );
+        }
       }
       saved.push(item.field);
     }
 
     if (Object.keys(checkInValues).length > 0) {
       await upsertCheckInMeasurementsWithClient(
-        client,
+        db,
         userId,
         actingUserId,
         entry_date,
@@ -189,12 +195,12 @@ export async function importBodyComposition(
       );
       savedWeight = checkInValues['weight'];
     }
-    await client.query('COMMIT');
+    await db.query('COMMIT');
   } catch (error) {
-    await client.query('ROLLBACK');
+    await db.query('ROLLBACK');
     throw error;
   } finally {
-    client.release();
+    db.release();
   }
 
   if (saved.length > 0) {

@@ -1,5 +1,10 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import Toast from 'react-native-toast-message';
+import { initializeI18n } from '../../src/localization/i18n';
+import { waitingRows } from '../../src/offline/wellnessQueue';
+import { pressAction } from './helpers/nativeHeaderTestUtils';
 import BodyCompositionScanScreen from '../../src/screens/BodyCompositionScanScreen';
 import { customOpsInStoredUnit } from '../../src/utils/customWeightUnits';
 import { pickLabReportPdf } from '../../src/services/labReportPicker';
@@ -40,22 +45,48 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { default_weight_unit: 'kg' } }),
 }));
+let mockNativeHeader = false;
 jest.mock('../../src/services/nativeTabBarPreference', () => ({
-  useNativeIOSHeadersActive: () => false,
+  useNativeIOSHeadersActive: () => mockNativeHeader,
+  useNativeIOSTabsActive: () => mockNativeHeader,
 }));
-jest.mock('../../src/hooks/useScreenHeader', () => ({
-  useScreenHeader: () => null,
+jest.mock('../../src/offline/wellnessQueue', () => ({
+  CHECK_IN_UPSERT: 'check_in',
+  CUSTOM_MEASUREMENT_SET: 'custom',
+  waitingRows: jest.fn(async () => []),
+}));
+jest.mock('../../src/offline/syncEngine', () => ({
+  drainOutbox: jest.fn(async () => ({ synced: 0, remaining: 1 })),
+}));
+jest.mock('react-native-toast-message', () => ({
+  __esModule: true,
+  default: { show: jest.fn(), hide: jest.fn() },
+}));
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useNavigation: () => mockNavigation,
 }));
 jest.mock('../../src/components/CalendarSheet', () => () => null);
 
-const navigation = { goBack: jest.fn(), navigate: jest.fn() };
+const mockNavigation = {
+  goBack: jest.fn(),
+  navigate: jest.fn(),
+  setOptions: jest.fn(),
+};
 
 const open = async () => {
   const screen = render(
-    <BodyCompositionScanScreen
-      navigation={navigation as never}
-      route={{ params: { date: '2025-06-01' } } as never}
-    />
+    <SafeAreaProvider
+      initialMetrics={{
+        insets: { top: 0, bottom: 0, left: 0, right: 0 },
+        frame: { x: 0, y: 0, width: 390, height: 800 },
+      }}
+    >
+      <BodyCompositionScanScreen
+        navigation={mockNavigation as never}
+        route={{ params: { date: '2025-06-01' } } as never}
+      />
+    </SafeAreaProvider>
   );
   fireEvent.press(screen.getByText('Choose a PDF'));
   await waitFor(() => screen.getByText('Sheet unit'));
@@ -63,8 +94,13 @@ const open = async () => {
 };
 
 describe('BodyCompositionScanScreen', () => {
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockNativeHeader = false;
     mockDayWeight = null;
     jest.mocked(pickLabReportPdf).mockResolvedValue({
       status: 'ok',
@@ -92,7 +128,29 @@ describe('BodyCompositionScanScreen', () => {
         items: [{ field: 'weight', value: 80, replace: false }],
       })
     );
-    expect(navigation.goBack).toHaveBeenCalled();
+    expect(mockNavigation.goBack).toHaveBeenCalled();
+  });
+
+  it('saves from the native header', async () => {
+    mockNativeHeader = true;
+    const screen = await open();
+    pressAction(screen, mockNavigation, 'Save');
+    await waitFor(() => expect(mockSave).toHaveBeenCalled());
+  });
+
+  it('waits for a check-in of that day still to upload', async () => {
+    jest
+      .mocked(waitingRows)
+      .mockResolvedValue([{ payload: { entryDate: '2025-05-02' } }] as never);
+    const screen = await open();
+    fireEvent.press(screen.getByText('Save 1 measurement'));
+    await waitFor(() =>
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      )
+    );
+    expect(mockSave).not.toHaveBeenCalled();
+    jest.mocked(waitingRows).mockResolvedValue([]);
   });
 
   it('leaves a value the day already has switched off', async () => {

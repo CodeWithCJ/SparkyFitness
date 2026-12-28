@@ -1,5 +1,6 @@
 import express from 'express';
 import type { Request } from 'express';
+import rateLimit from 'express-rate-limit';
 import {
   bodyCompositionScanRequestSchema,
   compareDays,
@@ -45,6 +46,15 @@ const SCAN_ERROR_HTTP_STATUS: Record<DocumentScanErrorCategory, number> = {
   busy: 503,
 };
 
+/** Per address, ahead of the sign-in and database work of every route here. */
+router.use(
+  rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: true,
+    legacyHeaders: false,
+  })
+);
 router.use(authenticate);
 router.use(onBehalfOfMiddleware);
 router.use(checkPermissionMiddleware('checkin'));
@@ -143,9 +153,23 @@ router.post('/scan', async (req, res, next) => {
  *                   properties:
  *                     field:
  *                       type: string
- *                       enum: [weight, body_fat_percentage, body_fat_mass, skeletal_muscle_mass, total_body_water, visceral_fat_level, visceral_fat_area, bmr]
+ *                       enum: [weight, body_fat_percentage, body_fat_mass, skeletal_muscle_mass, total_body_water, visceral_fat_level, visceral_fat_area, bmr, lean_body_mass, dry_lean_mass, intracellular_water, extracellular_water, ecw_tbw_ratio, smi]
  *                     value: { type: number }
  *                     replace: { type: boolean, default: false }
+ *                     destination:
+ *                       description: >
+ *                         For a custom measurement: an existing one by
+ *                         category_id, or the name of one to find or create.
+ *                         Left out, the usual measurement is used.
+ *                       oneOf:
+ *                         - type: object
+ *                           required: [category_id]
+ *                           properties:
+ *                             category_id: { type: string, format: uuid }
+ *                         - type: object
+ *                           required: [name]
+ *                           properties:
+ *                             name: { type: string, maxLength: 50 }
  *     responses:
  *       200: { description: The fields saved, and those kept as they were. }
  *       400: { description: Invalid body, a future date, or a value that cannot be saved. }

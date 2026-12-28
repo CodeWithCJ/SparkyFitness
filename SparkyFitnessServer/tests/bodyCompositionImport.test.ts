@@ -7,7 +7,10 @@ vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn(async () => ({ query, release: vi.fn() })),
 }));
 vi.mock('../models/measurementRepository.js', () => ({
-  createCustomCategoryWithClient: vi.fn(async () => ({ id: 'new-category' })),
+  createCustomCategoryWithClient: vi.fn(async () => ({
+    id: 'new-category',
+    created: true,
+  })),
   lockCustomMeasurementDaysWithClient: vi.fn(),
   upsertCheckInMeasurementsWithClient: vi.fn(),
   upsertCustomMeasurementWithClient: vi.fn(),
@@ -157,6 +160,24 @@ describe('importBodyComposition', () => {
         },
       ])
     ).rejects.toThrow('same custom measurement');
+    expect(statements()).toContain('ROLLBACK');
+  });
+
+  it('refuses a measurement someone else just made with other settings', async () => {
+    day(null);
+    vi.mocked(repo.createCustomCategoryWithClient).mockResolvedValueOnce({
+      id: 'theirs',
+      created: false,
+      category: {
+        id: 'theirs',
+        name: 'skeletal_muscle_mass',
+        display_name: null,
+        measurement_type: 'lbs',
+        data_type: 'numeric',
+        frequency: 'Daily',
+      },
+    } as never);
+    await expect(run([items[1]!])).rejects.toThrow('cannot take a daily');
     expect(statements()).toContain('ROLLBACK');
   });
 });

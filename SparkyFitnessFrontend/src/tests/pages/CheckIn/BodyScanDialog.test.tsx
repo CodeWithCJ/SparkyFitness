@@ -6,9 +6,11 @@ import BodyScanDialog from '@/pages/CheckIn/BodyScanDialog';
 const mockScan = jest.fn();
 const mockSave = jest.fn();
 let mockDayWeight: number | null = null;
+let mockEnergyUnit = 'kcal';
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'en' },
     t: (key: string, arg?: unknown, vars?: Record<string, unknown>) => {
       const options = (typeof arg === 'object' ? arg : vars) as
         Record<string, unknown> | undefined;
@@ -27,6 +29,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     timezone: 'UTC',
     weightUnit: 'kg',
+    energyUnit: mockEnergyUnit,
     formatDate: (date: string) => date,
   }),
 }));
@@ -84,6 +87,7 @@ const pick = async () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockDayWeight = null;
+  mockEnergyUnit = 'kcal';
   mockScan.mockResolvedValue(scanned());
   mockSave.mockResolvedValue({ saved: [], kept: [] });
 });
@@ -168,4 +172,20 @@ it('keeps ticks across a date change, except a replacement', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
   expect(bmr).toBeChecked();
   expect(weight).not.toBeChecked();
+});
+
+it('shows BMR in kJ and saves it in kcal', async () => {
+  mockEnergyUnit = 'kJ';
+  await pick();
+  expect(screen.getByLabelText('Value for BMR')).toHaveValue('7113');
+  fireEvent.click(screen.getByRole('button', { name: 'Save 2 measurements' }));
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        items: expect.arrayContaining([
+          { field: 'bmr', value: 1700, replace: false },
+        ]),
+      })
+    )
+  );
 });

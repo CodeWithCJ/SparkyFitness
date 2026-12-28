@@ -388,6 +388,8 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
       </CardHeader>
       {scanOpen && (
         <BodyScanDialog
+          // A sheet read for one diary is never saved into another.
+          key={activeUserId}
           onClose={() => setScanOpen(false)}
           categories={customCategories}
           selectedDate={selectedDate}

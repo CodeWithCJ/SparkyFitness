@@ -56,6 +56,7 @@ const BodyScanDestinationPicker: React.FC<Props> = ({
   return (
     <View className="mt-1">
       <TouchableOpacity
+        activeOpacity={0.7}
         onPress={() => setOpen((value) => !value)}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -94,6 +95,7 @@ const BodyScanDestinationPicker: React.FC<Props> = ({
           >
             {options.createName !== null && (
               <TouchableOpacity
+                activeOpacity={0.7}
                 className="px-2 py-2"
                 accessibilityRole="button"
                 onPress={() => pick({ name: options.createName as string })}
@@ -109,6 +111,7 @@ const BodyScanDestinationPicker: React.FC<Props> = ({
             )}
             {options.existing.map((option) => (
               <TouchableOpacity
+                activeOpacity={0.7}
                 key={option.id}
                 className="px-2 py-2"
                 accessibilityRole="button"

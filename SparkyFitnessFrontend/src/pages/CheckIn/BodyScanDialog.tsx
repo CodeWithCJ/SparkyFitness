@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
 import {
@@ -65,14 +65,22 @@ const BodyScanDialog = ({
   categories,
   selectedDate,
 }: BodyScanDialogProps) => {
-  const { t } = useTranslation();
-  const { timezone, weightUnit, formatDate } = usePreferences();
+  const { t, i18n } = useTranslation();
+  const { timezone, weightUnit, energyUnit, formatDate } = usePreferences();
   const scan = useScanBodyComposition();
   const save = useImportBodyComposition();
   const fileInput = useRef<HTMLInputElement>(null);
   // Each picked file gets a number; a scan that finishes after a newer pick or
   // a reset is ignored.
   const selection = useRef(0);
+  // A save that finishes after the dialog was dismissed closes nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const [review, setReview] = useState<Review | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -97,6 +105,8 @@ const BodyScanDialog = ({
   const checkIn = useCheckInMeasurementsForDate(dayDate);
   const custom = useExistingCustomMeasurements(dayDate);
   const dayLoading = checkIn.isPending || custom.isPending;
+  // Without the day's values a saved one could not be shown before replacing it.
+  const dayFailed = checkIn.isError || custom.isError;
 
   const rows: BodyScanRow[] = review
     ? planBodyScanImport({
@@ -107,6 +117,7 @@ const BodyScanDialog = ({
         replaceChoices,
         categories,
         destinations,
+        energyUnit,
         dayValues: bodyScanDayValues(
           checkIn.data ?? null,
           custom.data ?? [],
@@ -217,7 +228,7 @@ const BodyScanDialog = ({
               })
             : undefined,
       });
-      onClose();
+      if (mounted.current) onClose();
     } catch {
       // The mutation's toast reports it; the review stays for another try.
     }
@@ -258,7 +269,7 @@ const BodyScanDialog = ({
   const unitOf = (field: BodyScanField) => {
     if (isBodyScanMass(field)) return massUnit;
     if (field === 'body_fat_percentage') return '%';
-    if (field === 'bmr') return 'kcal';
+    if (field === 'bmr') return energyUnit;
     if (field === 'smi') return 'kg/m²';
     return field === 'visceral_fat_area' ? 'cm²' : '';
   };
@@ -274,7 +285,7 @@ const BodyScanDialog = ({
     if (row.blocked === 'category_unit') {
       return t(
         'checkIn.bodyScan.categoryUnit',
-        'Your "{{name}}" measurement is not a number in kg, so this cannot be added to it.',
+        'Your "{{name}}" measurement cannot take this value. Choose a different one.',
         { name: row.destination?.name ?? '' }
       );
     }
@@ -303,7 +314,10 @@ const BodyScanDialog = ({
       {
         value: row.text,
         unit: massUnit,
-        percent: percent?.toFixed(1) ?? '',
+        percent:
+          percent?.toLocaleString(i18n.language, {
+            maximumFractionDigits: 1,
+          }) ?? '',
         printed,
       }
     );
@@ -498,6 +512,27 @@ const BodyScanDialog = ({
                   {t('checkIn.bodyScan.resetSelection', 'Reset')}
                 </Button>
               </div>
+              {dayFailed && (
+                <div role="alert" className="space-y-1 text-sm">
+                  <p className="text-destructive">
+                    {t(
+                      'checkIn.bodyScan.dayFailed',
+                      'Could not check what that day already has.'
+                    )}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      void checkIn.refetch();
+                      void custom.refetch();
+                    }}
+                  >
+                    {t('common.retry', 'Retry')}
+                  </Button>
+                </div>
+              )}
               <ul className="divide-y rounded-md border">
                 {rows.map((row) => (
                   <li key={row.field} className="p-3">
@@ -576,7 +611,12 @@ const BodyScanDialog = ({
                         {t(
                           'checkIn.bodyScan.existing',
                           'You already logged {{value}} {{unit}} this day. Turn on to replace it.',
-                          { value: row.existing, unit: unitOf(row.field) }
+                          {
+                            value: row.existing.toLocaleString(i18n.language, {
+                              maximumFractionDigits: 3,
+                            }),
+                            unit: unitOf(row.field),
+                          }
                         )}
                       </p>
                     )}
@@ -603,7 +643,7 @@ const BodyScanDialog = ({
 
         {review && (
           <DialogFooter>
-            <Button variant="outline" onClick={reset}>
+            <Button variant="outline" onClick={reset} disabled={save.isPending}>
               {t('checkIn.bodyScan.chooseAnother', 'Choose a different sheet')}
             </Button>
             <Button
@@ -611,6 +651,7 @@ const BodyScanDialog = ({
               disabled={
                 chosen.length === 0 ||
                 dayLoading ||
+                dayFailed ||
                 badDate ||
                 future ||
                 !dateConfirmed ||

@@ -471,7 +471,9 @@ export async function extractDocumentJson({
       }));
       pageImage = pages.images[0];
       if (scannedPagesNeedImages) textOnlyPrompt = null;
-      prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, scannedPagesNeedImages ? '' : text)}`;
+      // In a mixed PDF the other pages are only in the text, so it still goes.
+      const isAllScanned = pages.images.length >= pages.totalPages;
+      prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, scannedPagesNeedImages && isAllScanned ? '' : text)}`;
     } else if (textOnlyPrompt) {
       prompt = textOnlyPrompt;
       // Busy: the no-image check is a quick look at the file, so whether

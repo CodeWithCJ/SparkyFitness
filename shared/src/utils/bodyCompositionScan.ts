@@ -10,6 +10,7 @@ import {
   type BodyScanMassUnit,
   type ImportBodyCompositionBody,
 } from '../schemas/api/BodyCompositionScan.api.zod.ts';
+import { energyFromKcal, energyToKcal, type EnergyUnit } from './energyUnit.ts';
 import { isDayString } from './timezone.ts';
 
 /** Where a scanned value is saved. */
@@ -142,12 +143,22 @@ export const bodyScanToStored = (
 export const bodyScanFromStored = (
   field: BodyScanField,
   value: number,
-  unit: BodyScanMassUnit
+  unit: BodyScanMassUnit,
+  energyUnit: EnergyUnit = 'kcal'
 ): number => {
+  if (field === 'bmr' && energyUnit === 'kJ') {
+    return Math.round(energyFromKcal(value, energyUnit));
+  }
   const shown =
     isBodyScanMass(field) && unit === 'lb' ? value / KG_PER_LB : value;
-  return Math.round(shown * 10) / 10;
+  // A ratio such as ECW/TBW differs in its third decimal.
+  const scale = shown < 1 ? 1000 : 10;
+  return Math.round(shown * scale) / scale;
 };
+
+/** Stored values this close are the same reading, converted and rounded. */
+export const isSameStoredValue = (saved: number, value: number): boolean =>
+  Math.abs(saved - value) < (value < 1 ? 0.0005 : 0.05);
 
 // Stored units. Wide on purpose: they catch a misread digit or a wrong unit,
 // not an unusual body.
@@ -184,15 +195,16 @@ export interface BodyScanCategory {
   display_name?: string | null;
   measurement_type: string;
   data_type?: string | null;
+  frequency?: string | null;
 }
 
 export type BodyScanCategoryMatch<C extends BodyScanCategory> =
   | { kind: 'existing'; category: C }
   | { kind: 'new' }
   /**
-   * There is one of that name whose values are text, or a mass not in kg. The
+   * There is one of that name whose values are text, or a mass not in kg (the
    * web and the app store those differently, so a number added to it could be
-   * read in the wrong unit.
+   * read in the wrong unit), or one that keeps more than one value a day.
    */
   | { kind: 'unusable'; category: C };
 
@@ -216,8 +228,39 @@ function categoryTakes(
   if (!['numeric', 'integer'].includes(category.data_type ?? 'numeric')) {
     return false;
   }
+  // The import writes one value per day; an hourly or every-reading
+  // measurement would get it at midnight, beside its own readings.
+  if ((category.frequency ?? 'Daily') !== 'Daily') return false;
   const unit = category.measurement_type.trim().toLowerCase();
   return isBodyScanMass(field) ? unit === 'kg' : !MASS_UNITS.includes(unit);
+}
+
+/** The name typed for a new measurement, or null for the usual one. */
+const typedName = (
+  field: BodyScanField,
+  destination?: BodyScanDestination
+): string | null => {
+  const target = BODY_SCAN_TARGETS[field];
+  return target.kind === 'custom' &&
+    destination &&
+    'name' in destination &&
+    !sameName(destination.name, target.displayName)
+    ? destination.name
+    : null;
+};
+
+/** What a measurement created for this value is called. */
+export function bodyScanNewCategory(
+  field: BodyScanField,
+  destination?: BodyScanDestination
+): { name: string; displayName: string } {
+  const target = BODY_SCAN_TARGETS[field];
+  const typed = typedName(field, destination);
+  // A name the person typed is both the identifier and what they see.
+  if (typed !== null) return { name: typed, displayName: typed };
+  return target.kind === 'custom'
+    ? { name: target.name, displayName: target.displayName }
+    : { name: field, displayName: field };
 }
 
 /**
@@ -231,12 +274,7 @@ export function matchBodyScanCategory<C extends BodyScanCategory>(
 ): BodyScanCategoryMatch<C> {
   const target = BODY_SCAN_TARGETS[field];
   if (target.kind !== 'custom') return { kind: 'new' };
-  const typed =
-    destination &&
-    'name' in destination &&
-    !sameName(destination.name, target.displayName)
-      ? destination.name
-      : null;
+  const typed = typedName(field, destination);
   const picked =
     destination && 'category_id' in destination
       ? categories.find((c) => c.id === destination.category_id)
@@ -334,6 +372,11 @@ export function readPrintedTestDate(
       : { date: monthFirst, alternative: dayFirst };
   }
 
+  // A day and month with no year: the model's year would be a guess.
+  if (/^\d{1,2}\s*[./-]\s*\d{1,2}(?!\d)/.test(text)) {
+    return { date: null, alternative: null };
+  }
+
   return { date: past(guess) ? guess : null, alternative: null };
 }
 
@@ -385,6 +428,8 @@ export interface BodyScanReview {
   categories: readonly BodyScanCategory[];
   /** Measurements the person picked, by field. */
   destinations?: Partial<Record<BodyScanField, BodyScanDestination>>;
+  /** The unit BMR is shown and typed in; the sheet prints kcal. */
+  energyUnit?: EnergyUnit;
   /** What the chosen day already holds, in stored units. */
   dayValues: Partial<Record<BodyScanField, number>>;
 }
@@ -407,9 +452,19 @@ export function planBodyScanImport(review: BodyScanReview): BodyScanRow[] {
   const { values, massUnit, edits, choices, categories, dayValues } = review;
   const destinations = review.destinations ?? {};
   const replaceChoices = review.replaceChoices ?? {};
+  const energyUnit = review.energyUnit ?? 'kcal';
   const taken = new Set<string>();
-  const textOf = (field: BodyScanField) =>
-    edits[field] ?? (values[field] === undefined ? '' : String(values[field]));
+  const textOf = (field: BodyScanField) => {
+    const edited = edits[field];
+    if (edited !== undefined) return edited;
+    const scanned = values[field];
+    if (scanned === undefined) return '';
+    return String(
+      field === 'bmr' && energyUnit === 'kJ'
+        ? Math.round(energyFromKcal(scanned, energyUnit))
+        : scanned
+    );
+  };
   const numberOf = (field: BodyScanField) => parseTyped(textOf(field));
 
   const weight = numberOf('weight');
@@ -440,15 +495,24 @@ export function planBodyScanImport(review: BodyScanReview): BodyScanRow[] {
               };
       }
       const printed = numberOf(field);
-      const stored =
+      let stored =
         printed === null ? null : bodyScanToStored(field, printed, massUnit);
+      if (field === 'bmr' && energyUnit === 'kJ' && printed !== null) {
+        // An untouched value is kept exactly, not converted there and back.
+        stored =
+          edits.bmr === undefined
+            ? (values.bmr ?? null)
+            : Math.round(energyToKcal(printed, energyUnit) * 1000) / 1000;
+      }
       const saved = dayValues[field];
       const savedShown =
-        saved === undefined ? null : bodyScanFromStored(field, saved, massUnit);
+        saved === undefined
+          ? null
+          : bodyScanFromStored(field, saved, massUnit, energyUnit);
       const alreadySaved =
-        savedShown !== null &&
-        printed !== null &&
-        savedShown === Math.round(printed * 10) / 10;
+        saved !== undefined &&
+        stored !== null &&
+        isSameStoredValue(saved, stored);
 
       let blocked: BodyScanBlock | null = null;
       if (target.kind === 'custom' && match.kind === 'unusable') {
@@ -466,7 +530,10 @@ export function planBodyScanImport(review: BodyScanReview): BodyScanRow[] {
           : (replaceChoices[field] ?? false);
       let included = blocked === null && !alreadySaved && wanted;
       if (included && destination) {
-        const key = destination.categoryId ?? destination.name.toLowerCase();
+        // For a new one, the stored name is what two values would collide on.
+        const key =
+          destination.categoryId ??
+          bodyScanNewCategory(field, picked).name.toLowerCase();
         if (taken.has(key)) {
           blocked = 'same_destination';
           included = false;

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatCalendarDay } from '../utils/dayLabel';
 import {
   ActivityIndicator,
@@ -17,6 +17,7 @@ import {
   bodyScanDayValues,
   bodyScanImportBody,
   isBodyScanMass,
+  normalizeEnergyUnit,
   planBodyScanImport,
   type BodyCompositionScan,
   type BodyScanDestination,
@@ -50,6 +51,15 @@ import {
   pickLabReportPdf,
   type PickedLabReport,
 } from '../services/labReportPicker';
+import { subscribeAccountChanged } from '../offline/events';
+import { drainOutbox } from '../offline/syncEngine';
+import {
+  CHECK_IN_UPSERT,
+  CUSTOM_MEASUREMENT_SET,
+  waitingRows,
+} from '../offline/wellnessQueue';
+import { formatLocalizedNumber } from '../localization';
+import { energyUnitLabel } from '../utils/energyUnit';
 import { ApiError, getApiErrorMessage } from '../services/api/errors';
 import { getDateRelationToToday, getTodayDate } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -86,6 +96,21 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const scan = useScanBodyComposition();
   const save = useImportBodyComposition();
+  const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
+  // Set while a save runs, and cleared screens must not be popped twice.
+  const saving = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  // A sheet read for one account is never saved into another.
+  useEffect(
+    () => subscribeAccountChanged(() => navigation.goBack()),
+    [navigation]
+  );
 
   const [review, setReview] = useState<Review | null>(null);
   const [edits, setEdits] = useState<Partial<Record<BodyScanField, string>>>(
@@ -109,6 +134,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const categories = useCustomCategories();
   // Without the day's values a saved one could not be shown before replacing it.
   const dayLoading = day.isLoading || custom.isLoading || categories.isLoading;
+  const dayFailed = day.isError || custom.isError || categories.isError;
 
   const rows: BodyScanRow[] = review
     ? planBodyScanImport({
@@ -119,6 +145,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
         replaceChoices,
         categories: categories.data ?? [],
         destinations,
+        energyUnit,
         dayValues: bodyScanDayValues(
           day.measurements ?? null,
           custom.data ?? [],
@@ -144,6 +171,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const canSave =
     chosen.length > 0 &&
     !dayLoading &&
+    !dayFailed &&
     !!review?.dateConfirmed &&
     !save.isPending;
 
@@ -191,7 +219,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const unitOf = (field: BodyScanField) => {
     if (isBodyScanMass(field)) return review?.massUnit ?? 'kg';
     if (field === 'body_fat_percentage') return '%';
-    if (field === 'bmr') return 'kcal';
+    if (field === 'bmr') return energyUnitLabel(energyUnit, t);
     if (field === 'smi') return 'kg/m²';
     return field === 'visceral_fat_area' ? 'cm²' : '';
   };
@@ -207,7 +235,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
     if (row.blocked === 'category_unit') {
       return t('measurements.bodyScan.categoryUnit', {
         defaultValue:
-          'Your "{{name}}" measurement is not a number in kg, so this cannot be added to it.',
+          'Your "{{name}}" measurement cannot take this value. Choose a different one.',
         name: row.destination?.name ?? '',
       });
     }
@@ -239,7 +267,10 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
           '{{value}} {{unit}} is {{percent}}% of your weight, but the sheet says {{printed}}%. Check this number.',
         value: row.text,
         unit: review?.massUnit,
-        percent: bodyFatFromMasses(row.stored, weight)?.toFixed(1) ?? '',
+        percent: formatLocalizedNumber(
+          bodyFatFromMasses(row.stored, weight) ?? 0,
+          { maximumFractionDigits: 1 }
+        ),
         printed: rows.find((r) => r.field === 'body_fat_percentage')?.text,
       });
     }
@@ -247,7 +278,9 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
       return t('measurements.bodyScan.existing', {
         defaultValue:
           'You already logged {{value}} {{unit}} this day. Turn on to replace it.',
-        value: row.existing,
+        value: formatLocalizedNumber(row.existing, {
+          maximumFractionDigits: 3,
+        }),
         unit: unitOf(row.field),
       });
     }
@@ -327,11 +360,39 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const handleSave = async () => {
-    if (!review || !canSave) return;
+    if (!review || !canSave || saving.current) return;
+    saving.current = true;
+    try {
+      await saveReview(review);
+    } finally {
+      saving.current = false;
+    }
+  };
+
+  // A check-in still waiting to upload would overwrite what is imported now.
+  const hasWaitingUpload = async (entryDate: string) =>
+    (await waitingRows(CHECK_IN_UPSERT, CUSTOM_MEASUREMENT_SET)).some(
+      (row) => (row.payload as { entryDate?: string }).entryDate === entryDate
+    );
+
+  const saveReview = async (current: Review) => {
+    if (await hasWaitingUpload(current.date)) {
+      await drainOutbox('manual');
+      if (await hasWaitingUpload(current.date)) {
+        Toast.show({
+          type: 'error',
+          text1: t('measurements.bodyScan.waitingUpload', {
+            defaultValue:
+              'Changes for this day are still waiting to upload. Save again once they have.',
+          }),
+        });
+        return;
+      }
+    }
     let kept = 0;
     try {
       const result = await save.mutateAsync(
-        bodyScanImportBody(chosen, review.date)
+        bodyScanImportBody(chosen, current.date)
       );
       kept = result.kept.length;
     } catch {
@@ -347,7 +408,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
       type: 'success',
       text1: t('measurements.bodyScan.saved', {
         defaultValue: 'Added to {{date}}',
-        date: formatCalendarDay(review.date),
+        date: formatCalendarDay(current.date),
       }),
       text2:
         kept > 0
@@ -362,7 +423,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
             })
           : undefined,
     });
-    navigation.goBack();
+    if (mounted.current) navigation.goBack();
   };
 
   const header = useScreenHeader({
@@ -499,6 +560,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
           <>
             {review.preview && (
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={() => setZoomed((value) => !value)}
                 accessibilityRole="imagebutton"
                 accessibilityLabel={t('measurements.bodyScan.zoom', {
@@ -520,6 +582,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 })}
               </Text>
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={() => calendarRef.current?.present()}
                 className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
                 accessibilityRole="button"
@@ -582,6 +645,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
             <View className="flex-row justify-end gap-4">
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={() => selectAll(true)}
                 accessibilityRole="button"
               >
@@ -592,6 +656,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={() => selectAll(false)}
                 accessibilityRole="button"
               >
@@ -602,6 +667,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
+                activeOpacity={0.7}
                 onPress={() => resetSelection()}
                 accessibilityRole="button"
               >
@@ -612,6 +678,26 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 </Text>
               </TouchableOpacity>
             </View>
+
+            {dayFailed && (
+              <View className="gap-2">
+                <Text className="text-sm text-danger">
+                  {t('measurements.bodyScan.dayFailed', {
+                    defaultValue: 'Could not check what that day already has.',
+                  })}
+                </Text>
+                <Button
+                  variant="secondary"
+                  onPress={() => {
+                    void day.refetch();
+                    void custom.refetch();
+                    void categories.refetch();
+                  }}
+                >
+                  {t('common.retry', { defaultValue: 'Retry' })}
+                </Button>
+              </View>
+            )}
 
             <View className="bg-surface rounded-xl overflow-hidden">
               {rows.map((row, index) => {
@@ -703,7 +789,12 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 defaultValue: 'Segmental results are not imported.',
               })}
             </Text>
-            <TouchableOpacity onPress={startOver} accessibilityRole="button">
+            <TouchableOpacity
+              onPress={startOver}
+              disabled={save.isPending}
+              accessibilityRole="button"
+              activeOpacity={0.7}
+            >
               <Text className="text-sm font-semibold text-accent-primary text-center">
                 {t('measurements.bodyScan.chooseAnother', {
                   defaultValue: 'Choose a different sheet',
