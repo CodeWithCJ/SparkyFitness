@@ -807,7 +807,9 @@ const FoodPhotoEstimateReviewScreen: React.FC<Props> = ({
             row={row}
             expanded={expandedId === row.id}
             onToggle={() => dispatch({ type: 'TOGGLE_EXPANDED', id: row.id })}
-            onRemove={() => confirmRemoveRow(row.id, row.name)}
+            onRemove={() =>
+              confirmRemoveRow(row.id, row.name.trim() || row.canonicalName)
+            }
             onChangeGrams={(grams) =>
               dispatch({ type: 'SET_GRAMS', id: row.id, grams })
             }

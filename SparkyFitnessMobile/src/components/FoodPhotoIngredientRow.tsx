@@ -208,6 +208,7 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
 
         <TouchableOpacity
           onPress={onRemove}
+          activeOpacity={0.7}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}
           accessibilityRole="button"
           accessibilityLabel={t('foodPhotoEstimate.ingredients.remove', {
@@ -223,6 +224,7 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
         <TouchableOpacity
           testID={`ingredient-toggle-${row.id}`}
           onPress={onToggle}
+          activeOpacity={0.7}
           hitSlop={{ top: 10, bottom: 10, left: 0, right: 10 }}
           accessible={false}
           importantForAccessibility="no-hide-descendants"
