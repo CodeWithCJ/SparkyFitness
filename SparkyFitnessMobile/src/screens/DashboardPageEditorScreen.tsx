@@ -46,7 +46,6 @@ import {
   HOME_ICON,
   moveDashboardCard,
   newDashboardCard,
-  reorderDashboardCards,
   type DashboardCardInstance,
   type DashboardPage,
 } from '../utils/dashboardLayout';
@@ -241,21 +240,13 @@ export default function DashboardPageEditorScreen({
         : current
     );
   };
-  const reorderCard = (target: DashboardCardInstance) => {
-    setPage((current) => {
-      const visibleIds = new Set(
-        current.cards
-          .filter(({ cardKey }) =>
-            isShownByFeature(
-              dashboardCardDefinition(cardKey).feature,
-              isEnabled
-            )
-          )
-          .map(({ id }) => id)
-      );
-      const cards = reorderDashboardCards(current.cards, target, visibleIds);
-      return cards ? { ...current, cards } : current;
-    });
+  const commitLayout = (
+    cards: DashboardCardInstance[],
+    sourceCards: DashboardCardInstance[]
+  ) => {
+    setPage((current) =>
+      current.cards === sourceCards ? { ...current, cards } : current
+    );
   };
   const addCard = (key: DashboardInstanceKey) => {
     if (!canAddDashboardCard(key, page, destinations)) return;
@@ -301,16 +292,6 @@ export default function DashboardPageEditorScreen({
         {visibleCards.length < page.cards.length && (
           <FeaturesOffNotice onManage={isConnected ? manage : undefined} />
         )}
-        {visibleCards.some(
-          ({ cardKey }) => dashboardCardDefinition(cardKey).Sample
-        ) && (
-          <Text className="mt-2 text-sm text-text-secondary">
-            {t('dashboardPages.samplePreviewHelp', {
-              defaultValue:
-                'Card previews use sample data, so you can see how they look offline or before you log anything.',
-            })}
-          </Text>
-        )}
         {!page.cards.length && (
           <Text className="mt-3 text-text-secondary">
             {t('dashboardPages.keepCard', {
@@ -327,7 +308,7 @@ export default function DashboardPageEditorScreen({
         renderCard={renderCard}
         selected={selected}
         onCommit={modifyCard}
-        onReorder={reorderCard}
+        onCommitLayout={commitLayout}
         onSelect={(id, settings) => {
           setSelected(id);
           if (settings) setSheet('settings');

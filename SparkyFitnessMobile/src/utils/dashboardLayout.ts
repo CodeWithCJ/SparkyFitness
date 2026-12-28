@@ -145,31 +145,40 @@ export function reorderDashboardCards(
     const aligned = { ...drop, row };
     if (canPlace(aligned, reserved)) target = aligned;
   }
-  const shift = (direction: -1 | 1) => {
-    const placed = new Map([[target.id, target]]);
-    const ordered = [...movable].sort((a, b) =>
-      direction === 1 ? a.row - b.row : b.row + b.rowSpan - a.row - a.rowSpan
-    );
-    for (const card of ordered) {
-      let next = card;
-      // Move only cards in the way, keeping their columns and dimensions.
-      while (true) {
-        const collisions = [...reserved, ...placed.values()].filter((item) =>
-          overlaps(next, item)
-        );
-        if (!collisions.length) break;
-        const row =
-          direction === 1
-            ? Math.max(...collisions.map((item) => item.row + item.rowSpan))
-            : Math.min(...collisions.map((item) => item.row - card.rowSpan));
-        next = { ...card, row };
-      }
-      if (next !== card && !canPlace(next, reserved)) return undefined;
-      placed.set(card.id, next);
-    }
-    return cards.map((card) => placed.get(card.id) ?? card);
-  };
+  const shift = (direction: -1 | 1) =>
+    shiftDashboardCards(cards, target, reserved, movable, direction);
   return down ? (shift(-1) ?? shift(1)) : shift(1);
+}
+
+function shiftDashboardCards(
+  cards: readonly DashboardCardInstance[],
+  target: DashboardCardInstance,
+  reserved: readonly DashboardCardInstance[],
+  movable: readonly DashboardCardInstance[],
+  direction: -1 | 1
+) {
+  const placed = new Map([[target.id, target]]);
+  const ordered = [...movable].sort((a, b) =>
+    direction === 1 ? a.row - b.row : b.row + b.rowSpan - a.row - a.rowSpan
+  );
+  for (const card of ordered) {
+    let next = card;
+    // Move only cards in the way, keeping their columns and dimensions.
+    while (true) {
+      const collisions = [...reserved, ...placed.values()].filter((item) =>
+        overlaps(next, item)
+      );
+      if (!collisions.length) break;
+      const row =
+        direction === 1
+          ? Math.max(...collisions.map((item) => item.row + item.rowSpan))
+          : Math.min(...collisions.map((item) => item.row - card.rowSpan));
+      next = { ...card, row };
+    }
+    if (next !== card && !canPlace(next, reserved)) return undefined;
+    placed.set(card.id, next);
+  }
+  return cards.map((card) => placed.get(card.id) ?? card);
 }
 
 export function firstFree(
@@ -198,29 +207,74 @@ export function snapDashboardCard(
   dx: number,
   dy: number,
   columnWidth: number,
-  rowHeight: number,
-  resize: boolean
+  rowHeight: number
 ) {
-  const horizontal = Math.round(dx / columnWidth);
-  const vertical = Math.round(dy / rowHeight);
-  if (!resize)
-    return {
-      ...card,
-      column: card.column + horizontal,
-      row: card.row + vertical,
-    };
-  const { minSize, maxSize } = dashboardCardDefinition(card.cardKey);
   return {
     ...card,
-    columnSpan: Math.min(
-      maxSize.columnSpan,
-      Math.max(minSize.columnSpan, card.columnSpan + horizontal)
-    ),
-    rowSpan: Math.min(
-      maxSize.rowSpan,
-      Math.max(minSize.rowSpan, card.rowSpan + vertical)
-    ),
+    column: card.column + Math.round(dx / columnWidth),
+    row: card.row + Math.round(dy / rowHeight),
   };
+}
+
+export type DashboardResizeEdge = 'left' | 'right' | 'top' | 'bottom';
+
+export function resizeDashboardCard(
+  card: DashboardCardInstance,
+  edge: DashboardResizeEdge,
+  cells: number,
+  cards: readonly DashboardCardInstance[]
+) {
+  const { minSize, maxSize } = dashboardCardDefinition(card.cardKey);
+  const horizontal = edge === 'left' || edge === 'right';
+  const leading = edge === 'left' || edge === 'top';
+  const span = horizontal ? card.columnSpan : card.rowSpan;
+  const min = horizontal ? minSize.columnSpan : minSize.rowSpan;
+  const max = horizontal ? maxSize.columnSpan : maxSize.rowSpan;
+  const target = Math.min(
+    max,
+    Math.max(min, span + (leading ? -cells : cells))
+  );
+  // Keep the opposite edge fixed and stop growing at the first occupied cell.
+  for (let size = target; size !== span; size += Math.sign(span - target)) {
+    const candidate = horizontal
+      ? {
+          ...card,
+          column: leading ? card.column + span - size : card.column,
+          columnSpan: size,
+        }
+      : {
+          ...card,
+          row: leading ? card.row + span - size : card.row,
+          rowSpan: size,
+        };
+    if (canPlace(candidate, cards)) return candidate;
+  }
+  return card;
+}
+
+export function planDashboardResize(
+  cards: readonly DashboardCardInstance[],
+  source: DashboardCardInstance,
+  edge: DashboardResizeEdge,
+  cells: number,
+  visibleIds: ReadonlySet<string>
+) {
+  const reserved = cards.filter(({ id }) => !visibleIds.has(id));
+  const card = resizeDashboardCard(source, edge, cells, reserved);
+  if (card === source) return undefined;
+  if (canPlace(card, cards)) {
+    return cards.map((item) => (item.id === card.id ? card : item));
+  }
+
+  // Keep the resized rectangle anchored while moving the affected cards.
+  const movable = cards.filter(
+    ({ id }) => id !== card.id && visibleIds.has(id)
+  );
+  return (
+    (edge === 'top'
+      ? shiftDashboardCards(cards, card, reserved, movable, -1)
+      : undefined) ?? shiftDashboardCards(cards, card, reserved, movable, 1)
+  );
 }
 
 export function newDashboardCard(

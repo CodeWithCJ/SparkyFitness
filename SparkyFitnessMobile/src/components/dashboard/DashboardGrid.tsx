@@ -55,6 +55,7 @@ function GridBand({
   return (
     <View
       {...props}
+      testID={onBandLayout ? `dashboard-editor-band-${start}` : props.testID}
       onLayout={
         onBandLayout &&
         ((event) => {

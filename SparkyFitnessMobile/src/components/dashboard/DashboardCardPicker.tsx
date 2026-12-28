@@ -92,14 +92,6 @@ export default function DashboardCardPicker({
       {available.length < cards.length && (
         <FeaturesOffNotice onManage={onManage} />
       )}
-      {matches.some(({ definition }) => definition.Sample) && (
-        <Text className="text-sm text-text-secondary">
-          {t('dashboardPages.samplePreviewHelp', {
-            defaultValue:
-              'Card previews use sample data, so you can see how they look offline or before you log anything.',
-          })}
-        </Text>
-      )}
       {!matches.length && (
         <Text className="text-text-secondary">
           {t('dashboardPages.noMatches', { defaultValue: 'No matching cards' })}

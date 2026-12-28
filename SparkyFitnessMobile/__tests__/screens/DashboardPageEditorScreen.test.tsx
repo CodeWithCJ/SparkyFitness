@@ -257,6 +257,31 @@ describe('Dashboard page editing', () => {
     );
   });
 
+  it('shows edge handles only on the selected resizable card', async () => {
+    prefs().updateDashboardLayout((layout) => ({
+      ...layout,
+      pages: [
+        {
+          ...layout.pages[0],
+          cards: [newDashboardCard('layoutDemo')],
+        },
+      ],
+    }));
+    editor('home');
+
+    expect(screen.queryByTestId('dashboard-resize-right')).toBeNull();
+    await act(async () => {
+      fireEvent(
+        screen.getByRole('button', { name: 'Sample chart' }),
+        'accessibilityAction',
+        { nativeEvent: { actionName: 'wider' } }
+      );
+    });
+    for (const edge of ['left', 'right', 'top', 'bottom']) {
+      expect(screen.getByTestId(`dashboard-resize-${edge}`)).toBeOnTheScreen();
+    }
+  });
+
   it('confirms deletion and keeps at least one page', () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     prefs().updateDashboardLayout((layout) => ({

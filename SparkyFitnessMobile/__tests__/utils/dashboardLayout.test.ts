@@ -8,8 +8,10 @@ import {
   moveDashboardCard,
   newDashboardCard,
   openingDashboardPage,
+  planDashboardResize,
   reconcileDashboardLayout,
   reorderDashboardCards,
+  resizeDashboardCard,
   snapDashboardCard,
 } from '../../src/utils/dashboardLayout';
 
@@ -189,16 +191,54 @@ describe('Dashboard layout', () => {
     )
   )('accepts the flexible size %i × %i', (columnSpan, rowSpan) => {
     const initial = newDashboardCard('layoutDemo');
-    const resized = snapDashboardCard(
-      initial,
-      (columnSpan - 2) * 90,
-      (rowSpan - 2) * 96,
-      90,
-      96,
-      true
-    );
+    const wider = resizeDashboardCard(initial, 'right', columnSpan - 2, []);
+    const resized = resizeDashboardCard(wider, 'bottom', rowSpan - 2, []);
     expect(resized).toMatchObject({ columnSpan, rowSpan });
     expect(canPlace(resized, [])).toBe(true);
+  });
+
+  it('anchors the opposite edge and stops at occupied cells and grid boundaries', () => {
+    const card = { ...newDashboardCard('layoutDemo', 3), column: 2 };
+    const short = { ...card, rowSpan: 1 };
+    const blocker = { ...newDashboardCard('layoutDemo'), column: 2 };
+    expect(resizeDashboardCard(card, 'left', -5, [])).toMatchObject({
+      column: 0,
+      columnSpan: 4,
+    });
+    expect(resizeDashboardCard(card, 'right', 5, [])).toBe(card);
+    expect(resizeDashboardCard(short, 'top', -2, [blocker])).toMatchObject({
+      row: 2,
+      rowSpan: 2,
+    });
+    const expanded = resizeDashboardCard(card, 'left', -2, []);
+    expect(resizeDashboardCard(expanded, 'left', 2, [])).toEqual(card);
+  });
+
+  it('reflows a chain of visible cards around a resize and preserves reserved slots', () => {
+    const size = { columnSpan: 2, rowSpan: 1 };
+    const source = newDashboardCard('layoutDemo', 0, size);
+    const neighbor = { ...newDashboardCard('layoutDemo', 0, size), column: 2 };
+    const reserved = { ...newDashboardCard('layoutDemo', 1, size), column: 2 };
+    const next = { ...newDashboardCard('layoutDemo', 2, size), column: 2 };
+    const cards = [source, neighbor, reserved, next];
+    const visible = new Set([source.id, neighbor.id, next.id]);
+    const card = { ...source, columnSpan: 3 };
+
+    expect(planDashboardResize(cards, source, 'right', 1, visible)).toEqual([
+      card,
+      { ...neighbor, row: 2 },
+      reserved,
+      { ...next, row: 3 },
+    ]);
+    expect(planDashboardResize(cards, source, 'bottom', 1, visible)).toEqual([
+      { ...source, rowSpan: 2 },
+      neighbor,
+      reserved,
+      next,
+    ]);
+    expect(
+      planDashboardResize(cards, source, 'right', 1, new Set([source.id]))
+    ).toBeUndefined();
   });
 
   it('places distinct fixtures beside one another and rejects an overlapping drop', () => {
@@ -206,7 +246,7 @@ describe('Dashboard layout', () => {
     const next = newDashboardCard('layoutDemo');
     const right = firstFree(next, [left]);
     expect(right).toMatchObject({ column: 2, row: 0 });
-    const overlap = snapDashboardCard(right!, -100, 0, 100, 96, false);
+    const overlap = snapDashboardCard(right!, -100, 0, 100, 96);
     expect(canPlace(overlap, [left, right!])).toBe(false);
     expect(right!.column).toBe(2);
     expect(firstFree(newDashboardCard('hydration'), [left, right!])?.row).toBe(

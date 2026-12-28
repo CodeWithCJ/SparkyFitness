@@ -15021,7 +15021,6 @@
     "keepCard": "Keep at least one card on each page.",
     "addCard": "Add card",
     "sampleData": "Sample data",
-    "samplePreviewHelp": "Card previews use sample data, so you can see how they look offline or before you log anything.",
     "reorder": "Reorder {{name}}",
     "deleteTitle": "Delete {{name}}?",
     "deleteBody": "This removes the page and its card placements.",
