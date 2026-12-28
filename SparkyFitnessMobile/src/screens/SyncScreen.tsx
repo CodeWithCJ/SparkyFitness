@@ -203,6 +203,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const [owner, setOwner] = useState<WritebackAccount | null>();
   const initialization = useRef(0);
   const readEdits = useRef(0);
+  const [readsReady, setReadsReady] = useState(false);
   const rangeEdits = useRef(0);
   const writing = useRef(false);
   const [writebackBusy, setWritebackBusy] = useState(false);
@@ -277,6 +278,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
   const initialize = useCallback(async (): Promise<void> => {
     const request = ++initialization.current;
+    setReadsReady(false);
     const reads = readEdits.current;
     const range = rangeEdits.current;
     const resolving = writebackAccount();
@@ -309,6 +311,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       if (request !== initialization.current) return;
       if (reads === readEdits.current)
         setHealthMetricStates(newHealthMetricStates);
+      // Only the local snapshot gates read controls. A slow identity
+      // request must not block them or overwrite edits made afterwards.
+      setReadsReady(true);
       account = await resolving;
       if (account) newWritebackStates = await readWritebackStates(account);
     } catch {
@@ -498,6 +503,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     metric: HealthMetric,
     newValue: boolean
   ): Promise<void> => {
+    if (!readsReady) return;
     readEdits.current++;
     setHealthMetricStates((prevStates) => ({
       ...prevStates,
@@ -517,7 +523,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         // never blocks enabling this metric.
         const grantedPermissions = await requestGrantedHealthPermissions(
           [
-            ...(await loadAllEnabledPermissions()),
+            ...(await loadAllEnabledPermissions(owner ?? null)),
             ...healthMetricPermissions(metric),
           ],
           {
@@ -605,19 +611,23 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         return false;
       }
     };
-    setWritebackStates((prev) => ({ ...prev, [metric.id]: newValue }));
-    if (!(await persist(newValue))) return;
     if (!newValue) {
+      setWritebackStates((prev) => ({ ...prev, [metric.id]: false }));
+      await persist(false);
       return;
     }
-    // Enabling: request the write permission plus everything else already enabled
+    // Do not publish an opt-in to background sync until the native
+    // permission decision and the account check have both succeeded.
+    // Request the write permission plus everything else already enabled
     // (both directions, every metric), so this toggle can never look like it revoked
-    // something else. Revert the toggle if denied.
+    // something else.
     try {
       // Only what this metric needs decides the toggle: an optional extra the
       // person declined (e.g. distance for exercise) leaves it on.
+      const existing = await loadAllEnabledPermissions(owner);
+      if (!owner.current()) return;
       const grantedPermissions = await requestGrantedHealthPermissions([
-        ...(await loadAllEnabledPermissions()),
+        ...existing,
         ...(writebackMetricPermissions(metric) as PermissionRequest[]),
       ]);
       const granted =
@@ -636,10 +646,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
             settings: healthSettingsName,
           })
         );
-        setWritebackStates((prev) => ({ ...prev, [metric.id]: false }));
-        await persist(false);
+
         addLog(`Writeback permission denied: ${metric.id}.`, 'WARNING');
-      } else {
+      } else if (await persist(true)) {
+        setWritebackStates((prev) => ({ ...prev, [metric.id]: true }));
         addLog(
           `${metric.id} writeback enabled and write permission granted.`,
           'INFO'
@@ -662,8 +672,6 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           error: errorMessage,
         })
       );
-      setWritebackStates((prev) => ({ ...prev, [metric.id]: false }));
-      await persist(false);
       addLog(
         `Writeback permission request error for ${metric.id}: ${errorMessage}`,
         'ERROR'
@@ -773,6 +781,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   };
 
   const handleToggleAllMetrics = async (): Promise<void> => {
+    if (!readsReady) return;
     const newValue = !isAllMetricsEnabled;
 
     const newHealthMetricStates: HealthMetricStates = {};
@@ -792,7 +801,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
       try {
         const grantedPermissions = await requestGrantedHealthPermissions([
-          ...(await loadAllEnabledPermissions()).filter(
+          ...(await loadAllEnabledPermissions(owner ?? null)).filter(
             (permission) => permission.accessType === 'write'
           ),
           ...HEALTH_METRICS.flatMap((metric) =>
@@ -1080,6 +1089,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           className="flex-row items-center mb-2"
           onPress={handleSync}
           disabled={
+            !readsReady ||
             syncMutation.isPending ||
             isSyncClaimed() ||
             !isHealthConnectInitialized
@@ -1191,6 +1201,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         />
 
         <HealthDataSync
+          disabled={!readsReady}
           healthMetricStates={healthMetricStates}
           handleToggleHealthMetric={handleToggleHealthMetric}
           isAllMetricsEnabled={isAllMetricsEnabled}

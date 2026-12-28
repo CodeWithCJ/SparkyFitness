@@ -1,11 +1,16 @@
+import { replaceSamples } from './trackedSamples';
+import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   saveQuantitySample,
-  deleteObjects,
   queryQuantitySamples,
 } from '@kingstinct/react-native-healthkit';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import {
   bodyRecordTime,
   bodyWriteSignature,
@@ -63,6 +68,7 @@ export const writeVo2MaxForDate = async (
   version: number,
   now: Date = new Date()
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, uuidsKey(date))) return;
   const label = `[Writeback] VO2 max ${date}`;
   const time = value === null ? null : bodyRecordTime(date, now);
   if (value !== null && time === null) {
@@ -105,39 +111,25 @@ export const writeVo2MaxForDate = async (
   // sample that is gone.
   await saveHealthPreference(account.key(sigKey(date)), '');
 
-  const previous =
-    (await loadHealthPreference<string[]>(account.key(uuidsKey(date)))) ?? [];
-  if (previous.length > 0) {
-    try {
-      account.check();
-      await deleteObjects(VO2_IDENTIFIER, { uuids: previous });
-    } catch (error) {
-      addLog(
-        `${label}: failed to delete the previous sample: ${error instanceof Error ? error.message : String(error)}`,
-        'WARNING'
-      );
-      return;
-    }
-    await saveHealthPreference(account.key(uuidsKey(date)), []);
-  }
-
-  const tracked: string[] = [];
-  let saved = true;
-  if (target !== null && time !== null) {
-    account.check();
-    const result = await saveQuantitySample(
-      VO2_IDENTIFIER,
-      VO2_UNIT,
-      target,
-      time,
-      time,
-      { [VO2_WRITEBACK_METADATA_KEY]: `${date}-${version}` }
-    );
-    if (result?.uuid) tracked.push(result.uuid);
-    else saved = false;
-  }
-
-  await saveHealthPreference(account.key(uuidsKey(date)), tracked);
-  if (saved) await saveHealthPreference(account.key(sigKey(date)), signature);
-  addLog(`${label}: wrote ${tracked.length} sample(s)`, 'INFO');
+  const marker = account.key(`${date}-${version}`);
+  const samples = target !== null && time !== null ? [{ target, time }] : [];
+  await replaceSamples(
+    account,
+    uuidsKey(date),
+    VO2_IDENTIFIER,
+    marker,
+    samples,
+    (sample) =>
+      saveQuantitySample(
+        VO2_IDENTIFIER,
+        VO2_UNIT,
+        sample.target,
+        sample.time,
+        sample.time,
+        { [VO2_WRITEBACK_METADATA_KEY]: marker }
+      ),
+    VO2_WRITEBACK_METADATA_KEY
+  );
+  await saveHealthPreference(account.key(sigKey(date)), signature);
+  addLog(`${label}: wrote ${samples.length} sample(s)`, 'INFO');
 };

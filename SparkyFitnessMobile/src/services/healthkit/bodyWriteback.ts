@@ -1,11 +1,16 @@
+import { replaceSamples } from './trackedSamples';
+import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   saveQuantitySample,
-  deleteObjects,
   queryQuantitySamples,
 } from '@kingstinct/react-native-healthkit';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import {
   BODY_WRITEBACK_METADATA_KEY,
   bodyRecordTime,
@@ -128,6 +133,8 @@ export const writeBodyMetricForDate = async (
   version: number,
   now: Date = new Date()
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, uuidsKey(metric, date)))
+    return;
   const label = `[Writeback] Body ${metric} ${date}`;
   const value = bodyValueForDay(metric, row);
   const time = value === null ? null : bodyRecordTime(date, now);
@@ -167,43 +174,28 @@ export const writeBodyMetricForDate = async (
     }
   }
 
-  const previous =
-    (await loadHealthPreference<string[]>(
-      account.key(uuidsKey(metric, date))
-    )) ?? [];
-  if (previous.length > 0) {
-    try {
-      account.check();
-      await deleteObjects(IDENTIFIER[metric], { uuids: previous });
-    } catch (error) {
-      addLog(
-        `${label}: failed to delete the previous sample: ${error instanceof Error ? error.message : String(error)}`,
-        'WARNING'
-      );
-      return;
-    }
-    await saveHealthPreference(account.key(uuidsKey(metric, date)), []);
-  }
-
-  const tracked: string[] = [];
-  let saved = true;
-  if (save && value !== null && time !== null) {
-    const { unit, quantity } = bodyQuantityFor(metric, value);
-    account.check();
-    const result = await saveQuantitySample(
-      IDENTIFIER[metric],
-      unit,
-      quantity,
-      time,
-      time,
-      { [BODY_WRITEBACK_METADATA_KEY]: `${metric}-${date}-${version}` }
-    );
-    if (result?.uuid) tracked.push(result.uuid);
-    else saved = false;
-  }
-
-  await saveHealthPreference(account.key(uuidsKey(metric, date)), tracked);
-  if (saved)
-    await saveHealthPreference(account.key(sigKey(metric, date)), signature);
-  addLog(`${label}: wrote ${tracked.length} sample(s)`, 'INFO');
+  const marker = account.key(`${metric}-${date}-${version}`);
+  const samples =
+    save && value !== null && time !== null
+      ? [{ ...bodyQuantityFor(metric, value), time }]
+      : [];
+  await replaceSamples(
+    account,
+    uuidsKey(metric, date),
+    IDENTIFIER[metric],
+    marker,
+    samples,
+    (sample) =>
+      saveQuantitySample(
+        IDENTIFIER[metric],
+        sample.unit,
+        sample.quantity,
+        sample.time,
+        sample.time,
+        { [BODY_WRITEBACK_METADATA_KEY]: marker }
+      ),
+    BODY_WRITEBACK_METADATA_KEY
+  );
+  await saveHealthPreference(account.key(sigKey(metric, date)), signature);
+  addLog(`${label}: wrote ${save ? 1 : 0} sample(s)`, 'INFO');
 };

@@ -1463,7 +1463,7 @@
     "batteryNote": "Enabling many health metrics may increase battery usage. Each enabled metric allows the app to wake in the background when new data is available.",
     "serverUpdateRequired": "Update your server",
     "writeTitle": "Write to {{store}}",
-    "writeSummary": "Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.",
+    "writeSummary": "Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.",
     "removeFrom": "Remove from {{store}}",
     "allTime": "All time",
     "pickDateRange": "Pick a date range…",

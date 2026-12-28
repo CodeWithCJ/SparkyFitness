@@ -257,6 +257,22 @@ describe('preferences', () => {
   });
 });
 
+it.each(['Ids', 'Uuids', 'Sig'])(
+  'distinguishes absent and unreadable body %s tracking',
+  async (kind) => {
+    const key = `wb:owner:writebackBodyWeight${kind}:2026-06-01`;
+    expect(await loadHealthPreference(key)).toBeNull();
+    mockAsyncStorage.getItem.mockRejectedValueOnce(new Error('locked'));
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+    await AsyncStorage.setItem('@HealthConnect:' + key, '{}');
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+    mockAsyncStorage.setItem.mockRejectedValueOnce(new Error('full'));
+    await expect(
+      saveHealthPreference(key, kind === 'Sig' ? 'sig' : [])
+    ).rejects.toThrow('Writeback tracking unavailable');
+  }
+);
+
 it('distinguishes missing permissions from storage failures and invalid preferences', async () => {
   mockAsyncStorage.getItem
     .mockResolvedValueOnce(null)
@@ -268,3 +284,24 @@ it('distinguishes missing permissions from storage failures and invalid preferen
   await expect(read()).rejects.toThrow('disk');
   await expect(read()).rejects.toThrow('Invalid health permission preference');
 });
+
+it.each([
+  ['NutritionUuids', { energy: ['id'] }],
+  ['ExerciseKeys', ['id']],
+  ['ExerciseSig', null],
+  ['Vo2MaxIds', ['id']],
+  ['MindfulnessSessionIds', ['id']],
+])(
+  'protects scoped %s tracking without treating storage errors as empty',
+  async (kind, value) => {
+    const key = 'wb:owner:writeback' + kind + ':2026-06-01';
+    await saveHealthPreference(key, value);
+    await expect(loadHealthPreference(key)).resolves.toEqual(value);
+    mockAsyncStorage.setItem.mockRejectedValueOnce(new Error('disk'));
+    await expect(saveHealthPreference(key, value)).rejects.toThrow();
+    mockAsyncStorage.getItem.mockRejectedValueOnce(new Error('disk'));
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+    await AsyncStorage.setItem('@HealthConnect:' + key, '{"broken":123}');
+    await expect(loadHealthPreference(key)).rejects.toThrow();
+  }
+);

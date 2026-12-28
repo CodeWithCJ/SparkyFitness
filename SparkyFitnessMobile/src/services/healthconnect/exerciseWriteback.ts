@@ -1,7 +1,8 @@
+import { trackedInsert } from './trackedInsert';
+import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   deleteRecordsByUuids,
-  insertRecords,
   readRecords,
   RecordingMethod,
   type HealthConnectRecord,
@@ -20,7 +21,11 @@ import {
   type ExerciseWritebackPlanOptions,
   type WorkoutWrite,
 } from '../shared/exerciseWritebackPlan';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import {
   EXERCISE_CLIENT_RECORD_PREFIX,
   isOwnWrittenExerciseRecord,
@@ -303,6 +308,13 @@ export const writeExerciseForDate = async (
   version: number,
   context: ExerciseWriteContext
 ): Promise<void> => {
+  if (
+    await hasLegacyExports(
+      HEALTH_PREFERENCE_PREFIX,
+      ...EXERCISE_RECORD_TYPES.map((type) => idsKey(type, date))
+    )
+  )
+    return;
   const planned = planExerciseWrites(sessions, {
     date,
     timezone: context.timezone,
@@ -392,14 +404,7 @@ export const writeExerciseForDate = async (
     ) {
       continue;
     }
-    account.check();
-    await insertRecords(records);
-    await saveHealthPreference(
-      account.key(idsKey(type, date)),
-      records
-        .map((r) => r.metadata?.clientRecordId)
-        .filter((id): id is string => id != null)
-    );
+    await trackedInsert(account, idsKey(type, date), records);
   }
   await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(

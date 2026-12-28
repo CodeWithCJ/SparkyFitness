@@ -1,4 +1,4 @@
-import { writebackAccount } from './shared/writebackAccount';
+import type { WritebackAccount } from './shared/writebackAccount';
 import { currentAppSource } from '@kingstinct/react-native-healthkit';
 import * as HealthKit from './healthkit/index';
 import * as HealthKitAggregation from './healthkit/dataAggregation';
@@ -32,14 +32,15 @@ try {
 
 export const initHealthConnect = HealthKit.initHealthConnect;
 export const requestHealthPermissions = HealthKit.requestHealthPermissions;
-// HealthKit never reveals which read permissions were granted, so a request
-// either covers everything asked for or nothing.
+// Sheet completion does not imply write authorization. Only reads are opaque.
 export const requestGrantedHealthPermissions = async (
   permissionsToRequest: PermissionRequest[],
   options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> =>
   (await HealthKit.requestHealthPermissions(permissionsToRequest, options))
-    ? permissionsToRequest
+    ? permissionsToRequest.filter(
+        (p) => p.accessType === 'read' || HealthKit.hasWriteGrant(p)
+      )
     : [];
 // HealthKit grants unlimited history with the normal read authorization — there is
 // no separate history permission to request (Android Health Connect counterpart).
@@ -143,15 +144,9 @@ export const refreshEnabledMetricPermissions = async (
   return requestHealthPermissions(permissions);
 };
 
-/** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = async (): Promise<
-  PermissionRequest[]
-> => {
-  return loadAllEnabledPermissionsShared(
-    loadHealthPreference,
-    await writebackAccount()
-  );
-};
+export const loadAllEnabledPermissions = (
+  owner: WritebackAccount | null = null
+) => loadAllEnabledPermissionsShared(loadHealthPreference, owner);
 
 // Background delivery (iOS only)
 export {

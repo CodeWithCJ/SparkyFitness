@@ -523,3 +523,45 @@ jest.mock('../../../src/services/shared/writebackAccount', () => ({
   enqueueWriteback: (_skip: unknown, run: (arg: unknown) => unknown) =>
     run({ key: (name: string) => name, current: () => true, check: () => {} }),
 }));
+
+describe('ownership across upgrades and interrupted writes', () => {
+  const day = '2026-06-01';
+  const ids = 'writebackNutritionIds:' + day;
+  const legacy = '@HealthConnect:' + ids;
+  it('leaves legacy IDs alone, still writes clean days and ignores empty lists', async () => {
+    prefs({ writebackNutritionEnabled: true });
+    await AsyncStorage.setItem(legacy, JSON.stringify(['legacy']));
+    try {
+      await writebackPhase([day, '2026-06-02']);
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(store[ids]).toBeUndefined();
+      expect(store['writebackNutritionIds:2026-06-02']).toHaveLength(1);
+      await writebackPhase([day]);
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(await AsyncStorage.getItem(legacy)).toBe(
+        JSON.stringify(['legacy'])
+      );
+      await AsyncStorage.setItem(legacy, '[]');
+      await writebackPhase([day]);
+      expect(mockInsert).toHaveBeenCalledTimes(2);
+    } finally {
+      await AsyncStorage.removeItem(legacy);
+    }
+  });
+  it('does not insert if reservation fails and keeps the marker after a lost native response', async () => {
+    prefs({ writebackNutritionEnabled: true });
+    mockSavePref
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('full'));
+    await writebackPhase([day]);
+    expect(mockInsert).not.toHaveBeenCalled();
+    mockInsert.mockRejectedValueOnce(new Error('lost reply'));
+    await writebackPhase([day]);
+    const reserved = mockInsert.mock.calls[0][0][0].metadata.clientRecordId;
+    expect(store[ids]).toEqual([reserved]);
+    expect(store['writebackNutritionSig:' + day]).toBe('');
+    await writebackPhase([day]);
+    expect(mockDelete).toHaveBeenCalledWith('Nutrition', [], [reserved]);
+  });
+});
