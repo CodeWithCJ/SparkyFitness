@@ -234,14 +234,18 @@ async function planHoldsRun(
   planId: string | number,
   movedFrom: readonly number[]
 ): Promise<boolean> {
+  // The id as the save reads it ("007" is plan 7); one that is no number
+  // cannot be saved, so it is refused here too.
+  const id = Number(planId);
+  if (!Number.isInteger(id)) return true;
   const { getPlanTemplatesForCalendar } = workoutPlanTemplateRepository;
   const rows = await getPlanTemplatesForCalendar(
     userId,
     '1970-01-01',
     '9999-12-31',
-    planId
+    id
   );
-  const plan = rows.find((p) => String(p.id) === String(planId));
+  const plan = rows.find((p) => Number(p.id) === id);
   if (!plan) return false;
   const sequential = plan.schedule_type === 'sequential';
   return plan.assignments.some(

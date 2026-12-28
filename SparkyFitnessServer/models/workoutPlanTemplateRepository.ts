@@ -781,7 +781,7 @@ async function getPlanTemplatesForCalendar(
        FROM (
          SELECT * FROM workout_plan_templates
          WHERE user_id = $1
-           AND is_active = TRUE
+           AND (is_active = TRUE OR $8::text IS NOT NULL)
            AND start_date <= $3
            AND COALESCE(end_date, '9999-12-31') >= $2
            AND ($8::text IS NULL OR id::text = $8::text)

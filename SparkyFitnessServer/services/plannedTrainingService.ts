@@ -48,6 +48,24 @@ function assignmentSport(
   return group === 'other' ? 'strength' : group;
 }
 
+const RUN_WORD = /\b(run|runs|running|jog|jogging)\b/i;
+
+/**
+ * Whether an exercise is a run. A name that also names another sport ("Run
+ * Walk Intervals") is not classified as a run, but still has one in it, so a
+ * running word in the name counts.
+ */
+function exerciseIsRun(x: {
+  name?: string | null;
+  category?: string | null;
+}): boolean {
+  const sport = classifyActivitySport({
+    exerciseName: x.name ?? null,
+    category: x.category ?? null,
+  }).sport;
+  return sport === 'running' || RUN_WORD.test(x.name ?? '');
+}
+
 /** Whether an assignment is a run, or a preset that has one in it. */
 export function assignmentHoldsRun(a: {
   name: string | null;
@@ -59,13 +77,8 @@ export function assignmentHoldsRun(a: {
 }): boolean {
   return (
     assignmentSport(a.name, a.is_preset) === 'running' ||
-    (a.exercises ?? []).some(
-      (x) =>
-        classifyActivitySport({
-          exerciseName: x.name ?? null,
-          category: x.category ?? null,
-        }).sport === 'running'
-    )
+    (!a.is_preset && exerciseIsRun({ name: a.name })) ||
+    (a.exercises ?? []).some(exerciseIsRun)
   );
 }
 
@@ -233,13 +246,7 @@ export async function loadPlannedTraining(
           sport: assignmentSport(a.name, a.is_preset),
           minutes: a.minutes === null ? null : Number(a.minutes),
           legSets: plannedLegSets(a.exercises ?? []),
-          runsInside: (a.exercises ?? []).some(
-            (x) =>
-              classifyActivitySport({
-                exerciseName: x.name ?? null,
-                category: x.category ?? null,
-              }).sport === 'running'
-          ),
+          runsInside: (a.exercises ?? []).some(exerciseIsRun),
         })),
     }));
   const nextByPlan = new Map<string, number[]>();
