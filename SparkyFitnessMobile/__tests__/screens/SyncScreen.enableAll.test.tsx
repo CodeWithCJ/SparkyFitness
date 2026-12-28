@@ -150,6 +150,10 @@ const isHeartRate = (permission: PermissionRequest): boolean =>
 const metricSwitch = (label: string) =>
   screen.getByLabelText(`Sync ${label}`, { exact: true });
 
+// React Native exposes the switch as "on" on Android and "value" on iOS.
+const switchValue = ({ props }: ReturnType<typeof metricSwitch>): boolean =>
+  props.value ?? props.on;
+
 const pressEnableAll = async (): Promise<void> => {
   await act(async () => {
     fireEvent(
@@ -199,15 +203,15 @@ describe('SyncScreen Enable All Health Metrics', () => {
     );
 
     // Granted metrics stay on.
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
     // Heart Rate was declined, and Exercise Session also needs it.
-    expect(metricSwitch('Heart Rate').props.value).toBe(false);
-    expect(metricSwitch('Exercise Session').props.value).toBe(false);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(false);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(false);
     // Not everything is on, so Enable All itself reads as off.
-    expect(screen.getByLabelText('Enable All Health Metrics').props.value).toBe(
-      false
-    );
+    expect(
+      switchValue(screen.getByLabelText('Enable All Health Metrics'))
+    ).toBe(false);
 
     // The same states are what the screen persists.
     expect(mockSavePreference).toHaveBeenCalledTimes(HEALTH_METRICS.length);
@@ -230,12 +234,12 @@ describe('SyncScreen Enable All Health Metrics', () => {
     for (const metric of HEALTH_METRICS) {
       expect(savedPreference(metric.preferenceKey)).toBe(true);
     }
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Heart Rate').props.value).toBe(true);
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
-    expect(screen.getByLabelText('Enable All Health Metrics').props.value).toBe(
-      true
-    );
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
+    expect(
+      switchValue(screen.getByLabelText('Enable All Health Metrics'))
+    ).toBe(true);
   });
 });
 
@@ -313,6 +317,90 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(panel().writebackStates.weight).toBe(true);
   });
 
+  test('only local storage blocks read controls, even if identity stays pending', async () => {
+    let finishLocal!: (value: boolean) => void;
+    const weight = new Promise<boolean>((resolve) => {
+      finishLocal = resolve;
+    });
+    mockLoadPreference.mockImplementation(async (key: string) =>
+      key === 'syncWeightEnabled' ? weight : false
+    );
+    let finishIdentity!: () => void;
+    jest.mocked(writebackAccount).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishIdentity = () => resolve(null);
+      })
+    );
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(metricSwitch('Steps')).toBeDisabled();
+    expect(screen.getByLabelText('Enable All Health Metrics')).toBeDisabled();
+    await act(async () => {
+      finishLocal(true);
+    });
+    expect(metricSwitch('Steps')).toBeEnabled();
+    expect(screen.getByLabelText('Enable All Health Metrics')).toBeEnabled();
+    mockRequestGranted.mockResolvedValue(allPermissions());
+    await act(async () => {
+      fireEvent(metricSwitch('Steps'), 'valueChange', true);
+    });
+    expect(mockLoadAllEnabled).toHaveBeenCalledWith(null);
+    expect(mockRequestGranted).toHaveBeenCalled();
+    await act(async () => {
+      finishIdentity();
+    });
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+  });
+
+  test.each(['failure', 'denied', 'switched', 'granted'])(
+    'persists an export opt-in only for a completed grant on the same account (%s)',
+    async (outcome) => {
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (k) => 'A:' + k,
+        current: () => current,
+        check: () => {},
+      });
+      await act(async () => {
+        notifyAccountChanged();
+      });
+      const weight = WRITEBACK_METRICS.find((m) => m.id === 'weight')!;
+      let finish!: () => void;
+      mockRequestGranted.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = () =>
+              outcome === 'failure'
+                ? reject(new Error('offline'))
+                : resolve(outcome === 'denied' ? [] : [weight.permission]);
+          })
+      );
+      let operation!: Promise<void>;
+      await act(async () => {
+        operation = screen
+          .UNSAFE_getByType(HealthDataWriteback)
+          .props.handleToggleWriteback(weight, true);
+      });
+      expect(mockSavePreference).not.toHaveBeenCalled();
+      await act(async () => {
+        if (outcome === 'switched') {
+          current = false;
+          notifyAccountChanged();
+        }
+        finish();
+        await operation;
+      });
+      if (outcome === 'granted')
+        expect(mockSavePreference).toHaveBeenCalledWith(
+          'A:' + weight.preferenceKey,
+          true
+        );
+      else expect(mockSavePreference).not.toHaveBeenCalled();
+    }
+  );
+
   test('a delayed account check does not restore an old read switch or permission snapshot', async () => {
     const account = await writebackAccount();
     let finish!: () => void;
@@ -332,7 +420,7 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     await act(async () => {
       finish();
     });
-    expect(metricSwitch('Steps').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
     expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
   });
 
@@ -376,8 +464,8 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     for (const metric of HEALTH_METRICS) {
       expect(savedPreference(metric.preferenceKey)).toBe(true);
     }
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Heart Rate').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Heart Rate'))).toBe(true);
   });
 });
 
@@ -427,7 +515,7 @@ describe('SyncScreen optional workout enrichment permissions', () => {
       ])
     );
     expect(alertSpy).not.toHaveBeenCalled();
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
     expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
   });
 
@@ -456,7 +544,7 @@ describe('SyncScreen optional workout enrichment permissions', () => {
     });
 
     expect(alertSpy).not.toHaveBeenCalled();
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
     expect(savedPreference(weightMetric.preferenceKey)).toBe(true);
   });
 
@@ -475,10 +563,10 @@ describe('SyncScreen optional workout enrichment permissions', () => {
 
     await pressEnableAll();
 
-    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Exercise Session'))).toBe(true);
     expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
-    expect(metricSwitch('Steps').props.value).toBe(true);
-    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(switchValue(metricSwitch('Weight'))).toBe(true);
   });
 });
 

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { recordIds } from './writebackTracking';
 import { addLog } from '../LogService';
 import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
 
@@ -7,8 +8,25 @@ export { SyncDuration, SyncInterval };
 
 // A missing tracking key means nothing has been written. A failed read does
 // not: treating it as missing can strand a record in the native store.
-const bodyTrackingKey = (key: string) =>
-  /^wb:[^:]+:writebackBody\w+(Ids|Uuids|Sig):/.test(key);
+const trackingKey = (key: string) =>
+  /^wb:[^:]+:writeback\w+(Ids|Uuids|Keys|Sig):/.test(key);
+
+function validateTracking(key: string, data: unknown) {
+  if (key.includes('Sig:')) {
+    // Exercise invalidates with null. Other writers use the empty string.
+    if (
+      typeof data === 'string' ||
+      (key.includes(':writebackExerciseSig:') && data === null)
+    )
+      return;
+    throw new Error('Invalid writeback signature');
+  }
+  if (key.includes(':writebackNutritionUuids:')) {
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      throw new Error('Invalid nutrition tracking');
+    for (const ids of Object.values(data)) recordIds(ids);
+  } else recordIds(data);
+}
 
 export interface PreferenceFunctions {
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
@@ -41,6 +59,7 @@ export const createPreferenceFunctions = (
     value: T
   ): Promise<void> => {
     try {
+      if (trackingKey(key)) validateTracking(key, value);
       await AsyncStorage.setItem(
         `${storagePrefix}:${key}`,
         JSON.stringify(value)
@@ -49,8 +68,7 @@ export const createPreferenceFunctions = (
       // A purge must not proceed if the next sync could put the data back.
       if (key.startsWith('wb:') && key.endsWith('Enabled'))
         throw new Error('Could not save writeback preference');
-      if (bodyTrackingKey(key))
-        throw new Error('Body writeback tracking unavailable');
+      if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to save preference ${key}: ${message}`, 'ERROR');
     }
@@ -64,23 +82,14 @@ export const createPreferenceFunctions = (
       const value = await AsyncStorage.getItem(`${storagePrefix}:${key}`);
       if (value !== null) {
         const data: unknown = JSON.parse(value);
-        if (
-          bodyTrackingKey(key) &&
-          (key.includes('Sig:')
-            ? typeof data !== 'string'
-            : !Array.isArray(data) ||
-              data.some((id) => typeof id !== 'string' || !id))
-        ) {
-          throw new Error('Invalid body writeback tracking');
-        }
+        if (trackingKey(key)) validateTracking(key, data);
         if (mode === 'permission' && typeof data !== 'boolean')
           throw new Error('Invalid health permission preference');
         return data as T;
       }
       return null;
     } catch (error) {
-      if (bodyTrackingKey(key))
-        throw new Error('Body writeback tracking unavailable');
+      if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       // A partial inventory can omit an enabled direction from the native sheet.
       if (mode === 'permission') throw error;
       const message = error instanceof Error ? error.message : String(error);

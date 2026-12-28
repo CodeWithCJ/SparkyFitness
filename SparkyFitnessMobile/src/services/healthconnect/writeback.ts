@@ -1,11 +1,14 @@
+import { trackedInsert } from './trackedInsert';
+import {
+  hasLegacyExports,
+  recordIds as trackedIds,
+} from '../shared/writebackTracking';
 import {
   enqueueWriteback,
-  recordIds as trackedIds,
   removeTracked,
   type WritebackAccount,
 } from '../shared/writebackAccount';
 import {
-  insertRecords,
   deleteRecordsByUuids,
   getGrantedPermissions,
   MindfulnessSessionType as HcMindfulnessSessionType,
@@ -83,17 +86,6 @@ const loadWrittenIds = async (
     account.key(writtenIdsKey(recordType, date))
   )) ?? [];
 
-// Persisted AFTER the insert resolves. A crash in that gap orphans the just-written
-// records (the next run can't find them to delete) — a rare, self-correcting-on-edit
-// tradeoff we accept rather than a write-ahead log.
-const saveWrittenIds = (
-  account: WritebackAccount,
-  recordType: string,
-  date: string,
-  ids: string[]
-): Promise<void> =>
-  saveHealthPreference(account.key(writtenIdsKey(recordType, date)), ids);
-
 // Content signature of the last successful write for a date, so an unchanged day can
 // be skipped entirely (no delete/insert) — Health Connect rate-limits writes, and
 // re-writing identical data every sync wastes that quota.
@@ -128,24 +120,18 @@ const saveWrittenSignature = (
 // Fresh ids each run sidestep both. Mirrors the read/Garmin provider pattern.
 const replaceTrackedRecords = async (
   account: WritebackAccount,
-  previousIds: string[],
+  date: string,
   recordType: 'Nutrition' | 'Hydration' | 'MindfulnessSession',
   records: HealthConnectRecord[]
 ): Promise<void> => {
+  const previousIds = await loadWrittenIds(account, recordType, date);
+  await saveWrittenSignature(account, recordType, date, '');
   if (previousIds.length > 0) {
     account.check();
     await deleteRecordsByUuids(recordType, [], previousIds);
   }
-  if (records.length > 0) {
-    account.check();
-    await insertRecords(records);
-  }
+  await trackedInsert(account, writtenIdsKey(recordType, date), records);
 };
-
-const recordIds = (records: HealthConnectRecord[]): string[] =>
-  records
-    .map((r) => r.metadata?.clientRecordId)
-    .filter((id): id is string => id != null);
 
 // Order-independent content signature for a run's records, excluding metadata: the
 // clientRecordId carries a per-run version suffix and clientRecordVersion changes
@@ -195,6 +181,13 @@ const writeNutritionForDate = async (
   summary: DailySummary,
   version: number
 ): Promise<void> => {
+  if (
+    await hasLegacyExports(
+      HEALTH_PREFERENCE_PREFIX,
+      writtenIdsKey('Nutrition', date)
+    )
+  )
+    return;
   const entries = await resolveCollapsedFoodEntries(date, summary.foodEntries);
 
   // Only write entries that originated in Sparky. Entries with a `source` were
@@ -211,13 +204,7 @@ const writeNutritionForDate = async (
     return;
   }
 
-  await replaceTrackedRecords(
-    account,
-    await loadWrittenIds(account, 'Nutrition', date),
-    'Nutrition',
-    records
-  );
-  await saveWrittenIds(account, 'Nutrition', date, recordIds(records));
+  await replaceTrackedRecords(account, date, 'Nutrition', records);
   await saveWrittenSignature(account, 'Nutrition', date, signature);
   addLog(
     `[Writeback] Nutrition ${date}: wrote ${records.length} record(s)`,
@@ -272,6 +259,13 @@ const writeHydrationForDate = async (
   summary: DailySummary,
   version: number
 ): Promise<void> => {
+  if (
+    await hasLegacyExports(
+      HEALTH_PREFERENCE_PREFIX,
+      writtenIdsKey('Hydration', date)
+    )
+  )
+    return;
   let records: HealthConnectRecord[];
   let deferred: boolean;
   try {
@@ -302,13 +296,7 @@ const writeHydrationForDate = async (
     return;
   }
 
-  await replaceTrackedRecords(
-    account,
-    await loadWrittenIds(account, 'Hydration', date),
-    'Hydration',
-    records
-  );
-  await saveWrittenIds(account, 'Hydration', date, recordIds(records));
+  await replaceTrackedRecords(account, date, 'Hydration', records);
   await saveWrittenSignature(account, 'Hydration', date, signature);
   addLog(
     `[Writeback] Hydration ${date}: wrote ${records.length} record(s)`,
@@ -351,6 +339,13 @@ const writeMindfulnessForDate = async (
   date: string,
   version: number
 ): Promise<void> => {
+  if (
+    await hasLegacyExports(
+      HEALTH_PREFERENCE_PREFIX,
+      writtenIdsKey('MindfulnessSession', date)
+    )
+  )
+    return;
   const daySummary = await fetchMindfulnessDaySummary(date);
   const sessions = (daySummary.sessions ?? []).filter((session) => {
     const src = (session.provider ?? '').toLowerCase();
@@ -443,21 +438,7 @@ const writeMindfulnessForDate = async (
     return;
   }
 
-  const previousIds = await loadWrittenIds(account, 'MindfulnessSession', date);
-  await replaceTrackedRecords(
-    account,
-    previousIds,
-    'MindfulnessSession',
-    records
-  );
-  await saveWrittenIds(
-    account,
-    'MindfulnessSession',
-    date,
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => typeof id === 'string')
-  );
+  await replaceTrackedRecords(account, date, 'MindfulnessSession', records);
   await saveWrittenSignature(account, 'MindfulnessSession', date, sig);
   addLog(
     `[Writeback] Mindfulness ${date}: wrote ${records.length} record(s)`,

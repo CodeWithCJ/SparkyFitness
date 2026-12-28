@@ -1,3 +1,4 @@
+import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
   authorizationStatusFor,
@@ -25,7 +26,11 @@ import {
   EXERCISE_WRITEBACK_METADATA_KEY,
   WATCH_SESSION_METADATA_KEY,
 } from './dataTransformation';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import { loadWatchRunEntryIds } from './watchRunEntries';
 import { iosMajorVersion } from '../../utils/iosVersion';
 
@@ -342,6 +347,8 @@ export const writeExerciseForDate = async (
   version: number,
   context: ExerciseWriteContext
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, exerciseKeysKey(date)))
+    return;
   // A walk or run the Apple Watch app recorded is already in Apple Health, from
   // the watch itself; its diary entry is never written back.
   const watchRunEntries = await loadWatchRunEntryIds();
@@ -422,6 +429,13 @@ export const writeExerciseForDate = async (
     }
   }
 
+  if (!allSucceeded) return;
+  // Every sample in this workout carries the same deletion key. Reserve
+  // all candidates before the first native save, including partial failures.
+  await saveHealthPreference(
+    account.key(exerciseKeysKey(date)),
+    writes.map((write) => account.key(write.key))
+  );
   for (const write of writes) {
     // Read again at the point of the write: a watch run noted during the
     // Health reads above is not in the first snapshot, and its watch workout
@@ -462,9 +476,12 @@ export const writeExerciseForDate = async (
     }
   }
 
-  await saveHealthPreference(account.key(exerciseKeysKey(date)), [...tracked]);
-  if (allSucceeded)
+  if (allSucceeded) {
+    await saveHealthPreference(account.key(exerciseKeysKey(date)), [
+      ...tracked,
+    ]);
     await saveHealthPreference(account.key(exerciseSigKey(date)), signature);
+  }
   addLog(
     `[Writeback] Exercise ${date}: ${writes.length} workout(s) -> tracking ${tracked.size}`,
     'INFO'

@@ -119,7 +119,7 @@ const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
       <Text className="text-sm text-text-muted mb-3">
         {t('healthSync.writeSummary', {
           defaultValue:
-            'Syncs the data you log in SparkyFitness out to {{store}}, keeping the two in sync.',
+            'Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
           store: storeName,
         })}
       </Text>

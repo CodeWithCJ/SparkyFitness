@@ -1,6 +1,7 @@
+import { trackedInsert } from './trackedInsert';
+import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
 import {
-  insertRecords,
   deleteRecordsByUuids,
   readRecords,
   RecordingMethod,
@@ -8,7 +9,11 @@ import {
   type HealthConnectRecord,
 } from 'react-native-health-connect';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import { isOwnWrittenVo2Record } from './dataTransformation';
 import {
   bodyRecordTime,
@@ -98,6 +103,7 @@ export const writeVo2MaxForDate = async (
   canReadOthers: boolean,
   now: Date = new Date()
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(date))) return;
   const label = `[Writeback] VO2 max ${date}`;
   const time = value === null ? null : bodyRecordTime(date, now);
   if (value !== null && time === null) {
@@ -145,16 +151,7 @@ export const writeVo2MaxForDate = async (
     await deleteRecordsByUuids(VO2_RECORD_TYPE, [], previous);
     await saveHealthPreference(account.key(idsKey(date)), []);
   }
-  if (records.length > 0) {
-    account.check();
-    await insertRecords(records);
-  }
-  await saveHealthPreference(
-    account.key(idsKey(date)),
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => id != null)
-  );
+  await trackedInsert(account, idsKey(date), records);
   await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

@@ -64,10 +64,12 @@ describe('permission inventory', () => {
     check: () => {},
   };
 
-  it('requires verified ownership before reading or returning the list', async () => {
+  it('loads device reads without an account but rejects a stale verified profile', async () => {
     const load = jest.fn().mockResolvedValue(false);
-    await expect(loadAllEnabledPermissions(load, null)).rejects.toThrow();
-    expect(load).not.toHaveBeenCalled();
+    load.mockImplementation(async (key: string) => key === 'syncStepsEnabled');
+    const local = await loadAllEnabledPermissions(load, null);
+    expect(local).toContainEqual({ recordType: 'Steps', accessType: 'read' });
+    expect(local.some((p) => p.accessType === 'write')).toBe(false);
     await expect(
       loadAllEnabledPermissions(load, {
         ...account,

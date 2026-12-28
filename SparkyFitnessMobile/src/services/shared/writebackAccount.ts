@@ -85,15 +85,6 @@ export function enqueueWriteback<T>(
   return scheduled;
 }
 
-export function recordIds(value: unknown): string[] {
-  if (
-    !Array.isArray(value) ||
-    value.some((id) => typeof id !== 'string' || !id)
-  )
-    throw new Error('Invalid writeback tracking data');
-  return value;
-}
-
 // Native range deletes cover every account that uses this app. Remove only
 // owned IDs. Keep failed lists for retry, invalidating signatures first.
 export async function removeTracked(

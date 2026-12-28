@@ -106,10 +106,12 @@ describe('writeVo2MaxForDate', () => {
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual([]);
   });
 
-  it('keeps the old sample and signature when deleting it fails', async () => {
+  it('keeps the old sample and invalidates the signature when deleting it fails', async () => {
     await writeVo2MaxForDate(account, DATE, 47.5, 1, AFTER);
     mockDelete.mockRejectedValueOnce(new Error('locked'));
-    await writeVo2MaxForDate(account, DATE, 48.1, 2, AFTER);
+    await expect(
+      writeVo2MaxForDate(account, DATE, 48.1, 2, AFTER)
+    ).rejects.toThrow('locked');
     expect(mockSave).toHaveBeenCalledTimes(1);
     expect(store[`writebackVo2MaxUuids:${DATE}`]).toEqual(['u1']);
     expect(store[`writebackVo2MaxSig:${DATE}`]).toBe('');

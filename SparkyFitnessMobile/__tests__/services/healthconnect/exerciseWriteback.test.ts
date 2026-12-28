@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 const account = {
   key: (name: string) => name,
   current: () => true,
@@ -181,6 +182,26 @@ describe('buildExerciseRecords', () => {
 });
 
 describe('writeExerciseForDate', () => {
+  it('leaves workouts with unowned legacy tracking alone across accounts', async () => {
+    const key = '@HealthConnect:writebackExerciseDistanceIds:' + DAY;
+    const previous = JSON.stringify(['legacy']);
+    await AsyncStorage.setItem(key, previous);
+    try {
+      for (const owner of ['A', 'B']) {
+        const scoped = {
+          ...account,
+          key: (k: string) => 'wb:' + owner + ':' + k,
+        };
+        await writeExerciseForDate(scoped, DAY, [walk()], 1, context());
+      }
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(await AsyncStorage.getItem(key)).toBe(previous);
+    } finally {
+      await AsyncStorage.removeItem(key);
+    }
+  });
+
   it('writes a walk as a session, energy and distance, tracking their ids', async () => {
     await writeExerciseForDate(account, DAY, [walk()], 1, context());
     const types = mockInsert.mock.calls.map(

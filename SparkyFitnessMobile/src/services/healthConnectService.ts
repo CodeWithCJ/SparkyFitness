@@ -1,4 +1,4 @@
-import { writebackAccount } from './shared/writebackAccount';
+import type { WritebackAccount } from './shared/writebackAccount';
 import * as HealthConnect from './healthconnect/index';
 import * as HealthConnectAggregation from './healthconnect/dataAggregation';
 import * as HealthConnectTransformation from './healthconnect/dataTransformation';
@@ -15,7 +15,6 @@ import {
   HealthMetricStates,
   type MetricConfig,
   type TransformedRecord,
-  type PermissionRequest,
 } from '../types/healthRecords';
 import { SyncDuration } from './healthconnect/preferences';
 import { migrateEnabledMetricPermissionsIfNeeded } from './shared/healthPermissionMigration';
@@ -127,15 +126,9 @@ export const refreshEnabledMetricPermissions = async (
     logTag: '[HealthConnectService]',
   });
 
-/** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = async (): Promise<
-  PermissionRequest[]
-> => {
-  return loadAllEnabledPermissionsShared(
-    loadHealthPreference,
-    await writebackAccount()
-  );
-};
+export const loadAllEnabledPermissions = (
+  owner: WritebackAccount | null = null
+) => loadAllEnabledPermissionsShared(loadHealthPreference, owner);
 
 // Locked-device detection stubs for Android (iOS-only feature)
 export const resetDatabaseInaccessibleCount = (): void => {};
