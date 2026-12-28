@@ -336,9 +336,10 @@ export function RecoveryScoreMetrics({
           icon,
           value: t('dailyScores.measurementTemperature', {
             defaultValue: '{{value}} {{unit}}',
-            value: `${delta > 0 ? '+' : ''}${formatLocalizedNumber(delta, {
+            value: formatLocalizedNumber(delta, {
               maximumFractionDigits: 1,
-            })}`,
+              signDisplay: 'exceptZero',
+            }),
             unit: temperatureUnitLabel,
           }),
           status: t('dailyScores.temperatureVsUsual', {

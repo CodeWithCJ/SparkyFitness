@@ -46,6 +46,11 @@ export default function RecoveryMeasurements({
   const formatter = new Intl.NumberFormat(i18n?.language, {
     maximumFractionDigits: 1,
   });
+  // A difference carries its sign, except when it rounds to zero.
+  const deltaFormatter = new Intl.NumberFormat(i18n?.language, {
+    maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
+  });
   const metrics = [
     {
       key: 'hrv',
@@ -192,7 +197,7 @@ export default function RecoveryMeasurements({
                 icon={icon}
                 label={label}
                 shortLabel={short}
-                value={`${delta > 0 ? '+' : ''}${formatter.format(delta)}${unit}`}
+                value={`${deltaFormatter.format(delta)}${unit}`}
                 missing={false}
               >
                 <p className="text-xs leading-snug text-muted-foreground">

@@ -617,6 +617,36 @@ it('shows a skin temperature difference when no temperature was measured', () =>
   expect(vitals.getByText('vs usual')).toBeInTheDocument();
 });
 
+it.each([0.02, -0.02])(
+  'shows a skin temperature difference that rounds to zero without a sign (%s)',
+  (temperatureDeviation) => {
+    render(
+      <DailyScoresView
+        data={data()}
+        morningRecovery={{
+          score: 81,
+          state: 'fixed',
+          loading: false,
+          temperatureDeviation,
+          inputs: {
+            wakeAt: '2026-11-02T08:30:00Z',
+            hrv: 46,
+            rhr: 62,
+            sleepMinutes: 404,
+            wrist: null,
+            resp: null,
+            spo2: null,
+          },
+        }}
+      />
+    );
+    const vitals = within(screen.getByRole('region', { name: 'Vitals' }));
+    expect(vitals.getByText('0 °F')).toBeInTheDocument();
+    expect(vitals.queryByText('+0 °F')).not.toBeInTheDocument();
+    expect(vitals.queryByText('-0 °F')).not.toBeInTheDocument();
+  }
+);
+
 it('shows available weekly recovery on a future date without requesting morning recovery', () => {
   const date = addDays(todayInZone('UTC'), 1);
   jest.mocked(useDailyScores).mockReturnValueOnce({
