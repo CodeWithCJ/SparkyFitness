@@ -9,6 +9,7 @@
 export const OWN_ACCOUNT_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'sparky_manage_profile',
   'sparky_manage_run_program',
+  'sparky_plan_training_week',
   'sparky_compare_metrics',
   'sparky_food_assistant_state',
   'sparky_get_blood_alcohol',

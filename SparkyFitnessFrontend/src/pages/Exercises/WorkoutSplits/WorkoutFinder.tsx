@@ -287,7 +287,7 @@ const WorkoutFinder = () => {
         split={pending?.split ?? null}
         busy={importSplit.isPending}
         onCancel={() => setPending(null)}
-        onImport={(split, planName, sessionNames, activate) =>
+        onImport={(split, planName, sessionNames, activate, trainingDays) =>
           pending &&
           importSplit.mutate(
             {
@@ -296,6 +296,7 @@ const WorkoutFinder = () => {
                 planName,
                 sessionNames,
                 activate,
+                trainingDays,
                 trainer: {
                   venue: pending.venue,
                   sessionMinutes: pending.sessionMinutes,

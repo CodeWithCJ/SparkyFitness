@@ -17,6 +17,10 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 jest.mock('../../src/hooks/useTrainingCalendar', () => ({
   useTrainingCalendar: jest.fn(),
 }));
+jest.mock('../../src/components/trainingCalendar/BetterWeek', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { first_day_of_week: 1 } }),
 }));

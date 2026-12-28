@@ -14,6 +14,7 @@ import {
   RACE_LEVELS,
   type RaceDistance,
   type RaceLevel,
+  toggleTrainingDay,
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
 import RecordingSwitchRow from '../components/recording/RecordingSwitchRow';
@@ -29,20 +30,15 @@ import {
   useRunProgram,
 } from '../services/runProgramService';
 import { addLog } from '../services/LogService';
-import { formatLocalizedNumber, getAppLocale } from '../localization';
+import { formatLocalizedNumber } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
 import { toLocalDateString } from '../utils/dateUtils';
 import { formatDayLabel } from '../utils/dayLabel';
+import { weekdayLabel } from '../utils/weekdayLabel';
 import { fitnessTestName, paceText } from '../utils/fitnessTest';
 import { usePreferences } from '../hooks/usePreferences';
 
 type Props = RootStackScreenProps<'RunProgramRace'>;
-
-const weekdayLabel = (day: number, style: 'narrow' | 'long'): string =>
-  // 2024-01-07 was a Sunday, so day 0 is Sunday.
-  new Date(2024, 0, 7 + day).toLocaleDateString(getAppLocale(), {
-    weekday: style,
-  });
 
 const Chip: React.FC<{
   label: string;
@@ -189,11 +185,7 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
   const blocked = plan.tooShort || tooFewDays || plan.workouts.length === 0;
 
   const toggleDay = (day: number) =>
-    setRunDays((current) =>
-      current.includes(day)
-        ? current.filter((d) => d !== day)
-        : [...current, day].sort((a, b) => a - b)
-    );
+    setRunDays((current) => toggleTrainingDay(current, day));
 
   const create = async () => {
     setSaving(true);

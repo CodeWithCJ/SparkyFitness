@@ -30,6 +30,8 @@ export interface WorkoutPlanTemplate {
   is_active: boolean;
   schedule_type: WorkoutPlanScheduleType;
   entry_mode?: 'prompt' | 'prefill';
+  /** Weekdays a sequential plan is trained on, 0 = Sunday. Older servers leave it out. */
+  training_days?: number[];
   created_at?: string;
   updated_at?: string;
   assignments?: WorkoutPlanAssignment[];
@@ -75,6 +77,8 @@ export interface WorkoutPlanDraft {
   description: string;
   scheduleType: WorkoutPlanScheduleType;
   entryMode: 'prompt' | 'prefill';
+  /** Weekdays a sequential plan is trained on, 0 = Sunday; empty = none set. */
+  trainingDays: number[];
   startDate: string;
   endDate: string;
   isActive: boolean;
@@ -100,6 +104,8 @@ export interface SaveWorkoutPlanPayload {
   is_active: boolean;
   schedule_type: WorkoutPlanScheduleType;
   entry_mode: 'prompt' | 'prefill';
+  /** Left out, the server keeps the stored days. */
+  training_days?: number[];
   assignments: {
     /** Existing assignment id. Omitted so a new row is inserted. */
     id?: string;
