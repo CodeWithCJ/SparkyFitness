@@ -1,4 +1,8 @@
-import type { CompareQuery, CompareSinceQuery } from '@workspace/shared';
+import type {
+  CompareQuery,
+  CompareSinceMedicationQuery,
+  CompareSinceQuery,
+} from '@workspace/shared';
 
 export const reportKeys = {
   all: ['reports'] as const,
@@ -94,6 +98,32 @@ export const reportKeys = {
       'reports',
       'compareSince',
       query.a,
+      query.b,
+      query.habitStart ?? null,
+      query.line ?? null,
+      { userId },
+    ] as const,
+  insights: (
+    routines: boolean,
+    mindfulness: boolean,
+    today: string,
+    userId?: string
+  ) =>
+    ['reports', 'insights', routines, mindfulness, today, { userId }] as const,
+  trainingCalendars: ['reports', 'trainingCalendar'] as const,
+  trainingCalendar: (start: string, end: string, userId?: string) =>
+    ['reports', 'trainingCalendar', start, end, { userId }] as const,
+  compareAll: ['reports', 'compare'] as const,
+  compareSinceAll: ['reports', 'compareSince'] as const,
+  compareSinceMedicationAll: ['reports', 'compareSinceMedication'] as const,
+  compareSinceMedication: (
+    query: CompareSinceMedicationQuery,
+    userId?: string
+  ) =>
+    [
+      'reports',
+      'compareSinceMedication',
+      query.medicationId,
       query.b,
       query.habitStart ?? null,
       query.line ?? null,

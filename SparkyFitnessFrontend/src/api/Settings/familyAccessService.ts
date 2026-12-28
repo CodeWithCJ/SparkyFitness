@@ -12,6 +12,7 @@ export interface FamilyAccessPayload {
     can_view_reports: boolean; // Added can_view_reports
     can_manage_medications: boolean; // Added can_manage_medications
     can_manage_symptoms: boolean;
+    can_view_social?: boolean;
     share_external_providers: boolean;
   };
   access_end_date: string | null;
@@ -49,6 +50,7 @@ export const loadFamilyAccess = async (): Promise<FamilyAccess[]> => {
                 item.access_permissions.can_manage_medications || false, // Map can_manage_medications
               can_manage_symptoms:
                 item.access_permissions.can_manage_symptoms || false,
+              can_view_social: item.access_permissions.can_view_social || false,
               share_external_providers:
                 item.access_permissions.share_external_providers || false,
             }

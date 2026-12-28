@@ -1,3 +1,4 @@
+import type { TransactionClient } from '../db/clientScope.js';
 import { getClient } from '../db/poolManager.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
@@ -122,12 +123,33 @@ async function renameNutrientDisplayPreferenceKey(
     if (!sharedClient) client.release();
   }
 }
+
+// Keep the upsert's owner-only WITH CHECK: an UPDATE alone would silently
+// skip a delegate's read-only rows and leave the deleted key on display.
+// Subtract from the current row so concurrent changes to other keys survive.
+// #>> '{}' unwraps both ordinary JSON arrays and older stringified lists.
+export async function removeNutrientFromAllViewsWithClient(
+  client: TransactionClient,
+  userId: string,
+  nutrientName: string
+) {
+  await client.query(
+    `INSERT INTO ${TABLE_NAME} AS pref (user_id, view_group, platform, visible_nutrients)
+     SELECT user_id, view_group, platform, (visible_nutrients #>> '{}')::jsonb - $2::text
+       FROM ${TABLE_NAME}
+      WHERE user_id = $1 AND (visible_nutrients #>> '{}')::jsonb ? $2::text
+     ON CONFLICT (user_id, view_group, platform)
+     DO UPDATE SET visible_nutrients = (pref.visible_nutrients #>> '{}')::jsonb - $2::text, updated_at = NOW()`,
+    [userId, nutrientName]
+  );
+}
 export { getNutrientDisplayPreferences };
 export { renameNutrientDisplayPreferenceKey };
 export { upsertNutrientDisplayPreference };
 export { deleteNutrientDisplayPreference };
 export { createDefaultNutrientPreferences };
 export default {
+  removeNutrientFromAllViewsWithClient,
   getNutrientDisplayPreferences,
   renameNutrientDisplayPreferenceKey,
   upsertNutrientDisplayPreference,

@@ -1,3 +1,4 @@
+import type { DatabaseClient, TransactionClient } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { holdImageSnapshotSource } from './diaryImageSnapshotLock.js';
@@ -54,7 +55,7 @@ type FoodEntryMealUpdate = Partial<FoodEntryMealInput>;
  * whether to create anything, and so the resolution rule lives in one place.
  */
 async function resolveMealTypeIdWithClient(
-  client: PoolClient,
+  client: DatabaseClient,
   mealTypeId: string | null | undefined,
   mealTypeName: string | null | undefined
 ): Promise<string | null | undefined> {
@@ -91,9 +92,10 @@ async function resolveMealTypeIdWithClient(
  * owns BEGIN/COMMIT/ROLLBACK and the client's lifetime.
  */
 async function createFoodEntryMealWithClient(
-  client: PoolClient,
+  client: TransactionClient,
   foodEntryMealData: FoodEntryMealInput,
-  createdByUserId: string
+  createdByUserId: string,
+  previousOccurrenceId: string | null = null
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
@@ -104,14 +106,14 @@ async function createFoodEntryMealWithClient(
     client,
     { ...foodEntryMealData, meal_type_id: mealTypeId },
     createdByUserId,
-    null
+    previousOccurrenceId
   );
 }
 
 // The batch has already checked every destination ID against this diary's
 // meal types on this transaction. Avoid looking up the same ID per group per day.
 async function insertResolvedMealWithClient(
-  client: PoolClient,
+  client: TransactionClient,
   foodEntryMealData: FoodEntryMealInput & {
     meal_type_id: string | null | undefined;
   },
@@ -125,14 +127,17 @@ async function insertResolvedMealWithClient(
   // a picture the server is saving for the template either lands before the
   // read below or moves this row once it commits (diaryImageSnapshotLock.ts).
   if (foodEntryMealData.meal_template_id) {
+    if (client.getTransactionStatus() !== 'T') {
+      throw new Error('Meal image snapshots require an active transaction');
+    }
     await holdImageSnapshotSource(
       client,
       'meal',
       foodEntryMealData.meal_template_id
     );
   }
-  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in source order by
-  // advancing each subsequent group by a microsecond within the same copy.
+  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in insertion order by
+  // advancing each subsequent group by a microsecond within the same batch.
   const result = await client.query(
     `WITH stamp AS (
        SELECT GREATEST(CURRENT_TIMESTAMP, (

@@ -376,7 +376,9 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
         shareFileItem,
         {
           kind: 'icon',
-          sfSymbol: isPublic ? 'lock.fill' : 'square.and.arrow.up',
+          sfSymbol: isPublic
+            ? 'lock.fill'
+            : 'point.3.connected.trianglepath.dotted',
           ionicon: isPublic ? 'lock-closed-outline' : 'share-social-outline',
           role: 'secondary',
           useIoniconOnIOS: !isPublic,

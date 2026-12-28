@@ -1,3 +1,5 @@
+import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
+import crypto from 'crypto';
 import { log } from '../config/logging.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository, {
@@ -26,12 +28,14 @@ import {
   type SetExerciseEntryEffortRequest,
   type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { describeError } from '../utils/errors.js';
 import { attachWeatherToExerciseEntry } from './weatherService.js';
-import { upsertSamplesByDay } from './healthMetricSampleWriter.js';
+import { upsertSamplesByDayWithClient } from './healthMetricSampleWriter.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
+import type { WorkoutEntryWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -168,6 +172,14 @@ async function importExerciseEntriesFromCsvUnlocked(
         entryGroup.exercise_name,
         authenticatedUserId
       );
+      const hasNegativeWeight =
+        Array.isArray(entryGroup.sets) &&
+        entryGroup.sets.some(
+          (s: { weight?: number | string | null }) =>
+            s?.weight !== undefined &&
+            s?.weight !== null &&
+            Number(s.weight) < 0
+        );
       if (!exercise) {
         log(
           'debug',
@@ -181,6 +193,7 @@ async function importExerciseEntriesFromCsvUnlocked(
           shared_with_public: false,
           source: entryGroup.exercise_source || 'CSV_Import', // Use provided source or default
           category: entryGroup.exercise_category,
+          ...(hasNegativeWeight ? { modality: 'bodyweight_reps' } : {}),
           calories_per_hour: entryGroup.calories_per_hour
             ? parseFloat(entryGroup.calories_per_hour)
             : undefined,
@@ -215,106 +228,155 @@ async function importExerciseEntriesFromCsvUnlocked(
         );
         exercise = await exerciseRepository.createExercise(newExerciseData);
       }
-      // 3. Lookup or Create Workout Preset (if preset_name is provided)
-      // 3. Convert Distance and Weight based on user preferences and process sets
-      const preferences =
-        await preferenceRepository.getUserPreferences(authenticatedUserId);
-      const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
-      const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
-      let distanceInKm = entryGroup.distance;
-      if (distanceInKm !== undefined && distanceInKm !== null) {
-        if (distanceUnit === 'miles') {
-          distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
-        } else {
-          distanceInKm = parseFloat(distanceInKm);
+      const previousModality = exercise.modality;
+      const needsBodyweightModalityUpdate =
+        hasNegativeWeight &&
+        exercise.modality !== 'bodyweight_reps' &&
+        exercise.is_custom &&
+        exercise.source === 'CSV_Import';
+      let newEntry;
+      try {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository.updateExercise(
+            exercise.id,
+            authenticatedUserId,
+            { modality: 'bodyweight_reps' }
+          );
+          exercise.modality = 'bodyweight_reps';
         }
-      }
-      const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = rawSets.map((set: any) => {
-        let weightInKg = set.weight;
-        if (weightInKg !== undefined && weightInKg !== null) {
-          if (weightUnit === 'lbs') {
-            weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
+        // 3. Lookup or Create Workout Preset (if preset_name is provided)
+        // 3. Convert Distance and Weight based on user preferences and process sets
+        const preferences =
+          await preferenceRepository.getUserPreferences(authenticatedUserId);
+        const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
+        const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
+        let distanceInKm = entryGroup.distance;
+        if (distanceInKm !== undefined && distanceInKm !== null) {
+          if (distanceUnit === 'miles') {
+            distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
           } else {
-            weightInKg = parseFloat(weightInKg);
+            distanceInKm = parseFloat(distanceInKm);
           }
         }
-        return {
-          ...set,
-          weight: weightInKg,
-          // CSV duration_min is minutes; stored per-set duration is integer seconds.
-          duration:
-            set.duration_min !== null && set.duration_min !== undefined
-              ? Math.round(Number(set.duration_min) * 60)
-              : null,
-          rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
-        };
-      });
-      const totalDurationMinutes = setsDurationMinutes(setsWithConvertedWeight);
-      // 4. Lookup or Create Workout Preset (if preset_name is provided)
-      let workoutPresetId = null; // Initialize workoutPresetId once
-      if (entryGroup.preset_name) {
-        let workoutPreset =
-          await workoutPresetRepository.getWorkoutPresetByName(
-            authenticatedUserId,
-            entryGroup.preset_name
-          );
-        if (!workoutPreset) {
-          log(
-            'debug',
-            `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
-          // Create new workout preset and its exercises/sets from current entryGroup
-          workoutPreset = await workoutPresetRepository.createWorkoutPreset({
-            user_id: authenticatedUserId,
-            name: entryGroup.preset_name,
-            description: 'Auto-created from CSV import',
-            is_public: false,
-            exercises: [
-              {
-                exercise_id: exercise.id,
-                image_url: null, // CSV doesn't provide exercise image for preset def
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                sets: setsWithConvertedWeight.map((set: any) => ({
-                  // Use the processed sets
-                  set_number: set.set_number,
+        const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const setsWithConvertedWeight = rawSets.map((set: any) => {
+          let weightInKg = set.weight;
+          if (weightInKg !== undefined && weightInKg !== null) {
+            if (weightUnit === 'lbs') {
+              weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
+            } else {
+              weightInKg = parseFloat(weightInKg);
+            }
+          }
+          return {
+            ...set,
+            weight: weightInKg,
+            // CSV duration_min is minutes; stored per-set duration is integer seconds.
+            duration:
+              set.duration_min !== null && set.duration_min !== undefined
+                ? Math.round(Number(set.duration_min) * 60)
+                : null,
+            rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
+          };
+        });
+        const totalDurationMinutes = setsDurationMinutes(
+          setsWithConvertedWeight
+        );
+        // 4. Lookup or Create Workout Preset (if preset_name is provided)
+        let workoutPresetId = null; // Initialize workoutPresetId once
+        if (entryGroup.preset_name) {
+          let workoutPreset =
+            await workoutPresetRepository.getWorkoutPresetByName(
+              authenticatedUserId,
+              entryGroup.preset_name
+            );
+          if (!workoutPreset) {
+            log(
+              'debug',
+              `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+            // Create new workout preset and its exercises/sets from current entryGroup
+            workoutPreset = await workoutPresetRepository.createWorkoutPreset({
+              user_id: authenticatedUserId,
+              name: entryGroup.preset_name,
+              description: 'Auto-created from CSV import',
+              is_public: false,
+              exercises: [
+                {
+                  exercise_id: exercise.id,
+                  image_url: null, // CSV doesn't provide exercise image for preset def
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  sets: setsWithConvertedWeight.map((set: any) => ({
+                    // Use the processed sets
+                    set_number: set.set_number,
 
-                  set_type: set.set_type,
-                  reps: set.reps,
-                  weight: set.weight,
-                  duration: set.duration,
-                  rest_time: set.rest_time,
-                  notes: set.notes,
-                })),
-              },
-            ],
-          });
-        } else {
-          log(
-            'debug',
-            `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
+                    set_type: set.set_type,
+                    reps: set.reps,
+                    weight: set.weight,
+                    duration: set.duration,
+                    rest_time: set.rest_time,
+                    notes: set.notes,
+                  })),
+                },
+              ],
+            });
+          } else {
+            log(
+              'debug',
+              `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+          }
+          workoutPresetId = workoutPreset.id;
         }
-        workoutPresetId = workoutPreset.id;
+        // 5. Create Exercise Entry
+        const rawSourceId =
+          typeof entryGroup.source_id === 'string'
+            ? entryGroup.source_id.trim()
+            : '';
+        const boundedSourceId = rawSourceId
+          ? rawSourceId.length <= 255
+            ? rawSourceId
+            : `sha256:${crypto.createHash('sha256').update(rawSourceId).digest('hex')}`
+          : undefined;
+        newEntry = await exerciseEntryRepository.createExerciseEntry(
+          authenticatedUserId,
+          {
+            exercise_id: exercise.id,
+            duration_minutes: totalDurationMinutes || 0, // Sum of set durations
+            calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
+            entry_date: entryDate,
+            notes: entryGroup.entry_notes,
+            sets: setsWithConvertedWeight,
+            distance: distanceInKm,
+            avg_heart_rate: entryGroup.avg_heart_rate,
+            exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
+            ...(hasNegativeWeight && exercise.modality === 'bodyweight_reps'
+              ? { modality: 'bodyweight_reps' }
+              : {}),
+            ...(boundedSourceId ? { source_id: boundedSourceId } : {}),
+          },
+          actingUserId,
+          'CSV_Import'
+        ); // Add source and actingUserId
+      } catch (entryError) {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository
+            .restoreExerciseModalityIfBodyweight(
+              exercise.id,
+              authenticatedUserId,
+              previousModality
+            )
+            .catch((restoreError) =>
+              log(
+                'error',
+                `Failed to restore modality for exercise ${exercise.id} after a failed CSV import entry.`,
+                restoreError
+              )
+            );
+        }
+        throw entryError;
       }
-      // 5. Create Exercise Entry
-      const newEntry = await exerciseEntryRepository.createExerciseEntry(
-        authenticatedUserId,
-        {
-          exercise_id: exercise.id,
-          duration_minutes: totalDurationMinutes || 0, // Sum of set durations
-          calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
-          entry_date: entryDate,
-          notes: entryGroup.entry_notes,
-          sets: setsWithConvertedWeight,
-          distance: distanceInKm,
-          avg_heart_rate: entryGroup.avg_heart_rate,
-          exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
-        },
-        actingUserId,
-        'CSV_Import'
-      ); // Add source and actingUserId
       // 6. Create Activity Details
       if (
         Array.isArray(entryGroup.activity_details) &&
@@ -384,8 +446,12 @@ async function importExerciseEntriesFromCsvUnlocked(
  * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
  * session has heart rate by the time the entry's row is locked.
  * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
- * unfinished workout session by the time the entry's row is locked. Returns
- * whether heart rate was written.
+ * unfinished workout session by the time the entry's row is locked.
+ * `options.onlyIfUnchanged` writes nothing when the entry's day, time, duration
+ * or session was edited, or its average heart rate filled in, since the caller
+ * read it. `options.onlyIfConfirmed` writes nothing when it answers false; it
+ * runs under the same lock, on that transaction's client.
+ * Returns whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -397,11 +463,13 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch',
+  seriesSource = WATCH_SERIES_SOURCE,
   hrSource?: HeartRateSource,
   options: {
     onlyIfSessionHasNoHeartRate?: boolean;
     onlyIfSessionFinished?: boolean;
+    onlyIfUnchanged?: WorkoutEntryWithoutHeartRate;
+    onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>;
     /** Fail the whole write when the series cannot be stored. */
     requireHeartRateSeries?: boolean;
   } = {}
@@ -497,10 +565,16 @@ async function attachWatchTelemetryToExerciseEntry(
 
   const onlyIfSessionHasNoHeartRate =
     options.onlyIfSessionHasNoHeartRate === true;
+  // Read before the write below takes its connection, and as the owner: a
+  // delegate's own access may not show the owner's preferences.
+  const timezone =
+    hrSamples && hrSamples.length > 0 ? await loadUserTimezone(userId) : 'UTC';
   const onHrAccepted =
     hrSamples && hrSamples.length > 0
-      ? () =>
+      ? (client: PoolClient) =>
           storeHeartRateSeries(
+            client,
+            timezone,
             userId,
             actingUserId,
             exerciseEntryId,
@@ -509,6 +583,19 @@ async function attachWatchTelemetryToExerciseEntry(
             options.requireHeartRateSeries === true
           )
       : undefined;
+  const lockedChecks: [
+    boolean?,
+    WorkoutEntryWithoutHeartRate?,
+    ((client: PoolClient) => Promise<boolean>)?,
+  ] = options.onlyIfConfirmed
+    ? [
+        options.onlyIfSessionFinished === true,
+        options.onlyIfUnchanged,
+        options.onlyIfConfirmed,
+      ]
+    : options.onlyIfSessionFinished === true || options.onlyIfUnchanged
+      ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
+      : [];
   return exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
@@ -518,7 +605,7 @@ async function attachWatchTelemetryToExerciseEntry(
     onHrAccepted,
     sessionZones,
     onlyIfSessionHasNoHeartRate,
-    ...(options.onlyIfSessionFinished === true ? ([true] as const) : [])
+    ...lockedChecks
   );
 }
 
@@ -527,10 +614,16 @@ async function attachWatchTelemetryToExerciseEntry(
  * rate chart works without waiting for (or depending on) a later Health sync.
  * Only the span the workout covers is replaced, and only samples tagged with
  * this entry: another workout overlapping that span keeps its own readings.
+ * Runs in the telemetry write's transaction, so the tags that say these
+ * readings are taken are stored only if the entry's heart rate is.
  * Best effort unless `required`: a failure is logged and the telemetry post
- * still succeeds. A snapshot the row lock rejected never reaches here.
+ * still succeeds, which takes a savepoint, since a failed statement would
+ * otherwise abort the whole transaction. A snapshot the row lock rejected
+ * never reaches here.
  */
 async function storeHeartRateSeries(
+  client: PoolClient,
+  timezone: string,
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
@@ -538,18 +631,19 @@ async function storeHeartRateSeries(
   source: string,
   required = false
 ): Promise<void> {
+  const valid = hrSamples.filter((s) => Number.isFinite(Date.parse(s.t)));
+  if (valid.length === 0) return;
+  const times = valid.map((s) => Date.parse(s.t));
+  if (!required) await client.query('SAVEPOINT heart_rate_series');
   try {
-    const tz = await loadUserTimezone(userId);
-    const valid = hrSamples.filter((s) => Number.isFinite(Date.parse(s.t)));
-    if (valid.length === 0) return;
-    const times = valid.map((s) => Date.parse(s.t));
-    await upsertSamplesByDay(
+    await upsertSamplesByDayWithClient(
+      client,
       userId,
       actingUserId,
       'heart_rate',
       source,
       valid.map((s) => ({
-        entry_date: instantToDay(s.t, tz),
+        entry_date: instantToDay(s.t, timezone),
         timestamp: new Date(s.t),
         ex: exerciseEntryId,
         bpm: Math.round(s.bpm),
@@ -563,13 +657,15 @@ async function storeHeartRateSeries(
         ex: exerciseEntryId,
       }
     );
+    if (!required) await client.query('RELEASE SAVEPOINT heart_rate_series');
   } catch (error) {
     log(
       'warn',
       `Could not store the heart rate series for exercise entry ${exerciseEntryId}: ${describeError(error)}`
     );
-    // Thrown before the commit, so the next sync can store the same samples.
+    // Rolls the entry back too, so the next sync can store the same samples.
     if (required) throw error;
+    await client.query('ROLLBACK TO SAVEPOINT heart_rate_series');
   }
 }
 

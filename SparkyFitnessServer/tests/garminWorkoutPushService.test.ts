@@ -1,12 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  garminWorkoutName,
+  DEFAULT_HEART_RATE_ZONE_SETTINGS,
+  resolveHeartRateZones,
+} from '@workspace/shared';
+import {
   pushNextRunWorkoutToGarmin,
   pushPresetToGarmin,
   pushRunProgramWeekToGarmin,
   pushWorkoutPlanToGarmin,
   toGarminRunSteps,
 } from '../services/garminWorkoutPushService.js';
+import { garminWorkoutName } from '../services/garmin/garminWorkoutName.js';
+import heartRateZoneService from '../services/heartRateZoneService.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
 import {
@@ -19,6 +24,9 @@ import garminConnectService, {
 
 vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
+}));
+vi.mock('../services/heartRateZoneService.js', () => ({
+  default: { resolveZonesForUser: vi.fn() },
 }));
 vi.mock('../models/runProgramRepository.js', () => ({
   getRunProgram: vi.fn(),
@@ -113,6 +121,17 @@ describe('garmin workout push', () => {
     expect(garminWorkoutName(null, 2, 0, null)).toBe('Sparky run W3D1');
   });
 
+  it('never sends a ride program, as a run or otherwise', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      program_id: 'startRiding',
+      activity: null as unknown as 'run',
+    });
+    const result = await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+    expect(result).toEqual({ status: 'no_workout' });
+    expect(garminConnectService.pushRunWorkout).not.toHaveBeenCalled();
+  });
+
   it('uploads the due workout on the given day', async () => {
     vi.mocked(getRunProgram).mockResolvedValue(program);
     vi.mocked(garminConnectService.pushRunWorkout).mockResolvedValue(555);
@@ -148,6 +167,104 @@ describe('garmin workout push', () => {
     expect(
       toGarminRunSteps([{ kind: 'work', seconds: 90, meters: 400 }])
     ).toEqual([{ kind: 'work', seconds: 90, meters: 400 }]);
+  });
+
+  describe('a Zone 2 workout', () => {
+    const zone2Program = {
+      ...program,
+      next_index: 0,
+      workouts: [
+        {
+          week: 0,
+          day: 1,
+          plan: {
+            style: 'fastEasy' as const,
+            steps: [
+              { kind: 'warmup' as const, seconds: 300 },
+              {
+                kind: 'work' as const,
+                seconds: 1800,
+                effort: 'zone2' as const,
+              },
+              { kind: 'work' as const, seconds: 20, effort: 'stride' as const },
+            ],
+          },
+        },
+      ],
+    };
+    const sentSteps = async () => {
+      vi.mocked(getRunProgram).mockResolvedValue(zone2Program);
+      vi.mocked(garminConnectService.pushRunWorkout).mockResolvedValue(1);
+      await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+      return vi.mocked(garminConnectService.pushRunWorkout).mock.calls[0][1]
+        .steps;
+    };
+
+    it('holds only the Zone 2 step to their Zone 2 range', async () => {
+      vi.mocked(heartRateZoneService.resolveZonesForUser).mockResolvedValue(
+        resolveHeartRateZones({
+          settings: {
+            ...DEFAULT_HEART_RATE_ZONE_SETTINGS,
+            method: 'custom',
+            customFloors: [100, 120, 140, 160, 180],
+          },
+          today: '2026-12-05',
+        })
+      );
+      expect(await sentSteps()).toEqual([
+        { kind: 'warmup', seconds: 300 },
+        {
+          kind: 'work',
+          seconds: 1800,
+          heart_rate_min_bpm: 120,
+          heart_rate_max_bpm: 139,
+        },
+        { kind: 'work', seconds: 20 },
+      ]);
+    });
+
+    it('sends time only when nothing is known about their heart rate', async () => {
+      vi.mocked(heartRateZoneService.resolveZonesForUser).mockResolvedValue(
+        resolveHeartRateZones({
+          settings: DEFAULT_HEART_RATE_ZONE_SETTINGS,
+          today: '2026-12-05',
+        })
+      );
+      expect((await sentSteps())[1]).toEqual({ kind: 'work', seconds: 1800 });
+    });
+
+    it('still sends the workout when their zones cannot be read', async () => {
+      vi.mocked(heartRateZoneService.resolveZonesForUser).mockRejectedValue(
+        new Error('settings unavailable')
+      );
+      expect((await sentSteps())[1]).toEqual({ kind: 'work', seconds: 1800 });
+    });
+
+    it('leaves warm-up and cool-down steps without a target', () => {
+      const band = { minBpm: 120, maxBpm: 139 };
+      const steps = (['warmup', 'cooldown'] as const).map((kind) => ({
+        kind,
+        seconds: 300,
+        effort: 'zone2' as const,
+      }));
+      expect(toGarminRunSteps(steps, band)).toEqual([
+        { kind: 'warmup', seconds: 300 },
+        { kind: 'cooldown', seconds: 300 },
+      ]);
+    });
+
+    it("keeps the step's own range", () => {
+      const band = { minBpm: 120, maxBpm: 139 };
+      const step = {
+        kind: 'work' as const,
+        seconds: 60,
+        effort: 'zone2' as const,
+      };
+      const own = { minBpm: 110, maxBpm: 125 };
+      expect(
+        toGarminRunSteps([{ ...step, heartRate: own }], band)[0]
+      ).toMatchObject({ heart_rate_min_bpm: 110, heart_rate_max_bpm: 125 });
+    });
   });
 
   it('puts a week of workouts on the days the program schedules them', async () => {

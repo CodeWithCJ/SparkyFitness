@@ -26,8 +26,10 @@ import { clearAndroidWidgetSnapshots } from '../services/androidWidgetSyncServic
 import { clearIosTrackerWidgetSnapshots } from '../services/trackerWidgetStorage';
 import { endFastingActivity } from '../services/fastingLiveActivity';
 import { cancelMedicationRemindersForAccountChange } from '../services/medicationReminderService';
+import { holdRecording } from '../services/repRecordingHolder';
 import { cancelSymptomNudgesForAccountChange } from '../services/symptomReminderService';
 import { cancelFuelingSession } from '../services/fuelingReminders';
+import { cancelBedtimeRemindersForAccountChange } from '../services/bedtimeReminderService';
 import { cancelImmunizationRemindersForAccountChange } from '../services/immunizationReminderService';
 import { cancelRefillReminders } from '../services/refillReminderService';
 import { cancelRoutineRemindersForAccountChange } from '../services/routineReminderService';
@@ -124,6 +126,8 @@ export function useAuth() {
           addLog(`Failed to cancel the vaccine reminders: ${err}`, 'WARNING');
         }
       );
+      // Bedtime reminders are the previous account's times.
+      void cancelBedtimeRemindersForAccountChange();
       // Routine reminders name the previous account's routines and are kept
       // while the new account's routines load, so they go here too, in their
       // own queue, before any await.
@@ -134,6 +138,8 @@ export function useAuth() {
       // symptoms and carry only the server, so they go here too, with the
       // lists the Symptoms switch held back, in their own queue before any
       // await.
+      // The last camera set or video belongs to the previous account.
+      holdRecording(null);
       void cancelSymptomNudgesForAccountChange().catch((err: unknown) => {
         addLog(
           `Failed to cancel the symptom episode nudges: ${err}`,

@@ -272,7 +272,8 @@ describe('Dashboard score card backup versions', () => {
       ...newDashboardCard('goalProgress', 5),
       settings: { showTitle: false, metric: 'protein' },
     };
-    layout.pages[0]!.cards = [legacy, goal];
+    const battery = newDashboardCard('bodyBatteryStress', 3);
+    layout.pages[0]!.cards = [legacy, battery, goal];
 
     const { json } = await serializeDashboardBackup(
       layout,
@@ -282,7 +283,8 @@ describe('Dashboard score card backup versions', () => {
     expect(JSON.parse(json).version).toBe(1);
     expect(parseDashboardBackup(json).pages[0]?.cards).toEqual([
       { ...legacy, id: 'home-0' },
-      { ...goal, id: 'home-1' },
+      { ...battery, id: 'home-1' },
+      { ...goal, id: 'home-2' },
     ]);
   });
 

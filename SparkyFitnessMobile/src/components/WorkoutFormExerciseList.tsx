@@ -42,6 +42,7 @@ import {
   exerciseFromDraft,
   rendersCardioEffortForm,
   resolveSnapshotModality,
+  draftDistanceUnit,
   setDistanceFromKm,
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -365,7 +366,7 @@ const WorkoutFormExerciseList = forwardRef<
         category: ownerExercise?.exerciseCategory,
       });
       const ownerWeightUnit = ownerExercise?.weightUnit ?? weightUnit;
-      const ownerDistanceUnit = ownerExercise?.distanceUnit ?? distanceUnit;
+      const ownerDistanceUnit = draftDistanceUnit(ownerExercise, distanceUnit);
       if (patch.weight !== undefined) {
         const text =
           patch.weight == null

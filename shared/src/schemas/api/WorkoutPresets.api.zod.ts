@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  exerciseDistanceUnitSchema,
   exerciseLoadConventionSchema,
   exerciseModalitySchema,
 } from './Exercises.api.zod.ts';
@@ -52,6 +53,8 @@ export const workoutPresetExerciseResponseSchema = z.object({
   category: z.string().nullable(),
   modality: exerciseModalitySchema.optional(),
   load_convention: exerciseLoadConventionSchema.optional(),
+  /** Own distance unit (#4307). Optional: older servers omit it. */
+  distance_unit: exerciseDistanceUnitSchema.nullable().optional(),
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z

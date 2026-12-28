@@ -110,6 +110,9 @@ export interface MedicationEntry {
   med_name_snapshot: string | null;
   dose_amount_snapshot: number | null;
   dose_unit_snapshot: string | null;
+  /** Strength of one unit when the dose was logged. Absent from an older server. */
+  strength_value_snapshot?: number | null;
+  strength_unit_snapshot?: string | null;
   notes: string | null;
   source: string;
   custom_fields: Record<string, unknown>;

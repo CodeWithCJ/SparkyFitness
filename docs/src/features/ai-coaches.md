@@ -39,11 +39,20 @@ On the website, **Clear today's messages** removes today's coach messages from t
 | **Nutrition** | Today's protein, fibre, calories and water against your goals | Fibre is at 40% of your goal. |
 | **Sleep & recovery** | Last night's sleep against your usual and your recent training | You slept much less than usual and your training load is high. |
 | **Daily outlook** | Sleep and training load, first thing in the morning | Take it easy today: short sleep and a heavy week. |
-| **Weekly review** | The week's weight trend and how closely you followed your target | A new calorie target to apply, if your trend says so. |
+| **Weekly review** | The week's weight trend and how closely you followed your target. With an AI service, it can also mention one new [What affects me](/features/reports) finding | A new calorie target to apply, if your trend says so. |
 | **Training** | Your lifts and your workout plan | Two lifts have stopped progressing; plan changes you can apply. |
 | **Habits** | One habit you pick | A gentle evening "did you do it?", and your streaks. |
+| **Patterns** | Two things in your own data that tend to go together | On days with more steps than usual, you tended to sleep longer that night. |
 
-Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review and the training coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+Open a coach's **When it speaks up** section to switch single rules off or change their numbers. **Would it speak right now?** checks today's data against the rules. It uses no AI and sends nothing. The weekly review, the training coach and the patterns coach run on the weekday you choose, at the first check-in that runs that day; if the server missed your first check-in time, the next one takes its place.
+
+### Patterns
+
+Once a week this coach puts seven fixed questions to [Compare](/features/reports#compare), over your last 90 days: sleep and your energy, sleep and your mood, meditation and your mood, caffeine and that night's sleep, steps and that night's sleep, training load and overnight HRV, and workout time and calories eaten.
+
+It tells you about one link at most, and only a clear one. Because it asks several questions, it is stricter than Compare: the more questions are switched on, the clearer an answer has to be. Links that weekends may explain, or that are stronger the other way round, are left out. The same link is not repeated for 90 days, unless it has turned round. A link is not proof that one thing causes the other.
+
+Most weeks it has nothing to say. **Would it speak right now?** does not ask Compare, so for this coach it always says no. You can switch single questions off on the website, under **When it speaks up**. The meditation question is left out while Mindfulness is off.
 
 ### Your own coaches
 
@@ -67,7 +76,7 @@ Each coach has **Changes to your data**, which covers what Sparky may change whe
 
 A coach's messages arrive in Sparky chat, in a thread of their own. On the website the chat button shows a red dot with the number of unread messages; in the app the Ask Sparky card does. Opening it takes you to the newest one. Use the picker at the top of the chat to switch between Sparky and your coaches. Each message shows the coach's name and a small **Because** line with the numbers behind it. Reply in a coach's thread and you talk to Sparky with that coach's focus and data access.
 
-On every message you can say **This helped** or **This did not help**. Three "did not help" on the same topic within 30 days and the coach stops bringing it up, and tells you so; **What my coaches know** (website) lists those topics so you can turn them back on.
+On every message you can say **This helped** or **This did not help**. Three "did not help" on the same topic within 30 days and the coach stops bringing it up (for **Patterns** one is enough, because it rarely repeats itself); **What my coaches know** (website) lists those topics so you can turn them back on.
 
 ### Suggestions
 

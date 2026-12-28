@@ -128,6 +128,12 @@ export interface SleepStageEvent {
   duration_in_seconds: number;
 }
 
+/** A restless span: ISO start and end instants. */
+export interface RestlessSegment {
+  t: string;
+  end: string;
+}
+
 /**
  * One sleep session row, as returned by `GET /api/sleep`.
  *
@@ -185,6 +191,11 @@ export interface SleepEntry {
   record_utc_offset_minutes: number | null;
   /** Ordered by `start_time` server-side; defaults to `[]` when the session has no stages. */
   stage_events: SleepStageEvent[];
+  /**
+   * Short restless spans (Google Health). They overlap the stages, so they are never a
+   * stage or part of a total.
+   */
+  restless_segments?: RestlessSegment[] | null;
 }
 
 /**

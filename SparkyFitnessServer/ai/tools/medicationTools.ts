@@ -209,7 +209,8 @@ function describeNutrients(
   return parts.join(', ');
 }
 
-async function resolveMedicationId(
+/** The medication a name (as shown) or an ID points to, or null. */
+export async function resolveMedicationId(
   userId: string,
   nameOrId: string | undefined
 ): Promise<string | null> {

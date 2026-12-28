@@ -39,6 +39,7 @@ describe('run program cache invalidation', () => {
       ['workoutPlanTemplates'],
       ['exerciseEntries'],
       ['dailyProgress'],
+      ['reports', 'trainingCalendar'],
     ]);
   });
 });

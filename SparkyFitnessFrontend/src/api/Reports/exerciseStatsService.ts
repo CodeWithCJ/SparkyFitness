@@ -1,3 +1,7 @@
+import {
+  powerCurveResponseSchema,
+  type PowerCurveResponse,
+} from '@workspace/shared';
 import { apiCall } from '@/api/api';
 import type {
   BestEffortsResponse,
@@ -99,3 +103,14 @@ export const loadBestEfforts = async (
     { method: 'GET' }
   );
 };
+
+/** Best average power per duration over the person's rides with power. */
+export const getPowerCurve = async (
+  days: number
+): Promise<PowerCurveResponse> =>
+  powerCurveResponseSchema.parse(
+    await apiCall(`/exercise-stats/power-curve?days=${days}`, {
+      method: 'GET',
+      suppressErrorToast: true,
+    })
+  );

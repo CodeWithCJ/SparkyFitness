@@ -17,19 +17,19 @@
  *
  * HOW TO RUN
  * ----------
- * It runs automatically whenever a database is actually reachable — locally as
- * part of `pnpm test` (creds from ../.env) and in the CI migration-check job —
- * so RLS regressions are caught before a PR. It uses the same DB env the server
+ * `pnpm run test:db` runs it locally (creds from ../.env), and so does the CI
+ * migration-check job. It uses the same DB env the server
  * uses (SPARKY_FITNESS_DB_* and SPARKY_FITNESS_APP_DB_*), pointed at a database
  * with the schema + `db/rls_policies.sql` applied (the server applies these on
  * boot). It seeds and deletes only its own synthetic `@example.test` users, but
  * still — do NOT point it at production data.
  *
  * The gate below does a real, short-timeout connection probe (not just an env
- * check), so it SKIPS cleanly when the database is missing OR not running — the
- * mocked unit suite, a contributor without a DB, or a stopped local Postgres —
- * instead of failing to connect. Set SKIP_RLS_MATRIX=1 to force-skip even when
- * a database is up.
+ * check), so it SKIPS cleanly when the database is missing OR not running — a
+ * contributor without a DB, or a stopped local Postgres —
+ * instead of failing to connect. With REQUIRE_TEST_DB=1 (CI) a failed
+ * connection fails the run instead. Set SKIP_RLS_MATRIX=1 to force-skip even
+ * when a database is up.
  */
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -75,7 +75,7 @@ import {
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
-// than erroring when no DB is reachable.
+// than erroring when no DB is reachable, unless REQUIRE_TEST_DB=1 (CI).
 async function rlsTestDbReachable(): Promise<boolean> {
   if (process.env.SKIP_RLS_MATRIX === '1') return false;
   if (
@@ -96,7 +96,8 @@ async function rlsTestDbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT 1');
     return true;
-  } catch {
+  } catch (error) {
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -205,6 +206,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     api_key: 'owner',
     sparky_chat_history: 'owner',
     user_ignored_updates: 'owner',
+    recovery_v4_morning_snapshots: 'owner',
     user_oidc_links: 'owner',
     cycle_daily_entries: 'owner',
     cycle_settings: 'owner',
@@ -237,6 +239,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     user_coaches: 'owner',
     coach_nudges: 'owner',
     plate_inventories: 'owner',
+    exercise_movement_guides: 'owner',
     custom_reports: 'owner',
     user_webhooks: 'owner',
     lab_report_scan_jobs: 'owner',
@@ -258,6 +261,7 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     meal_plans: 'diary',
     shoes: 'diary',
     bikes: 'diary',
+    workout_link_memories: 'diary',
     bike_components: 'diary',
     gym_machines: 'diary',
     user_allergen_preferences: 'diary',
@@ -379,6 +383,18 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     challenge_results: 'custom',
     challenge_rule_changes: 'custom',
     challenge_score_queue: 'custom',
+    // Social: per-person audience rules (social.integration.test.ts).
+    social_profiles: 'custom',
+    social_follows: 'custom',
+    social_blocks: 'custom',
+    social_posts: 'custom',
+    social_post_attachments: 'custom',
+    social_post_photos: 'custom',
+    social_comments: 'custom',
+    social_likes: 'custom',
+    social_saves: 'custom',
+    social_notifications: 'custom',
+    social_reports: 'custom',
   };
 
   // Expected helper substrings for the generic-policy domains.
@@ -832,8 +848,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       }
     );
 
-    // Owner-only tables: the single ALL policy keys off the authenticated user
-    // and must NOT delegate (no family_access / has_* helper).
+    // Owner-only policies key off the authenticated user and must NOT delegate
+    // (no family_access / has_* helper). Some tables only permit read and insert.
     it.each(tablesIn('owner'))(
       'owner-only table "%s" has no delegation',
       async (table) => {
@@ -848,6 +864,83 @@ describe.runIf(RUN)('RLS permission matrix', () => {
         );
       }
     );
+
+    it('keeps a finalized Recovery V4 morning private and immutable', async () => {
+      const wakeDate = '2026-10-12';
+      const snapshot = JSON.stringify({
+        date: wakeDate,
+        score: 0,
+        status: 'ok',
+        core: 5,
+        sleepLoss: 5,
+        vitalLoss: 0,
+        feelingDelta: 0,
+        referenceNights: 38,
+        source: 'Test',
+        missing: [],
+        nightInputs: {
+          wakeAt: '2026-10-12T06:00:00Z',
+          hrv: 48,
+          rhr: 49,
+          sleepMinutes: 375,
+          wrist: null,
+          resp: null,
+          spo2: null,
+        },
+      });
+      const insert = `
+        INSERT INTO public.recovery_v4_morning_snapshots (user_id, wake_date, snapshot)
+        VALUES ($1, $2, $3::jsonb)
+        ON CONFLICT (user_id, wake_date) DO NOTHING`;
+      const read = `
+        SELECT snapshot FROM public.recovery_v4_morning_snapshots
+        WHERE user_id = $1 AND wake_date = $2`;
+      const own = await getClient(OWNER, OWNER);
+      try {
+        expect(
+          (await own.query(insert, [OWNER, wakeDate, snapshot])).rowCount
+        ).toBe(1);
+        expect(
+          (
+            await own.query(insert, [
+              OWNER,
+              wakeDate,
+              JSON.stringify({ ...JSON.parse(snapshot), score: 42 }),
+            ])
+          ).rowCount
+        ).toBe(0);
+        const updated = await own.query(
+          'UPDATE public.recovery_v4_morning_snapshots SET snapshot = $3::jsonb WHERE user_id = $1 AND wake_date = $2',
+          [OWNER, wakeDate, snapshot]
+        );
+        expect(updated.rowCount).toBe(0);
+        expect((await own.query(read, [OWNER, wakeDate])).rows).toEqual([
+          { snapshot: JSON.parse(snapshot) },
+        ]);
+      } finally {
+        own.release();
+      }
+
+      const delegated = await getClient(OWNER, D.reports);
+      try {
+        expect((await delegated.query(read, [OWNER, wakeDate])).rows).toEqual(
+          []
+        );
+        expect(
+          (
+            await delegated.query(
+              'DELETE FROM public.recovery_v4_morning_snapshots WHERE user_id = $1 AND wake_date = $2',
+              [OWNER, wakeDate]
+            )
+          ).rowCount
+        ).toBe(0);
+        await expect(
+          delegated.query(insert, [OWNER, wakeDate, snapshot])
+        ).rejects.toMatchObject({ code: '42501' });
+      } finally {
+        delegated.release();
+      }
+    });
 
     // Custom tables: at minimum, every one must actually have a policy (no
     // RLS-enabled-but-unprotected table).

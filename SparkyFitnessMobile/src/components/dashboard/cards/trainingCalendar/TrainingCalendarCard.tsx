@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import {
+  calendarItemsByDay,
+  dayMarks,
   LOAD_SPORT_GROUPS,
   type TrainingCalendarResponse,
 } from '@workspace/shared';
@@ -14,9 +16,7 @@ import { useAppLocale } from '../../../../localization';
 import { getCalendarWeekdayShortNames } from '../../../../utils/calendarLocalization';
 import { formatShortDate } from '../../../../utils/dateUtils';
 import {
-  dayMarks,
   SPORT_ICONS,
-  itemsByDay,
   monthRange,
   weekDays,
 } from '../../../../utils/trainingCalendar';
@@ -137,7 +137,7 @@ function CalendarView({
     settings.sessions === 'planned'
       ? []
       : (data?.completed.filter(sport) ?? []);
-  const byDay = itemsByDay(data && { ...data, planned, completed });
+  const byDay = calendarItemsByDay({ planned, completed });
   const empty = { planned: [], completed: [] };
   const details = byDay.get(picked) ?? empty;
   const open = onDay ? () => onDay(picked) : undefined;

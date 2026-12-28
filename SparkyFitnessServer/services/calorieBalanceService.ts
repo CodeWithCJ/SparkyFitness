@@ -14,6 +14,7 @@ import {
   instantHourMinute,
   instantToDay,
   entryCaloriesCounted,
+  countedActivitySteps,
   resolveExerciseCalories,
   computeSparkyfitnessBurned,
   computeCaloriesRemaining,
@@ -400,7 +401,7 @@ export function applyExerciseCalorieBurnDedup(
   mode: CalorieBurnDedupMode = DEFAULT_CALORIE_BURN_DEDUP_MODE
 ): ExerciseCalorieAnnotationResult {
   let activeCalories = 0;
-  let activitySteps = 0;
+  const activitySteps = countedActivitySteps(sessions);
   const burnEntries: CalorieBurnDedupEntry[] = [];
   const refs: Array<{ sessionIndex: number; exerciseIndex: number | null }> =
     [];
@@ -408,7 +409,6 @@ export function applyExerciseCalorieBurnDedup(
   sessions.forEach((session, sessionIndex) => {
     if (session.type === 'individual') {
       const source = session as unknown as ExerciseBurnEntrySource;
-      activitySteps += Number(source.steps) || 0;
       if (session.name === ACTIVE_CALORIES_EXERCISE_NAME) {
         activeCalories += entryCaloriesCounted(session);
         return;
@@ -426,7 +426,6 @@ export function applyExerciseCalorieBurnDedup(
     } else {
       session.exercises.forEach((exercise, exerciseIndex) => {
         const source = exercise as unknown as ExerciseBurnEntrySource;
-        activitySteps += Number(source.steps) || 0;
         burnEntries.push(
           toCalorieBurnEntry(
             source,

@@ -80,6 +80,20 @@ body:
       placeholder: e.g. 1.2.3 (leave blank if not using the mobile app)
 
   - type: dropdown
+    id: mobile_source
+    attributes:
+      label: Where did you install the mobile app from?
+      description: The App Store build can be several releases behind the latest one. The newest build is on TestFlight first.
+      options:
+        - I don't use the mobile app
+        - App Store
+        - TestFlight
+        - Google Play
+        - APK or built from source
+    validations:
+      required: true
+
+  - type: dropdown
     id: versions_updated
     attributes:
       label: Are you on the latest release of everything you use?

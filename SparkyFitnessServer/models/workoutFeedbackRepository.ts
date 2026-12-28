@@ -1,3 +1,4 @@
+import { supersededSetsSql } from '../utils/exerciseLoadSql.js';
 import type { WorkoutFeedbackDifficulty } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 
@@ -315,6 +316,7 @@ export async function getRecentPerformancesWithFeedback(
             AND ee.entry_date >= $3::date
             AND ee.entry_date <= $4::date
             AND ($6::uuid IS NULL OR ee.exercise_preset_entry_id IS DISTINCT FROM $6::uuid)
+            AND NOT ${supersededSetsSql('ee')}
        )
        SELECT r.exercise_id,
               r.id AS exercise_entry_id,

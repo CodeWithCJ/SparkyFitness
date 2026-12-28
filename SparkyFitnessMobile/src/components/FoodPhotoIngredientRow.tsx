@@ -13,6 +13,8 @@ import FormInput from './FormInput';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import type { IngredientDraftRow } from '../hooks/useFoodPhotoIngredientDraft';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { usePreferences } from '../hooks/usePreferences';
+import { formatArLength } from '../utils/arScaleLabel';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { energyFromKcal, energyToKcal } from '@workspace/shared';
 
@@ -112,6 +114,9 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
 }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
+  const { preferences } = usePreferences();
+  const lengthUnit =
+    preferences?.default_measurement_unit === 'inches' ? 'inches' : 'cm';
   const [textPrimary, textDanger] = useCSSVariable([
     '--color-text-primary',
     '--color-text-danger-subtle',
@@ -283,6 +288,19 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
             keyboardType="decimal-pad"
             className="mb-3"
           />
+
+          {row.measuredSize ? (
+            <Text className="text-text-secondary text-xs mb-3">
+              {t('foodPhotoEstimate.ingredients.measuredSize', {
+                defaultValue:
+                  'Size judged from the table scale: {{length}} × {{width}} {{unit}}, {{height}} {{unit}} high',
+                length: formatArLength(row.measuredSize.lengthCm, lengthUnit),
+                width: formatArLength(row.measuredSize.widthCm, lengthUnit),
+                height: formatArLength(row.measuredSize.heightCm, lengthUnit),
+                unit: lengthUnit === 'inches' ? 'in' : 'cm',
+              })}
+            </Text>
+          ) : null}
 
           {row.manualOverride ? (
             <TouchableOpacity

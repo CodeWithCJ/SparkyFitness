@@ -14,6 +14,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import PlanTrainingDays from '../PlanTrainingDays';
 import { sessionName, splitName, venueLabel } from '@/utils/workoutSplits';
 
 interface ImportWorkoutSplitDialogProps {
@@ -25,7 +26,8 @@ interface ImportWorkoutSplitDialogProps {
     split: WorkoutSplit,
     planName: string,
     sessionNames: Record<string, string>,
-    activate: boolean
+    activate: boolean,
+    trainingDays: number[]
   ) => void;
 }
 
@@ -65,6 +67,7 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
     `${defaultName} (${venueLabel(t, split.venue)})`
   );
   const [activate, setActivate] = useState(true);
+  const [trainingDays, setTrainingDays] = useState<number[]>([]);
   const [accepted, setAccepted] = useState(false);
   const trimmedName = planName.trim();
 
@@ -72,7 +75,7 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
     const sessionNames = Object.fromEntries(
       split.sessions.map((session) => [session.id, sessionName(t, session.id)])
     );
-    onImport(split, trimmedName, sessionNames, activate);
+    onImport(split, trimmedName, sessionNames, activate, trainingDays);
   };
 
   return (
@@ -102,6 +105,7 @@ const ImportForm = ({ split, busy, onCancel, onImport }: ImportFormProps) => {
             onChange={(event) => setPlanName(event.target.value)}
           />
         </div>
+        <PlanTrainingDays days={trainingDays} onChange={setTrainingDays} />
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="workout-split-activate">
             {t('workoutSplits.import.activate', 'Make it my active plan')}

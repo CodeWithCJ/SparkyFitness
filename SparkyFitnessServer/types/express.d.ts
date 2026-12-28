@@ -17,6 +17,8 @@ declare global {
       viaApiKey?: boolean;
       /** When the session signed in. Set by authMiddleware. */
       sessionCreatedAt?: Date;
+      /** True when a Better Auth administrator is acting through impersonation. */
+      isImpersonatedSession?: boolean;
       /** Actual expiry during fresh credential inspection. Null for permanent keys. */
       credentialExpiresAt?: Date | null;
       /**

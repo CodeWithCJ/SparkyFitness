@@ -8,6 +8,7 @@ import {
   discardRefusedLog,
   resolveDoseConflict,
 } from '../offline/wellnessConflicts';
+import { MOVEMENT_GUIDE_SAVE } from '../offline/movementGuideOffline';
 import {
   CHECK_IN_UPSERT,
   CUSTOM_MEASUREMENT_SET,
@@ -122,6 +123,9 @@ function kindLabel(row: OutboxRow, t: TFunction): string {
   }
   if (row.kind.startsWith('food')) {
     return t('offline.kind.food', { defaultValue: 'Food entry' });
+  }
+  if (row.kind === MOVEMENT_GUIDE_SAVE) {
+    return t('offline.kind.movementGuide', { defaultValue: 'Movement guide' });
   }
   if (row.kind.startsWith('water')) {
     return t('offline.kind.water', { defaultValue: 'Drink' });

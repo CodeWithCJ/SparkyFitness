@@ -319,6 +319,7 @@ export function defaultDashboardLayout(): DashboardLayout {
 const legacyOrder = [
   'calorieRing',
   'dailyScores',
+  'bodyBatteryStress',
   'askSparky',
   'macros',
   'exercise',
@@ -380,7 +381,11 @@ export function migrateDashboardLayout(
         ...layout.pages[0],
         cards: resolved
           .filter(visible)
-          .map((key, row) => newDashboardCard(key, row)),
+          .reduce<DashboardCardInstance[]>((cards, key) => {
+            const card = newDashboardCard(key, gridEnd(cards));
+            if (canPlace(card, cards)) cards.push(card);
+            return cards;
+          }, []),
       },
     ],
   };

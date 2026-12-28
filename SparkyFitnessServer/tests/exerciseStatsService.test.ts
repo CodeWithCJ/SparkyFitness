@@ -11,7 +11,7 @@ vi.mock('../utils/timezoneLoader.js', () => ({
 
 describe('exerciseStatsService', () => {
   const mockClient = {
-    query: vi.fn(),
+    query: vi.fn().mockResolvedValue({ rows: [] }),
     release: vi.fn(),
   };
 
@@ -281,6 +281,61 @@ describe('exerciseStatsService', () => {
       expect(res.items[0].distanceFormatted).toBe(21.1);
       expect(res.items[0].formattedPace).toBe('4:59 /km');
       expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it('gives the running laps of a run whose walking is labelled', async () => {
+      const entry = (id: string) => ({
+        id,
+        user_id: 'user-123',
+        exercise_name: 'Morning Run',
+        category: 'running',
+        entry_date: new Date('2026-06-15'),
+        duration_minutes: 40,
+        distance: 6,
+        calories_burned: 400,
+      });
+      const lap = (
+        exercise_entry_id: string,
+        lap_type: string | null,
+        distance_meters: string,
+        duration_seconds: string,
+        avg_heart_rate: number
+      ) => ({
+        exercise_entry_id,
+        lap_type,
+        distance_meters,
+        duration_seconds,
+        avg_heart_rate,
+      });
+      mockClient.query
+        .mockResolvedValueOnce({ rows: [{ count: '3' }] })
+        .mockResolvedValueOnce({
+          rows: [entry('structured'), entry('plain'), entry('no-laps')],
+        })
+        .mockResolvedValueOnce({
+          rows: [
+            lap('structured', 'warmup', '400', '300', 100),
+            lap('structured', 'active', '5000', '1800', 135),
+            lap('plain', null, '6000', '2400', 130),
+          ],
+        });
+
+      const res = await exerciseStatsService.queryExerciseActivities(
+        'user-123',
+        {
+          page: 1,
+          pageSize: 10,
+          sortBy: 'entry_date',
+          sortOrder: 'desc',
+          unitSystem: 'metric',
+        }
+      );
+
+      expect(res.items.map((item) => item.runningPart)).toEqual([
+        { distanceMeters: 5000, durationSeconds: 1800, avgHeartRate: 135 },
+        null,
+        null,
+      ]);
     });
 
     it('carries floors climbed and elevation gain for a stair workout', async () => {

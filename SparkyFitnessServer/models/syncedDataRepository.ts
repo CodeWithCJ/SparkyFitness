@@ -3,7 +3,16 @@ import {
   isUserOriginatedSource,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { withTransaction } from '../db/clientScope.js';
 import { log } from '../config/logging.js';
+import {
+  assertRecoveryV4SnapshotPolicies,
+  lockRecoveryV4Snapshots,
+} from './recoveryV4MorningRepository.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  lockCalorieLinkParticipantsWithClient,
+} from '../services/exerciseCalorieLinkService.js';
 
 // User-scoped, provider-stamped entry tables that carry a `source` column.
 // Every table here has ON DELETE CASCADE children (e.g. exercise_entry_sets,
@@ -41,19 +50,24 @@ const SYNCED_PROVIDER_TABLES = [
 
 type SyncedSourceTable =
   | (typeof SYNCED_SOURCE_TABLES)[number]
-  | (typeof SYNCED_PROVIDER_TABLES)[number];
+  | (typeof SYNCED_PROVIDER_TABLES)[number]
+  | 'recovery_v4_morning_snapshots';
 
-// Every synced table paired with the column holding its provider name. Both the
-// table and column identifiers are interpolated into SQL below, so this must
+// Each table paired with a fixed SQL expression for its provider name. These
+// expressions and table names are interpolated into SQL below, so this must
 // stay a hardcoded whitelist — never widen it with caller-provided input.
 //
 // Order is significant: exercise_preset_entries must precede exercise_entries so
 // preset sessions and their cascade-linked child entries are removed first.
 const SYNCED_TABLE_COLUMNS: ReadonlyArray<
-  readonly [SyncedSourceTable, 'source' | 'source_provider']
+  readonly [
+    SyncedSourceTable,
+    'source' | 'source_provider' | "(snapshot ->> 'source')",
+  ]
 > = [
   ...SYNCED_SOURCE_TABLES.map((t) => [t, 'source'] as const),
   ...SYNCED_PROVIDER_TABLES.map((t) => [t, 'source_provider'] as const),
+  ['recovery_v4_morning_snapshots', "(snapshot ->> 'source')"],
 ];
 
 // Source values that represent data the USER created themselves (not synced or
@@ -95,13 +109,16 @@ export interface SyncedSourceSummary {
 async function getSyncedSourceSummary(
   userId: string
 ): Promise<SyncedSourceSummary[]> {
-  const client = await getClient(userId);
-  try {
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    await assertRecoveryV4SnapshotPolicies(client);
     const summary = new Map<string, SyncedSourceSummary>();
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {
-      const writtenAtSql = TABLES_WITHOUT_UPDATED_AT.has(table)
-        ? 'created_at'
-        : 'COALESCE(updated_at, created_at)';
+      const writtenAtSql =
+        table === 'recovery_v4_morning_snapshots'
+          ? 'finalized_at'
+          : TABLES_WITHOUT_UPDATED_AT.has(table)
+            ? 'created_at'
+            : 'COALESCE(updated_at, created_at)';
       const result = await client.query(
         `SELECT ${column} AS source, COUNT(*)::int AS count,
                 MAX(${writtenAtSql}) AS last_written_at
@@ -140,9 +157,7 @@ async function getSyncedSourceSummary(
     return Array.from(summary.values()).sort(
       (a, b) => b.totalCount - a.totalCount
     );
-  } finally {
-    client.release();
-  }
+  });
 }
 
 // Deletes every row across the synced entry tables that carries the given
@@ -161,6 +176,45 @@ async function deleteSyncedDataBySource(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    await lockRecoveryV4Snapshots(client, userId);
+    await assertRecoveryV4SnapshotPolicies(client);
+    // A linked workout among them must hand its calories back to the other
+    // side first. Session children are included: they go by cascade.
+    const removed = `e.user_id = $1
+         AND (LOWER(e.source) = LOWER($2)
+           OR e.exercise_preset_entry_id IN (
+             SELECT id FROM exercise_preset_entries
+             WHERE user_id = $1 AND LOWER(source) = LOWER($2)))`;
+    // Entries a remembered link could join while this runs are locked too, so
+    // a restore cannot link one between the read below and the delete.
+    const participants: { rows: { id: string }[] } = await client.query(
+      `SELECT e.id FROM exercise_entries e
+       WHERE ${removed}
+         AND (e.calorie_link_id IS NOT NULL OR EXISTS (
+           SELECT 1 FROM workout_link_memories m
+           WHERE m.user_id = e.user_id
+             AND (m.surviving_entry_id = e.id
+               OR (m.source = e.source AND e.source_id = ANY(m.source_ids)))))`,
+      [userId, source]
+    );
+    if (participants.rows.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        userId,
+        participants.rows.map((row) => row.id)
+      );
+      const linked: { rows: { id: string }[] } = await client.query(
+        `SELECT e.id FROM exercise_entries e
+         WHERE ${removed} AND e.calorie_link_id IS NOT NULL`,
+        [userId, source]
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        userId,
+        linked.rows.map((row) => row.id),
+        { rememberForResync: true }
+      );
+    }
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {

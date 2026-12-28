@@ -229,7 +229,9 @@ function formatRunReview(
   if (review.paceSecPerKm === null) {
     lines.push('No run of 1 km or more with a duration, so no pace.');
   } else {
-    lines.push(`- Average pace: ${formatPace(review.paceSecPerKm, unit)}`);
+    lines.push(
+      `- Average pace: ${formatPace(review.paceSecPerKm, unit)} (whole runs, any walking included)`
+    );
     if (
       review.previousPaceSecPerKm !== null &&
       review.paceChangePercent !== null
@@ -240,6 +242,19 @@ function formatRunReview(
       );
     } else {
       lines.push('- No earlier runs to compare with.');
+    }
+    if (review.runningPaceSecPerKm !== null) {
+      lines.push(
+        `- Running pace: ${formatPace(review.runningPaceSecPerKm, unit)} (warm-up, recovery and cool-down laps left out; from the ${review.runningPaceRuns} of ${review.runs} runs whose laps are labelled)`
+      );
+      if (
+        review.previousRunningPaceSecPerKm !== null &&
+        review.runningPaceChangePercent !== null
+      ) {
+        lines.push(
+          `- Running pace, previous ${window.days} days: ${formatPace(review.previousRunningPaceSecPerKm, unit)} (${Math.abs(review.runningPaceChangePercent)}% ${review.runningPaceChangePercent < 0 ? 'faster' : 'slower'})`
+        );
+      }
     }
   }
   lines.push('', '## Training load (all workouts, last 4 weeks)');

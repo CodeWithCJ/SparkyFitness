@@ -940,6 +940,14 @@ export function buildSettingsSearchIndex(
         t('settings.search.tokenStats', 'Show token usage'),
         t('settings.search.keywords.tokenStats', 'cost'),
       ],
+      [
+        'show_message_timestamps',
+        t('settings.search.messageTimestamps', 'Show message timestamps'),
+        t(
+          'settings.search.keywords.messageTimestamps',
+          'date, time, clock, coach'
+        ),
+      ],
       ...(available.aiServices
         ? ([
             [

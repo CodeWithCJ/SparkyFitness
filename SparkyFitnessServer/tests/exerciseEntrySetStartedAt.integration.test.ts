@@ -11,6 +11,7 @@ import pg from 'pg';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { endPool } from '../db/poolManager.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
+import { getExerciseEntriesByDateV2 } from '../services/exerciseEntryHistoryService.js';
 
 function ownerClient() {
   return new pg.Client({
@@ -133,15 +134,12 @@ describe.runIf(RUN)('set started_at', () => {
   });
 
   it('returns started_at next to completed_at in the diary read', async () => {
-    const entries = await exerciseEntryDb.getExerciseEntriesByDate(
-      userId,
-      ENTRY_DATE
-    );
-    const entry = entries.find((e: { id: string }) => e.id === entryId);
-    expect(entry).toBeDefined();
-    expect(
-      entry.sets.map((s: { started_at: string | null }) => s.started_at)
-    ).toEqual([STARTED, STARTED, STARTED]);
+    const sessions = await getExerciseEntriesByDateV2(userId, ENTRY_DATE);
+    const entry = sessions.find((session) => session.id === entryId);
+    expect(entry).toMatchObject({
+      type: 'individual',
+      sets: Array(3).fill({ started_at: STARTED, completed_at: COMPLETED }),
+    });
   });
 
   it('keeps the stored start when a live workout save omits it, and clears it on null', async () => {

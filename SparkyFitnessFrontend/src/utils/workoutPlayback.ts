@@ -66,6 +66,8 @@ export interface WorkoutPlaybackExerciseDraft {
   modality?: ExerciseModality;
   /** How logged weight and reps count toward volume (#3157); absent = total. */
   load_convention?: string | null;
+  /** Own distance unit (#4307); absent or null follows the account. */
+  distance_unit?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -157,6 +159,7 @@ export type WorkoutSetEditableField =
   | 'reps'
   | 'weight'
   | 'duration'
+  | 'distance'
   | 'rest_time'
   | 'set_type'
   | 'notes'
@@ -510,6 +513,8 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.load_convention ??
           exercise.exercise?.load_convention ??
           null,
+        distance_unit:
+          exercise.distance_unit ?? exercise.exercise?.distance_unit ?? null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -1387,6 +1392,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_name: exercise.name,
     modality,
     load_convention: exercise.load_convention ?? null,
+    distance_unit: exercise.distance_unit ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,
@@ -1726,7 +1732,18 @@ export function createWorkoutPlaybackDraftFromSession(
     image_url: firstExerciseImage(
       (exercise as { image_url?: string | null }).image_url
     ),
+    // Without it a resumed cardio session loses its distance and m:ss inputs.
+    // Only cardio is restored: the player picks other timed inputs (a loaded
+    // hold) from the recorded set values when the modality is unset.
+    modality:
+      resolveExerciseModality(
+        exercise.exercise_snapshot?.modality,
+        exercise.exercise_snapshot?.category
+      ) === 'duration_distance'
+        ? 'duration_distance'
+        : undefined,
     load_convention: exercise.exercise_snapshot?.load_convention ?? null,
+    distance_unit: exercise.exercise_snapshot?.distance_unit ?? null,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,

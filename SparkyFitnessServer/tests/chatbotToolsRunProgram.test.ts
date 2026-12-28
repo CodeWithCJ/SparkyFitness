@@ -31,7 +31,10 @@ const run = (args: Record<string, unknown>) =>
   (tool.execute as (a: unknown, o: unknown) => Promise<string>)(args, toolOpts);
 
 describe('sparky_manage_run_program description', () => {
-  it('says imported runs do not complete program workouts', () => {
+  it('says which synced runs complete program workouts', () => {
+    expect(tool.description).toContain(
+      'a Garmin run recorded from the workout the app sent to Garmin syncs back'
+    );
     expect(tool.description).toContain(
       'other runs imported or synced from a device do not complete workouts'
     );
@@ -121,6 +124,20 @@ describe('sparky_manage_run_program', () => {
     expect(text).toContain('4 of 27 workouts done');
     expect(text).toContain('week 2, run 2');
     expect(text).toContain('Repeating week 2.');
+  });
+
+  it('describes a ride program as rides, not runs', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(
+      program({
+        program_id: 'startRiding',
+        workouts: findProgram('startRiding')!.workouts,
+        next_index: 0,
+      })
+    );
+    const text = await run({ action: 'get_run_program' });
+    expect(text).toContain('week 1, ride 1:');
+    expect(text).toContain('min main set');
+    expect(text).not.toContain('min of running');
   });
 
   it('asks for confirmation and changes nothing without it', async () => {

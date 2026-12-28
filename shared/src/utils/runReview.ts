@@ -12,6 +12,8 @@ export interface RunSession {
   day: string;
   distanceKm: number;
   durationMinutes: number;
+  /** The run without its warm-up, recovery and cool-down laps, when known. */
+  running?: { distanceKm: number; durationMinutes: number } | null;
 }
 
 export interface RunWeek {
@@ -49,6 +51,16 @@ export interface RunReview {
   previousPaceSecPerKm: number | null;
   /** Negative is faster. Null unless both periods have a pace. */
   paceChangePercent: number | null;
+  /**
+   * Seconds per km of the running alone, over the runs whose laps say which
+   * part was warm-up, recovery or cool-down; null when none does.
+   */
+  runningPaceSecPerKm: number | null;
+  /** How many runs `runningPaceSecPerKm` comes from. */
+  runningPaceRuns: number;
+  previousRunningPaceSecPerKm: number | null;
+  /** Negative is faster. Null unless both periods have a running pace. */
+  runningPaceChangePercent: number | null;
   lastRunDay: string | null;
 }
 
@@ -62,7 +74,9 @@ function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function paceOf(sessions: readonly RunSession[]): number | null {
+type Stretch = Pick<RunSession, 'distanceKm' | 'durationMinutes'>;
+
+function paceOf(sessions: readonly Stretch[]): number | null {
   let km = 0;
   let minutes = 0;
   for (const run of sessions) {
@@ -71,6 +85,24 @@ function paceOf(sessions: readonly RunSession[]): number | null {
     minutes += run.durationMinutes;
   }
   return km > 0 ? Math.round((minutes * 60) / km) : null;
+}
+
+/** The running part of each run that has one long enough to give a pace. */
+function runningParts(sessions: readonly RunSession[]): Stretch[] {
+  return sessions.flatMap(({ running }) =>
+    running && running.distanceKm >= MIN_PACE_KM && running.durationMinutes > 0
+      ? [running]
+      : []
+  );
+}
+
+function changePercent(
+  now: number | null,
+  before: number | null
+): number | null {
+  return now !== null && before !== null
+    ? round1(((now - before) / before) * 100)
+    : null;
 }
 
 export function buildRunReview(
@@ -124,12 +156,9 @@ export function buildRunReview(
 
   const paceSecPerKm = paceOf(inWindow);
   const previousPaceSecPerKm = paceOf(previous);
-  const paceChangePercent =
-    paceSecPerKm !== null && previousPaceSecPerKm !== null
-      ? round1(
-          ((paceSecPerKm - previousPaceSecPerKm) / previousPaceSecPerKm) * 100
-        )
-      : null;
+  const running = runningParts(inWindow);
+  const runningPaceSecPerKm = paceOf(running);
+  const previousRunningPaceSecPerKm = paceOf(runningParts(previous));
 
   const lastRunDay = inWindow.reduce<string | null>(
     (latest, run) => (latest === null || run.day > latest ? run.day : latest),
@@ -149,7 +178,14 @@ export function buildRunReview(
     jumps,
     paceSecPerKm,
     previousPaceSecPerKm,
-    paceChangePercent,
+    paceChangePercent: changePercent(paceSecPerKm, previousPaceSecPerKm),
+    runningPaceSecPerKm,
+    runningPaceRuns: running.length,
+    previousRunningPaceSecPerKm,
+    runningPaceChangePercent: changePercent(
+      runningPaceSecPerKm,
+      previousRunningPaceSecPerKm
+    ),
     lastRunDay,
   };
 }

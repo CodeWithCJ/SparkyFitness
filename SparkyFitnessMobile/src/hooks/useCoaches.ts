@@ -117,7 +117,13 @@ export function useUpdateCustomCoach() {
 export function useMarkCoachThreadRead() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (coachId: string) => markCoachThreadRead(coachId),
+    mutationFn: ({
+      coachId,
+      upToMessageId,
+    }: {
+      coachId: string;
+      upToMessageId: string;
+    }) => markCoachThreadRead(coachId, upToMessageId),
     onSuccess: (unread) => {
       queryClient.setQueryData(coachUnreadQueryKey, unread);
       void queryClient.invalidateQueries({ queryKey: coachSettingsQueryKey });

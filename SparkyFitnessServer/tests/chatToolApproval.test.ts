@@ -314,6 +314,7 @@ it.each([
   ['sparky_manage_medications', { action: 'update_entry', notes: null }],
   ['sparky_manage_run_program', { action: 'start_run_program' }],
   ['sparky_manage_run_program', { action: 'realign_run_program' }],
+  ['sparky_plan_training_week', { action: 'apply_training_week' }],
   [
     'sparky_manage_run_program',
     { action: 'set_run_program_schedule', end_date: null },

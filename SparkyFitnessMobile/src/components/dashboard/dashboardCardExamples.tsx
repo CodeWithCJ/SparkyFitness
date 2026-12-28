@@ -393,6 +393,13 @@ export function renderDashboardCardExample(
     case 'dailyScores':
       return (
         <DailyScoresView
+          morning={{
+            isFuture: false,
+            isLoading: false,
+            isError: false,
+            isUnsupported: true,
+            rows: undefined,
+          }}
           scores={{
             date,
             recovery: {

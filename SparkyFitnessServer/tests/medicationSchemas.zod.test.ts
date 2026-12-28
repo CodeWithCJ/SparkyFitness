@@ -66,6 +66,8 @@ describe('medication database schemas parse real rows', () => {
       med_name_snapshot: 'Vitamin D',
       dose_amount_snapshot: 1,
       dose_unit_snapshot: 'dose',
+      strength_value_snapshot: 25,
+      strength_unit_snapshot: 'mcg',
       nutrients_snapshot: { custom_nutrients: { 'Vitamin D': 25 } },
       notes: null,
       source: 'manual',

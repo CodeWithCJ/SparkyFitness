@@ -78,6 +78,7 @@ const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
+const Social = lazyWithChunkRecovery(() => import('./pages/Social/Social'));
 const Challenges = lazyWithChunkRecovery(
   () => import('./pages/Challenges/Challenges')
 );
@@ -95,6 +96,9 @@ const CyclePage = lazyWithChunkRecovery(
 );
 const ExerciseDatabaseManager = lazyWithChunkRecovery(
   () => import('./pages/Exercises/Exercises')
+);
+const TrainingCalendar = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/TrainingCalendar/TrainingCalendar')
 );
 const TrainingPrograms = lazyWithChunkRecovery(
   () => import('./pages/Exercises/TrainingPrograms/TrainingPrograms')
@@ -505,6 +509,15 @@ const router = createBrowserRouter([
             ErrorBoundary: RouteErrorBoundary,
           },
           {
+            path: 'exercises/training-calendar',
+            element: (
+              <PermissionRoute permission="reports">
+                <TrainingCalendar />
+              </PermissionRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
             path: 'exercises/training-programs',
             Component: TrainingPrograms,
             ErrorBoundary: RouteErrorBoundary,
@@ -543,6 +556,51 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="immunizations">
                 <Immunizations />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/people',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/notifications',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/u/:handle',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'social/post/:postId',
+            element: (
+              <FeatureRoute feature="social">
+                <Social />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

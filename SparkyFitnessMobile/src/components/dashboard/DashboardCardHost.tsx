@@ -26,6 +26,7 @@ export default function DashboardCardHost({
     <Suspense fallback={null}>
       <View
         {...context}
+        navigation={navigation}
         settings={resolveSettings?.(card.settings)}
         onPress={onPress && (() => onPress(navigation, context))}
       />

@@ -13,6 +13,7 @@ import { formatLocalizedNumber } from '../localization';
 import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import type { DashboardNavigation } from './dashboard/cards/defineDashboardCard';
+import { weeklyRecoveryLevel } from '../utils/dailyScoreCopy';
 
 interface TrainingLoadDashboardCardProps {
   navigation: DashboardNavigation;
@@ -84,6 +85,8 @@ export function TrainingLoadDashboardView({
 }) {
   const { t } = useTranslation();
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
+  const weeklyRecoveryLabel =
+    readiness && weeklyRecoveryLevel(t, readiness.level);
   const verdict = (() => {
     switch (load.status) {
       case 'learning':
@@ -166,27 +169,16 @@ export function TrainingLoadDashboardView({
               })}
             </Text>
           ) : null}
-          {readiness && readiness.score !== null ? (
+          {readiness?.score != null && weeklyRecoveryLabel ? (
             <Text
               testID="training-load-dashboard-readiness"
               className="text-text-primary text-sm mt-1"
             >
-              {t('trainingLoadCard.readiness', {
+              {t('trainingLoadCard.weeklyRecovery', {
                 score: formatLocalizedNumber(readiness.score),
-                defaultValue: 'Readiness {{score}}',
+                label: weeklyRecoveryLabel,
+                defaultValue: '{{score}} · {{label}}',
               })}
-              {' · '}
-              {readiness.level === 'high'
-                ? t('trainingLoadCard.readinessHigh', {
-                    defaultValue: 'ready for a hard session',
-                  })
-                : readiness.level === 'moderate'
-                  ? t('trainingLoadCard.readinessModerate', {
-                      defaultValue: 'fine for a normal session',
-                    })
-                  : t('trainingLoadCard.readinessLow', {
-                      defaultValue: 'go easy today',
-                    })}
             </Text>
           ) : null}
           <Text className="text-text-muted text-xs mt-2">

@@ -437,7 +437,7 @@ describe('sinceVerdictCopy', () => {
 
 describe('sinceCaveat', () => {
   test('names the habit and never claims a cause', () => {
-    expect(sinceCaveat({ a: 'meditated', b: 'mood' }, t)).toBe(
+    expect(sinceCaveat(response({}), t)).toBe(
       'A lot can change over months; this shows a change since you started, not that meditating caused it.'
     );
   });

@@ -80,6 +80,7 @@ export function useMealCopy<T>(
     networkMode: 'always',
     mutationFn: async (input: T) => {
       if (!activeUserId || !actor) return null;
+      const selected = selection(input);
       const sameDiary = async () => {
         const identity = await fetchIdentityUser({ suppressErrorToast: true });
         return (
@@ -90,10 +91,11 @@ export function useMealCopy<T>(
       let refresh: Promise<boolean | undefined> | undefined;
       try {
         const outcome = await runMealCopy(client, actor, {
-          selection: selection(input),
+          selection: selected,
           ownerId: activeUserId,
           newId: generateClientId,
-          supportsAtomic: canCopyMealsAtomically,
+          supportsAtomic: () =>
+            canCopyMealsAtomically(selected.kind === 'entries'),
           submit: submitMealCopy,
           choose: ask,
           isCurrent: async () =>
@@ -116,12 +118,18 @@ export function useMealCopy<T>(
         const verified = await refresh;
         if (!outcome || verified === false || !isActive()) return null;
         const summary = outcome.summary;
-        const title = t('mealCopy.result', {
-          defaultValue:
-            'Meals copied: {{copied}} · Empty meals skipped: {{skipped}}',
-          copied: summary.copied,
-          skipped: summary.skippedEmpty,
-        });
+        const title =
+          outcome.request.kind === 'entries'
+            ? t('mealCopy.entriesResult', {
+                defaultValue: 'Entries copied: {{copied}}',
+                copied: summary.copied,
+              })
+            : t('mealCopy.result', {
+                defaultValue:
+                  'Meals copied: {{copied}} · Empty meals skipped: {{skipped}}',
+                copied: summary.copied,
+                skipped: summary.skippedEmpty,
+              });
         const notice = {
           title,
           description:
@@ -148,10 +156,16 @@ export function useMealCopy<T>(
           toast({
             variant: 'destructive',
             title: t('mealCopy.updateTitle', 'Server update required'),
-            description: t(
-              'mealCopy.updateServer',
-              'Update your server to v1.14.1 or later to copy meals.'
-            ),
+            description:
+              selected.kind === 'entries'
+                ? t(
+                    'mealCopy.updateEntries',
+                    'Update your server to copy selected diary entries.'
+                  )
+                : t(
+                    'mealCopy.updateServer',
+                    'Update your server to v1.14.1 or later to copy meals.'
+                  ),
           });
         } else {
           toast({
@@ -189,9 +203,14 @@ export function useMealCopy<T>(
             {t('mealCopy.retryTitle', 'Retry original copy?')}
           </DialogTitle>
           <DialogDescription className="break-words">
-            {describeMealCopy(original, labels, t('mealCopy.all', 'All meals'))}
+            {describeMealCopy(
+              original,
+              labels,
+              t('mealCopy.all', 'All meals'),
+              t('mealCopy.selectedEntries', 'Selected entries')
+            )}
             <br />
-            {original.kind === 'meal' && original.useCurrentTime
+            {original.kind !== 'day' && original.useCurrentTime
               ? t('mealCopy.now', 'Use current time')
               : t('mealCopy.times', 'Keep original times')}
             <br />

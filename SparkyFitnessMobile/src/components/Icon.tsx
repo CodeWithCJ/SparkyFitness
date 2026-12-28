@@ -12,6 +12,8 @@ const ICON_MAP = {
   // Navigation
   'chevron-down': { sf: 'chevron.down', ion: 'chevron-down' },
   'chevron-up': { sf: 'chevron.up', ion: 'chevron-up' },
+  'chevron-double-down': { mci: 'chevron-double-down' },
+  'chevron-double-up': { mci: 'chevron-double-up' },
   'chevron-forward': { sf: 'chevron.right', ion: 'chevron-forward' },
   'chevron-back': { sf: 'chevron.left', ion: 'chevron-back' },
   'chevron-expand': { sf: 'chevron.up.chevron.down', ion: 'chevron-expand' },
@@ -108,6 +110,10 @@ const ICON_MAP = {
   'help-circle': { sf: 'questionmark.circle', ion: 'help-circle-outline' },
   wrench: { sf: 'wrench', ion: 'build-outline' },
   globe: { sf: 'globe', ion: 'globe-outline' },
+  comment: { sf: 'bubble.left', ion: 'chatbubble-outline' },
+  like: { sf: 'heart', ion: 'heart-outline' },
+  'like-filled': { sf: 'heart.fill', ion: 'heart' },
+  bell: { sf: 'bell', ion: 'notifications-outline' },
   people: { sf: 'person.2.fill', ion: 'people' },
   wifi: { sf: 'wifi', ion: 'wifi-outline' },
   nfc: { sf: 'wave.3.right.circle', ion: 'radio-outline' },
@@ -204,8 +210,10 @@ const ICON_MAP = {
   fingerprint: { sf: 'touchid', ion: 'finger-print-outline' },
   'lock-closed': { sf: 'lock.fill', ion: 'lock-closed-outline' },
   'lock-open': { sf: 'lock.open', ion: 'lock-open-outline' },
+  // The network shape means public sharing; 'share' (box and arrow) sends
+  // something out of the app.
   'share-public': {
-    sf: 'square.and.arrow.up',
+    sf: 'point.3.connected.trianglepath.dotted',
     ion: 'share-social-outline',
     useIoniconOnIOS: true,
   },
@@ -230,6 +238,7 @@ const ICON_MAP = {
   'sleep-score': { sf: 'star.fill', ion: 'star' },
   spo2: { sf: 'lungs.fill', ion: 'pulse' },
   'heart-rate': { sf: 'heart.fill', ion: 'heart' },
+  'heart-variability': { sf: 'waveform.path.ecg', ion: 'pulse-outline' },
   'skin-temperature': { sf: 'thermometer.medium', ion: 'thermometer-outline' },
 } as const;
 

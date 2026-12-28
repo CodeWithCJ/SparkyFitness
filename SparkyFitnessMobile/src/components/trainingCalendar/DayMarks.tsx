@@ -4,13 +4,9 @@ import { useTranslation } from 'react-i18next';
 import Icon from '../Icon';
 import { formatLocalizedNumber } from '../../localization';
 import { useTrainingCalendarColors } from '../../hooks/useTrainingCalendarColors';
-import {
-  MAX_DAY_MARKS,
-  SPORT_ICONS,
-  type DayMark,
-} from '../../utils/trainingCalendar';
+import { MAX_DAY_MARKS, SPORT_ICONS } from '../../utils/trainingCalendar';
 import { markA11yLabel } from '../../utils/trainingCalendarLabels';
-import type { LoadSportGroup } from '@workspace/shared';
+import type { DayMark, LoadSportGroup } from '@workspace/shared';
 
 /** One sport icon in the colour of its status; extra work is faded. */
 export const SportMark: React.FC<{

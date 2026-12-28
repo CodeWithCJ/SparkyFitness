@@ -147,11 +147,13 @@ export const loadExistingCustomMeasurements = async (
 
 export const saveCheckInMeasurements = async (
   payload: UpdateCheckInMeasurementsRequest
-): Promise<void> => {
-  await apiCall('/measurements/check-in', {
+): Promise<CheckInMeasurementsResponse | null> => {
+  const response = await apiCall('/measurements/check-in', {
     method: 'POST',
     body: payload,
   });
+  // Older servers can acknowledge a write without returning a complete row.
+  return checkInMeasurementsResponseSchema.safeParse(response).data ?? null;
 };
 
 export const saveCustomMeasurement = async (
@@ -253,4 +255,19 @@ export const importHealthDataCsv = async (
     method: 'POST',
     body: { items },
   });
+};
+
+/** The last weight (kg) logged on or before a day; null when there is none. */
+export const getWeightOnOrBefore = async (
+  date: string
+): Promise<number | null> => {
+  const response = await apiCall(
+    `/measurements/check-in/latest-on-or-before-date?date=${encodeURIComponent(date)}`,
+    // An extra figure on a ride: someone without check-in access just goes without.
+    { suppressErrorToast: true }
+  );
+  const parsed = z
+    .object({ weight: z.coerce.number().positive().nullish() })
+    .safeParse(response);
+  return parsed.success ? (parsed.data.weight ?? null) : null;
 };

@@ -12,6 +12,7 @@ import { scheduleDemoMidnightReset } from './demoSeedService.js';
 import { log } from '../config/logging.js';
 import { scheduledJobsDisabled } from '../utils/scheduledJobs.js';
 import { backfillSleepScores } from '../models/sleepScoreRepository.js';
+import { runRecoveryV4MorningJob } from './recoveryV4MorningJob.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { runNightlyWeightPush } from '../integrations/garminconnect/garminWeightPush.js';
 import { runScheduledWaterPush } from '../integrations/garminconnect/garminWaterPush.js';
@@ -21,6 +22,7 @@ import {
   nightlyCatchUp,
   processScoreQueue,
 } from './challengeService.js';
+import { sweepOrphanPhotos } from './social/photoService.js';
 
 // Backup scheduling is handled by services/backupScheduler.ts
 // Session cleanup scheduling
@@ -42,6 +44,14 @@ const scheduleSessionCleanup = async () => {
       }
     } catch (error) {
       log('error', '[CRON] Passkey ticket cleanup failed:', error);
+    }
+  });
+  // Photo folders left behind when removing a deleted post's files failed.
+  scheduleJob('social-photo-sweep', '40 3 * * *', async () => {
+    try {
+      await sweepOrphanPhotos();
+    } catch (error) {
+      log('error', '[CRON] Social photo sweep failed:', error);
     }
   });
   // Lab report scan results are medical data held only briefly after they are
@@ -151,6 +161,9 @@ export async function scheduleBackgroundJobs(): Promise<void> {
   scheduleDemoMidnightReset();
   scheduleChallengeJobs();
   scheduleSleepScoreBackfill();
+  scheduleJob('recovery-v4-morning', '*/5 * * * *', runRecoveryV4MorningJob, {
+    noOverlap: true,
+  });
   // AI coaches (#2013): each person's check-in times are checked every
   // minute; a slot is claimed once, so it runs on one instance.
   scheduleJob(

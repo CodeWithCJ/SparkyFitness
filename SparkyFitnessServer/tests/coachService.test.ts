@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     countCustomCoaches: vi.fn(),
     createCustomCoach: vi.fn(),
     updateCustomCoach: vi.fn(),
+    changeCoachRules: vi.fn(),
     deleteCustomCoach: vi.fn(),
     getCoachById: vi.fn(),
     getNudge: vi.fn(),
@@ -280,14 +281,24 @@ describe('updateBuiltinCoach', () => {
 
 describe('reactToNudge', () => {
   const nudge = { id: 'n1', coach_id: 'c1', rule_key: 'water_low' };
+  // The row as the repository reads it under its lock, and what was saved.
+  let stored: Record<string, unknown>;
+  let saved: { rules: unknown[] } | null;
   beforeEach(() => {
-    mocks.repo.getNudge.mockResolvedValue(nudge);
-    mocks.repo.getCoachById.mockResolvedValue({
+    stored = {
       id: 'c1',
       builtin_key: 'nutrition',
       rules: { version: 1, rules: [] },
-    });
-    mocks.repo.upsertBuiltinCoach.mockResolvedValue({});
+    };
+    saved = null;
+    mocks.repo.getNudge.mockResolvedValue(nudge);
+    mocks.repo.getCoachById.mockImplementation(async () => stored);
+    mocks.repo.changeCoachRules.mockImplementation(
+      async (_userId, _coachId, change) => {
+        saved = change(stored);
+        return saved !== null;
+      }
+    );
   });
 
   it('records a thumbs-up without muting anything', async () => {
@@ -303,28 +314,52 @@ describe('reactToNudge', () => {
     expect(
       (await coachService.reactToNudge('u1', 'n1', -1)).muted_rule
     ).toBeNull();
-    expect(mocks.repo.upsertBuiltinCoach).not.toHaveBeenCalled();
+    expect(mocks.repo.changeCoachRules).not.toHaveBeenCalled();
     mocks.repo.countRecentDownvotes.mockResolvedValue(3);
     expect((await coachService.reactToNudge('u1', 'n1', -1)).muted_rule).toBe(
       'water_low'
     );
-    expect(
-      mocks.repo.upsertBuiltinCoach.mock.calls[0][3].rules.rules
-    ).toContainEqual({
-      id: 'water_low',
-      enabled: false,
-      muted: 'feedback',
+    expect(saved?.rules).toEqual([
+      { id: 'water_low', enabled: false, muted: 'feedback' },
+    ]);
+  });
+
+  it('mutes a question of the patterns coach on the first thumbs-down', async () => {
+    mocks.repo.getNudge.mockResolvedValue({
+      ...nudge,
+      rule_key: 'steps_sleep',
     });
+    stored = { ...stored, builtin_key: 'patterns' };
+    mocks.repo.countRecentDownvotes.mockResolvedValue(1);
+    expect((await coachService.reactToNudge('u1', 'n1', -1)).muted_rule).toBe(
+      'steps_sleep'
+    );
+    expect(saved?.rules).toEqual([
+      { id: 'steps_sleep', enabled: false, muted: 'feedback' },
+    ]);
+  });
+
+  it('mutes from the rules stored at that moment, not from an earlier read', async () => {
+    mocks.repo.countRecentDownvotes.mockResolvedValue(3);
+    const other = { id: 'protein_low', enabled: false };
+    mocks.repo.getCoachById.mockImplementation(async () => {
+      const read = stored;
+      stored = { ...stored, rules: { version: 1, rules: [other] } };
+      return read;
+    });
+    await coachService.reactToNudge('u1', 'n1', -1);
+    expect(saved?.rules).toEqual([
+      other,
+      { id: 'water_low', enabled: false, muted: 'feedback' },
+    ]);
   });
 
   it('switches off the matching rule of a custom coach', async () => {
     mocks.repo.getNudge.mockResolvedValue({ ...nudge, rule_key: 'water' });
     mocks.repo.countRecentDownvotes.mockResolvedValue(3);
-    mocks.repo.getCoachById.mockResolvedValue(customRow);
+    stored = customRow;
     await coachService.reactToNudge('u1', 'n1', -1);
-    expect(
-      mocks.repo.updateCustomCoach.mock.calls[0][2].rules.rules[0].enabled
-    ).toBe(false);
+    expect(saved?.rules).toEqual([{ ...rules.rules[0], enabled: false }]);
   });
 
   it('never mutes the AI-decides rule, and can clear a thumb', async () => {

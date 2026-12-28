@@ -54,23 +54,25 @@ const RunProgramBrowseScreen: React.FC<Props> = ({ navigation }) => {
               setVersionOf((prev) => ({ ...prev, [basic.id]: id }))
             }
             currentId={status?.program.id ?? null}
-            renderActions={(program) => (
-              <View className="mt-2">
-                <Button
-                  variant="ghost"
-                  onPress={() =>
-                    navigation.navigate('RunProgramEdit', {
-                      fromProgramId: program.id,
-                    })
-                  }
-                  testID={`browse-customize-${program.id}`}
-                >
-                  {t('runPrograms.custom.customize', {
-                    defaultValue: 'Customize this program',
-                  })}
-                </Button>
-              </View>
-            )}
+            renderActions={(program) =>
+              program.activity === 'ride' ? null : (
+                <View className="mt-2">
+                  <Button
+                    variant="ghost"
+                    onPress={() =>
+                      navigation.navigate('RunProgramEdit', {
+                        fromProgramId: program.id,
+                      })
+                    }
+                    testID={`browse-customize-${program.id}`}
+                  >
+                    {t('runPrograms.custom.customize', {
+                      defaultValue: 'Customize this program',
+                    })}
+                  </Button>
+                </View>
+              )
+            }
           />
         ))}
       </ScrollView>

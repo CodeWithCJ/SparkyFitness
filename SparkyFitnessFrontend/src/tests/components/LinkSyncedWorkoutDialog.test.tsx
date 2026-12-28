@@ -85,7 +85,48 @@ describe('LinkSyncedWorkoutDialog', () => {
     await waitFor(() => expect(mockSetLink).toHaveBeenCalledTimes(1));
     expect(mockSetLink).toHaveBeenCalledWith({
       entryId: 'entry-1',
-      body: { synced_entry_id: 'synced-1', resolution: 'sparkyfitness' },
+      body: { synced_entry_id: 'synced-1', resolution: 'synced' },
+    });
+  });
+
+  it('asks only about what both workouts have, and sends the choice', async () => {
+    const details = {
+      exercise_count: 1,
+      set_count: 3,
+      duration_minutes: 30,
+      distance: null,
+      steps: null,
+      avg_heart_rate: null,
+      has_route: false,
+    };
+    mockSuggestions = {
+      manual_total_calories: 475,
+      link: null,
+      details,
+      candidates: [
+        candidate({
+          details: { ...details, set_count: 4, avg_heart_rate: 140 },
+        }),
+      ],
+    };
+    renderDialog();
+
+    // Sets and a time are on both; heart rate only on one, so it is not asked.
+    const mine = screen
+      .getAllByRole('radio', { name: /This workout/ })
+      .filter((radio) => radio.id.startsWith('supply-'));
+    expect(mine.map((radio) => radio.id)).toEqual([
+      'supply-exercises-this',
+      'supply-route-this',
+    ]);
+    fireEvent.click(mine[0]!);
+    fireEvent.click(screen.getByText('Link workouts'));
+
+    await waitFor(() => expect(mockSetLink).toHaveBeenCalled());
+    expect(mockSetLink.mock.calls[0][0].body.supplies).toEqual({
+      exercises: 'this',
+      route: 'other',
+      heart_rate: 'other',
     });
   });
 

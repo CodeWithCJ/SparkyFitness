@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { watchWillCount } from './useStartLiveWorkout';
 import { useTranslation } from 'react-i18next';
 import {
   buildGuidedReplayCues,
@@ -161,6 +162,7 @@ interface GuidedMemo {
   pausedAt: number | null;
   /** Whether Pause also paused a running rest (so Resume resumes it). */
   pausedRest: boolean;
+  saidWatchCounts: boolean;
 }
 
 function freshMemo(): GuidedMemo {
@@ -173,6 +175,7 @@ function freshMemo(): GuidedMemo {
     getReady: null,
     pausedAt: null,
     pausedRest: false,
+    saidWatchCounts: false,
   };
 }
 
@@ -288,7 +291,17 @@ export function useGuidedWorkout(onCompleteSet: (setId: string) => void): {
       memo.completingSetId = null;
       memo.halfwaySetId = null;
       memo.finishedSetId = null;
-      speak(buildGuidedSetStartCues(set), true);
+      const cues = buildGuidedSetStartCues(set);
+      // One batch: a second call made while the voices load would be dropped.
+      if (
+        !memo.saidWatchCounts &&
+        set.target.kind === 'reps' &&
+        watchWillCount(set.exerciseName)
+      ) {
+        memo.saidWatchCounts = true;
+        cues.push({ type: 'watchCounts' });
+      }
+      speak(cues, true);
       if (set.target.kind === 'time' || set.stopwatch) {
         useActiveWorkoutStore.getState().startSetTimer(set.setId);
       }

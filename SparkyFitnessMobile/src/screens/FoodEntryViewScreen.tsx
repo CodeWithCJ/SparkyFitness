@@ -5,8 +5,9 @@ import React, {
   useEffect,
   useCallback,
 } from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
-import { formatLocalizedNumber } from '../localization';
+import { formatLocalizedNumber, getAppLocale } from '../localization';
 import {
   View,
   Text,
@@ -59,6 +60,7 @@ import {
   normalizeDate,
   formatDateLabel,
   getDeviceTimezone,
+  formatDate,
 } from '../utils/dateUtils';
 import { getLocalizedMealLabel } from '../constants/meals';
 import {
@@ -1873,6 +1875,28 @@ const FoodEntryViewScreen: React.FC<FoodEntryViewScreenProps> = ({
             </>
           ) : null}
         </Animated.View>
+
+        {canEdit && !isEditing && !entry.food_entry_meal_id ? (
+          <ShareRow
+            request={{
+              kind: 'meal',
+              social: {
+                kind: 'food',
+                id: entry.id,
+                label: entry.food_name ?? '',
+              },
+              name: entry.food_name ?? '',
+              subtitle: formatDate(entry.entry_date, getAppLocale()),
+              nutrition: {
+                calories: scaledValue(entry.calories, entry),
+                protein: viewProtein,
+                carbs: viewCarbs,
+                fat: viewFat,
+              },
+              items: [],
+            }}
+          />
+        ) : null}
 
         {canEdit && !isEditing ? (
           <Button

@@ -17,6 +17,4 @@ export default defineDashboardCard({
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- Defer UI loading in Metro and Jest.
     require('./DailyScoresDashboardCard') as typeof import('./DailyScoresDashboardCard'),
   refreshKeys: () => [dailyScoresRootQueryKey],
-  onPress: (navigation, { date }) =>
-    navigation.navigate('DailyScoresDetail', { date }),
 });

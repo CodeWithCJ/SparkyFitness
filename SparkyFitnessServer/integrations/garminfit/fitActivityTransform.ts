@@ -59,12 +59,15 @@ interface LapDto {
   distance?: number;
   duration?: number;
   movingDuration?: number;
+  /** Warm-up, active, recovery, ... from the workout step the lap belongs to. */
+  intensityType?: string;
   elapsedDuration?: number;
   averageSpeed?: number;
   averageMovingSpeed?: number;
   maxSpeed?: number;
   averageHR?: number;
   maxHR?: number;
+  averagePower?: number;
   averageRunCadence?: number;
   maxRunCadence?: number;
   calories?: number;
@@ -107,6 +110,8 @@ export interface FitStrengthExerciseGroup {
   activeDuration: number;
   startTime: number | null;
   endTime: number | null;
+  /** When each entry of `sets` started (ms), or null when the file has none. */
+  setStartTimes?: (number | null)[];
 }
 
 export interface FitWorkoutStepDto {
@@ -219,6 +224,7 @@ function buildRecordMetrics(
   let hasElevation = false;
   let hasCadence = false;
   let hasPosition = false;
+  let hasPower = false;
   for (const record of records) {
     if (record.heartRate !== undefined) hasHeartRate = true;
     if (record.distance !== undefined) hasDistance = true;
@@ -227,6 +233,7 @@ function buildRecordMetrics(
     if (record.enhancedAltitude !== undefined || record.altitude !== undefined)
       hasElevation = true;
     if (record.cadence !== undefined) hasCadence = true;
+    if (typeof record.power === 'number') hasPower = true;
     if (record.positionLat !== undefined && record.positionLong !== undefined)
       hasPosition = true;
   }
@@ -249,6 +256,7 @@ function buildRecordMetrics(
   if (hasSpeed) addDescriptor('directSpeed');
   if (hasElevation) addDescriptor('directElevation');
   if (hasCadence) addDescriptor('directDoubleCadence');
+  if (hasPower) addDescriptor('directPower');
 
   const activityDetailMetrics: { metrics: (number | null)[] }[] = [];
   const polyline: { lat: number; lon: number }[] = [];
@@ -278,6 +286,8 @@ function buildRecordMetrics(
               cadenceMultiplier
           : null
       );
+    if (hasPower)
+      metrics.push(typeof record.power === 'number' ? record.power : null);
     activityDetailMetrics.push({ metrics });
     if (hasRecordPosition) {
       polyline.push({
@@ -303,6 +313,7 @@ function buildLapDtos(laps: LapMesg[], cadenceMultiplier: number): LapDto[] {
     }
     if (lap.totalElapsedTime !== undefined)
       dto.elapsedDuration = lap.totalElapsedTime;
+    if (typeof lap.intensity === 'string') dto.intensityType = lap.intensity;
     const averageSpeed = lap.enhancedAvgSpeed ?? lap.avgSpeed;
     if (averageSpeed !== undefined) {
       dto.averageSpeed = averageSpeed;
@@ -312,6 +323,7 @@ function buildLapDtos(laps: LapMesg[], cadenceMultiplier: number): LapDto[] {
     if (maxSpeed !== undefined) dto.maxSpeed = maxSpeed;
     if (lap.avgHeartRate !== undefined) dto.averageHR = lap.avgHeartRate;
     if (lap.maxHeartRate !== undefined) dto.maxHR = lap.maxHeartRate;
+    if (typeof lap.avgPower === 'number') dto.averagePower = lap.avgPower;
     if (lap.avgCadence !== undefined)
       dto.averageRunCadence = lap.avgCadence * cadenceMultiplier;
     if (lap.maxCadence !== undefined)
@@ -564,6 +576,7 @@ function parseStrengthSets(
         activeDuration: 0,
         startTime: startTimeMs,
         endTime: endTimeMs,
+        setStartTimes: [],
       };
       groups.push(currentGroup);
     }
@@ -585,6 +598,7 @@ function parseStrengthSets(
       notes: '',
     };
     currentGroup.sets.push(setRow);
+    currentGroup.setStartTimes?.push(startTimeMs);
     currentGroup.activeDuration += duration;
     currentGroup.totalDuration += duration;
     if (
@@ -767,6 +781,15 @@ function transformFitActivity(
   if (session.avgHeartRate !== undefined)
     activity.averageHR = session.avgHeartRate;
   if (session.maxHeartRate !== undefined) activity.maxHR = session.maxHeartRate;
+  if (typeof session.avgPower === 'number') {
+    activity.avgPower = session.avgPower;
+  }
+  if (typeof session.maxPower === 'number') {
+    activity.maxPower = session.maxPower;
+  }
+  if (typeof session.normalizedPower === 'number') {
+    activity.normPower = session.normalizedPower;
+  }
   if (averageSpeed !== undefined) activity.averageSpeed = averageSpeed;
   const maxSpeed = session.enhancedMaxSpeed ?? session.maxSpeed;
   if (maxSpeed !== undefined) activity.maxSpeed = maxSpeed;

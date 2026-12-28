@@ -10,6 +10,7 @@ import trainingReadiness from '../components/dashboard/cards/trainingReadiness';
 import liveWorkoutHeartRate from '../components/dashboard/cards/liveWorkoutHeartRate';
 import dailyScoresV2 from '../components/dashboard/cards/dailyScoresV2';
 import dailyScores from '../components/dashboard/cards/dailyScores';
+import bodyBatteryStress from '../components/dashboard/cards/bodyBatteryStress';
 import sampleChart from '../components/dashboard/cards/sampleChart';
 import type {
   DashboardCardMetadata,
@@ -39,6 +40,7 @@ const catalog = [
     dependencies: ['summary'],
   },
   dailyScores,
+  bodyBatteryStress,
   {
     key: 'askSparky',
     title: (t) =>

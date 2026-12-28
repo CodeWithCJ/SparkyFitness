@@ -385,6 +385,7 @@ describe('sparky_manage_workout_plans', () => {
         {
           action: 'create_workout_plan',
           plan_name: 'My PPL',
+          training_days: [5, 1],
           sessions: [
             { preset_name: 'Push Day', session_name: 'Push' },
             {
@@ -406,6 +407,7 @@ describe('sparky_manage_workout_plans', () => {
           plan_name: 'My PPL',
           schedule_type: 'sequential',
           entry_mode: 'prompt',
+          training_days: [1, 5],
           assignments: [
             expect.objectContaining({
               workout_preset_id: 101,

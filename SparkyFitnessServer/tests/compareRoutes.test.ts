@@ -9,6 +9,7 @@ import {
   type CompareSinceResponse,
 } from '@workspace/shared';
 import compareService from '../services/compareService.js';
+import insightsService from '../services/insightsService.js';
 import reportRoutesV2 from '../routes/v2/reportRoutes.js';
 
 vi.mock('../middleware/onBehalfOfMiddleware.js', () => ({
@@ -27,7 +28,14 @@ vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
 }));
 
 vi.mock('../services/compareService.js', () => ({
-  default: { getCompare: vi.fn(), getCompareSince: vi.fn() },
+  default: {
+    getCompare: vi.fn(),
+    getCompareSince: vi.fn(),
+    getCompareSinceMedication: vi.fn(),
+  },
+}));
+vi.mock('../services/insightsService.js', () => ({
+  default: { getInsights: vi.fn() },
 }));
 vi.mock('../services/alcoholWeekService.js', () => ({ default: {} }));
 vi.mock('../services/hydrationNutritionRangeService.js', () => ({
@@ -191,5 +199,85 @@ describe('GET /api/v2/reports/compare', () => {
       );
       expect(res.statusCode).toBe(500);
     });
+  });
+});
+
+describe('GET /api/v2/reports/insights', () => {
+  const getInsights = vi.mocked(insightsService.getInsights);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getInsights.mockResolvedValue({
+      through: '2026-09-30',
+      tested: 0,
+      findings: [],
+      needed: [],
+    });
+  });
+
+  it('passes the platform through for the signed-in user', async () => {
+    const res = await request(app).get(
+      '/api/v2/reports/insights?platform=mobile'
+    );
+    expect(res.statusCode).toBe(200);
+    expect(getInsights).toHaveBeenCalledWith('user-1', 'mobile');
+  });
+
+  it('refuses someone acting for the owner', async () => {
+    const res = await request(app)
+      .get('/api/v2/reports/insights')
+      .set('x-test-delegated', '1');
+    expect(res.statusCode).toBe(403);
+    expect(getInsights).not.toHaveBeenCalled();
+  });
+
+  it('400 for an unknown platform', async () => {
+    const res = await request(app).get(
+      '/api/v2/reports/insights?platform=watch'
+    );
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('GET /api/v2/reports/compare?mode=sinceMedication', () => {
+  const MED = '11111111-1111-4111-8111-111111111111';
+  const getMedication = vi.mocked(compareService.getCompareSinceMedication);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('asks about the medication without a habit', async () => {
+    getMedication.mockResolvedValue({ mode: 'sinceMedication' } as never);
+    const res = await request(app).get(
+      `/api/v2/reports/compare?mode=sinceMedication&medicationId=${MED}&b=systolic&habitStart=2026-08-01`
+    );
+    expect(res.statusCode).toBe(200);
+    expect(getMedication).toHaveBeenCalledWith('user-1', {
+      mode: 'sinceMedication',
+      medicationId: MED,
+      b: 'systolic',
+      habitStart: '2026-08-01',
+    });
+  });
+
+  it.each([
+    ['a medication ID that is not one', 'medicationId=x&b=systolic'],
+    ['the weight trend', `medicationId=${MED}&b=weightTrend`],
+  ])('answers 400 for %s', async (_what, params) => {
+    const res = await request(app).get(
+      `/api/v2/reports/compare?mode=sinceMedication&${params}`
+    );
+    expect(res.statusCode).toBe(400);
+    expect(getMedication).not.toHaveBeenCalled();
+  });
+
+  it('refuses someone acting for the person', async () => {
+    const res = await request(app)
+      .get(
+        `/api/v2/reports/compare?mode=sinceMedication&medicationId=${MED}&b=systolic`
+      )
+      .set('x-test-delegated', '1');
+    expect(res.statusCode).toBe(403);
   });
 });

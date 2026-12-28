@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
+import { NavigationContext } from '@react-navigation/native';
 import {
   act,
   fireEvent,
@@ -152,7 +153,9 @@ const mockFamilyUsers: {
   accessEndDate: string | null;
 }[] = [];
 
+// Shown from late December: it needs a navigator this test does not provide.
 jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/FamilyDashboardView', () => {
   const { Text } = require('react-native');
   return {
@@ -231,6 +234,8 @@ jest.mock('../../src/components/CalorieRingCard', () => {
     default: () => <View testID="calorie-ring-card" />,
   };
 });
+// Shown only from Dec 26 to Jan 15; it has its own tests.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
 jest.mock('../../src/components/HydrationGauge', () => {
   const { View } = require('react-native');
   return {
@@ -257,6 +262,11 @@ jest.mock('../../src/components/SymptomsCard', () => {
     default: () => <View testID="symptoms-card" />,
   };
 });
+// Offered from Dec 26 to Jan 15 only, so without this the suite depends on the date.
+jest.mock('../../src/components/YearInReviewCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('../../src/hooks/useWaitingWaterSummary', () => ({
   useWaitingWaterSummary: jest.fn(() => undefined),
 }));
@@ -288,6 +298,9 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSTabsActive: jest.fn(() => false),
 }));
 
+// Shows only around New Year, so it would make this test depend on the date.
+jest.mock('../../src/components/YearInReviewCard', () => () => null);
+
 jest.mock('../../src/components/ActiveWorkoutBar', () => ({
   useActiveWorkoutBarPadding: jest.fn(() => 0),
 }));
@@ -297,6 +310,7 @@ jest.mock('@react-navigation/native', () => {
   return {
     ...actual,
     useIsFocused: () => true,
+    useNavigation: () => mockNavigation,
     useFocusEffect: (callback: () => void | (() => void)) => {
       callback();
     },
@@ -319,7 +333,12 @@ const renderDashboard = (
     <QueryClientProvider client={queryClient}>
       <SafeAreaProvider initialMetrics={{ frame, insets }}>
         <I18nextProvider i18n={i18n}>
-          <DashboardScreen navigation={mockNavigation} route={dashboardRoute} />
+          <NavigationContext.Provider value={mockNavigation}>
+            <DashboardScreen
+              navigation={mockNavigation}
+              route={dashboardRoute}
+            />
+          </NavigationContext.Provider>
         </I18nextProvider>
       </SafeAreaProvider>
     </QueryClientProvider>
@@ -348,6 +367,18 @@ describe('DashboardScreen cards', () => {
     // Health Trends missing its own bottom margin, unlike every other card --
     // is observable without mocking every other card's data dependencies.
     setCards('healthTrends', 'askSparky');
+  });
+
+  it('shares the logging streak even on a page with no cards', () => {
+    setCards();
+    renderDashboard();
+
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Share logging streak' })
+    );
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ShareCard', {
+      request: { kind: 'streak' },
+    });
   });
 
   it.each([

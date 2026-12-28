@@ -103,6 +103,7 @@ describe('Dashboard layout', () => {
     const previousHomeOrder = [
       'calorieRing',
       'dailyScores',
+      'bodyBatteryStress',
       'askSparky',
       'macros',
       'exercise',

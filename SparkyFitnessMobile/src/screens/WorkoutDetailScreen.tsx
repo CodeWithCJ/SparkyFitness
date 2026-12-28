@@ -1,4 +1,6 @@
 import { serverMayBeDown } from '../utils/serverErrors';
+import ShareRow from '../components/share/ShareRow';
+import { workoutShareText } from '../utils/workoutShareText';
 import React, {
   useCallback,
   useEffect,
@@ -51,7 +53,6 @@ import {
   summarizeWorkoutHeartRate,
   getWorkoutSessionStatusLabel,
   normalizeWeightUnit,
-  formatDurationSeconds,
 } from '../utils/workoutSession';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -87,7 +88,6 @@ import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
-import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
   activeWorkoutRunKey,
@@ -116,9 +116,10 @@ import type {
 import {
   canEditGroupedWorkout,
   entryCaloriesCounted,
-  formatWorkoutAsText,
-  isCalorieLinkWorkoutSource,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   isBodyweightModality,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
@@ -223,8 +224,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const canEdit = canEditGroupedWorkout(session.source);
   // Linking works on the whole session, including stable Hevy imports.
   const linkEntryId =
-    session.exercises.length > 0 &&
-    isCalorieLinkWorkoutSource(session.exercises[0].source)
+    session.exercises.length > 0 && canOpenWorkoutLink(session.exercises[0])
       ? session.exercises[0].id
       : null;
   const isLinked = session.exercises.some((ex) => !!ex.calorie_link_resolution);
@@ -856,6 +856,10 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
   // --- Read-only render helpers ---
 
+  // Rests are measured across the whole workout: the set after an exercise's
+  // last one belongs to the next exercise.
+  const workoutSets = session.exercises.flatMap((exercise) => exercise.sets);
+
   const renderViewExercises = () => (
     <View className="mt-4">
       {session.exercises.map((exercise) => {
@@ -875,6 +879,9 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             getImageSource={getImageSource}
             excludePresetEntryId={session.id}
             showRestChip={canEdit}
+            measuredRests={exercise.sets.flatMap(
+              (set) => measuredRestSeconds(set, workoutSets) ?? []
+            )}
             onPressThumb={handleViewExercise}
             onToggleExpanded={toggleSection}
             onPressMetricHeader={handlePressMetricHeader}
@@ -1172,28 +1179,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // #3693: the workout as plain text for the system share sheet (copy,
   // messages, notes), in the person's units.
   const handleShareAsText = () => {
-    const message = formatWorkoutAsText(session, {
-      subtitle: entryDate ? formatDate(entryDate, getAppLocale()) : undefined,
-      weightUnit,
-      distanceUnit,
-      locale: getAppLocale(),
-      labels: {
-        set: (number) =>
-          t('workoutDetail.share.set', {
-            defaultValue: 'Set {{number}}',
-            number,
-          }),
-        warmup: t('workoutDetail.share.warmup', { defaultValue: 'Warm-up' }),
-        reps: (count) =>
-          t('workoutDetail.share.reps', {
-            defaultValue: '{{count}} reps',
-            count,
-          }),
-        weightUnit,
-        distanceUnit: distanceUnit === 'miles' ? 'mi' : 'km',
-      },
-      formatDurationSeconds,
-    });
+    const message = workoutShareText(t, session, { weightUnit, distanceUnit });
     Share.share({ message, title: name }).catch((error) => {
       addLog('Failed to share workout text', 'WARNING', [String(error)]);
     });
@@ -1388,6 +1374,32 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </Button>
         )}
 
+        {!isEditing &&
+          linkEntryId &&
+          !isLinked &&
+          !isLoggedWorkoutSource(session.exercises[0].source) && (
+            <TouchableOpacity
+              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
+              onPress={() =>
+                navigation.navigate('WorkoutAdd', {
+                  date: normalizedDate,
+                  addToSynced: { entryId: linkEntryId, name: session.name },
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              testID="add-exercises-to-synced"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text className="flex-1 ml-2 text-base text-text-primary">
+                {t('calorieLink.addExercises', {
+                  defaultValue: 'Add exercises',
+                })}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </TouchableOpacity>
+          )}
+
         {!isEditing && linkEntryId && (
           <TouchableOpacity
             className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
@@ -1517,6 +1529,12 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {renderActivityDetails()}
 
+        {!isEditing && (
+          <View className="px-4">
+            <ShareRow request={{ kind: 'strength', session }} />
+          </View>
+        )}
+
         {/* Delete button */}
         {isEditing && (
           <FadeView>
@@ -1547,12 +1565,13 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={linkEntryId}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
+          onLinkChange={(resolution, applied, role) =>
             setSession((current) => ({
               ...current,
               exercises: current.exercises.map((exercise) => ({
                 ...exercise,
                 calorie_link_resolution: resolution,
+                calorie_link_role: role,
                 calories_applied: applied[exercise.id] ?? null,
               })),
             }))

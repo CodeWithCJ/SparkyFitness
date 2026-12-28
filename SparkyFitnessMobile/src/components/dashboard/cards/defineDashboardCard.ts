@@ -24,6 +24,7 @@ type CardContext = {
 
 export type DashboardCardProps<S = undefined> = CardContext & {
   settings: S;
+  navigation?: DashboardNavigation;
   onPress?: () => void;
 };
 export type DashboardSampleProps<S> = Pick<CardContext, 'size' | 'date'> & {

@@ -9,7 +9,7 @@ import { useAppLocale } from '../../../../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
   recoverySubLabel,
-  sleepSubLabel,
+  sleepAssessment,
   strainSubLabel,
 } from '../../../../utils/dailyScoreCopy';
 import { formatShortDate } from '../../../../utils/dateUtils';
@@ -47,7 +47,7 @@ export default function DailyScoresV2Card({
     ? {
         recovery: recoverySubLabel(t, scores.recovery),
         strain: strainSubLabel(t, scores.strain),
-        sleep: sleepSubLabel(t, scores.sleep),
+        sleep: sleepAssessment(t, scores.sleep.score),
       }
     : undefined;
   return (

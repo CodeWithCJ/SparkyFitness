@@ -8,6 +8,12 @@ import {
   __resetAppPreferencesStoreForTests,
 } from '../../src/stores/appPreferencesStore';
 
+import {
+  defaultDashboardLayout,
+  newDashboardCard,
+  openingDashboardPage,
+} from '../../src/utils/dashboardLayout';
+
 describe('appPreferencesStore', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
@@ -342,6 +348,109 @@ describe('appPreferencesStore', () => {
   });
 
   describe('Dashboard layout migration', () => {
+    it('upgrades the default v2 order to the default v3 page with Body Battery & Stress', async () => {
+      const dashboardCardOrder = [
+        'calorieRing',
+        'dailyScores',
+        'bodyBatteryStress',
+        'askSparky',
+        'macros',
+        'exercise',
+        'trainingLoad',
+        'hydration',
+        'caffeine',
+        'bloodAlcohol',
+        'fasting',
+        'cycle',
+        'medications',
+        'symptoms',
+        'mood',
+        'progressPhotos',
+        'healthTrends',
+        'mindfulness',
+        'oralCare',
+        'routines',
+        'labResults',
+        'challenges',
+      ];
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({ version: 2, state: { dashboardCardOrder } })
+      );
+      await useAppPreferencesStore.persist.rehydrate();
+      const { dashboardLayout } = useAppPreferencesStore.getState();
+      expect(dashboardLayout).toEqual(defaultDashboardLayout());
+      expect(dashboardLayout.pages[0].cards[2].cardKey).toBe(
+        'bodyBatteryStress'
+      );
+    });
+
+    it.each([true, false])(
+      'keeps the v2 Body Battery & Stress visibility (%s) and order',
+      async (visible) => {
+        await AsyncStorage.setItem(
+          '@SparkyFitness/app-preferences',
+          JSON.stringify({
+            version: 2,
+            state: {
+              dashboardCardOrder: [
+                'hydration',
+                'bodyBatteryStress',
+                'calorieRing',
+              ],
+              bodyBatteryStressCardVisible: visible,
+              chatTimestampsVisible: false,
+            },
+          })
+        );
+        await useAppPreferencesStore.persist.rehydrate();
+        const state = useAppPreferencesStore.getState();
+        expect(state.dashboardLayout.isCustomized).toBe(true);
+        const keys = state.dashboardLayout.pages[0].cards.map(
+          (card) => card.cardKey
+        );
+        expect(keys.slice(0, visible ? 3 : 2)).toEqual(
+          visible
+            ? ['hydration', 'bodyBatteryStress', 'calorieRing']
+            : ['hydration', 'calorieRing']
+        );
+        expect(keys.includes('bodyBatteryStress')).toBe(visible);
+        expect(state.chatTimestampsVisible).toBe(false);
+        state.setChatTimestampsVisible(true);
+        await useAppPreferencesStore.persist.rehydrate();
+        expect(useAppPreferencesStore.getState().chatTimestampsVisible).toBe(
+          true
+        );
+      }
+    );
+
+    it('reopens an existing v3 layout on the last used page with its IDs and settings intact', async () => {
+      const layout = defaultDashboardLayout();
+      layout.isCustomized = true;
+      layout.openingMode = 'lastUsed';
+      layout.lastUsedPageId = 'training';
+      layout.pages[0].cards = [newDashboardCard('hydration')];
+      layout.pages.push({
+        id: 'training',
+        name: 'Training',
+        icon: { type: 'symbol', name: 'fitness' },
+        cards: [
+          {
+            ...newDashboardCard('dailyScoresV2'),
+            settings: { showTitle: false, primary: 'sleep', days: '30' },
+          },
+        ],
+      });
+      await AsyncStorage.setItem(
+        '@SparkyFitness/app-preferences',
+        JSON.stringify({ version: 3, state: { dashboardLayout: layout } })
+      );
+      await useAppPreferencesStore.persist.rehydrate();
+      const { dashboardLayout } = useAppPreferencesStore.getState();
+      expect(dashboardLayout).toEqual(layout);
+      expect(openingDashboardPage(dashboardLayout)).toBe('training');
+    });
+
     it('persists page assignments and leaves unrelated preferences intact', async () => {
       const store = useAppPreferencesStore.getState();
       store.setSoundsEnabled(false);
