@@ -117,7 +117,7 @@ This process is for situations where the SparkyFitness application or its Docker
         # Create database
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest createdb -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} ${DB_NAME}
         ```
-        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead. That leaves in place whatever another role owns in the database, which would then outlast the restore. It also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list both; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
+        **Without `CREATEDB`** (an external database set up with reduced privileges), the database user cannot drop and recreate the database. Clear what it owns in it instead. That leaves in place whatever another role owns in the database (outside extensions), which would then outlast the restore. It also revokes privileges on other databases, tablespaces or settings that one of the user's own roles granted it (those a superuser granted stay), and reloading the backup does not bring them back. First list both; on PostgreSQL 14 or older, leave out the last `UNION ALL` part:
 
         ```bash
         docker run --rm --network ${DB_NETWORK} -e PGPASSWORD=${DB_PASSWORD} postgres:latest psql -h ${DB_HOST} -p ${DB_PORT} -U ${DB_USER} -d ${DB_NAME} -c "
@@ -129,19 +129,33 @@ This process is for situations where the SparkyFitness application or its Docker
            WHERE a.grantee = to_regrole(current_user) AND t.spcowner <> to_regrole(current_user)
              AND pg_has_role(current_user, a.grantor, 'USAGE')
           UNION ALL
-          SELECT 'schema ' || n.nspname FROM pg_namespace n
-           WHERE n.nspowner <> to_regrole(current_user) AND n.nspname NOT LIKE 'pg\_%'
-             AND n.nspname NOT IN ('public', 'information_schema')
-          UNION ALL
-          SELECT 'relation ' || c.oid::regclass FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE c.relowner <> to_regrole(current_user) AND c.relkind NOT IN ('i', 'I', 't')
-             AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
-             AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_class'::regclass AND e.objid = c.oid AND e.deptype = 'e')
-          UNION ALL
-          SELECT 'function ' || p.oid::regprocedure FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-           WHERE p.proowner <> to_regrole(current_user)
-             AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
-             AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e')
+          SELECT o.kind || ' ' || o.name FROM (
+            SELECT 'schema' AS kind, n.nspname::text AS name, n.nspowner AS owner, 'pg_namespace'::regclass AS cls, n.oid
+              FROM pg_namespace n WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname NOT LIKE 'pg\_%'
+            UNION ALL
+            SELECT 'relation', c.oid::regclass::text, c.relowner, 'pg_class'::regclass, c.oid
+              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+             WHERE c.relkind NOT IN ('i', 'I', 't') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+            UNION ALL
+            SELECT 'function', p.oid::regprocedure::text, p.proowner, 'pg_proc'::regclass, p.oid
+              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+            UNION ALL
+            SELECT 'type', t.oid::regtype::text, t.typowner, 'pg_type'::regclass, t.oid
+              FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+             WHERE t.typtype IN ('e', 'd', 'r', 'm') AND n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+            UNION ALL
+            SELECT 'collation', c.oid::regcollation::text, c.collowner, 'pg_collation'::regclass, c.oid
+              FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace
+             WHERE n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'
+            UNION ALL
+            SELECT 'object', pg_describe_object(d.classid, d.objid, d.objsubid), d.refobjid, d.classid, d.objid
+              FROM pg_shdepend d
+             WHERE d.deptype = 'o' AND d.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+               AND d.classid NOT IN ('pg_namespace'::regclass, 'pg_class'::regclass, 'pg_proc'::regclass, 'pg_type'::regclass, 'pg_collation'::regclass)
+          ) o
+           WHERE o.owner <> to_regrole(current_user)
+             AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = o.cls AND e.objid = o.oid AND e.deptype = 'e')
           UNION ALL
           SELECT 'setting ' || p.parname FROM pg_parameter_acl p, aclexplode(p.paracl) a
            WHERE a.grantee = to_regrole(current_user)
