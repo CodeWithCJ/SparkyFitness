@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -124,6 +124,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
     [report, markers, labels, sex, edits]
   );
   const rows = (report?.locked && report.sentRows) || plannedRows;
+
+  // The report on screen, for a save that finishes after another was chosen.
+  const shownRequestId = useRef<string | null>(null);
+  useEffect(() => {
+    shownRequestId.current = report?.requestId ?? null;
+  }, [report?.requestId]);
 
   // A row form hands its corrections back through the route. Each one
   // arrives as a new params object and is applied once.
@@ -305,7 +311,8 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         count: body.results.length,
       }),
     });
-    navigation.goBack();
+    // A different report chosen while this one was saving stays on screen.
+    if (shownRequestId.current === report.requestId) navigation.goBack();
   };
 
   const canSave = included.length > 0 && !importReport.isPending;

@@ -357,6 +357,28 @@ describe('LabReportImportScreen', () => {
     ]);
   });
 
+  it('keeps a newer report on screen when an earlier save succeeds', async () => {
+    scanTwoReports();
+    let finishSave: () => void = () => undefined;
+    importAsync.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = () => resolve({ report: {}, results: [] });
+        })
+    );
+    const utils = await openReview();
+    await chooseSecondReport(utils);
+    await act(async () => finishSave());
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' })
+    );
+    expect(
+      jest.mocked(navigation as { goBack: jest.Mock }).goBack
+    ).not.toHaveBeenCalled();
+    expect(utils.getByText('HbA1c')).toBeTruthy();
+  });
+
   it('locks the review after a save that may have been stored', async () => {
     importAsync.mockRejectedValue(new Error('network'));
     const { getByText, getByLabelText, findByText } = await openReview();
