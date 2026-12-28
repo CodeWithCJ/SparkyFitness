@@ -1,3 +1,5 @@
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
+import { WRITEBACK_METRICS } from '../../src/WritebackMetrics';
 import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -12,6 +14,7 @@ import { healthMetricPermissions } from '../../src/utils/healthPermissionGrants'
 import { initializeI18n } from '../../src/localization/i18n';
 import {
   loadAllEnabledPermissions,
+  refreshEnabledMetricPermissions,
   loadHealthPreference,
   requestGrantedHealthPermissions,
   saveHealthPreference,
@@ -279,6 +282,73 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(removeWrittenData).toHaveBeenCalledTimes(1);
   });
 
+  test('blocks switches and a second removal until the persisted settings have reloaded', async () => {
+    const panel = () => screen.UNSAFE_getByType(HealthDataWriteback).props;
+    let finish!: (value: { ok: boolean }) => void;
+    (removeWrittenData as jest.Mock).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    panel().onRemoveAllData();
+    const confirm = alertSpy.mock.calls.at(-1)?.[2].at(-1).onPress;
+    await act(async () => {
+      void confirm();
+    });
+    expect(panel().disabled).toBe(true);
+    await act(async () => {
+      await panel().handleToggleWriteback(WRITEBACK_METRICS[0], true);
+      await confirm();
+    });
+    expect(removeWrittenData).toHaveBeenCalledTimes(1);
+    expect(mockSavePreference).not.toHaveBeenCalled();
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === 'writebackWeightEnabled'
+    );
+    await act(async () => {
+      finish({ ok: true });
+    });
+    expect(panel().disabled).toBe(false);
+    expect(panel().writebackStates.nutrition).toBe(false);
+    expect(panel().writebackStates.weight).toBe(true);
+  });
+
+  test('a delayed account check does not restore an old read switch or permission snapshot', async () => {
+    const account = await writebackAccount();
+    let finish!: () => void;
+    jest.mocked(writebackAccount).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve(account);
+      })
+    );
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    jest.mocked(refreshEnabledMetricPermissions).mockClear();
+    mockRequestGranted.mockResolvedValue(allPermissions());
+    await act(async () => {
+      fireEvent(metricSwitch('Steps'), 'valueChange', true);
+    });
+    await act(async () => {
+      finish();
+    });
+    expect(metricSwitch('Steps').props.value).toBe(true);
+    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
+  });
+
+  test('an unavailable profile cannot trigger a partial refresh or Enable All request', async () => {
+    jest.mocked(refreshEnabledMetricPermissions).mockClear();
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
+    mockLoadAllEnabled.mockRejectedValueOnce(new Error('offline'));
+    await pressEnableAll();
+    expect(mockRequestGranted).not.toHaveBeenCalled();
+    expect(mockSavePreference).not.toHaveBeenCalled();
+  });
+
   test('reloads switches when removal fails before turning writeback off', async () => {
     const panel = () => screen.UNSAFE_getByType(HealthDataWriteback).props;
     (removeWrittenData as jest.Mock).mockResolvedValueOnce({ ok: false });
@@ -413,8 +483,9 @@ describe('SyncScreen optional workout enrichment permissions', () => {
 });
 
 jest.mock('../../src/services/shared/writebackAccount', () => ({
-  writebackAccount: async () => ({
+  writebackAccount: jest.fn(async () => ({
     key: (name: string) => name,
     current: () => true,
-  }),
+    check: () => {},
+  })),
 }));

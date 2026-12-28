@@ -12,7 +12,10 @@ const bodyTrackingKey = (key: string) =>
 
 export interface PreferenceFunctions {
   saveHealthPreference: <T>(key: string, value: T) => Promise<void>;
-  loadHealthPreference: <T>(key: string) => Promise<T | null>;
+  loadHealthPreference: <T>(
+    key: string,
+    mode?: 'permission'
+  ) => Promise<T | null>;
   saveStringPreference: (key: string, value: string) => Promise<void>;
   loadStringPreference: (key: string) => Promise<string | null>;
   saveSyncDuration: (value: SyncDuration | SyncInterval) => Promise<void>;
@@ -53,7 +56,10 @@ export const createPreferenceFunctions = (
     }
   };
 
-  const loadHealthPreference = async <T>(key: string): Promise<T | null> => {
+  const loadHealthPreference = async <T>(
+    key: string,
+    mode?: 'permission'
+  ): Promise<T | null> => {
     try {
       const value = await AsyncStorage.getItem(`${storagePrefix}:${key}`);
       if (value !== null) {
@@ -67,12 +73,16 @@ export const createPreferenceFunctions = (
         ) {
           throw new Error('Invalid body writeback tracking');
         }
+        if (mode === 'permission' && typeof data !== 'boolean')
+          throw new Error('Invalid health permission preference');
         return data as T;
       }
       return null;
     } catch (error) {
       if (bodyTrackingKey(key))
         throw new Error('Body writeback tracking unavailable');
+      // A partial inventory can omit an enabled direction from the native sheet.
+      if (mode === 'permission') throw error;
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to load preference ${key}: ${message}`, 'ERROR');
       return null;

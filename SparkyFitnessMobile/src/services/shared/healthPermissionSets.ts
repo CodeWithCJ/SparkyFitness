@@ -1,3 +1,5 @@
+import type { WritebackAccount } from './writebackAccount';
+import type { PreferenceFunctions } from './preferences';
 import { HEALTH_METRICS } from '../../HealthMetrics';
 import { healthMetricPermissions } from '../../utils/healthPermissionGrants';
 import {
@@ -73,23 +75,37 @@ export const enabledReadPermissionsForRecordType = (
  * off (see the module comment above).
  */
 export const loadAllEnabledPermissions = async (
-  loadHealthPreference: <T>(key: string) => Promise<T | null>
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
+  account: WritebackAccount | null
 ): Promise<PermissionRequest[]> => {
+  if (!account?.current())
+    throw new Error('Unable to verify writeback account');
   const read: PermissionRequest[] = [];
   for (const metric of HEALTH_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        metric.preferenceKey,
+        'permission'
+      )) === true
+    ) {
       read.push(...healthMetricPermissions(metric));
     }
   }
 
   const write: PermissionRequest[] = [];
   for (const metric of WRITEBACK_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        account.key(metric.preferenceKey),
+        'permission'
+      )) === true
+    ) {
       write.push(
         ...(writebackMetricPermissions(metric) as PermissionRequest[])
       );
     }
   }
 
+  account.check();
   return [...read, ...write];
 };

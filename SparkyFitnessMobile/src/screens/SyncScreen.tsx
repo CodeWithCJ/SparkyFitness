@@ -37,7 +37,6 @@ import {
   type WritebackMetric,
   type WritebackDateRange,
 } from '../WritebackMetrics';
-import { enabledWritebackPermissions } from '../services/shared/healthPermissionSets';
 import { hasAnyEnrichedSessions } from '../services/shared/enrichedSessionCache';
 import HealthSourceLabel from '../components/HealthSourceLabel';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -125,6 +124,18 @@ interface TimeRangeOption {
   value: TimeRange;
 }
 
+async function readWritebackStates(account: WritebackAccount) {
+  const states: Record<string, boolean> = {};
+  for (const metric of WRITEBACK_METRICS) {
+    states[metric.id] =
+      (await loadHealthPreference<boolean>(
+        account.key(metric.preferenceKey),
+        'permission'
+      )) === true;
+  }
+  return states;
+}
+
 const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
@@ -191,6 +202,23 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     useState<HealthMetricStates>({});
   const [owner, setOwner] = useState<WritebackAccount | null>();
   const initialization = useRef(0);
+  const readEdits = useRef(0);
+  const rangeEdits = useRef(0);
+  const writing = useRef(false);
+  const [writebackBusy, setWritebackBusy] = useState(false);
+  // A native deletion can outlive several renders. Guard even callbacks
+  // already dispatched before React disables the controls.
+  const runWritebackAction = async (action: () => Promise<void>) => {
+    if (writing.current) return;
+    writing.current = true;
+    setWritebackBusy(true);
+    try {
+      await action();
+    } finally {
+      writing.current = false;
+      setWritebackBusy(false);
+    }
+  };
   const [writebackStates, setWritebackStates] = useState<
     Record<string, boolean>
   >({});
@@ -249,8 +277,11 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
   const initialize = useCallback(async (): Promise<void> => {
     const request = ++initialization.current;
+    const reads = readEdits.current;
+    const range = rangeEdits.current;
     const resolving = writebackAccount();
     const initialized = await initHealthConnect();
+    if (request !== initialization.current) return;
     if (!initialized) {
       addLog('Health Connect initialization failed.', 'ERROR');
       setHealthData({});
@@ -259,28 +290,31 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     setIsHealthConnectInitialized(initialized);
 
     const loadedTimeRange = await loadTimeRange();
-    const initialTimeRange: TimeRange =
-      loadedTimeRange !== null ? loadedTimeRange : '3d';
+    if (request !== initialization.current) return;
+    if (range === rangeEdits.current)
+      setSelectedTimeRange(loadedTimeRange ?? '3d');
 
+    // Local read settings are editable while the profile request is pending.
     const newHealthMetricStates: HealthMetricStates = {};
-    for (const metric of HEALTH_METRICS) {
-      const enabled = await loadHealthPreference<boolean>(metric.preferenceKey);
-      newHealthMetricStates[metric.stateKey] = enabled === true;
+    let account: WritebackAccount | null = null;
+    let newWritebackStates: Record<string, boolean> = {};
+    try {
+      for (const metric of HEALTH_METRICS) {
+        const enabled = await loadHealthPreference<boolean>(
+          metric.preferenceKey,
+          'permission'
+        );
+        newHealthMetricStates[metric.stateKey] = enabled === true;
+      }
+      if (request !== initialization.current) return;
+      if (reads === readEdits.current)
+        setHealthMetricStates(newHealthMetricStates);
+      account = await resolving;
+      if (account) newWritebackStates = await readWritebackStates(account);
+    } catch {
+      // Show the retry action and never refresh from an incomplete permission list.
+      account = null;
     }
-
-    const account = await resolving;
-    const newWritebackStates: Record<string, boolean> = {};
-    for (const metric of WRITEBACK_METRICS) {
-      const enabled =
-        account &&
-        (await loadHealthPreference<boolean>(
-          account.key(metric.preferenceKey)
-        ));
-      newWritebackStates[metric.id] = enabled === true;
-    }
-
-    setSelectedTimeRange(initialTimeRange);
-    setHealthMetricStates(newHealthMetricStates);
     if (request !== initialization.current || (account && !account.current()))
       return;
     setOwner(account);
@@ -314,7 +348,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       }
     }
 
-    if (initialized) {
+    if (
+      initialized &&
+      account?.current() &&
+      request === initialization.current &&
+      reads === readEdits.current
+    ) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
         newWritebackStates
@@ -459,6 +498,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     metric: HealthMetric,
     newValue: boolean
   ): Promise<void> => {
+    readEdits.current++;
     setHealthMetricStates((prevStates) => ({
       ...prevStates,
       [metric.stateKey]: newValue,
@@ -637,59 +677,65 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
   // Delete written data, then surface the outcome honestly: success, a warning when
   // some records couldn't be deleted (partial), or an error if it threw. A full purge
-  // (range === null) can fail before disabling any switches. Reload on failure.
-  const doRemoveWritebackData = async (
+  // (range === null) can fail before disabling any switches. Reload after either outcome.
+  const doRemoveWritebackData = (
     range: WritebackDateRange | null,
     expected = owner
   ): Promise<void> => {
-    try {
+    return runWritebackAction(async () => {
       if (!expected?.current()) return;
-      const { ok } = await removeWrittenData(range, expected);
-      if (!expected.current()) return;
-      if (range === null) {
-        if (ok) setWritebackStates({});
-        else void initialize();
-      }
-      if (ok) {
-        Toast.show({
-          type: 'success',
-          text1: t('syncScreen.removal.removed', { defaultValue: 'Removed' }),
-          text2: t('syncScreen.removal.deleted', {
-            defaultValue:
-              'Removed tracked records for this account from {{store}}.',
-            store: writebackStoreName,
-          }),
-        });
-      } else {
+      try {
+        const { ok } = await removeWrittenData(range, expected);
+        if (!expected.current()) return;
+        if (ok) {
+          Toast.show({
+            type: 'success',
+            text1: t('syncScreen.removal.removed', { defaultValue: 'Removed' }),
+            text2: t('syncScreen.removal.deleted', {
+              defaultValue:
+                'Removed tracked records for this account from {{store}}.',
+              store: writebackStoreName,
+            }),
+          });
+        } else {
+          Toast.show({
+            type: 'error',
+            text1: t('syncScreen.removal.partial', {
+              defaultValue: 'Partially removed',
+            }),
+            text2: t('syncScreen.removal.partialMessage', {
+              defaultValue: "Some records couldn't be deleted from {{store}}.",
+              store: writebackStoreName,
+            }),
+          });
+        }
+      } catch (error) {
+        if (!expected?.current()) return;
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        addLog(
+          `[SyncScreen] Failed to remove writeback data: ${errorMessage}`,
+          'ERROR'
+        );
         Toast.show({
           type: 'error',
-          text1: t('syncScreen.removal.partial', {
-            defaultValue: 'Partially removed',
-          }),
-          text2: t('syncScreen.removal.partialMessage', {
-            defaultValue: "Some records couldn't be deleted from {{store}}.",
+          text1: t('common.error', { defaultValue: 'Error' }),
+          text2: t('syncScreen.removal.errorMessage', {
+            defaultValue: 'Could not remove data from {{store}}.',
             store: writebackStoreName,
           }),
         });
+      } finally {
+        if (range === null && expected.current()) {
+          try {
+            const states = await readWritebackStates(expected);
+            if (expected.current()) setWritebackStates(states);
+          } catch {
+            if (expected.current()) setOwner(null);
+          }
+        }
       }
-    } catch (error) {
-      if (!expected?.current()) return;
-      if (range === null) void initialize();
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      addLog(
-        `[SyncScreen] Failed to remove writeback data: ${errorMessage}`,
-        'ERROR'
-      );
-      Toast.show({
-        type: 'error',
-        text1: t('common.error', { defaultValue: 'Error' }),
-        text2: t('syncScreen.removal.errorMessage', {
-          defaultValue: 'Could not remove data from {{store}}.',
-          store: writebackStoreName,
-        }),
-      });
-    }
+    });
   };
 
   // Full purge → confirm (it's destructive and turns writeback off).
@@ -739,18 +785,20 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     });
 
     if (newValue) {
-      const allPermissions = [
-        ...HEALTH_METRICS.flatMap((metric) => healthMetricPermissions(metric)),
-        ...enabledWritebackPermissions(writebackStates),
-      ];
       addLog(
         `[SyncScreen] Requesting permissions for all ${HEALTH_METRICS.length} metrics`,
         'DEBUG'
       );
 
       try {
-        const grantedPermissions =
-          await requestGrantedHealthPermissions(allPermissions);
+        const grantedPermissions = await requestGrantedHealthPermissions([
+          ...(await loadAllEnabledPermissions()).filter(
+            (permission) => permission.accessType === 'write'
+          ),
+          ...HEALTH_METRICS.flatMap((metric) =>
+            healthMetricPermissions(metric)
+          ),
+        ]);
         const covered = metricsCoveredByGrant(
           HEALTH_METRICS,
           grantedPermissions
@@ -816,13 +864,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
             error: errorMessage,
           })
         );
-        HEALTH_METRICS.forEach((metric) => {
-          newHealthMetricStates[metric.stateKey] = false;
-        });
         addLog(
           `[SyncScreen] Error requesting all permissions: ${errorMessage}`,
           'ERROR'
         );
+        // No permission decision was made. Keep the previous switches.
+        return;
       }
     } else {
       addLog(
@@ -833,6 +880,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       cleanupAllSubscriptions();
     }
 
+    readEdits.current++;
     setHealthMetricStates(newHealthMetricStates);
 
     const saveErrors: string[] = [];
@@ -1002,6 +1050,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
               value={selectedTimeRange}
               options={timeRangeOptions}
               onSelect={async (value) => {
+                rangeEdits.current++;
                 setSelectedTimeRange(value);
                 await saveTimeRange(value);
               }}
@@ -1155,7 +1204,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         {owner ? (
           <HealthDataWriteback
             writebackStates={writebackStates}
-            handleToggleWriteback={handleToggleWriteback}
+            disabled={writebackBusy}
+            handleToggleWriteback={(metric, value) =>
+              runWritebackAction(() => handleToggleWriteback(metric, value))
+            }
             onRemoveAllData={handleRemoveAllData}
             onRemoveDateRange={handleRemoveDateRange}
           />
