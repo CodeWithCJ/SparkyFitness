@@ -228,6 +228,68 @@ describe('readingsBySource', () => {
 
     expect(source!.during).toHaveLength(14);
   });
+
+  it.each([
+    ['before', '2026-11-24'],
+    ['after', '2026-11-26'],
+  ])(
+    "leaves out the untagged copy of a live entry's readings stored the day %s",
+    (_name, day) => {
+      const tagged = bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:20:00Z', 115, 'other')
+      );
+      // Stored before a timezone change, so under another day than the tags.
+      const original = {
+        ...bucket(
+          'SparkyFitness Mobile',
+          perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:40:00Z')
+        ),
+        entry_date: day,
+      } as typeof tagged;
+      const during = (live: string[], own?: string) =>
+        readingsBySource(
+          [original, tagged].sort((a, b) =>
+            String(a.entry_date).localeCompare(String(b.entry_date))
+          ),
+          WINDOW,
+          new Set(live),
+          new Set(),
+          own
+        )[0]!.during;
+
+      const left = during(['other']);
+      expect(left).toHaveLength(9);
+      expect(left[0]!.t).toBe('2026-11-25T12:21:00.000Z');
+      // Its own readings, or those of a deleted entry, are still free.
+      expect(during(['other'], 'other')).toHaveLength(14);
+      expect(during([])).toHaveLength(14);
+    }
+  );
+
+  it("keeps another source's readings at the same instants", () => {
+    const sources = readingsBySource(
+      [
+        bucket(
+          'Health Connect',
+          perMinute(
+            '2026-11-25T12:16:00Z',
+            '2026-11-25T12:29:00Z',
+            130,
+            'other'
+          )
+        ),
+        bucket(
+          'SparkyFitness Mobile',
+          perMinute('2026-11-25T12:16:00Z', '2026-11-25T12:29:00Z')
+        ),
+      ],
+      WINDOW,
+      new Set(['other'])
+    );
+
+    expect(sources.map(({ during }) => during.length)).toEqual([0, 14]);
+  });
 });
 
 describe('windowStillStands', () => {

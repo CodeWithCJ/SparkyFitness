@@ -97,10 +97,12 @@ export function taggedEntryIds(
 /**
  * The readings each source stored during a workout. Readings tagged with a
  * workout that still exists belong to it (one recorded on the watch, say), so
- * they are left out. Deleting an entry leaves its tag on the readings, as when
- * a re-sync replaces an imported entry, so a tag whose entry is gone counts as
- * none. `claimed` holds the readings (`claimKey`) an earlier workout of the
- * same pass already took, which the snapshot still shows untagged. Readings
+ * they are left out, and so is any copy of them from the same source: readings
+ * are tagged under their day in the user's current zone, so after a zone
+ * change the untagged original can remain under another day. Deleting an entry
+ * leaves its tag on the readings, as when a re-sync replaces an imported entry,
+ * so a tag whose entry is gone counts as none. `claimed` holds the readings
+ * (`claimKey`) an earlier workout of the same pass already took, which the snapshot still shows untagged. Readings
  * tagged with `ownEntryId`, the workout being filled, do count: a write that
  * stored them but not the average, or a provider that tags by the clock
  * (Garmin), leaves them so, and the workout could never be filled otherwise.
@@ -114,6 +116,21 @@ export function readingsBySource(
   claimed: ReadonlySet<string> = new Set(),
   ownEntryId?: string
 ): SourceReadings[] {
+  const own = ownEntryId?.toLowerCase();
+  // Tags keep the case they were sent in; entry ids come back lowercase.
+  const isTaken = (ex: string | null | undefined): boolean => {
+    const taggedId = ex?.toLowerCase();
+    return !!taggedId && taggedId !== own && liveEntryIds.has(taggedId);
+  };
+  const taken = new Set<string>();
+  for (const bucket of buckets) {
+    if (bucket.metric !== 'heart_rate') continue;
+    for (const sample of bucket.samples) {
+      if (isTaken(sample.ex)) {
+        taken.add(claimKey(bucket.source_provider, Date.parse(sample.t)));
+      }
+    }
+  }
   const bySource = new Map<string, SourceReadings>();
   for (const bucket of buckets) {
     if (bucket.metric !== 'heart_rate') continue;
@@ -129,16 +146,8 @@ export function readingsBySource(
       const ms = Date.parse(sample.t);
       if (!Number.isFinite(ms)) continue;
       if (ms > readings.lastMs) readings.lastMs = ms;
-      // Tags keep the case they were sent in; entry ids come back lowercase.
-      const taggedId = sample.ex?.toLowerCase();
-      if (
-        taggedId &&
-        taggedId !== ownEntryId?.toLowerCase() &&
-        liveEntryIds.has(taggedId)
-      ) {
-        continue;
-      }
-      if (claimed.has(claimKey(bucket.source_provider, ms))) continue;
+      const key = claimKey(bucket.source_provider, ms);
+      if (taken.has(key) || claimed.has(key)) continue;
       if (ms >= window.startMs && ms <= window.endMs) {
         readings.during.push({
           t: new Date(ms).toISOString(),
