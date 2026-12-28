@@ -206,6 +206,8 @@ describe('extractImmunizations', () => {
     expect(options?.logLabel).toBe('Immunization scan');
     // A one-line vaccine PDF must not be refused as a scan.
     expect(options?.minPdfTextChars).toBe(20);
+    // Booklets are often scans, so their pages go along as images.
+    expect(options?.sendScannedPages).toBe(true);
   });
 
   it('hands the day it was given to the normalizer', async () => {
@@ -245,5 +247,76 @@ describe('extractImmunizations', () => {
     });
     const result = await extractImmunizations('b64', 'image/jpeg', 'u1');
     expect(result).toMatchObject({ success: false, category: 'parse_error' });
+  });
+});
+
+describe('normalizeImmunizations review reasons', () => {
+  const read = (
+    rows: [date: string | null, hardToRead?: boolean][],
+    includeUndated = true
+  ) =>
+    normalizeImmunizations(
+      {
+        records: rows.map(([administered_on, hard_to_read], i) => ({
+          vaccine_name: `Vaccine ${i}`,
+          administered_on,
+          hard_to_read,
+        })),
+      },
+      '2026-12-27',
+      includeUndated
+    )?.records ?? [];
+  const suspects = (dates: (string | null)[]) =>
+    read(dates.map((date) => [date])).flatMap((record, i) =>
+      record.review_reasons?.includes('out_of_order') ? [i] : []
+    );
+
+  it('keeps a vaccine without a real date only when asked to', () => {
+    const rows: [string | null][] = [['2026-02-31'], [null], ['2026-01-01']];
+    expect(read(rows).map((r) => r.administered_on)).toEqual([
+      null,
+      null,
+      '2026-01-01',
+    ]);
+    expect(read(rows, false)).toHaveLength(1);
+  });
+
+  it('marks what the model was not sure about', () => {
+    expect(
+      read([['2025-01-01', true], ['2025-02-01']]).map((r) => r.review_reasons)
+    ).toEqual([['hard_to_read'], undefined]);
+  });
+
+  it('marks a misread year between its neighbors, in either direction', () => {
+    const dates = ['2001-03-22', '2001-04-27', '2004-01-08', '2002-02-18'];
+    expect(suspects(dates)).toEqual([2]);
+    expect(suspects([...dates].reverse())).toEqual([1]);
+  });
+
+  it('marks a misread year in the first or last row', () => {
+    const dates = ['2001-03-22', '2001-04-27', '2002-02-18', '2000-01-08'];
+    expect(suspects(dates)).toEqual([3]);
+    expect(suspects([...dates].reverse())).toEqual([0]);
+    expect(suspects(['2009-05-01', '2001-04-27', '2002-02-18'])).toEqual([0]);
+  });
+
+  it('compares across an undated vaccine', () => {
+    expect(
+      suspects(['2001-04-27', null, '2004-01-08', '2002-02-18', '2003-07-23'])
+    ).toEqual([2]);
+  });
+
+  it('does not mark a new section that starts over, or shots on one day', () => {
+    expect(
+      suspects([
+        '2006-03-17',
+        '2012-07-10',
+        '2022-06-13',
+        '2003-02-17',
+        '2012-05-29',
+        '2012-05-29',
+        '2021-04-23',
+      ])
+    ).toEqual([]);
   });
 });

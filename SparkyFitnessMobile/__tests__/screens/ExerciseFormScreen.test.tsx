@@ -413,6 +413,39 @@ describe('ExerciseFormScreen — health activity type (#1750)', () => {
       )
     ).toEqual({});
   });
+
+  it('sends a picked distance unit, and null to follow the account again (#4307)', () => {
+    const calories = baseExercise.calories_per_hour;
+    const inMeters = { ...baseExercise, distance_unit: 'm' as const };
+    expect(
+      buildCreatePayload('Row', { ...editState, distanceUnit: 'm' }, undefined)
+        .distance_unit
+    ).toBe('m');
+    expect(
+      buildCreatePayload(
+        'Row',
+        { ...editState, distanceUnit: 'account' },
+        undefined
+      )
+    ).not.toHaveProperty('distance_unit');
+    expect(
+      buildEditPayload(
+        baseExercise,
+        { ...editState, distanceUnit: 'm' },
+        calories
+      )
+    ).toEqual({ distance_unit: 'm' });
+    expect(
+      buildEditPayload(
+        inMeters,
+        { ...editState, distanceUnit: 'account' },
+        calories
+      )
+    ).toEqual({ distance_unit: null });
+    expect(
+      buildEditPayload(inMeters, { ...editState, distanceUnit: 'm' }, calories)
+    ).toEqual({});
+  });
 });
 
 describe('ExerciseFormScreen — create mode', () => {

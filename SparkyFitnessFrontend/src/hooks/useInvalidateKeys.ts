@@ -120,6 +120,9 @@ export const useMealInvalidation = () => {
     queryClient.invalidateQueries({ queryKey: mealKeys.all });
     queryClient.invalidateQueries({ queryKey: foodKeys.all });
     queryClient.invalidateQueries({ queryKey: foodEntryMealKeys.all });
+    // The dated meal planner caches recipe names and calculated nutrition.
+    // (Its key is spelled out: the planner hook imports this file.)
+    queryClient.invalidateQueries({ queryKey: ['mealPlanner'] });
     queryClient.invalidateQueries({ queryKey: diaryReportKeys.all });
     queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
     queryClient.invalidateQueries({ queryKey: reportKeys.all });

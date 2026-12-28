@@ -101,7 +101,10 @@
       "dutch": "Nederlands",
       "brazilianPortuguese": "Português (Brasil)",
       "russian": "Русский",
-      "turkish": "Türkçe"
+      "turkish": "Türkçe",
+      "korean": "한국어",
+      "czech": "Čeština",
+      "bulgarian": "Български"
     },
     "lastSynced": "Última sincronização {{time}}",
     "addServer": "Toque para adicionar um servidor",
@@ -196,6 +199,171 @@
       "regionMexico": "México",
       "saveFailed": "Não foi possível salvar as configurações de rótulo dos alimentos.",
       "loadFailed": "Não foi possível carregar a preferência. Toque para tentar de novo."
+    },
+    "search": {
+      "placeholder": "Buscar configurações",
+      "clear": "Limpar busca",
+      "noResults": "Nenhuma configuração encontrada",
+      "keywords": {
+        "server": "url endereço conexão entrar login conta",
+        "offline": "sincronização envio fila sem conexão",
+        "healthSync": "apple health connect saúde importar passos",
+        "family": "compartilhar membros",
+        "goals": "meta peso macros proteína carboidratos gordura",
+        "customMeasurements": "categorias rotinas hábitos",
+        "nfc": "adesivo tag aproximar",
+        "whatsNew": "notas da versão atualização novidades",
+        "logs": "depuração erros",
+        "about": "versão privacidade licenças",
+        "appSettings": "geral preferências",
+        "notifications": "alertas lembretes",
+        "features": "ligar desligar ativar desativar",
+        "workout": "exercício",
+        "ai": "sparky assistente provedor",
+        "voice": "microfone fala",
+        "watch": "wear os",
+        "dashboard": "cartões início",
+        "reports": "gráficos",
+        "quickActions": "botão mais adicionar menu",
+        "passkeys": "face id impressão digital entrar login",
+        "offlineRefresh": "baixar",
+        "offlinePictures": "dados móveis imagens",
+        "offlineClear": "cache excluir armazenamento",
+        "theme": "modo escuro claro amoled aparência cor",
+        "language": "tradução idioma localidade",
+        "orientation": "girar paisagem retrato",
+        "liquidGlass": "barra de abas ios 26",
+        "glucoseUnit": "glicemia açúcar no sangue mmol mg/dl",
+        "weightTrend": "média gráfico",
+        "frontOfPack": "rótulos de advertência nutri-score",
+        "haptics": "vibração vibrar",
+        "cameraShutter": "som silenciar foto",
+        "allowNotifications": "ativar desativar alertas",
+        "restTimerAlert": "treino",
+        "fastingTimer": "atividade ao vivo tela de bloqueio",
+        "medicationReminders": "comprimidos dose",
+        "repeatReminders": "medicamento",
+        "hideMedicationNames": "privacidade",
+        "consolidateReminders": "agrupar medicamentos",
+        "snoozeInterval": "lembrar mais tarde",
+        "waterReminders": "beber hidratação",
+        "moodReminders": "humor, diário, check-in diário",
+        "brushingReminders": "dentes saúde bucal",
+        "routineReminders": "hábitos",
+        "vaccineReminders": "imunização",
+        "challengeWeek": "classificação",
+        "energyUnit": "kcal quilojoules kj",
+        "calorieMode": "saldo dinâmico fixo adaptativo get tdee",
+        "exerciseMacros": "proteína carboidratos gordura treino",
+        "weighInMacros": "peso",
+        "includeResting": "tmb",
+        "goalMode": "definição ganho de massa manutenção déficit semanal",
+        "safetyFloor": "calorias mínimas",
+        "externalBmr": "taxa metabólica relógio",
+        "moveRing": "apple watch calorias ativas",
+        "mealTypes": "café da manhã almoço jantar lanche refeições personalizadas",
+        "allergens": "aviso glúten nozes castanhas",
+        "customNutrients": "vitaminas",
+        "nutrientDisplay": "mostrar ocultar ordem",
+        "netCarbs": "fibras cetogênica keto",
+        "startQuantity": "porção padrão quantidade",
+        "shareFoods": "público",
+        "shareExercises": "público",
+        "servingUnit": "imperial oz onças gramas",
+        "foodSource": "provedor openfoodfacts usda busca",
+        "autoScale": "online importar",
+        "barcode": "escanear provedor",
+        "fastingProtocol": "16:8 janela de alimentação",
+        "eatingWindowAlert": "notificação",
+        "defaultRest": "entre séries",
+        "restSound": "bipe toque",
+        "liveEvents": "webhooks home assistant",
+        "duckMusic": "volume áudio",
+        "headphoneHeartRate": "airpods",
+        "keepAwake": "tela suspensão bloqueio",
+        "plannedPlaceholders": "treino predefinido peso repetições",
+        "exercisePhoto": "tamanho da imagem",
+        "warmup": "séries de aquecimento",
+        "treadmill": "passada distância",
+        "adaptiveCoaching": "progressão deload",
+        "variations": "alternativas",
+        "heartRateZones": "máxima repouso",
+        "guidedWorkout": "voz contagem regressiva fala",
+        "warmupEnabled": "aquecimento",
+        "warmupMethod": "porcentagem repetições",
+        "maxHeartRate": "repouso",
+        "birthControl": "pílula diu contracepção anticoncepcional",
+        "discreetMode": "privacidade",
+        "onDeviceScan": "rótulo apple intelligence gemini",
+        "voiceInput": "microfone ditado",
+        "coachPause": "silenciar adiar",
+        "coachAboutMe": "dieta tom",
+        "coachNotifications": "alertas",
+        "watchComplications": "mostrador do relógio",
+        "doubleTap": "gesto",
+        "watchRpe": "esforço",
+        "setInput": "teclado coroa seletor",
+        "watchWorkoutView": "layout",
+        "watchPages": "ordem ocultar",
+        "diarySummary": "macros totais",
+        "dashboardCards": "reordenar ocultar cartões",
+        "healthTrends": "gráficos ordem",
+        "reportsList": "ocultar ordem",
+        "defaultRange": "dias período",
+        "quickActionTiles": "atalhos botão mais",
+        "fastingCalorieThreshold": "lanche bebida quebrar jejum",
+        "fastingMealDuration": "tempo de refeição início automático do jejum",
+        "fastingPreEnd": "lembrete antes da meta",
+        "cycleLength": "dias substituir",
+        "periodLength": "dias substituir",
+        "lutealLength": "ovulação",
+        "fertileWindow": "ovulação calendário",
+        "cycleTerminology": "termos rótulos",
+        "cycleExport": "baixar json",
+        "cycleReset": "configurar novamente",
+        "watchSetMetrics": "frequência cardíaca calorias tempo decorrido",
+        "watchUpNext": "trocar próximo exercício",
+        "watchLargerText": "tamanho da fonte",
+        "watchHoldCountdown": "preparar isometria tempo",
+        "coachCheckInNow": "executar coaches",
+        "coachSchedule": "hora horário",
+        "coachMaxMessages": "limite diário",
+        "activityLevel": "sedentário ativo",
+        "goalCalculation": "modo de objetivo",
+        "voiceModel": "ia fala",
+        "restSoundSilent": "silenciar toque",
+        "exerciseCalorieShare": "compensação de calorias porcentagem",
+        "allowNegative": "abaixo da meta",
+        "cycleConditions": "sop endometriose",
+        "displayZones": "número de zonas",
+        "waterReminderInterval": "água beber frequência intervalo",
+        "waterReminderStart": "lembrete de água a partir de",
+        "waterReminderEnd": "lembrete de água até",
+        "treadmillStride": "comprimento da passada caminhada corrida",
+        "treadmillDisplay": "precisão calibrar distância",
+        "treadmillWatchEstimate": "calibrar distância",
+        "watchTopLine": "tempo decorrido frequência cardíaca",
+        "watchCountdown": "timer de descanso bipe",
+        "aiActiveService": "modelo provedor",
+        "aiVisionService": "modelo de visão",
+        "guidedMode": "instruções do coach por voz",
+        "guidedVoice": "fala guiada voz",
+        "guidedRate": "velocidade da fala guiada",
+        "guidedCountdown": "contagem inicial guiada"
+      }
+    },
+    "groups": {
+      "connection": "Conexão e sincronização",
+      "general": "Geral",
+      "goalsNutrition": "Metas e nutrição",
+      "trainingHealth": "Treino e saúde",
+      "assistant": "Assistente de IA",
+      "devices": "Dispositivos",
+      "help": "Ajuda e sobre",
+      "appearance": "Aparência",
+      "screens": "Telas e layout",
+      "unitsDisplay": "Unidades e exibição",
+      "soundHaptics": "Som e vibração"
     }
   },
   "languageSettings": {
@@ -1067,6 +1235,25 @@
       "stop": "Parar de acompanhar",
       "added": "Quantidade adicionada ({{unit}})",
       "saveFailed": "Falha ao atualizar o estoque"
+    },
+    "timeGroups": {
+      "title": "Tomar de uma vez",
+      "description": "Marque todas as doses pendentes de um horário com um só toque.",
+      "pendingCount_one": "{{count}} dose pendente",
+      "pendingCount_other": "{{count}} doses pendentes",
+      "pendingCount_many": "{{count}} doses pendentes",
+      "markAllA11y_one": "Marcar {{count}} dose das {{time}} como tomada",
+      "markAllA11y_other": "Marcar todas as {{count}} doses das {{time}} como tomadas",
+      "markAllA11y_many": "Marcar todas as {{count}} doses das {{time}} como tomadas",
+      "markAll": "Marcar todas como tomadas",
+      "takenFailed": "Falha ao marcar algumas doses como tomadas",
+      "skippedFailed": "Falha ao marcar algumas doses como puladas",
+      "takenToast_one": "{{count}} dose marcada como tomada",
+      "takenToast_other": "{{count}} doses marcadas como tomadas",
+      "takenToast_many": "{{count}} doses marcadas como tomadas",
+      "skippedToast_one": "{{count}} dose marcada como pulada",
+      "skippedToast_other": "{{count}} doses marcadas como puladas",
+      "skippedToast_many": "{{count}} doses marcadas como puladas"
     }
   },
   "mealBuilder": {
@@ -2338,7 +2525,6 @@
       "exercise": "Exercício",
       "workoutPreset": "Treino predefinido",
       "exerciseRoutine": "Rotina de exercícios",
-      "browse": "Explorar",
       "foods": "Alimentos",
       "meals": "Refeições",
       "mealPlans": "Planos alimentares",
@@ -2381,7 +2567,13 @@
       "fuelingPlan": "Plano de reposição",
       "fuelingPlanSubtitle": "Carboidratos e lembretes para longões e provas",
       "shoppingList": "Lista de compras",
-      "shoppingListSubtitle": "O que comprar para suas receitas"
+      "shoppingListSubtitle": "O que comprar para suas receitas",
+      "groups": {
+        "food": "Alimentos e bebidas",
+        "training": "Treino",
+        "health": "Saúde",
+        "progress": "Progresso"
+      }
     },
     "sleep": "Sono",
     "healthTrendsSettings": "Tendências de saúde",
@@ -2451,7 +2643,8 @@
     "dailyScoresForDay": "Pontuações diárias · {{day}}",
     "customReports": "Gráficos personalizados",
     "aiServiceForm": "Serviço de IA",
-    "fuelingPlan": "Plano de reposição"
+    "fuelingPlan": "Plano de reposição",
+    "yearInReview": "Retrospectiva do ano"
   },
   "healthCategories": {
     "Common": "Comuns",
@@ -2610,7 +2803,8 @@
       "emailRequired": "Digite seu endereço de e-mail.",
       "sendFailed": "Não foi possível enviar o link de redefinição. Confira o endereço do servidor e tente novamente.",
       "sent": "Se existir uma conta para {{email}}, enviamos um link para redefinir a senha. Abra o link, defina uma nova senha e depois entre aqui com ela.",
-      "backToSignIn": "Voltar ao login"
+      "backToSignIn": "Voltar ao login",
+      "recoveryCode": "Tem um código de recuperação? Use \"Esqueci a senha\" no site do seu servidor."
     }
   },
   "onboarding": {
@@ -2869,7 +3063,8 @@
       "customMinimum": "Mínimo personalizado ({{unit}})",
       "standardDescription": "Usa o maior valor entre a sua TMR estimada e o mínimo clínico.",
       "customDescription": "Troca o piso padrão pelo mínimo que você escolher. As recomendações de saúde continuam visíveis.",
-      "disabledDescription": "Para de limitar a meta automaticamente. Os avisos de saúde continuam visíveis."
+      "disabledDescription": "Para de limitar a meta automaticamente. Os avisos de saúde continuam visíveis.",
+      "child": "Contas de menor sempre mantêm o piso de segurança padrão."
     },
     "useExternalBmr": "Usar a TMB medida dos check-ins e dispositivos sincronizados",
     "useExternalBmrHint": "Desligado por padrão — a fórmula escolhida é sempre usada até você ligar isto. Ligado, uma TMB registrada num check-in ou sincronizada de uma balança inteligente ou app de saúde substitui a fórmula naquele dia, desde que seja fisiologicamente plausível para você.",
@@ -3183,7 +3378,10 @@
     "headphoneHeartRateSubtitle": "Mostra a frequência cardíaca dos AirPods Pro 3 durante um treino de força. Abre uma sessão de treino no seu iPhone; com um Apple Watch emparelhado, ela só começa se o relógio não enviar nada.",
     "headphoneHeartRateAccessibility": "Frequência cardíaca pelos fones",
     "liveEvents": "Webhooks de treino ao vivo",
-    "liveEventsHint": "Envia eventos de treino, série e temporizador de descanso ao seu servidor para os webhooks inscritos. Exige conexão."
+    "liveEventsHint": "Envia eventos de treino, série e temporizador de descanso ao seu servidor para os webhooks inscritos. Exige conexão.",
+    "exerciseSearchLanguage": "Idioma da busca de exercícios",
+    "exerciseSearchLanguageSubtitle": "Busca neste idioma nos bancos de exercícios online que oferecem suporte a idiomas e também o usa no nome dos exercícios que você adicionar deles. O Free Exercise DB mantém os nomes do catálogo.",
+    "exerciseSearchLanguageApp": "Igual ao do app"
   },
   "restPeriod": {
     "title": "Tempo de descanso",
@@ -3332,6 +3530,13 @@
         "late": "Menstruação atrasada — dia 31",
         "unknown": "Fase do ciclo"
       }
+    },
+    "season": {
+      "title": "Efeitos de fim de ano",
+      "description": "Pré-visualize a tela de abertura e as partículas. Dura até tocar em Parar ou reiniciar o app.",
+      "christmas": "Natal",
+      "newYear": "Ano-Novo",
+      "stop": "Parar"
     }
   },
   "workout": {
@@ -4202,7 +4407,11 @@
       "logManually": "Registrar à mão",
       "arScaleDetecting": "Detectando a mesa...",
       "arScaleReady": "Escala da mesa pronta",
-      "arScaleOff": "Escala RA desligada"
+      "arScaleOff": "Escala RA desligada",
+      "arHintFindTable": "Deslize o celular devagar de um lado para o outro sobre a mesa",
+      "arHintTiltDown": "Incline o celular para apontar para baixo",
+      "arHintMoveHigher": "Suba um pouco mais",
+      "arScaleFrame": "{{width}} × {{height}} {{unit}} · a {{distance}} {{unit}}"
     },
     "barcode": {
       "typeInstead": "Digitar o código de barras",
@@ -4761,7 +4970,9 @@
     "providerNotAllowedTitle": "Provedor de IA não permitido",
     "providerNotAllowedMessage": "Este provedor de IA aponta para um endereço de rede privada. Peça a um administrador para configurá-lo globalmente.",
     "providerUnreachableTitle": "Não foi possível falar com o provedor de IA",
-    "providerUnreachableMessage": "Tente novamente ou registre este alimento manualmente."
+    "providerUnreachableMessage": "Tente novamente ou registre este alimento manualmente.",
+    "arScaleSent": "Também enviado à IA: a foto cobre {{width}} × {{height}} {{unit}} da mesa.",
+    "arScaleSentDistance": "Distância da câmera: {{distance}} {{unit}}."
   },
   "serverSettingsUi": {
     "activeServerChanged": "Servidor ativo alterado",
@@ -6139,7 +6350,20 @@
       "sodium": "Alto em sódio"
     },
     "nutriScoreProvider": "Nutri-Score {{grade}} (do Open Food Facts)",
-    "nutriScoreComputed": "Nutri-Score {{grade}} (calculado pelos nutrientes)"
+    "nutriScoreComputed": "Nutri-Score {{grade}} (calculado pelos nutrientes)",
+    "offPhoto": {
+      "title": "Este alimento não tem foto",
+      "find": "Buscar uma foto no Open Food Facts",
+      "finding": "Buscando...",
+      "use": "Usar esta foto",
+      "skip": "Não, obrigado",
+      "added": "Foto adicionada",
+      "failed": "Não foi possível buscar uma foto",
+      "saveFailed": "Não foi possível salvar a foto",
+      "notFound": "O Open Food Facts não tem foto deste produto.",
+      "hasPhoto": "Este alimento já tem uma foto. Abra-o de novo para vê-la.",
+      "unavailable": "Não foi possível consultar o Open Food Facts. Verifique se ele está ativado nos seus provedores de alimentos."
+    }
   },
   "foodEntryView": {
     "saveChanges": "Salvar alterações do registro",
@@ -7269,18 +7493,13 @@
     "numberOfBabies": "Número de bebês"
   },
   "foodEntryCopy": {
-    "success": "Refeição copiada",
     "failed": "Falha ao copiar a refeição",
     "foodSuccess": "Alimento copiado",
     "foodFailed": "Falha ao copiar o alimento",
-    "successDays_one": "Refeição copiada para {{count}} dia",
-    "successDays_other": "Refeição copiada para {{count}} dias",
-    "successDays_many": "Refeição copiada para {{count}} dias",
-    "failedDaysList": "Dias não copiados: {{days}}",
-    "confirmedDays_one": "{{copied}} de {{count}} dia confirmado",
-    "confirmedDays_other": "{{copied}} de {{count}} dias confirmados",
-    "confirmedDays_many": "{{copied}} de {{count}} dias confirmados",
-    "checkDays": "Confira seu diário antes de tentar de novo: {{days}}"
+    "jumpTitle": "Ir para {{day}}?",
+    "jumpMessage": "Abra o dia para o qual você copiou ou fique aqui para copiar outra coisa.",
+    "jumpStay": "Ficar",
+    "jumpGo": "Ir para o dia"
   },
   "foodDelete": {
     "failed": "Falha ao excluir o alimento",
@@ -7817,7 +8036,12 @@
     "logManually": "Registrar à mão",
     "weightHelp": "O peso total da refeição ajuda nas porções, calorias e macros.",
     "descriptionHelp": "Mencione molhos, óleos, coberturas, nome do restaurante ou qualquer coisa escondida.",
-    "reviewHelp": "A estimativa por foto é um ponto de partida. Você pode editar tudo antes de registrar."
+    "reviewHelp": "A estimativa por foto é um ponto de partida. Você pode editar tudo antes de registrar.",
+    "tableScale": "Escala da mesa",
+    "tableScaleFlat": "Celular na horizontal, a 25–35 cm de altura",
+    "tableScaleSteep": "Inclinado demais",
+    "tableScaleTilted": "Inclinado: menos preciso",
+    "tableScaleHelp": "Ative pelo selo no topo da câmera. Aponte para baixo, para a comida sobre uma mesa, a uma altura de cerca de 25 a 35 cm, e deslize o celular devagar de um lado para o outro até a escala ficar pronta. O tamanho medido ajuda a estimar as porções. Ele é aproximado e não pesa os alimentos."
   },
   "barcode": {
     "title": "Código de barras",
@@ -8954,8 +9178,8 @@
     "energyOutOfFive": "Energia {{value}}/5",
     "focusOutOfFive": "Foco {{value}}/5",
     "reminderOfferTitle": "Lembrar todos os dias?",
-    "reminderOfferBody": "Receba um lembrete toda noite para fazer o check-in. Você pode mudar o horário ou adicionar outros em Ajustes → Ajustes do App → Notificações.",
-    "reminderOfferAccept": "Lembrar"
+    "reminderOfferAccept": "Lembrar",
+    "reminderOfferMessage": "Receba um lembrete toda noite para fazer o check-in. Você pode mudar o horário ou adicionar outros em Configurações → Notificações."
   },
   "customNutrients": {
     "title": "Nutrientes personalizados",
@@ -9035,7 +9259,8 @@
     "mealDuration": "Duração da refeição",
     "mealDurationHint": "Quanto tempo você costuma levar para comer. O jejum automático começa depois desse tempo, contado a partir do último alimento registrado, e a refeição mantém o próprio horário.",
     "mealDurationOff": "Desligada",
-    "mealDurationMinutes": "{{minutes}} min"
+    "mealDurationMinutes": "{{minutes}} min",
+    "calorieThreshold": "Limite de calorias"
   },
   "fastingReport": {
     "range": {
@@ -11608,7 +11833,8 @@
       "title": "Mostrar",
       "five": "5 zonas",
       "four": "4 faixas",
-      "hint": "As quatro faixas são Leve (zonas 1 e 2), Moderada (zona 3), Vigorosa (zona 4) e Pico (zona 5). Só muda o que você vê: as zonas continuam sendo calculadas e guardadas como cinco."
+      "hint": "As quatro faixas são Leve (zonas 1 e 2), Moderada (zona 3), Vigorosa (zona 4) e Pico (zona 5). Só muda o que você vê: as zonas continuam sendo calculadas e guardadas como cinco.",
+      "searchTitle": "Zonas exibidas"
     },
     "fellBack": "O método escolhido precisa de mais informações, por isso as zonas aparecem como % da frequência cardíaca máxima.",
     "maxHr": "Frequência cardíaca máxima (bpm)",
@@ -12006,7 +12232,10 @@
     "notConfiguredTitle": "Nenhum servidor configurado",
     "goToSettings": "Ir para as configurações",
     "tryAgain": "Tentar novamente",
-    "offlineWorkouts": "Comece um treino predefinido offline"
+    "offlineWorkouts": "Comece um treino predefinido offline",
+    "updateApp": "Atualização do app recomendada",
+    "updateServer": "Atualização do servidor recomendada",
+    "versionMismatch": "As versões do app ({{appVersion}}) e do servidor ({{serverVersion}}) são diferentes. Alguns recursos podem não funcionar como esperado."
   },
   "waterLog": {
     "title": "Bebidas",
@@ -12632,7 +12861,7 @@
     "loading": "Carregando",
     "loadError": "Não foi possível carregar esta configuração.",
     "saveFailed": "Não foi possível salvar esta configuração. Tente de novo.",
-    "appOnly": "Vale só para este app. O site tem a sua própria chave.",
+    "appOnly": "Vale só para os apps de celular. O site tem a sua própria chave.",
     "serverTooOld": "Atualize o seu servidor SparkyFitness para mudar isto.",
     "groups": {
       "health": "Saúde",
@@ -12703,6 +12932,17 @@
     "recipesTab": {
       "title": "Aba Receitas",
       "description": "Mostra suas receitas no lugar da aba Biblioteca. Alimentos, exercícios e o restante da Biblioteca continuam a um toque de distância."
+    },
+    "seasonal": {
+      "title": "Efeitos sazonais",
+      "description": "Neve perto do Natal, fogos de artifício perto do Ano-Novo e, nessa época, sua Retrospectiva do ano no Painel."
+    },
+    "mobileOnly": "Vale só para os apps de celular.",
+    "recipeBook": {
+      "title": "Livro de receitas",
+      "discardChanges": "Descartar alterações da receita",
+      "paused": "Ative o Livro de receitas novamente para continuar seu rascunho. Fechar esta tela descarta o rascunho.",
+      "description": "Mostra detalhes das receitas, filtros, modo de preparo e importação por link, texto ou foto. As refeições salvas continuam disponíveis quando isto está desativado."
     }
   },
   "offline": {
@@ -14917,16 +15157,15 @@
     "now": "Usar a hora atual",
     "times": "Manter os horários originais",
     "warning": "A cópia original pode já ter sido salva. Repita-a com segurança ou inicie uma nova cópia com a seleção atual. Uma nova cópia pode adicionar outra porção.",
-    "legacyTitle": "Servidor antigo detectado",
-    "legacy": "Este servidor pode copiar só parte da sua seleção. Tentar de novo pode criar duplicatas. Confira seu diário antes de repetir uma cópia.",
     "all": "Todas as refeições",
     "retry": "Repetir a cópia original",
     "new": "Iniciar nova cópia",
-    "continue": "Continuar",
     "replayed": "Já estava salvo. Nenhum registro a mais foi adicionado.",
     "unconfirmed": "Não foi possível confirmar a cópia",
     "result": "Copiadas: {{copied}} · Vazias ignoradas: {{skipped}}",
-    "uncertain": "Confira seu diário ou repita a cópia original."
+    "uncertain": "Confira seu diário ou repita a cópia original.",
+    "updateTitle": "É preciso atualizar o servidor",
+    "updateServer": "Atualize seu servidor para a v1.14.1 ou posterior para copiar refeições."
   },
   "shoppingList": {
     "title": "Lista de compras",
@@ -14990,10 +15229,94 @@
     "copyCodes": "Copiar códigos de recuperação",
     "codesCopied": "Códigos de recuperação copiados",
     "continue": "Continuar",
-    "failed": "Algo deu errado. Tente novamente."
+    "failed": "Algo deu errado. Tente novamente.",
+    "doneNoCodes": "A verificação em duas etapas está ativada. Crie códigos de recuperação no site, em Segurança da conta, para ainda conseguir entrar se perder seu autenticador."
   },
   "fastingLiveTimer": {
     "title": "Jejum",
     "goalAt": "Meta às {{time}}"
+  },
+  "seasonal": {
+    "posterLabel": "Feliz Natal e um próspero Ano-Novo da equipe do SparkyFitness"
+  },
+  "yearInReview": {
+    "summarySleep": "Média de sono",
+    "volume": "{{amount}} levantados",
+    "distance": "{{amount}} percorridos",
+    "bestMonth": "Melhor mês: {{month}}",
+    "favouriteWeekday": "Dia favorito: {{day}}",
+    "topFoods": "Registrados com mais frequência",
+    "summary": "Seu ano em números",
+    "summaryVolume": "Peso levantado",
+    "summaryDistance": "Distância",
+    "summaryStreak": "Maior sequência",
+    "summaryFoodDays": "Dias com alimentos registrados",
+    "summarySteps": "Passos",
+    "previousYear": "Ano anterior",
+    "nextYear": "Próximo ano",
+    "open": "Retrospectiva do ano",
+    "title": "Seu {{year}}",
+    "titleSoFar": "Seu {{year}} até agora",
+    "description": "Seus treinos, sequências, alimentos, passos e sono do ano",
+    "loadError": "Não foi possível carregar seu ano.",
+    "empty": "Ainda não há registros suficientes neste ano.",
+    "previous": "Slide anterior",
+    "next": "Próximo slide",
+    "cardTitle": "Sua retrospectiva de {{year}}",
+    "dismiss": "Fechar",
+    "workouts": "Treinos",
+    "workoutsLabel_one": "treino registrado",
+    "workoutsLabel_other": "treinos registrados",
+    "workoutsLabel_many": "treinos registrados",
+    "activeHours_one": "{{hours}} hora ativa",
+    "activeHours_other": "{{hours}} horas ativas",
+    "activeHours_many": "{{hours}} horas ativas",
+    "consistency": "Constância",
+    "streakLabel_one": "dia seguido, sua maior sequência",
+    "streakLabel_other": "dias seguidos, sua maior sequência",
+    "streakLabel_many": "dias seguidos, sua maior sequência",
+    "trainedDays_one": "Você treinou em {{count}} dia",
+    "trainedDays_other": "Você treinou em {{count}} dias",
+    "trainedDays_many": "Você treinou em {{count}} dias",
+    "favourites": "Exercícios favoritos",
+    "onDays_one": "em {{count}} dia",
+    "onDays_other": "em {{count}} dias",
+    "onDays_many": "em {{count}} dias",
+    "food": "Diário alimentar",
+    "foodLabel_one": "dia com alimentos registrados",
+    "foodLabel_other": "dias com alimentos registrados",
+    "foodLabel_many": "dias com alimentos registrados",
+    "stepsAndSleep": "Passos e sono",
+    "stepsLabel_one": "passo",
+    "stepsLabel_other": "passos",
+    "stepsLabel_many": "passos",
+    "hoursMinutes": "{{hours}} h {{minutes}} min",
+    "sleepLabel": "média de sono",
+    "cardHint": "Toque para ver"
+  },
+  "account": {
+    "shareRequest": "{{name}} ({{email}}) quer compartilhar dados com você.",
+    "parentRequest": "Você recebeu um pedido para ser responsável por {{name}} ({{email}}). Você poderia ver e gerenciar os dados dessa pessoa até ela completar 18 anos.",
+    "contactRequest": "{{name}} ({{email}}) pede que você seja seu contato de confiança, para ajudar a recuperar o acesso se não conseguir entrar na conta.",
+    "resetStarted": "{{name}} iniciou uma redefinição de senha da sua conta e receberá o link em {{date}}, a menos que você cancele.",
+    "cancelReset": "Cancelar a redefinição",
+    "decline": "Recusar",
+    "accept": "Aceitar",
+    "actionFailed": "Não deu certo. Tente novamente.",
+    "needsConfirmation": "Aceito. Começa assim que a pessoa confirmar que é você.",
+    "useWebsite": "Você está conectado com uma chave de API. Responda a isto no site do seu servidor.",
+    "sharePermissions": "Permissões que você teria: {{list}}",
+    "shareUntil": "Termina em {{date}}",
+    "shareNoEnd": "Sem data de término",
+    "permission": {
+      "diary": "Gerencia o diário",
+      "checkin": "Gerencia o check-in",
+      "medications": "Gerencia medicamentos",
+      "symptoms": "Gerencia sintomas",
+      "reports": "Vê relatórios",
+      "foodLibrary": "Biblioteca de alimentos",
+      "exerciseLibrary": "Biblioteca de exercícios",
+      "externalProviders": "Compartilha provedores externos"
+    }
   }
 }

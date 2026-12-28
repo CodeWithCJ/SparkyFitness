@@ -23,9 +23,9 @@ You see the Running Trends cards at the top of the view. They show once you have
 
 The estimates are a guide. They run optimistic for a distance you have not trained for, and hills and heat are not in the formula.
 
-Only runs count. Walks, rides, hikes and gym cardio are left out, and so are runs with no distance. Runs can come from SparkyFitness or from any connected app, and distances follow your kilometre or mile setting.
+Only runs count. Walks, rides, hikes and gym cardio are left out, and so are runs with no distance. Runs can come from SparkyFitness or from any connected app, and distances follow your kilometre or mile setting. For paces that follow your current fitness rather than these runs, take a [fitness test](/features/exercises/fitness-tests).
 
-For paces that follow your current fitness rather than these runs, take a [fitness test](/features/exercises/fitness-tests).
+**Running pace.** A structured Garmin run labels each lap as warm-up, active, recovery, rest or cool-down. Open the run (on the web, from **Workout Activity History & Maps**) to see its running pace over the active laps only, so a walking warm-up does not slow it. **Avg Pace** still covers the whole run, and a run with no lap labels shows no running pace.
 
 ## If it does not work
 

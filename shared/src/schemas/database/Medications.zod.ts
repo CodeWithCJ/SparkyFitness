@@ -76,6 +76,8 @@ const medicationsFieldsSchema = z.object({
   /** Client-minted key of the last refill applied, so a repeat adds nothing. */
   // Not selected with the medication: only the refill itself reads it.
   refill_ids: z.array(z.string().uuid()).optional(),
+  // Not selected with the medication: read only when a dose is logged.
+  strength_changed_at: z.date().optional(),
   created_at: z.date(),
   updated_at: z.date(),
 });

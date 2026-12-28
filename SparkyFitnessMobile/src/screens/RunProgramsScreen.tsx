@@ -385,6 +385,7 @@ const RunProgramsScreen: React.FC<Props> = ({ navigation }) => {
             defaultValue: "Start today's workout",
           })}
           onRestart={() => change(restartProgram)}
+          onMobility={() => navigation.navigate('RunnerRoutines')}
         />
         {program && enabled ? (
           <RunProgramRealignCard

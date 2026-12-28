@@ -1,5 +1,6 @@
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import * as mealPlannerRepository from '../models/mealPlannerRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
 import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
 import mealPlanTemplateService from './mealPlanTemplateService.js';
@@ -855,6 +856,22 @@ async function logMealPlanEntryToDiary(
     if (!mealPlanEntry) {
       throw new Error('Meal plan entry not found or not authorized.');
     }
+    // A line already logged on that date, by either logger, is not logged
+    // again; logging it to a different date still works.
+    const diaryDate = targetDate || mealPlanEntry.plan_date;
+    const diaryDay =
+      diaryDate instanceof Date
+        ? diaryDate.toISOString().slice(0, 10)
+        : String(diaryDate).slice(0, 10);
+    if (
+      await mealPlannerRepository.plannerLineLoggedOn(
+        userId,
+        mealPlanId,
+        diaryDay
+      )
+    ) {
+      return [];
+    }
     let mealTypeId = mealPlanEntry.meal_type_id;
     if (!mealTypeId && mealPlanEntry.meal_type) {
       mealTypeId = await resolveMealTypeId(userId, mealPlanEntry.meal_type);
@@ -934,6 +951,18 @@ async function logDayMealPlanToDiary(
     );
     const createdFoodEntries = [];
     for (const entry of mealPlanEntries) {
+      // A dated planner note has nothing to log, and a line already logged on
+      // the target date, by either logger, would be logged twice.
+      if (
+        (!entry.meal_id && !entry.food_id) ||
+        (await mealPlannerRepository.plannerLineLoggedOn(
+          userId,
+          entry.id,
+          targetDate
+        ))
+      ) {
+        continue;
+      }
       const newEntries = await logMealPlanEntryToDiary(
         userId,
         entry.id,

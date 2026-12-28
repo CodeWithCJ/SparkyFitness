@@ -8,6 +8,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import ExerciseDistanceUnitField from './ExerciseDistanceUnitField';
 import ExerciseLoadConventionField from './ExerciseLoadConventionField';
 import BodyweightPercentageField from './BodyweightPercentageField';
 import { Input } from '@/components/ui/input';
@@ -188,6 +189,12 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
               modality={form.editExerciseModality}
               value={form.editExerciseLoadConvention}
               onChange={form.setEditExerciseLoadConvention}
+            />
+            <ExerciseDistanceUnitField
+              id="edit-distance-unit"
+              modality={form.editExerciseModality}
+              value={form.editExerciseDistanceUnit}
+              onChange={form.setEditExerciseDistanceUnit}
             />
             <BodyweightPercentageField
               id="edit-bodyweight-percentage"

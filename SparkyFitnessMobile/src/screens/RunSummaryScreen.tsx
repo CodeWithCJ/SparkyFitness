@@ -58,6 +58,7 @@ import { correctTreadmillDistance } from '../utils/treadmillCorrection';
 import { formatTreadmillPercent } from '../utils/treadmillCorrectionFormat';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import StretchNowButton from '../components/StretchNowButton';
 
 type Props = RootStackScreenProps<'RunSummary'>;
 
@@ -707,6 +708,10 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
               />
             )}
           </View>
+        ) : null}
+
+        {summary.activity === 'run' ? (
+          <StretchNowButton navigation={navigation} />
         ) : null}
 
         <Button onPress={done}>

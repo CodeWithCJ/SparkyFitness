@@ -1,5 +1,6 @@
 import {
   withClient,
+  withTransaction,
   type DatabaseClient,
   type TransactionClient,
 } from '../db/clientScope.js';
@@ -617,8 +618,8 @@ async function getKeptWeightsWithClient(
  * Batch counterpart of upsertCheckInMeasurements/upsertStepData for health-data
  * ingestion: one client + one transaction for the whole batch instead of one
  * client per record. Same-date measurement objects are merged with
- * later-entry-wins-per-column semantics, matching the net effect of today's
- * sequential per-record upserts. Identity handling mirrors the per-record
+ * the highest step total and the last eligible value for other fields.
+ * This matches sequential per-record upserts. Identity handling mirrors the per-record
  * functions: getClient(actingUserId) for RLS context, rows target userId, and
  * actingUserId stamps the audit columns.
  *
@@ -651,7 +652,7 @@ async function bulkUpsertCheckInMeasurements(
       entries,
       priority
     );
-    // Merge measurements per date (later record wins per column), whitelisting
+    // Merge measurements per date, whitelisting
     // columns exactly as upsertCheckInMeasurements does.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mergedByDate = new Map<string, Record<string, any>>();
@@ -699,6 +700,18 @@ async function bulkUpsertCheckInMeasurements(
           }
         }
         standingFields[index].add(key);
+        // Match sequential GREATEST updates, including keeping the first
+        // source on a tie. Each valid step entry still gets the merged row.
+        if (
+          key === 'steps' &&
+          merged.steps !== undefined &&
+          merged.steps !== null &&
+          (filteredMeasurements.steps === undefined ||
+            filteredMeasurements.steps === null ||
+            Number(filteredMeasurements.steps) <= Number(merged.steps))
+        ) {
+          continue;
+        }
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
       }
@@ -981,100 +994,73 @@ async function getExternalBmrForDate(
   }
 }
 async function updateCheckInMeasurements(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  actingUserId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  entryDate: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  updateData: any,
-  source: string
+  userId: string,
+  actingUserId: string,
+  entryDate: string,
+  updateData: DatabaseCheckInMeasurementsMutator,
+  source: string,
+  id: string
 ) {
-  log(
-    'info',
-    `[measurementRepository] updateCheckInMeasurements called with: userId=${userId}, actingUserId=${actingUserId}, entryDate=${entryDate}, fields=${Object.keys(updateData).join(',')}`
+  const fields = Object.entries(updateData).filter(([key]) =>
+    ALLOWED_CHECK_IN_COLUMNS.includes(key)
   );
-  const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  try {
-    const fieldsToUpdate = Object.keys(updateData)
-      .filter((key) => ALLOWED_CHECK_IN_COLUMNS.includes(key))
-      .map((key, index) => `${key} = $${index + 1}`);
-    if (fieldsToUpdate.length === 0) {
-      log(
-        'warn',
-        `[measurementRepository] No valid fields to update for check-in measurement userId: ${userId}, entryDate: ${entryDate}`
+  if (!fields.length) return null;
+
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      // Sync also takes the owner lock before reading the day's values. A row
+      // deleted and recreated on this date must never inherit the old edit.
+      await lockCheckInSourcesWithClient(client, userId);
+      const identity = [userId, entryDate, id];
+      const where = 'user_id = $1 AND entry_date = $2 AND id = $3';
+      const before = await client.query(
+        `SELECT * FROM check_in_measurements WHERE ${where} FOR UPDATE`,
+        identity
       );
-      return null;
-    }
-    // Correctly construct the values array: first the values for the SET clause, then actingUserId (for audit), then userId, then entryDate
-    const updateValues = Object.keys(updateData)
-      .filter((key) => ALLOWED_CHECK_IN_COLUMNS.includes(key))
-      .map((key) => updateData[key]);
-    const values = [...updateValues, actingUserId, userId, entryDate];
-    // Add updated_by_user_id to update query
-    const query = `
-      UPDATE check_in_measurements
-      SET ${fieldsToUpdate.join(', ')}, updated_at = now(), updated_by_user_id = $${fieldsToUpdate.length + 1}
-      WHERE user_id = $${fieldsToUpdate.length + 2} AND entry_date = $${fieldsToUpdate.length + 3}
-      RETURNING *`;
-    await client.query('BEGIN');
-    // Same order as the sync writers, advisory lock before row lock, so a sync
-    // that read the day before this edit cannot then overwrite it.
-    await lockCheckInSourcesWithClient(client, userId);
-    const before = await client.query(
-      'SELECT * FROM check_in_measurements WHERE user_id = $1 AND entry_date = $2 FOR UPDATE',
-      [userId, entryDate]
-    );
-    const result = await client.query(query, values);
-    if (result.rows[0]) {
+      if (!before.rows[0]) return null;
+
+      const assignments = fields.map(([key], i) => `${key} = $${i + 5}`);
+      const result = await client.query(
+        `UPDATE check_in_measurements
+       SET ${assignments.join(', ')}, updated_at = now(), updated_by_user_id = $4
+       WHERE ${where}
+       RETURNING *`,
+        [...identity, actingUserId, ...fields.map(([, value]) => value)]
+      );
+      const row = result.rows[0];
+      if (!row) return null;
       await recordCheckInSourcesWithClient(
         client,
         userId,
         checkInSourceWrites(
-          result.rows[0].id,
+          row.id,
           before.rows[0],
-          Object.fromEntries(
-            Object.entries(updateData).filter(([key]) =>
-              ALLOWED_CHECK_IN_COLUMNS.includes(key)
-            )
-          ),
+          Object.fromEntries(fields),
           () => source
         )
       );
+      return row;
     }
-    await client.query('COMMIT');
-    if (result.rows[0]) {
-      log(
-        'info',
-        `[measurementRepository] Successfully updated check-in measurement for userId: ${userId}, entryDate: ${entryDate}`
-      );
-    } else {
-      log(
-        'warn',
-        `[measurementRepository] No rows updated for check-in measurement userId: ${userId}, entryDate: ${entryDate}`
-      );
-    }
-    return result.rows[0];
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  );
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCheckInMeasurements(id: any, userId: any) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const result = await client.query(
-      'DELETE FROM check_in_measurements WHERE id = $1 AND user_id = $2 RETURNING id',
-      [id, userId]
-    );
-    return result.rowCount > 0;
-  } finally {
-    client.release();
-  }
+
+async function deleteCheckInMeasurements(
+  id: string,
+  userId: string,
+  actingUserId: string
+) {
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      await lockCheckInSourcesWithClient(client, userId);
+      const result = await client.query(
+        'DELETE FROM check_in_measurements WHERE id = $1 AND user_id = $2 RETURNING id',
+        [id, userId]
+      );
+      return result.rows.length > 0;
+    }
+  );
 }
 async function getCustomCategories(userId: string) {
   const client = await getClient(userId); // User-specific operation

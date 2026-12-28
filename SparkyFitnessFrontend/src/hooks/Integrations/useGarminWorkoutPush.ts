@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
 import { garminKeys } from '@/api/keys/integrations';
 import {
   pushRunWeekToGarmin,
@@ -11,14 +12,21 @@ import { fetchGarminStatus } from '@/api/Settings/externalProviderService';
 import { useToast } from '@/hooks/use-toast';
 import { rememberProgramSentToGarmin } from './useGarminProgramSent';
 
-/** Whether a Garmin Connect account is linked (shares the status query's cache). */
+/**
+ * Whether workouts can be sent to Garmin Connect: a Garmin account linked by
+ * sign-in. A Personal API key connection is read-only, so it cannot (shares
+ * the status query's cache).
+ */
 export const useGarminLinked = (enabled: boolean): boolean => {
   const { data } = useQuery({
     queryKey: garminKeys.status,
     queryFn: fetchGarminStatus,
     enabled,
   });
-  return Boolean(data?.isLinked);
+  return (
+    Boolean(data?.isLinked) &&
+    data?.providerType !== GARMIN_PERSONAL_PROVIDER_TYPE
+  );
 };
 
 /** Sends the next run program workout to Garmin Connect and says how it went. */

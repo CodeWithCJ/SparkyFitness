@@ -75,7 +75,7 @@ export const deleteImmunization = (id: string): Promise<void> =>
   });
 
 /**
- * Reads a vaccine record (a PDF with a text layer, or a photo) with the user's
+ * Reads a vaccine record (a PDF, scanned or digital, or a photo) with the user's
  * AI provider. Nothing is saved; the vaccines come back for review.
  * POST /api/v2/immunizations/scan
  */
@@ -88,7 +88,7 @@ export const scanImmunizations = (
     serviceName: SERVICE,
     operation: 'scan immunizations',
     method: 'POST',
-    body: { document, mime_type: mimeType },
+    body: { document, mime_type: mimeType, include_undated: true },
     timeoutMs: AI_TIMEOUT_MS,
     // The request is a health record, so an error body that quotes it stays out of the log.
     logResponseBody: false,

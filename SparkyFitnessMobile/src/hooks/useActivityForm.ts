@@ -1,13 +1,21 @@
+import {
+  fillMinutesSeconds,
+  filledSeconds,
+  formatRaceTime,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
+  type IndividualSessionResponse,
+} from '@workspace/shared';
 import { useReducer, useCallback } from 'react';
 import { clearDraft } from '../services/workoutDraftService';
 import { useDraftPersistence } from './useDraftPersistence';
 import { getTodayDate, normalizeDate } from '../utils/dateUtils';
 import { kmToMiles, distanceToKm } from '../utils/unitConversions';
+import { setDistanceFromKm, setDistanceToKm } from '../utils/workoutSession';
 import { parseDecimalInput } from '../utils/numericInput';
 import { getAppLocale } from '../localization';
 import type { Exercise } from '../types/exercise';
 import type { ActivityDraft } from '../types/drafts';
-import type { IndividualSessionResponse } from '@workspace/shared';
 
 export type { ActivityDraft } from '../types/drafts';
 
@@ -44,11 +52,33 @@ function defaultActivityName(exerciseName: string, dateString: string): string {
   return `${exerciseName} - ${formatActivityDate(dateString)}`;
 }
 
+/**
+ * The minutes in the duration field. It holds `m:ss` text; a draft saved by an
+ * older version still holds decimal minutes.
+ */
+function activityDurationMinutes(text: string): number {
+  if (!text.includes(':')) return parseDecimalInput(text);
+  const seconds = filledSeconds(text);
+  return seconds == null ? NaN : seconds / 60;
+}
+
+/**
+ * A restored draft's duration as `m:ss`. One saved by an older version holds
+ * decimal minutes ('30'); left as is, the blur normalization would read it as
+ * 30 seconds.
+ */
+function restoredDuration(text: string): string {
+  if (text === '' || text.includes(':')) return text;
+  const minutes = parseDecimalInput(text);
+  if (Number.isNaN(minutes) || minutes <= 0) return text;
+  return formatRaceTime(Math.round(minutes * 60));
+}
+
 function calculateCalories(
   caloriesPerHour: number,
   durationStr: string
 ): string {
-  const duration = parseDecimalInput(durationStr);
+  const duration = activityDurationMinutes(durationStr);
   if (!caloriesPerHour || isNaN(duration) || duration <= 0) return '';
   return String(Math.round(caloriesPerHour * (duration / 60)));
 }
@@ -70,16 +100,29 @@ export interface ActivityDraftSubmission {
   canSave: boolean;
 }
 
+/**
+ * The unit the distance field is in: the exercise's own (#4307), else the one
+ * it was switched to on the form (#4049), else the account's.
+ */
+export function activityDistanceUnit(
+  state: Pick<ActivityDraft, 'ownDistanceUnit' | 'distanceUnit'>,
+  preferred: 'km' | 'miles'
+): ExerciseDistanceUnit {
+  return state.ownDistanceUnit ?? state.distanceUnit ?? preferred;
+}
+
 export function getActivityDraftSubmission(
   state: ActivityDraft,
   distanceUnit: 'km' | 'miles'
 ): ActivityDraftSubmission {
-  const durationMinutes = parseDecimalInput(state.duration);
+  const durationMinutes =
+    state.storedDuration?.text === state.duration
+      ? state.storedDuration.minutes
+      : activityDurationMinutes(state.duration);
   const caloriesBurned = parseDecimalInput(state.calories);
   const caloriesApplied = parseDecimalInput(state.caloriesApplied ?? '');
   const distanceValue = parseDecimalInput(state.distance);
-  // A distance switched on the form was typed in its own unit (#4049).
-  distanceUnit = state.distanceUnit ?? distanceUnit;
+  const typedUnit = activityDistanceUnit(state, distanceUnit);
   const hasDuration = !isNaN(durationMinutes) && durationMinutes > 0;
   const hasCalories = !isNaN(caloriesBurned) && caloriesBurned > 0;
   const hasDistance = !isNaN(distanceValue) && distanceValue > 0;
@@ -95,7 +138,7 @@ export function getActivityDraftSubmission(
     caloriesApplied:
       !isNaN(caloriesApplied) && caloriesApplied >= 0 ? caloriesApplied : null,
     entryDate: state.entryDate,
-    distanceKm: hasDistance ? distanceToKm(distanceValue, distanceUnit) : null,
+    distanceKm: hasDistance ? setDistanceToKm(distanceValue, typedUnit) : null,
     avgHeartRate:
       avgHeartRateValue != null && !isNaN(avgHeartRateValue)
         ? avgHeartRateValue
@@ -136,12 +179,17 @@ export function activityFormReducer(
     case 'RESTORE_DRAFT':
       return {
         ...action.draft,
+        duration: restoredDuration(action.draft.duration),
         nameManuallySet: action.draft.nameManuallySet ?? true,
       };
 
     case 'SET_EXERCISE': {
-      const newState = {
+      const own = ownDistanceUnit(action.exercise);
+      const newState: ActivityDraft = {
         ...state,
+        ownDistanceUnit: own,
+        // A number typed for an exercise with another unit is another distance.
+        distance: own === (state.ownDistanceUnit ?? null) ? state.distance : '',
         exerciseId: action.exercise.id,
         exerciseName: action.exercise.name,
         exerciseCategory: action.exercise.category,
@@ -225,10 +273,14 @@ export function activityFormReducer(
 
     case 'POPULATE': {
       const { entry, distanceUnit } = action;
+      const own = ownDistanceUnit(entry.exercise_snapshot);
+      const duration = formatRaceTime(entry.duration_minutes * 60);
       let distance = '';
       if (entry.distance != null && entry.distance > 0) {
-        const displayDistance =
-          distanceUnit === 'miles' ? kmToMiles(entry.distance) : entry.distance;
+        const displayDistance = setDistanceFromKm(
+          entry.distance,
+          own ?? distanceUnit
+        );
         distance = String(parseFloat(displayDistance.toFixed(2)));
       }
       return {
@@ -239,8 +291,10 @@ export function activityFormReducer(
         exerciseCategory: entry.exercise_snapshot?.category ?? null,
         exerciseImages: entry.exercise_snapshot?.images ?? [],
         caloriesPerHour: 0,
-        duration: String(entry.duration_minutes),
+        duration,
+        storedDuration: { text: duration, minutes: entry.duration_minutes },
         distance,
+        ownDistanceUnit: own,
         calories: String(entry.calories_burned),
         caloriesManuallySet: true,
         caloriesApplied:
@@ -295,8 +349,17 @@ export function useActivityForm({
     dispatch({ type: 'SET_NAME', value });
   }, []);
 
+  // Digits fill in minutes and seconds as they are typed (730 is 7:30).
   const setDuration = useCallback((value: string) => {
-    dispatch({ type: 'SET_DURATION', value });
+    dispatch({ type: 'SET_DURATION', value: fillMinutesSeconds(value) });
+  }, []);
+
+  /** 0:90 reads 1:30 once typing ends. */
+  const normalizeDuration = useCallback((value: string) => {
+    const seconds = filledSeconds(value);
+    if (seconds != null) {
+      dispatch({ type: 'SET_DURATION', value: formatRaceTime(seconds) });
+    }
   }, []);
 
   const setDistance = useCallback((value: string) => {
@@ -352,6 +415,7 @@ export function useActivityForm({
     setExercise,
     setName,
     setDuration,
+    normalizeDuration,
     setDistance,
     switchDistanceUnit,
     setCalories,

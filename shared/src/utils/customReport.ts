@@ -11,7 +11,12 @@ import {
 } from '../features/optionalFeatures.ts';
 import { energyFromKcal, type EnergyUnit } from './energyUnit.ts';
 import { KG_PER_LB } from './exerciseLoad.ts';
-import { evaluateFormula, parseFormula, type FormulaNode } from './formula.ts';
+import {
+  evaluateFormula,
+  isFormulaFunction,
+  parseFormula,
+  type FormulaNode,
+} from './formula.ts';
 import {
   exponentialMovingAverage,
   polynomialFit,
@@ -55,8 +60,6 @@ export const CUSTOM_REPORT_EXTRA_METRIC_KEYS = [
   'boneMass',
   'bodyWater',
   'bmr',
-  'systolic',
-  'diastolic',
   'bloodGlucose',
   'bodyTemperature',
   'fastingHours',
@@ -157,8 +160,6 @@ export const CUSTOM_REPORT_EXTRA_METRICS: Record<
   boneMass: { unit: 'kg', group: 'body' },
   bodyWater: { unit: '%', group: 'body' },
   bmr: { unit: 'kcal', group: 'body' },
-  systolic: { unit: 'mmHg', group: 'body' },
-  diastolic: { unit: 'mmHg', group: 'body' },
   bloodGlucose: { unit: 'mg/dL', group: 'body' },
   bodyTemperature: { unit: '°C', group: 'body' },
   fastingHours: { unit: 'h', group: 'food', rule: 'sum' },
@@ -257,6 +258,8 @@ export const CUSTOM_REPORT_MAX_SERIES = 6;
 /** Distinct metrics one report may read, plotted directly or named inside its formulas. */
 export const CUSTOM_REPORT_MAX_METRICS = 12;
 export const CUSTOM_REPORT_MAX_REPORTS = 50;
+/** Medications whose start, dose changes and last dose one report may mark. */
+export const CUSTOM_REPORT_MAX_MEDICATIONS = 6;
 export const CUSTOM_REPORT_COLOR_COUNT = 8;
 /** What a series is called inside a formula: lower case, so it never collides with a function name. */
 export const CUSTOM_REPORT_SERIES_ID_PATTERN = /^[a-z][a-z0-9_]{0,23}$/;
@@ -288,7 +291,7 @@ export function customReportFormulaVariables(
 ): Set<string> {
   const names = new Set(METRIC_BY_FORMULA_NAME.keys());
   for (const series of config.series) {
-    if (series.source.kind === 'metric') names.add(series.id);
+    if (series.source.kind !== 'formula') names.add(series.id);
   }
   return names;
 }
@@ -298,7 +301,7 @@ function directFormulaMetrics(
   config: CustomReportConfigDef
 ): Map<string, CustomReportMetricKey> {
   const own = new Set(
-    config.series.filter((s) => s.source.kind === 'metric').map((s) => s.id)
+    config.series.filter((s) => s.source.kind !== 'formula').map((s) => s.id)
   );
   const allowed = customReportFormulaVariables(config);
   const out = new Map<string, CustomReportMetricKey>();
@@ -314,6 +317,19 @@ function directFormulaMetrics(
   return out;
 }
 
+/** The person's own measurement categories a report plots. */
+export function customReportCategoriesUsed(
+  config: CustomReportConfigDef
+): string[] {
+  return [
+    ...new Set(
+      config.series.flatMap((s) =>
+        s.source.kind === 'category' ? [s.source.categoryId] : []
+      )
+    ),
+  ];
+}
+
 /** Every metric a report needs data for: what it plots and what its formulas name. */
 export function customReportMetricsUsed(
   config: CustomReportConfigDef
@@ -326,13 +342,81 @@ export function customReportMetricsUsed(
   return [...keys];
 }
 
+/** What a plotted line reads: a built-in metric, or one of the person's own categories. */
+export type CustomReportDataSource =
+  | { kind: 'metric'; metric: CustomReportMetricKey }
+  | { kind: 'category'; categoryId: string };
+
+/** One value for a picker that lists metrics and the person's own categories together. */
+export type CustomReportSourceKey =
+  CustomReportMetricKey | `category:${string}`;
+
+const CATEGORY_KEY_PREFIX = 'category:';
+
+export function customReportSourceKey(
+  source: CustomReportDataSource
+): CustomReportSourceKey {
+  return source.kind === 'metric'
+    ? source.metric
+    : `category:${source.categoryId}`;
+}
+
+export function customReportSourceOf(
+  key: CustomReportSourceKey
+): CustomReportDataSource {
+  return isCustomReportMetricKey(key)
+    ? { kind: 'metric', metric: key }
+    : { kind: 'category', categoryId: key.slice(CATEGORY_KEY_PREFIX.length) };
+}
+
+/**
+ * Units the web's check-in form saves converted to kg or cm while the app saves the
+ * number as typed, so a stored value does not say which it is.
+ */
+const AMBIGUOUS_CATEGORY_UNITS = new Set(['lbs', 'st_lbs', 'inches', 'ft_in']);
+
+/** Whether a custom category's values can be drawn: numbers, in a unit that is certain. */
+export function isCustomReportCategory(category: {
+  data_type?: string | null;
+  measurement_type: string;
+}): boolean {
+  return (
+    (category.data_type ?? 'numeric') === 'numeric' &&
+    !AMBIGUOUS_CATEGORY_UNITS.has(category.measurement_type.toLowerCase())
+  );
+}
+
+/**
+ * The formula name for a series of a custom category, from what the category is called.
+ * Never the name of a function or a built-in metric, so adding the series cannot change
+ * what an existing formula reads.
+ */
+export function customReportCategorySeriesId(name: string): string {
+  const slug = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 24)
+    .replace(/_+$/, '');
+  if (!slug) return 'measurement';
+  return isFormulaFunction(slug) || METRIC_BY_FORMULA_NAME.has(slug)
+    ? `${slug.slice(0, 17)}_custom`
+    : slug;
+}
+
+/** A custom category's daily values and the unit they are recorded in. */
+export interface CustomReportCategoryData {
+  unit: string;
+  days: DaySeries;
+}
+
 /** The shape of a report definition as the calculations here read it. */
 export interface CustomReportSeriesDef {
   id: string;
   label: string;
-  source:
-    | { kind: 'metric'; metric: CustomReportMetricKey }
-    | { kind: 'formula'; expression: string };
+  source: CustomReportDataSource | { kind: 'formula'; expression: string };
   axis: 'left' | 'right';
   chart: CustomReportChartType;
   color: number;
@@ -352,6 +436,7 @@ export interface CustomReportConfigDef {
   bucket: CustomReportBucket;
   series: CustomReportSeriesDef[];
   placements?: CustomReportPlacement[];
+  medicationIds?: string[];
 }
 
 export type CustomReportWeeklyRule = 'sum' | 'mean' | 'daysYes';
@@ -414,6 +499,21 @@ export function customReportUnitLabel(
   return unit;
 }
 
+/** The unit text of one series: a category's own unit as recorded, none for a formula. */
+export function customReportSeriesUnit(
+  series: Pick<CustomReportSeriesDef, 'source'>,
+  units: CustomReportDisplayUnits,
+  bucket: CustomReportBucket,
+  categories: Readonly<Record<string, CustomReportCategoryData>> = {}
+): string {
+  const { source } = series;
+  if (source.kind === 'metric')
+    return customReportUnitLabel(source.metric, units, bucket);
+  if (source.kind === 'category')
+    return categories[source.categoryId]?.unit ?? '';
+  return '';
+}
+
 /** First day of the bucket a day belongs to: itself, its week's first day, or the 1st of its month. */
 export function bucketStartOf(
   day: string,
@@ -423,6 +523,23 @@ export function bucketStartOf(
   if (bucket === 'day') return day;
   if (bucket === 'week') return weekStartOf(day, firstDayOfWeek);
   return `${day.slice(0, 7)}-01`;
+}
+
+/**
+ * Where a dated mark goes on a report's axis, which has a point per bucket: its own day,
+ * or the last bucket's day when it falls inside that bucket. Null outside the drawn data.
+ */
+export function customReportMarkDay(
+  day: string,
+  rows: readonly { date: string }[],
+  bucket: CustomReportBucket,
+  firstDayOfWeek: number
+): string | null {
+  const first = rows[0]?.date;
+  const last = rows[rows.length - 1]?.date;
+  if (first === undefined || last === undefined || day < first) return null;
+  if (day <= last) return day;
+  return bucketStartOf(day, bucket, firstDayOfWeek) === last ? last : null;
 }
 
 function combine(
@@ -446,14 +563,29 @@ export function bucketMetricSeries(
   firstDayOfWeek: number,
   units: CustomReportDisplayUnits
 ): Map<string, number> {
-  const rule = customReportMetricMeta(key).rule;
+  return bucketDays(
+    daily,
+    bucket,
+    firstDayOfWeek,
+    customReportMetricMeta(key).rule,
+    (value) => customReportDisplayValue(key, value, units)
+  );
+}
+
+function bucketDays(
+  daily: DaySeries,
+  bucket: CustomReportBucket,
+  firstDayOfWeek: number,
+  rule: CustomReportWeeklyRule,
+  display: (value: number) => number
+): Map<string, number> {
   const grouped = new Map<string, number[]>();
   for (const day of Object.keys(daily).sort(compareDays)) {
     const raw = daily[day];
     if (raw === undefined || !Number.isFinite(raw)) continue;
     const start = bucketStartOf(day, bucket, firstDayOfWeek);
     const list = grouped.get(start) ?? [];
-    list.push(customReportDisplayValue(key, raw, units));
+    list.push(display(raw));
     grouped.set(start, list);
   }
   const out = new Map<string, number>();
@@ -518,26 +650,37 @@ function smoothPresent(
 export function buildCustomReportRows(
   config: CustomReportConfigDef,
   daily: Partial<Record<CustomReportMetricKey, DaySeries>>,
-  options: { firstDayOfWeek: number; units: CustomReportDisplayUnits }
+  options: {
+    firstDayOfWeek: number;
+    units: CustomReportDisplayUnits;
+    /** Daily values of the person's own categories, by category id. */
+    categories?: Readonly<Record<string, CustomReportCategoryData>>;
+  }
 ): CustomReportRow[] {
-  const metricSeries = config.series.filter(
-    (
-      s
-    ): s is CustomReportSeriesDef & {
-      source: { kind: 'metric'; metric: CustomReportMetricKey };
-    } => s.source.kind === 'metric'
+  const dataSeries = config.series.filter(
+    (s): s is CustomReportSeriesDef & { source: CustomReportDataSource } =>
+      s.source.kind !== 'formula'
   );
   const bucketed = new Map<string, Map<string, number>>();
-  for (const series of metricSeries) {
+  for (const { id, source } of dataSeries) {
     bucketed.set(
-      series.id,
-      bucketMetricSeries(
-        series.source.metric,
-        daily[series.source.metric] ?? {},
-        config.bucket,
-        options.firstDayOfWeek,
-        options.units
-      )
+      id,
+      source.kind === 'metric'
+        ? bucketMetricSeries(
+            source.metric,
+            daily[source.metric] ?? {},
+            config.bucket,
+            options.firstDayOfWeek,
+            options.units
+          )
+        : // Whether a person's own numbers add up is unknown, so they are averaged.
+          bucketDays(
+            options.categories?.[source.categoryId]?.days ?? {},
+            config.bucket,
+            options.firstDayOfWeek,
+            'mean',
+            (value) => value
+          )
     );
   }
 
@@ -571,7 +714,7 @@ export function buildCustomReportRows(
 
   const rows: CustomReportRow[] = dates.map((date) => {
     const metricValues: Record<string, number | null> = {};
-    for (const series of metricSeries) {
+    for (const series of dataSeries) {
       metricValues[series.id] = bucketed.get(series.id)?.get(date) ?? null;
     }
     const variables = { ...metricValues };
@@ -625,15 +768,21 @@ export function customReportToCsv(
 export function customReportDailyToCsv(
   metrics: readonly CustomReportMetricKey[],
   daily: Partial<Record<CustomReportMetricKey, DaySeries>>,
-  units: CustomReportDisplayUnits
+  units: CustomReportDisplayUnits,
+  categories: readonly (CustomReportCategoryData & { label: string })[] = []
 ): string {
   const days = new Set<string>();
   for (const key of metrics)
     for (const day of Object.keys(daily[key] ?? {})) days.add(day);
+  for (const category of categories)
+    for (const day of Object.keys(category.days)) days.add(day);
   const header = [
     'date',
     ...metrics.map((key) =>
       csvCell(`${key} (${customReportUnitLabel(key, units)})`)
+    ),
+    ...categories.map(({ label, unit }) =>
+      csvText(unit ? `${label} (${unit})` : label)
     ),
   ].join(',');
   const lines = [...days].sort(compareDays).map((day) =>
@@ -647,6 +796,12 @@ export function customReportDailyToCsv(
               Math.round(customReportDisplayValue(key, raw, units) * 10000) /
                 10000
             );
+      }),
+      ...categories.map((category) => {
+        const raw = category.days[day];
+        return raw === undefined || !Number.isFinite(raw)
+          ? ''
+          : String(Math.round(raw * 10000) / 10000);
       }),
     ].join(',')
   );

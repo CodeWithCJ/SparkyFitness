@@ -1,9 +1,12 @@
+import { GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
 const SERVICE = 'Garmin API';
 
 interface GarminStatusResponse {
   isLinked: boolean;
+  /** `garmin` (sign-in) or `garmin_personal` (Personal API key). */
+  providerType?: string;
 }
 
 export type PushRunWorkoutResult =
@@ -54,14 +57,20 @@ export interface PushStrengthWorkoutResult {
   unmatched: string[];
 }
 
-/** Whether a Garmin Connect account is linked on the server. */
+/**
+ * Whether workouts can be sent to Garmin Connect: an account linked by
+ * sign-in. A Personal API key connection is read-only, so it cannot.
+ */
 export const fetchGarminLinked = async (): Promise<boolean> => {
   const status = await apiFetch<GarminStatusResponse>({
     endpoint: '/api/integrations/garmin/status',
     serviceName: SERVICE,
     operation: 'fetch Garmin status',
   });
-  return Boolean(status.isLinked);
+  return (
+    Boolean(status.isLinked) &&
+    status.providerType !== GARMIN_PERSONAL_PROVIDER_TYPE
+  );
 };
 
 /** Sends the run program's next workout to Garmin Connect, scheduled on `date`. */

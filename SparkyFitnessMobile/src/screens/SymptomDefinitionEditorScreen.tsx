@@ -14,9 +14,11 @@ import Icon from '../components/Icon';
 import Switch from '../components/ui/Switch';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import { useSymptomDefinitions, useSymptomActions } from '../hooks/useSymptoms';
+import { useAppLocale } from '../localization';
 import {
   getSymptomCategoryLabel,
   getSymptomScaleLabel,
+  sortBySymptomLabel,
 } from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -39,7 +41,6 @@ const CATEGORIES: SymptomDefinitionCategory[] = [
   'respiratory',
   'skin',
   'mental',
-  'other',
 ];
 
 const TEMPLATES: SymptomTemplate[] = [
@@ -65,8 +66,13 @@ export default function SymptomDefinitionEditorScreen({
   route,
 }: Props) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const categoryLabel = (cat: SymptomDefinitionCategory) =>
     getSymptomCategoryLabel(t, cat);
+  const categories = [
+    ...sortBySymptomLabel(CATEGORIES, categoryLabel, locale),
+    'other' as const,
+  ];
   const scaleLabel = (scale: SymptomScaleType) =>
     getSymptomScaleLabel(t, scale);
   const [textMuted, accentPrimary] = useCSSVariable([
@@ -249,7 +255,7 @@ export default function SymptomDefinitionEditorScreen({
             {t('symptoms.category', { defaultValue: 'Category' })}
           </Text>
           <View className="flex-row flex-wrap gap-1.5">
-            {CATEGORIES.map((cat) => {
+            {categories.map((cat) => {
               const isSelected = category === cat;
               return (
                 <TouchableOpacity

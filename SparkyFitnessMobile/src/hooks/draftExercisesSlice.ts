@@ -4,6 +4,8 @@ import {
   isWarmupSetType,
   resolveExerciseModality,
   type PresetExerciseMachine,
+  ownDistanceUnit,
+  type ExerciseDistanceUnit,
 } from '@workspace/shared';
 import {
   getDefaultRestSec,
@@ -142,7 +144,7 @@ export type DraftExercisesAction =
 
 interface UnitPair {
   weight: 'kg' | 'lbs';
-  distance: 'km' | 'miles';
+  distance: ExerciseDistanceUnit;
 }
 
 function roundedText(value: number, decimals: number): string {
@@ -223,6 +225,7 @@ export function draftExercisesReducer(
           exerciseName: action.exercise.name,
           exerciseCategory: action.exercise.category,
           exerciseModality: action.exercise.modality ?? null,
+          ownDistanceUnit: ownDistanceUnit(action.exercise),
           loadConvention: action.exercise.load_convention ?? null,
           bodyweightPercentage: action.exercise.bodyweight_percentage ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
@@ -278,9 +281,19 @@ export function draftExercisesReducer(
             action.exercise.modality,
             action.exercise.category
           );
+        // Kept distances are text in the old exercise's unit: with another
+        // unit the same number would be another distance, so they are cleared.
+        const distanceUnitChanged =
+          (exercise.ownDistanceUnit ?? null) !==
+          ownDistanceUnit(action.exercise);
         const sets =
           action.preserveSets && exercise.sets.length > 0 && modalityUnchanged
-            ? exercise.sets
+            ? distanceUnitChanged
+              ? exercise.sets.map(({ unitOrigin: _origin, ...set }) => ({
+                  ...set,
+                  distance: '',
+                }))
+              : exercise.sets
             : [
                 {
                   clientId: action.setClientId,
@@ -298,6 +311,7 @@ export function draftExercisesReducer(
           exerciseName: action.exercise.name,
           exerciseCategory: action.exercise.category,
           exerciseModality: action.exercise.modality ?? null,
+          ownDistanceUnit: ownDistanceUnit(action.exercise),
           loadConvention: action.exercise.load_convention ?? null,
           bodyweightPercentage: action.exercise.bodyweight_percentage ?? null,
           exerciseEquipment: action.exercise.equipment ?? null,
@@ -481,7 +495,12 @@ export function draftExercisesReducer(
             ? { distanceUnit: to.distance }
             : {}),
           sets: exercise.sets.map((set) =>
-            switchSetUnits(set, modality, from, to)
+            switchSetUnits(
+              set,
+              modality,
+              { ...from, distance: exercise.ownDistanceUnit ?? from.distance },
+              { ...to, distance: exercise.ownDistanceUnit ?? to.distance }
+            )
           ),
         };
       });

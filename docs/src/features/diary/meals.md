@@ -8,6 +8,7 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 
 | Button | What it does |
 | --- | --- |
+| **Select** | Shows checkboxes beside diary entries. In the mobile app, press and hold a row to start selecting |
 | <img src="/icons/utensils.svg" width="20" height="20" alt="Fork and knife"> | Opens the food search for this meal. Its tooltip is **Add Food to**, and the dialog is titled **Add Food to Breakfast** |
 | <img src="/icons/clock.svg" width="20" height="20" alt="Clock"> | Sets the time of the entries. Shown only when the meal has an entry |
 | <img src="/icons/clipboard-copy.svg" width="20" height="20" alt="Clipboard"> | **Copy meal to date** copies this meal to a date and meal type you choose |
@@ -18,6 +19,20 @@ Each meal has its own card on the Diary: the foods you logged in it, their times
 The title shows `from 07:30` when the meal has a start time, then the calories against the meal's target.
 
 The fork and knife opens the food search for that meal. Both steps, and every option in them, are on the [Adding Food](/features/diary/adding-food) page.
+
+## Copy, move or delete selected entries
+
+**Select** the rows you want. A logged meal counts as one row and includes all its ingredients.
+
+| Action | What it does |
+| --- | --- |
+| **Copy** | Adds the checked rows to the date and meal you choose. The originals stay in place |
+| **Now** | Sets the date to today and the eaten time to the current time. Check the suggested meal before pressing **Copy** |
+| **Move** | Changes the date or meal and keeps the original eaten times |
+| **Delete** | Shows the number of rows before you confirm. To undo a mistaken copy, select the new rows on the destination day |
+| **Cancel** | Leaves selection mode without changing the diary |
+
+Each successful copy clears the selection. To log more of yesterday’s breakfast later, select another set of rows and use **Now** again.
 
 ## Set the time for the meal
 
@@ -55,7 +70,7 @@ If the reply goes missing, try copying the same meal again in the same app sessi
 | **Retry original copy** | Retries the full selection with its original time setting. If it already saved, you see the previous result without adding food again |
 | **Start new copy** | Copies your current selection. This can add another serving |
 
-After a page reload or an app restart, check the diary before copying again. If you see **Server update required**, update your server to v1.14.1 or later. No meals were sent for copying.
+After a page reload or an app restart, check the diary before copying again. If you see **Server update required**, nothing was sent. Whole meals need server v1.14.1 or later. Selected rows need a server that supports copying individual entries.
 
 ## One entry
 
@@ -120,6 +135,18 @@ A recipe with steps has **Start cooking** next to its steps (in the app on the m
 Open the list from **Library → Shopping list** in the app or **Shopping list** in the web meals library. Tick lines as you shop; ticked lines move to **In the basket**, and **Clear ticked** removes them. **Clear list** empties it. In the app the list stays readable without a connection, showing the copy last loaded. The list is yours alone: it is never shared with family members, and a list holds at most 500 lines.
 
 Recipes imported from Mealie arrive with their steps, prep and cook times, tags and categories, and source link filled in.
+
+### Meal planner
+
+The meal plans area has two tabs. **Planner** plans real days, as far ahead as you like; **Repeating** holds the weekly repeating plans, which work as before.
+
+In the planner you see a week at a time (it starts on the first day of the week from your settings) and can go back or forward a week, or jump to any date on the web. Add a saved meal or a food with its amount to a day's breakfast, lunch, dinner or any of your meal types, or, on the web, a short note such as "Eating out". On the web, **Add to plan** on a saved meal plans it on a day you choose. Each day shows the energy planned against that day's goal.
+
+Planning logs nothing. Choose **Log** on a line, or **Log day**, to add the planned meals and foods to your diary on that day; each line can be logged only once and shows a tick after. Notes are never logged.
+
+- **Copy last week** copies the previous week's lines into the week on screen, as plans again, not logged.
+- **Fill from a repeating plan** adds each weekday's meals from one of your repeating plans to the week on screen.
+- **Add week to shopping list** adds the ingredients of the week's planned meals, at the amounts planned, and the planned foods to your [shopping list](#shopping-list).
 
 ### Importing a recipe from a link, text or a photo
 

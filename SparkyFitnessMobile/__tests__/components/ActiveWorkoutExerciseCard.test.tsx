@@ -396,7 +396,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         exercise: withModality('duration_distance'),
       });
       expect(utils.queryByText('Sec')).toBeNull();
-      expect(utils.getByText('Duration (min)')).toBeTruthy();
+      expect(utils.getByText('Duration (m:ss)')).toBeTruthy();
       expect(utils.getByText('Distance (km)')).toBeTruthy();
       expect(utils.queryByLabelText('Add set to Bench Press')).toBeNull();
     });
@@ -418,7 +418,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         },
       });
       expect(utils.getByText('Sec')).toBeTruthy();
-      expect(utils.queryByText('Duration (min)')).toBeNull();
+      expect(utils.queryByText('Duration (m:ss)')).toBeNull();
       expect(utils.queryByText('Km')).toBeNull();
     });
 
@@ -480,14 +480,14 @@ describe('ActiveWorkoutExerciseCard', () => {
         cardioFormEnabled: false,
       });
       expect(utils.getByText('Sec')).toBeTruthy();
-      expect(utils.queryByText('Duration (min)')).toBeNull();
+      expect(utils.queryByText('Duration (m:ss)')).toBeNull();
     });
 
     it('derives from the snapshot category when modality is absent (old server)', () => {
       const utils = renderCard(true, {
         exercise: withModality(null, 'Cardio'),
       });
-      expect(utils.getByText('Duration (min)')).toBeTruthy();
+      expect(utils.getByText('Duration (m:ss)')).toBeTruthy();
     });
 
     it('reports cardio form focus through onActivateSet with translated keys', () => {
@@ -498,7 +498,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         setRenderKeys: { '101': 'rk-101' },
       });
       fireEvent(
-        utils.getByLabelText('Duration in minutes for Bench Press'),
+        utils.getByLabelText('Duration in minutes and seconds for Bench Press'),
         'focus'
       );
       expect(onActivateSet).toHaveBeenCalledWith('rk-101', 'duration');

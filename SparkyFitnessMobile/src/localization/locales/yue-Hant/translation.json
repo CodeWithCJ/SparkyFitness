@@ -1950,7 +1950,6 @@
       "exercise": "動作",
       "workoutPreset": "訓練預設",
       "exerciseRoutine": "動作流程",
-      "browse": "瀏覽",
       "foods": "食材",
       "meals": "餐膳",
       "mealPlans": "餐謄計劃",
@@ -6419,14 +6418,9 @@
     "numberOfBabies": "BB 數量"
   },
   "foodEntryCopy": {
-    "success": "餐膳已複製",
     "failed": "複製餐膳失敗",
     "foodSuccess": "食物已複製",
     "foodFailed": "複製食物失敗",
-    "successDays_other": "餐已複製到 {{count}} 日",
-    "failedDaysList": "未複製：{{days}}",
-    "confirmedDays_other": "已確認 {{count}} 日中的 {{copied}} 日",
-    "checkDays": "重試前請檢查日記：{{days}}",
     "jumpTitle": "去 {{day}}？",
     "jumpMessage": "打開你複製到嗰日，或者留喺度複製其他嘢.",
     "jumpStay": "留喺度",
@@ -8659,7 +8653,6 @@
     "energyOutOfFive": "能量 {{value}}/5",
     "focusOutOfFive": "專注度 {{value}}/5",
     "reminderOfferTitle": "每日提您？",
-    "reminderOfferBody": "每晚提您打卡。時間可以喺「設定 → App 設定 → 通知」改或者加多幾個.",
     "reminderOfferAccept": "提我"
   },
   "customNutrients": {
@@ -14393,12 +14386,9 @@
     "now": "用目前時間",
     "times": "保留原本時間",
     "warning": "原本嗰次複製可能已經儲存咗。可以安全咁重試，或者用而家嘅選擇開一份新複製。新複製會再加一份份量.",
-    "legacyTitle": "偵測到較舊嘅伺服器",
-    "legacy": "呢個伺服器可能只複製到你選擇嘅一部分。重試可能會加多咗重複項目。再複製之前，先睇一睇日誌.",
     "all": "全部餐次",
     "retry": "重試原本嗰次複製",
     "new": "開新嘅複製",
-    "continue": "繼續",
     "replayed": "已經儲存咗，冇再加到新項目.",
     "result": "已複製 {{copied}} · 略過 {{skipped}} 個空白",
     "uncertain": "睇一睇你嘅日誌，或者重試原本嗰次複製."

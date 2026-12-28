@@ -147,11 +147,13 @@ export const loadExistingCustomMeasurements = async (
 
 export const saveCheckInMeasurements = async (
   payload: UpdateCheckInMeasurementsRequest
-): Promise<void> => {
-  await apiCall('/measurements/check-in', {
+): Promise<CheckInMeasurementsResponse | null> => {
+  const response = await apiCall('/measurements/check-in', {
     method: 'POST',
     body: payload,
   });
+  // Older servers can acknowledge a write without returning a complete row.
+  return checkInMeasurementsResponseSchema.safeParse(response).data ?? null;
 };
 
 export const saveCustomMeasurement = async (

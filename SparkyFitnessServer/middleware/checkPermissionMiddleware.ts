@@ -1,5 +1,8 @@
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import { log } from '../config/logging.js';
+
+const WATER_ROUTE = /(^|\/)measurements\/water-intake(-range)?(\/|$)/;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const checkPermissionMiddleware = (permissionType: any) => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -47,22 +50,22 @@ const checkPermissionMiddleware = (permissionType: any) => {
 
     try {
       let resolvedPermission = permissionType;
-      const urlPath = req.originalUrl
-        ? req.originalUrl.split('?')[0]
-        : req.path || '';
+      // Express matches routes without regard to case, so compare in lower case.
+      const routePath = `${req.baseUrl ?? ''}${req.path ?? ''}`.toLowerCase();
       if (permissionType === 'diary') {
         if (req.method === 'GET') {
           resolvedPermission = 'diary_read';
         }
       } else if (permissionType === 'checkin') {
-        // Inspect the route pathname rather than originalUrl with query string,
-        // so query text like ?x=/water-intake cannot select the weaker water tier.
-        if (urlPath.includes('/water-intake')) {
-          resolvedPermission = 'water';
+        // Water logs are diary data served from the measurement routes.
+        if (WATER_ROUTE.test(routePath)) {
+          // Express answers HEAD with the GET handler, so it is a read too.
+          resolvedPermission =
+            req.method === 'GET' || req.method === 'HEAD' ? 'water' : 'diary';
         } else if (
           req.method === 'GET' &&
-          !urlPath.includes('/check-in-photos') &&
-          !urlPath.includes('/photos')
+          !routePath.includes('/check-in-photos') &&
+          !routePath.includes('/photos')
         ) {
           resolvedPermission = 'checkin_read';
         }
