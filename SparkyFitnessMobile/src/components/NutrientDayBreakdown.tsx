@@ -71,13 +71,13 @@ const NutrientDayBreakdown: React.FC<NutrientDayBreakdownProps> = ({
           testID="nutrient-day-total"
         >
           {formatNutrientAmount(consumed)} {unit}
-          {goal !== undefined ? (
+          {goal !== undefined && goal > 0 ? (
             <Text className="text-text-muted text-base font-medium">
               {` / ${formatNutrientAmount(goal)} ${unit}`}
             </Text>
           ) : null}
         </Text>
-        {goal !== undefined ? (
+        {goal !== undefined && goal > 0 ? (
           <>
             <View className="h-2 rounded-full bg-progress-track overflow-hidden mt-3">
               <View

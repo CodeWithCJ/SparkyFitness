@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DashboardNutrientPicker from '../../src/components/DashboardNutrientPicker';
 import { initializeI18n } from '../../src/localization/i18n';
 import { useNutrientDisplayPreferences } from '../../src/hooks';
+import { serverConfigsQueryKey } from '../../src/hooks/queryKeys';
 import { updateNutrientDisplayPreference } from '../../src/services/api/preferencesApi';
 
 jest.mock('../../src/hooks', () => ({
@@ -24,7 +25,9 @@ jest.mock('../../src/services/api/preferencesApi', () => ({
   updateNutrientDisplayPreference: jest.fn().mockResolvedValue({}),
 }));
 
-const renderPicker = (visible: string[] | null) => {
+const SERVER = { id: 'server-1', url: 'https://sparky.test' };
+
+const renderPicker = (visible: string[] | null, withServer = true) => {
   jest.mocked(useNutrientDisplayPreferences).mockReturnValue({
     preferences: visible
       ? [
@@ -37,8 +40,15 @@ const renderPicker = (visible: string[] | null) => {
       : [],
     isLoading: false,
   } as unknown as ReturnType<typeof useNutrientDisplayPreferences>);
+  // A mutation's garbage-collection timer would hold the test run open.
+  const client = new QueryClient({
+    defaultOptions: { mutations: { gcTime: Infinity } },
+  });
+  if (withServer) {
+    client.setQueryData(serverConfigsQueryKey, { activeConfig: SERVER });
+  }
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <DashboardNutrientPicker />
     </QueryClientProvider>
   );
@@ -75,9 +85,28 @@ describe('DashboardNutrientPicker', () => {
       expect(updateNutrientDisplayPreference).toHaveBeenCalledWith(
         'summary',
         'mobile',
-        ['calories', 'protein', 'salt_g']
+        ['calories', 'protein', 'salt_g'],
+        SERVER
       )
     );
+  });
+
+  it('builds a second press on the first, before the screen has redrawn', async () => {
+    renderPicker(['calories', 'protein']);
+    fireEvent(nutrientSwitch('sodium'), 'valueChange', true);
+    fireEvent(nutrientSwitch('salt_g'), 'valueChange', true);
+    await waitFor(() =>
+      expect(updateNutrientDisplayPreference).toHaveBeenCalledTimes(2)
+    );
+    expect(
+      jest.mocked(updateNutrientDisplayPreference).mock.calls[1]?.[2]
+    ).toEqual(['calories', 'protein', 'sodium', 'salt_g']);
+  });
+
+  it('saves nothing when the server on screen is not known', () => {
+    renderPicker(['calories', 'protein'], false);
+    fireEvent(nutrientSwitch('salt_g'), 'valueChange', true);
+    expect(updateNutrientDisplayPreference).not.toHaveBeenCalled();
   });
 
   it('offers no switches while the saved list is unknown', () => {

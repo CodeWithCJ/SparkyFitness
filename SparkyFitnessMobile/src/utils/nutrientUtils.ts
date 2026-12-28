@@ -126,9 +126,11 @@ export function dayNutrient(
   if (!dashboardNutrientMeta(key)) return dayCustomNutrient(summary, key);
   const source = nutrientSourceField(key);
   const { consumed, goal } = dayStandardNutrient(summary, source.key);
+  // A goal that converts to nothing (1 mg of sodium is 0 g of salt) is no goal.
+  const shownGoal = goal === undefined ? undefined : source.toDisplay(goal);
   return {
     consumed: source.toDisplay(consumed),
-    goal: goal === undefined ? undefined : source.toDisplay(goal),
+    goal: shownGoal !== undefined && shownGoal > 0 ? shownGoal : undefined,
   };
 }
 
