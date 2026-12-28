@@ -203,6 +203,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const [owner, setOwner] = useState<WritebackAccount | null>();
   const initialization = useRef(0);
   const readEdits = useRef(0);
+  // Changes since the latest reload began. An older snapshot may still
+  // recover a failed save for one metric while another has been edited.
+  const writebackEdits = useRef<Record<string, boolean>>({});
   const [readsReady, setReadsReady] = useState(false);
   const rangeEdits = useRef(0);
   const writing = useRef(false);
@@ -223,6 +226,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const [writebackStates, setWritebackStates] = useState<
     Record<string, boolean>
   >({});
+  const publishWriteback = (changes: Record<string, boolean>) => {
+    Object.assign(writebackEdits.current, changes);
+    setWritebackStates((prev) => ({ ...prev, ...changes }));
+  };
   const rangeOwner = useRef<WritebackAccount | null>(null);
   const dateRangeSheetRef = useRef<DateRangeSheetRef>(null);
   const syncChoiceSheetRef = useRef<ActionSheetRef>(null);
@@ -280,6 +287,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     const request = ++initialization.current;
     setReadsReady(false);
     const reads = readEdits.current;
+    writebackEdits.current = {};
     const range = rangeEdits.current;
     const resolving = writebackAccount();
     const initialized = await initHealthConnect();
@@ -325,7 +333,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (request !== initialization.current || (account && !account.current()))
       return;
     setOwner(account);
-    setWritebackStates(newWritebackStates);
+    setWritebackStates({ ...newWritebackStates, ...writebackEdits.current });
 
     if (Platform.OS === 'ios') {
       // Refresh on focus: a server updated while the app was open must clear
@@ -360,7 +368,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       readsLoaded &&
       (!account || account.current()) &&
       request === initialization.current &&
-      reads === readEdits.current
+      reads === readEdits.current &&
+      !writing.current &&
+      Object.keys(writebackEdits.current).length === 0
     ) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
@@ -612,8 +622,11 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       }
     };
     if (!newValue) {
-      setWritebackStates((prev) => ({ ...prev, [metric.id]: false }));
-      await persist(false);
+      const request = initialization.current;
+      publishWriteback({ [metric.id]: false });
+      // A focus reload can also start while the opt-out is being saved.
+      if ((await persist(false)) && request !== initialization.current)
+        publishWriteback({ [metric.id]: false });
       return;
     }
     // Do not publish an opt-in to background sync until the native
@@ -649,7 +662,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
         addLog(`Writeback permission denied: ${metric.id}.`, 'WARNING');
       } else if (await persist(true)) {
-        setWritebackStates((prev) => ({ ...prev, [metric.id]: true }));
+        publishWriteback({ [metric.id]: true });
         if (
           Platform.OS === 'android' &&
           metric.extraPermissions?.some(
@@ -760,7 +773,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         if (range === null && expected.current()) {
           try {
             const states = await readWritebackStates(expected);
-            if (expected.current()) setWritebackStates(states);
+            if (expected.current()) publishWriteback(states);
           } catch {
             if (expected.current()) setOwner(null);
           }

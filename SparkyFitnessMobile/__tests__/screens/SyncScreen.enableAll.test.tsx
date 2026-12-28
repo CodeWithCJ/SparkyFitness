@@ -325,6 +325,45 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(panel().writebackStates.weight).toBe(true);
   });
 
+  test('a delayed reload recovers a failed opt-out without undoing a later opt-in', async () => {
+    const panel = () => screen.UNSAFE_getByType(HealthDataWriteback).props;
+    const weight = WRITEBACK_METRICS.find((metric) => metric.id === 'weight')!;
+    const nutrition = WRITEBACK_METRICS.find(
+      (metric) => metric.id === 'nutrition'
+    )!;
+    expect(panel().writebackStates.nutrition).toBe(true);
+    jest.mocked(refreshEnabledMetricPermissions).mockClear();
+
+    // Storage rejected the opt-out. Hold its recovery read until Weight
+    // has been granted and persisted, then return the pre-edit value.
+    let finish!: (enabled: boolean) => void;
+    mockLoadPreference.mockImplementation(async (key: string) =>
+      key === weight.preferenceKey
+        ? new Promise<boolean>((resolve) => {
+            finish = resolve;
+          })
+        : key === nutrition.preferenceKey
+    );
+    mockSavePreference.mockRejectedValueOnce(new Error('storage busy'));
+    await act(async () => panel().handleToggleWriteback(nutrition, false));
+    expect(panel().writebackStates.nutrition).toBe(false);
+    expect(finish).toBeDefined();
+    mockRequestGranted.mockResolvedValueOnce([weight.permission]);
+    await act(async () => panel().handleToggleWriteback(weight, true));
+    expect(mockSavePreference).toHaveBeenCalledWith(weight.preferenceKey, true);
+    expect(panel().writebackStates.weight).toBe(true);
+    mockLoadPreference.mockResolvedValue(false);
+    await act(async () => finish(false));
+    expect(panel().writebackStates).toMatchObject({
+      weight: true,
+      nutrition: true,
+    });
+    expect(refreshEnabledMetricPermissions).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ weight: false })
+    );
+  });
+
   test('only local storage blocks read controls, even if identity stays pending', async () => {
     let finishLocal!: (value: boolean) => void;
     const weight = new Promise<boolean>((resolve) => {
