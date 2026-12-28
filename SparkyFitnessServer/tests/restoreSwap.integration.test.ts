@@ -675,6 +675,56 @@ describe.skipIf(!runnable)('restore by staging and swap (PostgreSQL)', () => {
     }
   }, 120_000);
 
+  it('moves the uploads when the swap committed but its acknowledgment failed', async () => {
+    await resetLive();
+    // The first COMMIT the restore sends is the swap's: it takes effect, and
+    // the restore hears a failure, as when the acknowledgment is lost.
+    const query = pg.Client.prototype.query;
+    let failed = false;
+    const spy = vi
+      .spyOn(pg.Client.prototype, 'query')
+      .mockImplementation(async function (
+        this: pg.Client,
+        ...args: Parameters<pg.Client['query']>
+      ) {
+        const result = await Reflect.apply(query, this, args);
+        if (!failed && args[0] === 'COMMIT') {
+          failed = true;
+          throw new Error('Connection terminated unexpectedly');
+        }
+        return result;
+      } as typeof query);
+    let result: Awaited<ReturnType<typeof backupService.performRestore>>;
+    try {
+      result = await backupService.performRestore(
+        archive(
+          'swap-unacknowledged.tar.gz',
+          dump(
+            "CREATE TABLE t (v text);\nINSERT INTO t VALUES ('restored');\n"
+          ),
+          { 'food_images/new.jpg': 'new' }
+        )
+      );
+    } finally {
+      spy.mockRestore();
+    }
+
+    try {
+      expect(failed).toBe(true);
+      expect(result).toEqual({ success: true });
+      expect(await liveRows()).toEqual(['restored']);
+      expect(fs.readdirSync(path.join(uploads, 'food_images'))).toEqual([
+        'new.jpg',
+      ]);
+    } finally {
+      for (const name of await databases()) {
+        if (name.startsWith(`${DB_NAME}_pre_restore_`)) {
+          await admin.query(`DROP DATABASE ${name}`);
+        }
+      }
+    }
+  }, 120_000);
+
   it('refuses while another restore holds the lock, touching nothing', async () => {
     await resetLive();
     const holder = new pg.Client({ ...target, database: 'postgres' });

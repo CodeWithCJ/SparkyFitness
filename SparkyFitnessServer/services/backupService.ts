@@ -1576,7 +1576,23 @@ async function restoreHoldingLock(
         `COMMENT ON DATABASE ${client.escapeIdentifier(stagingDb!)} IS ${client.escapeLiteral(committedComment)}`
       );
       log('warn', `Swapping the restored database in as ${dbName}...`);
-      await swapDatabases(client, dbName, stagingDb!, retiredDb!);
+      try {
+        await swapDatabases(client, dbName, stagingDb!, retiredDb!);
+      } catch (error) {
+        // The renames can commit although the acknowledgment never came,
+        // and then the uploads must follow.
+        const swapped = await carriesComment(dbName, committedComment);
+        if (swapped === false) throw error;
+        if (swapped === undefined) {
+          const kept = uploadsStaging;
+          uploadsStaging = undefined;
+          throw new Error(
+            `Swapping in the restored database failed, and whether it was swapped in could not be checked. If the database comment reads "${committedComment}", it was: the server then finishes the restore on its own. Otherwise it was not, and the restored uploads in ${kept} can be deleted.`,
+            { cause: error }
+          );
+        }
+        log('warn', 'The swap failed after it was committed:', error);
+      }
       stagingDb = undefined;
       log(
         'info',
