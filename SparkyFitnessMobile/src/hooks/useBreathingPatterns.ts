@@ -3,6 +3,7 @@ import { accountGeneration } from '../offline/accountGeneration';
 import type {
   BreathingPatternResponse,
   BreathingPatternsResponse,
+  SaveBreathingPatternBody,
 } from '@workspace/shared';
 import {
   deleteBreathingPattern,
@@ -55,10 +56,17 @@ export function useBreathingPatterns({ enabled }: { enabled: boolean }) {
     onSuccess: refresh,
   });
 
+  /** The saved pattern, or null when another account took over meanwhile. */
+  const savePattern = async (body: SaveBreathingPatternBody) => {
+    const startedUnder = accountGeneration();
+    const saved = await saveMutation.mutateAsync(body);
+    return startedUnder === accountGeneration() ? saved : null;
+  };
+
   return {
     patterns: query.data?.patterns ?? [],
     canSave: query.isSuccess,
-    savePattern: saveMutation.mutateAsync,
+    savePattern,
     deletePattern: deleteMutation.mutateAsync,
     isSaving: saveMutation.isPending,
   };

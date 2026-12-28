@@ -184,7 +184,8 @@ export const BreathworkModal: React.FC<BreathworkModalProps> = ({
         name: customName.trim(),
         ...customTiming,
       });
-      setChoice(saved.id);
+      // Null: another account took over while it saved, so it is not theirs.
+      if (saved) setChoice(saved.id);
     } catch {
       showError();
     }
