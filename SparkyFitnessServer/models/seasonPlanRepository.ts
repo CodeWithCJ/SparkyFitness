@@ -5,10 +5,12 @@ import type {
   PlannedSeason,
   SeasonBlock,
   SeasonBlockResponse,
+  UpsertRunGoalsBody,
   UpsertRunProgramBody,
 } from '@workspace/shared';
 import { customProgramId } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import { upsertRunGoalsWith } from './runGoalRepository.js';
 import { lockTrainingInTransaction } from '../utils/trainingLocks.js';
 import {
   createCustomRunProgramWith,
@@ -142,16 +144,21 @@ async function insertBlocks(
   }
 }
 
-/** Saves a season in place of the one there is. */
+/**
+ * Saves a season in place of the one there is, and the race goals that go
+ * with it in the same transaction: both are saved or neither.
+ */
 export async function replaceSeason(
   userId: string,
-  season: Parameters<typeof insertBlocks>[2]
+  season: Parameters<typeof insertBlocks>[2],
+  goals?: UpsertRunGoalsBody
 ): Promise<void> {
   await inTransaction(userId, async (client) => {
     await client.query('DELETE FROM training_blocks WHERE user_id = $1', [
       userId,
     ]);
     await insertBlocks(client, userId, season);
+    if (goals) await upsertRunGoalsWith(client, userId, goals);
   });
 }
 
@@ -239,7 +246,10 @@ export async function startBlock(
   programFor: (
     block: SeasonBlockResponse,
     season: PlannedSeason
-  ) => BlockProgram
+  ) => BlockProgram,
+  // Run before the lock is let go, so a start that follows waits for it: what
+  // the block sets besides the program is never overwritten by an earlier one.
+  whileStarted?: (block: SeasonBlockResponse) => Promise<void>
 ): Promise<SeasonBlockResponse | null> {
   return inTransaction(userId, async (client) => {
     // The lock every other change to the run program takes, so none of them
@@ -270,7 +280,13 @@ export async function startBlock(
         WHERE user_id = $1 AND id = $2`,
       [userId, id, programId]
     );
-    return { ...block, status: 'started', started_program_id: programId };
+    const started: SeasonBlockResponse = {
+      ...block,
+      status: 'started',
+      started_program_id: programId,
+    };
+    await whileStarted?.(started);
+    return started;
   });
 }
 

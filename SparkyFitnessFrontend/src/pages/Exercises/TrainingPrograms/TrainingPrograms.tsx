@@ -165,22 +165,26 @@ const TrainingPrograms = () => {
                   save.mutate(setPositionBody(program, next))
                 }
               />
-              <SeasonPlanCard program={program} today={today} />
-              <div className="pt-2">
-                <h2 className="text-lg font-semibold">
-                  {t('trainingPrograms.page.allPrograms', 'All programs')}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    'trainingPrograms.page.browseIntro',
-                    'Browsing a program below never changes the one you are following.'
-                  )}
-                </p>
-              </div>
             </>
-          ) : (
-            <SeasonPlanCard program={null} today={today} />
-          )}
+          ) : null}
+          {/* One card at one place, so starting the first block keeps it. */}
+          <SeasonPlanCard
+            program={program && status ? program : null}
+            today={today}
+          />
+          {program && status ? (
+            <div className="pt-2">
+              <h2 className="text-lg font-semibold">
+                {t('trainingPrograms.page.allPrograms', 'All programs')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'trainingPrograms.page.browseIntro',
+                  'Browsing a program below never changes the one you are following.'
+                )}
+              </p>
+            </div>
+          ) : null}
           <TrainingProgramPicker
             storedProgramId={program?.program_id ?? null}
             customPrograms={customPrograms}

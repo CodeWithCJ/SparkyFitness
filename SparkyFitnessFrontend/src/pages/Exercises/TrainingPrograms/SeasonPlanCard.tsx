@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  arrangeSeason,
   seasonBlocksInput,
   seasonEditFrom,
   seasonStatus,
   seasonToEdit,
+  seasonToRepair,
   type RunProgramResponse,
   type SeasonBlock,
   type SeasonBlockResponse,
@@ -116,8 +116,8 @@ const SeasonPlanCard = ({ program, today }: SeasonPlanCardProps) => {
     season,
     seasonEditFrom(statusOf, today)
   );
-  // Null when the race is too close for what is left.
-  const editable = over || !next ? null : arrangeSeason(drafts, frame);
+  // Blocks that no longer fit before the race can still be removed or replaced.
+  const editable = over || !next ? null : seasonToRepair(drafts, frame);
   const blockName = (block: SeasonBlockResponse) =>
     block.program_id
       ? programName(t, block.program_id)

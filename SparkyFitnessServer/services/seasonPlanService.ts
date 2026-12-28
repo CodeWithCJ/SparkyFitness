@@ -25,7 +25,7 @@ import {
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
 import { getLatestFitnessTest } from '../models/fitnessTestRepository.js';
-import { getRunGoals, upsertRunGoals } from '../models/runGoalRepository.js';
+import { getRunGoals } from '../models/runGoalRepository.js';
 import {
   deleteSeason,
   getRotatingPlans,
@@ -150,19 +150,23 @@ async function createSeasonPlan(
 ): Promise<SeasonPlanResponse> {
   const plan = await previewSeasonPlan(userId, body);
   if (plan.problem) throw new SeasonNotPossibleError(plan);
-  await replaceSeason(userId, {
-    distance: body.race_distance,
-    level: body.level,
-    blocks: plan.blocks,
-    liftingDays: uniqueDays(body.lifting_days ?? []),
-  });
   const goals = await getRunGoals(userId);
-  await upsertRunGoals(userId, {
-    race_date: body.race_date,
-    race_distance_km: RACE_KM[body.race_distance],
-    // The name belongs to the race on its own day.
-    ...(goals?.race_date !== body.race_date && { race_name: null }),
-  });
+  // The season and the race it leads to are saved together.
+  await replaceSeason(
+    userId,
+    {
+      distance: body.race_distance,
+      level: body.level,
+      blocks: plan.blocks,
+      liftingDays: uniqueDays(body.lifting_days ?? []),
+    },
+    {
+      race_date: body.race_date,
+      race_distance_km: RACE_KM[body.race_distance],
+      // The name belongs to the race on its own day.
+      ...(goals?.race_date !== body.race_date && { race_name: null }),
+    }
+  );
   return getSeasonPlan(userId);
 }
 
@@ -324,15 +328,22 @@ async function startSeasonBlock(
   const season = await getSeason(userId);
   if (!season || season.race_date < today) throw new SeasonBlockChangedError();
   const test = await getLatestFitnessTest(userId);
-  const block = await startBlock(userId, id, (waiting, stored) =>
-    programFor(waiting, stored, {
-      today,
-      titles: body.titles,
-      fiveKSeconds: test?.paces.equivalent5kSeconds ?? null,
-    })
+  let lifting: StartSeasonBlockResponse['lifting'] = 'unchanged';
+  const block = await startBlock(
+    userId,
+    id,
+    (waiting, stored) =>
+      programFor(waiting, stored, {
+        today,
+        titles: body.titles,
+        fiveKSeconds: test?.paces.equivalent5kSeconds ?? null,
+      }),
+    // Still inside the start, so a later start sets its days after these.
+    async (started) => {
+      lifting = await applyLiftingDays(userId, started.lifting_days, today);
+    }
   );
   if (!block) throw new SeasonBlockChangedError();
-  const lifting = await applyLiftingDays(userId, block.lifting_days, today);
   return { ...(await getSeasonPlan(userId)), lifting };
 }
 

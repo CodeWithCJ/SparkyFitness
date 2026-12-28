@@ -376,6 +376,38 @@ export function arrangeSeason(
   });
 }
 
+/**
+ * The blocks to edit: arranged to fit, or as they are stored when they no
+ * longer fit before the race, so that removing or replacing one can repair
+ * the season.
+ */
+export function seasonToRepair(
+  drafts: readonly SeasonBlockDraft[],
+  frame: SeasonFrame
+): SeasonBlock[] {
+  return (
+    arrangeSeason(drafts, frame) ??
+    drafts.map((draft) => {
+      const isRace = draft.programId === null;
+      const days = blockDays(draft);
+      return {
+        kind: isRace ? 'race' : 'program',
+        programId: draft.programId,
+        startDay: draft.startDay,
+        endDay: isRace ? frame.raceDay : addDays(draft.startDay, days - 1),
+        weeks: isRace
+          ? Math.max(
+              0,
+              Math.floor((daysBetween(draft.startDay, frame.raceDay) + 1) / 7)
+            )
+          : days / 7,
+        runDays: [...draft.runDays],
+        ...(draft.liftingDays && { liftingDays: [...draft.liftingDays] }),
+      };
+    })
+  );
+}
+
 /** The first and last day a block can be moved to with every block still fitting. */
 export function seasonStartRange(
   blocks: readonly SeasonBlockDraft[],

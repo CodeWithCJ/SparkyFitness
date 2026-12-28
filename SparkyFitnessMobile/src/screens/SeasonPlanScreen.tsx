@@ -4,10 +4,10 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import {
-  arrangeSeason,
   seasonBlocksInput,
   seasonEditFrom,
   seasonToEdit,
+  seasonToRepair,
   type PlannedSeason,
   type SeasonBlock,
   type SeasonBlockResponse,
@@ -44,9 +44,23 @@ const SeasonPlanScreen: React.FC<Props> = () => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const today = useAccountToday();
-  const { program, loaded } = useRunProgram();
-  const { plan, isError, refetch, create, remove, change, start, skip } =
-    useSeasonPlan();
+  const {
+    program,
+    loaded,
+    isError: programFailed,
+    refetch: refetchProgram,
+  } = useRunProgram();
+  const {
+    plan,
+    isError: planFailed,
+    refetch,
+    create,
+    remove,
+    change,
+    start,
+    skip,
+  } = useSeasonPlan();
+  const isError = planFailed || programFailed;
   const [planning, setPlanning] = useState(false);
   /** The blocks still to come, while they are being changed. */
   const [edits, setEditing] = useState<{
@@ -151,8 +165,9 @@ const SeasonPlanScreen: React.FC<Props> = () => {
       season,
       seasonEditFrom(status, today)
     );
-    // Null when the race is too close for what is left.
-    const editable = over || !next ? null : arrangeSeason(drafts, frame);
+    // Blocks that no longer fit before the race can still be removed or
+    // replaced.
+    const editable = over || !next ? null : seasonToRepair(drafts, frame);
     const waiting = season.blocks
       .filter((b) => b.status === 'waiting')
       .map((b) => b.id);
@@ -373,7 +388,13 @@ const SeasonPlanScreen: React.FC<Props> = () => {
             defaultValue: 'Could not load your season plan.',
           })}
         </Text>
-        <Button variant="outline" onPress={() => void refetch()}>
+        <Button
+          variant="outline"
+          onPress={() => {
+            void refetch();
+            void refetchProgram();
+          }}
+        >
           {t('common.retry', { defaultValue: 'Retry' })}
         </Button>
       </View>

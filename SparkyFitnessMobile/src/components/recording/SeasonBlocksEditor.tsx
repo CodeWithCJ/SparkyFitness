@@ -85,8 +85,12 @@ const SeasonBlocksEditor: React.FC<Props> = ({
           <Text className="text-text-secondary text-sm">
             {t('runPrograms.season.gap', {
               start: formatDayLabel(from),
-              weeks: formatLocalizedNumber(weeks),
-              defaultValue: 'Nothing planned from {{start}} · {{weeks}} weeks',
+              count: weeks,
+              formattedCount: formatLocalizedNumber(weeks),
+              defaultValue_one:
+                'Nothing planned from {{start}} · {{formattedCount}} week',
+              defaultValue_other:
+                'Nothing planned from {{start}} · {{formattedCount}} weeks',
             })}
           </Text>
         ) : null}

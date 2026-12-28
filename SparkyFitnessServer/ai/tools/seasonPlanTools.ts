@@ -44,14 +44,27 @@ const blockLine = (block: SeasonBlock): string =>
     block.liftingDays?.length ? `, lifts on ${dayList(block.liftingDays)}` : ''
   }`;
 
-function describePreview(plan: SeasonPlan): string {
+/**
+ * A block without lifting days of its own takes the season's when it is saved,
+ * so the preview shows those.
+ */
+function describePreview(
+  plan: SeasonPlan,
+  liftingDays: readonly number[] = []
+): string {
+  const inherited = [...new Set(liftingDays)].sort((a, b) => a - b);
   if (plan.problem === 'tooFewDays') {
     return 'Not possible: at least two days to run are needed.';
   }
   if (plan.problem === 'tooShort') {
     return `Not enough time: ${plan.weeksLeft} whole weeks are left and at least ${plan.minWeeks} are needed. The earliest race day is ${plan.earliestRaceDay}.`;
   }
-  return ['Blocks, first to last:', ...plan.blocks.map(blockLine)].join('\n');
+  return [
+    'Blocks, first to last:',
+    ...plan.blocks.map((block) =>
+      blockLine({ ...block, liftingDays: block.liftingDays ?? inherited })
+    ),
+  ].join('\n');
 }
 
 async function describeSeason(
@@ -187,7 +200,7 @@ Ask how much they run now rather than guessing the level, and never argue for a 
             args.action === 'preview_season_plan' ||
             args.confirmed !== true
           ) {
-            return `${describePreview(await previewSeasonPlan(userId, body))}\nNothing was saved.`;
+            return `${describePreview(await previewSeasonPlan(userId, body), body.lifting_days)}\nNothing was saved.`;
           }
           return formatConfirmation(
             `Season planned.\n${await describeSeason(

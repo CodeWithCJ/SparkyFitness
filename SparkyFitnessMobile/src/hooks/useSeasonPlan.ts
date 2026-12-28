@@ -11,6 +11,7 @@ import {
   skipSeasonBlock,
   startSeasonBlock,
 } from '../services/api/seasonPlanApi';
+import { accountGeneration } from '../offline/accountGeneration';
 import {
   customRunProgramsQueryKey,
   runGoalsQueryKey,
@@ -20,6 +21,21 @@ import {
 } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { useInvalidateWorkoutPlans } from './useWorkoutPlans';
+
+/**
+ * Runs a request and drops its answer when the account changed meanwhile, so
+ * one account's season is never put in the cache of the next.
+ */
+const underAccount =
+  <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+  async (...args: A): Promise<R> => {
+    const askedUnder = accountGeneration();
+    const answer = await call(...args);
+    if (accountGeneration() !== askedUnder) {
+      throw new Error('The account changed while the season was saving.');
+    }
+    return answer;
+  };
 
 /** The person's season plan. A server older than it has none to show. */
 export function useSeasonPlan() {
@@ -59,14 +75,28 @@ export function useSeasonPlan() {
     plan: query.data ?? null,
     isError: query.isError,
     refetch: query.refetch,
-    create: useMutation({ mutationFn: createSeasonPlan, ...options }),
-    remove: useMutation({ mutationFn: deleteSeasonPlan, ...options }),
-    change: useMutation({ mutationFn: changeSeasonBlocks, ...options }),
-    start: useMutation({
-      mutationFn: ({ id, ...body }: StartSeasonBlockBody & { id: string }) =>
-        startSeasonBlock(id, body),
+    create: useMutation({
+      mutationFn: underAccount(createSeasonPlan),
       ...options,
     }),
-    skip: useMutation({ mutationFn: skipSeasonBlock, ...options }),
+    remove: useMutation({
+      mutationFn: underAccount(deleteSeasonPlan),
+      ...options,
+    }),
+    change: useMutation({
+      mutationFn: underAccount(changeSeasonBlocks),
+      ...options,
+    }),
+    start: useMutation({
+      mutationFn: underAccount(
+        ({ id, ...body }: StartSeasonBlockBody & { id: string }) =>
+          startSeasonBlock(id, body)
+      ),
+      ...options,
+    }),
+    skip: useMutation({
+      mutationFn: underAccount(skipSeasonBlock),
+      ...options,
+    }),
   };
 }

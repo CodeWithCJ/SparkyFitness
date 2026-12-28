@@ -15,14 +15,12 @@ const repo = vi.hoisted(() => ({
 }));
 const mocks = vi.hoisted(() => ({
   getRunGoals: vi.fn(),
-  upsertRunGoals: vi.fn(),
   getLatestFitnessTest: vi.fn(),
   updateWorkoutPlanTemplate: vi.fn(),
 }));
 vi.mock('../models/seasonPlanRepository.js', () => repo);
 vi.mock('../models/runGoalRepository.js', () => ({
   getRunGoals: mocks.getRunGoals,
-  upsertRunGoals: mocks.upsertRunGoals,
 }));
 vi.mock('../models/fitnessTestRepository.js', () => ({
   getLatestFitnessTest: mocks.getLatestFitnessTest,
@@ -111,10 +109,13 @@ const chosen = [
 
 /** Starts the block at `index` for real, as far as its program. */
 const startAt = (index: number, stored = season) =>
-  repo.startBlock.mockImplementation(async (_user, _id, programFor) => {
-    started = programFor(stored.blocks[index], stored);
-    return stored.blocks[index];
-  });
+  repo.startBlock.mockImplementation(
+    async (_user, _id, programFor, whileStarted) => {
+      started = programFor(stored.blocks[index], stored);
+      await whileStarted?.(stored.blocks[index]);
+      return stored.blocks[index];
+    }
+  );
 let started: {
   custom?: { name: string; workouts: { title?: string }[] };
   program: Record<string, unknown>;
@@ -177,20 +178,17 @@ describe('season plan routes', () => {
           expect.objectContaining({ programId: 'zone2Base' }),
           expect.objectContaining({ kind: 'race', endDay: '2026-05-10' }),
         ],
-      })
+      }),
+      // Saved in the same transaction as the season.
+      { race_date: '2026-05-10', race_distance_km: 10, race_name: null }
     );
-    expect(mocks.upsertRunGoals).toHaveBeenCalledWith('owner', {
-      race_date: '2026-05-10',
-      race_distance_km: 10,
-      race_name: null,
-    });
     // The race already counted down to keeps its name.
     mocks.getRunGoals.mockResolvedValue({
       race_date: '2026-05-10',
       race_name: 'City',
     });
     await request(app).post('/season').send(body);
-    expect(mocks.upsertRunGoals.mock.lastCall![1]).not.toHaveProperty(
+    expect(repo.replaceSeason.mock.lastCall![2]).not.toHaveProperty(
       'race_name'
     );
   });
@@ -243,7 +241,6 @@ describe('season plan routes', () => {
       earliest_race_date: '2026-03-01',
     });
     expect(repo.replaceSeason).not.toHaveBeenCalled();
-    expect(mocks.upsertRunGoals).not.toHaveBeenCalled();
   });
 
   it('starts a program block and sets the lifting days', async () => {
@@ -381,6 +378,8 @@ describe('sparky_plan_season', () => {
     const preview = await call(create);
     expect(preview).toContain('zone2Base: 2026-01-05 to');
     expect(preview).toContain('runs on Sun, Tue, Thu');
+    // The season's lifting days show, as every block takes them when saved.
+    expect(preview).toContain('lifts on Mon, Wed');
     expect(preview).toContain('Nothing was saved');
     expect(repo.replaceSeason).not.toHaveBeenCalled();
     expect(await call({ ...create, confirmed: true })).toContain(

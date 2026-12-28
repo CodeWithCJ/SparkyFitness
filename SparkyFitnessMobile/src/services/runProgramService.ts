@@ -27,6 +27,7 @@ import {
   runProgramQueryKey,
   trainingCalendarRootQueryKey,
   seasonPlanQueryKey,
+  workoutPlansRootQueryKey,
 } from '../hooks/queryKeys';
 import {
   adjustRunProgramRunning,
@@ -167,6 +168,8 @@ export function syncAfterAssistantChange(toolCallId: string): void {
   syncedToolCalls.add(toolCallId);
   void queryClient.invalidateQueries({ queryKey: runProgramQueryKey });
   void queryClient.invalidateQueries({ queryKey: seasonPlanQueryKey });
+  // Starting a season block can change the rotating plan's training days.
+  void queryClient.invalidateQueries({ queryKey: workoutPlansRootQueryKey });
 }
 
 /** The program being used, or null when none is chosen or it is switched off. */
@@ -344,9 +347,11 @@ export function useRunProgram(): {
   /** What the last two rated workouts say about pace: ease off, move on or neither. */
   effortSuggestion: EffortSuggestion | null;
   loaded: boolean;
+  /** Whether reading it failed. */
+  isError: boolean;
   refetch: () => Promise<unknown>;
 } {
-  const { data, isSuccess, refetch } = useQuery({
+  const { data, isSuccess, isError, refetch } = useQuery({
     queryKey: runProgramQueryKey,
     queryFn: load,
     // Always re-read on opening a screen: the assistant may have changed it.
@@ -374,6 +379,7 @@ export function useRunProgram(): {
       ? suggestFromEffort(data.effort_log, data.next_index)
       : null,
     loaded: isSuccess,
+    isError,
     refetch,
   };
 }
