@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  BREATH_PHASE_MAX_SECONDS,
+  BREATHING_PATTERN_NAME_MAX,
+} from '../../mindfulness/breathPatterns.ts';
 
 export const mindfulnessSessionTypeSchema = z.enum([
   'meditation',
@@ -12,6 +16,55 @@ export const mindfulnessSessionTypeSchema = z.enum([
 ]);
 export type MindfulnessSessionType = z.infer<
   typeof mindfulnessSessionTypeSchema
+>;
+
+const breathSeconds = (min: number) =>
+  z.number().int().min(min).max(BREATH_PHASE_MAX_SECONDS);
+
+/** One breath in whole seconds; a hold of 0 is skipped. */
+export const breathTimingSchema = z.object({
+  inhale: breathSeconds(1),
+  hold_in: breathSeconds(0),
+  exhale: breathSeconds(1),
+  hold_out: breathSeconds(0),
+});
+
+const breathingPatternNameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(BREATHING_PATTERN_NAME_MAX);
+
+/**
+ * The pattern a breathing session was done with, copied onto the session so
+ * editing or deleting a saved pattern never changes the history. `key` is a
+ * built-in pattern's id, or `custom`, which can carry the saved name.
+ */
+export const sessionBreathPatternSchema = breathTimingSchema.extend({
+  key: z.string().trim().min(1).max(50),
+  name: breathingPatternNameSchema.nullable().optional(),
+});
+export type SessionBreathPattern = z.infer<typeof sessionBreathPatternSchema>;
+
+/** Saving under a name the person already has replaces that pattern. */
+export const saveBreathingPatternBodySchema = breathTimingSchema.extend({
+  name: breathingPatternNameSchema,
+});
+export type SaveBreathingPatternBody = z.infer<
+  typeof saveBreathingPatternBodySchema
+>;
+
+export const breathingPatternResponseSchema =
+  saveBreathingPatternBodySchema.extend({ id: z.string() });
+export type BreathingPatternResponse = z.infer<
+  typeof breathingPatternResponseSchema
+>;
+
+export const breathingPatternsResponseSchema = z.object({
+  patterns: z.array(breathingPatternResponseSchema),
+});
+export type BreathingPatternsResponse = z.infer<
+  typeof breathingPatternsResponseSchema
 >;
 
 export const createMindfulnessSessionBodySchema = z.object({
@@ -31,6 +84,7 @@ export const createMindfulnessSessionBodySchema = z.object({
   stress_level_end: z.number().int().nullable().optional(),
   mood_entry_id: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  breath_pattern: sessionBreathPatternSchema.nullable().optional(),
 });
 export type CreateMindfulnessSessionBody = z.infer<
   typeof createMindfulnessSessionBodySchema
@@ -63,6 +117,8 @@ export const mindfulnessSessionResponseSchema = z.object({
   stress_level_end: z.number().nullable(),
   mood_entry_id: z.string().nullable(),
   notes: z.string().nullable(),
+  /** Null when the source did not say; absent from servers before #3888. */
+  breath_pattern: sessionBreathPatternSchema.nullable().optional(),
   created_at: z.string().nullable(),
   updated_at: z.string().nullable(),
 });
