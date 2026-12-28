@@ -330,6 +330,37 @@ describe('CheckInForm', () => {
       expect(bmi).not.toHaveTextContent('Overweight');
     });
 
+    it('shows a note instead of the estimate when the day has a recorded body fat', () => {
+      render(
+        <CheckInForm
+          {...defaultProps}
+          derivedIndices={indicesFor(70, 84)}
+          hasRecordedBodyFat
+        />
+      );
+      expect(
+        screen.queryByTestId('derived-index-bodyFatEstimate')
+      ).not.toBeInTheDocument();
+      expect(screen.getByTestId('derived-body-indices')).toHaveTextContent(
+        'This day already has a body fat value'
+      );
+      expect(screen.getByTestId('derived-index-relativeFatMass')).toBeVisible();
+
+      // Only the estimate left ticked: the note stands alone, not beside the
+      // hint to enter measurements.
+      for (const name of [
+        'BMI',
+        'Waist-to-height ratio',
+        'Waist-to-hip ratio',
+        'Relative Fat Mass',
+      ]) {
+        fireEvent.click(screen.getByRole('checkbox', { name }));
+      }
+      expect(screen.getByTestId('derived-body-indices')).not.toHaveTextContent(
+        'Enter weight and height'
+      );
+    });
+
     it('shows no derived rows without computable inputs', () => {
       render(
         <CheckInForm

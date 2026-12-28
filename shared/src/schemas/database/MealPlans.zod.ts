@@ -18,6 +18,9 @@ const foodVariantsIdSchema = z.any();
 const mealTypesIdSchema = z.any();
 
 export const mealPlansSchema = z.object({
+  note: z.string().nullable(),
+  logged_food_entry_id: z.string().nullable(),
+  logged_food_entry_meal_id: z.string().nullable(),
   id: mealPlansIdSchema,
   user_id: userIdSchema,
   meal_id: mealsIdSchema.nullable(),
@@ -35,6 +38,9 @@ export const mealPlansSchema = z.object({
 });
 
 export const mealPlansInitializerSchema = z.object({
+  note: z.string().nullable().optional(),
+  logged_food_entry_id: z.string().nullable().optional(),
+  logged_food_entry_meal_id: z.string().nullable().optional(),
   id: mealPlansIdSchema.optional(),
   user_id: userIdSchema,
   meal_id: mealsIdSchema.optional().nullable(),
@@ -52,6 +58,9 @@ export const mealPlansInitializerSchema = z.object({
 });
 
 export const mealPlansMutatorSchema = z.object({
+  note: z.string().nullable().optional(),
+  logged_food_entry_id: z.string().nullable().optional(),
+  logged_food_entry_meal_id: z.string().nullable().optional(),
   id: mealPlansIdSchema.optional(),
   user_id: userIdSchema.optional(),
   meal_id: mealsIdSchema.optional().nullable(),

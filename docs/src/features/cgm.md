@@ -8,6 +8,8 @@ After a sync the **Reports → Measurements** chart shows the day as a line of r
 
 Daily minimum, maximum and average glucose sync as before. This page is about the readings behind the curve.
 
+If you use a Dexcom CGM you can also connect your Dexcom account directly. See [Dexcom](/features/settings/dexcom).
+
 ## Set it up
 
 1. In the CGM app, turn on sharing with Apple Health (or Health Connect), and check that readings appear in Apple's Health app.

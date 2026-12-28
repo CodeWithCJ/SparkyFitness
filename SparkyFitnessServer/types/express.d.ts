@@ -15,6 +15,10 @@ declare global {
       apiKeyReadOnly?: boolean;
       /** True when the request is authenticated by an API key of any scope. Set by authMiddleware. */
       viaApiKey?: boolean;
+      /** When the session signed in. Set by authMiddleware. */
+      sessionCreatedAt?: Date;
+      /** Actual expiry during fresh credential inspection. Null for permanent keys. */
+      credentialExpiresAt?: Date | null;
       /**
        * The "Enforce MFA" state for this request: `required` is false while the
        * switch is off and for the demo account; an impersonation session is

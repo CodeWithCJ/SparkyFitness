@@ -661,6 +661,23 @@ export function extractGarminTelemetryFields(
 }
 
 /**
+ * How hard the person rated the workout on the watch, 1 to 10. Kept out of the
+ * telemetry fields: a workout that was not rated must not blank a rating given
+ * in SparkyFitness, so there is no key at all then.
+ */
+export function garminWorkoutEffort(payload: UnknownRecord): {
+  workout_effort?: number;
+} {
+  const effort = num(asRecord(payload.activity)?.workout_effort);
+  return effort !== null &&
+    Number.isInteger(effort) &&
+    effort >= 1 &&
+    effort <= 10
+    ? { workout_effort: effort }
+    : {};
+}
+
+/**
  * Finds the exercise-entry group whose [startMs, endMs] window contains the given
  * timestamp. Falls back to the first group so telemetry outside every group's window
  * (e.g. a warm-up lap before set tracking started) isn't silently dropped.

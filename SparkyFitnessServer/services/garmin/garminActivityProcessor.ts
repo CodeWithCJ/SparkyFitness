@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { adoptUnlinkedSessionEntriesWithClient } from '../exerciseCalorieLinkService.js';
 import { log } from '../../config/logging.js';
 import { getClient } from '../../db/poolManager.js';
 import { describeError } from '../../utils/errors.js';
@@ -27,6 +28,7 @@ import {
   calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
+  garminWorkoutEffort,
   findGroupForTimestamp,
   isValidCoordinate,
   ExtractedLap,
@@ -147,6 +149,11 @@ export interface GarminSyncWrites {
 }
 
 const GARMIN_SOURCE = 'garmin';
+
+/** A rating already on the entry, such as one given in the app, stays. */
+const KEEP_STORED_EFFORT = {
+  preserveExistingTelemetryColumns: ['workout_effort'],
+} as const;
 
 /**
  * Writes a sync's `full_activity_data` detail for an entry or a session,
@@ -426,6 +433,19 @@ export async function processActivitiesAndWorkouts(
             timezone,
             writes
           );
+        } else if (
+          act.activity &&
+          (await keepStoredWorkoutSession(
+            client,
+            userId,
+            act.activity['activityId'],
+            writes,
+            garminWorkoutEffort(activityData as UnknownRecord).workout_effort
+          ))
+        ) {
+          // A summary with no sets (the detail request or the original file
+          // failed this time) says nothing about the sets stored earlier: the
+          // session and its entries stay as they are.
         } else if (act.activity) {
           await processGarminSimpleActivity(
             userId,
@@ -437,6 +457,14 @@ export async function processActivitiesAndWorkouts(
         }
         processedCount++;
       }
+
+      // Exercises a re-sync added to a linked session join its link, before
+      // the cleanup below could otherwise find that side empty.
+      await adoptUnlinkedSessionEntriesWithClient(
+        client,
+        userId,
+        writes.sessionIds
+      );
 
       // Only with a list of activities to compare against: a payload without
       // one says nothing about what was removed, so it deletes nothing.
@@ -501,6 +529,70 @@ export async function processActivitiesAndWorkouts(
     }
   }
   return { processedEntries: processedCount, failedDefinitions };
+}
+
+/**
+ * Keeps the workout session stored for an activity whose payload carries no
+ * sets this time, with its entries (and what the person edited on them), so
+ * the cleanup after the writes does not delete it. Returns false when there
+ * is no such session and the activity is written as a simple one.
+ */
+/** Escapes LIKE wildcards so an id is matched literally. */
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+
+async function keepStoredWorkoutSession(
+  client: PoolClient,
+  userId: string,
+  activityId: unknown,
+  writes: GarminSyncWrites,
+  effort?: number
+): Promise<boolean> {
+  if (activityId === undefined || activityId === null) return false;
+  const sessions = await client.query<{ id: string }>(
+    `SELECT id FROM exercise_preset_entries
+     WHERE user_id = $1 AND source = $2 AND source_id = $3
+     FOR UPDATE`,
+    [userId, GARMIN_SOURCE, String(activityId)]
+  );
+  let sessionRows = sessions.rows ?? [];
+  if (sessionRows.length === 0) {
+    // A session stored before sessions kept their id has none; its entries
+    // carry `<activityId>_<n>` (see upsertSyncedSessionWithClient).
+    const legacy = await client.query<{ id: string }>(
+      `SELECT pe.id FROM exercise_preset_entries pe
+       WHERE pe.user_id = $1 AND pe.source = $2 AND pe.source_id IS NULL
+         AND EXISTS (
+           SELECT 1 FROM exercise_entries ee
+           WHERE ee.exercise_preset_entry_id = pe.id
+             AND ee.user_id = $1
+             AND ee.source_id LIKE $3
+         )
+       FOR UPDATE OF pe`,
+      [userId, GARMIN_SOURCE, `${escapeLike(String(activityId))}\\_%`]
+    );
+    sessionRows = legacy.rows ?? [];
+  }
+  if (sessionRows.length === 0) return false;
+  const sessionIds = sessionRows.map((row) => row.id);
+  const entries = await client.query<{ id: string }>(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND exercise_preset_entry_id = ANY($2::uuid[])`,
+    [userId, sessionIds]
+  );
+  writes.sessionIds.push(...sessionIds);
+  const entryIds = (entries.rows ?? []).map((row) => row.id);
+  writes.entryIds.push(...entryIds);
+  if (effort !== undefined && entryIds.length > 0) {
+    // The rating came with the summary even though the sets did not. It fills
+    // entries with none; a rating already there stays.
+    await client.query(
+      `UPDATE exercise_entries SET workout_effort = $1
+       WHERE id = ANY($2::uuid[]) AND user_id = $3
+         AND workout_effort IS NULL`,
+      [effort, entryIds, userId]
+    );
+  }
+  return true;
 }
 
 export async function processGarminWorkoutSession(
@@ -943,6 +1035,8 @@ export async function processGarminWorkoutSession(
         steps: Math.round(
           activity.steps || activity.totalSteps || activity.stepCount || 0
         ),
+        // The same on every exercise, as for a rating given in the app.
+        ...garminWorkoutEffort(sessionData),
       };
       if (exerciseEntryData.source_id) {
         // Garmin strength entries are keyed by position (<activityId>_<index>).
@@ -974,7 +1068,8 @@ export async function processGarminWorkoutSession(
           { ...exerciseEntryData, sort_order: exerciseSortOrder },
           userId,
           GARMIN_SOURCE,
-          sessionId
+          sessionId,
+          KEEP_STORED_EFFORT
         );
 
       if (!newEntry || !newEntry.id) {
@@ -1218,6 +1313,7 @@ export async function processGarminSimpleActivity(
       ? Math.round(activity.waterEstimated)
       : null,
     ...telemetryFields,
+    ...garminWorkoutEffort(activityData),
     sets: extractedSets,
   };
   const { entry: newEntry, operation } =
@@ -1226,7 +1322,9 @@ export async function processGarminSimpleActivity(
       userId,
       exerciseEntryData,
       userId,
-      GARMIN_SOURCE
+      GARMIN_SOURCE,
+      null,
+      KEEP_STORED_EFFORT
     );
   writes?.entryIds.push(newEntry.id);
   if (operation === 'created' && activity.activityName) {

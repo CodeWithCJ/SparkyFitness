@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Clipboard } from 'lucide-react';
+import { DexcomRegionField, DEXCOM_DEFAULT_REGION } from './DexcomRegionField';
 import { RoutingProviderFields } from './RoutingProviderFields';
 import { ZeppBridgeFields } from './ZeppBridgeFields';
 import { ProviderSyncFrequencyFields } from './ProviderSyncFrequencyFields';
@@ -18,6 +19,7 @@ import { WeatherProviderFields } from './WeatherProviderFields';
 import { McpServerFields } from './McpServerFields';
 import { FoodProviderApiKeyField } from './FoodProviderApiKeyField';
 import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
   MCP_SERVER_PROVIDER_TYPE,
   getFoodProviderMetadata,
 } from '@workspace/shared';
@@ -74,6 +76,7 @@ export const EditProviderForm = ({
           </Label>
           <Input
             value={editData.provider_name || ''}
+            disabled={provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE}
             onChange={(e) =>
               setEditData((prev) => ({
                 ...prev,
@@ -87,7 +90,10 @@ export const EditProviderForm = ({
             {t('settings.editProviderForm.providerType', 'Provider Type')}
           </Label>
           <Select
-            disabled={isMcpServer}
+            disabled={
+              isMcpServer ||
+              provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE
+            }
             value={editData.provider_type || ''}
             onValueChange={(value) =>
               setEditData((prev) => ({
@@ -96,7 +102,11 @@ export const EditProviderForm = ({
                 app_id: '',
                 app_key: '',
                 base_url:
-                  value === 'coros_mcp' ? 'https://mcpus.coros.com/mcp' : '',
+                  value === 'coros_mcp'
+                    ? 'https://mcpus.coros.com/mcp'
+                    : value === 'dexcom'
+                      ? DEXCOM_DEFAULT_REGION
+                      : '',
                 garmin_connect_status: 'disconnected',
                 garmin_last_status_check: '',
                 garmin_token_expires: '',
@@ -111,7 +121,11 @@ export const EditProviderForm = ({
                 .filter(
                   (type) =>
                     isProviderTypeOffered(type, isAdminMode) &&
-                    (type.id === MCP_SERVER_PROVIDER_TYPE) === isMcpServer
+                    (type.id === MCP_SERVER_PROVIDER_TYPE) === isMcpServer &&
+                    // A Personal API key is connected from its own form, so an
+                    // existing provider cannot be switched to it (or off it).
+                    (type.id !== GARMIN_PERSONAL_PROVIDER_TYPE ||
+                      provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE)
                 )
                 .map((type) => ({
                   value: type.id,
@@ -813,6 +827,40 @@ export const EditProviderForm = ({
           )}
         </>
       )}
+      {editData.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE && (
+        <div
+          role={provider.garmin_key_refused ? 'alert' : undefined}
+          className={
+            provider.garmin_key_refused
+              ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4'
+              : 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4'
+          }
+        >
+          <span className="font-medium">
+            {provider.garmin_key_refused
+              ? t(
+                  'settings.editProviderForm.garminPersonalApiKeyRefused',
+                  'Garmin no longer accepts this key'
+                )
+              : provider.garmin_connect_status !== 'connected' &&
+                  provider.garmin_connect_status !== 'linked'
+                ? t(
+                    'settings.editProviderForm.garminPersonalApiStatusUnavailable',
+                    'Garmin connection status is unavailable right now'
+                  )
+                : t(
+                    'settings.editProviderForm.connectedToGarminWithApiKey',
+                    'Connected to Garmin with a Personal API key'
+                  )}
+          </span>
+          <p className="text-sm text-muted-foreground mt-2">
+            {t(
+              'settings.editProviderForm.garminPersonalApiKeyReplace',
+              'The key is stored encrypted and is never shown again. To use a new key, disconnect first and add Garmin again.'
+            )}
+          </p>
+        </div>
+      )}
       {editData.provider_type === 'fitbit' && (
         <>
           <div>
@@ -1060,6 +1108,113 @@ export const EditProviderForm = ({
                   try {
                     await navigator.clipboard.writeText(
                       `${window.location.origin}/huawei/callback`
+                    );
+                    toast({
+                      title: t('common.copied', 'Copied!'),
+                      description: t(
+                        'settings.editProviderForm.callbackURLCopiedToClipboard',
+                        'Callback URL copied to clipboard.'
+                      ),
+                    });
+                  } catch {
+                    toast({
+                      title: t(
+                        'settings.editProviderForm.copyFailed',
+                        'Copy Failed'
+                      ),
+                      variant: 'destructive',
+                    });
+                  }
+                }}
+              >
+                <Clipboard className="h-4 w-4" />
+              </Button>
+            </strong>
+          </p>
+        </>
+      )}
+      {editData.provider_type === 'dexcom' && (
+        <>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientID', 'Client ID')}
+            </Label>
+            <Input
+              type="text"
+              value={editData.app_id || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_id: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterDexcomClientID',
+                'Enter Dexcom Client ID'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <div>
+            <Label>
+              {t('settings.editProviderForm.clientSecret', 'Client Secret')}
+            </Label>
+            <Input
+              type="password"
+              value={editData.app_key || ''}
+              onChange={(e) =>
+                setEditData((prev) => ({
+                  ...prev,
+                  app_key: e.target.value,
+                }))
+              }
+              placeholder={t(
+                'settings.editProviderForm.enterDexcomClientSecret',
+                'Enter Dexcom Client Secret'
+              )}
+              autoComplete="off"
+            />
+          </div>
+          <DexcomRegionField
+            idPrefix="edit"
+            region={editData.base_url}
+            onRegionChange={(region) =>
+              setEditData((prev) => ({ ...prev, base_url: region }))
+            }
+          />
+          <p className="text-sm text-muted-foreground col-span-2">
+            <Trans
+              i18nKey="settings.editProviderForm.dexcomIntegrationUsesOAuth2You2"
+              defaults={
+                'Dexcom integration uses OAuth2. You will be redirected to Dexcom to authorize access after adding the provider.<br/>In your <link>Dexcom Developer Portal</link>, you must set your redirect URI to:'
+              }
+              components={{
+                br: <br />,
+                link: (
+                  <a
+                    href="https://developer.dexcom.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-500 underline"
+                  />
+                ),
+              }}
+            />
+            <strong className="flex items-center">
+              {`${window.location.origin}/dexcom/callback`}
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-2 h-5 w-5"
+                aria-label={t(
+                  'settings.editProviderForm.copyCallbackUrl',
+                  'Copy callback URL'
+                )}
+                onClick={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await navigator.clipboard.writeText(
+                      `${window.location.origin}/dexcom/callback`
                     );
                     toast({
                       title: t('common.copied', 'Copied!'),

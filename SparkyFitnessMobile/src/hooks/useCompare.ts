@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   type CompareQuestion,
   type CompareResponse,
+  type CompareSinceMedicationResponse,
   type CompareSinceResponse,
   isAskable,
   timingOf,
@@ -9,11 +10,17 @@ import {
 import {
   fetchCompare,
   fetchCompareSince,
+  fetchCompareSinceMedication,
   type CompareParams,
+  type CompareSinceMedicationParams,
   type CompareSinceParams,
 } from '../services/api/compareApi';
 import { ApiError } from '../services/api/errors';
-import { compareQueryKey, compareSinceQueryKey } from './queryKeys';
+import {
+  compareQueryKey,
+  compareSinceMedicationQueryKey,
+  compareSinceQueryKey,
+} from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 interface CompareAnswer<T> {
@@ -130,6 +137,24 @@ export function useCompareSince(
     compareSinceQueryKey(params),
     () => fetchCompareSince(params),
     enabled,
+    (error) => isNotFound(error) || rejectsSinceMode(error)
+  );
+}
+
+/** `params` is null until the medication and the outcome are picked. */
+export function useCompareSinceMedication(
+  params: CompareSinceMedicationParams | null
+): CompareAnswer<CompareSinceMedicationResponse> {
+  const asked = params ?? {
+    medicationId: '',
+    b: 'mood' as const,
+    habitStart: null,
+    line: null,
+  };
+  return useCompareQuery(
+    compareSinceMedicationQueryKey(asked),
+    () => fetchCompareSinceMedication(asked),
+    params !== null,
     (error) => isNotFound(error) || rejectsSinceMode(error)
   );
 }

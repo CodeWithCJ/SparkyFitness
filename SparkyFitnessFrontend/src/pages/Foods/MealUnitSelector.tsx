@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import {
   Dialog,
   DialogContent,
@@ -56,6 +57,12 @@ const MealUnitSelector = ({
   );
   const unit = initialUnit || meal?.serving_unit || 'serving';
 
+  // The amount starts over each time the dialog opens, not when it submits,
+  // so a caller whose write fails keeps what was typed for the retry.
+  useOnChange([open], () => {
+    if (open) setQuantity(initialQuantity ?? meal?.serving_size ?? 1.0);
+  });
+
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     debug(loggingLevel, 'Handling meal unit selector submit.');
@@ -68,7 +75,6 @@ const MealUnitSelector = ({
 
     onSelect(meal, quantity, unit);
     onOpenChange(false);
-    setQuantity(1.0);
   };
 
   const calculateNutrition = () => {

@@ -16,6 +16,7 @@ import { storedZoneMethodOf } from '@/utils/heartRateZoneLabels';
 import {
   useActivityDetailsQuery,
   useExerciseEntryById,
+  useGroupedWorkoutSession,
 } from '@/hooks/Exercises/useExercises';
 import {
   useWorkoutGpsPoints,
@@ -46,6 +47,7 @@ import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import ActivityReportLapTable from './ActivityReportLapTable';
 import WorkoutSessionBreakdown from '@/components/ExerciseCharts/WorkoutSessionBreakdown';
+import { useLinkedExercisesEntry } from '@/hooks/Exercises/useLinkedExercisesEntry';
 import ActivityReportMap from './ActivityReportMap';
 import WorkoutReportVisualizer from './WorkoutReportVisualizer';
 import { ChartDataPoint } from '@/types/reports';
@@ -82,6 +84,14 @@ const ActivityReportVisualizer = ({
     useExerciseEntryById(exerciseEntryId);
   const { data: activityData, isLoading: activityLoading } =
     useActivityDetailsQuery(exerciseEntryId, providerName);
+  const linkedDetails = useLinkedExercisesEntry(exerciseEntry);
+  const { data: groupedSession, isLoading: sessionLoading } =
+    useGroupedWorkoutSession(
+      (
+        exerciseEntry as
+          { exercise_preset_entry_id?: string | null } | undefined
+      )?.exercise_preset_entry_id ?? undefined
+    );
 
   const {
     distanceUnit,
@@ -104,6 +114,7 @@ const ActivityReportVisualizer = ({
         entry_time?: string | null;
         record_timezone?: string | null;
         duration_minutes?: number | null;
+        category?: string | null;
       }
     | undefined;
   const entryDateRaw = entryRecord?.entry_date;
@@ -198,7 +209,8 @@ const ActivityReportVisualizer = ({
 
   // `||` (not `&&`): render the loading state until every source has settled, so we
   // never flash a chart built from partial data while a slower query is still in flight.
-  const loading = entryLoading || activityLoading || gpsLoading;
+  const loading =
+    entryLoading || activityLoading || gpsLoading || sessionLoading;
 
   const effectiveLaps = useMemo(() => {
     if (dbLaps && dbLaps.length > 0) {
@@ -294,7 +306,24 @@ const ActivityReportVisualizer = ({
 
   const stats = useMemo(() => {
     if (exerciseEntry) {
-      const relStats = readActivityStatsFromRelational(exerciseEntry);
+      const entryStats = readActivityStatsFromRelational(exerciseEntry);
+      // The card is for the whole workout, so a session's time and calories
+      // are the sum over its exercises, as in the diary.
+      const exercises = groupedSession?.exercises ?? [];
+      const relStats =
+        exercises.length > 1
+          ? {
+              ...entryStats,
+              duration: exercises.reduce(
+                (sum, item) => sum + (Number(item.duration_minutes) || 0),
+                0
+              ),
+              calories: exercises.reduce(
+                (sum, item) => sum + (Number(item.calories_burned) || 0),
+                0
+              ),
+            }
+          : entryStats;
       if (
         relStats.distance != null ||
         relStats.duration != null ||
@@ -305,7 +334,7 @@ const ActivityReportVisualizer = ({
       }
     }
     return readActivityStats(activityData);
-  }, [exerciseEntry, activityData]);
+  }, [exerciseEntry, activityData, groupedSession]);
 
   const exerciseCount = useMemo(() => {
     const activityObj = activityData?.['activity'] as
@@ -720,7 +749,8 @@ const ActivityReportVisualizer = ({
       rawTypeKey
     : rawTypeKey;
 
-  const displayTitle =
+  const recordedTitle =
+    groupedSession?.name ||
     ((exerciseEntry as Record<string, unknown>)?.[
       'exercise_preset_entry_name'
     ] as string) ||
@@ -729,6 +759,8 @@ const ActivityReportVisualizer = ({
     stats.activityName ||
     ((exerciseEntry as Record<string, unknown>)?.['exercise_name'] as string) ||
     t('common.workout', 'Workout');
+  // A linked recording is titled by the workout it belongs to.
+  const displayTitle = linkedDetails.name || recordedTitle;
 
   if (variant === 'outdoor') {
     const rawPolyline =
@@ -808,7 +840,10 @@ const ActivityReportVisualizer = ({
       <div className="flex items-center mb-4 flex-wrap gap-2">
         <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mr-2 shadow-sm border border-border/60">
           <span className="text-2xl">
-            {getActivityIcon(activityTypeKey, displayTitle)}
+            {getActivityIcon(
+              activityTypeKey,
+              `${recordedTitle} ${entryRecord?.category ?? ''}`
+            )}
           </span>
         </div>
         <h2 className="text-2xl font-bold">{displayTitle}</h2>
@@ -1078,7 +1113,10 @@ const ActivityReportVisualizer = ({
         <WorkoutReportVisualizer workoutData={activityData.workout} />
       )}
 
-      <WorkoutSessionBreakdown exerciseEntry={exerciseEntry} />
+      <WorkoutSessionBreakdown
+        key={String(linkedDetails.entry?.['id'] ?? '')}
+        exerciseEntry={linkedDetails.entry}
+      />
     </div>
   );
 };

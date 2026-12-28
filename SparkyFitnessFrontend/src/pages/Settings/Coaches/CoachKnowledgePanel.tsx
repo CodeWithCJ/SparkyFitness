@@ -75,6 +75,7 @@ export function CoachKnowledgePanel() {
 
   return (
     <section
+      id="coach-knowledge"
       className="space-y-3 rounded-lg border p-4"
       data-testid="coach-knowledge"
     >

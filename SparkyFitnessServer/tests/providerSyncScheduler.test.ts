@@ -71,6 +71,9 @@ vi.mock('../services/huaweiService.js', () => ({
   default: { syncHuaweiData: vi.fn() },
 }));
 
+vi.mock('../services/dexcomService.js', () => ({
+  default: { syncDexcomData: vi.fn() },
+}));
 vi.mock('../services/stravaService.js', () => ({
   default: { syncStravaData: vi.fn() },
 }));
@@ -141,8 +144,8 @@ describe('providerSyncScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('contains configurations for all 13 providers', () => {
-    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(13);
+  it('contains configurations for all 14 providers', () => {
+    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(14);
     const providerNames = PROVIDER_SYNC_CONFIGS.map((c) => c.name);
     expect(providerNames).toEqual([
       'Withings',
@@ -150,6 +153,7 @@ describe('providerSyncScheduler', () => {
       'Fitbit',
       'Oura',
       'Huawei Health',
+      'Dexcom',
       'Strava',
       'Polar',
       'COROS',
@@ -914,8 +918,8 @@ describe('providerSyncScheduler', () => {
 
   it('registers cron jobs on startup for each configured provider', () => {
     const tasks = startProviderSyncSchedulers();
-    expect(tasks).toHaveLength(13);
-    expect(cron.schedule).toHaveBeenCalledTimes(13);
+    expect(tasks).toHaveLength(14);
+    expect(cron.schedule).toHaveBeenCalledTimes(14);
     expect(cron.schedule).toHaveBeenCalledWith(
       '0 * * * *',
       expect.any(Function),

@@ -9,6 +9,8 @@ import Button from '../components/ui/Button';
 import Icon from '../components/Icon';
 import RecipeLibraryBody from '../components/recipes/RecipeLibraryBody';
 import { useNavigationActionGuard } from '../hooks/useNavigationActionGuard';
+import { useHideNativeHeaderOnScroll } from '../hooks/useHideNativeHeaderOnScroll';
+import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackParamList } from '../types/navigation';
@@ -24,12 +26,18 @@ export default function RecipesTabScreen() {
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const usesNativeTabs = useNativeIOSTabsActive();
+  const verticalBar = useVerticalBar();
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
   const { isNavigationLocked, runNavigationAction } =
     useNavigationActionGuard(navigation);
   const ownershipFilter = useAppPreferencesStore(
     (s) => s.mealsLibraryOwnershipFilter
   );
+  useHideNativeHeaderOnScroll({
+    active: usesNativeTabs && !verticalBar,
+    enabled: true,
+    view: ownershipFilter,
+  });
   const setOwnershipFilter = useAppPreferencesStore(
     (s) => s.setMealsLibraryOwnershipFilter
   );

@@ -20,7 +20,7 @@ const makeSet = (overrides?: Partial<WorkoutCardSet>): WorkoutCardSet => ({
 });
 
 describe('CardioEffortForm', () => {
-  it('seeds minutes from the set duration and km from the set distance', () => {
+  it('seeds m:ss from the set duration and km from the set distance', () => {
     const { getByLabelText } = render(
       <CardioEffortForm
         set={makeSet()}
@@ -29,9 +29,9 @@ describe('CardioEffortForm', () => {
         distanceUnit="km"
       />
     );
-    expect(getByLabelText('Duration in minutes for Run').props.value).toBe(
-      '30'
-    );
+    expect(
+      getByLabelText('Duration in minutes and seconds for Run').props.value
+    ).toBe('30:00');
     expect(getByLabelText('Distance in km for Run').props.value).toBe('5.2');
   });
 
@@ -46,12 +46,15 @@ describe('CardioEffortForm', () => {
       />
     );
     expect(
-      getByLabelText('Duration in minutes for Run').props.placeholder
-    ).toBe('25');
+      getByLabelText('Duration in minutes and seconds for Run').props
+        .placeholder
+    ).toBe('25:00');
     expect(getByLabelText('Distance in km for Run').props.placeholder).toBe(
       '5'
     );
-    expect(getByLabelText('Duration in minutes for Run').props.value).toBe('');
+    expect(
+      getByLabelText('Duration in minutes and seconds for Run').props.value
+    ).toBe('');
   });
 
   it('shows no assumed placeholder over a filled field or outside live mode', () => {
@@ -65,7 +68,8 @@ describe('CardioEffortForm', () => {
       />
     );
     expect(
-      filled.getByLabelText('Duration in minutes for Run').props.placeholder
+      filled.getByLabelText('Duration in minutes and seconds for Run').props
+        .placeholder
     ).toBe('–');
 
     const editMode = render(
@@ -78,7 +82,8 @@ describe('CardioEffortForm', () => {
       />
     );
     expect(
-      editMode.getByLabelText('Duration in minutes for Run').props.placeholder
+      editMode.getByLabelText('Duration in minutes and seconds for Run').props
+        .placeholder
     ).toBe('–');
   });
 
@@ -126,8 +131,8 @@ describe('CardioEffortForm', () => {
       />
     );
 
-    const duration = getByLabelText('Duration in minutes for Run');
-    fireEvent.changeText(duration, '30.5');
+    const duration = getByLabelText('Duration in minutes and seconds for Run');
+    fireEvent.changeText(duration, '3030');
     expect(onCommitField).not.toHaveBeenCalled();
     fireEvent(duration, 'blur');
     expect(onCommitField).toHaveBeenCalledWith('101', { duration: 1830 });
@@ -191,7 +196,10 @@ describe('CardioEffortForm', () => {
           onCommitField={onCommitField}
         />
       );
-      fireEvent(getByLabelText('Duration in minutes for Run'), 'blur');
+      fireEvent(
+        getByLabelText('Duration in minutes and seconds for Run'),
+        'blur'
+      );
       fireEvent(getByLabelText(label), 'blur');
       expect(onCommitField).not.toHaveBeenCalled();
       unmount();
@@ -209,7 +217,10 @@ describe('CardioEffortForm', () => {
         onCommitField={onCommitField}
       />
     );
-    fireEvent.changeText(getByLabelText('Duration in minutes for Run'), '25');
+    fireEvent.changeText(
+      getByLabelText('Duration in minutes and seconds for Run'),
+      '2500'
+    );
     expect(onCommitField).toHaveBeenCalledWith('101', { duration: 1500 });
   });
 
@@ -227,7 +238,10 @@ describe('CardioEffortForm', () => {
         onUncomplete={jest.fn()}
       />
     );
-    fireEvent.changeText(getByLabelText('Duration in minutes for Run'), '30');
+    fireEvent.changeText(
+      getByLabelText('Duration in minutes and seconds for Run'),
+      '3000'
+    );
     fireEvent.press(getByLabelText('Complete Run'));
     expect(onCommitField).toHaveBeenCalledWith('101', { duration: 1800 });
     expect(onComplete).toHaveBeenCalledWith('101');
@@ -263,7 +277,10 @@ describe('CardioEffortForm', () => {
         onActivateSet={onActivateSet}
       />
     );
-    fireEvent(getByLabelText('Duration in minutes for Run'), 'focus');
+    fireEvent(
+      getByLabelText('Duration in minutes and seconds for Run'),
+      'focus'
+    );
     expect(onActivateSet).toHaveBeenCalledWith('101', 'duration');
     fireEvent(getByLabelText('Distance in km for Run'), 'focus');
     expect(onActivateSet).toHaveBeenCalledWith('101', 'distance');
@@ -281,7 +298,10 @@ describe('CardioEffortForm', () => {
         onActivateSet={onActivateSet}
       />
     );
-    fireEvent(getByLabelText('Duration in minutes for Run'), 'focus');
+    fireEvent(
+      getByLabelText('Duration in minutes and seconds for Run'),
+      'focus'
+    );
     expect(onActivateSet).not.toHaveBeenCalled();
   });
 
@@ -310,7 +330,10 @@ describe('CardioEffortForm', () => {
     );
 
     expect(handles['rk-101']).toBeDefined();
-    fireEvent.changeText(getByLabelText('Duration in minutes for Run'), '30');
+    fireEvent.changeText(
+      getByLabelText('Duration in minutes and seconds for Run'),
+      '3000'
+    );
     handles['rk-101'].log();
     expect(onCommitField).toHaveBeenCalledWith('101', { duration: 1800 });
     expect(onComplete).toHaveBeenCalledWith('101');
@@ -371,11 +394,13 @@ describe('CardioEffortForm', () => {
         distanceUnit="km"
       />
     );
-    expect(getByText('Duration (min)')).toBeTruthy();
-    expect(getByText('30')).toBeTruthy();
+    expect(getByText('Duration (m:ss)')).toBeTruthy();
+    expect(getByText('30:00')).toBeTruthy();
     expect(getByText('Distance (km)')).toBeTruthy();
     expect(getByText('5.2')).toBeTruthy();
-    expect(queryByLabelText('Duration in minutes for Run')).toBeNull();
+    expect(
+      queryByLabelText('Duration in minutes and seconds for Run')
+    ).toBeNull();
   });
 
   it('view mode converts the distance column into the display unit', () => {
@@ -400,8 +425,51 @@ describe('CardioEffortForm', () => {
         distanceUnit="km"
       />
     );
-    expect(getByText('Duration (min)')).toBeTruthy();
+    expect(getByText('Duration (m:ss)')).toBeTruthy();
     expect(getByText('Distance (km)')).toBeTruthy();
     expect(getAllByText('–')).toHaveLength(2);
+  });
+
+  it('fills in minutes and seconds as digits are typed (#3732)', () => {
+    const onCommitField = jest.fn();
+    const { getByLabelText } = render(
+      <CardioEffortForm
+        set={makeSet({ duration: null })}
+        exerciseName="Run"
+        mode="live"
+        distanceUnit="km"
+        onCommitField={onCommitField}
+      />
+    );
+    const field = () =>
+      getByLabelText('Duration in minutes and seconds for Run');
+    fireEvent.changeText(field(), '7');
+    expect(field().props.value).toBe('0:07');
+    fireEvent.changeText(field(), '0:073');
+    expect(field().props.value).toBe('0:73');
+    fireEvent.changeText(field(), '0:730');
+    expect(field().props.value).toBe('7:30');
+    fireEvent(field(), 'blur');
+    expect(onCommitField).toHaveBeenCalledWith('101', { duration: 450 });
+  });
+
+  it('types and shows a metres exercise in whole metres, with no switch', () => {
+    const onCommitField = jest.fn();
+    const { getByLabelText, getByText } = render(
+      <CardioEffortForm
+        set={makeSet({ distance: 2 })}
+        exerciseName="Row"
+        mode="live"
+        distanceUnit="m"
+        onSwitchUnit={jest.fn()}
+        onCommitField={onCommitField}
+      />
+    );
+    expect(getByText('Distance (m)')).toBeTruthy();
+    const distance = getByLabelText('Distance in m for Row');
+    expect(distance.props.value).toBe('2000');
+    fireEvent.changeText(distance, '500');
+    fireEvent(distance, 'blur');
+    expect(onCommitField).toHaveBeenCalledWith('101', { distance: 0.5 });
   });
 });

@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  client: { query: vi.fn(), release: vi.fn() },
+  client: {
+    query: vi.fn(),
+    release: vi.fn(),
+    getTransactionStatus: () => 'I',
+  },
 }));
 
 vi.mock('../db/poolManager.js', () => ({
@@ -105,5 +109,92 @@ describe('listOpenQuestions', () => {
     expect(String(sql)).toContain('n.answered_at IS NULL');
     expect(String(sql)).toContain('n.question IS NOT NULL');
     expect(params).toEqual(['u1', '2026-11-25']);
+  });
+});
+
+describe('getLastSignsByRule', () => {
+  it('maps each rule to the direction it last reported', async () => {
+    mocks.client.query.mockResolvedValue({
+      rows: [{ rule_key: 'steps_sleep', sign: 'positive' }],
+    });
+    const signs = await aiCoachRepository.getLastSignsByRule(
+      'u1',
+      'c1',
+      '2026-09-27'
+    );
+    expect(signs).toEqual(new Map([['steps_sleep', 'positive']]));
+    expect(mocks.client.query.mock.calls[0]?.[1]).toEqual([
+      'u1',
+      'c1',
+      '2026-09-27',
+    ]);
+    expect(mocks.client.release).toHaveBeenCalledOnce();
+  });
+});
+
+describe('changeCoachRules', () => {
+  const coach = { id: 'c1', rules: { version: 1, rules: [] } };
+  const sqls = () => mocks.client.query.mock.calls.map((c) => String(c[0]));
+
+  it('locks the coach, then writes only its rules, in one transaction', async () => {
+    mocks.client.query.mockResolvedValue({ rows: [coach] });
+    const change = vi.fn(() => ({ version: 1 as const, rules: [] }));
+    expect(await aiCoachRepository.changeCoachRules('u1', 'c1', change)).toBe(
+      true
+    );
+    expect(change).toHaveBeenCalledWith(coach);
+    const [begin, read, write, commit] = sqls();
+    expect(begin).toBe('BEGIN');
+    expect(read).toContain('FOR UPDATE');
+    expect(write).toMatch(
+      /SET rules = \$3::jsonb, updated_at = now\(\)\s+WHERE/
+    );
+    expect(commit).toBe('COMMIT');
+    expect(mocks.client.release).toHaveBeenCalledOnce();
+  });
+
+  it('writes nothing when the change is refused or the coach is gone', async () => {
+    mocks.client.query.mockResolvedValue({ rows: [coach] });
+    expect(
+      await aiCoachRepository.changeCoachRules('u1', 'c1', () => null)
+    ).toBe(false);
+    mocks.client.query.mockResolvedValue({ rows: [] });
+    const change = vi.fn();
+    expect(await aiCoachRepository.changeCoachRules('u1', 'c9', change)).toBe(
+      false
+    );
+    expect(change).not.toHaveBeenCalled();
+    expect(sqls().some((sql) => sql.startsWith('UPDATE'))).toBe(false);
+  });
+
+  it('rolls back when the write fails', async () => {
+    mocks.client.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('UPDATE')) throw new Error('boom');
+      return { rows: [coach] };
+    });
+    await expect(
+      aiCoachRepository.changeCoachRules('u1', 'c1', () => ({
+        version: 1,
+        rules: [],
+      }))
+    ).rejects.toThrow('boom');
+    expect(sqls().at(-1)).toBe('ROLLBACK');
+    expect(mocks.client.release).toHaveBeenCalledOnce();
+  });
+
+  it('drops the connection when the rollback fails too', async () => {
+    mocks.client.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('UPDATE') || sql === 'ROLLBACK') {
+        throw new Error(sql === 'ROLLBACK' ? 'gone' : 'boom');
+      }
+      return { rows: [coach] };
+    });
+    await expect(
+      aiCoachRepository.changeCoachRules('u1', 'c1', () => ({
+        version: 1,
+        rules: [],
+      }))
+    ).rejects.toThrow('boom');
+    expect(mocks.client.release).toHaveBeenCalledWith(true);
   });
 });

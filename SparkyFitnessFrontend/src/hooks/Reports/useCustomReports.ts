@@ -72,23 +72,24 @@ export const useCustomReportData = (
   metrics: readonly CustomReportMetricKey[],
   startDate: string,
   endDate: string,
-  enabled: boolean = true
+  enabled: boolean = true,
+  categories: readonly string[] = []
 ) => {
   const { t } = useTranslation();
   const { activeUserId: userId, isActingOnBehalf } = useActiveUser();
   return useQuery({
     queryKey: reportKeys.customReportData(
-      metrics,
+      [...metrics, ...categories],
       startDate,
       endDate,
       userId ?? undefined
     ),
-    queryFn: () => getCustomReportData(metrics, startDate, endDate),
+    queryFn: () => getCustomReportData(metrics, startDate, endDate, categories),
     enabled:
       enabled &&
       !!userId &&
       !isActingOnBehalf &&
-      metrics.length > 0 &&
+      metrics.length + categories.length > 0 &&
       Boolean(startDate && endDate),
     staleTime: 60_000,
     meta: {

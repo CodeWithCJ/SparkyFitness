@@ -13,6 +13,9 @@ import i18n, { initializeI18n } from '../../src/localization/i18n';
 import { catalogText } from '../helpers/catalogText';
 import { AppLanguageNative } from '../../src/services/appLanguageNative';
 
+jest.mock('../../src/hooks/useServerConnection', () => ({
+  useServerConnection: () => ({ isConnected: true }),
+}));
 jest.mock('../../src/components/GlucoseUnitSetting', () => () => null);
 jest.mock('../../src/components/NutriScoreSetting', () => () => null);
 jest.mock('../../src/components/WeightTrendSmoothingSetting', () => () => null);
@@ -207,14 +210,19 @@ describe('AppSettingsScreen', () => {
     expect(i18n.resolvedLanguage).toBe('en');
   });
 
-  it('navigates to NotificationSettings from the Notifications row', () => {
+  it.each([
+    ['Dashboard', 'DashboardSettings'],
+    ['Diary', 'DiarySettings'],
+    ['Reports', 'ReportsSettings'],
+    ['Quick Actions', 'AddMenuSettings'],
+  ])('opens %s settings from its row', (label, screenName) => {
     const { getByText } = renderScreen();
 
-    fireEvent.press(getByText('Notifications'));
+    fireEvent.press(getByText(label));
 
     expect(
-      (mockNavigation as { navigate: jest.Mock }).navigate
-    ).toHaveBeenCalledWith('NotificationSettings');
+      (mockNavigation as unknown as { navigate: jest.Mock }).navigate
+    ).toHaveBeenCalledWith(screenName);
   });
 
   it('flips the haptics preference from its switch', () => {

@@ -6,7 +6,12 @@ import type {
   LastCookedFoodEntryResponse,
 } from '@workspace/shared';
 import { batchFoodDiaryImportRows } from '@workspace/shared';
-import { type MealCopyRequest, supportsMealCopies } from '@workspace/shared';
+import {
+  type DeleteDiaryEntriesBody,
+  type MealCopyRequest,
+  type MoveDiaryEntriesBody,
+  supportsMealCopies,
+} from '@workspace/shared';
 import { apiCall, HttpApiError } from '../api';
 import { buildImageFormData } from '../imageRequest';
 import type { MealFood } from '@/types/meal';
@@ -210,7 +215,13 @@ export const loadDiaryGoals = async (
   return response;
 };
 
-export const canCopyMealsAtomically = () =>
+export const moveDiaryEntries = (body: MoveDiaryEntriesBody) =>
+  apiCall<void>('/food-entries/move', { method: 'POST', body });
+
+export const deleteDiaryEntries = (body: DeleteDiaryEntriesBody) =>
+  apiCall<void>('/food-entries/delete-selected', { method: 'POST', body });
+
+export const canCopyMealsAtomically = (requireEntries = false) =>
   supportsMealCopies(
     () =>
       apiCall('/v2/meal-copies/capabilities', {
@@ -220,7 +231,8 @@ export const canCopyMealsAtomically = () =>
     (error) =>
       error instanceof HttpApiError && error.status === 404
         ? error.message
-        : undefined
+        : undefined,
+    requireEntries
   );
 
 export const submitMealCopy = (body: MealCopyRequest) =>
@@ -229,63 +241,6 @@ export const submitMealCopy = (body: MealCopyRequest) =>
     body,
     suppressErrorToast: true,
   });
-
-export const copyFoodEntries = async (
-  sourceDate: string,
-  sourceMealType: string,
-  targetDate: string,
-  targetMealType: string,
-  useCurrentTime?: boolean
-): Promise<unknown> => {
-  const response = await apiCall('/food-entries/copy', {
-    method: 'POST',
-    suppressErrorToast: true,
-    body: {
-      sourceDate,
-      sourceMealType,
-      targetDate,
-      targetMealType,
-      useCurrentTime,
-    },
-  });
-  return response;
-};
-
-export const copyFoodEntriesFromYesterday = async (
-  mealType: string,
-  targetDate: string,
-  useCurrentTime?: boolean
-): Promise<unknown> => {
-  const response = await apiCall('/food-entries/copy-yesterday', {
-    method: 'POST',
-    suppressErrorToast: true,
-    body: { mealType, targetDate, useCurrentTime },
-  });
-  return response;
-};
-
-export const copyAllFoodEntries = async (
-  sourceDate: string,
-  targetDate: string
-): Promise<unknown> => {
-  const response = await apiCall('/food-entries/copy-all', {
-    method: 'POST',
-    suppressErrorToast: true,
-    body: { sourceDate, targetDate },
-  });
-  return response;
-};
-
-export const copyAllFoodEntriesFromYesterday = async (
-  targetDate: string
-): Promise<unknown> => {
-  const response = await apiCall('/food-entries/copy-all-yesterday', {
-    method: 'POST',
-    suppressErrorToast: true,
-    body: { targetDate },
-  });
-  return response;
-};
 
 // New interfaces and functions for food_entry_meals
 export interface FoodEntryMealCreateData {

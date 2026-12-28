@@ -20,6 +20,8 @@ Two rules that override the urge to be helpful:
 
 Read the surrounding files, not just the diff hunks. Most real findings in this repo are about what the diff _didn't_ update: the missing RLS policy, the mobile consumer left behind, the write path that never invalidates the cache, or an unintended negative impact on alternate deployment targets (Docker, NixOS, Helm, bare-metal).
 
+**Mobile settings changes.** When a PR adds or moves a control on a mobile settings screen, or a section one draws, check the Settings search rule in `SparkyFitnessMobile/AGENTS.md`: a `SettingsTarget` with an index entry, or `NotSearchable` with a real reason. The tests show that a control is covered, not that the reason holds, the keywords are words someone would type, or the availability gate matches the control's. Judge those by reading. A web setting needs its own entry in the web index, which no test enforces.
+
 ## Acting on review-bot feedback (CodeRabbit et al.)
 
 When the user asks to _act on_ bot feedback — "review the bot comments, fix if legit else reply, and resolve them" or similar — the **Report only** rule above is lifted for that PR: you may fix, reply, and resolve (never push to someone else's fork PR without explicit permission; if the user wants continuous round-by-round watching after pushing on their own PR, use `pr-bot-loop` instead). Default standing workflow, so the user does not have to spell it out each time:

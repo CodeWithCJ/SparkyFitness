@@ -22,6 +22,7 @@ import {
   withRecentQuestion,
 } from '@workspace/shared';
 import { create } from 'zustand';
+import type { SupportedLanguage } from '../localization/localeRegistry';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   ADD_MENU_ITEM_KEYS,
@@ -103,7 +104,17 @@ const LEGACY_KEYS = {
 
 type LegacyKey = keyof typeof LEGACY_KEYS;
 
+export const BEDTIME_REMINDER_LEAD_OPTIONS = [15, 30, 45, 60] as const;
+export type BedtimeReminderLead =
+  (typeof BEDTIME_REMINDER_LEAD_OPTIONS)[number];
+export type BedtimeReminderSource = 'suggestion' | 'target';
+
 export type FocusMediaDefault = 'expanded' | 'minimized';
+/**
+ * Language exercise providers are searched in: `app` follows the app's
+ * language, any other value is a shipped locale key (#2002).
+ */
+export type ExerciseSearchLanguage = 'app' | SupportedLanguage;
 /** What a timed hold does at its planned length in the focus view. */
 export type FocusHoldAtZero = 'keep' | 'log';
 
@@ -172,6 +183,9 @@ export const PREFERENCE_DEFAULTS = {
   coachNotificationsEnabled: true,
   mutedCoachNotificationIds: [] as string[],
   oralCareReminderTimes: [...DEFAULT_ORAL_CARE_REMINDER_TIMES] as string[],
+  bedtimeReminderEnabled: false,
+  bedtimeReminderLeadMinutes: 30 as BedtimeReminderLead,
+  bedtimeReminderSource: 'suggestion' as BedtimeReminderSource,
   challengeWeekNotificationsEnabled: true,
   liquidGlassTabBarEnabled: false,
   activeWorkoutMetricColumn: 'rpe' as ActiveWorkoutMetricColumn,
@@ -226,6 +240,7 @@ export const PREFERENCE_DEFAULTS = {
   watchHoldCountdown: true,
   watchWorkoutTopLine: 'time' as WatchWorkoutTopLine,
   focusMediaDefault: 'expanded' as FocusMediaDefault,
+  exerciseSearchLanguage: 'app' as ExerciseSearchLanguage,
   focusNowBanner: true,
   focusHoldAtZero: 'keep' as FocusHoldAtZero,
   focusShowPrevious: true,
@@ -240,6 +255,9 @@ export const PREFERENCE_DEFAULTS = {
   hiddenReportSections: [] as ReportSectionKey[],
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
+  seasonalGreetingShown: {} as Record<string, string>,
+  yearInReviewDismissed: {} as Record<string, number>,
+  yearInReviewAutoShown: {} as Record<string, number>,
   chatConversationId: null as string | null,
   chatConversationServiceId: null as string | null,
   reportNutrientOrder: [] as string[],
@@ -304,6 +322,11 @@ export type AppPreferencesData = {
   /** Coaches whose messages do not notify; they still arrive in chat. */
   mutedCoachNotificationIds: string[];
   oralCareReminderTimes: string[];
+  bedtimeReminderEnabled: boolean;
+  /** How long before the bedtime the reminder arrives. */
+  bedtimeReminderLeadMinutes: BedtimeReminderLead;
+  /** The suggested bedtime, or the one in settings. */
+  bedtimeReminderSource: BedtimeReminderSource;
   challengeWeekNotificationsEnabled: boolean;
   liquidGlassTabBarEnabled: boolean;
   activeWorkoutMetricColumn: ActiveWorkoutMetricColumn;
@@ -420,6 +443,15 @@ export type AppPreferencesData = {
   /** End date of the last dismissed weight plateau, by account id. */
   weightPlateauDismissedEnd: Record<string, string>;
   setWeightPlateauDismissedEnd: (userId: string, day: string) => void;
+  // Not saved: the splash shows again each time the app is launched.
+  seasonalGreetingShown: Record<string, string>;
+  setSeasonalGreetingShown: (userId: string, day: string) => void;
+  /** The year of the Year in Review card each account dismissed. */
+  yearInReviewDismissed: Record<string, number>;
+  /** The year of the Year in Review each account had opened for it. */
+  yearInReviewAutoShown: Record<string, number>;
+  setYearInReviewAutoShown: (userId: string, year: number) => void;
+  setYearInReviewDismissed: (userId: string, year: number) => void;
   /** The Sparky chat conversation ID, kept across reopening the chat; null until first use. */
   chatConversationId: string | null;
   /** The AI provider the conversation ID was started with; a new provider starts a new conversation. */
@@ -453,6 +485,8 @@ export type AppPreferencesData = {
   watchWorkoutTopLine: WatchWorkoutTopLine;
   /** Whether the focus view opens with the large photo card or a thumbnail. */
   focusMediaDefault: FocusMediaDefault;
+  /** Language exercise providers are searched and imported in. */
+  exerciseSearchLanguage: ExerciseSearchLanguage;
   /** Whether the focus view opens the effort sheet after Log set. */
   /** Whether the focus view shows the Now banner while another exercise is open. */
   focusNowBanner: boolean;
@@ -531,6 +565,9 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCoachNotificationsEnabled: (enabled: boolean) => void;
   setCoachNotificationMuted: (coachId: string, muted: boolean) => void;
   setOralCareReminderTimes: (times: string[]) => void;
+  setBedtimeReminderEnabled: (enabled: boolean) => void;
+  setBedtimeReminderLeadMinutes: (minutes: BedtimeReminderLead) => void;
+  setBedtimeReminderSource: (source: BedtimeReminderSource) => void;
   setChallengeWeekNotificationsEnabled: (enabled: boolean) => void;
   setLiquidGlassTabBarEnabled: (value: boolean) => void;
   setActiveWorkoutMetricColumn: (value: ActiveWorkoutMetricColumn) => void;
@@ -606,6 +643,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setWatchHoldCountdown: (value: boolean) => void;
   setWatchWorkoutTopLine: (value: WatchWorkoutTopLine) => void;
   setFocusMediaDefault: (value: FocusMediaDefault) => void;
+  setExerciseSearchLanguage: (value: ExerciseSearchLanguage) => void;
   setFocusNowBanner: (value: boolean) => void;
   setFocusHoldAtZero: (value: FocusHoldAtZero) => void;
   setFocusShowPrevious: (value: boolean) => void;
@@ -756,6 +794,12 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ checkinRemindersEnabled: enabled }),
       setCheckinReminderTimes: (times) =>
         set({ checkinReminderTimes: normalizeCheckinReminderTimes(times) }),
+      setBedtimeReminderEnabled: (enabled) =>
+        set({ bedtimeReminderEnabled: enabled }),
+      setBedtimeReminderLeadMinutes: (minutes) =>
+        set({ bedtimeReminderLeadMinutes: minutes }),
+      setBedtimeReminderSource: (source) =>
+        set({ bedtimeReminderSource: source }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
       setRoutineRemindersEnabled: (enabled) =>
@@ -942,6 +986,27 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             [userId]: day,
           },
         })),
+      setSeasonalGreetingShown: (userId, day) =>
+        set((state) => ({
+          seasonalGreetingShown: {
+            ...state.seasonalGreetingShown,
+            [userId]: day,
+          },
+        })),
+      setYearInReviewAutoShown: (userId, year) =>
+        set((state) => ({
+          yearInReviewAutoShown: {
+            ...state.yearInReviewAutoShown,
+            [userId]: year,
+          },
+        })),
+      setYearInReviewDismissed: (userId, year) =>
+        set((state) => ({
+          yearInReviewDismissed: {
+            ...state.yearInReviewDismissed,
+            [userId]: year,
+          },
+        })),
       addCompareRecentQuestion: (q) =>
         set((state) => ({
           compareRecentQuestions: withRecentQuestion(
@@ -1007,6 +1072,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       setWatchHoldCountdown: (value) => set({ watchHoldCountdown: value }),
       setWatchWorkoutTopLine: (value) => set({ watchWorkoutTopLine: value }),
       setFocusMediaDefault: (value) => set({ focusMediaDefault: value }),
+      setExerciseSearchLanguage: (value) =>
+        set({ exerciseSearchLanguage: value }),
       setFocusNowBanner: (value) => set({ focusNowBanner: value }),
       setFocusHoldAtZero: (value) => set({ focusHoldAtZero: value }),
       setFocusShowPrevious: (value) => set({ focusShowPrevious: value }),
@@ -1093,6 +1160,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         coachNotificationsEnabled: state.coachNotificationsEnabled,
         mutedCoachNotificationIds: state.mutedCoachNotificationIds,
         oralCareReminderTimes: state.oralCareReminderTimes,
+        bedtimeReminderEnabled: state.bedtimeReminderEnabled,
+        bedtimeReminderLeadMinutes: state.bedtimeReminderLeadMinutes,
+        bedtimeReminderSource: state.bedtimeReminderSource,
         challengeWeekNotificationsEnabled:
           state.challengeWeekNotificationsEnabled,
         liquidGlassTabBarEnabled: state.liquidGlassTabBarEnabled,
@@ -1150,6 +1220,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         watchHoldCountdown: state.watchHoldCountdown,
         watchWorkoutTopLine: state.watchWorkoutTopLine,
         focusMediaDefault: state.focusMediaDefault,
+        exerciseSearchLanguage: state.exerciseSearchLanguage,
         focusNowBanner: state.focusNowBanner,
         focusHoldAtZero: state.focusHoldAtZero,
         focusShowPrevious: state.focusShowPrevious,
@@ -1164,6 +1235,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenReportSections: state.hiddenReportSections,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
+        yearInReviewDismissed: state.yearInReviewDismissed,
+        yearInReviewAutoShown: state.yearInReviewAutoShown,
         chatConversationId: state.chatConversationId,
         chatConversationServiceId: state.chatConversationServiceId,
         reportNutrientOrder: state.reportNutrientOrder,

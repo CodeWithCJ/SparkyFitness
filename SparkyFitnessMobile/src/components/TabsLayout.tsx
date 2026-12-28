@@ -12,7 +12,7 @@ import DiaryScreen from '../screens/DiaryScreen';
 import LibraryScreen from '../screens/LibraryScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import RecipesTabScreen from '../screens/RecipesTabScreen';
-import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { useRecipesTabOn } from '../hooks/useMobileFeatures';
 import type { TabParamList } from '../types/navigation';
 import {
   useBottomTabBarHeight,
@@ -22,7 +22,10 @@ import { withErrorBoundary } from './ScreenErrorBoundary';
 import ActiveWorkoutBar, {
   setActiveWorkoutBarTabBarHeight,
 } from './ActiveWorkoutBar';
+import HideableTabBar from './HideableTabBar';
+import { useTabBarVisibilityStore } from '../stores/tabBarVisibilityStore';
 import CustomTabBar from './CustomTabBar';
+import { useNativeTabBarMinimize } from '../hooks/useNativeTabBarMinimize';
 import { ReadableWidthLayout } from './ReadableWidthLayout';
 import WhatsNewBanner, {
   WhatsNewBannerContent,
@@ -83,10 +86,6 @@ const SafeRecipesTab = withErrorBoundary(RecipesTabScreen, 'RecipesTab');
  * Features). The route stays `Library`, so links and the last-tab memory are
  * unchanged; only its root screen, label and icon follow the switch. */
 const RECIPES_TAB_ICONS = { Library: 'food' } as const;
-
-function useRecipesTabOn(): boolean {
-  return useMobileFeatures().isEnabled('recipesTab');
-}
 
 /** The Library tab's root: the recipe library while the Recipes tab is on. */
 function LibraryTabRoot(props: React.ComponentProps<typeof SafeLibrary>) {
@@ -349,6 +348,7 @@ export function NativeTabsLayout({
   // the tab stays, so there is never a moment with no Add control at all.
   const hasSideBar = useConfirmedVerticalBar();
   const recipesTabOn = useRecipesTabOn();
+  const minimizeBehavior = useNativeTabBarMinimize();
 
   return (
     <NativeTabsOverlayContext.Provider value={whatsNewState}>
@@ -357,10 +357,12 @@ export function NativeTabsLayout({
         // which swaps and remounts this navigator — keeps the user on the tab
         // they came from. Defaults to Dashboard on a cold start.
         initialRouteName={getLastActiveTab()}
+        minimizeBehavior={minimizeBehavior}
         tabBarActiveTintColor={activeTintColor}
         tabBarInactiveTintColor={inactiveTintColor}
         screenListeners={{
           state: (event) => {
+            useTabBarVisibilityStore.getState().setHidden(false);
             const state = event.data?.state;
             if (!state?.routes) return;
             const route = state.routes[state.index ?? 0];
@@ -455,6 +457,7 @@ export function FallbackTabsLayout({
       initialRouteName={getLastActiveTab()}
       screenListeners={{
         state: (event) => {
+          useTabBarVisibilityStore.getState().setHidden(false);
           const state = event.data?.state;
           if (!state?.routes) return;
           const route = state.routes[state.index ?? 0];
@@ -466,14 +469,14 @@ export function FallbackTabsLayout({
       }}
       screenLayout={renderFallbackTabScreen}
       tabBar={(props) => (
-        <View collapsable={false}>
+        <HideableTabBar>
           <WhatsNewBanner reserveAddButtonClearance />
           <ActiveWorkoutBar variant="embedded" />
           <CustomTabBar
             {...props}
             iconOverrides={recipesTabOn ? RECIPES_TAB_ICONS : undefined}
           />
-        </View>
+        </HideableTabBar>
       )}
     >
       <FallbackTab.Screen

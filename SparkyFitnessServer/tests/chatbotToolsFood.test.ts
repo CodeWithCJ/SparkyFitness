@@ -2,8 +2,12 @@ import { vi, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { addDays, todayInZone } from '@workspace/shared';
 import { buildFoodTools } from '../ai/tools/foodTools.js';
+import { manageFoodInput } from '../ai/tools/schemas/food.js';
 import foodCoreService from '../services/foodCoreService.js';
 import foodEntryService from '../services/foodEntryService.js';
+import { createOrReplayMealCopy } from '../services/mealCopyService.js';
+import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 import mealService from '../services/mealService.js';
 import preferenceService from '../services/preferenceService.js';
 import { searchProviderFoods } from '../services/externalFoodSearchService.js';
@@ -51,10 +55,15 @@ vi.mock('../services/foodEntryService', () => ({
     updateFoodEntryMealMetadata: vi.fn(),
     getFoodEntryMealMeta: vi.fn(),
     getFoodEntryMealWithComponents: vi.fn(),
-    copyFoodEntries: vi.fn(),
-    copyAllFoodEntries: vi.fn(),
   },
 }));
+vi.mock('../services/mealCopyService', () => ({
+  createOrReplayMealCopy: vi.fn(),
+}));
+vi.mock('../services/AdaptiveTdeeService', () => ({
+  clearUserTdeeCache: vi.fn(),
+}));
+vi.mock('../utils/permissionUtils', () => ({ canAccessUserData: vi.fn() }));
 vi.mock('../services/mealService', () => ({
   default: {
     searchMeals: vi.fn(),
@@ -145,6 +154,8 @@ const MEAL_ID = '44444444-4444-4444-8444-444444444444';
 const FOOD_ID_2 = '55555555-5555-4555-8555-555555555555';
 const MEAL_TYPE_ID = '66666666-6666-4666-8666-666666666666';
 
+const COPY_OWNER = '77777777-7777-4777-8777-777777777777';
+const COPY_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const FOOD_PROVIDER_TYPES = [...VALID_PROVIDER_TYPES];
 
 const eggsRow = {
@@ -310,7 +321,7 @@ describe('sparky_manage_food validation', () => {
     );
   });
 
-  it('drops unrecognized keys that bled in from another action and proceeds', async () => {
+  it('accepts published fields and drops those belonging to another action', async () => {
     vi.mocked(foodRepository.getFoodsWithPagination).mockResolvedValue([
       eggsRow,
     ]);
@@ -322,7 +333,7 @@ describe('sparky_manage_food validation', () => {
     });
 
     const result = await tools.sparky_manage_food.execute!(
-      {
+      manageFoodInput.parse({
         action: 'log_food',
         food_name: 'Eggs',
         quantity: 2,
@@ -330,7 +341,7 @@ describe('sparky_manage_food validation', () => {
         meal_type: 'breakfast',
         entry_date: '2026-06-11',
         calories: 155,
-      },
+      }),
       opts
     );
 
@@ -6078,111 +6089,197 @@ describe('update_food_variant', () => {
   });
 });
 
+function setupCopyTools() {
+  tools = buildFoodTools(COPY_OWNER, 'UTC');
+  vi.mocked(canAccessUserData).mockResolvedValue(true);
+  vi.mocked(createOrReplayMealCopy).mockResolvedValue({
+    copied: 1,
+    skippedEmpty: 0,
+    replayed: false,
+  });
+}
+
 describe('copy_from_yesterday', () => {
-  it('defaults to copying all of yesterday into today', async () => {
+  const dates = { source_date: '2026-06-09', target_date: '2026-06-10' };
+  const copy = (args: Record<string, unknown> = {}) =>
+    tools.sparky_manage_food.execute!(
+      { action: 'copy_from_yesterday', ...args },
+      opts
+    );
+
+  beforeEach(setupCopyTools);
+
+  it('copies the entire previous day in one request and counts meal slots', async () => {
     const today = todayInZone('UTC');
-    const yesterday = addDays(today, -1);
-    vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([
-      {},
-      {},
-      {},
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+      copied: 3,
+      skippedEmpty: 0,
+      replayed: false,
+    });
+
+    expect(await copy()).toBe(`✅ Copied 3 meal slots to ${today}.`);
+    expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+      COPY_OWNER,
+      COPY_OWNER,
+      {
+        kind: 'day',
+        client_id: expect.any(String),
+        expectedOwnerId: COPY_OWNER,
+        sourceDate: addDays(today, -1),
+        targetDate: today,
+      }
+    );
+    expect(clearUserTdeeCache).toHaveBeenCalledExactlyOnceWith(COPY_OWNER);
+  });
+
+  it('uses the built-in meal ID, preserves entry times and reports an empty source', async () => {
+    vi.mocked(mealTypeRepository.getAllMealTypes).mockResolvedValueOnce([
+      { id: MEAL_TYPE_ID, name: 'Breakfast', sort_order: 1, user_id: null },
     ]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      { action: 'copy_from_yesterday' },
-      opts
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+      copied: 0,
+      skippedEmpty: 1,
+      replayed: false,
+    });
+    expect(await copy({ ...dates, meal_type: 'breakfast' })).toBe(
+      '✅ No entries found to copy from the source date.'
     );
-
-    expect(result).toBe(`✅ Copied 3 entries to ${today}.`);
-    expect(foodEntryService.copyAllFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      yesterday,
-      today
+    expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+      COPY_OWNER,
+      COPY_OWNER,
+      {
+        kind: 'meal',
+        client_id: expect.any(String),
+        expectedOwnerId: COPY_OWNER,
+        sourceDate: dates.source_date,
+        targetDates: [dates.target_date],
+        sourceMealTypeId: MEAL_TYPE_ID,
+        targetMealTypeId: MEAL_TYPE_ID,
+        useCurrentTime: false,
+      }
     );
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
   });
 
-  it('copies a single meal slot and reports an empty source', async () => {
-    vi.mocked(foodEntryService.copyFoodEntries).mockResolvedValue([]);
-
+  it('infers a copy, prefers a custom ID and defaults to yesterday in the diary zone', async () => {
+    const zone = 'Pacific/Kiritimati';
+    tools = buildFoodTools(COPY_OWNER, zone);
+    const today = todayInZone(zone);
+    const target = addDays(today, 3);
     const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'copy_from_yesterday',
-        source_date: '2026-06-09',
-        target_date: '2026-06-10',
+      manageFoodInput.parse({
+        target_date: target,
+        meal_type_id: MEAL_TYPE_ID,
         meal_type: 'breakfast',
-      },
+      }),
       opts
     );
-
-    expect(result).toBe('✅ No entries found to copy from the source date.');
-    // The resolved system default is passed through as its ID.
-    expect(foodEntryService.copyFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      'default-id',
-      '2026-06-10',
-      'default-id'
+    expect(result).toBe(`✅ Copied 1 meal slot to ${target}.`);
+    expect(mealTypeRepository.getMealTypeById).not.toHaveBeenCalled();
+    expect(mealTypeRepository.getAllMealTypes).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+      COPY_OWNER,
+      COPY_OWNER,
+      expect.objectContaining({
+        kind: 'meal',
+        sourceDate: addDays(today, -1),
+        sourceMealTypeId: MEAL_TYPE_ID,
+        targetMealTypeId: MEAL_TYPE_ID,
+        targetDates: [target],
+      })
     );
   });
 
-  it('copies entries using meal_type_id and passes the ID through to the service', async () => {
-    vi.mocked(mealTypeRepository.getMealTypeById).mockResolvedValue({
-      id: MEAL_TYPE_ID,
-      name: 'Second breakfast',
-    });
-    vi.mocked(foodEntryService.copyFoodEntries).mockResolvedValue([{}]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        action: 'copy_from_yesterday',
-        source_date: '2026-06-09',
-        target_date: '2026-06-10',
-        meal_type_id: MEAL_TYPE_ID,
-      },
-      opts
-    );
-
-    expect(result).toBe('✅ Copied 1 entries to 2026-06-10.');
-    // The resolved ID must survive to the end of the flow so the repository
-    // query matches exactly this meal type (not any same-named one).
-    expect(foodEntryService.copyFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      '2026-06-09',
-      MEAL_TYPE_ID,
-      '2026-06-10',
-      MEAL_TYPE_ID
-    );
+  it('creates distinct servings when no client_id is given, even for repeated tool IDs', async () => {
+    await copy(dates);
+    await copy(dates);
+    const ids = vi
+      .mocked(createOrReplayMealCopy)
+      .mock.calls.map(([, , req]) => req.client_id);
+    expect(new Set(ids).size).toBe(2);
   });
 
-  // Without a meal name or id, a target/source date must still infer
-  // copy_from_yesterday even when meal_type_id is present.
-  it('infers copy_from_yesterday for target_date + meal_type_id without meal name or id', async () => {
-    vi.mocked(mealTypeRepository.getMealTypeById).mockResolvedValue({
-      id: MEAL_TYPE_ID,
-      name: 'Second breakfast',
+  it('keeps the client UUID through the published schema and reports a replay', async () => {
+    const input = (tools.sparky_manage_food.inputSchema as z.ZodType).parse({
+      action: 'copy_from_yesterday',
+      ...dates,
+      client_id: COPY_ID,
     });
-    vi.mocked(foodEntryService.copyFoodEntries).mockResolvedValue([{}]);
-
-    const result = await tools.sparky_manage_food.execute!(
-      {
-        target_date: '2026-06-10',
-        meal_type_id: MEAL_TYPE_ID,
-      },
-      opts
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+      copied: 1,
+      skippedEmpty: 0,
+      replayed: true,
+    });
+    const result = await withFixedActor('parent', () =>
+      tools.sparky_manage_food.execute!(input as never, opts)
     );
-
-    expect(result).toBe('✅ Copied 1 entries to 2026-06-10.');
-    expect(foodEntryService.copyFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      expect.any(String),
-      MEAL_TYPE_ID,
-      '2026-06-10',
-      MEAL_TYPE_ID
+    expect(canAccessUserData).toHaveBeenCalledExactlyOnceWith(
+      COPY_OWNER,
+      'diary',
+      'parent'
     );
+    expect(createOrReplayMealCopy).toHaveBeenCalledExactlyOnceWith(
+      COPY_OWNER,
+      'parent',
+      expect.objectContaining({
+        client_id: COPY_ID,
+        expectedOwnerId: COPY_OWNER,
+      })
+    );
+    expect(result).toBe('✅ Already copied 1 meal slot to 2026-06-10.');
+    expect(clearUserTdeeCache).toHaveBeenCalledExactlyOnceWith(COPY_OWNER);
+  });
+
+  it('identifies an empty replay as the original result and explains how to copy new entries', async () => {
+    vi.mocked(createOrReplayMealCopy).mockResolvedValueOnce({
+      copied: 0,
+      skippedEmpty: 1,
+      replayed: true,
+    });
+    expect(await copy({ ...dates, client_id: COPY_ID })).toBe(
+      '✅ The original copy found no entries. Use a new client_id to copy newly added entries.'
+    );
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+
+  it('checks diary write permission before looking up a receipt', async () => {
+    vi.mocked(canAccessUserData).mockResolvedValueOnce(false);
+    const result = await withFixedActor('parent', () =>
+      copy({ ...dates, client_id: COPY_ID })
+    );
+    expect(result).toMatch(/^Error \[FORBIDDEN\]/);
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { client_id: 'not-a-uuid' },
+    { source_date: dates.target_date },
+    { target_date: '2026-02-30' },
+    { meal_type: '  ' },
+    { meal_type: 'missing' },
+  ])('rejects invalid copies before writing: %j', async (args) => {
+    expect(await copy({ ...dates, ...args })).toMatch(/^Error \[VALIDATION\]/);
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+
+  it('returns a tool error without clearing the cache or attempting a second write on failure', async () => {
+    vi.mocked(createOrReplayMealCopy).mockRejectedValueOnce(
+      new Error('write failed')
+    );
+    expect(await copy(dates)).toBe(DB_ERROR_TEXT);
+    expect(createOrReplayMealCopy).toHaveBeenCalledTimes(1);
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
+  });
+
+  it('reports conflicting retries without retrying under another key', async () => {
+    vi.mocked(createOrReplayMealCopy).mockRejectedValueOnce(
+      Object.assign(new Error('conflict'), { statusCode: 409 })
+    );
+    expect(await copy({ ...dates, client_id: COPY_ID })).toContain('client_id');
+    expect(createOrReplayMealCopy).toHaveBeenCalledTimes(1);
+    expect(clearUserTdeeCache).not.toHaveBeenCalled();
   });
 });
 
@@ -6250,8 +6347,7 @@ describe('save_as_meal_template', () => {
         entry_date: '2026-06-10',
       })
     );
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   // Regression: an incomplete log_meal (meal_name/meal_id + a date but no meal
@@ -6271,8 +6367,7 @@ describe('save_as_meal_template', () => {
       'Missing required parameters: meal_type_id (or meal_type)'
     );
     expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   it('returns MISSING_PARAMS (not a copy) for meal_id + date without a meal type selector', async () => {
@@ -6288,8 +6383,7 @@ describe('save_as_meal_template', () => {
       'Missing required parameters: meal_type_id (or meal_type)'
     );
     expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   // Regression: an incidental date field on an update/delete call must not be
@@ -6312,8 +6406,7 @@ describe('save_as_meal_template', () => {
 
     expect(result).toBe('✅ Entry updated: quantity to 2.');
     expect(foodEntryService.updateFoodEntry).toHaveBeenCalled();
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   it('infers delete_entry (not a copy) for entry_id + entry_type + source_date', async () => {
@@ -6333,8 +6426,7 @@ describe('save_as_meal_template', () => {
       'user-1',
       ENTRY_ID
     );
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   it('infers delete_food (not a copy) for food_id + target_date', async () => {
@@ -6356,8 +6448,7 @@ describe('save_as_meal_template', () => {
       '✅ Food "Eggs" deleted (including variants). Your logged diary entries are preserved.'
     );
     expect(foodCoreService.deleteFood).toHaveBeenCalled();
-    expect(foodEntryService.copyFoodEntries).not.toHaveBeenCalled();
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 
   // Regression: diary rows carry entry_id + entry_type together with
@@ -10442,7 +10533,6 @@ describe('days sent under another name', () => {
   it.each(['date', 'entry_date', 'start_date', 'end_date'])(
     'refuses copy_from_yesterday with %s',
     async (name) => {
-      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
       for (const given of [{}, { source_date: OTHER_DAY }]) {
         const result = await manage({
           action: 'copy_from_yesterday',
@@ -10453,23 +10543,22 @@ describe('days sent under another name', () => {
         expect(result).toContain('source_date');
         expect(result).toContain('target_date');
       }
-      expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+      expect(createOrReplayMealCopy).not.toHaveBeenCalled();
     }
   );
 
-  it('copies when both ends are named, whatever else is sent', async () => {
-    vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+  it('accepts a redundant date when both ends of a copy are named', async () => {
+    setupCopyTools();
     await manage({
       action: 'copy_from_yesterday',
       source_date: DAY,
       target_date: OTHER_DAY,
       date: OTHER_DAY,
     });
-    expect(foodEntryService.copyAllFoodEntries).toHaveBeenCalledWith(
-      'user-1',
-      'user-1',
-      DAY,
-      OTHER_DAY
+    expect(createOrReplayMealCopy).toHaveBeenCalledWith(
+      COPY_OWNER,
+      COPY_OWNER,
+      expect.objectContaining({ sourceDate: DAY, targetDate: OTHER_DAY })
     );
   });
 
@@ -10487,7 +10576,7 @@ describe('days sent under another name', () => {
   it.each(['date', 'entry_date'])(
     'copies to today when %s is today',
     async (name) => {
-      vi.mocked(foodEntryService.copyAllFoodEntries).mockResolvedValue([{}]);
+      setupCopyTools();
       for (const given of [{}, { source_date: DAY }]) {
         await manage({
           action: 'copy_from_yesterday',
@@ -10498,8 +10587,11 @@ describe('days sent under another name', () => {
       const today = todayInZone('UTC');
       expect(
         vi
-          .mocked(foodEntryService.copyAllFoodEntries)
-          .mock.calls.map((c) => c.slice(2, 4))
+          .mocked(createOrReplayMealCopy)
+          .mock.calls.map(([, , req]) => [
+            req.sourceDate,
+            req.kind === 'day' && req.targetDate,
+          ])
       ).toEqual([
         [addDays(today, -1), today],
         [DAY, today],
@@ -10514,6 +10606,6 @@ describe('days sent under another name', () => {
       date: 'today',
     });
     expect(result).toMatch(/^Error \[VALIDATION\]/);
-    expect(foodEntryService.copyAllFoodEntries).not.toHaveBeenCalled();
+    expect(createOrReplayMealCopy).not.toHaveBeenCalled();
   });
 });

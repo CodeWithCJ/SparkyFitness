@@ -140,42 +140,6 @@ async function addNutrientToSpecificViews(
     }
   }
 }
-/**
- * Removes a nutrient from all display preferences for a user.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function removeNutrientFromAllViews(userId: any, nutrientName: any) {
-  log(
-    'info',
-    `removeNutrientFromAllViews: Removing nutrient ${nutrientName} for user ${userId}`
-  );
-  const rawUserPrefs =
-    await nutrientDisplayPreferenceRepository.getNutrientDisplayPreferences(
-      userId
-    );
-  for (const pref of rawUserPrefs) {
-    const visibleNutrients =
-      typeof pref.visible_nutrients === 'string'
-        ? JSON.parse(pref.visible_nutrients)
-        : pref.visible_nutrients;
-    if (visibleNutrients.includes(nutrientName)) {
-      const updatedNutrients = visibleNutrients.filter(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (n: any) => n !== nutrientName
-      );
-      log(
-        'debug',
-        `removeNutrientFromAllViews: Updating ${pref.view_group}/${pref.platform} for user ${userId}`
-      );
-      await upsertNutrientDisplayPreference(
-        userId,
-        pref.view_group,
-        pref.platform,
-        updatedNutrients
-      );
-    }
-  }
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getAllNutrients(userId: any) {
   const customNutrients =
@@ -421,7 +385,6 @@ export { resetNutrientDisplayPreference };
 export { createDefaultNutrientPreferencesForUser };
 export { getAllNutrients };
 export { addNutrientToSpecificViews };
-export { removeNutrientFromAllViews };
 export default {
   getNutrientDisplayPreferences,
   upsertNutrientDisplayPreference,
@@ -429,5 +392,4 @@ export default {
   createDefaultNutrientPreferencesForUser,
   getAllNutrients,
   addNutrientToSpecificViews,
-  removeNutrientFromAllViews,
 };

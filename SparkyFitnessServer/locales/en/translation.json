@@ -26,6 +26,20 @@
       "actionPrompt": "Click the link below to verify your email address:",
       "expiry": "This link will expire in {{expiresInMinutes}} minutes.",
       "ignoreNotice": "If you did not create an account, you can safely ignore this email."
+    },
+    "accountInvite": {
+      "subject": "You are invited to SparkyFitness",
+      "intro": "An administrator has invited you to SparkyFitness.",
+      "actionPrompt": "Open this link to choose your name and password:",
+      "expiry": "This link will expire in {{expiresInDays}} days.",
+      "ignoreNotice": "If you were not expecting this invite, you can ignore this email."
+    },
+    "recoveryStarted": {
+      "subject": "A password reset was started on your SparkyFitness account",
+      "intro": "Your trusted contact {{contactEmail}} started a password reset. It can be used from {{availableDate}}.",
+      "actionPrompt": "If you did not ask for this, sign in and cancel it:",
+      "expiry": "Nothing changes before that date.",
+      "ignoreNotice": "If you asked your contact to do this, you can ignore this email."
     }
   }
 }

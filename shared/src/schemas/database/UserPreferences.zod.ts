@@ -222,6 +222,9 @@ export const userPreferencesSchema = z.object({
   // /api/user-preferences/features, never in the general preferences payload.
   // Optional for that reason. Keep on regen.
   feature_choices: featureChoicesSchema.optional(),
+  // Manually added: written only through
+  // /api/user-preferences/measurement-source-priority. Keep on regen.
+  measurement_source_priority: z.array(z.string()).optional(),
 });
 
 export const userPreferencesInitializerSchema = z.object({

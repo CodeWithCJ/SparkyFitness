@@ -145,6 +145,20 @@ describe.runIf(RUN)('feature choices storage', () => {
     expect(newRowChoices).toEqual({});
   });
 
+  it('keeps the saved Recipes tab and website choice across mobile recipe book changes', async () => {
+    const web = { recipeBook: false };
+    await setStored(JSON.stringify({ web, mobile: { recipesTab: true } }));
+    for (const recipeBook of [false, true]) {
+      await preferenceRepository.mergeFeatureChoices(userId, {
+        mobile: { recipeBook },
+      });
+      expect(await stored()).toEqual({
+        web,
+        mobile: { recipesTab: true, recipeBook },
+      });
+    }
+  });
+
   it('changes only the platform and keys sent, and resets a key sent as null', async () => {
     expect(
       await preferenceRepository.mergeFeatureChoices(userId, {

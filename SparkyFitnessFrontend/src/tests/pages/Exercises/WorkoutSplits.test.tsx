@@ -13,6 +13,8 @@ jest.mock('@/hooks/Exercises/useWorkoutSplits', () => ({
   useImportWorkoutSplitMutation: jest.fn(),
 }));
 
+jest.mock('@/pages/Exercises/WorkoutSplits/RunnerRoutines', () => () => null);
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),

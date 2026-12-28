@@ -520,4 +520,5 @@
         <item quantity="many">%1$d изменений требуют проверки</item>
         <item quantity="other">%1$d changes need review</item>
     </plurals>
+    <string name="number_wheel_type_value">Введите значение</string>
 </resources>

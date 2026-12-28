@@ -97,6 +97,24 @@ export const EXERCISE_LOAD_CONVENTIONS = [
 
 export type ExerciseLoadConvention = (typeof EXERCISE_LOAD_CONVENTIONS)[number];
 
+/**
+ * Units an exercise's distance can be typed and shown in. Stored distances are
+ * always km. 'm' is only ever an exercise's own setting (a rowing machine), so
+ * the account preference stays km or miles.
+ */
+export const EXERCISE_DISTANCE_UNITS = ['km', 'miles', 'm'] as const;
+
+export type ExerciseDistanceUnit = (typeof EXERCISE_DISTANCE_UNITS)[number];
+
+export function isExerciseDistanceUnit(
+  value: unknown
+): value is ExerciseDistanceUnit {
+  return (
+    typeof value === 'string' &&
+    (EXERCISE_DISTANCE_UNITS as readonly string[]).includes(value)
+  );
+}
+
 export const DEFAULT_EXERCISE_LOAD_CONVENTION: ExerciseLoadConvention = 'total';
 
 export function isExerciseLoadConvention(
@@ -158,7 +176,7 @@ export function isBodyweightModality(modality: ExerciseModality): boolean {
  * ordinary weight. A bench is an ignored accessory and does not.
  */
 const DURATION_HOLD_NAME_RE =
-  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|isometric)\b/i;
+  /\b(planks?|wall sit|hollow(?:\s+body)?\s+hold|superman\s+hold|dead\s+hang|l-sit|bridge\s+hold|side\s+bridge|isometric)\b/i;
 const DYNAMIC_PLANK_RE =
   /\b(plank\s+(?:jack|jacks|row|rows|tap|taps|shoulder|push|to|walk|hop|hops|twist|up|ups|reach))\b/i;
 

@@ -136,6 +136,57 @@ describe('ManageSymptomsScreen', () => {
     });
   });
 
+  it('sorts active and hidden symptoms by label while keeping pinned symptoms first', () => {
+    (useSymptomDefinitions as jest.Mock).mockReturnValue({
+      isLoaded: true,
+      definitions: [
+        definition({
+          id: '1',
+          name: 'zzz',
+          display_name: 'Zzz',
+          is_pinned: true,
+        }),
+        definition({ id: '2', name: 'ache', display_name: 'ache' }),
+        definition({
+          id: '3',
+          name: 'rash',
+          display_name: 'Rash',
+          is_pinned: true,
+        }),
+        definition({
+          id: '4',
+          name: 'itching',
+          display_name: 'Itching',
+          is_archived: true,
+        }),
+        definition({
+          id: '5',
+          name: 'dizzy',
+          display_name: 'dizzy',
+          is_archived: true,
+        }),
+      ],
+    });
+    const screen = renderScreen();
+
+    expect(
+      screen
+        .getAllByLabelText(/^Hide /)
+        .slice(0, 4)
+        .map((node) => node.props.accessibilityLabel)
+    ).toEqual([
+      'Hide Rash',
+      'Hide Zzz',
+      'Hide ache',
+      'Hide Acid Reflux / GERD',
+    ]);
+    expect(
+      screen
+        .getAllByLabelText(/^Show /)
+        .map((node) => node.props.accessibilityLabel)
+    ).toEqual(['Show dizzy', 'Show Itching']);
+  });
+
   it('does not hide a built-in before the saved definitions have loaded', () => {
     (useSymptomDefinitions as jest.Mock).mockReturnValue({
       definitions: [],

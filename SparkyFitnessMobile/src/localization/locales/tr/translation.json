@@ -555,7 +555,6 @@
       "exercise": "Egzersiz",
       "workoutPreset": "Antrenman hazır ayarı",
       "exerciseRoutine": "Egzersiz rutini",
-      "browse": "Gözat",
       "foods": "Gıdalar",
       "meals": "Yemekler",
       "mealPlans": "Öğün planları",
@@ -4713,7 +4712,6 @@
     "numberOfBabies": "Bebek sayısı"
   },
   "foodEntryCopy": {
-    "success": "Öğün kopyalandı",
     "failed": "Öğün kopyalanamadı"
   },
   "foodDelete": {

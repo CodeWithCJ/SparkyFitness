@@ -42,6 +42,8 @@ export function useServerConnection(options?: { enablePolling?: boolean }) {
   return {
     status,
     isConnected,
+    // Reuse the config already observed here for server-specific requests.
+    ...(isConnected && activeConfig ? { connectedServer: activeConfig } : {}),
     isLoading,
     isFetching: query.isFetching,
     isError: query.isError,

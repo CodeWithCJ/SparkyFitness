@@ -179,12 +179,13 @@ describe('Android widget localization contract', () => {
       }
     });
 
-    it('discovers every shipped locale and the source widget resource directory', () => {
+    it('discovers the source directory and only shipped locale directories', () => {
       // The source locale must always have a widget resource directory.
       expect(WIDGET_LOCALE_DIRS.has(SOURCE_LOCALE)).toBe(true);
-      // Every shipped locale must have a corresponding Android widget resource directory.
-      for (const locale of Object.keys(SHIPPED_LOCALES)) {
-        expect(WIDGET_LOCALE_DIRS.has(locale)).toBe(true);
+      // A newly registered locale has no directory until the translation sync
+      // brings it, but a directory must never exist for an unshipped locale.
+      for (const locale of WIDGET_LOCALE_DIRS.keys()) {
+        expect(Object.keys(SHIPPED_LOCALES)).toContain(locale);
       }
     });
 

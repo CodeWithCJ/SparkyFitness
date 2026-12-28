@@ -39,6 +39,7 @@ const program = (next_index: number, over: Record<string, unknown> = {}) =>
     name: null,
     enabled: true,
     next_index,
+    updated_at: '2027-01-04T10:00:00.000Z',
     workouts: [workout(0), workout(1), workout(9)],
     ...over,
   }) as unknown as Program;
@@ -97,6 +98,8 @@ describe('completeRunProgramFromGarmin', () => {
         programId: 'zone2Base',
         day: '2027-01-04',
         entryId: 'entry-Springfield - Sparky zone2Base W1D1',
+        revision: '2027-01-04T10:00:00.000Z',
+        requireEntry: true,
       }
     );
   });

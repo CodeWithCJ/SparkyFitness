@@ -1074,9 +1074,10 @@ describe('MealTypeSettingsScreen — unified anchor list', () => {
       const l = cached?.find((mt) => mt.id === 'sys-l');
       expect(b?.is_visible).toBe(true); // rolled back to previous
       expect(l?.is_visible).toBe(false); // B's success preserved
+      // The switches redraw after the cache changes, so wait for them too.
+      expect(getByLabelText('Visible Breakfast').props.value).toBe(true);
+      expect(getByLabelText('Visible Lunch').props.value).toBe(false);
     });
-    expect(getByLabelText('Visible Breakfast').props.value).toBe(true);
-    expect(getByLabelText('Visible Lunch').props.value).toBe(false);
     await act(async () => {});
   });
 

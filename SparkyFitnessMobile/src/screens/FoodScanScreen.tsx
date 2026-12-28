@@ -69,6 +69,17 @@ import {
 import { labelCropPixels, type LabelCrop } from '../utils/labelCrop';
 import { downscaleFoodPhoto } from '../utils/pickImage';
 import {
+  isArScaleEnabled,
+  saveArScaleEnabled,
+} from '../services/arScalePreference';
+import {
+  logArCapture,
+  logArCaptureError,
+  logArUnavailable,
+} from '../services/arScaleLog';
+import ArScaleBadge from '../components/ArScaleBadge';
+import MealPhotoFrame from '../components/MealPhotoFrame';
+import {
   rememberLabelScan,
   type LabelScanSource,
 } from '../services/labelScanSession';
@@ -152,11 +163,13 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const [cameraFailed, setCameraFailed] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [labelCapturing, setLabelCapturing] = useState(false);
-  // ARKit table scale (#3131): iOS only, on by default when supported, with
+  // ARKit table scale (#3131): iOS only, off until turned on, with
   // automatic fallback to the standard camera if the AR session fails.
   const [arScaleSupported] = useState(() => isArScaleSupported());
-  const [arScaleEnabled, setArScaleEnabled] = useState(true);
+  const [arScaleEnabled, setArScaleEnabled] = useState(false);
   const [arFailed, setArFailed] = useState(false);
+  // A tap on the badge wins over the saved setting still being read.
+  const arScaleChosen = useRef(false);
   const [arScaleStatus, setArScaleStatus] = useState<ArScaleStatus | null>(
     null
   );
@@ -210,6 +223,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     return requested;
   });
   const [notFoundBarcode, setNotFoundBarcode] = useState<string | null>(null);
+  // The mode now, for a photo that finishes after the user has moved on.
+  const scanModeRef = useRef(scanMode);
+  useEffect(() => {
+    scanModeRef.current = scanMode;
+  }, [scanMode]);
   const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
   const [lookupError, setLookupError] = useState<{
     barcode: string;
@@ -238,6 +256,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
   const isSelectionMode = isFoodSelectionMode(pickerMode);
   const selectionPickerMode = isSelectionMode ? pickerMode : undefined;
   const mealPlanTarget = lookupParams?.mealPlanTarget;
+  const recipeImportTarget = lookupParams?.recipeImportTarget;
 
   const cancelBarcodeLookup = useCallback(() => {
     // Invalidate before unlocking so an abandoned request cannot affect a retry.
@@ -361,6 +380,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     pickerMode: selectionPickerMode,
     returnDepth,
     mealPlanTarget,
+    ...(recipeImportTarget ? { recipeImportTarget } : {}),
     ...extra,
   });
 
@@ -411,6 +431,7 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           returnDepth,
           mealTypeId,
           mealPlanTarget,
+          ...(recipeImportTarget ? { recipeImportTarget } : {}),
           returnRoute,
           barcodeLookup: {
             barcode,
@@ -847,8 +868,20 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
     arScaleEnabled &&
     !arFailed;
 
+  useEffect(() => {
+    if (!arScaleSupported) return;
+    let active = true;
+    void isArScaleEnabled().then((enabled) => {
+      if (active && !arScaleChosen.current) setArScaleEnabled(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, [arScaleSupported]);
+
   const handleArScaleStatus = useCallback((status: ArScaleStatus) => {
     if (!status.available) {
+      logArUnavailable(status);
       setArScaleStatus(null);
       setArFailed(true);
       return;
@@ -863,7 +896,9 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       setArScaleStatus(null);
       return;
     }
-    setArScaleEnabled((enabled) => !enabled);
+    arScaleChosen.current = true;
+    setArScaleEnabled(!arScaleEnabled);
+    void saveArScaleEnabled(!arScaleEnabled);
     setArScaleStatus(null);
   };
 
@@ -882,7 +917,14 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       if (pickerLock.current) return;
       pickerLock.current = true;
       try {
-        const captured = await captureArFoodPhoto();
+        const session = cameraSessionRef.current;
+        // A slow still can land after the user left Photo mode or the camera
+        // restarted; it must not touch the new session.
+        const stale = () =>
+          session !== cameraSessionRef.current ||
+          scanModeRef.current !== 'photo';
+        const captured = await captureArFoodPhoto(logArCaptureError);
+        if (stale()) return;
         if (!captured) {
           // The AR session could not provide a frame: fall back to the
           // standard camera so the user can still take the photo.
@@ -891,19 +933,22 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           showCaptureError();
           return;
         }
+        logArCapture(captured.scaleMetadata);
         const prepared = await downscaleFoodPhoto({
           uri: captured.imageUri,
         }).catch(() => ({ uri: captured.imageUri }));
         // Mark seen even if user retakes — the intro shouldn't reappear later.
         await markFoodPhotoIntroSeen();
+        if (stale()) return;
+        const scaleContext = scaleMetadataToContext(captured.scaleMetadata);
         navigation.replace('FoodPhotoFlow', {
           screen: 'Improve',
           params: {
             date,
             photo: { uri: prepared.uri },
             mealTypeId: mealTypeId ?? undefined,
-            scaleContext:
-              scaleMetadataToContext(captured.scaleMetadata) ?? undefined,
+            scaleContext: scaleContext ?? undefined,
+            scaleMissing: scaleContext === null,
           },
         });
       } catch {
@@ -1251,36 +1296,11 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
           className="absolute left-16 right-16 items-center"
           style={{ top: Platform.OS === 'android' ? insets.top + 10 : 18 }}
         >
-          <TouchableOpacity
-            onPress={handleToggleArScale}
-            accessibilityRole="button"
-            accessibilityLabel={t('foodScan.accessibility.toggleArScale', {
-              defaultValue: 'Toggle AR table scale',
-            })}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            className="bg-black/55 rounded-full px-3 py-1.5 flex-row items-center gap-1.5"
-          >
-            <View
-              className={`w-2 h-2 rounded-full ${
-                arScaleActive && arScaleStatus?.planeDetected
-                  ? 'bg-white'
-                  : 'bg-white/40'
-              }`}
-            />
-            <Text className="text-white text-xs font-semibold">
-              {!arScaleActive
-                ? t('foodScan.photo.arScaleOff', {
-                    defaultValue: 'AR scale off',
-                  })
-                : arScaleStatus?.planeDetected
-                  ? t('foodScan.photo.arScaleReady', {
-                      defaultValue: 'Table scale ready',
-                    })
-                  : t('foodScan.photo.arScaleDetecting', {
-                      defaultValue: 'Detecting table...',
-                    })}
-            </Text>
-          </TouchableOpacity>
+          <ArScaleBadge
+            active={arScaleActive}
+            status={arScaleStatus}
+            onToggle={handleToggleArScale}
+          />
         </View>
       ) : null}
 
@@ -1532,46 +1552,26 @@ const FoodScanScreen: React.FC<FoodScanScreenProps> = ({
       !manualEntryVisible &&
       !photoGateVisible &&
       photoModeAvailable ? (
-        <View
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          className="justify-center items-center"
+        <MealPhotoFrame
+          size={photoGuideSize}
+          marginBottom={
+            shortWindow
+              ? Math.max(
+                  0,
+                  2 * (footerHeight + captionHeight + 16) -
+                    (guideAreaHeight || windowHeight) +
+                    photoGuideSize
+                )
+              : 120
+          }
+          captionBottom={shortWindow ? footerHeight + 8 : 220}
           onLayout={(event) =>
             setGuideAreaHeight(event.nativeEvent.layout.height)
           }
-        >
-          <View
-            style={{
-              width: photoGuideSize,
-              height: photoGuideSize,
-              marginBottom: shortWindow
-                ? Math.max(
-                    0,
-                    2 * (footerHeight + captionHeight + 16) -
-                      (guideAreaHeight || windowHeight) +
-                      photoGuideSize
-                  )
-                : 120,
-              borderWidth: 2,
-              borderColor: 'rgba(255,255,255,0.85)',
-              borderRadius: 12,
-            }}
-          />
-          <Text
-            className="text-white text-sm mt-3"
-            style={{
-              position: 'absolute',
-              bottom: shortWindow ? footerHeight + 8 : 220,
-            }}
-            onLayout={(event) =>
-              setCaptionHeight(event.nativeEvent.layout.height)
-            }
-          >
-            {t('foodScan.photo.frameMeal', {
-              defaultValue: 'Frame the whole meal',
-            })}
-          </Text>
-        </View>
+          onCaptionLayout={(event) =>
+            setCaptionHeight(event.nativeEvent.layout.height)
+          }
+        />
       ) : null}
 
       {photoGateVisible ? (

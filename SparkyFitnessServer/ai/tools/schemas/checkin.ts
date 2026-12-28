@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../../../schemas/measurementSchemas.js';
+import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
 } from '@workspace/shared';
@@ -157,7 +161,7 @@ const logBiometricsSchema = z
   .object({
     action: z.literal('log_biometrics'),
     entry_date: dateSchema,
-    weight: z.coerce.number().min(0).optional().describe('Weight value'),
+    weight: checkInWeight.optional().describe('Weight value'),
     weight_unit: weightUnitEnum
       .optional()
       .describe('Unit for weight (defaults to kg)'),
@@ -175,11 +179,7 @@ const logBiometricsSchema = z
     measurements_unit: measurementsUnitEnum
       .optional()
       .describe('Unit for body measurements'),
-    body_fat: z.coerce
-      .number()
-      .min(0)
-      .optional()
-      .describe('Body fat percentage'),
+    body_fat: checkInBodyFat.optional().describe('Body fat percentage'),
     // Smart-scale composition. The masses follow weight_unit like weight does;
     // body_water is a percentage and is never unit-converted.
     muscle_mass: z.coerce
@@ -499,7 +499,7 @@ export const manageCheckinInput = z.object({
   // Unpublished, it would be dropped and the call would fall back to today.
   date: dateSchema.optional().describe(withDayNote('Same as entry_date')),
   // biometrics
-  weight: z.coerce.number().min(0).optional().describe('Weight value'),
+  weight: checkInWeight.optional().describe('Weight value'),
   weight_unit: weightUnitEnum
     .optional()
     .describe('Unit for weight (defaults to kg)'),
@@ -512,7 +512,7 @@ export const manageCheckinInput = z.object({
   measurements_unit: measurementsUnitEnum
     .optional()
     .describe('Unit for body measurements'),
-  body_fat: z.coerce.number().min(0).optional().describe('Body fat percentage'),
+  body_fat: checkInBodyFat.optional().describe('Body fat percentage'),
   muscle_mass: z.coerce
     .number()
     .min(0)

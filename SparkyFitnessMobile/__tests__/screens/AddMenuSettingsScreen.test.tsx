@@ -20,6 +20,11 @@ import {
 import { rowKeys } from '../../src/utils/addMenu';
 import { initializeI18n } from '../../src/localization/i18n';
 
+// Social on the server, so its row is listed like any other item.
+jest.mock('../../src/hooks/useSocial', () => ({
+  useSocialStatus: () => ({ isAvailable: true }),
+}));
+
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));

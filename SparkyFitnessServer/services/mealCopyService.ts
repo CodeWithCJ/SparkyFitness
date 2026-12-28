@@ -11,6 +11,7 @@ import {
   finishMealCopy,
   lockMealDestination,
   readMealCopySource,
+  readSelectedMealCopySource,
 } from '../models/mealCopyRepository.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
@@ -25,7 +26,7 @@ import { copiedVariantId } from '../utils/foodEntrySnapshot.js';
 import { sanitizeCustomNutrients } from '../utils/foodUtils.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
-export async function mealCopyTime(
+async function mealCopyTime(
   authenticatedUserId: string,
   useCurrentTime: boolean,
   copyTimezone?: string
@@ -44,7 +45,7 @@ export async function mealCopyTime(
   return copyTime;
 }
 
-export async function inMealCopyTransaction<T>(
+async function inMealCopyTransaction<T>(
   owner: string,
   actor: string,
   run: (client: PoolClient) => Promise<T>
@@ -70,66 +71,17 @@ export async function inMealCopyTransaction<T>(
   }
 }
 
-type TargetMeal = {
-  id: string;
-  name: string;
-  entry_time: string | null;
-  meal_type_id: string;
-};
-
-// Legacy requests have no operation ID. Match each occurrence separately, in
-// creation order, so two same-name shakes never share a destination group.
-function groupMatcher(
-  client: PoolClient,
-  owner: string,
-  destination: MealDestination
-) {
-  const { targetDate, targetMealTypeId } = destination;
-  let targets: TargetMeal[] | undefined;
-  const occurrences = new Map<string, number>();
-  return async (name: string, time: string | null) => {
-    const groups: TargetMeal[] =
-      targets ??
-      (await meals.getFoodEntryMealsByDate(owner, targetDate, client));
-    targets = groups;
-    const normalized = name.trim().toLowerCase();
-    const key = JSON.stringify([normalized, time]);
-    const index = occurrences.get(key) ?? 0;
-    occurrences.set(key, index + 1);
-    const matches = groups.filter(
-      (m) =>
-        m.meal_type_id === targetMealTypeId &&
-        m.name.trim().toLowerCase() === normalized &&
-        (m.entry_time ?? null) === time
-    );
-    return {
-      existing: matches[index]?.id,
-      previous: matches[index - 1]?.id ?? null,
-      remember: (group: TargetMeal) => groups.push(group),
-    };
-  };
-}
-
 // The caller owns the transaction and destination locks. New operations always
 // create fresh servings, even when their contents match a previous meal.
-export async function writeMealCopy(
+async function writeMealCopy(
   client: PoolClient,
   authenticatedUserId: string,
   actingUserId: string,
   destination: MealDestination,
   sourceEntries: MealCopySource[],
-  copyTime: string | undefined,
-  mode: 'legacy' | 'fresh'
+  copyTime: string | undefined
 ) {
   const { targetDate, targetMealTypeId } = destination;
-  const match =
-    mode === 'legacy'
-      ? groupMatcher(client, authenticatedUserId, destination)
-      : undefined;
-  const insertGroup =
-    mode === 'legacy'
-      ? meals.createFoodEntryMealWithClient
-      : meals.insertResolvedMealWithClient;
   const mealMapping = new Map<string, string>();
   let previousNewGroup: string | null = null;
   const entriesToCreate: FoodEntryInput[] = [];
@@ -139,64 +91,32 @@ export async function writeMealCopy(
       const sourceId = entry.food_entry_meal_id;
       newFoodEntryMealId = mealMapping.get(sourceId) ?? null;
       if (!newFoodEntryMealId) {
-        const original =
-          mode === 'legacy'
-            ? await meals.getFoodEntryMealById(
-                sourceId,
-                authenticatedUserId,
-                client
-              )
-            : entry.source_meal;
-        if (!original && mode === 'fresh')
-          throw new Error('Missing meal group in copy source');
-        if (original) {
-          const time = copyTime ?? original.entry_time ?? null;
-          const candidate = await match?.(original.name, time);
-          if (candidate?.existing) {
-            newFoodEntryMealId = candidate.existing;
-          } else {
-            const created: TargetMeal = await insertGroup(
-              client,
-              {
-                user_id: authenticatedUserId,
-                meal_template_id: original.meal_template_id,
-                meal_type_id: targetMealTypeId,
-                entry_date: targetDate,
-                entry_time: time,
-                name: original.name,
-                description: original.description,
-                notes: original.notes ?? null,
-                quantity: original.quantity,
-                unit: original.unit,
-                ...(mode === 'fresh' && {
-                  legacy_serving_unit_math: original.legacy_serving_unit_math,
-                  entry_total_servings: original.entry_total_servings,
-                }),
-              },
-              actingUserId,
-              candidate ? candidate.previous : previousNewGroup
-            );
-            candidate?.remember(created);
-            previousNewGroup = created.id;
-            newFoodEntryMealId = created.id;
-          }
-          mealMapping.set(sourceId, newFoodEntryMealId);
-        }
+        const original = entry.source_meal;
+        if (!original) throw new Error('Missing meal group in copy source');
+        const created = await meals.insertResolvedMealWithClient(
+          client,
+          {
+            user_id: authenticatedUserId,
+            meal_template_id: original.meal_template_id,
+            meal_type_id: targetMealTypeId,
+            entry_date: targetDate,
+            entry_time: copyTime ?? original.entry_time ?? null,
+            name: original.name,
+            description: original.description,
+            notes: original.notes ?? null,
+            quantity: original.quantity,
+            unit: original.unit,
+            legacy_serving_unit_math: original.legacy_serving_unit_math,
+            entry_total_servings: original.entry_total_servings,
+          },
+          actingUserId,
+          previousNewGroup
+        );
+        previousNewGroup = created.id;
+        newFoodEntryMealId = created.id;
+        mealMapping.set(sourceId, newFoodEntryMealId);
       }
     }
-    if (
-      mode === 'legacy' &&
-      (await foodRepository.getFoodEntryByDetails(
-        authenticatedUserId,
-        entry.food_id,
-        targetMealTypeId,
-        targetDate,
-        entry.variant_id,
-        newFoodEntryMealId,
-        client
-      ))
-    )
-      continue;
     entriesToCreate.push({
       user_id: authenticatedUserId,
       created_by_user_id: actingUserId,
@@ -247,13 +167,11 @@ export async function writeMealCopy(
       cooked_quantity: entry.cooked_quantity ?? null,
     });
   }
-  return entriesToCreate.length
-    ? foodRepository.bulkCreateFoodEntries(
-        entriesToCreate,
-        authenticatedUserId,
-        { client }
-      )
-    : [];
+  await foodRepository.bulkCreateFoodEntries(
+    entriesToCreate,
+    authenticatedUserId,
+    { client }
+  );
 }
 
 // Changing the selection while reusing a key must never confirm the wrong copy.
@@ -270,12 +188,23 @@ function fingerprint(request: MealCopyRequest) {
           request.useCurrentTime,
           request.useCurrentTime ? request.copyTimezone : null,
         ]
-      : [
-          request.kind,
-          request.sourceDate,
-          request.targetDate,
-          request.mealTypeIds ? [...request.mealTypeIds].sort() : null,
-        ];
+      : request.kind === 'entries'
+        ? [
+            request.kind,
+            request.sourceDate,
+            request.targetDate,
+            request.targetMealTypeId,
+            [...request.foodEntryIds].sort(),
+            [...request.loggedMealIds].sort(),
+            request.useCurrentTime,
+            request.useCurrentTime ? request.copyTimezone : null,
+          ]
+        : [
+            request.kind,
+            request.sourceDate,
+            request.targetDate,
+            request.mealTypeIds ? [...request.mealTypeIds].sort() : null,
+          ];
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 }
 
@@ -298,7 +227,7 @@ export async function createOrReplayMealCopy(
   assertMealCopyOwner(owner, request);
   const hash = fingerprint(request);
   const copyTime =
-    request.kind === 'meal'
+    request.kind !== 'day'
       ? await mealCopyTime(owner, request.useCurrentTime, request.copyTimezone)
       : undefined;
   return inMealCopyTransaction(owner, actor, async (client) => {
@@ -323,6 +252,35 @@ export async function createOrReplayMealCopy(
       client
     );
     const valid = new Set(types.map((t) => t.id));
+    if (request.kind === 'entries') {
+      if (!valid.has(request.targetMealTypeId)) {
+        throw Object.assign(new Error('Invalid meal type.'), {
+          statusCode: 400,
+        });
+      }
+      const entries = await readSelectedMealCopySource(client, owner, request);
+      const missingFoods = new Set(request.foodEntryIds);
+      const missingGroups = new Set(request.loggedMealIds);
+      const copied = missingFoods.size + missingGroups.size;
+      for (const row of entries) {
+        if (row.food_entry_meal_id)
+          missingGroups.delete(row.food_entry_meal_id);
+        else missingFoods.delete(row.id);
+      }
+      if (
+        missingFoods.size ||
+        missingGroups.size ||
+        entries.some((row) => !row.on_source_day)
+      ) {
+        throw Object.assign(new Error('The selected diary entries changed.'), {
+          statusCode: 409,
+        });
+      }
+      await lockMealDestination(client, owner, request);
+      await writeMealCopy(client, owner, actor, request, entries, copyTime);
+      await finishMealCopy(client, owner, request.client_id, copied, 0);
+      return { copied, skippedEmpty: 0, replayed: false };
+    }
     const selected =
       request.kind === 'meal'
         ? [request.sourceMealTypeId]
@@ -364,15 +322,7 @@ export async function createOrReplayMealCopy(
       const entries = sources.get(copy.source);
       if (!entries) continue;
       await lockMealDestination(client, owner, copy);
-      await writeMealCopy(
-        client,
-        owner,
-        actor,
-        copy,
-        entries,
-        copyTime,
-        'fresh'
-      );
+      await writeMealCopy(client, owner, actor, copy, entries, copyTime);
       copied++;
     }
     const skippedEmpty = copies.length - copied;

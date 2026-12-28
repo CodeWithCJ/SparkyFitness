@@ -48,11 +48,15 @@ import { parseDecimalInput } from '../utils/numericInput';
 import {
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
-  calculateAge,
+  ageFromDateOfBirth,
+  calculateBodyFatPercentage,
   energyFromKcal,
   isRawSeriesCategory,
   normalizeEnergyUnit,
+  resolveBodyFatInputs,
   withoutHiddenCategories,
+  type BodyFatCalculationFailure,
+  type BodyFatMeasurementInputs,
 } from '@workspace/shared';
 import {
   EMPTY_FORM,
@@ -74,12 +78,6 @@ import {
   shouldOfferStandardHint,
   type StandardFieldHint,
 } from '../utils/measurementHistory';
-import {
-  calculateBodyFatPercentage,
-  resolveBodyFatInputs,
-  type BodyFatCalculationFailure,
-  type BodyFatMeasurementInputs,
-} from '../utils/bodyFatCalculator';
 import {
   syncCustomForm,
   buildCustomOps,
@@ -174,6 +172,17 @@ function isDailyCustomCategory(category: {
   return category.frequency === 'Daily' && !isRawSeriesCategory(category);
 }
 
+// Compound measurements (such as stones and pounds) are one edit.
+function fieldDiffers(
+  key: FieldKey,
+  form: FormState,
+  baseline: Partial<FormState>
+): boolean {
+  return FIELD_FORM_KEYS[key].some(
+    (part) => form[part].trim() !== (baseline[part] ?? '').trim()
+  );
+}
+
 const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const fieldLabel = React.useCallback(
@@ -237,8 +246,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const [prefilledKeys, setPrefilledKeys] = useState<Set<FieldKey>>(
     () => new Set()
   );
-  // Once the user starts editing we stop syncing the form from refetched
-  // measurements for that field, so a background refresh can't clobber their input.
+  // Let a refresh compare against the latest input without syncing on each keystroke.
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
   const dirtyFieldsRef = useRef<Set<FieldKey>>(new Set());
   const lastDateRef = useRef<string | null>(null);
 
@@ -427,16 +439,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }
 
-  // Sync the form to the latest measurements snapshot. Re-runs on every
-  // measurements change (including background refetches) so cached-then-fresh
-  // updates land in the form, but bails out once the user has touched it.
+  // Preserve outstanding edits when a background refresh updates the form.
   useEffect(() => {
     if (lastDateRef.current !== selectedDate) {
       lastDateRef.current = selectedDate;
       dirtyFieldsRef.current = new Set();
     }
-
-    const dirtyFields = new Set(dirtyFieldsRef.current);
 
     if (isLoading || isPreferencesLoading) return;
 
@@ -445,6 +453,13 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       units
     );
     const next: FormState = { ...EMPTY_FORM, ...values };
+    // Once the server matches an edit, later readings must be free to replace it.
+    for (const key of dirtyFieldsRef.current) {
+      if (!fieldDiffers(key, formRef.current, next)) {
+        dirtyFieldsRef.current.delete(key);
+      }
+    }
+    const dirtyFields = new Set(dirtyFieldsRef.current);
     setForm((current) => {
       if (dirtyFields.size === 0) return next;
 
@@ -479,24 +494,32 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     setCustomForm(synced.form);
   }, [selectedDate, dailyCustomCategories, customMeasurements]);
 
-  const updateField = useCallback((key: keyof FormState, value: string) => {
-    dirtyFieldsRef.current.add(FORM_FIELD_KEYS[key]);
-    setForm((prev) => ({ ...prev, [key]: value }));
-  }, []);
-
-  /**
-   * Adopts a previous-value suggestion. This is the only path by which a hint
-   * becomes form state, and it deliberately runs through `updateField`, so the
-   * adopted value is dirty and behaves exactly like typed input from here on.
-   */
-  const adoptStandardHint = useCallback(
-    (field: FieldKey, hint: StandardFieldHint) => {
-      for (const formKey of FIELD_FORM_KEYS[field]) {
-        const nextValue = hint.adopt[formKey];
-        if (nextValue != null) updateField(formKey, nextValue);
-      }
+  // A reverted edit must let the next scale refresh populate the field again.
+  // Compare both parts together for compound units and adopted suggestions.
+  const updateStandardField = useCallback(
+    (field: FieldKey, patch: Partial<FormState>) => {
+      const changed = fieldDiffers(
+        field,
+        { ...form, ...patch },
+        selectedDayValues
+      );
+      if (changed) dirtyFieldsRef.current.add(field);
+      else dirtyFieldsRef.current.delete(field);
+      setForm((prev) => ({ ...prev, ...patch }));
     },
-    [updateField]
+    [form, selectedDayValues]
+  );
+
+  const updateField = useCallback(
+    (key: keyof FormState, value: string) =>
+      updateStandardField(FORM_FIELD_KEYS[key], { [key]: value }),
+    [updateStandardField]
+  );
+
+  const adoptStandardHint = useCallback(
+    (field: FieldKey, hint: StandardFieldHint) =>
+      updateStandardField(field, hint.adopt),
+    [updateStandardField]
   );
 
   /** The suggestion currently offered for a standard field, if any. */
@@ -655,12 +678,22 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
    * field — saving stays with the user, exactly like the web Calculate button.
    */
   const handleCalculateBodyFat = useCallback(() => {
+    // A field that still holds what was loaded for the day is read from the
+    // stored metric value, not its rounded display text, so the result matches
+    // web. A field the user touched is read from what they typed.
+    const calculationValue = (
+      field: 'weight' | 'height' | 'waist' | 'neck' | 'hips'
+    ): number | null =>
+      prefilledKeys.has(field) && !dirtyFieldsRef.current.has(field)
+        ? (measurements?.[field] ?? null)
+        : standardFieldMetricValue(field, form, units);
+
     const formValues: BodyFatMeasurementInputs = {
-      weightKg: standardFieldMetricValue('weight', form, units),
-      heightCm: standardFieldMetricValue('height', form, units),
-      waistCm: standardFieldMetricValue('waist', form, units),
-      neckCm: standardFieldMetricValue('neck', form, units),
-      hipsCm: standardFieldMetricValue('hips', form, units),
+      weightKg: calculationValue('weight'),
+      heightCm: calculationValue('height'),
+      waistCm: calculationValue('waist'),
+      neckCm: calculationValue('neck'),
+      hipsCm: calculationValue('hips'),
     };
 
     // `latestMeasurements` is the newest value on or before the selected day,
@@ -680,14 +713,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       recentValues,
     });
 
-    const age = profile?.date_of_birth
-      ? calculateAge(profile.date_of_birth, preferences?.timezone ?? undefined)
-      : 0;
-
     const result = calculateBodyFatPercentage({
       algorithm: preferences?.body_fat_algorithm,
       gender: profile?.gender,
-      age,
+      age: ageFromDateOfBirth(profile?.date_of_birth, selectedDate),
       inputs,
     });
 
@@ -716,9 +745,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   }, [
     form,
     units,
+    measurements,
+    prefilledKeys,
     latestMeasurements,
     useRecentForCalculation,
     profile,
+    selectedDate,
     preferences,
     updateField,
     t,
@@ -740,6 +772,12 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       | { kind: 'clear' }
       | { kind: 'value'; value: number };
 
+    // A displayed value may have been rounded or converted. Re-sending it
+    // could change its precision or overwrite a more recent device reading.
+    const hasEdit = (key: FieldKey) =>
+      dirtyFieldsRef.current.has(key) &&
+      fieldDiffers(key, form, selectedDayValues);
+
     const evaluateField = (
       key: FieldKey,
       label: string,
@@ -751,6 +789,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         maxMessage?: string;
       }
     ): FieldResult => {
+      if (!hasEdit(key)) return { kind: 'omit' };
       const trimmed = form[key].trim();
       if (trimmed === '') {
         return prefilledKeys.has(key) ? { kind: 'clear' } : { kind: 'omit' };
@@ -852,7 +891,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       return true;
     };
 
-    if (weightMode === 'st_lbs') {
+    if (weightMode === 'st_lbs' && hasEdit('weight')) {
       const stRaw = form.weightStones.trim();
       const lbRaw = form.weight.trim();
       if (stRaw === '' && lbRaw === '') {
@@ -889,16 +928,15 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         }
         payload.weight = stonesLbsToKg(stones, lbs);
       }
-    } else {
-      if (
-        !apply(
-          'weight',
-          evaluateField('weight', fieldLabel('weight', 'Weight')),
-          (v) => weightToKg(v, weightMode)
-        )
+    } else if (
+      weightMode !== 'st_lbs' &&
+      !apply(
+        'weight',
+        evaluateField('weight', fieldLabel('weight', 'Weight')),
+        (v) => weightToKg(v, weightMode)
       )
-        return;
-    }
+    )
+      return;
     if (
       !apply('neck', evaluateField('neck', fieldLabel('neck', 'Neck')), (v) =>
         lengthToCm(v, bodyUnit)
@@ -919,7 +957,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       )
     )
       return;
-    if (heightMode === 'ft_in') {
+    if (heightMode === 'ft_in' && hasEdit('height')) {
       const feetRaw = form.heightFeet.trim();
       const inchesRaw = form.height.trim();
       if (feetRaw === '' && inchesRaw === '') {
@@ -956,16 +994,15 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
         }
         payload.height = feetInchesToCm(feet, inches);
       }
-    } else {
-      if (
-        !apply(
-          'height',
-          evaluateField('height', fieldLabel('height', 'Height')),
-          (v) => lengthToCm(v, heightMode)
-        )
+    } else if (
+      heightMode !== 'ft_in' &&
+      !apply(
+        'height',
+        evaluateField('height', fieldLabel('height', 'Height')),
+        (v) => lengthToCm(v, heightMode)
       )
-        return;
-    }
+    )
+      return;
     if (
       !apply(
         'steps',
@@ -1262,6 +1299,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     doSave();
   }, [
     form,
+    selectedDayValues,
     prefilledKeys,
     selectedDate,
     weightMode,

@@ -28,6 +28,7 @@ export type IndividualSessionEntry = IndividualSessionResponse;
 export interface HistoryImportEntry {
   entry_date: string;
   id: string;
+  source_id?: string;
   exercise_name: string;
   preset_name?: string;
   entry_notes?: string;
@@ -201,6 +202,7 @@ export interface CsvRow {
 
 export interface HistoryGroupedExerciseEntry {
   id: string;
+  source_id?: string;
   entry_date: Date;
   exercise_name: string;
   preset_name?: string;

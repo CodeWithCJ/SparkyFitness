@@ -795,9 +795,16 @@ const updateFoodVariantSchema = z
   })
   .strict();
 
-const copyFromYesterdaySchema = z
+const copyClientId = uuidSchema
+  .optional()
+  .describe(
+    'Optional UUID for copy_from_yesterday. Reuse only to retry the same copy in the same diary. Omit or change for a new serving.'
+  );
+
+export const copyFromYesterdaySchema = z
   .object({
     action: z.literal('copy_from_yesterday'),
+    client_id: copyClientId,
     target_date: optionalDateSchema.describe(
       withDayNote('Date to copy entries to (defaults to today)')
     ),
@@ -809,6 +816,8 @@ const copyFromYesterdaySchema = z
       .describe('UUID of a built-in or custom meal type'),
     meal_type: z
       .string()
+      .trim()
+      .min(1)
       .max(50)
       .optional()
       .describe("Specific meal type to copy (e.g., 'breakfast')"),
@@ -994,7 +1003,9 @@ export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
 // uses `manageFoodSchema` (the discriminated union) inside the tool handler
 // via `safeParse`, so strict per-action validation is preserved while the
 // published schema stays a plain object the model can fill in.
-export const manageFoodInput = z.object({
+// Both SDKs parse this before the handler. Stripping an unknown selector
+// like mealType would turn a single meal request into a whole-day copy.
+export const manageFoodInput = z.strictObject({
   action: z
     .enum([
       'lookup_food_nutrition',
@@ -1245,6 +1256,7 @@ export const manageFoodInput = z.object({
     'Markdown reference note (for create_food / create_meal / save_as_meal_template / set_food_notes; empty string clears it)'
   ),
   // copy_from_yesterday
+  client_id: copyClientId,
   target_date: optionalDateSchema.describe(
     withDayNote('Target date (defaults to today)')
   ),

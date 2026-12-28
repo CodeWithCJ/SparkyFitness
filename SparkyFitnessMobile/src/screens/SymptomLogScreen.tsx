@@ -45,6 +45,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
 import {
   getBuiltInSymptomLabels,
+  getSymptomNameLabel,
+  sortBySymptomLabel,
   translateBuiltInSymptomLabel,
 } from '../utils/symptomLabels';
 import {
@@ -52,7 +54,6 @@ import {
   buildSymptomChoices,
   definitionBodyFromChoice,
   slugifySymptomName,
-  sortSymptomChoices,
   type SymptomChoice,
   type SymptomScaleType,
   type SymptomImpact,
@@ -72,6 +73,8 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
   const builtInLabels = getBuiltInSymptomLabels(t);
   const tr = (label: string) =>
     translateBuiltInSymptomLabel(builtInLabels, label);
+  const labelFor = (choice: SymptomChoice) =>
+    getSymptomNameLabel(builtInLabels, choice.name, choice.displayName);
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const { entryId, date } = route.params || {};
 
@@ -83,7 +86,14 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
 
   const { definitions, isLoaded: definitionsLoaded } = useSymptomDefinitions();
   // The same list the web offers: hidden symptoms left out, one chip each.
-  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
+  const choices = sortBySymptomLabel(
+    buildSymptomChoices(definitions),
+    labelFor,
+    locale,
+    (choice) => choice.isPinned
+  );
+  const sortOptions = (items: readonly string[]) =>
+    sortBySymptomLabel(items, tr, locale);
   const { entries } = useSymptomEntriesDetailed({
     fromDate: targetDate,
     toDate: targetDate,
@@ -661,7 +671,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                           selected ? 'text-white' : 'text-text-primary'
                         }`}
                       >
-                        {tr(choice.displayName)}
+                        {labelFor(choice)}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -862,7 +872,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.qualities', { defaultValue: 'Pain Qualities' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.quality.map((q) => {
+                {sortOptions(BUILT_IN_OPTIONS.quality).map((q) => {
                   const isSelected = qualities.includes(q);
                   return (
                     <TouchableOpacity
@@ -897,7 +907,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.associated.map((item) => {
+                {sortOptions(BUILT_IN_OPTIONS.associated).map((item) => {
                   const isSelected = associatedSymptoms.includes(item);
                   return (
                     <TouchableOpacity
@@ -936,7 +946,7 @@ export default function SymptomLogScreen({ navigation, route }: Props) {
                 {t('symptoms.triggers', { defaultValue: 'Triggers' })}
               </Text>
               <View className="flex-row flex-wrap gap-1.5">
-                {BUILT_IN_OPTIONS.trigger.map((trig) => {
+                {sortOptions(BUILT_IN_OPTIONS.trigger).map((trig) => {
                   const isSelected = triggers.includes(trig);
                   return (
                     <TouchableOpacity
