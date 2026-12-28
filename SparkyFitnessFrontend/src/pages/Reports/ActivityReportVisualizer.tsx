@@ -62,6 +62,8 @@ import {
   pointsWithCoordinates,
   runningPartOfLaps,
   withHeartRateSamples,
+  storedZone2Bounds,
+  zone2ShareOfRun,
 } from '@workspace/shared';
 
 interface ActivityReportVisualizerProps {
@@ -72,6 +74,11 @@ interface ActivityReportVisualizerProps {
 }
 
 type XAxisMode = 'timeOfDay' | 'activityDuration' | 'distance';
+
+interface RawHrZone {
+  zoneNumber: number;
+  zoneLowBoundary: number;
+}
 
 const ActivityReportVisualizer = ({
   exerciseEntryId,
@@ -174,6 +181,62 @@ const ActivityReportVisualizer = ({
   const { data: dbHrZones, isLoading: hrZonesLoading } =
     useWorkoutHrZones(exerciseEntryId);
   const resolvedZones = useResolvedHeartRateZones(timezone);
+  const zone2Share = useMemo(() => {
+    if (!isRun || !dbLaps?.length) return null;
+    // The run's own stored zones, as the chart above draws them, come first.
+    const raw: unknown = activityData?.activity?.hr_in_timezones;
+    let storedRows: Parameters<typeof storedZone2Bounds>[0] = [];
+    if (dbHrZones?.length) {
+      storedRows = dbHrZones.map((zone) => ({
+        zone: zone.zone_index,
+        lowerBpm: zone.zone_lower_bpm,
+        upperBpm: zone.zone_upper_bpm,
+      }));
+    } else if (Array.isArray(raw)) {
+      storedRows = raw.map((zone: RawHrZone) => ({
+        zone: zone.zoneNumber,
+        lowerBpm: zone.zoneLowBoundary,
+        upperBpm: null,
+      }));
+    }
+    const stored = storedZone2Bounds(storedRows);
+    if (!stored && resolvedZones.isDefault) return null;
+    const trackHr = (gpsPoints ?? []).flatMap((point) =>
+      point.hr ? [{ timestamp: Date.parse(point.t), bpm: point.hr }] : []
+    );
+    const workoutHr = workoutHrSeries.flatMap((point) =>
+      point.heartRate
+        ? [{ timestamp: point.timestamp, bpm: point.heartRate }]
+        : []
+    );
+    // The track's readings first; the workout series when they are too few.
+    return (
+      zone2ShareOfRun(dbLaps, trackHr, resolvedZones.resolved, stored) ??
+      zone2ShareOfRun(dbLaps, workoutHr, resolvedZones.resolved, stored)
+    );
+  }, [
+    isRun,
+    dbLaps,
+    dbHrZones,
+    activityData,
+    gpsPoints,
+    workoutHrSeries,
+    resolvedZones.isDefault,
+    resolvedZones.resolved,
+  ]);
+  const zone2ShareLine = zone2Share ? (
+    <p data-testid="zone2-share" className="text-sm text-muted-foreground">
+      {t('reports.activityReport.zone2Share', {
+        defaultValue:
+          'While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.',
+        inZone: zone2Share.inZonePercent,
+        above: zone2Share.abovePercent,
+        below: zone2Share.belowPercent,
+        lower: zone2Share.lowerBpm,
+        upper: zone2Share.upperBpm,
+      })}
+    </p>
+  ) : null;
 
   // `||` (not `&&`): render the loading state until every source has settled, so we
   // never flash a chart built from partial data while a slower query is still in flight.
@@ -798,6 +861,7 @@ const ActivityReportVisualizer = ({
             zoneMethod={hrZoneMethod}
           />
         )}
+        {zone2ShareLine}
       </div>
     );
   }
@@ -1032,12 +1096,17 @@ const ActivityReportVisualizer = ({
           />
         )}
 
-        {hrInTimezonesData && hrInTimezonesData.length > 0 && (
-          <ActivityHeartRateZonesChart
-            data={hrInTimezonesData}
-            providerName={providerName}
-            zoneMethod={hrZoneMethod}
-          />
+        {hrInTimezonesData && hrInTimezonesData.length > 0 ? (
+          <div className="space-y-2">
+            <ActivityHeartRateZonesChart
+              data={hrInTimezonesData}
+              providerName={providerName}
+              zoneMethod={hrZoneMethod}
+            />
+            {zone2ShareLine}
+          </div>
+        ) : (
+          zone2ShareLine
         )}
       </div>
 
