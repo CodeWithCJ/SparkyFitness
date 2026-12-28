@@ -3472,7 +3472,9 @@ CREATE TABLE public.exercise_entry_laps (
     created_at timestamp with time zone DEFAULT now(),
     updated_at timestamp with time zone DEFAULT now(),
     moving_time_seconds integer,
-    avg_moving_speed_mps numeric(6,2)
+    avg_moving_speed_mps numeric(6,2),
+    lap_type text,
+    CONSTRAINT chk_exercise_entry_laps_lap_type CHECK ((lap_type = ANY (ARRAY['warmup'::text, 'active'::text, 'recovery'::text, 'rest'::text, 'cooldown'::text])))
 );
 
 
@@ -5032,7 +5034,10 @@ CREATE TABLE public.meal_plans (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     meal_type_id uuid NOT NULL,
-    CONSTRAINT chk_meal_or_food CHECK ((((meal_id IS NOT NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (quantity IS NULL) AND (unit IS NULL)) OR ((meal_id IS NULL) AND (food_id IS NOT NULL) AND (variant_id IS NOT NULL) AND (quantity IS NOT NULL) AND (unit IS NOT NULL))))
+    note character varying(200),
+    logged_food_entry_id uuid,
+    logged_food_entry_meal_id uuid,
+    CONSTRAINT chk_meal_or_food CHECK ((((meal_id IS NOT NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (note IS NULL) AND ((quantity IS NULL) = (unit IS NULL))) OR ((meal_id IS NULL) AND (food_id IS NOT NULL) AND (variant_id IS NOT NULL) AND (quantity IS NOT NULL) AND (unit IS NOT NULL) AND (note IS NULL)) OR ((meal_id IS NULL) AND (food_id IS NULL) AND (variant_id IS NULL) AND (quantity IS NULL) AND (unit IS NULL) AND (note IS NOT NULL) AND (char_length(btrim((note)::text)) > 0))))
 );
 
 
@@ -8877,6 +8882,14 @@ ALTER TABLE public.exercise_entries
 
 
 --
+-- Name: meal_plans chk_meal_plans_quantity; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.meal_plans
+    ADD CONSTRAINT chk_meal_plans_quantity CHECK (((quantity IS NULL) OR ((quantity > (0)::numeric) AND (quantity < (100000)::numeric)))) NOT VALID;
+
+
+--
 -- Name: vitals_entries chk_vitals_arm; Type: CHECK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11600,6 +11613,27 @@ CREATE INDEX idx_lab_results_user_key_date ON public.lab_results USING btree (us
 --
 
 CREATE INDEX idx_meal_foods_child_meal_id ON public.meal_foods USING btree (child_meal_id);
+
+
+--
+-- Name: idx_meal_plans_logged_food_entry_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_logged_food_entry_id ON public.meal_plans USING btree (logged_food_entry_id) WHERE (logged_food_entry_id IS NOT NULL);
+
+
+--
+-- Name: idx_meal_plans_logged_food_entry_meal_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_logged_food_entry_meal_id ON public.meal_plans USING btree (logged_food_entry_meal_id) WHERE (logged_food_entry_meal_id IS NOT NULL);
+
+
+--
+-- Name: idx_meal_plans_user_plan_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_meal_plans_user_plan_date ON public.meal_plans USING btree (user_id, plan_date);
 
 
 --
@@ -14552,6 +14586,22 @@ ALTER TABLE ONLY public.meal_plans
 
 
 --
+-- Name: meal_plans meal_plans_logged_food_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_plans
+    ADD CONSTRAINT meal_plans_logged_food_entry_id_fkey FOREIGN KEY (logged_food_entry_id) REFERENCES public.food_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: meal_plans meal_plans_logged_food_entry_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.meal_plans
+    ADD CONSTRAINT meal_plans_logged_food_entry_meal_id_fkey FOREIGN KEY (logged_food_entry_meal_id) REFERENCES public.food_entry_meals(id) ON DELETE SET NULL;
+
+
+--
 -- Name: meal_plans meal_plans_meal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14580,7 +14630,7 @@ ALTER TABLE ONLY public.meal_plans
 --
 
 ALTER TABLE ONLY public.meal_plans
-    ADD CONSTRAINT meal_plans_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.food_variants(id) ON DELETE SET NULL;
+    ADD CONSTRAINT meal_plans_variant_id_fkey FOREIGN KEY (variant_id) REFERENCES public.food_variants(id) ON DELETE CASCADE;
 
 
 --
