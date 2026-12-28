@@ -20,19 +20,25 @@ export {
 export type MeasurementKind =
   | 'weight'
   | 'body_fat_percentage'
+  | 'muscle_mass_kg'
+  | 'bone_mass_kg'
+  | 'body_water_percentage'
+  | 'bmr'
   | 'height'
   | 'neck'
   | 'waist'
   | 'hips'
   | 'steps';
 
-export const MeasurementIcons: Record<
-  MeasurementKind,
-  React.ComponentType<{
-    size?: number;
-    color?: string;
-    accentColor?: string;
-  }>
+export const MeasurementIcons: Partial<
+  Record<
+    MeasurementKind,
+    React.ComponentType<{
+      size?: number;
+      color?: string;
+      accentColor?: string;
+    }>
+  >
 > = {
   weight: WeightIcon,
   body_fat_percentage: BodyFatIcon,
