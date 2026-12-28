@@ -1,3 +1,4 @@
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -222,22 +223,28 @@ export const writeBodyMetricForDate = async (
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
-  // The stored signature describes the last complete write. Drop it before the
-  // old record is touched, so a failure part way never leaves it matching a
-  // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(sigKey(metric, date), '');
-
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
     const duplicate =
       canReadOthers &&
-      matchesOtherAppValue(metric, value, await otherAppValues(metric, date));
+      matchesOtherAppValue(
+        metric,
+        value,
+        await readForDuplicateCheck(RECORD_TYPE[metric], () =>
+          otherAppValues(metric, date)
+        )
+      );
     if (duplicate) {
       addLog(`${label}: another app has the same value — skipped`, 'INFO');
     } else {
       records.push(bodyValueToRecord(metric, date, value, time, version));
     }
   }
+
+  // The stored signature describes the last complete write. Drop it before the
+  // old record is touched, so a failure part way never leaves it matching a
+  // record that is gone: a later restore of that value must write again.
+  await saveHealthPreference(sigKey(metric, date), '');
 
   const previous =
     (await loadHealthPreference<string[]>(idsKey(metric, date))) ?? [];

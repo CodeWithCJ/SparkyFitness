@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import SyncScreen from '../../src/screens/SyncScreen';
@@ -298,6 +298,47 @@ describe('SyncScreen optional workout enrichment permissions', () => {
   afterEach(() => {
     alertSpy.mockRestore();
   });
+
+  test.each([false, true])(
+    'warns only for write-only Weight access on Android (read granted: %s)',
+    async (read) => {
+      const os = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      try {
+        render(
+          <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+        );
+        await act(async () => {});
+        const permissions = [{ recordType: 'Weight', accessType: 'write' }];
+        if (read)
+          permissions.push({ recordType: 'Weight', accessType: 'read' });
+        mockRequestGranted.mockResolvedValue(permissions);
+        const toggle = screen.getByLabelText('Write Weight to Health Connect');
+        await act(async () => fireEvent(toggle, 'valueChange', true));
+        expect(savedPreference('writebackWeightEnabled')).toBe(true);
+        expect(mockSavePreference).not.toHaveBeenCalledWith(
+          'writebackWeightEnabled',
+          false
+        );
+        if (read) expect(alertSpy).not.toHaveBeenCalled();
+        else
+          expect(alertSpy).toHaveBeenCalledWith(
+            'Duplicate entries are possible',
+            expect.stringContaining(
+              'SparkyFitness can write Weight to Health Connect.'
+            )
+          );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          configurable: true,
+          value: os,
+        });
+      }
+    }
+  );
 
   test('enables Exercise Session individually when core permissions are granted and optional enrichment permissions are declined', async () => {
     render(
