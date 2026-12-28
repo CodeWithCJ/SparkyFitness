@@ -9241,6 +9241,7 @@
       "laps": "Laps",
       "lapNumber": "Lap {{lap}}",
       "runningPace": "Running pace {{value}}, without warm-up, recovery and cool-down laps",
+      "zone2Share": "While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.",
       "lapsTable": {
         "lap": "Lap",
         "distanceIn": "Dist ({{unit}})",

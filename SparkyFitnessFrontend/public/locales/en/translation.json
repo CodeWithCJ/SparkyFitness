@@ -7023,6 +7023,7 @@
       "timeInZoneSLabel": "Time in Zone (s)",
       "avgMovingPace": "Avg Moving Pace",
       "runningPace": "Running Pace",
+      "zone2Share": "While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.",
       "caloriesBreakdown": "Active / Resting",
       "elapsedTime": "Elapsed Time",
       "elevationRange": "Min / Max Elev",

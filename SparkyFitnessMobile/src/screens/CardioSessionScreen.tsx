@@ -12,6 +12,8 @@ import {
   classifyActivitySport,
   resolvedHeartRateZonesFromResponse,
   runningPartOfLaps,
+  storedZone2Bounds,
+  zone2ShareOfRun,
   type ActivitySport,
   powerCurve,
   trackHasPower,
@@ -22,7 +24,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useCardioSessionDetail } from '../hooks/useCardioSessionDetail';
 import { useHeartRateZones } from '../hooks/useHeartRateZones';
 import { useBestEfforts } from '../hooks/useBestEfforts';
-import { getAppLocale } from '../localization';
+import { formatLocalizedNumber, getAppLocale } from '../localization';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   METERS_PER_KM,
@@ -360,7 +362,7 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     detail.zones.length === 0 &&
     detail.heartRate.length > 1;
   const { zones: userHeartRateZones, isLoading: isUserHeartRateZonesLoading } =
-    useHeartRateZones(needsFallbackZones);
+    useHeartRateZones(needsFallbackZones || (isRun && detail.laps.length > 0));
   const displayZones = React.useMemo(() => {
     if (detail.zones.length > 0) return detail.zones;
     if (!needsFallbackZones || isUserHeartRateZonesLoading) return [];
@@ -373,6 +375,20 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     isUserHeartRateZonesLoading,
     userHeartRateZones,
   ]);
+  const zone2Share = React.useMemo(() => {
+    if (!isRun) return null;
+    // The run's own stored zones, as the chart draws them, come first.
+    const stored = storedZone2Bounds(detail.zones);
+    if (!stored && !userHeartRateZones) return null;
+    return zone2ShareOfRun(
+      detail.laps,
+      detail.heartRate,
+      userHeartRateZones
+        ? resolvedHeartRateZonesFromResponse(userHeartRateZones)
+        : null,
+      stored
+    );
+  }, [isRun, userHeartRateZones, detail.zones, detail.laps, detail.heartRate]);
 
   return (
     <View className="flex-1 bg-background">
@@ -670,13 +686,31 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        {displayZones.length > 0 ? (
+        {displayZones.length > 0 || zone2Share ? (
           <Card
             title={t('exerciseStatistics.cardio.zones', {
               defaultValue: 'Heart Rate Zones',
             })}
           >
-            <HeartRateZones zones={displayZones} />
+            {displayZones.length > 0 ? (
+              <HeartRateZones zones={displayZones} />
+            ) : null}
+            {zone2Share ? (
+              <Text
+                testID="zone2-share"
+                className="text-text-secondary text-sm mt-1"
+              >
+                {t('exerciseStatistics.cardio.zone2Share', {
+                  defaultValue:
+                    'While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.',
+                  inZone: formatLocalizedNumber(zone2Share.inZonePercent),
+                  above: formatLocalizedNumber(zone2Share.abovePercent),
+                  below: formatLocalizedNumber(zone2Share.belowPercent),
+                  lower: formatLocalizedNumber(zone2Share.lowerBpm),
+                  upper: formatLocalizedNumber(zone2Share.upperBpm),
+                })}
+              </Text>
+            ) : null}
           </Card>
         ) : null}
 
