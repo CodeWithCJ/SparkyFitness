@@ -86,7 +86,7 @@ The database name must include a separate `test` component such as `sparky_test`
 
 ```sh
 pnpm exec vitest run tests/clientScope.test.ts
-REQUIRE_TEST_DB=1 pnpm exec vitest run --no-file-parallelism tests/waterAggregateLock.integration.test.ts
+REQUIRE_TEST_DB=1 pnpm run test:db tests/waterAggregateLock.integration.test.ts
 ```
 
 For another operation, follow [the hydration suite](../SparkyFitnessServer/tests/waterAggregateLock.integration.test.ts).
@@ -95,7 +95,4 @@ The [fixture](../SparkyFitnessServer/tests/helpers/singleClientPool.ts) limits t
 Verify actor isolation after success and rollback. Change both the target and the actor and assert their session settings on each side of the handoff.
 Compare `pg_backend_pid()` across checkouts to prove PostgreSQL reused the same connection. A pool limited to one connection can still replace it.
 
-**Register each new database integration test file in two places in [ci-tests.yml](../.github/workflows/ci-tests.yml).**
-
-1. Add its repository-relative path to the `migrations` filter so changes to the file trigger the database job.
-2. Add its server-relative path to the explicit Vitest command in `migration-check` so the job runs the tests.
+Name each new database test file `*.integration.test.ts`. `pnpm test` skips those; `pnpm run test:db` and the `migration-check` job run them all.

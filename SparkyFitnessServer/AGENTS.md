@@ -50,6 +50,7 @@ pnpm run lint:fix
 pnpm run format:check
 pnpm run format
 pnpm test
+pnpm run test:db
 pnpm run test:watch
 pnpm run test:coverage
 pnpm run test:ci
@@ -59,9 +60,10 @@ pnpm exec eslint routes/v2/foodRoutes.ts services/foodCoreService.ts
 
 - `pnpm start` uses hot reload through `nodemon`; `nodemon.json` ultimately executes `tsx index.ts`
 - `pnpm run validate` runs typecheck, lint, and Prettier check together
-- `pnpm test` runs `vitest run`
+- `pnpm test` runs `vitest run`, without the `*.integration.test.ts` files
+- `pnpm run test:db` runs those against the PostgreSQL in the root `.env`; use a disposable database
 - The backend default port is `3010` unless `SPARKY_FITNESS_SERVER_PORT` overrides it
-- For targeted test runs, prefer `pnpm exec vitest run tests/<name>.test.ts`
+- For targeted test runs, prefer `pnpm exec vitest run tests/<name>.test.ts`, or `pnpm run test:db tests/<name>.integration.test.ts`
 
 ## Source Map
 
