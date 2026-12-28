@@ -34,7 +34,7 @@ import {
   replaceWaitingBlocks,
   skipBlock,
   startBlock,
-  whileLatestStart,
+  isLatestStart,
   type BlockProgram,
 } from '../models/seasonPlanRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -334,15 +334,14 @@ async function startSeasonBlock(
     })
   );
   if (!block) throw new SeasonBlockChangedError();
-  // Under the season lock, and not when a later start came first and has set
-  // days of its own, which these must not overwrite. The start has committed,
-  // so a failure here, the guard's included, undoes nothing.
+  // Not when a later start came first and has set days of its own, which
+  // these must not overwrite. The start has committed, so a failure here, the
+  // check's included, undoes nothing.
   let lifting: StartSeasonBlockResponse['lifting'];
   try {
-    lifting =
-      (await whileLatestStart(userId, block.id, () =>
-        applyLiftingDays(userId, block.lifting_days, today)
-      )) ?? 'unchanged';
+    lifting = (await isLatestStart(userId, block.id))
+      ? await applyLiftingDays(userId, block.lifting_days, today)
+      : 'unchanged';
   } catch (error) {
     log('error', '[Season Plan] Could not change the lifting days:', error);
     lifting = 'failed';

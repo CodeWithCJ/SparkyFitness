@@ -298,25 +298,22 @@ export async function startBlock(
 }
 
 /**
- * Runs `work` under the season lock, unless a later block has started with
- * lifting days of its own. Null then, so what the earlier block sets besides
- * its program never overwrites the later block's days.
+ * Whether this block is still the one to set the lifting days: false when the
+ * season was removed or replaced, or a later block has started with lifting
+ * days of its own, which the earlier block must not overwrite. The check
+ * releases its connection before returning, so the caller's own queries take
+ * theirs from the pool and never wait on this one.
  */
-export async function whileLatestStart<T>(
+export async function isLatestStart(
   userId: string,
-  id: string,
-  work: () => Promise<T>
-): Promise<T | null> {
+  id: string
+): Promise<boolean> {
   return inTransaction(userId, async (client) => {
     const season = await readSeason(client, userId);
     const started = season?.blocks.filter((b) => b.status === 'started') ?? [];
     const at = started.findIndex((b) => b.id === id);
-    // A season removed or replaced since has nothing to hand over.
-    if (at < 0) return null;
-    const overtaken = started
-      .slice(at + 1)
-      .some((b) => b.lifting_days.length > 0);
-    return overtaken ? null : work();
+    if (at < 0) return false;
+    return !started.slice(at + 1).some((b) => b.lifting_days.length > 0);
   });
 }
 

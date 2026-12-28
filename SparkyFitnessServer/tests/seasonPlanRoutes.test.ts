@@ -11,7 +11,7 @@ const repo = vi.hoisted(() => ({
   replaceWaitingBlocks: vi.fn(),
   skipBlock: vi.fn(),
   startBlock: vi.fn(),
-  whileLatestStart: vi.fn(),
+  isLatestStart: vi.fn(),
   getRotatingPlans: vi.fn(),
 }));
 const mocks = vi.hoisted(() => ({
@@ -126,7 +126,7 @@ beforeEach(() => {
   repo.getRotatingPlans.mockResolvedValue([
     { id: '7', name: 'Gym', training_days: [5] },
   ]);
-  repo.whileLatestStart.mockImplementation(async (_user, _id, work) => work());
+  repo.isLatestStart.mockResolvedValue(true);
   mocks.getRunGoals.mockResolvedValue(null);
   mocks.getLatestFitnessTest.mockResolvedValue(null);
   mocks.updateWorkoutPlanTemplate.mockResolvedValue({});
@@ -255,7 +255,7 @@ describe('season plan routes', () => {
 
   it('leaves the lifting days alone when a later block started first', async () => {
     startAt(0);
-    repo.whileLatestStart.mockResolvedValue(null);
+    repo.isLatestStart.mockResolvedValue(false);
     const res = await request(app).post(`/season/blocks/${ID}/start`).send({});
     expect(res.status).toBe(200);
     expect(res.body.lifting).toBe('unchanged');
@@ -264,7 +264,7 @@ describe('season plan routes', () => {
 
   it('still says the block started when the guard itself fails', async () => {
     startAt(0);
-    repo.whileLatestStart.mockRejectedValue(new Error('no connection'));
+    repo.isLatestStart.mockRejectedValue(new Error('no connection'));
     const res = await request(app).post(`/season/blocks/${ID}/start`).send({});
     expect(res.status).toBe(200);
     expect(res.body.lifting).toBe('failed');
