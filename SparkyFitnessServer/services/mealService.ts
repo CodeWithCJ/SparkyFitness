@@ -869,7 +869,8 @@ async function deleteMealPlanEntry(userId: string, planId: string) {
 // --- Logging Meal Plan to Food Entries ---
 
 const sameText = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
-const sameNumber = (a: unknown, b: unknown) => Number(a ?? 0) === Number(b ?? 0);
+const sameNumber = (a: unknown, b: unknown) =>
+  Number(a ?? 0) === Number(b ?? 0);
 
 /** Whether two reads of one plan line hold what a diary entry is made from. */
 function sameLineSnapshot(a: object, b: object): boolean {
