@@ -35,6 +35,7 @@
     "@better-auth/sso": "^1.7.27",
     "@garmin/fitsdk": "^21.222.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^1.2.1",
     "@workspace/shared": "workspace:*",
     "ai": "^7.0.179",
     "ajv": "^8.20.0",
