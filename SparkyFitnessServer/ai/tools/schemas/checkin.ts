@@ -14,6 +14,7 @@ import {
   heightUnitEnum,
   measurementsUnitEnum,
   fastingStatusEnum,
+  uuidSchema,
   flagSchema,
   withDayNote,
 } from './common.js';
@@ -324,6 +325,36 @@ const logFastingSchema = z
   })
   .strict();
 
+const listFastingSchema = z
+  .object({
+    action: z.literal('list_fasting'),
+    limit: z
+      .preprocess(pageCount, z.number().int().min(1).max(50).optional())
+      .describe('Fasts per page (1-50, default 20)'),
+    offset: z
+      .preprocess(pageCount, z.number().int().min(0).optional())
+      .describe('Fasts to skip, from the newest (default 0)'),
+  })
+  .strict();
+
+const updateFastingSchema = z
+  .object({
+    action: z.literal('update_fasting'),
+    fast_id: uuidSchema,
+    start_time: z.string().optional(),
+    end_time: z.string().optional(),
+    fasting_status: z.enum(['COMPLETED', 'CANCELLED']).optional(),
+    fasting_type: z.string().max(50).optional(),
+  })
+  .strict();
+
+const deleteFastingSchema = z
+  .object({
+    action: z.literal('delete_fasting'),
+    fast_id: uuidSchema,
+  })
+  .strict();
+
 const logSleepSchema = z
   .object({
     action: z.literal('log_sleep'),
@@ -456,6 +487,9 @@ export const manageCheckinSchema = z.discriminatedUnion('action', [
   createCategorySchema,
   logMoodSchema,
   logFastingSchema,
+  listFastingSchema,
+  updateFastingSchema,
+  deleteFastingSchema,
   logSleepSchema,
   listCheckinDiarySchema,
   getFastingStatusSchema,
@@ -481,6 +515,9 @@ export const manageCheckinInput = z.object({
       'create_category',
       'log_mood',
       'log_fasting',
+      'list_fasting',
+      'update_fasting',
+      'delete_fasting',
       'log_sleep',
       'list_checkin_diary',
       'get_fasting_status',
@@ -614,14 +651,17 @@ export const manageCheckinInput = z.object({
       'When the reading was taken (ISO 8601 with offset); defaults to now, or noon of entry_date'
     ),
   // fasting
+  fast_id: uuidSchema
+    .optional()
+    .describe('Fast ID from list_fasting (update_fasting, delete_fasting)'),
   start_time: z
     .string()
     .optional()
-    .describe('Start timestamp (ISO 8601) — for log_fasting'),
+    .describe('Start timestamp (ISO 8601) — for log_fasting, update_fasting'),
   end_time: z
     .string()
     .optional()
-    .describe('End timestamp (ISO 8601) — for log_fasting'),
+    .describe('End timestamp (ISO 8601) — for log_fasting, update_fasting'),
   fasting_status: fastingStatusEnum
     .optional()
     .describe('Fasting session status'),

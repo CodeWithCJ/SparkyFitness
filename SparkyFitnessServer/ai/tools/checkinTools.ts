@@ -8,12 +8,9 @@ import {
   chatScoreToMoodValue,
   moodValueToChatScore,
   instantHourMinute,
-  instantHourMinuteInZone,
-  instantToDay,
   immunizationDueStatus,
   immunizationsWithOpenDueDates,
   normalizeVaccineName,
-  instantToDayWithOffset,
   resolveRecordZone,
   isRawSeriesValue,
   type RawSeriesCategoryLike,
@@ -30,7 +27,9 @@ import moodRepository, {
   hasMoodContent,
   type MoodEntryRow,
 } from '../../models/moodRepository.js';
-import fastingRepository from '../../models/fastingRepository.js';
+import fastingRepository, {
+  type FastUpdate,
+} from '../../models/fastingRepository.js';
 import fastingAutoCalculationService from '../../services/fastingAutoCalculationService.js';
 import sleepRepository from '../../models/sleepRepository.js';
 import * as oralCareService from '../../services/oralCareService.js';
@@ -64,7 +63,9 @@ import {
 import { actorUserIdFor } from '../../db/poolManager.js';
 import {
   VALID_ACTIONS,
+  formatLocalDateTime,
   normalizeCheckinArgs,
+  resolveFastingWindow,
   resolveSleepTimes,
   toStoredBiometrics,
 } from './checkinArgs.js';
@@ -107,6 +108,7 @@ interface FastingLogRow {
   end_time?: string | null;
   status?: string;
   fasting_type?: string | null;
+  duration_minutes?: number | null;
   [key: string]: unknown;
 }
 
@@ -146,18 +148,6 @@ function formatMoodRatings(
 function formatClock(ts: Date | string, tz: string): string {
   const { hour, minute } = instantHourMinute(ts, tz);
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}
-
-// `YYYY-MM-DD HH:MM` in `zone`. Models read a bare UTC instant as local time,
-// so times handed to them are converted first; the day is kept because a
-// bedtime or a fast often starts the day before.
-function formatLocalDateTime(ts: Date | string, zone: RecordZone): string {
-  const day =
-    zone.kind === 'tz'
-      ? instantToDay(ts, zone.tz)
-      : instantToDayWithOffset(ts, zone.minutes);
-  const { hour, minute } = instantHourMinuteInZone(ts, zone);
-  return `${day} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
 // Integrations store whole-day series as one text metric (Garmin's "Raw Stress
@@ -337,6 +327,20 @@ export async function getBiometricsHistoryRows(
   }));
 }
 
+function formatFastLength(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined) return '';
+  return `, ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function describeFast(fast: FastingLogRow, tz: string): string {
+  const zone: RecordZone = { kind: 'tz', tz };
+  const type = fast.fasting_type ? ` (${fast.fasting_type})` : '';
+  const end = fast.end_time
+    ? ` → ${formatLocalDateTime(fast.end_time, zone)}`
+    : '';
+  return `${fast.status || 'ACTIVE'}${type}: ${fast.start_time ? formatLocalDateTime(fast.start_time, zone) : 'unknown start'}${end}${formatFastLength(fast.duration_minutes)}`;
+}
+
 export function buildCheckinTools(userId: string, tz: string) {
   return {
     sparky_manage_checkin: tool({
@@ -346,7 +350,10 @@ Actions:
 - log_biometrics(entry_date, weight?, steps?, height?, neck?, waist?, hips?, body_fat?, muscle_mass?, bone_mass?, body_water?, bmr?, weight_unit?:"kg"|"lbs", height_unit?:"cm"|"in", measurements_unit?:"cm"|"in")
 - log_mood(entry_date?, mood_value?:1-10, energy_value?:1-5, focus_value?:1-5, notes?, mood_tags?) -- each call logs a NEW check-in (several per day are fine); every field is optional but at least one is required
 - log_sleep(entry_date, duration_seconds?, sleep_score?:0-100, bedtime?, wake_time?, source?)
-- log_fasting(start_time:ISO8601, end_time?, fasting_status?:"ACTIVE"|"COMPLETED"|"CANCELLED", fasting_type?)
+- log_fasting(start_time:ISO8601, end_time?, fasting_status?:"ACTIVE"|"COMPLETED"|"CANCELLED", fasting_type?) — a fast that already ended needs end_time and fasting_status:"COMPLETED"
+- list_fasting(limit?:1-50, offset?) — saved fasts, newest first, with their IDs
+- update_fasting(fast_id, start_time?, end_time?, fasting_status?:"COMPLETED"|"CANCELLED", fasting_type?) — changes a saved fast; an end_time ends one that is still active
+- delete_fasting(fast_id) — permanently deletes a fast; take fast_id from list_fasting
 - log_custom_metric(entry_date, category_name, value:string|number, unit?, notes?)
 - create_category(category_name, unit?)
 - list_categories()
@@ -521,21 +528,142 @@ Actions:
             }
 
             case 'log_fasting': {
-              const created = await fastingRepository.createFastingLog(
-                userId,
+              const fastWindow = resolveFastingWindow(
                 args.start_time,
-                null,
-                args.fasting_type || null
+                args.end_time,
+                tz
               );
+              if ('error' in fastWindow) {
+                return ERRORS.VALIDATION(fastWindow.error);
+              }
+              const { start, end, durationMinutes } = fastWindow;
               const status = args.fasting_status || 'ACTIVE';
-              const updates: Record<string, string> = {};
-              if (args.end_time) updates.end_time = args.end_time;
-              if (status !== 'ACTIVE') updates.status = status;
-              if (Object.keys(updates).length > 0) {
-                await fastingRepository.updateFast(created.id, userId, updates);
+              if (
+                status === 'COMPLETED' &&
+                end !== null &&
+                durationMinutes !== null
+              ) {
+                // Saved like a past fast added in the app (POST /fasting/manual).
+                const saved = await fastingRepository.createManualFast(userId, {
+                  startTime: start,
+                  endTime: end,
+                  targetEndTime: null,
+                  durationMinutes,
+                  fastingType: args.fasting_type || 'Custom',
+                });
+                if (!saved) {
+                  return ERRORS.VALIDATION(
+                    'This fast overlaps another fast. Find it with list_fasting and change it with update_fasting instead.'
+                  );
+                }
+              } else {
+                const created = await fastingRepository.createFastingLog(
+                  userId,
+                  start,
+                  null,
+                  args.fasting_type || null
+                );
+                const updates: FastUpdate = {};
+                if (end !== null) {
+                  updates.end_time = end;
+                  updates.duration_minutes = durationMinutes;
+                }
+                if (status !== 'ACTIVE') updates.status = status;
+                if (Object.keys(updates).length > 0) {
+                  await fastingRepository.updateFast(
+                    created.id,
+                    userId,
+                    updates
+                  );
+                }
               }
               return formatConfirmation(
-                `Fasting window logged (${status})${args.fasting_type ? ' — ' + args.fasting_type : ''}.`
+                `Fasting window logged (${status})${args.fasting_type ? ' — ' + args.fasting_type : ''}${formatFastLength(durationMinutes)}.`
+              );
+            }
+
+            case 'list_fasting': {
+              const limit = args.limit ?? 20;
+              const offset = args.offset ?? 0;
+              // One extra row tells whether another page follows.
+              const found: FastingLogRow[] =
+                await fastingRepository.getFastingHistory(
+                  userId,
+                  limit + 1,
+                  offset
+                );
+              if (found.length === 0) return 'No fasts found.';
+              const lines = found
+                .slice(0, limit)
+                .map((fast) => `- ${describeFast(fast, tz)} [id: ${fast.id}]`);
+              if (found.length > limit) {
+                lines.push(
+                  `\nMore fasts: call again with offset=${offset + limit}.`
+                );
+              }
+              return `# Fasts\n\n${lines.join('\n')}`;
+            }
+
+            case 'update_fasting': {
+              if (
+                !args.start_time &&
+                !args.end_time &&
+                !args.fasting_status &&
+                !args.fasting_type
+              ) {
+                return ERRORS.VALIDATION(
+                  'Give at least one of start_time, end_time, fasting_status or fasting_type.'
+                );
+              }
+              const fast = await fastingRepository.getFastingById(
+                args.fast_id,
+                userId
+              );
+              if (!fast) return ERRORS.NOT_FOUND('Fast', args.fast_id);
+              const updates: FastUpdate = {};
+              if (args.start_time || args.end_time) {
+                const fastWindow = resolveFastingWindow(
+                  args.start_time || fast.start_time,
+                  args.end_time || fast.end_time,
+                  tz
+                );
+                if ('error' in fastWindow) {
+                  return ERRORS.VALIDATION(fastWindow.error);
+                }
+                if (args.start_time) updates.start_time = fastWindow.start;
+                if (args.end_time) updates.end_time = fastWindow.end;
+                updates.duration_minutes = fastWindow.durationMinutes;
+              }
+              // An end time ends a fast that is still running.
+              const status =
+                args.fasting_status ??
+                (args.end_time && fast.status === 'ACTIVE'
+                  ? 'COMPLETED'
+                  : undefined);
+              if (status === 'COMPLETED' && !args.end_time && !fast.end_time) {
+                return ERRORS.VALIDATION('A completed fast needs an end_time.');
+              }
+              if (status) updates.status = status;
+              if (args.fasting_type) updates.fasting_type = args.fasting_type;
+              const updated = await fastingRepository.updateFast(
+                args.fast_id,
+                userId,
+                updates
+              );
+              if (!updated) return ERRORS.NOT_FOUND('Fast', args.fast_id);
+              return formatConfirmation(
+                `Fast updated: ${describeFast(updated, tz)}.`
+              );
+            }
+
+            case 'delete_fasting': {
+              const deleted = await fastingRepository.deleteFastingLog(
+                args.fast_id,
+                userId
+              );
+              if (!deleted) return ERRORS.NOT_FOUND('Fast', args.fast_id);
+              return formatConfirmation(
+                `Fast deleted: ${describeFast(deleted, tz)}.`
               );
             }
 

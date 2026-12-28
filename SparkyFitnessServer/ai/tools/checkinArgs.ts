@@ -1,4 +1,12 @@
-import { dayToUtcRange, todayInZone } from '@workspace/shared';
+import {
+  dayToUtcRange,
+  instantHourMinuteInZone,
+  instantToDay,
+  instantToDayWithOffset,
+  localDateTimeToUtc,
+  todayInZone,
+  type RecordZone,
+} from '@workspace/shared';
 import { normalizeActionArgs } from './dates.js';
 import { settleDate } from './crossActionKeys.js';
 import { convertMeasurement, convertWeight } from './unitConversion.js';
@@ -18,6 +26,9 @@ export const VALID_ACTIONS = [
   'create_category',
   'log_mood',
   'log_fasting',
+  'list_fasting',
+  'update_fasting',
+  'delete_fasting',
   'log_sleep',
   'list_checkin_diary',
   'get_fasting_status',
@@ -219,4 +230,65 @@ export function resolveSleepTimes(
   bedtime ??= shift(wakeTime as string, -duration);
   wakeTime ??= shift(bedtime, duration);
   return { bedtime, wakeTime, duration };
+}
+
+// `YYYY-MM-DD HH:MM` in `zone`. Models read a bare UTC instant as local time,
+// so times handed to them are converted first; the day is kept because a
+// bedtime or a fast often starts the day before.
+export function formatLocalDateTime(
+  ts: Date | string,
+  zone: RecordZone
+): string {
+  const day =
+    zone.kind === 'tz'
+      ? instantToDay(ts, zone.tz)
+      : instantToDayWithOffset(ts, zone.minutes);
+  const { hour, minute } = instantHourMinuteInZone(ts, zone);
+  return `${day} ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+// A few minutes of slack covers a client clock that runs ahead of the server.
+const FUTURE_SLACK_MS = 5 * 60 * 1000;
+
+function fastingInstant(value: string, tz: string): Date {
+  const text = value.trim();
+  // Without an offset PostgreSQL would read the time in its own zone.
+  return /(?:z|[+-]\d{2}:?\d{2})$/i.test(text) || !/[t ]/i.test(text)
+    ? new Date(text)
+    : localDateTimeToUtc(text.replace(' ', 'T'), tz);
+}
+
+/**
+ * The instants and length of a fast, read the way the fasting routes read them,
+ * or why it cannot be saved. A time without an offset is in the user's zone.
+ */
+export function resolveFastingWindow(
+  startTime: string | Date,
+  endTime: string | Date | null | undefined,
+  tz: string
+):
+  | { start: string; end: string | null; durationMinutes: number | null }
+  | { error: string } {
+  const read = (value: string | Date) =>
+    value instanceof Date ? value : fastingInstant(value, tz);
+  const start = read(startTime);
+  if (Number.isNaN(start.getTime())) {
+    return { error: 'start_time must be an ISO 8601 date and time.' };
+  }
+  if (!endTime) {
+    return { start: start.toISOString(), end: null, durationMinutes: null };
+  }
+  const end = read(endTime);
+  if (Number.isNaN(end.getTime())) {
+    return { error: 'end_time must be an ISO 8601 date and time.' };
+  }
+  if (end <= start) return { error: 'end_time must be after start_time.' };
+  if (end.getTime() > Date.now() + FUTURE_SLACK_MS) {
+    return { error: 'end_time cannot be in the future.' };
+  }
+  return {
+    start: start.toISOString(),
+    end: end.toISOString(),
+    durationMinutes: Math.round((end.getTime() - start.getTime()) / 60000),
+  };
 }

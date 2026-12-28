@@ -1,5 +1,6 @@
 import { findFoodByExactName } from './tools/foodNameResolution.js';
 import { splitIdList } from './tools/schemas/common.js';
+import fastingRepository from '../models/fastingRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import { getExerciseEntryById } from '../models/exerciseEntry.js';
 import exerciseDb from '../models/exercise.js';
@@ -20,6 +21,12 @@ import {
   describeTrainingWeekMoves,
   trainingWeekMovesSchema,
 } from './tools/schemas/trainingPlanner.js';
+import {
+  formatLocalDateTime,
+  normalizeCheckinArgs,
+  resolveFastingWindow,
+} from './tools/checkinArgs.js';
+import { manageCheckinSchema } from './tools/schemas/checkin.js';
 import { normalizeActionArgs } from './tools/dates.js';
 import { OWN_ACCOUNT_ONLY_TOOLS } from './tools/ownAccountOnlyTools.js';
 import { withFixedActor } from '../db/poolManager.js';
@@ -170,12 +177,57 @@ const oneLine = (value: string, limit: number) =>
     .trim()
     .slice(0, limit);
 
+async function fastingSummary(
+  input: unknown,
+  userId: string,
+  actorUserId: string
+): Promise<ApprovalSummary | undefined> {
+  const tz = await loadUserTimezone(userId);
+  const parsed = manageCheckinSchema.safeParse(
+    normalizeCheckinArgs(withoutAccount(input), tz)
+  );
+  if (!parsed.success) return undefined;
+  const args = parsed.data;
+  if (args.action !== 'delete_fasting' && args.action !== 'update_fasting')
+    return undefined;
+  const fast = await withFixedActor(actorUserId, () =>
+    fastingRepository.getFastingById(args.fast_id, userId)
+  );
+  if (!fast) return undefined;
+  const at = (value: string | Date) =>
+    formatLocalDateTime(value, { kind: 'tz', tz });
+  const saved = `Fast ${at(fast.start_time)} → ${fast.end_time ? at(fast.end_time) : 'now'}`;
+  if (args.action === 'delete_fasting')
+    return { text: oneLine(saved, NAME_LIMIT), kind: 'delete' };
+  const fastWindow = resolveFastingWindow(
+    args.start_time || fast.start_time,
+    args.end_time || fast.end_time,
+    tz
+  );
+  if ('error' in fastWindow) return undefined;
+  const changes = [
+    args.start_time && `start → ${at(fastWindow.start)}`,
+    args.end_time && fastWindow.end && `end → ${at(fastWindow.end)}`,
+    args.fasting_status && `status → ${args.fasting_status}`,
+    args.fasting_type && `type → ${args.fasting_type}`,
+  ].filter(Boolean);
+  return {
+    text: oneLine(`Change ${saved}: ${changes.join(', ')}`, CHANGE_LIMIT),
+    kind: 'change',
+  };
+}
+
 async function checkinSummary(
   input: unknown,
   userId: string,
   actorUserId: string
 ): Promise<ApprovalSummary | undefined> {
   try {
+    if (
+      isDestructiveToolCall('sparky_manage_checkin', input) ||
+      isOverrideToolCall('sparky_manage_checkin', input)
+    )
+      return await fastingSummary(input, userId, actorUserId);
     const values = await findReplacedCheckinValues(input, userId, actorUserId);
     if (values.length === 0) return undefined;
     const changes = values

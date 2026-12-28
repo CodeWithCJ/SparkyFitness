@@ -79,6 +79,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'list_categories',
     'list_checkin_diary',
     'get_fasting_status',
+    'list_fasting',
     'get_biometrics_history',
     'get_custom_metrics_history',
     'get_oral_care_summary',
