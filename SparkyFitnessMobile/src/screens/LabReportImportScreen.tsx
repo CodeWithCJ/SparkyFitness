@@ -419,7 +419,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
               <TouchableOpacity
                 onPress={() => calendarRef.current?.present()}
-                disabled={report.locked}
+                disabled={frozen}
                 className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
                 accessibilityRole="button"
                 accessibilityLabel={t('labs.date', {
@@ -604,6 +604,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         selectedDate={report?.date ?? getTodayDate()}
         onSelectDate={(d) => {
           if (getDateRelationToToday(d) === 'future') return;
+          // A calendar still open when the save started changes nothing.
+          if (frozen) {
+            calendarRef.current?.dismiss();
+            return;
+          }
           setReport((prev) => (prev ? { ...prev, date: d } : prev));
           calendarRef.current?.dismiss();
         }}

@@ -304,7 +304,7 @@ const LabImportDialog = ({
                 <Label htmlFor="import-lab">{t('labs.labName', 'Lab')}</Label>
                 <Input
                   id="import-lab"
-                  disabled={locked}
+                  disabled={frozen}
                   value={labName}
                   onChange={(e) => setLabName(e.target.value)}
                 />
@@ -316,7 +316,7 @@ const LabImportDialog = ({
                 <Input
                   id="import-date"
                   type="date"
-                  disabled={locked}
+                  disabled={frozen}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                 />

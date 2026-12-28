@@ -705,6 +705,8 @@ describe('LabImportDialog', () => {
 
     await waitFor(() => expect(edit).toBeDisabled());
     expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+    expect(screen.getByLabelText('Lab')).toBeDisabled();
+    expect(screen.getByLabelText('Date of test')).toBeDisabled();
   });
 
   it('keeps the review editable when the server refused the save', async () => {

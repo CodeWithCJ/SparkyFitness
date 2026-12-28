@@ -407,6 +407,16 @@ describe('LabReportImportScreen', () => {
     expect(
       jest.mocked(navigation as { navigate: jest.Mock }).navigate
     ).not.toHaveBeenCalled();
+    expect(
+      pending.getByLabelText('Date of test').props.accessibilityState
+    ).toMatchObject({ disabled: true });
+    // A calendar still open when the save started changes nothing.
+    act(() => {
+      pending
+        .UNSAFE_getByType('CalendarSheet' as never)
+        .props.onSelectDate('2026-09-01');
+    });
+    expect(pending.queryByText(/Sep 1\b/)).toBeNull();
     pending.unmount();
 
     jest.mocked(useImportLabReport).mockReturnValue({
