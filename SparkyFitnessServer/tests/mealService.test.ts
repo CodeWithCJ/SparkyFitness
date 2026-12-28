@@ -45,6 +45,9 @@ vi.mock('../models/foodEntry.js', () => ({
     getFoodEntriesByDateAndMealType: vi.fn(),
   },
 }));
+vi.mock('../models/mealPlannerRepository.js', () => ({
+  plannerLineLoggedOn: vi.fn().mockResolvedValue(false),
+}));
 vi.mock('../models/mealPlanTemplateRepository.js', () => ({
   default: {
     getMealPlanTemplatesByMealId: vi.fn().mockResolvedValue([]),

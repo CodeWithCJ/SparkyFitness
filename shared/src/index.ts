@@ -266,6 +266,7 @@ export * from './utils/recipeScale.ts';
 export * from './utils/ingredientLine.ts';
 export * from './utils/cookMode.ts';
 export * from './utils/shoppingList.ts';
+export * from './utils/mealPlanner.ts';
 export * from './utils/saltSodium.ts';
 export * from './utils/nutrientMatching.ts';
 export * from './utils/search.ts';
@@ -512,6 +513,7 @@ export * from './schemas/api/RecipeImport.api.zod.ts';
 export * from './schemas/api/Recipe.api.zod.ts';
 export * from './schemas/api/RecipeSource.api.zod.ts';
 export * from './schemas/api/ShoppingList.api.zod.ts';
+export * from './schemas/api/MealPlanner.api.zod.ts';
 export * from './schemas/database/RecipeImports.zod.ts';
 export * from './schemas/database/RecipeFoodMappings.zod.ts';
 
