@@ -45,7 +45,9 @@ async function dbReachable(): Promise<boolean> {
     await probe.connect();
     await probe.query('SELECT id FROM public.training_blocks LIMIT 0');
     return true;
-  } catch {
+  } catch (error) {
+    // CI needs the suite to run, so a database that cannot be used fails it.
+    if (process.env.REQUIRE_TEST_DB === '1') throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});

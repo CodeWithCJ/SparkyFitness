@@ -13,7 +13,7 @@ import {
   type ChangeSeasonBlocksBody,
   type CreateSeasonPlanBody,
   type RaceDistance,
-  type Season,
+  type PlannedSeason,
   type SeasonBlock,
   type SeasonBlockDraft,
   type SeasonBlockResponse,
@@ -168,7 +168,7 @@ async function createSeasonPlan(
 
 /** The person's choice of blocks still to come, on the calendar. */
 function arrangeWaiting(
-  season: Season,
+  season: PlannedSeason,
   blocks: SeasonBlocksInput,
   today: string
 ): SeasonBlock[] {
@@ -232,7 +232,7 @@ const DEFAULT_TITLES: NonNullable<StartSeasonBlockBody['titles']> = {
 /** The run program a block turns into on the day it starts. */
 function programFor(
   block: SeasonBlockResponse,
-  season: Season,
+  season: PlannedSeason,
   {
     today,
     titles = DEFAULT_TITLES,

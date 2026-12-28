@@ -178,6 +178,22 @@ export function levelAfterPrograms(
   }, level);
 }
 
+/**
+ * The first race day with the weeks it needs and two days to run on. With one
+ * chosen run day, a race on that weekday would leave only one.
+ */
+function earliestRaceDay(
+  today: string,
+  minWeeks: number,
+  runDays: readonly number[]
+): string {
+  const first = addDays(today, minWeeks * 7 - 1);
+  const own = new Set(runDays);
+  return own.size === 1 && own.has(dayOfWeek(first))
+    ? addDays(first, 1)
+    : first;
+}
+
 export function buildSeasonPlan(input: SeasonPlanInput): SeasonPlan {
   const { distance, level, raceDay, today } = input;
   const raceWeekday = dayOfWeek(raceDay);
@@ -192,7 +208,7 @@ export function buildSeasonPlan(input: SeasonPlanInput): SeasonPlan {
   const base = {
     weeksLeft,
     minWeeks,
-    earliestRaceDay: addDays(today, minWeeks * 7 - 1),
+    earliestRaceDay: earliestRaceDay(today, minWeeks, input.runDays),
   };
   if (days.length < 2) return { ...base, blocks: [], problem: 'tooFewDays' };
   if (weeksLeft < minWeeks) return { ...base, blocks: [], problem: 'tooShort' };
@@ -397,6 +413,9 @@ export const seasonBlocksInput = (blocks: readonly SeasonBlock[]) =>
     ...(block.liftingDays && { lifting_days: block.liftingDays }),
   }));
 
+/** The most blocks a season holds; the API takes no more. */
+export const MAX_SEASON_BLOCKS = 12;
+
 /** The blocks after a change, or null when it does not fit before the race. */
 export function editSeason(
   blocks: readonly SeasonBlock[],
@@ -426,7 +445,15 @@ export function editSeason(
         runDays: daysFor(edit.programId),
       });
     case 'runDays':
-      return edit.days.length < 2 ? null : at({ runDays: [...edit.days] });
+      if (edit.days.length < 2) return null;
+      // Starting the race block adds the race weekday, so it has to be there.
+      if (
+        index === blocks.length - 1 &&
+        !edit.days.includes(dayOfWeek(frame.raceDay))
+      ) {
+        return null;
+      }
+      return at({ runDays: [...edit.days] });
     case 'liftingDays':
       return at({ liftingDays: [...edit.days] });
     case 'remove':
@@ -435,6 +462,7 @@ export function editSeason(
         frame
       );
     case 'add': {
+      if (blocks.length >= MAX_SEASON_BLOCKS) return null;
       const { from } = seasonGap(blocks, frame, index);
       const next = blocks[index]!;
       // As soon as there is room, with its weeks ending where the next begins.

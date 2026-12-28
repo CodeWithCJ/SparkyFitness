@@ -298,6 +298,10 @@ const CONFIRMED_ACTIONS = new Set([
   'realign_run_program',
   'import_workout_split',
   'apply_training_week',
+  'create_season_plan',
+  'change_season_blocks',
+  'start_season_block',
+  'skip_season_block',
 ]);
 
 function withConfirmed(input: unknown): unknown {

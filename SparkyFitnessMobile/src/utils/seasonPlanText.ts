@@ -2,7 +2,7 @@ import type { TFunction } from 'i18next';
 import {
   seasonStatus,
   type RunProgramResponse,
-  type Season,
+  type PlannedSeason,
   type SeasonBlockResponse,
   type SeasonStatus,
 } from '@workspace/shared';
@@ -12,7 +12,7 @@ import { formatDayLabel } from './dayLabel';
 import { weekdayLabel } from './weekdayLabel';
 
 export const seasonStatusOf = (
-  season: Season,
+  season: PlannedSeason,
   program: RunProgramResponse | null,
   today: string
 ): SeasonStatus<SeasonBlockResponse> =>
@@ -29,7 +29,7 @@ export const seasonStatusOf = (
 /** A block's program, or the race plan it will become. */
 export const seasonBlockName = (
   t: TFunction,
-  season: Pick<Season, 'race_distance'>,
+  season: Pick<PlannedSeason, 'race_distance'>,
   programId: string | null
 ): string =>
   programId
@@ -39,7 +39,7 @@ export const seasonBlockName = (
 /** Where the person is in their season, in a sentence. */
 export function seasonStatusText(
   t: TFunction,
-  season: Season,
+  season: PlannedSeason,
   { next, ready, over }: SeasonStatus<SeasonBlockResponse>
 ): string {
   if (over) {
