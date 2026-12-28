@@ -259,6 +259,10 @@ async function processStravaActivities(
                 detail_type: 'full_activity_data',
                 fields: stravaTiming(activity),
               },
+          currentTimingWithoutHeartRate:
+            entryData.avg_heart_rate === undefined
+              ? stravaTiming(detailedActivity ?? activity)
+              : undefined,
         }
       );
       if (newEntry && newEntry.id) {

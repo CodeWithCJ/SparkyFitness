@@ -20,6 +20,8 @@ import {
   ExerciseEntryHrZonesInitializer,
   GpsTrackPoint,
   MAX_WORKOUT_TRACK_POINTS,
+  addDays,
+  instantToDay,
   keepTrackPoints,
 } from '@workspace/shared';
 
@@ -856,7 +858,7 @@ export async function getImportedEntriesWithoutHeartRateWithClient(
     );
 }
 
-/** An activity's timing from a raw record stored as JSON text, as text. */
+/** An activity's timing from its raw record, itself or as JSON text, as text. */
 function encodedTiming(
   encoded: unknown
 ): Pick<
@@ -874,6 +876,102 @@ function encodedTiming(
     workout_date: text(record.start_date),
     workout_duration_seconds: text(record.elapsed_time),
   };
+}
+
+/**
+ * Undoes a tracker's heart rate fill (services/importedWorkoutHeartRate.ts) of
+ * an entry whose activity is about to be stored with another start or length:
+ * the readings were picked for the old span, and an entry with an average is
+ * never filled again. The readings stay stored, no longer tagged with the
+ * entry, so the fill after the sync can pick again. Call it in the refresh's
+ * transaction, once the entry's row is updated (and so locked) and before its
+ * raw record is. Heart rate the source sent itself (no observed time) or a
+ * person entered is kept, as is everything when either timing is unreadable.
+ */
+export async function releaseFilledHeartRateWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string,
+  providerName: string,
+  timing: { start_date?: unknown; elapsed_time?: unknown }
+): Promise<boolean> {
+  const { rows: details } = (await client.query(
+    `SELECT detail_data FROM exercise_entry_activity_details
+     WHERE exercise_entry_id = $1
+       AND provider_name = $2
+       AND detail_type = 'full_activity_data'
+     ORDER BY (detail_data -> 'start_date' IS NULL),
+              (jsonb_typeof(detail_data) <> 'string'),
+              created_at NULLS LAST, id
+     LIMIT 1`,
+    [entryId, providerName]
+  )) as { rows: { detail_data: unknown }[] };
+  if (!details[0]) return false;
+  const stored = encodedTiming(details[0].detail_data);
+  const oldStart = Date.parse(stored.workout_date ?? '');
+  const oldSeconds = Number(stored.workout_duration_seconds ?? NaN);
+  const newStart = Date.parse(String(timing.start_date));
+  const newSeconds = Number(timing.elapsed_time ?? NaN);
+  if (![oldStart, oldSeconds, newStart, newSeconds].every(Number.isFinite)) {
+    return false;
+  }
+  if (oldStart === newStart && oldSeconds === newSeconds) return false;
+
+  const { rows: cleared } = await client.query(
+    `UPDATE exercise_entries
+     SET avg_heart_rate = NULL,
+         max_heart_rate = NULL,
+         hr_source = NULL,
+         watch_telemetry_observed_at = NULL
+     WHERE id = $1
+       AND user_id = $2
+       AND avg_heart_rate IS NOT NULL
+       AND watch_telemetry_observed_at IS NOT NULL
+       AND NOT ('avg_heart_rate' = ANY(COALESCE(manual_fields, '{}')))
+     RETURNING id`,
+    [entryId, userId]
+  );
+  if (cleared.length === 0) return false;
+  await client.query(
+    'DELETE FROM exercise_entry_hr_zones WHERE exercise_entry_id = $1 AND user_id = $2',
+    [entryId, userId]
+  );
+  // The span lasts up to a day, and a reading can be stored up to two days
+  // from its UTC day (see STORAGE_DAY_MARGIN in the fill).
+  const day = instantToDay(oldStart, 'UTC');
+  const tagged = [
+    userId,
+    addDays(day, -2),
+    addDays(day, 3),
+    entryId.toLowerCase(),
+  ];
+  // Locked oldest day first, the order the sample writer takes them in.
+  await client.query(
+    `SELECT id FROM health_metric_samples
+     WHERE user_id = $1
+       AND metric = 'heart_rate'
+       AND entry_date BETWEEN $2::date AND $3::date
+       AND samples @> jsonb_build_array(jsonb_build_object('ex', $4::text))
+     ORDER BY entry_date, source_provider
+     FOR UPDATE`,
+    tagged
+  );
+  await client.query(
+    `UPDATE health_metric_samples h
+     SET samples = (
+           SELECT jsonb_agg(
+                    CASE WHEN s ->> 'ex' = $4::text THEN s - 'ex' ELSE s END
+                    ORDER BY ord)
+           FROM jsonb_array_elements(h.samples) WITH ORDINALITY AS t(s, ord)
+         ),
+         updated_at = NOW()
+     WHERE user_id = $1
+       AND metric = 'heart_rate'
+       AND entry_date BETWEEN $2::date AND $3::date
+       AND samples @> jsonb_build_array(jsonb_build_object('ex', $4::text))`,
+    tagged
+  );
+  return true;
 }
 
 /** `getImportedEntriesWithoutHeartRateWithClient` on a connection of its own. */

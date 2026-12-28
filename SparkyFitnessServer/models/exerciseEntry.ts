@@ -1830,6 +1830,15 @@ async function createExerciseEntry(
      * record and keeps the rest, or stores them alone when there is none.
      */
     activityDetailPatch?: ExerciseEntryActivityDetailPatch;
+    /**
+     * The activity's timing now, from a source that sent no heart rate: when
+     * it differs from the stored record's, heart rate filled in from a tracker
+     * for the old span is released so it can be filled again.
+     */
+    currentTimingWithoutHeartRate?: {
+      start_date?: unknown;
+      elapsed_time?: unknown;
+    };
     preserveExistingTelemetryColumns?: readonly string[];
   } = {}
 ) {
@@ -1845,6 +1854,15 @@ async function createExerciseEntry(
       exercisePresetEntryId,
       options
     );
+    if (operation === 'updated' && options.currentTimingWithoutHeartRate) {
+      await workoutTelemetryRepository.releaseFilledHeartRateWithClient(
+        client,
+        userId,
+        entry.id,
+        entrySource,
+        options.currentTimingWithoutHeartRate
+      );
+    }
     if (options.activityDetail) {
       if (operation === 'updated') {
         await activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient(

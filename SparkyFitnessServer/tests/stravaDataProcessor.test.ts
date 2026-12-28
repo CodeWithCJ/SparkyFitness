@@ -294,6 +294,24 @@ describe('processStravaActivities', () => {
     expect(options[1]!.activityDetailPatch).toBeUndefined();
   });
 
+  it('passes the timing to check a filled heart rate against only without its own', async () => {
+    const timing = {
+      start_date: '2026-12-21T16:00:00Z',
+      elapsed_time: 1200,
+    };
+    const activity = { id: 987, name: 'Row', ...timing };
+    await processStravaActivities(UID, CID, [activity]);
+    await processStravaActivities(UID, CID, [
+      { ...activity, average_heartrate: 140 },
+    ]);
+
+    const options = vi
+      .mocked(exerciseEntryRepository.createExerciseEntry)
+      .mock.calls.map((call) => call[5]);
+    expect(options[0]!.currentTimingWithoutHeartRate).toEqual(timing);
+    expect(options[1]!.currentTimingWithoutHeartRate).toBeUndefined();
+  });
+
   it('leaves timing the summary does not carry out of the patch', async () => {
     await processStravaActivities(UID, CID, [
       { id: 987, name: 'Row', start_date: '2026-12-21T16:00:00Z' },

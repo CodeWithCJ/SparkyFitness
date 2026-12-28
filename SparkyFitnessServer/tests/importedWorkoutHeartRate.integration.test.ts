@@ -534,6 +534,101 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
     expect(rows).toEqual([{ laps: [{ lap_index: 1 }] }]);
   });
 
+  describe('a Strava re-sync of a filled activity', () => {
+    const save = async (elapsed: number, exerciseId: string, key: string) => {
+      const timing = {
+        start_date: '2026-11-25T12:16:00Z',
+        elapsed_time: elapsed,
+      };
+      const entry = await exerciseEntryRepository.createExerciseEntry(
+        userId,
+        {
+          exercise_id: exerciseId,
+          entry_date: '2026-11-25',
+          duration_minutes: 13,
+          calories_burned: 100,
+          source_id: key,
+        },
+        userId,
+        'Strava',
+        null,
+        {
+          activityDetailPatch: {
+            provider_name: 'Strava',
+            detail_type: 'full_activity_data',
+            fields: timing,
+          },
+          currentTimingWithoutHeartRate: timing,
+        }
+      );
+      return entry.id as string;
+    };
+    const filled = async () => {
+      const exerciseId = (
+        await db.query(
+          `INSERT INTO public.exercises (user_id, name, source, category)
+           VALUES ($1, 'Row', 'Strava', 'Cardio') RETURNING id`,
+          [userId]
+        )
+      ).rows[0].id as string;
+      const key = randomUUID();
+      const id = await save(780, exerciseId, key);
+      expect(await fill(id, await confirmAsReadNow(id, 'Strava'))).toBe(true);
+      return {
+        id,
+        resync: (elapsed: number) => save(elapsed, exerciseId, key),
+      };
+    };
+    const taggedWith = async (id: string) =>
+      (
+        await db.query(
+          `SELECT count(*)::int AS n
+           FROM public.health_metric_samples h,
+                jsonb_array_elements(h.samples) s
+           WHERE h.user_id = $1 AND s ->> 'ex' = $2`,
+          [userId, id]
+        )
+      ).rows[0].n as number;
+    const storedReadings = async () =>
+      (
+        await db.query(
+          `SELECT COALESCE(sum(jsonb_array_length(samples)), 0)::int AS n
+           FROM public.health_metric_samples WHERE user_id = $1`,
+          [userId]
+        )
+      ).rows[0].n as number;
+
+    it('keeps the fill when the timing is the same', async () => {
+      const { id, resync } = await filled();
+      expect(await resync(780)).toBe(id);
+      expect((await heartRate(id)).avg).toBe(117);
+      expect(await taggedWith(id)).toBe(READINGS.length);
+    });
+
+    it('releases the fill when the length changed, so it can be redone', async () => {
+      const { id, resync } = await filled();
+      const before = await storedReadings();
+      await resync(600);
+      expect(await heartRate(id)).toEqual({ avg: null, max: null, zones: 0 });
+      expect(await taggedWith(id)).toBe(0);
+      expect(await storedReadings()).toBe(before);
+      expect(await fill(id, await confirmAsReadNow(id, 'Strava'))).toBe(true);
+    });
+
+    it.each([
+      ['a person entered', "manual_fields = '{avg_heart_rate}'"],
+      ['Strava sent', 'watch_telemetry_observed_at = NULL'],
+    ])('keeps heart rate %s', async (_name, change) => {
+      const { id, resync } = await filled();
+      await db.query(
+        `UPDATE public.exercise_entries SET ${change} WHERE id = $1`,
+        [id]
+      );
+      await resync(600);
+      expect((await heartRate(id)).avg).toBe(117);
+    });
+  });
+
   describe('a pass started by a delegate', () => {
     const seedReadings = () =>
       upsertSamplesByDay(
