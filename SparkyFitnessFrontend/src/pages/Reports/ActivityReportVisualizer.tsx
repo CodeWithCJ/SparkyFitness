@@ -74,6 +74,11 @@ interface ActivityReportVisualizerProps {
 
 type XAxisMode = 'timeOfDay' | 'activityDuration' | 'distance';
 
+interface RawHrZone {
+  zoneNumber: number;
+  zoneLowBoundary: number;
+}
+
 const ActivityReportVisualizer = ({
   exerciseEntryId,
   providerName,
@@ -175,22 +180,16 @@ const ActivityReportVisualizer = ({
   const zone2Share = useMemo(() => {
     if (!isRun || !dbLaps?.length) return null;
     // The run's own stored zones, as the chart above draws them, come first.
-    const rawZones = activityData?.activity?.hr_in_timezones as
-      | Array<{ zoneNumber: number; zoneLowBoundary: number }>
-      | undefined;
-    let storedRows: {
-      zone: number;
-      lowerBpm: number | null;
-      upperBpm: number | null;
-    }[] = [];
+    const raw: unknown = activityData?.activity?.hr_in_timezones;
+    let storedRows: Parameters<typeof storedZone2Bounds>[0] = [];
     if (dbHrZones?.length) {
       storedRows = dbHrZones.map((zone) => ({
         zone: zone.zone_index,
         lowerBpm: zone.zone_lower_bpm,
         upperBpm: zone.zone_upper_bpm,
       }));
-    } else if (Array.isArray(rawZones)) {
-      storedRows = rawZones.map((zone) => ({
+    } else if (Array.isArray(raw)) {
+      storedRows = raw.map((zone: RawHrZone) => ({
         zone: zone.zoneNumber,
         lowerBpm: zone.zoneLowBoundary,
         upperBpm: null,
