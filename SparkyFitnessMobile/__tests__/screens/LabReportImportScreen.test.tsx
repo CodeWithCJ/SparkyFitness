@@ -263,6 +263,8 @@ describe('LabReportImportScreen', () => {
     utils.rerender(
       <LabReportImportScreen navigation={navigation} route={route} />
     );
+    // The locked review still shows the rows that were sent.
+    expect(utils.queryByText('10 - 20 ng/mL')).toBeNull();
     fireEvent.press(utils.getByText('save-bar'));
     await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(2));
 

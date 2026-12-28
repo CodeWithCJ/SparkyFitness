@@ -7,6 +7,7 @@ import {
   todayInZone,
   type ImportLabReportBody,
   type LabImportEdit,
+  type LabImportRow,
   type LabMarker,
   type LabMarkerLabels,
   type LabReportScanResponse,
@@ -75,7 +76,7 @@ const LabImportDialog = ({
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
   // The row whose form is open.
   const [editing, setEditing] = useState<string | null>(null);
-  const rows = useMemo(
+  const plannedRows = useMemo(
     () =>
       results ? planLabImport(results, markers, labels, sex, edits) : null,
     [results, markers, labels, sex, edits]
@@ -96,6 +97,10 @@ const LabImportDialog = ({
   // What that save sent. A retry sends it again as it was, even if the
   // markers or the profile have changed what the rows would plan to.
   const [sentBody, setSentBody] = useState<ImportLabReportBody | null>(null);
+  // The rows that body was made from. A locked review shows them, so a marker
+  // refetched in the meantime does not show a range the retry does not send.
+  const [sentRows, setSentRows] = useState<LabImportRow[] | null>(null);
+  const rows = (locked && sentRows) || plannedRows;
   // While a save is under way, or after one that may have been stored, the
   // rows cannot be changed: the report being saved is the one on screen.
   const frozen = locked || importReport.isPending;
@@ -111,6 +116,7 @@ const LabImportDialog = ({
     setFileError(null);
     setLocked(false);
     setSentBody(null);
+    setSentRows(null);
     scan.reset();
   };
 
@@ -239,6 +245,7 @@ const LabImportDialog = ({
       // different report picked while this one was saving is not locked.
       if (saveMayHaveLanded(error) && id === selection.current) {
         setSentBody(body);
+        setSentRows(rows);
         setLocked(true);
       }
     }

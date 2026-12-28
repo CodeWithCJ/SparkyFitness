@@ -83,6 +83,12 @@ interface ScannedReport {
    * markers or the profile have changed what the rows would plan to.
    */
   sentBody?: ImportLabReportBody;
+  /**
+   * The rows that body was made from. A locked review shows them, so a
+   * marker refetched in the meantime does not show a range the retry does
+   * not send.
+   */
+  sentRows?: LabImportRow[];
 }
 
 const todayOrEarlier = (date: string | null): string =>
@@ -112,11 +118,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   // Marker, unit and range corrections from the row form, by row key.
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
 
-  const rows = useMemo(
+  const plannedRows = useMemo(
     () =>
       report ? planLabImport(report.results, markers, labels, sex, edits) : [],
     [report, markers, labels, sex, edits]
   );
+  const rows = (report?.locked && report.sentRows) || plannedRows;
 
   // A row form hands its corrections back through the route. Each one
   // arrives as a new params object and is applied once.
@@ -272,7 +279,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         // A different report chosen while this one was saving is not locked.
         setReport((prev) =>
           prev && prev.requestId === report.requestId
-            ? { ...prev, locked: true, sentBody: body }
+            ? { ...prev, locked: true, sentBody: body, sentRows: rows }
             : prev
         );
       }

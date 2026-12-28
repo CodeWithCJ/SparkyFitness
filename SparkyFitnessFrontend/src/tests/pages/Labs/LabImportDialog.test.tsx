@@ -626,6 +626,8 @@ describe('LabImportDialog', () => {
         )
       )
     );
+    // The locked review still shows the rows that were sent.
+    expect(screen.queryByText('10 - 20')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^Save \d results$/ }));
     await waitFor(() => expect(api.importLabReport).toHaveBeenCalledTimes(2));
 
