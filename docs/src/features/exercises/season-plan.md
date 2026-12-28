@@ -1,5 +1,7 @@
 # Season Plan
 
+![The Season plan card with its blocks and buttons](/screenshots/exercises/cards/season-plan.png)
+
 A season plan lines up the running programs that lead to a race, one after the other. Sparky works back from race day, so each block ends when the next one begins, and the last one is a race plan with a taper.
 
 **Open it.** On the web, choose **Open training programs** on the **Exercises** page. On mobile, open **Library > Training programs**, then **Plan a season**.
