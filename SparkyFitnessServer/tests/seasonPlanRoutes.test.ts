@@ -178,17 +178,9 @@ describe('season plan routes', () => {
           expect.objectContaining({ kind: 'race', endDay: '2026-05-10' }),
         ],
       }),
-      // Saved in the same transaction as the season.
-      { race_date: '2026-05-10', race_distance_km: 10, race_name: null }
-    );
-    // The race already counted down to keeps its name.
-    mocks.getRunGoals.mockResolvedValue({
-      race_date: '2026-05-10',
-      race_name: 'City',
-    });
-    await request(app).post('/season').send(body);
-    expect(repo.replaceSeason.mock.lastCall![2]).not.toHaveProperty(
-      'race_name'
+      // Saved in the same transaction as the season, which also decides
+      // whether the race name stays.
+      { race_date: '2026-05-10', race_distance_km: 10 }
     );
   });
 
@@ -268,6 +260,14 @@ describe('season plan routes', () => {
     expect(res.status).toBe(200);
     expect(res.body.lifting).toBe('unchanged');
     expect(mocks.updateWorkoutPlanTemplate).not.toHaveBeenCalled();
+  });
+
+  it('still says the block started when the guard itself fails', async () => {
+    startAt(0);
+    repo.whileLatestStart.mockRejectedValue(new Error('no connection'));
+    const res = await request(app).post(`/season/blocks/${ID}/start`).send({});
+    expect(res.status).toBe(200);
+    expect(res.body.lifting).toBe('failed');
   });
 
   it('still says the block started when the lifting days fail', async () => {

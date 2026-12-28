@@ -151,7 +151,6 @@ async function createSeasonPlan(
 ): Promise<SeasonPlanResponse> {
   const plan = await previewSeasonPlan(userId, body);
   if (plan.problem) throw new SeasonNotPossibleError(plan);
-  const goals = await getRunGoals(userId);
   // The season and the race it leads to are saved together.
   await replaceSeason(
     userId,
@@ -164,8 +163,6 @@ async function createSeasonPlan(
     {
       race_date: body.race_date,
       race_distance_km: RACE_KM[body.race_distance],
-      // The name belongs to the race on its own day.
-      ...(goals?.race_date !== body.race_date && { race_name: null }),
     }
   );
   return getSeasonPlan(userId);
@@ -337,13 +334,19 @@ async function startSeasonBlock(
     })
   );
   if (!block) throw new SeasonBlockChangedError();
-  // Under the season lock and only while this is still the latest start: a
-  // later start that came first has set its own days, which these must not
-  // overwrite. The start itself has committed, so a failure here undoes nothing.
-  const lifting =
-    (await whileLatestStart(userId, block.id, () =>
-      applyLiftingDays(userId, block.lifting_days, today)
-    )) ?? 'unchanged';
+  // Under the season lock, and not when a later start came first and has set
+  // days of its own, which these must not overwrite. The start has committed,
+  // so a failure here, the guard's included, undoes nothing.
+  let lifting: StartSeasonBlockResponse['lifting'];
+  try {
+    lifting =
+      (await whileLatestStart(userId, block.id, () =>
+        applyLiftingDays(userId, block.lifting_days, today)
+      )) ?? 'unchanged';
+  } catch (error) {
+    log('error', '[Season Plan] Could not change the lifting days:', error);
+    lifting = 'failed';
+  }
   return { ...(await getSeasonPlan(userId)), lifting };
 }
 

@@ -144,7 +144,8 @@ async function insertBlocks(
 
 /**
  * Saves a season in place of the one there is, and the race goals that go
- * with it in the same transaction: both are saved or neither.
+ * with it in the same transaction: both are saved or neither. The race name
+ * is kept only for the same race day, judged on the row this write updates.
  */
 export async function replaceSeason(
   userId: string,
@@ -156,7 +157,18 @@ export async function replaceSeason(
       userId,
     ]);
     await insertBlocks(client, userId, season);
-    if (goals) await upsertRunGoalsWith(client, userId, goals);
+    if (goals) {
+      const current = await client.query(
+        `SELECT to_char(race_date, 'YYYY-MM-DD') AS race_day
+           FROM run_goals WHERE user_id = $1 FOR UPDATE`,
+        [userId]
+      );
+      const sameRace = current.rows[0]?.race_day === goals.race_date;
+      await upsertRunGoalsWith(client, userId, {
+        ...goals,
+        ...(!sameRace && { race_name: null }),
+      });
+    }
   });
 }
 
@@ -280,9 +292,9 @@ export async function startBlock(
 }
 
 /**
- * Runs `work` under the season lock, and only while the block is still the
- * latest one started. Null when a later start came first, so what the earlier
- * block sets besides its program never overwrites the later block's.
+ * Runs `work` under the season lock, unless a later block has started with
+ * lifting days of its own. Null then, so what the earlier block sets besides
+ * its program never overwrites the later block's days.
  */
 export async function whileLatestStart<T>(
   userId: string,
@@ -291,8 +303,10 @@ export async function whileLatestStart<T>(
 ): Promise<T | null> {
   return inTransaction(userId, async (client) => {
     const season = await readSeason(client, userId);
-    const latest = season?.blocks.filter((b) => b.status === 'started').at(-1);
-    return latest?.id === id ? work() : null;
+    const started = season?.blocks.filter((b) => b.status === 'started') ?? [];
+    const later = started.slice(started.findIndex((b) => b.id === id) + 1);
+    const overtaken = later.some((b) => b.lifting_days.length > 0);
+    return overtaken ? null : work();
   });
 }
 
