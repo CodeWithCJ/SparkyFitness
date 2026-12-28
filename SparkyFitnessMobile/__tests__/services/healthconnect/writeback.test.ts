@@ -386,6 +386,7 @@ describe('runWriteback (cursor)', () => {
     expect(warnings()).toEqual([
       expect.stringContaining('Could not verify Health Connect permissions'),
     ]);
+    expect(warnings()[0]).toContain('within the sync window');
   });
 
   it('warns once per run across dates and metrics, keeping individual deferrals at debug', async () => {
@@ -408,6 +409,7 @@ describe('runWriteback (cursor)', () => {
         expect.stringContaining('Deferred 3 exports across 2 days'),
       ]);
       expect(warnings()[0]).toContain('background access unavailable');
+      expect(warnings()[0]).toContain('within the sync window');
       expect(addLog).toHaveBeenCalledWith(
         expect.stringContaining('Deferred Weight for 2026-06-02'),
         'DEBUG'

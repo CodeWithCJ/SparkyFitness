@@ -1126,6 +1126,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         />
         <DateRangeSheet
           ref={dateRangeSheetRef}
+          description={t('syncScreen.removal.rangeNotice', {
+            defaultValue:
+              'Removing records does not disable synchronization. Records may be exported again during a future sync.',
+          })}
           onConfirm={(from, to) => doRemoveWritebackData({ from, to })}
         />
 

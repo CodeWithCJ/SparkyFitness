@@ -88,6 +88,23 @@ const renderDay = (
   return render(<>{Day(day)}</>);
 };
 
+it('only shows a notice when the caller supplies one', () => {
+  const onConfirm = jest.fn();
+  const description = 'Records may be exported again.';
+  const { getByText, queryByText, rerender } = render(
+    <DateRangeSheet onConfirm={onConfirm} description={description} />
+  );
+  expect(getByText(description)).toBeVisible();
+  rerender(
+    <DateRangeSheet
+      onConfirm={onConfirm}
+      title="Report dates"
+      confirmLabel="Apply"
+    />
+  );
+  expect(queryByText(description)).toBeNull();
+});
+
 /**
  * The range sheet dots the same days the single-date sheet does. Without it, the
  * time-lapse asked the user to draw a range around photos it would not show them.
