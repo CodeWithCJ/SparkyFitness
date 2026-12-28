@@ -2,6 +2,8 @@
 
 Finnish food data from the Finnish Institute for Health and Welfare (THL): about 4,200 foods and dishes with household portions such as decilitre, spoon and piece, in Finnish, Swedish and English. It is free ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and needs no account. An admin imports it once, and everyone then searches it like any other provider. Results carry a **Fineli** badge, and only a food you pick is saved to your own foods.
 
+![The Fineli bulk import dialog with a release imported](/screenshots/settings/cards/fineli.png)
+
 **Get the file.** Fineli does not allow servers to download it, so you download it yourself:
 
 1. Open the [Fineli open data page](https://fineli.fi/fineli/en/avoin-data).
