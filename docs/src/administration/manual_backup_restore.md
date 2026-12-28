@@ -141,10 +141,10 @@ This process is for situations where the SparkyFitness application or its Docker
         ```
 
     *   **Set the current uploads aside:**
-        Only once the database is cleared, so a check above that stops you leaves the files in place. Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`) and move its contents into a `_previous` folder in it, which you delete once the restore works (step 9). When you repeat from step 5, the folder is already there and holds the uploads from before, so the command leaves it as it is:
+        Only once the database is cleared, so a check above that stops you leaves the files in place. Identify the Docker volume for your `SparkyFitnessServer`'s `uploads` directory (e.g., `sparkyfitness_server_uploads_data`) and move its contents into a `_previous` folder in it, which you delete once the restore works (step 9). The command marks the folder once everything is in it. Run again, for example when you repeat from step 5, it leaves a marked folder as it is and moves in only what is left otherwise. If it ends with an error, something could not be moved: fix that and run it again before going on.
         ```bash
         # Example: Assuming uploads volume is sparkyfitness_server_uploads_data
-        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest sh -c '[ -d /uploads_volume/_previous ] || { mkdir /uploads_volume/_previous && find /uploads_volume -mindepth 1 -maxdepth 1 ! -name _previous -exec mv {} /uploads_volume/_previous/ \; ; }'
+        docker run --rm -v sparkyfitness_server_uploads_data:/uploads_volume ubuntu:latest sh -c 'cd /uploads_volume && [ -e _previous/.set-aside-done ] || { mkdir -p _previous && find . -mindepth 1 -maxdepth 1 ! -name _previous -exec mv {} _previous/ \; ; [ -z "$(find . -mindepth 1 -maxdepth 1 ! -name _previous)" ] && touch _previous/.set-aside-done; }'
         ```
 
 6.  **Restore Database from Dump:**
