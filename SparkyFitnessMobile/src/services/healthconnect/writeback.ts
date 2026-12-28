@@ -20,6 +20,7 @@ import {
   saveHealthPreference,
   HEALTH_PREFERENCE_PREFIX,
 } from './preferences';
+import { DuplicateCheckUnavailable } from './duplicateCheck';
 import { isQuotaExceededError } from './index';
 import { loadLastWritebackTime, saveLastWritebackTime } from '../storage';
 import {
@@ -156,8 +157,8 @@ const recordsSignature = (records: HealthConnectRecord[]): string => {
 
 type GrantedPermission = { recordType?: string; accessType?: string };
 
-// Active metrics that also hold a granted write permission. getGrantedPermissions is
-// queried once per run, not per metric/date.
+// Select writable metrics once. Duplicate checks separately verify that
+// access to other apps' records lasted through the read.
 const writableMetrics = (
   metrics: WritebackMetric[],
   granted: GrantedPermission[]
@@ -440,7 +441,7 @@ let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
 /**
  * Runs the outbound phase across `dates`. Returns true when every enabled metric
  * had a chance to run; false when Health Connect's quota stopped us early or a
- * window-level read failed (so the cursor stays put and retries the remaining
+ * duplicate check was deferred or a window-level read failed (retry remaining
  * work next sync). A per-metric permission the user hasn't granted is skipped
  * without holding the cursor (otherwise it would retry forever); a per-date
  * failure is logged and reconciled by the cursor's overlap.
@@ -468,7 +469,8 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   try {
     granted = await getGrantedPermissions();
   } catch {
-    return true;
+    // A failed lookup says nothing about which permissions were granted.
+    return false;
   }
   const writable = writableMetrics(active, granted);
   if (writable.length === 0) return true;
@@ -495,6 +497,23 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
+  let duplicateCheckDeferred = false;
+  const reportFailure = (
+    metric: WritebackMetric,
+    date: string,
+    error: unknown
+  ) => {
+    if (error instanceof DuplicateCheckUnavailable) {
+      // Let unrelated writes finish, but keep this window for the next sync.
+      duplicateCheckDeferred = true;
+      addLog(`[Writeback] Deferred ${date}: ${error.message}`, 'DEBUG');
+      return;
+    }
+    addLog(
+      `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
+      'ERROR'
+    );
+  };
   let bodyReadFailed = false;
   let mindfulnessFailed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
@@ -545,10 +564,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           );
           return false;
         }
-        addLog(
-          `[Writeback] Failed ${vo2Metric.defaultLabel} for ${date}: ${message(error)}`,
-          'ERROR'
-        );
+        reportFailure(vo2Metric, date, error);
       }
     }
     if (checkIns) {
@@ -573,10 +589,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
             );
             return false;
           }
-          addLog(
-            `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
-            'ERROR'
-          );
+          reportFailure(metric, date, error);
         }
       }
     }
@@ -637,14 +650,11 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           );
           return false;
         }
-        addLog(
-          `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
-          'ERROR'
-        );
+        reportFailure(metric, date, error);
       }
     }
   }
-  return !bodyReadFailed && !mindfulnessFailed;
+  return !bodyReadFailed && !mindfulnessFailed && !duplicateCheckDeferred;
 };
 
 /**

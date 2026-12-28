@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   insertRecords,
@@ -338,7 +339,7 @@ describe('writebackPhase', () => {
     const { isQuotaExceededError } = jest.requireMock(
       '../../../src/services/healthconnect/index'
     );
-    (isQuotaExceededError as jest.Mock).mockReturnValue(true);
+    (isQuotaExceededError as jest.Mock).mockReturnValueOnce(true);
     await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
   });
 });
@@ -369,13 +370,71 @@ describe('runWriteback (cursor)', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 
+  it('keeps the cursor when permissions cannot be verified', async () => {
+    prefs({ writebackWeightEnabled: true });
+    mockGranted.mockRejectedValueOnce(new Error('Unavailable'));
+    await runWriteback();
+    expect(mockSaveCursor).not.toHaveBeenCalled();
+  });
+
+  it('discards a read if Weight access was revoked mid-sync', async () => {
+    const previous = AppState.currentState;
+    AppState.currentState = 'active';
+    try {
+      prefs({ writebackWeightEnabled: true });
+      const write = { recordType: 'Weight', accessType: 'write' };
+      mockGranted
+        .mockResolvedValueOnce([
+          write,
+          { recordType: 'Weight', accessType: 'read' },
+        ])
+        .mockResolvedValueOnce([write]);
+      (fetchMeasurementsRange as jest.Mock).mockResolvedValue([
+        { entry_date: '2026-06-01', weight: 80 },
+      ]);
+      await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(mockSavePref).not.toHaveBeenCalled();
+    } finally {
+      AppState.currentState = previous;
+    }
+  });
+
+  it('keeps the cursor for a restricted read, finishes unrelated writes and retries with background access', async () => {
+    const previous = AppState.currentState;
+    AppState.currentState = 'background';
+    try {
+      prefs({ writebackWeightEnabled: true, writebackNutritionEnabled: true });
+      const grants = [
+        { recordType: 'Nutrition', accessType: 'write' },
+        { recordType: 'Weight', accessType: 'write' },
+        { recordType: 'Weight', accessType: 'read' },
+      ];
+      mockGranted.mockResolvedValue(grants);
+      (fetchMeasurementsRange as jest.Mock).mockResolvedValue([
+        { entry_date: '2026-06-01', weight: 80 },
+      ]);
+      await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockInsert.mock.calls[0][0][0].recordType).toBe('Nutrition');
+      mockGranted.mockResolvedValue([
+        ...grants,
+        { recordType: 'BackgroundAccessPermission', accessType: 'read' },
+      ]);
+      await expect(writebackPhase(['2026-06-01'])).resolves.toBe(true);
+      expect(mockInsert.mock.calls[1][0][0].recordType).toBe('Weight');
+    } finally {
+      AppState.currentState = previous;
+    }
+  });
+
   it('holds the cursor when a quota error stops the run early', async () => {
     prefs({ writebackNutritionEnabled: true });
     mockInsert.mockRejectedValue(new Error('quota'));
     const { isQuotaExceededError } = jest.requireMock(
       '../../../src/services/healthconnect/index'
     );
-    (isQuotaExceededError as jest.Mock).mockReturnValue(true);
+    (isQuotaExceededError as jest.Mock).mockReturnValueOnce(true);
     await runWriteback();
     expect(mockSaveCursor).not.toHaveBeenCalled();
   });

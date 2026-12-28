@@ -555,6 +555,29 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         await saveHealthPreference(metric.preferenceKey, false);
         addLog(`Writeback permission denied: ${metric.id}.`, 'WARNING');
       } else {
+        if (
+          Platform.OS === 'android' &&
+          metric.extraPermissions?.some(
+            (p) =>
+              p.optional &&
+              p.accessType === 'read' &&
+              p.recordType === metric.recordType
+          ) &&
+          !grantedPermissions.some(
+            (p) => p.accessType === 'read' && p.recordType === metric.recordType
+          )
+        ) {
+          Alert.alert(
+            t('healthSync.writeOnlyTitle', {
+              defaultValue: 'Duplicate entries are possible',
+            }),
+            t('healthSync.writeOnlyMessage', {
+              defaultValue:
+                'SparkyFitness can write {{metric}} to Health Connect. Allow read access too so it can check for entries from other apps.',
+              metric: getHealthMetricLabel(t, metric),
+            })
+          );
+        }
         addLog(
           `${metric.id} writeback enabled and write permission granted.`,
           'INFO'
