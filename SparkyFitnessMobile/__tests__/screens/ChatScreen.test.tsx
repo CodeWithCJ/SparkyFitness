@@ -2765,6 +2765,30 @@ describe('ChatScreen coach thread without an AI provider', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the open conversation when the provider goes away and comes back', async () => {
+    const withProvider = { data: ACTIVE_SETTING, isLoading: false } as any;
+    mockUseActiveAiServiceSetting.mockReturnValue(withProvider);
+    const screen = renderScreen('c1');
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+    const mounts = mockRuntimeMount.mock.calls.length;
+
+    mockUseActiveAiServiceSetting.mockReturnValue({
+      data: null,
+      isLoading: false,
+    } as any);
+    screen.rerenderThread();
+    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(screen.queryByTestId('composer-send')).toBeNull();
+
+    mockUseActiveAiServiceSetting.mockReturnValue(withProvider);
+    screen.rerenderThread();
+    expect(await screen.findByTestId('composer-send')).toBeTruthy();
+
+    // A new runtime would start from the history loaded on opening, without
+    // what was said since.
+    expect(mockRuntimeMount).toHaveBeenCalledTimes(mounts);
+  });
+
   it('marks the thread read and keeps the composer with a provider', async () => {
     mockUseActiveAiServiceSetting.mockReturnValue({
       data: ACTIVE_SETTING,

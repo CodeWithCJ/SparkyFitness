@@ -1894,7 +1894,7 @@ export default function ChatScreen({
         ) : (
           <ChatThread
             connectComposer={connectComposer}
-            key={`${threadKey}:${coachId ?? ''}:${readOnly}`}
+            key={`${threadKey}:${coachId ?? ''}`}
             coachId={coachId}
             readOnly={readOnly}
             serverConfig={serverConfig}
