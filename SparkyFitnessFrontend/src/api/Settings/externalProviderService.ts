@@ -445,9 +445,13 @@ export const handleManualSyncPolar = async (
   startDate?: string,
   endDate?: string,
   mock?: SyncMockOptions
-) => {
+): Promise<{ warnings?: string[] }> => {
   try {
-    await postManualSync('polar', providerId, { startDate, endDate, mock });
+    return await postManualSync<{ warnings?: string[] }>('polar', providerId, {
+      startDate,
+      endDate,
+      mock,
+    });
   } catch (error: unknown) {
     console.error('Error initiating manual Polar sync:', error);
     throw error;

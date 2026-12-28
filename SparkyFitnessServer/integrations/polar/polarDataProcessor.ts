@@ -1097,7 +1097,6 @@ async function processPolarContinuousHeartRate(
   if (!Array.isArray(hrList) || hrList.length === 0) return;
 
   const tz = userTz || (await loadUserTimezone(userId));
-  const hrSamples: FlatHealthSample[] = [];
 
   for (const dayItem of hrList) {
     if (!dayItem || typeof dayItem !== 'object') continue;
@@ -1108,6 +1107,10 @@ async function processPolarContinuousHeartRate(
       getVal(dayItem, 'samples');
 
     if (!entryDate || !Array.isArray(samples)) continue;
+
+    const hrSamples: FlatHealthSample[] = [];
+    // Finding the zone's offset is slow, so it is done once per minute.
+    const minuteStarts = new Map<string, number>();
 
     for (const sample of samples) {
       if (!sample || typeof sample !== 'object') continue;
@@ -1135,13 +1138,16 @@ async function processPolarContinuousHeartRate(
         // localDateTimeToUtc works in whole minutes, and Polar can send several
         // samples a minute, so the seconds are added back.
         const seconds = Number(/^\d{2}:\d{2}:(\d{2})/.exec(timePart)?.[1] ?? 0);
-        timestamp = new Date(
-          localDateTimeToUtc(
-            `${entryDate}T${timePart.substring(0, 5)}`,
+        const minute = timePart.substring(0, 5);
+        let minuteStart = minuteStarts.get(minute);
+        if (minuteStart === undefined) {
+          minuteStart = localDateTimeToUtc(
+            `${entryDate}T${minute}`,
             tz
-          ).getTime() +
-            seconds * 1000
-        );
+          ).getTime();
+          minuteStarts.set(minute, minuteStart);
+        }
+        timestamp = new Date(minuteStart + seconds * 1000);
       }
 
       if (Number.isFinite(timestamp.getTime())) {
@@ -1153,16 +1159,18 @@ async function processPolarContinuousHeartRate(
         });
       }
     }
-  }
 
-  if (hrSamples.length > 0) {
-    await upsertSamplesByDay(
-      userId,
-      createdByUserId,
-      'heart_rate',
-      POLAR_HEALTH_PROVIDER,
-      hrSamples
-    );
+    // Saved day by day: a range can hold a million samples, and one write for
+    // all of them would keep the server from answering other requests.
+    if (hrSamples.length > 0) {
+      await upsertSamplesByDay(
+        userId,
+        createdByUserId,
+        'heart_rate',
+        POLAR_HEALTH_PROVIDER,
+        hrSamples
+      );
+    }
   }
 }
 

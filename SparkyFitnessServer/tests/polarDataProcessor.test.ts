@@ -756,10 +756,10 @@ describe('processPolarContinuousHeartRate', () => {
       'America/New_York'
     );
 
-    const samples = vi.mocked(upsertSamplesByDay).mock.calls[0][4];
-    expect(samples.map((s) => [s.entry_date, s.bpm])).toEqual([
-      ['2026-09-18', 62],
-      ['2026-09-19', 71],
+    const days = vi.mocked(upsertSamplesByDay).mock.calls.map((c) => c[4]);
+    expect(days.map((day) => day.map((s) => [s.entry_date, s.bpm]))).toEqual([
+      [['2026-09-18', 62]],
+      [['2026-09-19', 71]],
     ]);
   });
 

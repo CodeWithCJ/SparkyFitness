@@ -590,14 +590,19 @@ async function fetchRecentExercises(userId: any, accessToken: any) {
 /** Polar rejects a range whose `from` and `to` are more than 28 days apart. */
 const POLAR_MAX_RANGE_DAYS = 28;
 
+export interface PolarDateRange {
+  from: string;
+  to: string;
+}
+
 /**
  * Splits [startDate, endDate] into ranges Polar accepts, oldest first.
  */
 export function splitPolarRange(
   startDate: string,
   endDate: string
-): Array<{ from: string; to: string }> {
-  const ranges: Array<{ from: string; to: string }> = [];
+): PolarDateRange[] {
+  const ranges: PolarDateRange[] = [];
   let from = startDate;
   while (compareDays(from, endDate) <= 0) {
     const last = addDays(from, POLAR_MAX_RANGE_DAYS);
@@ -610,18 +615,20 @@ export function splitPolarRange(
 
 /**
  * Fetch daily activity for a range, or the last 28 days without one. A failed
- * part of a long range is logged and skipped, so the rest is still returned.
+ * part of a long range is skipped and listed in `failed`, so the rest is still
+ * returned.
  */
 async function fetchDailyActivity(
   userId: string,
   accessToken: string | null | undefined,
   startDate?: string | null,
   endDate?: string | null
-): Promise<PolarActivityRecord[]> {
+): Promise<{ activities: PolarActivityRecord[]; failed: PolarDateRange[] }> {
   const today = todayInZone(await loadUserTimezone(userId));
   const end = endDate ?? today;
   const start = startDate ?? addDays(end, -POLAR_MAX_RANGE_DAYS);
   const activities: PolarActivityRecord[] = [];
+  const failed: PolarDateRange[] = [];
   for (const { from, to } of splitPolarRange(start, end)) {
     try {
       log('debug', `Requesting Polar activity from ${from} to ${to}`);
@@ -641,6 +648,7 @@ async function fetchDailyActivity(
           : data.activities || data['activity-log'] || [])
       );
     } catch (error: unknown) {
+      failed.push({ from, to });
       log(
         'error',
         `Error fetching Polar daily activity from ${from} to ${to} for user ${userId}: ${describeError(error)}`
@@ -652,7 +660,7 @@ async function fetchDailyActivity(
     'info',
     `Fetched ${activities.length} days of Polar daily activity for user ${userId}.`
   );
-  return activities;
+  return { activities, failed };
 }
 /**
  * Fetch Polar User Profile (for weight/height).

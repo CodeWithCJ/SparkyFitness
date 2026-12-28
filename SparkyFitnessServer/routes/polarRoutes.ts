@@ -187,10 +187,10 @@ router.post('/callback', authMiddleware.authenticate, async (req, res) => {
  *               endDate:
  *                 type: string
  *                 format: date
- *                 description: Last day to sync. Defaults to today.
+ *                 description: Last day to sync. Defaults to today. Sent without startDate, the 7 days before it are synced too.
  *     responses:
  *       200:
- *         description: Polar data sync completed successfully.
+ *         description: Polar data sync completed. `warnings` lists the dates that could not be synced.
  *       400:
  *         description: Invalid date range.
  *       401:
@@ -238,10 +238,14 @@ router.post(
         res.status(409).json(SYNC_ALREADY_RUNNING_RESPONSE);
         return;
       }
-      await started.running;
-      res
-        .status(200)
-        .json({ message: 'Polar data sync completed successfully.' });
+      const result = await started.running;
+      const warnings = ('warnings' in result && result.warnings) || [];
+      res.status(200).json({
+        message: warnings.length
+          ? 'Polar data sync completed, but some dates failed.'
+          : 'Polar data sync completed successfully.',
+        warnings,
+      });
     } catch (error) {
       // @ts-expect-error TS(2571): Object is of type 'unknown'.
       log('error', `Error initiating manual Polar sync: ${error.message}`);

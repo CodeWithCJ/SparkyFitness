@@ -152,11 +152,53 @@ describe('syncPolarData ranges', () => {
       return { data: day };
     });
 
-    await sync('manual', '2026-06-01', '2026-07-10');
+    const result = await sync('manual', '2026-06-01', '2026-07-10');
 
     expect(processor.processPolarContinuousHeartRate.mock.calls).toEqual([
       ['user-1', 'user-1', day],
     ]);
+    expect(result).toMatchObject({
+      warnings: [
+        expect.stringContaining('heart rate from 2026-06-01 to 2026-06-29'),
+      ],
+    });
+  });
+
+  it('names the daily activity dates that failed', async () => {
+    vi.mocked(axios.get).mockImplementation(async (url: string) => {
+      if (url.includes('/activities?from=2026-06-30')) throw new Error('503');
+      return { data: {} };
+    });
+
+    const result = await sync('manual', '2026-06-01', '2026-07-10');
+
+    expect(result).toMatchObject({
+      warnings: [
+        expect.stringContaining('daily activity from 2026-06-30 to 2026-07-10'),
+      ],
+    });
+  });
+
+  it('treats empty dates as left out', async () => {
+    await sync('manual', '2026-12-20', '');
+    await sync('manual', '', '');
+
+    expect(requested('continuous-heart-rate')).toEqual([
+      ['2026-12-20', '2026-12-28'],
+      ['2026-12-21', '2026-12-28'],
+    ]);
+    expect(requested('activities')).toEqual([
+      ['2026-12-20', '2026-12-28'],
+      ['2026-11-30', '2026-12-28'],
+    ]);
+  });
+
+  it('syncs the week up to an end date sent alone', async () => {
+    await sync('manual', undefined, '2026-06-20');
+
+    const week = [['2026-06-13', '2026-06-20']];
+    expect(requested('continuous-heart-rate')).toEqual(week);
+    expect(requested('activities')).toEqual(week);
   });
 
   it('replays every captured heart rate part', async () => {
@@ -213,5 +255,17 @@ describe('POST /polar/sync', () => {
 
     expect(res.statusCode).toBe(400);
     expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
+  it('answers with the dates that failed', async () => {
+    const warnings = ['Polar heart rate from A to B could not be synced.'];
+    vi.mocked(startProviderSync).mockResolvedValueOnce({
+      running: Promise.resolve({ success: true, warnings }),
+    } as never);
+
+    const res = await request(app).post('/polar/sync').send({});
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.warnings).toEqual(warnings);
   });
 });

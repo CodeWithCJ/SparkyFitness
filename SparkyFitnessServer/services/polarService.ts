@@ -269,14 +269,24 @@ async function syncPolarData(
       await polarIntegrationService.getValidAccessToken(userId, providerId);
     const today = todayInZone(await loadUserTimezone(userId));
     const oldest = addDays(today, -MAX_HISTORY_DAYS);
+    // A request can send '' for a date that was left out. An end sent alone
+    // covers the usual manual window before it.
+    const customEnd = endDate || null;
+    const requestedStart =
+      startDate ||
+      (customEnd && addDays(customEnd, -MANUAL_SYNC_LOOKBACK_DAYS));
     const customStart =
-      startDate && compareDays(startDate, oldest) < 0 ? oldest : startDate;
+      requestedStart && compareDays(requestedStart, oldest) < 0
+        ? oldest
+        : requestedStart;
     const heartRateRange = resolveHeartRateRange(
       syncType,
       today,
       customStart,
-      endDate
+      customEnd
     );
+    // Shown to the user: parts of the range that were not synced.
+    const warnings: string[] = [];
     // Helper to safely fetch raw data (logging is handled inside the integration methods)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     async function safeFetch(dataType: any, fetchFn: any) {
@@ -309,15 +319,18 @@ async function syncPolarData(
           accessToken
         )
       )) || [];
-    const newActivities =
-      (await safeFetch('activities', () =>
-        polarIntegrationService.fetchDailyActivity(
-          userId,
-          accessToken,
-          customStart,
-          customStart ? endDate : null
-        )
-      )) || [];
+    const { activities: newActivities, failed: failedActivityRanges } =
+      await polarIntegrationService.fetchDailyActivity(
+        userId,
+        accessToken,
+        customStart,
+        customEnd
+      );
+    for (const { from, to } of failedActivityRanges) {
+      warnings.push(
+        `Polar daily activity from ${from} to ${to} could not be synced. Sync these dates again.`
+      );
+    }
     let allExercises = [...newExercises];
     let allActivities = [...newActivities];
     if (syncType === 'manual') {
@@ -380,7 +393,8 @@ async function syncPolarData(
       const existing = activitiesByDate.get(date);
       const steps = polarDataProcessor.resolvePolarActivitySteps(act) ?? -1;
       const existingSteps =
-        polarDataProcessor.resolvePolarActivitySteps(existing) ?? -1;
+        (existing && polarDataProcessor.resolvePolarActivitySteps(existing)) ??
+        -1;
       if (!existing || steps > existingSteps) {
         activitiesByDate.set(date, act);
       }
@@ -452,6 +466,10 @@ async function syncPolarData(
           userId,
           heartRate
         );
+      } else {
+        warnings.push(
+          `Polar heart rate from ${from} to ${to} could not be synced. Sync these dates again.`
+        );
       }
     }
     if (newSpO2) {
@@ -491,7 +509,7 @@ async function syncPolarData(
       'info',
       `[polarService] Full Polar live sync completed for user ${userId}.`
     );
-    return { success: true, source: 'live_api' };
+    return { success: true, source: 'live_api', warnings };
   } catch (error) {
     log(
       'error',
