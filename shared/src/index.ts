@@ -632,3 +632,11 @@ export {
   type NativeRecoveryNight,
   type NativeRecoveryPoint,
 } from './utils/recoveryV4Native.ts';
+
+export {
+  recoveryVitalTrend,
+  recoveryVitalUnits,
+  type RecoveryVital,
+} from './utils/recoveryVitalTrend.ts';
+
+export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';

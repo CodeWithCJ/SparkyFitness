@@ -579,7 +579,7 @@ export const DailyScoresView = ({
 const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
   const { t } = useTranslation();
   const { timezone } = usePreferences();
-  const { data, isLoading, isError } = useDailyScores(date, userId);
+  const { data, isLoading } = useDailyScores(date, userId);
   const today = todayInZone(timezone);
   const hasMorning = date <= today;
   const morning = useRecoveryV4(date, 7, userId, Boolean(data) && hasMorning, {
@@ -595,7 +595,7 @@ const DailyScoresCard = ({ date, userId }: DailyScoresCardProps): ReactNode => {
   if (isLoading) {
     return <Skeleton className="h-96 w-full" />;
   }
-  if (isError || !data) {
+  if (!data) {
     return (
       <p className="text-sm text-muted-foreground">
         {t('dailyScores.loadFailed', 'Failed to load daily scores.')}

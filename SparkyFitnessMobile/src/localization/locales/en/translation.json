@@ -11864,6 +11864,28 @@
     }
   },
   "dailyScores": {
+    "strainComparison": {
+      "show": "Compare with strain",
+      "tapHint": "Hold a day to see both scores",
+      "scale": "Both scores use a 0–100 scale and are calculated separately.",
+      "loading": "Loading daily strain…",
+      "refreshFailed": "Could not refresh daily strain.",
+      "loadFailed": "Could not load strain for this period.",
+      "noRecovery": "No morning recovery scores for this period.",
+      "noStrain": "No daily strain scores for this period.",
+      "dayValues": "{{date}} · Morning recovery: {{recovery}} · Strain: {{strain}}"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "Latest readings in this period",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Latest reading · {{date}}",
+      "dayAverages": "Previous day averages · shown by recovery date",
+      "nightMeasurements": "Night measurements",
+      "personalRange": "Personal range",
+      "empty": "No comparable readings for this period.",
+      "tapHint": "Hold a day to see its reading",
+      "measuredOn": "Measured {{date}}"
+    },
     "vitalSleepGoalMet": "Sleep goal reached",
     "vitalSleepBelowGoal": "Below sleep goal",
     "scoreStages": {
@@ -11917,7 +11939,7 @@
     "loadFailed": "Could not load your daily scores.",
     "recovery": "Recovery",
     "morningRecovery": "Morning recovery",
-    "morningScaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
+    "morningScaleShort": "Around 50 is normal for you. Higher means better recovery.",
     "weeklyRecovery": "7-night recovery",
     "morningLoadFailed": "Morning recovery unavailable",
     "morningAwaiting": "Awaiting data",
@@ -12014,10 +12036,12 @@
     },
     "trend": {
       "title": "History",
+      "jump": "Jump to history",
       "tapHint": "Hold a day to see its score",
       "showDailyValues": "Show daily values",
       "hideDailyValues": "Hide daily values",
       "loadFailed": "Could not load your score history.",
+      "refreshFailed": "Could not refresh recovery history. Showing last loaded values.",
       "empty": "No scores for this period yet."
     }
   },

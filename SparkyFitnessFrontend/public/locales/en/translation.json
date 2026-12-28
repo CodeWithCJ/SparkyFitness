@@ -11935,6 +11935,30 @@
     }
   },
   "dailyScores": {
+    "strainComparison": {
+      "select": "Compare with Strain",
+      "title": "Morning recovery and daily Strain",
+      "dailyStrain": "Daily Strain",
+      "scale": "Both scores use a 0–100 scale and are calculated separately.",
+      "rangeLimit": "Choose 7 or 30 days to compare with Strain.",
+      "noRecovery": "No morning recovery scores for this period.",
+      "noStrain": "No daily Strain scores for this period.",
+      "loading": "Loading daily Strain…",
+      "loadFailed": "Could not load daily Strain.",
+      "refreshFailed": "Could not refresh daily Strain.",
+      "day": "Day"
+    },
+    "vitalTrend": {
+      "chooseMetric": "Choose history metric",
+      "latestInPeriod": "Latest readings in this period",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Latest reading · {{date}}",
+      "measuredOn": "Measured {{date}}",
+      "dayAverages": "Previous day averages · shown by recovery date",
+      "nightMeasurements": "Night measurements",
+      "personalRange": "Personal range",
+      "empty": "No comparable readings for this period."
+    },
     "scoreStages": {
       "recovery": {
         "stage1": "Rest up",
@@ -11970,6 +11994,7 @@
       "learningShort": "Building baseline",
       "loadFailed": "Could not load morning recovery",
       "details": "Morning recovery details",
+      "scaleShort": "Around 50 is normal for you.",
       "scaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
       "saved": "Saved morning score",
       "savedAt": "Morning score saved at {{time}}",
@@ -12145,11 +12170,14 @@
     },
     "trend": {
       "title": "History",
+      "viewHistory": "View history",
       "rangeLabel": "Days shown",
       "sevenDays": "7 days",
       "thirtyDays": "30 days",
       "loadFailed": "Could not load your score history.",
-      "empty": "No scores for this period yet."
+      "refreshFailed": "Could not refresh the history. Showing the last loaded data.",
+      "empty": "No scores for this period yet.",
+      "showDailyValues": "Show daily values"
     }
   },
   "runEstimates": {
