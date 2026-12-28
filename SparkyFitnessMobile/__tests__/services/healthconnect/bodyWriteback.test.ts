@@ -1,4 +1,5 @@
 import { transformHealthRecords } from '../../../src/services/healthconnect/dataTransformation';
+import { AppState } from 'react-native';
 import {
   insertRecords,
   deleteRecordsByUuids,
@@ -16,6 +17,9 @@ import {
 import type { CheckInMeasurementRange } from '../../../src/types/measurements';
 
 jest.mock('react-native-health-connect', () => ({
+  getGrantedPermissions: jest
+    .fn()
+    .mockResolvedValue([{ accessType: 'read', recordType: 'Weight' }]),
   insertRecords: jest.fn().mockResolvedValue([]),
   deleteRecordsByUuids: jest.fn().mockResolvedValue(undefined),
   readRecords: jest.fn().mockResolvedValue({ records: [] }),
@@ -33,6 +37,7 @@ const mockRead = readRecords as jest.Mock;
 
 let store: Record<string, unknown> = {};
 beforeEach(() => {
+  AppState.currentState = 'active';
   jest.clearAllMocks();
   store = {};
   (loadHealthPreference as jest.Mock).mockImplementation((key: string) =>
@@ -330,4 +335,54 @@ describe('writeBodyMetricForDate', () => {
     expect(mockInsert).not.toHaveBeenCalled();
     expect(store[`writebackBodyWeightSig:${DATE}`]).toBeUndefined();
   });
+});
+
+it('defers Weight without changing records or tracking when background reads are restricted', async () => {
+  const previous = AppState.currentState;
+  AppState.currentState = 'background';
+  try {
+    await expect(
+      writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      )
+    ).rejects.toThrow('Cannot check other apps');
+    expect(mockRead).not.toHaveBeenCalled();
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  } finally {
+    AppState.currentState = previous;
+  }
+});
+
+it('discards paginated results when the app leaves and returns during the read', async () => {
+  const subscribe = jest.spyOn(AppState, 'addEventListener');
+  try {
+    mockRead.mockImplementationOnce(async () => {
+      const change = subscribe.mock.calls[0][1] as (state: string) => void;
+      change('background');
+      change('active');
+      return { records: [], pageToken: 'second' };
+    });
+    await expect(
+      writeBodyMetricForDate(
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER
+      )
+    ).rejects.toThrow('Cannot check other apps');
+    expect(mockRead).toHaveBeenCalledTimes(2);
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  } finally {
+    subscribe.mockRestore();
+  }
 });

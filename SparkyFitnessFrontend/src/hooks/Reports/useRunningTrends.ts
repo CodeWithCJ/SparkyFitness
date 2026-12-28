@@ -15,7 +15,8 @@ const PAGE_SIZE = 100;
 /** A safety stop; twelve weeks of workouts is a few pages at most. */
 const MAX_PAGES = 10;
 
-async function fetchWindow(
+/** Every activity between two days, newest first, in metric units. */
+export async function fetchActivityWindow(
   startDate: string,
   endDate: string,
   userId?: string
@@ -54,7 +55,7 @@ export const useRunningTrends = (
   );
   const query = useQuery({
     queryKey: ['runningTrends', startDate, today, userId],
-    queryFn: () => fetchWindow(startDate, today, userId),
+    queryFn: () => fetchActivityWindow(startDate, today, userId),
   });
   const trends = useMemo(
     () =>

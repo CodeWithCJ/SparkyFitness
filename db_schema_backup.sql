@@ -8195,8 +8195,10 @@ CREATE TABLE public.workout_plan_templates (
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     schedule_type character varying(20) DEFAULT 'sequential'::character varying NOT NULL,
     entry_mode character varying(20) DEFAULT 'prompt'::character varying NOT NULL,
+    training_days smallint[] DEFAULT '{}'::smallint[] NOT NULL,
     CONSTRAINT chk_workout_plan_entry_mode CHECK (((entry_mode)::text = ANY ((ARRAY['prompt'::character varying, 'prefill'::character varying])::text[]))),
-    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[])))
+    CONSTRAINT chk_workout_plan_schedule_type CHECK (((schedule_type)::text = ANY ((ARRAY['weekly'::character varying, 'sequential'::character varying])::text[]))),
+    CONSTRAINT chk_workout_plan_training_days CHECK ((training_days <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint]))
 );
 
 

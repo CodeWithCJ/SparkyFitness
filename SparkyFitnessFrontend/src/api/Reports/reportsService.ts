@@ -12,6 +12,7 @@ import type {
   TrainingConsistency,
   TrainingConsistencyModality,
   StrengthVolume,
+  TrainingCalendarResponse,
   WorkoutDaysResponse,
 } from '@workspace/shared';
 
@@ -76,6 +77,18 @@ export const getFitnessFatigue = async (
   if (userId) params.append('userId', userId);
   const query = params.toString();
   return apiCall(`/reports/fitness-fatigue${query ? `?${query}` : ''}`, {
+    method: 'GET',
+  });
+};
+
+export const getTrainingCalendar = async (
+  start: string,
+  end: string,
+  userId?: string
+): Promise<TrainingCalendarResponse> => {
+  const params = new URLSearchParams({ start, end });
+  if (userId) params.append('userId', userId);
+  return apiCall(`/reports/training-calendar?${params.toString()}`, {
     method: 'GET',
   });
 };

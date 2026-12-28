@@ -23,6 +23,8 @@ describe('updatePlannedSetWeights', () => {
   it('stamps the touched assignments and commits when every set matched', async () => {
     query
       .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({}) // lock timeout
+      .mockResolvedValueOnce({}) // plan lock
       .mockResolvedValueOnce({
         rowCount: 2,
         rows: [{ assignment_id: 7 }, { assignment_id: 7 }],
@@ -30,8 +32,12 @@ describe('updatePlannedSetWeights', () => {
       .mockResolvedValue({});
     expect(await updatePlannedSetWeights('user-1', 42, changes)).toBe(2);
     const sql = query.mock.calls.map((call) => String(call[0]));
-    expect(sql[2]).toContain('proposals_applied_at');
-    expect(query.mock.calls[2]![1]).toEqual([[7]]);
+    // Under the plan's own lock, with the plan's version moved on.
+    expect(sql[2]).toContain('pg_advisory_xact_lock');
+    expect(query.mock.calls[2]![1]).toEqual(['workout_plan_template:42']);
+    expect(sql[4]).toContain('UPDATE workout_plan_templates SET updated_at');
+    expect(sql[5]).toContain('proposals_applied_at');
+    expect(query.mock.calls[5]![1]).toEqual([[7]]);
     expect(sql.at(-1)).toBe('COMMIT');
     expect(release).toHaveBeenCalled();
   });
@@ -39,6 +45,8 @@ describe('updatePlannedSetWeights', () => {
   it('rolls back without stamping when a set did not match', async () => {
     query
       .mockResolvedValueOnce({}) // BEGIN
+      .mockResolvedValueOnce({}) // lock timeout
+      .mockResolvedValueOnce({}) // plan lock
       .mockResolvedValueOnce({ rowCount: 1, rows: [{ assignment_id: 7 }] })
       .mockResolvedValue({});
     await expect(

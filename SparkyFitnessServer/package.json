@@ -83,11 +83,11 @@
     "@types/papaparse": "^5.5.2",
     "@types/pg": "^8.23.1",
     "@types/proxy-from-env": "^1.0.4",
-    "@typescript-eslint/eslint-plugin": "^8.73.0",
-    "@typescript-eslint/parser": "^8.73.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
+    "@typescript-eslint/parser": "^8.77.0",
     "@vitest/coverage-v8": "^5.1.1",
     "eslint": "^10.15.0",
-    "eslint-plugin-n": "^18.5.0",
+    "eslint-plugin-n": "^18.6.0",
     "eslint-plugin-security": "^4.2.1",
     "exceljs": "^4.4.0",
     "globals": "^17.14.0",
@@ -96,7 +96,7 @@
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0",
+    "typescript-eslint": "^8.77.0",
     "vitest": "^5.1.1"
   }
 }

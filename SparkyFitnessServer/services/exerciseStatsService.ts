@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import {
   addDays,
@@ -20,6 +21,8 @@ import {
   POWER_CURVE_DURATIONS,
   powerCurve,
   todayInZone,
+  runningPartOfLaps,
+  type TypedLap,
 } from '@workspace/shared';
 import type {
   ActivitySport,
@@ -705,6 +708,45 @@ async function getExerciseStatsSummary(
 }
 
 /**
+ * The running laps of each entry that also has labelled walking or resting
+ * laps, by entry id. Entries without such laps are left out.
+ */
+async function loadRunningParts(
+  client: PoolClient,
+  entryIds: readonly string[]
+): Promise<Map<string, NonNullable<ExerciseActivityQueryItem['runningPart']>>> {
+  const parts = new Map<
+    string,
+    NonNullable<ExerciseActivityQueryItem['runningPart']>
+  >();
+  if (entryIds.length === 0) return parts;
+  const result = await client.query<TypedLap & { exercise_entry_id: string }>(
+    `SELECT exercise_entry_id, lap_type, distance_meters, duration_seconds,
+            avg_heart_rate
+     FROM public.exercise_entry_laps
+     WHERE exercise_entry_id = ANY($1::uuid[])`,
+    [entryIds]
+  );
+  const lapsByEntry = new Map<string, TypedLap[]>();
+  for (const lap of result.rows) {
+    const laps = lapsByEntry.get(lap.exercise_entry_id);
+    if (laps) laps.push(lap);
+    else lapsByEntry.set(lap.exercise_entry_id, [lap]);
+  }
+  for (const [entryId, laps] of lapsByEntry) {
+    const running = runningPartOfLaps(laps);
+    if (!running?.leavesOutLaps) continue;
+    parts.set(entryId, {
+      distanceMeters: Math.round(running.distanceMeters),
+      durationSeconds: Math.round(running.seconds),
+      avgHeartRate:
+        running.avgHeartRate === null ? null : Math.round(running.avgHeartRate),
+    });
+  }
+  return parts;
+}
+
+/**
  * Executes advanced filtering/querying across activities.
  */
 async function queryExerciseActivities(
@@ -827,6 +869,10 @@ async function queryExerciseActivities(
     `;
 
     const itemsResult = await client.query(itemsSql, params);
+    const runningParts = await loadRunningParts(
+      client,
+      itemsResult.rows.map((row: SqlRow) => String(row.id))
+    );
 
     const items: ExerciseActivityQueryItem[] = itemsResult.rows.map(
       (row: SqlRow) => {
@@ -893,6 +939,7 @@ async function queryExerciseActivities(
           source: row.source ? String(row.source) : null,
           notes: row.notes ? String(row.notes) : null,
           hasGpsTrack: row.has_gps_track === true,
+          runningPart: runningParts.get(String(row.id)) ?? null,
           // The column is plain text, so only a known modality is passed on.
           modality: isExerciseModality(row.modality) ? row.modality : null,
         };

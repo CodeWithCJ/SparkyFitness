@@ -31,6 +31,7 @@ import {
   sheetContainer,
   useSheetBackdrop,
   useSheetEdgeInsets,
+  useSheetHardwareBack,
 } from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
@@ -63,6 +64,11 @@ interface LinkSyncedWorkoutSheetProps {
     applied: Record<string, number | null>,
     role: 'primary' | null
   ) => void;
+  /**
+   * True while a link is being saved or removed, false once `onLinkChange` has
+   * run or the save failed. The sheet can be swiped away in between.
+   */
+  onSavingChange?: (saving: boolean) => void;
 }
 
 const formatCalories = (value: number, energyUnit: EnergyUnit) =>
@@ -77,7 +83,7 @@ const formatCalories = (value: number, energyUnit: EnergyUnit) =>
 const LinkSyncedWorkoutSheet = forwardRef<
   LinkSyncedWorkoutSheetRef,
   LinkSyncedWorkoutSheetProps
->(({ entryId, entryDate, onLinkChange }, ref) => {
+>(({ entryId, entryDate, onLinkChange, onSavingChange }, ref) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
@@ -102,10 +108,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
-    present: () => {
-      setOpen(true);
-      bottomSheetRef.current?.present();
-    },
+    present: () => bottomSheetRef.current?.present(),
     dismiss: () => bottomSheetRef.current?.dismiss(),
   }));
 
@@ -176,6 +179,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
 
   const handleLink = useCallback(async () => {
     if (!selected) return;
+    onSavingChange?.(true);
     let result;
     try {
       result = await setLink.mutateAsync({
@@ -191,6 +195,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to link the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
     // Picked from the synced side, the link is stored from the logged one.
@@ -211,6 +216,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
         ? 'primary'
         : null
     );
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
   }, [
     data,
@@ -220,10 +226,12 @@ const LinkSyncedWorkoutSheet = forwardRef<
     supplies,
     customValue,
     onLinkChange,
+    onSavingChange,
     t,
   ]);
 
   const handleUnlink = useCallback(async () => {
+    onSavingChange?.(true);
     try {
       await clearLink.mutateAsync();
     } catch {
@@ -233,11 +241,13 @@ const LinkSyncedWorkoutSheet = forwardRef<
           defaultValue: 'Failed to unlink the workouts.',
         }),
       });
+      onSavingChange?.(false);
       return;
     }
     onLinkChange?.(null, {}, null);
+    onSavingChange?.(false);
     bottomSheetRef.current?.dismiss();
-  }, [clearLink, onLinkChange, t]);
+  }, [clearLink, onLinkChange, onSavingChange, t]);
 
   const resolutionLabel = (option: CalorieLinkResolution) => {
     switch (option) {
@@ -348,6 +358,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
     );
   };
 
+  // Open is set from both onAnimate and onChange (the library drops onAnimate
+  // when the open finishes before it reaches JS) and cleared only in
+  // onDismiss, so Android's hardware Back closes the sheet, not the screen.
+  const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+    if (toIndex >= 0) setOpen(true);
+  }, []);
+  const handleChange = useCallback((index: number) => {
+    if (index >= 0) setOpen(true);
+  }, []);
+  const handleBack = useCallback(() => bottomSheetRef.current?.dismiss(), []);
+  useSheetHardwareBack(open, handleBack);
+
   const renderBackdrop = useSheetBackdrop();
 
   return (
@@ -363,6 +385,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
       backdropComponent={renderBackdrop}
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
+      onAnimate={handleAnimate}
+      onChange={handleChange}
       onDismiss={() => setOpen(false)}
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">

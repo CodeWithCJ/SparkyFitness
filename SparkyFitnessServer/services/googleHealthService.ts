@@ -2,6 +2,7 @@ import { setMockDataContext } from '../utils/mockDataContext.js';
 import { log } from '../config/logging.js';
 import googleHealthIntegrationService from '../integrations/googlehealth/googleHealthService.js';
 import googleHealthDataProcessor from '../integrations/googlehealth/googleHealthDataProcessor.js';
+import { attachHeartRateToImportedWorkouts } from './importedWorkoutHeartRate.js';
 import { isPermissionRejection } from './providerFetchResult.js';
 import { attachHeartRateToLoggedWorkouts } from '../integrations/googlehealth/googleHealthWorkoutHeartRate.js';
 import { syncAllDayHeartRate } from '../integrations/googlehealth/googleHealthAllDayHeartRate.js';
@@ -723,6 +724,10 @@ async function syncGoogleHealthData(
         `[googleHealthService] Failed to attach heart rate to logged workouts for user ${userId}: ${(error as Error).message}`
       );
     }
+
+    // The readings stored above can also belong to workouts another service
+    // (Strava, Hevy, Liftosaur) synced before them. Never throws.
+    await attachHeartRateToImportedWorkouts(userId, startDate, endDate);
 
     if (failedRequiredFetches.length === 0) {
       const client = await getSystemClient();

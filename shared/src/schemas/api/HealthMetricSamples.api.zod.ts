@@ -102,7 +102,12 @@ export const healthMetricSamplesWriteBodySchema = z
       .object({
         ...writeBodyBase,
         metric: z.literal('heart_rate'),
-        samples: samplesOf(heartRateSampleSchema.omit(NO_LINKS).strict()),
+        samples: samplesOf(
+          // The server decides `checkin_only` from the uploader's access.
+          heartRateSampleSchema
+            .omit({ ...NO_LINKS, checkin_only: true })
+            .strict()
+        ),
       })
       .strict(),
     z
