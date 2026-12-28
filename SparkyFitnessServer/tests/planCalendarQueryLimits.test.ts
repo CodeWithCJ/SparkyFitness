@@ -31,6 +31,8 @@ describe('getPlanTemplatesForCalendar limits', () => {
       EXERCISE_ENTRY_MAX_SETS,
       // Exercises read per session.
       100,
+      // No single plan asked for.
+      null,
     ]);
   });
 
