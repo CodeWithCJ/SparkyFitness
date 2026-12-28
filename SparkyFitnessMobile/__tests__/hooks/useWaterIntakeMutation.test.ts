@@ -187,7 +187,7 @@ describe('useWaterIntakeMutation', () => {
     });
   });
 
-  test('isReady is false when multiple containers exist but none is primary', async () => {
+  test('uses the first container when several exist but none is primary', async () => {
     mockFetchWaterContainers.mockResolvedValue([
       { ...primaryContainer, id: 1, is_primary: false },
       { ...primaryContainer, id: 2, is_primary: false },
@@ -201,10 +201,10 @@ describe('useWaterIntakeMutation', () => {
     );
 
     await waitFor(() => {
-      expect(mockFetchWaterContainers).toHaveBeenCalled();
+      expect(result.current.isReady).toBe(true);
     });
 
-    expect(result.current.isReady).toBe(false);
+    expect(result.current.activeContainer?.id).toBe(1);
   });
 
   // The fetch never settles here, so the press lands while containers are
