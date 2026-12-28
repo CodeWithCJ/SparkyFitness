@@ -17,7 +17,12 @@ describe('runningPartOfLaps', () => {
         lap('active', '400', 150),
         lap('cooldown', 280, 300),
       ])
-    ).toEqual({ distanceMeters: 2000, seconds: 750, leavesOutLaps: true });
+    ).toEqual({
+      distanceMeters: 2000,
+      seconds: 750,
+      avgHeartRate: null,
+      leavesOutLaps: true,
+    });
   });
 
   it('says when nothing was left out', () => {
@@ -33,6 +38,23 @@ describe('runningPartOfLaps', () => {
     expect(runningPartOfLaps([])).toBeNull();
     expect(
       runningPartOfLaps([lap('warmup', 300, 300), lap('active', null, 600)])
+    ).toBeNull();
+  });
+
+  it('averages the heart rate of the active laps by time', () => {
+    const withHr = (type: string, seconds: number, avg_heart_rate: number) => ({
+      ...lap(type, 1000, seconds),
+      avg_heart_rate,
+    });
+    const laps = [
+      withHr('warmup', 300, 100),
+      withHr('active', 300, 130),
+      withHr('active', 900, 150),
+    ];
+    expect(runningPartOfLaps(laps)?.avgHeartRate).toBe(145);
+    // One lap without a heart rate would skew the average.
+    expect(
+      runningPartOfLaps([...laps, lap('active', 1000, 300)])?.avgHeartRate
     ).toBeNull();
   });
 });

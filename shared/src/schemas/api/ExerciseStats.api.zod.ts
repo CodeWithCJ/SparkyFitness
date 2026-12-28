@@ -198,6 +198,18 @@ export const exerciseActivityQueryItemSchema = z.object({
   source: z.string().nullable(),
   notes: z.string().nullable(),
   hasGpsTrack: z.boolean(),
+  /**
+   * The active laps of a run whose warm-up, recovery or cool-down laps are
+   * labelled; null when nothing was left out or the laps have no labels.
+   */
+  runningPart: z
+    .object({
+      distanceMeters: z.number(),
+      durationSeconds: z.number(),
+      avgHeartRate: z.number().nullable(),
+    })
+    .nullable()
+    .optional(),
   /** Optional: a server older than this field simply omits it. */
   modality: exerciseModalitySchema.nullable().optional(),
 });
