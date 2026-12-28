@@ -399,6 +399,8 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         Boolean(foodEntryId) &&
         initialTotalServings === null
     );
+  const [templateYieldRetryError, setTemplateYieldRetryError] = useState(false);
+  const [retryingTemplateYield, setRetryingTemplateYield] = useState(false);
   const queryClient = useQueryClient();
 
   const { mutateAsync: updateMeal } = useUpdateMealMutation();
@@ -591,6 +593,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 }));
                 setDiaryYieldKnown(true);
                 setDiaryTemplateYieldUnavailable(false);
+                setTemplateYieldRetryError(false);
 
                 if (snapshotTotal === null && !yieldEditedRef.current) {
                   setTotalServings(templateYield.toString());
@@ -598,10 +601,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                     setTotalAmountText(templateYield.toString());
                   }
                 }
-              } else if (snapshotTotal === null && !yieldEditedRef.current) {
-                setTotalServings('1');
-                if (entryUnit !== 'serving') {
-                  setTotalAmountText('1');
+              } else {
+                if (needsTemplateYield) {
+                  setTemplateYieldRetryError(true);
+                }
+                if (snapshotTotal === null && !yieldEditedRef.current) {
+                  setTotalServings('1');
+                  if (entryUnit !== 'serving') {
+                    setTotalAmountText('1');
+                  }
                 }
               }
             }
@@ -648,6 +656,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             setBatchWeightSource('template');
             setDiaryYieldKnown(true);
             setDiaryTemplateYieldUnavailable(false);
+            setTemplateYieldRetryError(false);
           }
         } catch (err) {
           error(
@@ -659,6 +668,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       } else if (initialFoods) {
         setDiaryYieldKnown(true);
         setDiaryTemplateYieldUnavailable(false);
+        setTemplateYieldRetryError(false);
         // For new food-diary entries or when initialFoods are pre-loaded
         setMealFoods(initialFoods);
         setMealName(initialMealName || foodEntryMealType || 'Logged Meal');
@@ -967,6 +977,56 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   };
 
   const [isConsumedQuantityValid, setIsConsumedQuantityValid] = useState(true);
+
+  const handleRetryTemplateYield = async () => {
+    const templateId = templateInfo.id;
+    if (!templateId || retryingTemplateYield) return;
+    setRetryingTemplateYield(true);
+    try {
+      const loadedTemplate =
+        (await queryClient.fetchQuery({
+          ...mealViewOptions(templateId),
+          staleTime: 0,
+        })) ?? null;
+      if (loadedTemplate) {
+        const entrySnapshot = entrySnapshotRef.current;
+        const entryUnit = entrySnapshot?.unit ?? servingUnit;
+        const snapshotTotal = entrySnapshot?.total ?? null;
+        const templateYield =
+          loadedTemplate.serving_unit === 'serving'
+            ? loadedTemplate.total_servings || 1
+            : (loadedTemplate.serving_size || 1) *
+              (loadedTemplate.total_servings || 1);
+        setTemplateInfo((prev) => ({
+          ...prev,
+          id: templateId,
+          size: loadedTemplate.serving_size || 1,
+          unit: loadedTemplate.serving_unit || prev.unit,
+          total_servings: loadedTemplate.total_servings || prev.total_servings,
+        }));
+        setDiaryYieldKnown(true);
+        setDiaryTemplateYieldUnavailable(false);
+        setTemplateYieldRetryError(false);
+        if (snapshotTotal === null && !yieldEditedRef.current) {
+          setTotalServings(templateYield.toString());
+          if (entryUnit !== 'serving') {
+            setTotalAmountText(templateYield.toString());
+          }
+        }
+      } else {
+        setTemplateYieldRetryError(true);
+      }
+    } catch (err) {
+      warn(
+        loggingLevel,
+        'Failed to retry meal template fetch for logged meal:',
+        err
+      );
+      setTemplateYieldRetryError(true);
+    } finally {
+      setRetryingTemplateYield(false);
+    }
+  };
 
   const handleSaveMeal = async () => {
     if (source === 'food-diary' && !isConsumedQuantityValid) return;
@@ -2697,6 +2757,32 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           imageOptions={savedMealImageOptions}
         />
       </div>
+
+      {source === 'food-diary' &&
+        Boolean(foodEntryId) &&
+        diaryTemplateYieldUnavailable &&
+        templateYieldRetryError && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>
+              {t(
+                'mealBuilder.templateYieldLoadError',
+                'Could not load recipe yield. Retry before updating this entry.'
+              )}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={retryingTemplateYield}
+              onClick={handleRetryTemplateYield}
+            >
+              {t('mealBuilder.retryLoad', 'Retry loading meal')}
+            </Button>
+          </div>
+        )}
 
       <div className="flex justify-end space-x-2">
         <Button variant="outline" onClick={onCancel}>

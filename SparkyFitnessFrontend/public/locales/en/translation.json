@@ -6193,6 +6193,7 @@
     "loadMealError": "Failed to load meal for editing.",
     "loadingIngredients": "Loading meal ingredients…",
     "retryLoad": "Retry loading meal",
+    "templateYieldLoadError": "Could not load recipe yield. Retry before updating this entry.",
     "successTitle": "Success",
     "foodAddedToMeal": "{{foodName}} added to meal.",
     "removedTitle": "Removed",

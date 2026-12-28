@@ -1539,6 +1539,26 @@ describe('MealBuilder', () => {
       expect(updateButton).toBeDisabled();
       fireEvent.click(updateButton);
       expect(updateFoodEntryMeal).not.toHaveBeenCalled();
+
+      // Edit consumed quantity while yield load has failed, then retry template load.
+      fireEvent.change(screen.getByLabelText('Quantity Consumed (serving)'), {
+        target: { value: '2' },
+      });
+
+      mockGetMealById.mockResolvedValueOnce(chiliTemplate);
+      const retryButton = await screen.findByRole('button', {
+        name: /retry loading meal/i,
+      });
+      fireEvent.click(retryButton);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText('Total Servings')).toHaveValue(4);
+        expect(
+          screen.getByLabelText('Quantity Consumed (serving)')
+        ).toHaveValue('2');
+        expect(screen.getByRole('combobox')).not.toBeDisabled();
+        expect(updateButton).not.toBeDisabled();
+      });
     });
 
     it('retains an edited serving yield across a serving -> g -> serving round trip', async () => {
