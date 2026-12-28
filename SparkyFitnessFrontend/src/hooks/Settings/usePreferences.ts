@@ -98,6 +98,11 @@ const usePowerThreshold = (field: PowerThresholdField) => {
     onMutate: async () => {
       pendingPowerThresholdSaves += 1;
       latestPowerThresholdSave[field] += 1;
+      // A read still in flight is cancelled below, which may be the recovery
+      // read for an earlier save: keep that need until a read completes.
+      if (queryClient.isFetching({ queryKey: preferencesKeys.user() }) > 0) {
+        powerThresholdNeedsReread = true;
+      }
       // An older read still in flight must not land after the save.
       await queryClient.cancelQueries({ queryKey: preferencesKeys.user() });
       return {
