@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
   CreateMindfulnessSessionBody,
+  SessionBreathPattern,
   UpdateMindfulnessSessionBody,
 } from '@workspace/shared';
 import type { RootStackParamList } from '../types/navigation';
@@ -94,7 +95,8 @@ export default function MindfulnessLogScreen({ navigation, route }: Props) {
   const handlePracticeSave = async (
     durationSecs: number,
     sType: string,
-    closePractice: () => void
+    closePractice: () => void,
+    breathPattern?: SessionBreathPattern
   ) => {
     try {
       await saveSession({
@@ -102,6 +104,7 @@ export default function MindfulnessLogScreen({ navigation, route }: Props) {
         duration_seconds: durationSecs,
         session_type: sType,
         provider: 'manual',
+        breath_pattern: breathPattern,
       });
     } catch (error) {
       showSaveError();
@@ -228,7 +231,7 @@ export default function MindfulnessLogScreen({ navigation, route }: Props) {
                     numberOfLines={1}
                   >
                     {t('mindfulness.tools.breatheSubtitle', {
-                      defaultValue: 'Box, 4-7-8, Coherence protocols',
+                      defaultValue: 'Box, 4-7-8, Coherence or your own',
                     })}
                   </Text>
                 </View>
@@ -442,8 +445,13 @@ export default function MindfulnessLogScreen({ navigation, route }: Props) {
       <BreathworkModal
         visible={breathworkVisible}
         onClose={() => setBreathworkVisible(false)}
-        onSave={(secs, type) =>
-          handlePracticeSave(secs, type, () => setBreathworkVisible(false))
+        onSave={(secs, type, breathPattern) =>
+          handlePracticeSave(
+            secs,
+            type,
+            () => setBreathworkVisible(false),
+            breathPattern
+          )
         }
       />
 

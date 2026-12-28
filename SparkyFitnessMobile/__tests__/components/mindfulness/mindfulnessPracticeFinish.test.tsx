@@ -5,6 +5,10 @@ import { BreathworkModal } from '../../../src/components/mindfulness/BreathworkM
 import { MeditationTimerModal } from '../../../src/components/mindfulness/MeditationTimerModal';
 import { initializeI18n } from '../../../src/localization/i18n';
 
+jest.mock('../../../src/hooks/useBreathingPatterns', () => ({
+  useBreathingPatterns: () => ({ patterns: [], canSave: false }),
+}));
+
 jest.mock('../../../src/components/Icon', () => {
   const { View } = require('react-native');
   return {

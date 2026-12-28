@@ -15,6 +15,12 @@ A short daily space for breathing and meditation.
 | Box Breathing | Focus and stress relief |
 | 4-7-8 Relaxation | Deep calm, and sleep preparation |
 | Coherent Resonance | HRV maximization |
+| Extended Exhale | A longer breath out, 4 seconds in and 6 out |
+| **Custom** | Your own seconds to inhale, hold, exhale and hold again |
+
+![A custom breathing pattern](/screenshots/check-in/cards/breathing-pacer.png)
+
+A hold of 0 is skipped. To keep a custom pattern, type a **Pattern name** and press **Save pattern**; it then has its own button. The pencil changes it and the bin deletes it. The session you finish shows the pattern it used.
 
 ## Meditation timer
 
