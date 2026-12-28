@@ -84,6 +84,35 @@ describe('restoreInProgress', () => {
     );
   });
 
+  it('looks again on its own while the restore stays unfinished', async () => {
+    vi.useFakeTimers();
+    try {
+      finishInterruptedRestore.mockClear();
+      const comment = unfinishedRestoreComment(
+        '0123456789abcdef',
+        'restored-20261227_101500'
+      );
+      query.mockResolvedValue({
+        rows: [{ active: false, database_id: '1', comment }],
+      });
+      await restoreInProgress();
+      await vi.advanceTimersByTimeAsync(30_000);
+      await vi.waitFor(() =>
+        expect(finishInterruptedRestore).toHaveBeenCalledTimes(2)
+      );
+      // Once the mark is gone, it stops looking.
+      query.mockResolvedValue({ rows: [{ active: false, database_id: '1' }] });
+      await vi.advanceTimersByTimeAsync(30_000);
+      const calls = query.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(query.mock.calls.length).toBe(calls);
+    } finally {
+      query.mockReset();
+      resetRestoreCheckForTests();
+      vi.useRealTimers();
+    }
+  });
+
   it('leaves an unfinished restore alone while a restore holds the lock', async () => {
     finishInterruptedRestore.mockClear();
     query.mockResolvedValueOnce({

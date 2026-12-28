@@ -131,6 +131,7 @@ export async function restoreInProgress(
     const locked = rows[0].active === true;
     const unfinished = unfinishedRestoreOf(rows[0].comment) !== null;
     if (unfinished && !locked) void finishUnfinishedRestoreThrottled();
+    if (unfinished) scheduleFinishCheck();
     cached = {
       checkedAt: now,
       active: locked || unfinished,
@@ -205,6 +206,21 @@ export async function reopenAfterInterruptedRestore(): Promise<void> {
 
 const FINISH_INTERVAL_MS = 30_000;
 let lastFinishAttempt = 0;
+let finishCheck: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * While the mark stays, looks again every half minute on its own, so an idle
+ * server (no requests, no jobs) still finishes the restore once it can.
+ */
+function scheduleFinishCheck() {
+  if (finishCheck) return;
+  finishCheck = setTimeout(() => {
+    finishCheck = undefined;
+    cached = null;
+    void restoreInProgress();
+  }, FINISH_INTERVAL_MS);
+  finishCheck.unref();
+}
 
 function finishUnfinishedRestoreThrottled() {
   if (Date.now() - lastFinishAttempt < FINISH_INTERVAL_MS) return;
@@ -283,4 +299,6 @@ export function resetRestoreCheckForTests() {
   cached = null;
   lastReopenAttempt = 0;
   lastFinishAttempt = 0;
+  clearTimeout(finishCheck);
+  finishCheck = undefined;
 }
