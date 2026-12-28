@@ -645,11 +645,6 @@ export interface ImportedSessionWithoutHeartRate {
   id: string;
   /** The session, or the entry's own id when it is in none. */
   workout_id: string;
-  /**
-   * This entry's own start time. `entry_time` is the session's earliest, which
-   * another of its entries can hold.
-   */
-  own_entry_time: string | null;
   entry_date: string;
   /** Null only for a single entry timed by its raw record alone. */
   entry_time: string | null;
@@ -676,17 +671,18 @@ export interface ImportedSessionWithoutHeartRate {
  * record kept beside the entries, else the session's longest entry, which
  * holds an untimed workout's duration (Liftosaur gives the others 0; a timed
  * Hevy exercise keeps its own on top, so summing them would overrun).
+ * `entryId` limits it to the session that entry is in.
  */
-export async function getImportedSessionsWithoutHeartRate(
+export async function getImportedSessionsWithoutHeartRateWithClient(
+  client: TelemetryDbClient,
   userId: string,
   startDate: string,
   endDate: string,
-  sources: readonly string[]
+  sources: readonly string[],
+  entryId: string | null = null
 ): Promise<ImportedSessionWithoutHeartRate[]> {
-  const client = await getClient(userId);
-  try {
-    const res = (await client.query(
-      `SELECT id, session_id::text AS workout_id, own_entry_time,
+  const res = (await client.query(
+    `SELECT id, session_id::text AS workout_id,
               entry_date, entry_time, record_timezone, duration_minutes,
               workout_start_time, workout_end_time, workout_date,
               workout_duration_seconds
@@ -694,7 +690,6 @@ export async function getImportedSessionsWithoutHeartRate(
          SELECT DISTINCT ON (exercise_preset_entry_id)
                 id,
                 exercise_preset_entry_id AS session_id,
-                exercise_entries.entry_time::text AS own_entry_time,
                 to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
                 (MIN(entry_time) OVER session)::text AS entry_time,
                 record_timezone,
@@ -737,6 +732,10 @@ export async function getImportedSessionsWithoutHeartRate(
            AND entry_date BETWEEN $2::date AND $3::date
            AND source = ANY($4::text[])
            AND exercise_preset_entry_id IS NOT NULL
+           AND ($5::uuid IS NULL OR exercise_preset_entry_id = (
+             SELECT own.exercise_preset_entry_id FROM exercise_entries own
+             WHERE own.id = $5::uuid
+           ))
          WINDOW session AS (PARTITION BY exercise_preset_entry_id),
                 -- The same preference across the session: a record that
                 -- carries the workout's timing, then the oldest.
@@ -762,9 +761,27 @@ export async function getImportedSessionsWithoutHeartRate(
              AND other.avg_heart_rate IS NOT NULL
          )
        ORDER BY entry_date, entry_time`,
-      [userId, startDate, endDate, [...sources]]
-    )) as { rows: ImportedSessionWithoutHeartRate[] };
-    return res.rows;
+    [userId, startDate, endDate, [...sources], entryId]
+  )) as { rows: ImportedSessionWithoutHeartRate[] };
+  return res.rows;
+}
+
+/** `getImportedSessionsWithoutHeartRateWithClient` on a connection of its own. */
+export async function getImportedSessionsWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    return await getImportedSessionsWithoutHeartRateWithClient(
+      client as unknown as TelemetryDbClient,
+      userId,
+      startDate,
+      endDate,
+      sources
+    );
   } finally {
     client.release();
   }
@@ -776,19 +793,19 @@ export async function getImportedSessionsWithoutHeartRate(
  * activity's own `start_date` (an instant) and `elapsed_time` (seconds, pauses
  * included) from its raw record, so entries saved before the import stored a
  * start time are found too.
+ * `entryId` limits it to that entry.
  */
-export async function getImportedEntriesWithoutHeartRate(
+export async function getImportedEntriesWithoutHeartRateWithClient(
+  client: TelemetryDbClient,
   userId: string,
   startDate: string,
   endDate: string,
-  sources: readonly string[]
+  sources: readonly string[],
+  entryId: string | null = null
 ): Promise<ImportedSessionWithoutHeartRate[]> {
-  const client = await getClient(userId);
-  try {
-    const res = (await client.query(
-      `SELECT e.id,
+  const res = (await client.query(
+    `SELECT e.id,
               e.id::text AS workout_id,
-              e.entry_time::text AS own_entry_time,
               to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
               e.entry_time::text AS entry_time,
               e.record_timezone,
@@ -812,13 +829,32 @@ export async function getImportedEntriesWithoutHeartRate(
          AND e.entry_date BETWEEN $2::date AND $3::date
          AND e.source = ANY($4::text[])
          AND e.exercise_preset_entry_id IS NULL
+         AND ($5::uuid IS NULL OR e.id = $5::uuid)
          AND e.avg_heart_rate IS NULL
          AND (e.entry_time IS NOT NULL
               OR d.detail_data ->> 'start_date' IS NOT NULL)
        ORDER BY e.entry_date, e.entry_time, e.id`,
-      [userId, startDate, endDate, [...sources]]
-    )) as { rows: ImportedSessionWithoutHeartRate[] };
-    return res.rows;
+    [userId, startDate, endDate, [...sources], entryId]
+  )) as { rows: ImportedSessionWithoutHeartRate[] };
+  return res.rows;
+}
+
+/** `getImportedEntriesWithoutHeartRateWithClient` on a connection of its own. */
+export async function getImportedEntriesWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    return await getImportedEntriesWithoutHeartRateWithClient(
+      client as unknown as TelemetryDbClient,
+      userId,
+      startDate,
+      endDate,
+      sources
+    );
   } finally {
     client.release();
   }

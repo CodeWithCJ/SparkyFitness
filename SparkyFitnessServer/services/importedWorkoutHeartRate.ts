@@ -16,9 +16,11 @@ import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
   getImportedEntriesWithoutHeartRate,
+  getImportedEntriesWithoutHeartRateWithClient,
   getImportedSessionsWithoutHeartRate,
+  getImportedSessionsWithoutHeartRateWithClient,
   type ImportedSessionWithoutHeartRate,
-  type WorkoutEntryWithoutHeartRate,
+  type TelemetryDbClient,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from './exerciseEntryService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -230,26 +232,28 @@ export function sessionWindow(
   return rawWorkoutWindow(session, entryStartMs) ?? fromEntry;
 }
 
+/** Reads one candidate again, on the client it is given. */
+type RereadCandidate = (
+  client: TelemetryDbClient,
+  entryId: string
+) => Promise<ImportedSessionWithoutHeartRate[]>;
+
 /**
- * The entry as it was read, when `sessionWindow` took any of the workout's
- * timing from it, so the write can check under the entry's lock that it still
- * has that timing. Undefined when the raw record alone gave the span: an edit
- * of the entry does not move that, and must not hold up the fill.
+ * Whether a workout still has the span its readings were picked for, read
+ * again on the client of the write, so under its entry's lock. The span can
+ * come from the raw record or from another entry of the session, so the
+ * entry's own columns cannot tell. A filled workout is never filled again.
  */
-export function entryBehindWindow(
-  session: ImportedSessionWithoutHeartRate
-): WorkoutEntryWithoutHeartRate | undefined {
-  if (session.own_entry_time === null || rawWorkoutWindow(session, null)) {
-    return undefined;
-  }
-  return {
-    id: session.id,
-    workout_id: session.workout_id,
-    entry_date: session.entry_date,
-    entry_time: session.own_entry_time,
-    record_timezone: session.record_timezone,
-    duration_minutes: session.duration_minutes,
-  };
+export async function windowStillStands(
+  client: TelemetryDbClient,
+  entryId: string,
+  window: WorkoutClockWindow,
+  timezone: string,
+  reread: RereadCandidate
+): Promise<boolean> {
+  const [session] = await reread(client, entryId);
+  const now = session ? sessionWindow(session, timezone) : null;
+  return now?.startMs === window.startMs && now.endMs === window.endMs;
 }
 
 /** How often a pass waiting for another one of the same user tries again. */
@@ -438,6 +442,8 @@ interface TimedSession {
   window: WorkoutClockWindow;
   /** The days its readings can be stored under, oldest first. */
   days: string[];
+  /** Checked under the entry's lock: false when `window` has moved since. */
+  confirm: (client: TelemetryDbClient) => Promise<boolean>;
 }
 
 /**
@@ -482,21 +488,45 @@ async function attachOnce(
     // decides which readings each one gets.
     const from = addDays(startDate, -CANDIDATE_LOOKBACK_DAYS);
     const to = addDays(endDate, STORAGE_DAY_MARGIN);
-    const sessions = [
-      ...(await getImportedSessionsWithoutHeartRate(
+    // The same query over the same days, or an unchanged workout could read
+    // differently the second time.
+    const rereadSession: RereadCandidate = (client, entryId) =>
+      getImportedSessionsWithoutHeartRateWithClient(
+        client,
         userId,
         from,
         to,
-        SOURCES_WITHOUT_HEART_RATE
-      )),
-      ...(await getImportedEntriesWithoutHeartRate(
+        SOURCES_WITHOUT_HEART_RATE,
+        entryId
+      );
+    const rereadEntry: RereadCandidate = (client, entryId) =>
+      getImportedEntriesWithoutHeartRateWithClient(
+        client,
         userId,
         from,
         to,
-        SINGLE_ENTRY_SOURCES
-      )),
+        SINGLE_ENTRY_SOURCES,
+        entryId
+      );
+    const candidates = [
+      ...(
+        await getImportedSessionsWithoutHeartRate(
+          userId,
+          from,
+          to,
+          SOURCES_WITHOUT_HEART_RATE
+        )
+      ).map((session) => ({ session, reread: rereadSession })),
+      ...(
+        await getImportedEntriesWithoutHeartRate(
+          userId,
+          from,
+          to,
+          SINGLE_ENTRY_SOURCES
+        )
+      ).map((session) => ({ session, reread: rereadEntry })),
     ];
-    if (sessions.length === 0) return 0;
+    if (candidates.length === 0) return 0;
     const timezone = await loadUserTimezone(userId);
 
     // Readings are stored under the day they were taken on in the user's
@@ -523,7 +553,7 @@ async function attachOnce(
       return days;
     };
     const timed: TimedSession[] = [];
-    for (const session of sessions) {
+    for (const { session, reread } of candidates) {
       const window = sessionWindow(session, timezone);
       if (
         window &&
@@ -531,7 +561,13 @@ async function attachOnce(
         window.endMs - window.startMs <= MAX_WORKOUT_MS &&
         window.endMs <= nowMs
       ) {
-        timed.push({ session, window, days: storageDays(window) });
+        timed.push({
+          session,
+          window,
+          days: storageDays(window),
+          confirm: (client) =>
+            windowStillStands(client, session.id, window, timezone, reread),
+        });
       }
     }
     if (timed.length === 0) return 0;
@@ -593,7 +629,7 @@ async function attachChunk(
   }
 
   let attached = 0;
-  for (const { session, window, days } of chunk) {
+  for (const { session, window, days, confirm } of chunk) {
     const around = days.flatMap((day) => bucketsByDay.get(day) ?? []);
     const source = chooseSource(
       readingsBySource(around, window, liveEntryIds, claimed, session.id),
@@ -622,7 +658,8 @@ async function attachChunk(
             onlyIfSessionHasNoHeartRate: true,
             // Moved since the read: its readings are of the old time, and a
             // filled workout is never filled again. The next sync retries.
-            onlyIfUnchanged: entryBehindWindow(session),
+            onlyIfConfirmed: (client) =>
+              confirm(client as unknown as TelemetryDbClient),
             // The tags on the stored series are what say these readings are
             // taken, so heart rate is not kept without them.
             requireHeartRateSeries: true,

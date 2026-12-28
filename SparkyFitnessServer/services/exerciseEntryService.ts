@@ -448,7 +448,9 @@ async function importExerciseEntriesFromCsvUnlocked(
  * unfinished workout session by the time the entry's row is locked.
  * `options.onlyIfUnchanged` writes nothing when the entry's day, time, duration
  * or session was edited, or its average heart rate filled in, since the caller
- * read it. Returns whether heart rate was written.
+ * read it. `options.onlyIfConfirmed` writes nothing when it answers false; it
+ * runs under the same lock, on that transaction's client.
+ * Returns whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -466,6 +468,7 @@ async function attachWatchTelemetryToExerciseEntry(
     onlyIfSessionHasNoHeartRate?: boolean;
     onlyIfSessionFinished?: boolean;
     onlyIfUnchanged?: WorkoutEntryWithoutHeartRate;
+    onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>;
     /** Fail the whole write when the series cannot be stored. */
     requireHeartRateSeries?: boolean;
   } = {}
@@ -579,8 +582,17 @@ async function attachWatchTelemetryToExerciseEntry(
             options.requireHeartRateSeries === true
           )
       : undefined;
-  const lockedChecks: [boolean?, WorkoutEntryWithoutHeartRate?] =
-    options.onlyIfSessionFinished === true || options.onlyIfUnchanged
+  const lockedChecks: [
+    boolean?,
+    WorkoutEntryWithoutHeartRate?,
+    ((client: PoolClient) => Promise<boolean>)?,
+  ] = options.onlyIfConfirmed
+    ? [
+        options.onlyIfSessionFinished === true,
+        options.onlyIfUnchanged,
+        options.onlyIfConfirmed,
+      ]
+    : options.onlyIfSessionFinished === true || options.onlyIfUnchanged
       ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
       : [];
   return exerciseEntryRepository.applyWatchTelemetryAtomically(

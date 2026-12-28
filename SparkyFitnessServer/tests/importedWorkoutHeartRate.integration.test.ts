@@ -18,12 +18,15 @@ import exerciseEntryRepository from '../models/exerciseEntry.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import {
   attachHeartRateToImportedWorkouts,
-  entryBehindWindow,
+  sessionWindow,
+  windowStillStands,
 } from '../services/importedWorkoutHeartRate.js';
 import {
   getImportedEntriesWithoutHeartRate,
+  getImportedEntriesWithoutHeartRateWithClient,
   getImportedSessionsWithoutHeartRate,
-  type WorkoutEntryWithoutHeartRate,
+  getImportedSessionsWithoutHeartRateWithClient,
+  type TelemetryDbClient,
 } from '../models/workoutTelemetryRepository.js';
 
 function ownerClient() {
@@ -108,7 +111,14 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
 
   const fill = (
     entryId: string,
-    options: { onlyIfUnchanged?: WorkoutEntryWithoutHeartRate } = {}
+    options: Pick<
+      NonNullable<
+        Parameters<
+          typeof exerciseEntryService.attachWatchTelemetryToExerciseEntry
+        >[11]
+      >,
+      'onlyIfConfirmed'
+    > = {}
   ) =>
     exerciseEntryService.attachWatchTelemetryToExerciseEntry(
       userId,
@@ -296,31 +306,121 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
     });
   });
 
+  /** The check a pass would make at the write, from the timing read now. */
+  const confirmAsReadNow = async (
+    entryId: string,
+    source: 'Liftosaur' | 'Strava'
+  ) => {
+    const day = '2026-11-25';
+    const [read, reread] =
+      source === 'Strava'
+        ? [
+            getImportedEntriesWithoutHeartRate,
+            getImportedEntriesWithoutHeartRateWithClient,
+          ]
+        : [
+            getImportedSessionsWithoutHeartRate,
+            getImportedSessionsWithoutHeartRateWithClient,
+          ];
+    const candidate = (await read(userId, day, day, [source])).find(
+      ({ id }) => id === entryId
+    )!;
+    const window = sessionWindow(candidate, 'UTC')!;
+    return {
+      onlyIfConfirmed: (client: unknown) =>
+        windowStillStands(
+          client as TelemetryDbClient,
+          entryId,
+          window,
+          'UTC',
+          (on, id) => reread(on, userId, day, day, [source], id)
+        ),
+    };
+  };
+  const setEntry = (id: string, time: string, minutes: number) =>
+    db.query(
+      `UPDATE public.exercise_entries
+       SET entry_time = $2, duration_minutes = $3 WHERE id = $1`,
+      [id, time, minutes]
+    );
+
   it('writes nothing when the entry it was timed by has moved since', async () => {
     const [timed] = await insertSession();
-    const candidate = (
-      await getImportedSessionsWithoutHeartRate(
-        userId,
-        '2026-11-25',
-        '2026-11-25',
-        ['Liftosaur']
-      )
-    ).find(({ id }) => id === timed)!;
-    const onlyIfUnchanged = entryBehindWindow(candidate);
-    expect(onlyIfUnchanged).toBeDefined();
-    const moveTo = (time: string) =>
-      db.query(
-        'UPDATE public.exercise_entries SET entry_time = $2 WHERE id = $1',
-        [timed, time]
-      );
+    const check = await confirmAsReadNow(timed, 'Liftosaur');
 
-    await moveTo('18:00:00');
-    expect(await fill(timed, { onlyIfUnchanged })).toBe(false);
+    // The other entry still holds the session's start, so shorten this one.
+    await setEntry(timed, '12:16:00', 5);
+    expect(await fill(timed, check)).toBe(false);
     expect((await heartRate(timed)).avg).toBeNull();
 
-    await moveTo('12:16:00');
-    expect(await fill(timed, { onlyIfUnchanged })).toBe(true);
+    await setEntry(timed, '12:16:00', 13);
+    expect(await fill(timed, check)).toBe(true);
     expect((await heartRate(timed)).avg).toBe(117);
+  });
+
+  it.each([
+    ['starts earlier', '12:06:00', 0],
+    ['lasts longer', '12:16:00', 40],
+  ])(
+    'writes nothing when another entry of the session now %s',
+    async (_name, time, minutes) => {
+      const [timed, other] = await insertSession();
+      const check = await confirmAsReadNow(timed, 'Liftosaur');
+
+      await setEntry(other, time, minutes);
+      expect(await fill(timed, check)).toBe(false);
+      expect((await heartRate(timed)).avg).toBeNull();
+
+      await setEntry(other, '12:16:00', 0);
+      expect(await fill(timed, check)).toBe(true);
+    }
+  );
+
+  it('waits for a Strava re-sync and writes nothing when it changed the length', async () => {
+    const id = (
+      await db.query(
+        `INSERT INTO public.exercise_entries
+           (user_id, entry_date, exercise_name, duration_minutes,
+            calories_burned, source, source_id)
+         VALUES ($1, '2026-11-25', 'Row', 13, 100, 'Strava', $2)
+         RETURNING id`,
+        [userId, randomUUID()]
+      )
+    ).rows[0].id as string;
+    await db.query(
+      `INSERT INTO public.exercise_entry_activity_details
+         (exercise_entry_id, provider_name, detail_type, detail_data,
+          created_by_user_id, updated_by_user_id)
+       VALUES ($1, 'Strava', 'full_activity_data', $2::jsonb, $3, $3)`,
+      [
+        id,
+        JSON.stringify({
+          start_date: '2026-11-25T12:16:00Z',
+          elapsed_time: 780,
+        }),
+        userId,
+      ]
+    );
+    const check = await confirmAsReadNow(id, 'Strava');
+
+    // The re-sync holds the entry's row while it stores the new raw timing.
+    await db.query('BEGIN');
+    await db.query(
+      'UPDATE public.exercise_entries SET updated_at = now() WHERE id = $1',
+      [id]
+    );
+    const filling = fill(id, check);
+    await db.query(
+      `UPDATE public.exercise_entry_activity_details
+       SET detail_data = detail_data || '{"elapsed_time": 1500}'
+       WHERE exercise_entry_id = $1`,
+      [id]
+    );
+    await db.query('COMMIT');
+
+    expect(await filling).toBe(false);
+    expect((await heartRate(id)).avg).toBeNull();
+    expect(await fill(id, await confirmAsReadNow(id, 'Strava'))).toBe(true);
   });
 
   it('times a Strava entry by the newest summary when its detail fetch failed', async () => {

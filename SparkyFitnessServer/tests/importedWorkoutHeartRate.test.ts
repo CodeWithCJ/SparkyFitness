@@ -4,7 +4,9 @@ import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import {
   getExistingExerciseEntryIds,
   getImportedEntriesWithoutHeartRate,
+  getImportedEntriesWithoutHeartRateWithClient,
   getImportedSessionsWithoutHeartRate,
+  getImportedSessionsWithoutHeartRateWithClient,
   type ImportedSessionWithoutHeartRate,
 } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
@@ -16,16 +18,18 @@ import { getSystemClient } from '../db/poolManager.js';
 import {
   attachHeartRateToImportedWorkouts,
   chooseSource,
-  entryBehindWindow,
   rawWorkoutWindow,
   readingsBySource,
   sessionWindow,
+  windowStillStands,
 } from '../services/importedWorkoutHeartRate.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getImportedSessionsWithoutHeartRate: vi.fn(),
+  getImportedSessionsWithoutHeartRateWithClient: vi.fn(),
   getImportedEntriesWithoutHeartRate: vi.fn(async () => []),
+  getImportedEntriesWithoutHeartRateWithClient: vi.fn(),
   getExistingExerciseEntryIds: vi.fn(async () => new Set<string>()),
 }));
 vi.mock('../models/genericHealthRepository.js', () => ({
@@ -98,7 +102,6 @@ function session(
   return {
     id,
     workout_id: 'session-1',
-    own_entry_time: '13:16:00',
     entry_date: '2026-11-25',
     entry_time: '13:16:00',
     record_timezone: null,
@@ -227,35 +230,41 @@ describe('readingsBySource', () => {
   });
 });
 
-describe('entryBehindWindow', () => {
-  it('is the entry as read when the window comes from it', () => {
-    // Its own start, not the session's earliest: the check locks this entry.
-    expect(entryBehindWindow({ ...session(), entry_time: '13:10:00' })).toEqual(
-      {
-        id: 'entry-owner',
-        workout_id: 'session-1',
-        entry_date: '2026-11-25',
-        entry_time: '13:16:00',
-        record_timezone: null,
-        duration_minutes: 13,
+describe('windowStillStands', () => {
+  const client = { query: vi.fn() };
+  const check = (now: ImportedSessionWithoutHeartRate[]) =>
+    windowStillStands(
+      client,
+      'entry-owner',
+      WINDOW,
+      'Europe/Berlin',
+      (...on) => {
+        expect(on).toEqual([client, 'entry-owner']);
+        return Promise.resolve(now);
       }
     );
+  const strava = (elapsed: string) => ({
+    ...session(),
+    workout_date: '2026-11-25T12:16:00Z',
+    workout_duration_seconds: elapsed,
   });
 
-  it('is the entry when the raw record has a length but no start', () => {
-    expect(
-      entryBehindWindow({ ...session(), workout_duration_seconds: '780' })
-    ).toBeDefined();
+  it('holds while the workout reads the same', async () => {
+    expect(await check([session()])).toBe(true);
+    expect(await check([strava('780')])).toBe(true);
   });
 
-  it('is nothing when the raw record alone gives the window', () => {
-    expect(
-      entryBehindWindow({
-        ...session(),
-        workout_date: '2026-11-25T12:16:00Z',
-        workout_duration_seconds: '780',
-      })
-    ).toBeUndefined();
+  it('fails when the raw record has another length', async () => {
+    expect(await check([strava('1500')])).toBe(false);
+  });
+
+  it("fails when the session's start or longest duration moved", async () => {
+    expect(await check([{ ...session(), entry_time: '13:06:00' }])).toBe(false);
+    expect(await check([session('entry-owner', 40)])).toBe(false);
+  });
+
+  it('fails when the workout is no longer a candidate', async () => {
+    expect(await check([])).toBe(false);
   });
 });
 
@@ -708,6 +717,54 @@ describe('attachHeartRateToImportedWorkouts', () => {
     expect(second.some((t) => first.has(t))).toBe(false);
   });
 
+  it.each([
+    [
+      'session',
+      getImportedSessionsWithoutHeartRate,
+      getImportedSessionsWithoutHeartRateWithClient,
+    ],
+    [
+      'single entry',
+      getImportedEntriesWithoutHeartRate,
+      getImportedEntriesWithoutHeartRateWithClient,
+    ],
+  ])('rechecks a %s over the same days it was read', async (_, read, again) => {
+    vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([]);
+    vi.mocked(read).mockResolvedValueOnce([session('entry-a')]);
+    vi.mocked(again).mockResolvedValue([session('entry-a')]);
+    vi.mocked(getHealthMetricSamples).mockResolvedValue([
+      bucket(
+        'SparkyFitness Mobile',
+        perMinute('2026-11-25T12:00:00Z', '2026-11-25T12:50:00Z')
+      ),
+    ]);
+
+    await attachHeartRateToImportedWorkouts(
+      userId,
+      '2026-11-25',
+      '2026-11-25',
+      { nowMs: NOW }
+    );
+
+    const options = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls[0]![11]!;
+    const client = {} as Parameters<
+      NonNullable<typeof options.onlyIfConfirmed>
+    >[0];
+    expect(await options.onlyIfConfirmed!(client)).toBe(true);
+    const [, , from, to, sources] = vi.mocked(again).mock.calls[0]!;
+    expect(vi.mocked(read).mock.calls[0]).toEqual([userId, from, to, sources]);
+    expect(again).toHaveBeenCalledWith(
+      client,
+      userId,
+      from,
+      to,
+      sources,
+      'entry-a'
+    );
+  });
+
   it('neither counts nor claims a workout that got heart rate meanwhile', async () => {
     vi.mocked(getImportedSessionsWithoutHeartRate).mockResolvedValue([
       session('entry-a'),
@@ -738,7 +795,7 @@ describe('attachHeartRateToImportedWorkouts', () => {
     ).mock.calls;
     expect(calls[0]![11]).toEqual({
       onlyIfSessionHasNoHeartRate: true,
-      onlyIfUnchanged: entryBehindWindow(session('entry-a')),
+      onlyIfConfirmed: expect.any(Function),
       requireHeartRateSeries: true,
     });
     // The overlap the first one would have taken stays with the second.

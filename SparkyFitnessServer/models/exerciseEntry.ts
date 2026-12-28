@@ -753,7 +753,12 @@ async function applyWatchTelemetryAtomically(
    * under the row lock: the readings were picked for that span, and an average
    * entered since must not be overwritten.
    */
-  onlyIfUnchanged?: WorkoutEntryWithoutHeartRate
+  onlyIfUnchanged?: WorkoutEntryWithoutHeartRate,
+  /**
+   * Write nothing when this answers false. It runs under the row lock with
+   * this transaction's client, for a check the caller has to work out itself.
+   */
+  onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>
 ): Promise<boolean> {
   const client = await getClient(userId, actingUserId);
   try {
@@ -837,6 +842,10 @@ async function applyWatchTelemetryAtomically(
           await client.query('ROLLBACK');
           return false;
         }
+      }
+      if (onlyIfConfirmed && !(await onlyIfConfirmed(client))) {
+        await client.query('ROLLBACK');
+        return false;
       }
       const { fields, skipHr } = filterStaleWatchTelemetryFields(
         entry,
