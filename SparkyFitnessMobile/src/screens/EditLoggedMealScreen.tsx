@@ -56,6 +56,7 @@ import { buildMealIngredientDraftFromEntryMealFood } from '../utils/mealBuilderD
 import {
   formatCaloriesDisplay,
   formatServingSizeDisplay,
+  formatServingSizeForDisplay,
 } from '../utils/foodDetails';
 import { DECIMAL_INPUT_REGEX, parseDecimalInput } from '../utils/numericInput';
 import { mealIngredientDraftToFoodInfo } from '../types/foodInfo';
@@ -820,7 +821,7 @@ const EditLoggedMealScreen: React.FC<EditLoggedMealScreenProps> = ({
               },
               items: meal.foods.map((food) => ({
                 name: food.food_name ?? '',
-                amount: `${food.quantity} ${food.unit}`,
+                amount: `${formatServingSizeForDisplay(food.quantity)} ${food.unit}`,
               })),
             }}
           />

@@ -114,9 +114,8 @@ export function RecordShare({
     achievedAt: string;
   };
 }) {
-  const { formatDate, timezone } = usePreferences();
-  const today = todayInZone(timezone);
-  const bodyWeight = useShareBodyWeight(record.achievedAt, today);
+  const { formatDate } = usePreferences();
+  const bodyWeight = useShareBodyWeight(record.achievedAt);
   return (
     <ShareDialog
       onClose={onClose}

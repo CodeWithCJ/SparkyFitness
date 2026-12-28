@@ -375,6 +375,9 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
           </Text>
           <Switch
             testID="share-trim-route"
+            accessibilityLabel={t('share.field.trimRoute', {
+              defaultValue: 'Hide start and end',
+            })}
             value={trim}
             onValueChange={setTrim}
           />

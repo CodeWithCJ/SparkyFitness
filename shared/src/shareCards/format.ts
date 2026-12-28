@@ -37,6 +37,11 @@ export function shareFormat(units: ShareUnits) {
       return `${value > 0 ? '+' : ''}${number(value, 1)}%`;
     },
     distance: (km: number) => `${number(inDistance(km), 2)} ${distanceUnit}`,
+    /** A set's distance: a short carry reads in meters. */
+    setDistance: (km: number) =>
+      km < 1
+        ? `${number(km * 1000, 0)} m`
+        : `${number(inDistance(km), 2)} ${distanceUnit}`,
     /** "8:25 /mi"; empty without a distance and a time. */
     pace: (km: number, minutes: number) => {
       if (!(km > 0) || !(minutes > 0)) return '';

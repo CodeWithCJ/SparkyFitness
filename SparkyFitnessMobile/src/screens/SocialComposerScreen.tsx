@@ -287,9 +287,15 @@ const SocialComposerScreen: React.FC<Props> = ({ navigation, route }) => {
     show_route: t('social.composer.showRoute', {
       defaultValue: 'Route map (ends trimmed)',
     }),
-    show_calories: t('social.composer.showCalories', {
-      defaultValue: 'Calories burned',
-    }),
+    // A day's calories are what was eaten; a workout's are what it burned.
+    show_calories:
+      source?.kind === 'day'
+        ? t('social.composer.showCaloriesConsumed', {
+            defaultValue: 'Calories consumed',
+          })
+        : t('social.composer.showCalories', {
+            defaultValue: 'Calories burned',
+          }),
     show_macros: t('social.composer.showMacros', { defaultValue: 'Macros' }),
     show_exercise: t('social.composer.showExercise', {
       defaultValue: 'Exercise',

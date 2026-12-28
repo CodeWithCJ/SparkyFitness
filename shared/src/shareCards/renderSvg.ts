@@ -58,13 +58,16 @@ export function fitText(text: string, fontSize: number, width: number): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   if (estimateTextWidth(flat, fontSize) <= width) return flat;
   const chars = Array.from(flat);
-  while (
-    chars.length > 1 &&
-    estimateTextWidth(`${chars.join('')}…`, fontSize) > width
-  ) {
-    chars.pop();
+  // Binary search: notes have no length limit, so never trim one at a time.
+  let low = 1;
+  let high = chars.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    const candidate = `${chars.slice(0, middle).join('')}…`;
+    if (estimateTextWidth(candidate, fontSize) > width) high = middle - 1;
+    else low = middle;
   }
-  return `${chars.join('').trimEnd()}…`;
+  return `${chars.slice(0, low).join('').trimEnd()}…`;
 }
 
 interface Block {

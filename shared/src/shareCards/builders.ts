@@ -4,7 +4,10 @@
  * never reaches the model, so neither the picture nor the text can carry it.
  * A value that is missing is left out, never shown as zero.
  */
-import { resolveExerciseModality } from '../constants/exercise.ts';
+import {
+  resolveExerciseModality,
+  type ExerciseModality,
+} from '../constants/exercise.ts';
 import { trimRouteEnds } from '../social/routeTrim.ts';
 import { isWarmupSetType } from '../utils/dropSetCalculator.ts';
 import { setVolumeKg } from '../utils/exerciseLoad.ts';
@@ -39,6 +42,10 @@ export interface ShareSetInput {
   set_type?: string | null;
   is_pr?: boolean | null;
   side?: 'left' | 'right' | null;
+  /** Seconds. */
+  duration?: number | null;
+  /** Km. */
+  distance?: number | null;
 }
 
 export interface StrengthShareInput {
@@ -48,14 +55,42 @@ export interface StrengthShareInput {
   calories?: number | null;
   avgHeartRate?: number | null;
   notes?: string | null;
+  /** The lifter's body weight that day, for bodyweight exercises. */
+  bodyWeightKg?: number | null;
   exercises: {
     name: string;
     modality?: string | null;
     category?: string | null;
     loadConvention?: string | null;
+    bodyweightPercentage?: number | null;
     sets: ShareSetInput[];
   }[];
 }
+
+/**
+ * Whether one diary entry shares as a lifting card rather than a cardio card.
+ * Weighted holds and carries are lifting even with no reps.
+ */
+export function isStrengthShareEntry(entry: {
+  modality?: string | null;
+  category?: string | null;
+  distance?: number | string | null;
+  sets?: ShareSetInput[] | null;
+}): boolean {
+  const modality: ExerciseModality = resolveExerciseModality(
+    entry.modality,
+    entry.category
+  );
+  const sets = entry.sets ?? [];
+  if (modality === 'duration_distance') return false;
+  if (modality === 'weight_duration' || modality === 'weight_distance') {
+    return sets.some((s) => s.weight || s.reps || s.duration || s.distance);
+  }
+  return !(Number(entry.distance) > 0) && sets.some((s) => s.reps);
+}
+
+const clock = (seconds: number) =>
+  `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
 
 export function buildStrengthCard(
   input: StrengthShareInput,
@@ -73,19 +108,34 @@ export function buildStrengthCard(
       exercise.category
     );
     for (const set of sets) {
-      volume += setVolumeKg(set, modality, null, exercise.loadConvention);
+      volume += setVolumeKg(
+        set,
+        modality,
+        input.bodyWeightKg,
+        exercise.loadConvention,
+        exercise.bodyweightPercentage
+      );
       if (set.is_pr) records += 1;
     }
     const top = [...sets].sort(
       (a, b) =>
         Number(b.weight ?? 0) - Number(a.weight ?? 0) ||
-        Number(b.reps ?? 0) - Number(a.reps ?? 0)
+        Number(b.reps ?? 0) - Number(a.reps ?? 0) ||
+        Number(b.duration ?? 0) - Number(a.duration ?? 0) ||
+        Number(b.distance ?? 0) - Number(a.distance ?? 0)
     )[0];
-    const load = has(Number(top?.weight))
-      ? format.weight(Number(top!.weight))
-      : '';
+    // A negative weight is assistance on a bodyweight exercise.
+    const load = Number(top?.weight) ? format.weight(Number(top!.weight)) : '';
     const reps = has(Number(top?.reps)) ? String(top!.reps) : '';
-    const best = [reps, load].filter(Boolean).join(' @ ');
+    const best = [
+      [reps, load].filter(Boolean).join(' @ '),
+      has(Number(top?.duration)) ? clock(Number(top!.duration)) : '',
+      has(Number(top?.distance))
+        ? format.setDistance(Number(top!.distance))
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
     return {
       label: exercise.name,
       value: [words.setsCount(sets.length), best].filter(Boolean).join(' · '),
@@ -387,7 +437,7 @@ export function progressSamples(
   today: string,
   period: ProgressPeriod
 ) {
-  const from = period === 'all' ? null : addDays(today, -Number(period));
+  const from = period === 'all' ? null : addDays(today, 1 - Number(period));
   return weights
     .filter(
       (w) =>

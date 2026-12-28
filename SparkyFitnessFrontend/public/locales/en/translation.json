@@ -15460,6 +15460,8 @@
     "description": "The picture is made in your browser. Nothing is sent until you share it.",
     "loading": "Loading…",
     "nothing": "There is nothing to share yet.",
+    "loadFailed": "Could not load the card.",
+    "retry": "Try again",
     "choosePhoto": "Choose a photo",
     "private": "Private detail",
     "brand": "SparkyFitness name",

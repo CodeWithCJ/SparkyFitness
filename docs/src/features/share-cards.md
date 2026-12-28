@@ -15,18 +15,18 @@ Press **Share** to turn a workout, run, record, meal or your progress into a pic
 | Progress photo comparison             | Before and after, side by side                                                            |
 | Year in Review                        | The year's totals                                                                         |
 
-| Control            | What it does                                                                                  |
-| ------------------ | --------------------------------------------------------------------------------------------- |
-| Size               | Story, post, square or wide                                                                   |
-| Background         | Dark, light, any color, your own photo, or transparent to lay over a picture in another app   |
-| Switches           | Choose what is on the card. Switches marked with a lock are private and start off every time  |
-| Hide start and end | Cuts both ends off a route so it does not show where you live. On unless you turn it off      |
-| SparkyFitness name | Removes the name from the card                                                                |
-| Share image        | Opens your device's share sheet (on the web, only where the browser supports it)              |
-| Download / Save    | Saves the picture: **Download** on the web, **Save to photos** in the app                     |
-| Copy image         | Web only, where the browser supports it                                                       |
-| Copy text          | Copies a plain-text version. A workout copies every exercise and set                          |
-| Share text         | App only: sends the text through the share sheet                                              |
-| Post to Social     | Starts a Social post with the entry or a square picture. Shown only if you have joined Social |
+| Control            | What it does                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Size               | Story, post, square or wide                                                                                                                         |
+| Background         | Dark, light, any color, your own photo, or transparent to lay over a picture in another app                                                         |
+| Switches           | Choose what is on the card. Switches marked with a lock are private and start off every time                                                        |
+| Hide start and end | Cuts the parts of a route near its start and finish. This makes it harder to see where you live, but cannot guarantee it. On unless you turn it off |
+| SparkyFitness name | Removes the name from the card                                                                                                                      |
+| Share image        | Opens your device's share sheet (on the web, only where the browser supports it)                                                                    |
+| Download / Save    | Saves the picture: **Download** on the web, **Save to photos** in the app                                                                           |
+| Copy image         | Web only, where the browser supports it                                                                                                             |
+| Copy text          | Copies a plain-text version. A workout copies every exercise and set                                                                                |
+| Share text         | App only: sends the text through the share sheet                                                                                                    |
+| Post to Social     | Starts a Social post with the entry or a square picture. Shown only if you have joined Social                                                       |
 
 The **Share** button is not shown while you are using the app on behalf of a family member. On a server reached over plain HTTP, browsers block copying and sharing: use **Download**, or select the text shown.

@@ -5,12 +5,10 @@ import {
   Pressable,
   ScrollView,
   Share,
-  Switch,
   Text,
   View,
   useWindowDimensions,
   type ViewInstance,
-  TextInput,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Clipboard from '@react-native-clipboard/clipboard';
@@ -36,7 +34,9 @@ import {
   type ShareContext,
   type ShareField,
 } from '@workspace/shared';
+import FormInput from '../FormInput';
 import Button from '../ui/Button';
+import Switch from '../ui/Switch';
 import { useSocialStatus } from '../../hooks/useSocial';
 import {
   cardImageUri,
@@ -57,6 +57,8 @@ export interface ShareCardEditorProps {
   /** null while the data loads or when there is nothing to share. */
   build: ((context: ShareContext) => ShareCardModel) | null;
   loading?: boolean;
+  /** Set when a needed request failed: offers to read it again. */
+  onRetry?: () => void;
   fileName: string;
   /** A diary entry Social can attach itself; other cards post the picture. */
   social?: SocialShareSource;
@@ -123,6 +125,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   kind,
   build,
   loading,
+  onRetry,
   fileName,
   social,
   text,
@@ -145,6 +148,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
   const [color, setColor] = useState<string>(SHARE_COLOR_PRESETS[6]);
   const [hexText, setHexText] = useState<string>(SHARE_COLOR_PRESETS[6]);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  // The photo behind the card is captured only once it has been drawn.
+  const [drawnPhoto, setDrawnPhoto] = useState<string | null>(null);
   const [brand, setBrand] = useState(true);
   const [busy, setBusy] = useState(false);
   // Saving before the stored choices are read would overwrite them.
@@ -292,6 +297,8 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     }
   };
   const image = { cardRef, name: fileName };
+  const photoPending =
+    background === 'photo' && photoUri !== null && drawnPhoto !== photoUri;
   const cardText = () => (text ? text(on) : shareCardToText(model!));
 
   const save = async () => {
@@ -403,6 +410,16 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
               <Image
                 source={{ uri: photoUri }}
                 resizeMode="cover"
+                onLoad={() => setDrawnPhoto(photoUri)}
+                onError={() => {
+                  setPhotoUri(null);
+                  Toast.show({
+                    type: 'error',
+                    text1: t('share.photoFailed', {
+                      defaultValue: 'Could not load that photo',
+                    }),
+                  });
+                }}
                 style={{
                   position: 'absolute',
                   width: previewWidth,
@@ -414,13 +431,24 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           </View>
         </View>
       ) : (
-        <Text className="text-text-secondary text-center py-16">
-          {loading
-            ? t('share.loading', { defaultValue: 'Loading…' })
-            : t('share.nothing', {
-                defaultValue: 'There is nothing to share yet.',
-              })}
-        </Text>
+        <View className="items-center py-16 gap-3">
+          <Text className="text-text-secondary text-center">
+            {loading
+              ? t('share.loading', { defaultValue: 'Loading…' })
+              : onRetry
+                ? t('share.loadFailed', {
+                    defaultValue: 'Could not load the card.',
+                  })
+                : t('share.nothing', {
+                    defaultValue: 'There is nothing to share yet.',
+                  })}
+          </Text>
+          {onRetry && !loading ? (
+            <Button variant="secondary" className="py-2 px-4" onPress={onRetry}>
+              {t('share.retry', { defaultValue: 'Try again' })}
+            </Button>
+          ) : null}
+        </View>
       )}
 
       {controls}
@@ -466,7 +494,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
               />
             </Pressable>
           ))}
-          <TextInput
+          <FormInput
             testID="share-color-hex"
             value={hexText}
             onChangeText={(next) => {
@@ -488,7 +516,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
             accessibilityLabel={t('activityShare.customColor', {
               defaultValue: 'Custom color hex code',
             })}
-            className="w-24 rounded-lg bg-raised px-3 py-2 text-sm text-text-primary"
+            className="w-28"
           />
         </View>
       ) : null}
@@ -534,7 +562,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
         variant="primary"
         className="py-3.5 items-center mb-2"
         testID="share-image"
-        disabled={!svg || busy}
+        disabled={!svg || busy || photoPending}
         onPress={() =>
           void run(async () => {
             await shareActivityImage(image);
@@ -548,7 +576,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           variant="secondary"
           className="flex-1 py-3 items-center"
           testID="share-save"
-          disabled={!svg || busy}
+          disabled={!svg || busy || photoPending}
           onPress={() => void run(save)}
         >
           {t('share.save', { defaultValue: 'Save to photos' })}
@@ -589,7 +617,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
             variant="secondary"
             className="flex-1 py-3 items-center"
             testID="share-post"
-            disabled={!svg || busy}
+            disabled={!svg || busy || photoPending}
             onPress={() => void run(post)}
           >
             {t('share.postToSocial', { defaultValue: 'Post to Social' })}

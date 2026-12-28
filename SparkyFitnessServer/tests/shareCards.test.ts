@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCardioCard,
   buildMealCard,
+  buildPhotosCard,
   buildProgressCard,
   buildStrengthCard,
   initialShareChoices,
+  isStrengthShareEntry,
   longestLoggingStreak,
+  progressSamples,
   rememberableShareChoices,
   renderShareCardSvg,
   shareCardToText,
@@ -53,6 +56,72 @@ const progressInput = {
 };
 
 describe('share cards', () => {
+  it('counts body weight, assistance and carries on a strength card', () => {
+    const card = buildStrengthCard(
+      {
+        name: 'Session',
+        date: 'today',
+        bodyWeightKg: 80,
+        exercises: [
+          {
+            name: 'Assisted pull-up',
+            modality: 'bodyweight_reps',
+            sets: [{ weight: -30, reps: 5 }],
+          },
+          {
+            name: 'Carry',
+            modality: 'weight_distance',
+            sets: [{ weight: 40, distance: 0.02 }],
+          },
+        ],
+      },
+      context({ sets: true, volume: true })
+    );
+    // 50 kg moved 5 times is 250 kg, 551 lb.
+    expect(shareCardToText(card)).toContain('551');
+    expect(card.rows?.[0]?.value).toContain('-66');
+    expect(card.rows?.[1]?.value).toContain('20 m');
+    expect(
+      isStrengthShareEntry({
+        modality: 'weight_distance',
+        distance: 0.02,
+        sets: [{ weight: 40, distance: 0.02 }],
+      })
+    ).toBe(true);
+    expect(
+      isStrengthShareEntry({
+        modality: 'duration_distance',
+        distance: 5,
+        sets: [{ reps: 1 }],
+      })
+    ).toBe(false);
+  });
+
+  it('keeps a 30 day window to 30 days', () => {
+    const samples = progressSamples(
+      [
+        { date: '2026-11-01', weightKg: 100 },
+        { date: '2026-11-02', weightKg: 99 },
+        { date: '2026-12-01', weightKg: 90 },
+      ],
+      '2026-12-01',
+      '30'
+    );
+    expect(samples.map((s) => s.date)).toEqual(['2026-11-02', '2026-12-01']);
+  });
+
+  it('writes photo captions into the text', () => {
+    const card = buildPhotosCard(
+      {
+        before: { date: '2026-09-01', href: 'data:,a' },
+        after: { date: '2026-12-01', href: 'data:,b' },
+        formatDay: (day) => day,
+      },
+      context({ dates: true })
+    );
+    expect(shareCardToText(card)).toContain('2026-09-01');
+  });
+
   it('leaves private details off the progress card and its text by default', () => {
     const card = buildProgressCard(
       progressInput,
@@ -66,7 +135,11 @@ describe('share cards', () => {
     // 90 kg, the current weight, in pounds.
     expect(everything).not.toContain('198');
     // The change is what is shown: 10 kg is 22 lb.
-    expect(everything).toContain('22');
+    expect(card.hero?.value).toBe('-22 lb');
+    expect(shareCardToText(card)).toContain('-22 lb');
+    expect(
+      renderShareCardSvg(card, { size: 'post', background: 'dark' })
+    ).toContain('-22 lb');
   });
 
   it('shows private details once they are turned on', () => {

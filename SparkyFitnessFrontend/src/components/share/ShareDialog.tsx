@@ -45,6 +45,8 @@ export interface ShareDialogProps {
   /** null while the data loads or when there is nothing to show. */
   build: ((context: ShareContext) => ShareCardModel) | null;
   loading?: boolean;
+  /** Set when a needed request failed: offers to read it again. */
+  onRetry?: () => void;
   fileName: string;
   /** A diary entry Social can attach itself; other cards post the picture. */
   social?: { kind: Parameters<typeof shareLink>[0]; id: string; label: string };
@@ -77,6 +79,7 @@ export function ShareDialog({
   kind,
   build,
   loading,
+  onRetry,
   fileName,
   social,
   text,
@@ -103,6 +106,8 @@ export function ShareDialog({
   const [photo, setPhoto] = useState<string | null>(null);
   const [brand, setBrand] = useState(true);
   const [busy, setBusy] = useState(false);
+  // This dialog has no Radix trigger, so it gives focus back itself.
+  const [opener] = useState(() => document.activeElement);
   const [manualText, setManualText] = useState<string | null>(null);
 
   useEffect(() => {
@@ -271,7 +276,15 @@ export function ShareDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+      <DialogContent
+        className="max-h-[92vh] max-w-3xl overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          if (opener instanceof HTMLElement && opener.isConnected) {
+            event.preventDefault();
+            opener.focus();
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('share.title', 'Share')}</DialogTitle>
           <DialogDescription>
@@ -309,11 +322,25 @@ export function ShareDialog({
                 />
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                {loading
-                  ? t('share.loading', 'Loading…')
-                  : t('share.nothing', 'There is nothing to share yet.')}
-              </p>
+              <div className="flex flex-col items-center gap-3">
+                <p className="text-sm text-muted-foreground">
+                  {loading
+                    ? t('share.loading', 'Loading…')
+                    : onRetry
+                      ? t('share.loadFailed', 'Could not load the card.')
+                      : t('share.nothing', 'There is nothing to share yet.')}
+                </p>
+                {onRetry && !loading ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onRetry}
+                  >
+                    {t('share.retry', 'Try again')}
+                  </Button>
+                ) : null}
+              </div>
             )}
           </div>
           <div className="space-y-4">

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import {
   addDays,
+  bodyWeightOnDay,
   buildCardioCard,
   buildDayCard,
   buildMealCard,
@@ -15,24 +16,34 @@ import {
   buildWeekCard,
   buildYearCard,
   compareDays,
+  isStrengthShareEntry,
   loggingStreakResponseSchema,
   PROGRESS_PERIODS,
+  resolveExerciseModality,
   type ProgressPeriod,
 } from '@workspace/shared';
 import { useAuthedImageSource } from '../../hooks/useAuthedImageSource';
 import { useWorkoutRoute } from '../../hooks/useCardioSessionDetail';
 import { useMobileFeatures } from '../../hooks/useMobileFeatures';
+import { useToday } from '../../hooks/useDeviceClock';
 import { getAppLocale } from '../../localization';
 import { apiFetch } from '../../services/api/apiClient';
-import { fetchDailySummary } from '../../services/api/dailySummaryApi';
 import { fetchMeasurementsRange } from '../../services/api/measurementsApi';
 import {
   listEntries,
   listMedications,
 } from '../../services/api/medicationsApi';
 import { fetchDailyScores } from '../../services/api/reportsApi';
+import {
+  buildDailySummary,
+  loadDailySummaryRawData,
+} from '../../services/dailySummaryService';
 import type { ShareRequest } from '../../types/share';
-import { formatDate, getTodayDate } from '../../utils/dateUtils';
+import {
+  DEFAULT_API_TIMEOUT_MS,
+  fetchWithTimeout,
+} from '../../utils/concurrency';
+import { formatDate } from '../../utils/dateUtils';
 import { workoutShareText } from '../../utils/workoutShareText';
 import ShareCardEditor, { Chips } from './ShareCardEditor';
 import { useShareUnits } from './useShareWords';
@@ -49,7 +60,11 @@ const day = (value: string) => formatDate(value, getAppLocale());
 const positive = (value: unknown): number | null =>
   Number(value) > 0 ? Number(value) : null;
 
-type DaySummary = Awaited<ReturnType<typeof fetchDailySummary>>;
+/** A day as the Diary reads it: offline copy and waiting logs included. */
+const loadDay = async (date: string) =>
+  buildDailySummary(date, await loadDailySummaryRawData(date));
+
+type DaySummary = Awaited<ReturnType<typeof loadDay>>;
 
 const macroTotal = (
   summary: DaySummary,
@@ -60,12 +75,13 @@ const macroTotal = (
       sum +
       (Number(entry[key] ?? 0) * Number(entry.quantity)) /
         (Number(entry.serving_size) || 1),
-    0
+    // Supplements count toward the day, as they do in the Diary.
+    Number(summary.supplementTotals?.[key] ?? 0)
   );
 
 /** The day's logged workouts, without the device's "Active Calories" row. */
 const workoutsOf = (summary: DaySummary) =>
-  summary.exerciseSessions.filter(
+  summary.exerciseEntries.filter(
     (s) =>
       s.type === 'preset' || s.exercise_snapshot?.name !== 'Active Calories'
   );
@@ -84,6 +100,7 @@ const minutesOf = (summary: DaySummary) =>
 
 const useStreak = () =>
   useQuery({
+    gcTime: 0,
     queryKey: ['share', 'logging-streak'],
     queryFn: async () =>
       loggingStreakResponseSchema.parse(
@@ -95,47 +112,82 @@ const useStreak = () =>
       ),
   });
 
+/** The body weight a bodyweight exercise's volume counts on a day. */
+const useShareWeightOnDay = (date: string, today: string, enabled: boolean) =>
+  useQuery({
+    gcTime: 0,
+    queryKey: ['share', 'weight-on-day', date, today],
+    enabled,
+    queryFn: async () =>
+      bodyWeightOnDay(
+        (await fetchMeasurementsRange(FIRST_DAY, today)).map((m) => ({
+          date: m.entry_date.slice(0, 10),
+          weightKg: Number(m.weight),
+        })),
+        date
+      ),
+  });
+
 const StrengthShare: React.FC<Request<'strength'>> = ({ session }) => {
   const { t } = useTranslation();
   const units = useShareUnits();
   const exercises = session.exercises;
   const withHeartRate = exercises.filter((e) => Number(e.avg_heart_rate) > 0);
   const name = session.name ?? '';
+  const today = useToday();
+  const bodyWeight = useShareWeightOnDay(
+    session.entry_date ?? today,
+    today,
+    exercises.some(
+      (e) =>
+        resolveExerciseModality(
+          e.exercise_snapshot?.modality,
+          e.exercise_snapshot?.category
+        ) === 'bodyweight_reps'
+    )
+  );
   return (
     <ShareCardEditor
       kind="strength"
+      loading={bodyWeight.isLoading}
       fileName={name}
       social={{ kind: 'session', id: session.id, label: name }}
-      build={(context) =>
-        buildStrengthCard(
-          {
-            name,
-            date: session.entry_date ? day(session.entry_date) : '',
-            durationMinutes: exercises.reduce(
-              (sum, e) => sum + Number(e.duration_minutes || 0),
-              0
-            ),
-            calories: exercises.reduce(
-              (sum, e) => sum + Number(e.calories_burned || 0),
-              0
-            ),
-            avgHeartRate: withHeartRate.length
-              ? withHeartRate.reduce(
-                  (sum, e) => sum + Number(e.avg_heart_rate),
-                  0
-                ) / withHeartRate.length
-              : null,
-            notes: session.notes,
-            exercises: exercises.map((e) => ({
-              name: e.exercise_snapshot?.name ?? '',
-              modality: e.exercise_snapshot?.modality,
-              category: e.exercise_snapshot?.category,
-              loadConvention: e.exercise_snapshot?.load_convention,
-              sets: e.sets ?? [],
-            })),
-          },
-          context
-        )
+      build={
+        bodyWeight.isLoading
+          ? null
+          : (context) =>
+              buildStrengthCard(
+                {
+                  name,
+                  date: session.entry_date ? day(session.entry_date) : '',
+                  durationMinutes: exercises.reduce(
+                    (sum, e) => sum + Number(e.duration_minutes || 0),
+                    0
+                  ),
+                  calories: exercises.reduce(
+                    (sum, e) => sum + Number(e.calories_burned || 0),
+                    0
+                  ),
+                  avgHeartRate: withHeartRate.length
+                    ? withHeartRate.reduce(
+                        (sum, e) => sum + Number(e.avg_heart_rate),
+                        0
+                      ) / withHeartRate.length
+                    : null,
+                  notes: session.notes,
+                  bodyWeightKg: bodyWeight.data,
+                  exercises: exercises.map((e) => ({
+                    name: e.exercise_snapshot?.name ?? '',
+                    modality: e.exercise_snapshot?.modality,
+                    category: e.exercise_snapshot?.category,
+                    loadConvention: e.exercise_snapshot?.load_convention,
+                    bodyweightPercentage:
+                      e.exercise_snapshot?.bodyweight_percentage,
+                    sets: e.sets ?? [],
+                  })),
+                },
+                context
+              )
       }
       text={(choices) =>
         workoutShareText(
@@ -161,35 +213,53 @@ const ExerciseShare: React.FC<Request<'exercise'>> = ({ entry }) => {
   const name = entry.name ?? snapshot?.name ?? '';
   const date = entry.entry_date ? day(entry.entry_date) : '';
   const social = { kind: 'exercise' as const, id: entry.id, label: name };
-  const lifting =
-    !positive(entry.distance) && (entry.sets?.some((s) => s.reps) ?? false);
+  const lifting = isStrengthShareEntry({
+    modality: snapshot?.modality,
+    category: snapshot?.category,
+    distance: entry.distance,
+    sets: entry.sets,
+  });
+  const today = useToday();
+  const bodyWeight = useShareWeightOnDay(
+    entry.entry_date ?? today,
+    today,
+    lifting &&
+      resolveExerciseModality(snapshot?.modality, snapshot?.category) ===
+        'bodyweight_reps'
+  );
   if (lifting) {
     return (
       <ShareCardEditor
         kind="strength"
         fileName={name}
         social={social}
-        build={(context) =>
-          buildStrengthCard(
-            {
-              name,
-              date,
-              durationMinutes: positive(entry.duration_minutes),
-              calories: positive(entry.calories_burned),
-              avgHeartRate: positive(entry.avg_heart_rate),
-              notes: entry.notes,
-              exercises: [
-                {
-                  name,
-                  modality: snapshot?.modality,
-                  category: snapshot?.category,
-                  loadConvention: snapshot?.load_convention,
-                  sets: entry.sets ?? [],
-                },
-              ],
-            },
-            context
-          )
+        loading={bodyWeight.isLoading}
+        build={
+          bodyWeight.isLoading
+            ? null
+            : (context) =>
+                buildStrengthCard(
+                  {
+                    bodyWeightKg: bodyWeight.data,
+                    name,
+                    date,
+                    durationMinutes: positive(entry.duration_minutes),
+                    calories: positive(entry.calories_burned),
+                    avgHeartRate: positive(entry.avg_heart_rate),
+                    notes: entry.notes,
+                    exercises: [
+                      {
+                        name,
+                        modality: snapshot?.modality,
+                        category: snapshot?.category,
+                        loadConvention: snapshot?.load_convention,
+                        bodyweightPercentage: snapshot?.bodyweight_percentage,
+                        sets: entry.sets ?? [],
+                      },
+                    ],
+                  },
+                  context
+                )
         }
       />
     );
@@ -239,14 +309,17 @@ const MealShare: React.FC<Request<'meal'>> = ({
 
 const DayShare: React.FC<Request<'day'>> = ({ date }) => {
   const summary = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'day', date],
-    queryFn: () => fetchDailySummary(date),
+    queryFn: () => loadDay(date),
   });
   const measurements = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'day-measurements', date],
     queryFn: () => fetchMeasurementsRange(date, date),
   });
   const scores = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'day-scores', date],
     queryFn: () => fetchDailyScores(date),
   });
@@ -255,7 +328,15 @@ const DayShare: React.FC<Request<'day'>> = ({ date }) => {
     <ShareCardEditor
       kind="day"
       fileName={`day-${date}`}
-      loading={summary.isLoading}
+      loading={summary.isLoading || measurements.isLoading}
+      onRetry={
+        summary.isError
+          ? () => {
+              void summary.refetch();
+              void measurements.refetch();
+            }
+          : undefined
+      }
       social={{ kind: 'day', id: date, label: day(date) }}
       build={
         data
@@ -282,16 +363,15 @@ const DayShare: React.FC<Request<'day'>> = ({ date }) => {
 };
 
 const WeekShare: React.FC = () => {
-  const end = getTodayDate();
+  const end = useToday();
   const start = addDays(end, -6);
   const week = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'week', start, end],
     queryFn: async () => {
       const [summaries, measurements] = await Promise.all([
         Promise.all(
-          Array.from({ length: 7 }, (_, i) =>
-            fetchDailySummary(addDays(start, i))
-          )
+          Array.from({ length: 7 }, (_, i) => loadDay(addDays(start, i)))
         ),
         fetchMeasurementsRange(start, end),
       ]);
@@ -311,6 +391,7 @@ const WeekShare: React.FC = () => {
       kind="week"
       fileName={`week-${end}`}
       loading={week.isLoading}
+      onRetry={week.isError ? () => void week.refetch() : undefined}
       build={
         data
           ? (context) =>
@@ -343,6 +424,7 @@ const WeekShare: React.FC = () => {
 };
 
 const StreakShare: React.FC = () => {
+  const today = useToday();
   const streak = useStreak();
   const data = streak.data;
   return (
@@ -350,10 +432,10 @@ const StreakShare: React.FC = () => {
       kind="streak"
       fileName="streak"
       loading={streak.isLoading}
+      onRetry={streak.isError ? () => void streak.refetch() : undefined}
       build={
         data && data.current > 0
-          ? (context) =>
-              buildStreakCard({ date: day(getTodayDate()), ...data }, context)
+          ? (context) => buildStreakCard({ date: day(today), ...data }, context)
           : null
       }
     />
@@ -363,14 +445,16 @@ const StreakShare: React.FC = () => {
 const ProgressShare: React.FC = () => {
   const { t } = useTranslation();
   const { isEnabled } = useMobileFeatures();
-  const today = getTodayDate();
+  const today = useToday();
   const [period, setPeriod] = useState<ProgressPeriod>('all');
   const streak = useStreak();
   const weights = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'weights', today],
     queryFn: () => fetchMeasurementsRange(FIRST_DAY, today),
   });
   const medication = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'medication'],
     enabled: isEnabled('medications'),
     queryFn: async () => {
@@ -404,6 +488,7 @@ const ProgressShare: React.FC = () => {
       kind="progress"
       fileName="progress"
       loading={weights.isLoading}
+      onRetry={weights.isError ? () => void weights.refetch() : undefined}
       hiddenFields={medication.data ? [] : ['medication', 'dose']}
       controls={
         <Chips
@@ -437,12 +522,16 @@ const ProgressShare: React.FC = () => {
 };
 
 const RecordShare: React.FC<Request<'pr'>> = ({ record }) => {
-  const today = getTodayDate();
+  // The body weight as of the day the record was set, never a later one.
   const bodyWeight = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'body-weight', record.achievedAt],
     queryFn: async () => {
-      const rows = await fetchMeasurementsRange(record.achievedAt, today);
-      return Number(rows.find((m) => Number(m.weight) > 0)?.weight) || null;
+      const rows = await fetchMeasurementsRange(FIRST_DAY, record.achievedAt);
+      const latest = rows
+        .filter((m) => Number(m.weight) > 0)
+        .sort((a, b) => compareDays(b.entry_date, a.entry_date))[0];
+      return Number(latest?.weight) || null;
     },
   });
   return (
@@ -480,16 +569,19 @@ const PhotosShare: React.FC<Request<'photos'>> = ({ before, after }) => {
     '/api/measurements/check-in-photos/file/'
   );
   const pictures = useQuery({
+    gcTime: 0,
     queryKey: ['share', 'photos', before.id, after.id],
     enabled: isReady,
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       Promise.all(
         [before, after].map(async (photo) => {
           const source = getPhotoSource(photo.id);
           if (!source) throw new Error('Photo is not available');
-          const response = await fetch(source.uri, {
-            headers: source.headers,
-          });
+          const response = await fetchWithTimeout(
+            source.uri,
+            { headers: source.headers, signal },
+            DEFAULT_API_TIMEOUT_MS
+          );
           if (!response.ok) throw new Error('Could not read the photo');
           return readAsDataUrl(await response.blob());
         })
@@ -500,6 +592,7 @@ const PhotosShare: React.FC<Request<'photos'>> = ({ before, after }) => {
       kind="photos"
       fileName="before-after"
       loading={pictures.isLoading}
+      onRetry={pictures.isError ? () => void pictures.refetch() : undefined}
       build={
         pictures.data
           ? (context) =>

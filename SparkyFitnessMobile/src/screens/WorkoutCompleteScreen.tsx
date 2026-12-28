@@ -381,7 +381,7 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
             weightUnit={weightUnit}
           />
 
-          <ShareRow request={{ kind: 'strength', session }} />
+          <ShareRow request={{ kind: 'strength', session: sessionForDetail }} />
 
           <WorkoutFeedbackCard
             presetEntryId={session.id}

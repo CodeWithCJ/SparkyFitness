@@ -9,6 +9,7 @@ export function shareCardToText(model: ShareCardModel): string {
       : '',
     ...(model.stats ?? []).map((s) => `${s.label}: ${s.value}`),
     ...(model.rows ?? []).map((r) => `${r.label}: ${r.value}`),
+    ...(model.images ?? []).map((i) => i.caption ?? ''),
     model.note ?? '',
   ];
   return lines.filter(Boolean).join('\n');

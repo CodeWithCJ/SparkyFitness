@@ -28,6 +28,7 @@ import { SPORT_DETAIL_LATERAL_SQL } from './activityDetailsRepository.js';
 import {
   effectiveLinkSql,
   supersededSetsSql,
+  workoutSessionKeySql,
   isLinkLoggedEntry,
 } from '../utils/exerciseLoadSql.js';
 import {
@@ -653,6 +654,7 @@ async function getExerciseEntries(
          ee.modality AS exercise_modality,
          ee.load_convention AS exercise_load_convention,
          ee.bodyweight_percentage::float8 AS exercise_bodyweight_percentage,
+         ${workoutSessionKeySql('ee')} AS workout_key,
          COALESCE(epe.workout_format, 'standard') AS workout_format,
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)

@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ShareCardWords, ShareUnits } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { getEnergyUnitString } from '@/utils/nutritionCalculations';
 
 /** The words on a card, from the web translations. */
 export function useShareWords(): ShareCardWords {
@@ -82,7 +81,7 @@ export function useShareUnits(): ShareUnits {
   return {
     weight: weightUnit === 'kg' ? 'kg' : 'lbs',
     distance: distanceUnit === 'miles' ? 'miles' : 'km',
-    energy: getEnergyUnitString(energyUnit) === 'kJ' ? 'kJ' : 'kcal',
+    energy: energyUnit === 'kJ' ? 'kJ' : 'kcal',
     locale: i18n.language,
   };
 }
