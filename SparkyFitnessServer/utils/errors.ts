@@ -5,6 +5,15 @@ export class ValidationError extends Error {
   }
 }
 
+export class DiarySelectionChangedError extends Error {
+  readonly statusCode = 409;
+
+  constructor() {
+    super('One or more selected entries changed. Refresh the diary.');
+    this.name = 'DiarySelectionChangedError';
+  }
+}
+
 /** A custom category with this name already exists for the user. */
 export class CustomCategoryExistsError extends Error {
   constructor(name: string) {

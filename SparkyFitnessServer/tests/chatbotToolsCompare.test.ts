@@ -7,12 +7,14 @@ import {
 } from '@workspace/shared';
 import { buildCompareTools } from '../ai/tools/compareTools.js';
 import compareService from '../services/compareService.js';
+import medicationRepository from '../models/medicationRepository.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
 
 vi.mock('../services/compareService.js', () => ({
   default: {
     getCompare: vi.fn(),
     getCompareSince: vi.fn(),
+    getCompareSinceMedication: vi.fn(),
   },
 }));
 vi.mock('../config/logging.js', () => ({
@@ -680,7 +682,7 @@ describe('sparky_compare_metrics list_metrics', () => {
       '- meditationSessions7d: Meditation sessions (7 days) (meditation, sessions, read over the 7 days ending each day, day only)'
     );
     expect(result).toContain('- meditated: Meditated (meditation, yes or no)');
-    expect(result.match(/^- \w+: /gm)).toHaveLength(25);
+    expect(result.match(/^- \w+: /gm)).toHaveLength(28);
   });
 
   it('is what an empty call gets', async () => {
@@ -922,5 +924,82 @@ describe('sparky_compare_metrics fields from another action', () => {
       'user-1',
       expect.objectContaining({ mode: 'day', start: '2026-07-25' })
     );
+  });
+});
+
+describe('sparky_compare_metrics since_medication', () => {
+  const MED = '11111111-1111-4111-8111-111111111111';
+  const answer = {
+    mode: 'sinceMedication',
+    medication: {
+      id: MED,
+      name: 'Lisinopril',
+      marks: [
+        { date: '2026-06-01', kind: 'start', dose: '10 mg' },
+        { date: '2026-08-01', kind: 'change', dose: '20 mg' },
+      ],
+    },
+    outcome: { key: 'systolic', values: {} },
+    result: {
+      status: 'ok',
+      start: '2026-06-01',
+      suggestedStart: '2026-06-01',
+      line: 150,
+      before: {
+        from: '2026-03-01',
+        to: '2026-05-31',
+        days: 92,
+        valueDays: 60,
+        mean: 148.2,
+      },
+      since: {
+        from: '2026-06-01',
+        to: '2026-08-31',
+        days: 92,
+        valueDays: 62,
+        mean: 131.4,
+      },
+      diff: -16.8,
+      low: -20,
+      high: -13,
+      p: 0.0001,
+      changed: true,
+      alreadyChanging: false,
+    },
+  };
+  const ask = vi.mocked(compareService.getCompareSinceMedication);
+  const run = (args: Record<string, unknown>) =>
+    buildCompareTools('user-1', 'UTC').sparky_compare_metrics.execute!(
+      args as never,
+      opts
+    ) as Promise<string>;
+
+  it('answers without claiming the medication caused it', async () => {
+    ask.mockResolvedValue(answer as never);
+    const text = await run({
+      action: 'since_medication',
+      medication: MED,
+      b: 'systolic',
+    });
+    expect(ask).toHaveBeenCalledWith('user-1', {
+      mode: 'sinceMedication',
+      medicationId: MED,
+      b: 'systolic',
+    });
+    expect(text).toContain('started 2026-06-01 (10 mg)');
+    expect(text).toContain('also include dose changed 2026-08-01 (20 mg)');
+    expect(text).toContain('-16.8 mmHg');
+    expect(text).toContain('not that Lisinopril caused it');
+    expect(text).toContain('Never suggest starting, stopping or changing');
+  });
+
+  it('says when no medication has that name', async () => {
+    vi.spyOn(medicationRepository, 'listMedications').mockResolvedValue([]);
+    const text = await run({
+      action: 'since_medication',
+      medication: 'Nothing',
+      b: 'systolic',
+    });
+    expect(text).toContain("No medication is called 'Nothing'");
   });
 });

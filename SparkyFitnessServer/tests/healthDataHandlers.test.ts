@@ -725,12 +725,19 @@ describe('bmrHandler.handleBatch', () => {
   });
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-04T12:00:00Z'));
+    vi.clearAllMocks();
     vi.mocked(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).mockResolvedValue([{ id: 'row-1' } as never]);
   });
 
-  it('accepts valid numeric values within 300 to 10000 kcal', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('accepts a valid numeric BMR in kcal', async () => {
     const outcomes = await bmrHandler.handleBatch!(
       [prepared({ type: 'bmr', value: '1650' })],
       ctx
@@ -738,6 +745,35 @@ describe('bmrHandler.handleBatch', () => {
 
     expect(outcomes[0].status).toBe('success');
   });
+
+  // Each spelling must work on its own. A canonical bmr entry in the
+  // same batch would already have triggered the timezone lookup.
+  it.each(['resting_energy', 'BasalMetabolicRate', 'basal_metabolic_rate'])(
+    'skips current-day Garmin %s while accepting instantaneous rates',
+    async (type) => {
+      const today = todayInZone('UTC');
+      const outcomes = await bmrHandler.handleBatch!(
+        [
+          prepared({ type, value: '1050', source: 'Garmin' }, today),
+          prepared({ type, value: '1650', source: 'Health Connect' }, today),
+        ],
+        ctx
+      );
+      expect(outcomes.map((outcome) => outcome.status)).toEqual([
+        'skipped',
+        'success',
+      ]);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledExactlyOnceWith(ctx.userId, ctx.actingUserId, [
+        {
+          entryDate: today,
+          measurements: { bmr: 1650 },
+          source: 'Health Connect',
+        },
+      ]);
+    }
+  );
 
   it('refuses an in-progress day only for sources that accumulate', async () => {
     // Garmin's bmrKilocalories is a running daily total, so a value read before

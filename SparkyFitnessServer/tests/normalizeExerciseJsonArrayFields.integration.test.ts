@@ -17,7 +17,7 @@
  * isn't a safe enough gate. The database name must also look disposable
  * (contain "test", matching CI's sparky_test) before this runs at all, so a
  * developer's local `.env` pointed at their normal working database can
- * never have this silently rewrite real exercise data via `pnpm test`.
+ * never have this silently rewrite real exercise data via `pnpm run test:db`.
  */
 import fs from 'fs';
 import path from 'path';
@@ -50,7 +50,7 @@ async function dbReachable(): Promise<boolean> {
   // test executes the real migration SQL, which runs unscoped UPDATEs across
   // every matching row in exercises/exercise_entries — by design, since it's
   // a real backfill, not a test fixture. A reachability probe alone isn't
-  // enough of a gate: a developer's local `.env` commonly points `pnpm test`
+  // enough of a gate: a developer's local `.env` commonly points `pnpm run test:db`
   // at their normal working database. Require the database to be clearly
   // disposable (CI's is named sparky_test) before ever running it, as an
   // explicit opt-in — a developer has to deliberately point at a database

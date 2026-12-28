@@ -10,6 +10,7 @@ const stored = (
   extra: {
     distance_meters?: number | null;
     avg_heart_rate?: number | null;
+    lap_type?: string | null;
   } = {}
 ) => ({
   lap_index: lapIndex,
@@ -36,6 +37,19 @@ describe('lapRows', () => {
       endMs: START + 1_208_000,
     });
     expect(rows[1]?.avgHeartRate).toBeCloseTo((160 * 600 + 120 * 8) / 608);
+  });
+
+  it('keeps a short lap of another kind as its own step', () => {
+    const rows = lapRows([
+      stored(1, 0, 600, { lap_type: 'warmup' }),
+      stored(2, 600, 610, { lap_type: 'active' }),
+      stored(3, 610, 1210, { lap_type: 'cooldown' }),
+    ]);
+    expect(rows.map((row) => row.lapType)).toEqual([
+      'warmup',
+      'active',
+      'cooldown',
+    ]);
   });
 
   it('shows no table when folding leaves a single lap', () => {

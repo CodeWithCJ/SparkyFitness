@@ -23,11 +23,18 @@ public class ArFoodCameraModule: Module {
       return arFoodCameraSupported
     }
 
-    // Grabs the latest AR frame from the mounted camera view. Runs on the main
+    // Takes and measures a photo with the mounted camera view. Runs on the main
     // queue because reading the session and measuring the plane must be
     // serialized with the view's own ARKit callbacks.
-    AsyncFunction("capture") { () -> [String: Any?] in
-      return try ArFoodCameraView.captureActiveView()
+    AsyncFunction("capture") { (promise: Promise) in
+      ArFoodCameraView.captureActiveView { result in
+        switch result {
+        case .success(let photo):
+          promise.resolve(photo)
+        case .failure(let error):
+          promise.reject("ERR_AR_CAPTURE", String(describing: error))
+        }
+      }
     }.runOnQueue(.main)
 
     View(ArFoodCameraView.self) {

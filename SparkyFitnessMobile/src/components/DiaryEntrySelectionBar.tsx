@@ -13,6 +13,7 @@ interface DiaryEntrySelectionBarProps {
   cancelSelection: () => void;
   confirmDelete: () => void;
   openMove: () => void;
+  openCopy: () => void;
   openSetTime?: () => void;
 }
 
@@ -24,6 +25,7 @@ export function createDiaryEntrySelectionHeader(
     cancelSelection,
     confirmDelete,
     openMove,
+    openCopy,
     openSetTime,
   }: DiaryEntrySelectionBarProps
 ) {
@@ -41,6 +43,15 @@ export function createDiaryEntrySelectionHeader(
       disabled: isPending,
     },
     right: [
+      {
+        kind: 'icon',
+        sfSymbol: 'doc.on.doc',
+        ionicon: 'copy-outline',
+        accessibilityLabel: t('copyMeal.copy', { defaultValue: 'Copy' }),
+        identifier: 'diary-selection-copy',
+        onPress: () => openCopy(),
+        disabled,
+      },
       ...(openSetTime
         ? [
             {
@@ -87,7 +98,7 @@ export default function DiaryEntrySelectionBar(
   const { title, left, right } = createDiaryEntrySelectionHeader(t, props);
   return (
     <View style={{ paddingTop: insets.top }}>
-      <View className="flex-row items-center gap-2 border-b border-border px-3 py-2">
+      <View className="flex-row flex-wrap items-center gap-1 border-b border-border px-2 py-2">
         <Pressable
           className="h-11 w-11 items-center justify-center"
           accessibilityRole="button"
@@ -97,13 +108,16 @@ export default function DiaryEntrySelectionBar(
         >
           <Icon name="close" color={textColor} size={24} />
         </Pressable>
-        <Text className="flex-1 text-sm font-semibold text-text-primary">
+        <Text className="mr-auto text-sm font-semibold text-text-primary">
           {title}
         </Text>
         {right.map((action) => (
           <Button
             key={action.identifier}
-            variant="ghost"
+            variant="header"
+            className="px-1 min-w-11 min-h-11"
+            accessibilityRole="button"
+            accessibilityLabel={action.accessibilityLabel}
             onPress={action.onPress}
             disabled={action.disabled}
           >

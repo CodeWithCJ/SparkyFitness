@@ -22,6 +22,7 @@ const mockUseRows = jest.fn();
 
 jest.mock('../../src/hooks/useCustomReports', () => ({
   useCustomReportList: () => mockList,
+  useCustomReportMedicationMarks: () => [],
   useCustomReportRows: (...args: unknown[]) => {
     mockUseRows(...args);
     return {

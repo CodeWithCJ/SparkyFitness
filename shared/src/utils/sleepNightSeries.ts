@@ -134,3 +134,21 @@ export function downsampleSeries(
       v: Math.round((b.vSum / b.n) * 10) / 10,
     }));
 }
+
+/**
+ * The parts of these restless spans inside a night's stage window, in epoch ms.
+ * Editing a night keeps its stored spans, so some can fall outside its stages;
+ * those, and spans that do not end after they start, are left out.
+ */
+export function restlessSpansInWindow(
+  spans: readonly { t: string; end: string }[] | null | undefined,
+  windowStartMs: number,
+  windowEndMs: number
+): { startMs: number; endMs: number }[] {
+  return (spans ?? []).flatMap((span) => {
+    const startMs = Math.max(Date.parse(span.t), windowStartMs);
+    const endMs = Math.min(Date.parse(span.end), windowEndMs);
+    // Also false when either date does not parse.
+    return endMs > startMs ? [{ startMs, endMs }] : [];
+  });
+}

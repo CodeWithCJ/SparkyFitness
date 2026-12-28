@@ -318,7 +318,8 @@ async function getActiveAiServiceSetting(
 // See models/chatRepository getActiveAiServiceSetting for the text counterpart.
 async function getActiveVisionAiServiceSetting(accountUserId: string) {
   const userId = signedInUserIdOr(accountUserId);
-  const client = await getClient(userId); // User-specific operation
+  let client = await getClient(userId); // User-specific operation
+  let isHeld = true;
   try {
     // Read both pointers up front: step 1 needs the vision pointer, and step 3
     // compares active_ai_service_id against the resolved base to tell a
@@ -352,6 +353,10 @@ async function getActiveVisionAiServiceSetting(accountUserId: string) {
     }
 
     // 2. No usable vision override → the text/default service is the baseline.
+    //    It takes its own client, so this one goes back first: holding both
+    //    could empty the pool with every request waiting for its second.
+    client.release();
+    isHeld = false;
     const base = await getActiveAiServiceSetting(userId);
     if (!base) return null;
 
@@ -367,6 +372,8 @@ async function getActiveVisionAiServiceSetting(accountUserId: string) {
     //    role) to avoid the system-client read in globalSettingsRepository that
     //    logs every field.
     if (base.source === 'global' && prefs?.active_ai_service_id !== base.id) {
+      client = await getClient(userId);
+      isHeld = true;
       const globalResult = await client.query(
         'SELECT default_vision_ai_service_id FROM global_settings WHERE id = 1',
         []
@@ -394,7 +401,7 @@ async function getActiveVisionAiServiceSetting(accountUserId: string) {
     // 4. Otherwise reuse the text service for vision.
     return base;
   } finally {
-    client.release();
+    if (isHeld) client.release();
   }
 }
 async function clearOldChatHistory(userId: string) {

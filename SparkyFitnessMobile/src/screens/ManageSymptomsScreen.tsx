@@ -4,17 +4,18 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import { useSymptomActions, useSymptomDefinitions } from '../hooks/useSymptoms';
 import {
-  BUILT_IN_SYMPTOM_DEFINITIONS,
   buildSymptomChoices,
   definitionBodyFromChoice,
-  sortSymptomChoices,
   type SymptomChoice,
 } from '@workspace/shared';
+import { useAppLocale } from '../localization';
 import {
   getBuiltInSymptomLabels,
   getSymptomCategoryLabel,
+  getSymptomNameLabel,
   getSymptomScaleLabel,
-  translateBuiltInSymptomLabel,
+  isBuiltInSymptom,
+  sortBySymptomLabel,
 } from '../utils/symptomLabels';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../types/navigation';
@@ -23,17 +24,24 @@ type Props = NativeStackScreenProps<RootStackParamList, 'ManageSymptoms'>;
 
 export default function ManageSymptomsScreen({ navigation }: Props) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const builtInLabels = getBuiltInSymptomLabels(t);
   const { definitions, isLoaded } = useSymptomDefinitions();
   const { saveDefinition, updateDefinition } = useSymptomActions();
-  const builtInNames = new Set(BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => d.name));
-  const choices = sortSymptomChoices(buildSymptomChoices(definitions));
-  const hidden = definitions.filter((d) => d.is_archived);
 
   const labelFor = (c: { name: string; displayName: string }) =>
-    builtInNames.has(c.name)
-      ? translateBuiltInSymptomLabel(builtInLabels, c.displayName)
-      : c.displayName;
+    getSymptomNameLabel(builtInLabels, c.name, c.displayName);
+  const choices = sortBySymptomLabel(
+    buildSymptomChoices(definitions),
+    labelFor,
+    locale,
+    (c) => c.isPinned
+  );
+  const hidden = sortBySymptomLabel(
+    definitions.filter((d) => d.is_archived),
+    (d) => getSymptomNameLabel(builtInLabels, d.name, d.display_name || d.name),
+    locale
+  );
 
   const hide = (c: SymptomChoice) =>
     c.definitionId
@@ -71,7 +79,7 @@ export default function ManageSymptomsScreen({ navigation }: Props) {
           </Text>
           {choices.map((c) => {
             const name = labelFor(c);
-            const builtIn = builtInNames.has(c.name);
+            const builtIn = isBuiltInSymptom(c.name);
             return (
               <View
                 key={c.name}

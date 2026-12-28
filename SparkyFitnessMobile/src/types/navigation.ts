@@ -154,6 +154,7 @@ export type RootStackParamList = {
   FuelingPlan: undefined;
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
+  RunnerRoutines: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
@@ -735,6 +736,8 @@ export type FoodPhotoFlowParamList = {
     initialWeightUnit?: 'g' | 'oz';
     /** ARKit table-plane scale measured when the photo was captured (#3131). */
     scaleContext?: FoodPhotoScaleContext;
+    /** Taken with the AR camera, but the table could not be measured. */
+    scaleMissing?: boolean;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };

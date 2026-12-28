@@ -11,6 +11,7 @@ import {
   deriveExerciseModality,
   isHealthActivityType,
   loadConventionForModality,
+  type ExerciseDistanceUnit,
   type ExerciseLoadConvention,
   type ExerciseModality,
 } from '@workspace/shared';
@@ -37,6 +38,8 @@ export function useAddCustomExerciseForm(
     useState(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
   const [newExerciseLoadConvention, setNewExerciseLoadConvention] =
     useState<ExerciseLoadConvention>('total');
+  const [newExerciseDistanceUnit, setNewExerciseDistanceUnit] =
+    useState<ExerciseDistanceUnit | null>(null);
   const [newExerciseBodyweightPercentage, setNewExerciseBodyweightPercentage] =
     useState<number>(100);
   const [newExerciseCalories, setNewExerciseCalories] = useState(300);
@@ -75,6 +78,7 @@ export function useAddCustomExerciseForm(
     setPinnedModality(null);
     setNewExerciseHealthActivityType(AUTOMATIC_HEALTH_ACTIVITY_TYPE);
     setNewExerciseLoadConvention('total');
+    setNewExerciseDistanceUnit(null);
     setNewExerciseBodyweightPercentage(100);
     setNewExerciseCalories(300);
     setManualCaloriesPerHour(undefined);
@@ -109,6 +113,7 @@ export function useAddCustomExerciseForm(
           newExerciseLoadConvention,
           newExerciseModality
         ),
+        distance_unit: newExerciseDistanceUnit,
         bodyweight_percentage: newExerciseBodyweightPercentage,
         calories_per_hour:
           manualCaloriesPerHour !== undefined
@@ -228,6 +233,8 @@ export function useAddCustomExerciseForm(
     setNewExerciseHealthActivityType,
     newExerciseLoadConvention,
     setNewExerciseLoadConvention,
+    newExerciseDistanceUnit,
+    setNewExerciseDistanceUnit,
     newExerciseBodyweightPercentage,
     setNewExerciseBodyweightPercentage,
     newExerciseCalories,

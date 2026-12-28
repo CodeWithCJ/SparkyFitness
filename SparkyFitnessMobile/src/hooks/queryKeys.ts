@@ -1,5 +1,6 @@
 import type {
   CompareParams,
+  CompareSinceMedicationParams,
   CompareSinceParams,
 } from '../services/api/compareApi';
 
@@ -224,6 +225,7 @@ export const waterIntakeRangeQueryKey = (startDate: string, endDate: string) =>
 export const sleepRangeQueryKeyRoot = ['sleepRange'] as const;
 /** Tonight's sleep need; it moves with both synced sleep and logged workouts. */
 export const sleepNeedQueryKey = ['sleepNeed'] as const;
+export const bedtimeQueryKey = ['bedtime'] as const;
 export const sleepRangeQueryKey = (startDate: string, endDate: string) =>
   [...sleepRangeQueryKeyRoot, startDate, endDate] as const;
 
@@ -416,6 +418,11 @@ export const workoutSessionQueryKey = (sessionId: string) =>
 
 export const workoutPresetsQueryKey = ['workoutPresets'] as const;
 
+/** Under the preset keys, so changing a preset refreshes it. */
+export const runnerRoutinesQueryKey = [
+  'workoutPresets',
+  'runnerRoutines',
+] as const;
 export const workoutPresetSearchQueryKey = (searchTerm: string) =>
   ['workoutPresetSearch', searchTerm] as const;
 
@@ -623,6 +630,9 @@ export const medicationEntriesQueryKey = (opts?: {
   toDate?: string;
   medicationId?: string;
 }) => ['medications', 'entries', opts ?? {}] as const;
+/** One medication's whole dose history, read from the server for chart marks. */
+export const medicationDoseHistoryQueryKey = (medicationId: string) =>
+  ['medications', 'entries', 'history', medicationId] as const;
 /** Prefix matching every per-filter entries query, for wide reconciliation. */
 export const medicationEntriesRootQueryKey = [
   'medications',
@@ -693,6 +703,19 @@ export const compareQueryKey = (p: CompareParams) =>
 export const compareSinceQueryKey = (p: CompareSinceParams) =>
   ['compare', 'since', p.a, p.b, p.habitStart, p.line] as const;
 
+/** The same around a day a medication started, changed dose or stopped. */
+export const compareSinceMedicationQueryKey = (
+  p: CompareSinceMedicationParams
+) =>
+  [
+    'compare',
+    'sinceMedication',
+    p.medicationId,
+    p.b,
+    p.habitStart,
+    p.line,
+  ] as const;
+
 export const glucoseSamplesQueryKeyRoot = ['glucoseSamples'] as const;
 export const glucoseContextQueryKeyRoot = ['glucoseContext'] as const;
 
@@ -721,3 +744,8 @@ export const shoppingListQueryKey = ['shoppingList'] as const;
 
 export const yearInReviewQueryKey = (year: number) =>
   ['yearInReview', year] as const;
+
+/** The dated meal planner, one key per range asked for. */
+export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
+export const mealPlannerQueryKey = (start: string, end: string) =>
+  [...mealPlannerQueryKeyRoot, start, end] as const;

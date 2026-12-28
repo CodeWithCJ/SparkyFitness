@@ -2,15 +2,17 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   buildCustomReportRows,
+  customReportCategoriesUsed,
   customReportMetricsUsed,
-  customReportUnitLabel,
   daysBetween,
   EXPENDITURE_RANGE_MAX_DAYS,
   type CustomReportResponse,
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { customReportUnitsById } from './customReportLabels';
 import { useCustomReportData } from '@/hooks/Reports/useCustomReports';
+import { useCustomReportMedicationMarks } from '@/hooks/Reports/useCustomReportMedicationMarks';
 import { CustomReportChart } from './CustomReportChart';
 import { seriesColor } from './customReportPalette';
 
@@ -18,16 +20,19 @@ interface CustomReportWidgetProps {
   report: CustomReportResponse;
   startDate: string;
   endDate: string;
+  /** Controls beside the name, such as the Diary's day switch. */
+  actions?: React.ReactNode;
 }
 
 /**
  * Compact view of a saved custom report for embedding inside other Report tabs'
- * WidgetGrid layouts (Nutrition, Measurements) without duplicating the full-tab controls.
+ * WidgetGrid layouts (Nutrition, Measurements) and the Diary without duplicating the full-tab controls.
  */
 export function CustomReportWidget({
   report,
   startDate,
   endDate,
+  actions,
 }: CustomReportWidgetProps) {
   const { t } = useTranslation();
   const { energyUnit, weightUnit, firstDayOfWeek } = usePreferences();
@@ -37,6 +42,10 @@ export function CustomReportWidget({
     () => customReportMetricsUsed(config),
     [config]
   );
+  const categories = React.useMemo(
+    () => customReportCategoriesUsed(config),
+    [config]
+  );
 
   const rangeTooLong =
     daysBetween(startDate, endDate) + 1 > EXPENDITURE_RANGE_MAX_DAYS;
@@ -44,7 +53,14 @@ export function CustomReportWidget({
     metrics,
     startDate,
     endDate,
-    !rangeTooLong
+    !rangeTooLong,
+    categories
+  );
+
+  const medicationMarks = useCustomReportMedicationMarks(
+    config,
+    startDate,
+    endDate
   );
 
   const units = React.useMemo(
@@ -61,33 +77,24 @@ export function CustomReportWidget({
         ? buildCustomReportRows(config, data.metrics, {
             firstDayOfWeek,
             units,
+            categories: data.categories,
           })
         : [],
     [data, config, firstDayOfWeek, units]
   );
 
-  const unitById = React.useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const series of config.series) {
-      if (series.source.kind !== 'metric') {
-        out[series.id] = '';
-        continue;
-      }
-      const unit = customReportUnitLabel(
-        series.source.metric,
-        units,
-        config.bucket
-      );
-      out[series.id] =
-        unit === 'days' ? t('reports.custom.daysUnit', 'days') : unit;
-    }
-    return out;
-  }, [config.series, config.bucket, units, t]);
+  const unitById = React.useMemo(
+    () => customReportUnitsById(config, units, data?.categories, t),
+    [config, units, data, t]
+  );
 
   return (
     <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">{report.name}</CardTitle>
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
+        <CardTitle className="min-w-0 break-words text-base">
+          {report.name}
+        </CardTitle>
+        {actions}
       </CardHeader>
       <CardContent className="space-y-3">
         {rangeTooLong ? (
@@ -139,6 +146,7 @@ export function CustomReportWidget({
               config={config}
               rows={rows}
               unitById={unitById}
+              medicationMarks={medicationMarks}
             />
           </>
         )}

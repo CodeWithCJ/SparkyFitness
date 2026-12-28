@@ -20,18 +20,18 @@ type CopyResponse = express.Response<unknown, { mealCopy: MealCopyRequest }>;
  *     tags: [Food Entries]
  *     responses:
  *       200:
- *         description: Atomic meal copies are supported
+ *         description: Atomic meal copies are supported. The entries flag enables individual diary rows.
  */
 router.get('/capabilities', requireDiary, (_req, res) => {
-  res.json({ atomic: true });
+  res.json({ atomic: true, entries: true });
 });
 
 /**
  * @swagger
  * /v2/meal-copies:
  *   post:
- *     summary: Copy one meal to up to 31 dates, selected meals, or a whole day
- *     description: Use a new UUID for a new serving. Retry the original selection with its original UUID. Counts are destination meals.
+ *     summary: Copy selected diary rows, one meal to up to 31 dates, selected meals, or a whole day
+ *     description: Use a new UUID for a new serving. Retry the original selection with its original UUID. Counts are selected rows for entries, destination meals otherwise.
  *     tags: [Food Entries]
  *     requestBody:
  *       required: true
@@ -46,11 +46,12 @@ router.get('/capabilities', requireDiary, (_req, res) => {
  *                 type: string
  *                 format: uuid
  *                 description: Diary owner shown when the copy was started. Keep this ID on retries.
- *               kind: { type: string, enum: [meal, day] }
+ *               kind: { type: string, enum: [meal, day, entries] }
  *               sourceDate: { type: string, format: date }
  *             oneOf:
  *               - required: [sourceMealTypeId, targetMealTypeId, targetDates]
  *                 properties:
+ *                   kind: { type: string, enum: [meal] }
  *                   sourceMealTypeId: { type: string, format: uuid }
  *                   targetMealTypeId: { type: string, format: uuid }
  *                   targetDates: { type: array, minItems: 1, maxItems: 31, uniqueItems: true, items: {type: string, format: date} }
@@ -58,8 +59,19 @@ router.get('/capabilities', requireDiary, (_req, res) => {
  *                   copyTimezone: { type: string, description: Device time zone for current time }
  *               - required: [targetDate]
  *                 properties:
+ *                   kind: { type: string, enum: [day] }
  *                   targetDate: { type: string, format: date }
  *                   mealTypeIds: { type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {type: string, format: uuid}, description: Omit to copy the whole day }
+ *               - required: [targetDate, targetMealTypeId]
+ *                 description: Select at least one standalone food or complete logged meal.
+ *                 properties:
+ *                   kind: { type: string, enum: [entries] }
+ *                   targetDate: { type: string, format: date }
+ *                   targetMealTypeId: { type: string, format: uuid }
+ *                   foodEntryIds: { type: array, items: {type: string, format: uuid} }
+ *                   loggedMealIds: { type: array, items: {type: string, format: uuid} }
+ *                   useCurrentTime: { type: boolean, default: false }
+ *                   copyTimezone: { type: string, description: Device time zone for current time }
  *     responses:
  *       201:
  *         description: Committed. Returns copied and skippedEmpty counts and replayed false.
@@ -70,7 +82,7 @@ router.get('/capabilities', requireDiary, (_req, res) => {
  *       403:
  *         description: Diary access denied
  *       409:
- *         description: The active diary changed (DIARY_OWNER_CHANGED) or the UUID was used for another request.
+ *         description: The active diary changed (DIARY_OWNER_CHANGED) or the selection changed or the UUID was used for another request.
  */
 router.post(
   '/',

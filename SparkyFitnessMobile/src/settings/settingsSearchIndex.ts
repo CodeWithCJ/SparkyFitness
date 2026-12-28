@@ -684,6 +684,20 @@ export function buildSettingsSearchIndex(
       route: 'NotificationSettings',
       settingId: a.alerts ? 'moodReminders' : 'allowNotifications',
     },
+    {
+      id: 'bedtimeReminder',
+      title: t('notificationSettings.bedtimeReminder', {
+        defaultValue: 'Bedtime reminder',
+      }),
+      path: t('settings.notifications.title', {
+        defaultValue: 'Notifications',
+      }),
+      keywords: t('settings.search.keywords.bedtimeReminder', {
+        defaultValue: 'sleep, wind down, bedtime',
+      }),
+      route: 'NotificationSettings',
+      settingId: a.alerts ? 'bedtimeReminder' : 'allowNotifications',
+    },
     a.isOn('oralCare') && {
       id: 'brushingReminders',
       title: t('notificationSettings.oralCareReminders', {

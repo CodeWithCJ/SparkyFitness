@@ -13,7 +13,11 @@ import {
 import { toLocalDateString } from '../../utils/dateUtils';
 import { BODY_CLIENT_RECORD_PREFIX } from '../shared/bodyWriteback';
 import { VO2_CLIENT_RECORD_PREFIX } from '../shared/vo2Writeback';
-import type { MindfulnessSessionType } from '@workspace/shared';
+import {
+  instantToDayWithOffset,
+  isDayString,
+  type MindfulnessSessionType,
+} from '@workspace/shared';
 import {
   BLOOD_GLUCOSE_MG_DL_PER_MMOL_L,
   createBloodPressureTransformer,
@@ -124,7 +128,7 @@ const extractDate = (
 
 /**
  * Extract UTC offset from Health Connect zone offset fields.
- * Most Health Connect records carry startZoneOffset/endZoneOffset as { totalSeconds: number }.
+ * Instantaneous records use zoneOffset. Intervals carry startZoneOffset/endZoneOffset.
  * Defaults to startZoneOffset; direct transformers (e.g., SleepSession) can override
  * to use endZoneOffset for wake-based day derivation.
  */
@@ -132,6 +136,16 @@ export const extractTimezoneMetadata = (
   rec: Record<string, unknown>,
   preferEnd = false
 ): RecordTimezoneMetadata => {
+  const instantOffset = (
+    rec.zoneOffset as { totalSeconds?: number } | undefined
+  )?.totalSeconds;
+  if (
+    rec.time &&
+    typeof instantOffset === 'number' &&
+    Number.isFinite(instantOffset)
+  ) {
+    return { record_utc_offset_minutes: Math.round(instantOffset / 60) };
+  }
   const preferred = preferEnd ? 'endZoneOffset' : 'startZoneOffset';
   const fallback = preferEnd ? 'startZoneOffset' : 'endZoneOffset';
 
@@ -1118,14 +1132,46 @@ VALUE_TRANSFORMERS['TotalCaloriesBurned'] = createCalorieTransformer(
   'TotalCalories'
 );
 
-// Body write-back's own records are never imported (see isOwnWrittenBodyRecord).
-(['Weight', 'BodyFat', 'Height', 'BoneMass', 'BodyWaterMass'] as const).forEach(
-  (type) => {
-    const base = VALUE_TRANSFORMERS[type];
-    VALUE_TRANSFORMERS[type] = (rec, metricConfig, index) =>
-      isOwnWrittenBodyRecord(rec) ? null : base(rec, metricConfig, index);
+// The server trusts a supplied day even when a timestamp accompanies it.
+// Use the measurement's own offset for that day, keeping the existing device
+// day when no offset was recorded. Writeback must match this same day.
+export const bodyReadingTime = (rec: Record<string, unknown>) => {
+  const timestamp = rec.time ?? rec.startTime ?? rec.timestamp;
+  if (
+    typeof timestamp !== 'string' ||
+    isDayString(timestamp) ||
+    !Number.isFinite(Date.parse(timestamp))
+  ) {
+    return null;
   }
-);
+  const offset = extractTimezoneMetadata(rec).record_utc_offset_minutes;
+  return {
+    timestamp,
+    date:
+      offset == null
+        ? toLocalDateString(timestamp)
+        : instantToDayWithOffset(timestamp, offset),
+  };
+};
+
+for (const type of [
+  'Weight',
+  'BodyFat',
+  'Height',
+  'BoneMass',
+  'BodyWaterMass',
+  'LeanBodyMass',
+  'BasalMetabolicRate',
+]) {
+  const base = VALUE_TRANSFORMERS[type];
+  VALUE_TRANSFORMERS[type] = (rec, metricConfig, index) => {
+    if (isOwnWrittenBodyRecord(rec)) return null;
+    const result = base(rec, metricConfig, index);
+    if (!result) return null;
+    const reading = bodyReadingTime(rec);
+    return reading ? { ...result, ...reading } : result;
+  };
+}
 
 // VO2 max write-back's own records are never imported (see isOwnWrittenVo2Record).
 {
