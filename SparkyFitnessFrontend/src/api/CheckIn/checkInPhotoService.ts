@@ -82,3 +82,10 @@ export const deleteCheckInPhoto = async (id: string): Promise<void> => {
     method: 'DELETE',
   });
 };
+
+/** The bytes of one progress photo, for drawing it onto a share card. */
+export const fetchCheckInPhotoBlob = (id: string): Promise<Blob> =>
+  apiCall(`/measurements/check-in-photos/file/${encodeURIComponent(id)}`, {
+    method: 'GET',
+    responseType: 'blob',
+  });

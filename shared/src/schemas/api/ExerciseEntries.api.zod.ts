@@ -699,6 +699,8 @@ export const exerciseEntryResponseSchema = z.object({
   exercise_preset_entry_id: z.string().nullable().optional(),
   created_at: z.string().nullable().optional(),
   sets: z.array(exerciseEntrySetResponseSchema),
+  /** Changed after it was created. Optional: older servers omit it. */
+  edited: z.boolean().optional(),
   // Entry snapshots outlive the library row they were copied from, so their
   // id can be null. The base schema keeps a required id because it is also
   // used for live library and search results, where one always exists.
@@ -862,6 +864,8 @@ export const presetSessionResponseSchema = z.object({
   location: z.string().nullable().optional(),
   source: z.string(),
   created_at: z.string().nullable().optional(),
+  // The workout row itself was changed after it was made.
+  edited: z.boolean().optional(),
   // Derived lifecycle status (#1995 phase 1). Required on preset-session
   // responses; derived per request from set completion + finished_at.
   status: workoutSessionStatusSchema,

@@ -205,8 +205,10 @@ const ICON_MAP = {
   fingerprint: { sf: 'touchid', ion: 'finger-print-outline' },
   'lock-closed': { sf: 'lock.fill', ion: 'lock-closed-outline' },
   'lock-open': { sf: 'lock.open', ion: 'lock-open-outline' },
+  // The network shape means public sharing; 'share' (box and arrow) sends
+  // something out of the app.
   'share-public': {
-    sf: 'square.and.arrow.up',
+    sf: 'point.3.connected.trianglepath.dotted',
     ion: 'share-social-outline',
     useIoniconOnIOS: true,
   },

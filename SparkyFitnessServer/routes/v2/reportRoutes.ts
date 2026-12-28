@@ -8,6 +8,7 @@ import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import compareService from '../../services/compareService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import yearInReviewService from '../../services/yearInReviewService.js';
+import loggingStreakService from '../../services/loggingStreakService.js';
 import { createUserRateLimiter } from '../../utils/userRateLimiter.js';
 import {
   CompareModeError,
@@ -413,5 +414,46 @@ const getYearInReviewHandler: RequestHandler = async (req, res, next) => {
 // codeql[js/missing-rate-limiting] yearInReviewRateLimiter above is this repo's
 // in-house limiter, which CodeQL does not recognize.
 router.get('/year-in-review', requireSelfActor, getYearInReviewHandler);
+
+const loggingStreakRateLimiter = createUserRateLimiter(60, 60_000);
+
+/**
+ * @swagger
+ * /v2/reports/logging-streak:
+ *   get:
+ *     summary: Get the current and longest logging streak
+ *     description: Consecutive days with any food, exercise or check-in entry. Only available for your own account.
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     responses:
+ *       200:
+ *         description: The current and longest streak in days.
+ *       403:
+ *         description: Called on behalf of another account.
+ *       429:
+ *         description: Too many requests.
+ */
+const getLoggingStreakHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const retryAfter = loggingStreakRateLimiter.hit(req.userId);
+    if (retryAfter > 0) {
+      res.set('Retry-After', String(retryAfter));
+      res
+        .status(429)
+        .json({ error: 'Too many requests. Please try again later.' });
+      return;
+    }
+    res
+      .status(200)
+      .json(await loggingStreakService.getLoggingStreak(req.userId));
+  } catch (error: unknown) {
+    next(error);
+  }
+};
+
+// codeql[js/missing-rate-limiting] loggingStreakRateLimiter above is this
+// repo's in-house limiter, which CodeQL does not recognize.
+router.get('/logging-streak', requireSelfActor, getLoggingStreakHandler);
 
 export default router;
