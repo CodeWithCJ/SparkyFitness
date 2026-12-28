@@ -468,8 +468,11 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   let granted: GrantedPermission[];
   try {
     granted = await getGrantedPermissions();
-  } catch {
-    // A failed lookup says nothing about which permissions were granted.
+  } catch (error) {
+    addLog(
+      `[Writeback] Could not verify Health Connect permissions. Will retry next sync. ${message(error)}`,
+      'WARNING'
+    );
     return false;
   }
   const writable = writableMetrics(active, granted);
@@ -497,7 +500,28 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       m.id !== 'mindfulness'
   );
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let duplicateCheckDeferred = false;
+  // A restricted read can recur for every metric and date in the retry window.
+  // Keep the details at DEBUG and summarize once, including on a quota stop.
+  let deferred = 0;
+  const deferredDates = new Set<string>();
+  const reasons = new Set<DuplicateCheckUnavailable['reason']>();
+  const warnAboutDeferrals = () => {
+    if (!deferred) return;
+    const days = deferredDates.size;
+    addLog(
+      `[Writeback] Deferred ${deferred} export${deferred === 1 ? '' : 's'} across ${days} day${days === 1 ? '' : 's'}. ` +
+        `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). Will retry next sync.`,
+      'WARNING'
+    );
+  };
+  const stopForQuota = () => {
+    warnAboutDeferrals();
+    addLog(
+      '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
+      'WARNING'
+    );
+    return false;
+  };
   const reportFailure = (
     metric: WritebackMetric,
     date: string,
@@ -505,8 +529,13 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   ) => {
     if (error instanceof DuplicateCheckUnavailable) {
       // Let unrelated writes finish, but keep this window for the next sync.
-      duplicateCheckDeferred = true;
-      addLog(`[Writeback] Deferred ${date}: ${error.message}`, 'DEBUG');
+      deferred++;
+      deferredDates.add(date);
+      reasons.add(error.reason);
+      addLog(
+        `[Writeback] Deferred ${metric.defaultLabel} for ${date}: ${error.message}`,
+        'DEBUG'
+      );
       return;
     }
     addLog(
@@ -557,13 +586,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           )
         );
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
+        if (isQuotaExceededError(error)) return stopForQuota();
         reportFailure(vo2Metric, date, error);
       }
     }
@@ -582,13 +605,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
             )
           );
         } catch (error) {
-          if (isQuotaExceededError(error)) {
-            addLog(
-              '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-              'WARNING'
-            );
-            return false;
-          }
+          if (isQuotaExceededError(error)) return stopForQuota();
           reportFailure(metric, date, error);
         }
       }
@@ -597,13 +614,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
       try {
         await writeMindfulnessForDate(date, version);
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
+        if (isQuotaExceededError(error)) return stopForQuota();
         mindfulnessFailed = true;
         addLog(
           `[Writeback] Failed ${mindfulnessMetric.defaultLabel} for ${date}: ${message(error)}`,
@@ -643,18 +654,13 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
           await writeHydrationForDate(date, summary, version);
         }
       } catch (error) {
-        if (isQuotaExceededError(error)) {
-          addLog(
-            '[Writeback] Health Connect quota exceeded — stopping; resumes next sync',
-            'WARNING'
-          );
-          return false;
-        }
+        if (isQuotaExceededError(error)) return stopForQuota();
         reportFailure(metric, date, error);
       }
     }
   }
-  return !bodyReadFailed && !mindfulnessFailed && !duplicateCheckDeferred;
+  warnAboutDeferrals();
+  return !bodyReadFailed && !mindfulnessFailed && deferred === 0;
 };
 
 /**

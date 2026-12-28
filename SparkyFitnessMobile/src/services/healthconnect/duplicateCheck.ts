@@ -1,7 +1,17 @@
 import { AppState } from 'react-native';
 import { getGrantedPermissions } from 'react-native-health-connect';
 
-export class DuplicateCheckUnavailable extends Error {}
+export class DuplicateCheckUnavailable extends Error {
+  constructor(
+    message: string,
+    readonly reason:
+      | 'background access unavailable'
+      | 'read permission unavailable'
+      | 'read or permission lookup failed' = 'read or permission lookup failed'
+  ) {
+    super(message);
+  }
+}
 
 // Health Connect can return only our own records without throwing. Filtering
 // those out would turn a restricted read into a false "no other app" result.
@@ -19,13 +29,17 @@ export async function readForDuplicateCheck<T>(
       const grants = await getGrantedPermissions();
       const canRead = (type: string) =>
         grants.some((p) => p.accessType === 'read' && p.recordType === type);
+      const hasReadAccess = canRead(recordType);
       if (
-        !canRead(recordType) ||
+        !hasReadAccess ||
         ((!stayedActive || AppState.currentState !== 'active') &&
           !canRead('BackgroundAccessPermission'))
       ) {
         throw new DuplicateCheckUnavailable(
-          `Cannot check other apps' ${recordType} records right now`
+          `Cannot check other apps' ${recordType} records right now`,
+          hasReadAccess
+            ? 'background access unavailable'
+            : 'read permission unavailable'
         );
       }
     };
