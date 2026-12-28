@@ -3,13 +3,16 @@ import { log } from '../config/logging.js';
 import { getRawOwnerPool } from '../db/poolManager.js';
 import { applyMigrations } from './dbMigrations.js';
 import { applyRlsPolicies } from './applyRlsPolicies.js';
-import { reopenAfterInterruptedRestore } from '../services/restoreLock.js';
+import {
+  finishUnfinishedRestore,
+  reopenAfterInterruptedRestore,
+  restoreInProgress,
+} from '../services/restoreLock.js';
 import {
   retryOnConnectionError,
   type ConnectRetryOptions,
 } from '../db/connectRetry.js';
-
-const lockName = 'sparkyfitness:schema-initialization';
+import { SCHEMA_INITIALIZATION_LOCK } from '../db/schemaLock.js';
 
 // Long enough to ride out a database restart or primary switchover while this
 // instance boots, short enough that a database that is really gone still ends
@@ -50,12 +53,14 @@ async function initializeDatabase(): Promise<void> {
       'SET tcp_keepalives_idle = 30; SET tcp_keepalives_interval = 10; SET tcp_keepalives_count = 3'
     );
     log('info', 'Waiting for the database initialization lock...');
-    await client.query('SELECT pg_advisory_lock(hashtext($1))', [lockName]);
+    await client.query('SELECT pg_advisory_lock(hashtext($1))', [
+      SCHEMA_INITIALIZATION_LOCK,
+    ]);
     await applyMigrations(client);
     await applyRlsPolicies(client);
     const { rows } = await client.query<{ unlocked: boolean }>(
       'SELECT pg_advisory_unlock(hashtext($1)) AS unlocked',
-      [lockName]
+      [SCHEMA_INITIALIZATION_LOCK]
     );
     if (rows[0]?.unlocked !== true) {
       throw new Error('Failed to release the schema initialization lock.');
@@ -64,6 +69,16 @@ async function initializeDatabase(): Promise<void> {
   } finally {
     client.release(destroyClient);
   }
+  // A restore whose lock was lost after its data went in keeps every instance
+  // from writing until one finishes it; a start does so at the latest. Best
+  // effort, as above: while the mark stays, the restore check retries it and
+  // logs why it failed.
+  await finishUnfinishedRestore().catch((error) =>
+    log('debug', 'Skipped finishing an unfinished restore:', error)
+  );
+  // Another instance may hold the lock now: a check sets this one looking
+  // again on its own while the mark stays, with no traffic needed.
+  await restoreInProgress().catch(() => {});
 }
 
 export { initializeDatabase };
