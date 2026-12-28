@@ -9,6 +9,8 @@ import type { DailyScoresResponse } from '@workspace/shared';
 import DailyScoresDashboardCard, {
   DailyScoresView,
 } from '../../src/components/dashboard/cards/dailyScores/DailyScoresDashboardCard';
+import { View } from 'react-native';
+import { useDailyScoresRange } from '../../src/hooks/useDailyScoresRange';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { initializeI18n } from '../../src/localization/i18n';
 import DashboardCardHost from '../../src/components/dashboard/DashboardCardHost';
@@ -23,6 +25,10 @@ jest.mock('../../src/components/ProgressRing', () => {
 
 jest.mock('../../src/hooks/useDailyScores', () => ({
   useDailyScores: jest.fn(),
+}));
+
+jest.mock('../../src/hooks/useDailyScoresRange', () => ({
+  useDailyScoresRange: jest.fn(),
 }));
 
 const scores = (
@@ -223,4 +229,46 @@ describe('DailyScoresDashboardCard', () => {
       type: 'active',
     });
   });
+});
+
+it('renders both score card keys on the same day and opens the same detail from each', async () => {
+  jest
+    .mocked(useDailyScores)
+    .mockReturnValue({ scores: scores(), isLoading: false, isError: false });
+  jest
+    .mocked(useDailyScoresRange)
+    .mockReturnValue({ days: undefined, isLoading: false, isError: false });
+  const date = '2026-11-02';
+  const navigate = jest.fn();
+  const navigation = { navigate };
+  await renderAsync(
+    <View>
+      <DashboardCardHost
+        card={newDashboardCard('dailyScores')}
+        date={date}
+        isConnected
+        navigation={navigation}
+      />
+      <DashboardCardHost
+        card={{
+          ...newDashboardCard('dailyScoresV2'),
+          settings: { showTitle: false, primary: 'sleep', days: '30' },
+        }}
+        date={date}
+        isConnected
+        navigation={navigation}
+      />
+    </View>
+  );
+  expect(screen.queryByText('Daily Scores (Resizable)')).toBeNull();
+  expect(screen.getAllByText('84')).toHaveLength(2);
+  expect(useDailyScoresRange).toHaveBeenCalledWith(date, 30, false);
+  fireEvent.press(screen.getByTestId('daily-scores-dashboard-card'));
+  fireEvent.press(
+    screen.getByRole('button', { name: 'Daily Scores (Resizable)' })
+  );
+  expect(navigate.mock.calls).toEqual([
+    ['DailyScoresDetail', { date }],
+    ['DailyScoresDetail', { date }],
+  ]);
 });

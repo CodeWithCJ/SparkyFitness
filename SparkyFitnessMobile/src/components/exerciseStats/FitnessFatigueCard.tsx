@@ -7,6 +7,7 @@ import type {
   ReadinessLevel,
   FitnessFatigueResponse,
 } from '@workspace/shared';
+import { readinessGuidance } from '../../utils/readinessGuidance';
 import StatusView from '../StatusView';
 import { formatLocalizedNumber } from '../../localization';
 
@@ -39,29 +40,6 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
   isError,
 }) => {
   const { t } = useTranslation();
-
-  const levelText = (level: ReadinessLevel): string => {
-    switch (level) {
-      case 'high':
-        return t('exerciseStatistics.fitness.level.high', {
-          defaultValue: 'Ready for a hard session.',
-        });
-      case 'moderate':
-        return t('exerciseStatistics.fitness.level.moderate', {
-          defaultValue: 'Fine for a normal session, but not your hardest.',
-        });
-      case 'low':
-        return t('exerciseStatistics.fitness.level.low', {
-          defaultValue:
-            'Not recovered. An easy day or rest is the better call.',
-        });
-      default:
-        return t('exerciseStatistics.fitness.level.noVitals', {
-          defaultValue:
-            'Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.',
-        });
-    }
-  };
 
   const statusText = (status: FormStatus): string | null => {
     switch (status) {
@@ -195,12 +173,7 @@ const FitnessFatigueCard: React.FC<FitnessFatigueCardProps> = ({
           </Text>
         </View>
         <Text className={`text-sm mb-3 ${LEVEL_COLOR[readiness.level]}`}>
-          {readiness.level === 'noData' && learning
-            ? t('exerciseStatistics.fitness.level.learningUsual', {
-                defaultValue:
-                  'Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7.',
-              })
-            : levelText(readiness.level)}
+          {readinessGuidance(t, readiness.level, learning)}
         </Text>
         {(readiness.warnings ?? []).map((warning) => (
           <Text key={warning} className="text-text-warning text-sm mb-2">

@@ -23,10 +23,21 @@ jest.mock('react-native-svg', () => {
     __esModule: true,
     default: View,
     Polyline: () => <View testID="chart-line" />,
-    Rect: () => <View testID="chart-bar" />,
+    Circle: View,
+    Defs: View,
+    G: View,
+    LinearGradient: View,
+    Stop: View,
+    Path: View,
+    Rect: ({ testID = 'chart-bar' }) => <View testID={testID} />,
     Text,
   };
 });
+
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  useIsFocused: () => true,
+}));
 
 jest.mock('../../src/hooks/useDiscreetMode', () => ({
   useDiscreetMode: () => ({ discreetMode: false }),
@@ -62,6 +73,7 @@ it('applies edits to the live card and preview independently of another copy', a
         <DashboardCardSettings
           page={{ id: 'home', name: 'Home', icon: HOME_ICON, cards: [card] }}
           card={card}
+          date="2026-11-02"
           destinations={[]}
           onClose={jest.fn()}
           onChange={setCard}
@@ -91,3 +103,111 @@ it('applies edits to the live card and preview independently of another copy', a
   expect(other.getByText('32')).toBeTruthy();
   expect(other.getByText('1')).toBeTruthy();
 });
+
+it('renders an Activity Heart thumbnail and applies the instance display settings', async () => {
+  const view = await renderAsync(
+    <DashboardCardPreview cardKey="activityHeart" />
+  );
+  expect(
+    screen.getByTestId('dashboard-preview-activityHeart', {
+      includeHiddenElements: true,
+    })
+  ).toBeTruthy();
+  expect(
+    screen.getByTestId('dashboard-preview-heart-steps', {
+      includeHiddenElements: true,
+    })
+  ).toBeTruthy();
+  expect(
+    screen.getByTestId('dashboard-preview-heart-exerciseMinutes', {
+      includeHiddenElements: true,
+    })
+  ).toBeTruthy();
+  expect(
+    screen.getByTestId('dashboard-preview-title', {
+      includeHiddenElements: true,
+    })
+  ).toBeTruthy();
+
+  await view.rerenderAsync(
+    <DashboardCardPreview
+      cardKey="activityHeart"
+      settings={{
+        showTitle: false,
+        steps: false,
+        exerciseMinutes: true,
+        exerciseCalories: false,
+        outer: 'exerciseMinutes',
+        history: true,
+      }}
+    />
+  );
+  expect(
+    screen.getByTestId('dashboard-preview-heart-exerciseMinutes', {
+      includeHiddenElements: true,
+    })
+  ).toBeTruthy();
+  expect(
+    screen.queryByTestId('dashboard-preview-heart-steps', {
+      includeHiddenElements: true,
+    })
+  ).toBeNull();
+  expect(
+    screen.queryByTestId('dashboard-preview-heart-exerciseCalories', {
+      includeHiddenElements: true,
+    })
+  ).toBeNull();
+  expect(
+    screen.queryByTestId('dashboard-preview-title', {
+      includeHiddenElements: true,
+    })
+  ).toBeNull();
+});
+
+it.each([
+  ['activityHeart', '7,842'],
+  ['bodyComposition', '22.8%'],
+  ['dailyScoresV2', '82'],
+  ['goalProgress', '1,640 kcal'],
+  ['liveWorkoutHeartRate', '148'],
+  ['muscleMap', 'Working sets · last 7 days'],
+  ['nextWorkout', 'Full-body strength'],
+  ['sleepSnapshot', '88'],
+  ['trainingCalendar', 'Day details'],
+  ['trainingReadiness', '84'],
+  ['weeklyTraining', 'Minutes'],
+] as const)(
+  'shows sample data for %s without query or navigation providers',
+  async (key, value) => {
+    const card = {
+      ...newDashboardCard(key),
+      columnSpan: 4,
+      rowSpan: key === 'trainingCalendar' ? 4 : 3,
+    };
+    await renderAsync(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, bottom: 0, right: 0 },
+        }}
+      >
+        <DashboardCardSettings
+          page={{ id: 'home', name: 'Home', icon: HOME_ICON, cards: [card] }}
+          card={card}
+          date="2026-11-02"
+          destinations={[]}
+          onClose={jest.fn()}
+          onChange={jest.fn()}
+          onMove={jest.fn()}
+          onRemove={jest.fn()}
+          onTrends={jest.fn()}
+        />
+      </SafeAreaProvider>
+    );
+
+    expect(screen.getByText('Sample data')).toBeTruthy();
+    expect(
+      await screen.findAllByText(value, { exact: false })
+    ).not.toHaveLength(0);
+  }
+);

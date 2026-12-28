@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { fetchFitnessFatigue } from '../services/api/reportsApi';
-import { getTodayDate } from '../utils/dateUtils';
+import { useToday } from './useDeviceClock';
 import { fitnessFatigueQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 
@@ -11,8 +11,9 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
  * sleep saved elsewhere changes it.
  */
 export function useFitnessFatigue(enabled = true) {
+  const today = useToday();
   const query = useQuery({
-    queryKey: fitnessFatigueQueryKey(getTodayDate()),
+    queryKey: fitnessFatigueQueryKey(today),
     queryFn: fetchFitnessFatigue,
     enabled,
   });

@@ -21,6 +21,7 @@ import { newUuid } from './ids';
 export const DASHBOARD_BACKUP_LIMIT = 4 * 1024 * 1024;
 const IMAGE_LIMIT = 128 * 1024;
 const format = 'sparky-dashboard';
+const backupVersion = z.union([z.literal(1), z.literal(2)]);
 const identifier = z.string().regex(/^[a-zA-Z0-9-]{1,80}$/);
 const backupCard = dashboardPositionSchema.extend({
   cardKey: z.string().min(1).max(80),
@@ -34,7 +35,7 @@ const backupPage = z.object({
 });
 const backupSchema = z.object({
   format: z.literal(format),
-  version: z.literal(DASHBOARD_LAYOUT_VERSION),
+  version: backupVersion,
   openingMode: z.enum(['first', 'lastUsed']),
   lastUsedPageId: identifier.nullable(),
   pages: z.array(backupPage).min(1),
@@ -108,7 +109,7 @@ export function parseDashboardBackup(json: string): DashboardImport {
   const header = z
     .object({ format: z.literal(format), version: z.number().int() })
     .safeParse(raw);
-  if (header.success && header.data.version !== DASHBOARD_LAYOUT_VERSION)
+  if (header.success && !backupVersion.safeParse(header.data.version).success)
     throw new DashboardBackupError('version');
   const result = backupSchema.safeParse(raw);
   if (!result.success) throw new DashboardBackupError('invalid');
@@ -237,7 +238,11 @@ export async function serializeDashboardBackup(
   if (!pages.length) throw new DashboardBackupError('empty');
   const json = JSON.stringify({
     format,
-    version: DASHBOARD_LAYOUT_VERSION,
+    version: pages.some(({ cards }) =>
+      cards.some(({ cardKey }) => cardKey === 'dailyScoresV2')
+    )
+      ? 2
+      : 1,
     pages,
     images,
     openingMode: layout.openingMode,

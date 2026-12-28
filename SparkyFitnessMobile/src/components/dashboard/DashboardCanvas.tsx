@@ -1,4 +1,5 @@
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -422,7 +423,12 @@ export default function DashboardCanvas({
       id: card.id,
       resize: current.resize,
       valid,
-      preview: current.preview,
+      preview:
+        current.resize && dashboardCardDefinition(card.cardKey).Sample
+          ? renderPreview(card)
+          : current.resize
+            ? null
+            : current.preview,
     });
   };
   const cancel = () => {
@@ -513,9 +519,19 @@ export default function DashboardCanvas({
     }
     cancel();
   };
-  const renderedCards = new Map(
-    cards.map((card) => [card.id, renderCard(card)])
-  );
+  const renderPreview = (card: DashboardCardInstance) => {
+    const { Sample, resolveSettings } = dashboardCardDefinition(card.cardKey);
+    if (!Sample) return renderCard(card);
+    return (
+      <Suspense fallback={null}>
+        <Sample
+          date={date}
+          size={card}
+          settings={resolveSettings?.(card.settings)}
+        />
+      </Suspense>
+    );
+  };
   const titleFor = (card: DashboardCardInstance) =>
     card.cardKey === 'cycle' && discreetMode
       ? t('dashboardSettings.wellness', { defaultValue: 'Wellness' })
@@ -548,7 +564,7 @@ export default function DashboardCanvas({
             wide={wide}
             onBandLayout={onBandLayout}
             renderCard={(card) => {
-              if (!renderedCards.has(card.id)) return null;
+              if (!visibleIds.has(card.id)) return null;
               const resizable =
                 dashboardCardDefinition(card.cardKey).heightMode === 'grid';
               return (
@@ -568,7 +584,7 @@ export default function DashboardCanvas({
                   onCancel={cancel}
                   onPress={() => onSelect(card.id, true)}
                 >
-                  {renderedCards.get(card.id)}
+                  {renderPreview(card)}
                 </CardDragSurface>
               );
             }}
@@ -579,7 +595,7 @@ export default function DashboardCanvas({
               pointerEvents="none"
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
-              className={`absolute z-10 rounded-xl ${proposal.resize ? 'bg-accent-primary/10 border-2' : 'bg-surface overflow-hidden border'}`}
+              className={`absolute z-10 rounded-xl ${proposal.resize ? 'bg-accent-primary/10 border-2 overflow-hidden' : 'bg-surface overflow-hidden border'}`}
               style={{
                 top: proposal.top,
                 left: proposal.left,
@@ -588,7 +604,7 @@ export default function DashboardCanvas({
                 borderColor: proposal.valid ? accent : danger,
               }}
             >
-              {!proposal.resize && proposal.preview}
+              {proposal.preview}
             </View>
           )}
         </View>

@@ -122,7 +122,7 @@ describe('Dashboard layout backups', () => {
     [
       'newer version',
       (raw) => {
-        raw.version = 2;
+        raw.version = 3;
       },
       'version',
     ],
@@ -261,5 +261,64 @@ describe('Dashboard layout backups', () => {
       stageDashboardImages(parsed, commit, async () => 'new-local-file')
     ).rejects.toThrow('cannot persist');
     expect(deleteDashboardImage).toHaveBeenCalledWith('new-local-file');
+  });
+});
+
+describe('Dashboard score card backup versions', () => {
+  it('exports v1 with the original Daily Scores and compatible opt-in cards', async () => {
+    const layout = defaultDashboardLayout();
+    const legacy = newDashboardCard('dailyScores', 2);
+    const goal = {
+      ...newDashboardCard('goalProgress', 5),
+      settings: { showTitle: false, metric: 'protein' },
+    };
+    layout.pages[0]!.cards = [legacy, goal];
+
+    const { json } = await serializeDashboardBackup(
+      layout,
+      'Home',
+      async () => ''
+    );
+    expect(JSON.parse(json).version).toBe(1);
+    expect(parseDashboardBackup(json).pages[0]?.cards).toEqual([
+      { ...legacy, id: 'home-0' },
+      { ...goal, id: 'home-1' },
+    ]);
+  });
+
+  it('exports v2 when both Daily Scores cards share a page and preserves per-page settings', async () => {
+    const layout = defaultDashboardLayout();
+    const legacy = newDashboardCard('dailyScores', 0);
+    const resizable = {
+      ...newDashboardCard('dailyScoresV2', 4),
+      settings: { showTitle: true, primary: 'sleep', days: '30' },
+    };
+    const second = {
+      ...newDashboardCard('dailyScoresV2', 8),
+      settings: { showTitle: false, primary: 'strain', days: '7' },
+    };
+    layout.pages[0]!.cards = [legacy, resizable];
+    layout.pages.push({
+      id: 'second',
+      name: 'Training',
+      icon: HOME_ICON,
+      cards: [second],
+    });
+
+    const { json } = await serializeDashboardBackup(
+      layout,
+      'Home',
+      async () => ''
+    );
+    expect(JSON.parse(json).version).toBe(2);
+    const parsed = parseDashboardBackup(json);
+    expect(parsed.pages[0]?.cards).toEqual([
+      { ...legacy, id: 'home-0' },
+      { ...resizable, id: 'home-1' },
+    ]);
+    expect(parsed.pages[1]?.cards[0]).toEqual({ ...second, id: 'second-0' });
+    expect(
+      applyDashboardImport(layout, parsed, 'replace', new Map()).version
+    ).toBe(1);
   });
 });

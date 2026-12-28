@@ -26,6 +26,10 @@ export type DashboardCardProps<S = undefined> = CardContext & {
   settings: S;
   onPress?: () => void;
 };
+export type DashboardSampleProps<S> = Pick<CardContext, 'size' | 'date'> & {
+  settings: S;
+};
+
 export type DashboardEditorProps<S> = {
   settings: S;
   onChange: (settings: S) => void;
@@ -61,6 +65,7 @@ export type DashboardCardRegistration = {
   View?: ComponentType<DashboardCardProps<unknown>>;
   Editor?: ComponentType<DashboardEditorProps<unknown>>;
   Preview?: ComponentType<PreviewProps<unknown>>;
+  Sample?: ComponentType<DashboardSampleProps<unknown>>;
   parseSettings?: (settings: unknown) => unknown;
   resolveSettings?: (settings: unknown) => unknown;
   onPress?: (navigation: DashboardNavigation, context: CardContext) => void;
@@ -71,11 +76,17 @@ export type DashboardCardRegistration = {
 type CardDefinition<K extends string, S> = DashboardCardMetadata &
   Omit<
     DashboardCardRegistration,
-    'View' | 'Editor' | 'Preview' | 'parseSettings' | 'resolveSettings'
+    | 'View'
+    | 'Editor'
+    | 'Preview'
+    | 'Sample'
+    | 'parseSettings'
+    | 'resolveSettings'
   > & {
     key: K;
     loadView: Loader<DashboardCardProps<S>>;
-    loadPreview?: Loader<PreviewProps<S>>;
+    loadPreview?: Loader<PreviewProps<NoInfer<S>>>;
+    loadSample?: Loader<DashboardSampleProps<NoInfer<S>>>;
   };
 
 export function defineDashboardCard<const K extends string>(
@@ -87,7 +98,8 @@ export function defineDashboardCard<const K extends string, S>(
 export function defineDashboardCard<const K extends string, S>(
   definition: CardDefinition<K, S> & { settings?: CardSettings<S> }
 ): DashboardCardMetadata & DashboardCardRegistration & { key: K } {
-  const { loadView, loadPreview, settings, ...metadata } = definition;
+  const { loadView, loadPreview, loadSample, settings, ...metadata } =
+    definition;
   const defaults = settings?.schema.parse(settings.defaults);
   // The host supplies only schema-validated settings or the validated defaults.
   return {
@@ -96,6 +108,8 @@ export function defineDashboardCard<const K extends string, S>(
     Preview:
       loadPreview &&
       (lazy(loadPreview) as DashboardCardRegistration['Preview']),
+    Sample:
+      loadSample && (lazy(loadSample) as DashboardCardRegistration['Sample']),
     Editor:
       settings?.loadEditor &&
       (lazy(settings.loadEditor) as DashboardCardRegistration['Editor']),

@@ -1,3 +1,14 @@
+import activityHeart from '../components/dashboard/cards/activityHeart';
+import bodyComposition from '../components/dashboard/cards/bodyComposition';
+import goalProgress from '../components/dashboard/cards/goalProgress';
+import sleepSnapshot from '../components/dashboard/cards/sleepSnapshot';
+import trainingCalendar from '../components/dashboard/cards/trainingCalendar';
+import nextWorkout from '../components/dashboard/cards/nextWorkout';
+import weeklyTraining from '../components/dashboard/cards/weeklyTraining';
+import muscleMap from '../components/dashboard/cards/muscleMap';
+import trainingReadiness from '../components/dashboard/cards/trainingReadiness';
+import liveWorkoutHeartRate from '../components/dashboard/cards/liveWorkoutHeartRate';
+import dailyScoresV2 from '../components/dashboard/cards/dailyScoresV2';
 import dailyScores from '../components/dashboard/cards/dailyScores';
 import sampleChart from '../components/dashboard/cards/sampleChart';
 import type {
@@ -281,6 +292,17 @@ const catalog = [
     preview: 'trophy',
     defaultVisible: true,
   },
+  activityHeart,
+  bodyComposition,
+  goalProgress,
+  sleepSnapshot,
+  trainingCalendar,
+  nextWorkout,
+  weeklyTraining,
+  muscleMap,
+  trainingReadiness,
+  liveWorkoutHeartRate,
+  dailyScoresV2,
   { ...sampleChart, developmentOnly: true },
 ] as const satisfies readonly CatalogEntry[];
 

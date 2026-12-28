@@ -98,13 +98,39 @@ describe('Dashboard layout', () => {
   it('uses the previous default visibility and order for new installs and untouched upgrades', () => {
     const defaults = defaultDashboardLayout();
     expect(defaults.pages).toHaveLength(1);
+    const previousHomeOrder = [
+      'calorieRing',
+      'dailyScores',
+      'askSparky',
+      'macros',
+      'exercise',
+      'trainingLoad',
+      'hydration',
+      'caffeine',
+      'bloodAlcohol',
+      'fasting',
+      'cycle',
+      'medications',
+      'symptoms',
+      'mood',
+      'progressPhotos',
+      'healthTrends',
+      'mindfulness',
+      'labResults',
+      'challenges',
+    ];
     expect(defaults.pages[0].cards.map(({ cardKey }) => cardKey)).toEqual(
-      DASHBOARD_CARD_KEYS.filter(
-        (key) => key !== 'oralCare' && key !== 'routines'
-      )
+      previousHomeOrder
     );
     expect(
-      migrateDashboardLayout({ dashboardCardOrder: DASHBOARD_CARD_KEYS })
+      migrateDashboardLayout({
+        dashboardCardOrder: [
+          ...previousHomeOrder.slice(0, -2),
+          'oralCare',
+          'routines',
+          ...previousHomeOrder.slice(-2),
+        ],
+      })
     ).toEqual(defaults);
   });
 

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SparkyFitness · Dashboard card preview</title>
+<link rel="stylesheet" href="initial-cards-preview.css">
+<script defer src="initial-cards-muscle-paths.js"></script>
+<script defer src="initial-cards-preview.js"></script>
+</head>
+<body>
+<header class="toolbar">
+  <div class="brand"><strong>SparkyFitness</strong><h1>Dashboard card preview</h1></div>
+  <div class="tools">
+    <label>Theme <select id="theme"><option>Light</option><option>Dark</option><option>AMOLED</option></select></label>
+    <label><input id="large" type="checkbox"> Large text</label>
+    <label>Sample state <select id="scenario"></select></label>
+  </div>
+</header>
+<main>
+  <aside class="library">
+    <nav id="catalog" aria-label="Card library"></nav>
+    <section class="settings" aria-labelledby="settings-heading">
+      <h2 id="settings-heading">Card settings</h2>
+      <div id="settings"></div>
+    </section>
+  </aside>
+  <section class="workbench" aria-label="Side-by-side card previews">
+    <div class="device-panel">
+      <div class="device-label"><h2>Compact dashboard</h2><span id="compact-size"></span></div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span aria-hidden="true">▮▮▮ &nbsp;▰</span></div>
+        <div class="phone-title">Dashboard</div>
+        <div class="date-pill">Wed, Dec 16</div>
+        <div id="compact" class="grid"></div>
+      </div>
+    </div>
+    <div class="device-panel">
+      <div class="device-label"><h2>Selected card</h2><select id="size" aria-label="Selected card span"></select></div>
+      <div class="phone">
+        <div class="status"><span>9:41</span><span aria-hidden="true">▮▮▮ &nbsp;▰</span></div>
+        <div class="phone-title">Dashboard</div>
+        <div class="date-pill">Wed, Dec 16</div>
+        <div id="expanded" class="grid"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Sample data · 390 px reference width · 96 px dashboard grid rows</footer>
+</body>
+</html>

@@ -1,11 +1,15 @@
 import { Suspense } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Text, View, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { dashboardCardDefinition } from '../../constants/dashboardCards';
 import { useDiscreetMode } from '../../hooks/useDiscreetMode';
 import type {
   DashboardCardInstance,
   DashboardPage,
+} from '../../utils/dashboardLayout';
+import {
+  DASHBOARD_COLUMNS,
+  DASHBOARD_ROW_HEIGHT,
 } from '../../utils/dashboardLayout';
 import SettingsRow, { SettingsRowGroup } from '../SettingsRow';
 import Button from '../ui/Button';
@@ -15,6 +19,7 @@ import DashboardSheet from './DashboardSheet';
 export default function DashboardCardSettings({
   page,
   card,
+  date,
   destinations,
   onClose,
   onChange,
@@ -24,6 +29,7 @@ export default function DashboardCardSettings({
 }: {
   page: DashboardPage;
   card: DashboardCardInstance;
+  date: string;
   destinations: DashboardPage[];
   onClose: () => void;
   onChange: (card: DashboardCardInstance) => void;
@@ -32,19 +38,45 @@ export default function DashboardCardSettings({
   onTrends: () => void;
 }) {
   const { t } = useTranslation();
+  const { width } = useWindowDimensions();
   const { discreetMode } = useDiscreetMode();
   const definition = dashboardCardDefinition(card.cardKey);
   const title =
     card.cardKey === 'cycle' && discreetMode
       ? t('dashboardSettings.wellness', { defaultValue: 'Wellness' })
       : definition.title(t);
-  const { Editor, resolveSettings, parseSettings } = definition;
+  const { Editor, Sample, resolveSettings, parseSettings } = definition;
   const allowRemove = page.cards.length > 1;
   return (
     <DashboardSheet title={title} onClose={onClose}>
-      <View className="h-28">
-        <DashboardCardPreview cardKey={card.cardKey} settings={card.settings} />
-      </View>
+      {Sample ? (
+        <View className="items-center gap-1">
+          <Text className="text-sm font-semibold text-text-secondary">
+            {t('dashboardPages.sampleData', { defaultValue: 'Sample data' })}
+          </Text>
+          <View
+            style={{
+              width: ((width - 32) * card.columnSpan) / DASHBOARD_COLUMNS - 8,
+              height: card.rowSpan * DASHBOARD_ROW_HEIGHT - 8,
+            }}
+          >
+            <Suspense fallback={null}>
+              <Sample
+                date={date}
+                size={card}
+                settings={resolveSettings?.(card.settings)}
+              />
+            </Suspense>
+          </View>
+        </View>
+      ) : (
+        <View className="h-28">
+          <DashboardCardPreview
+            cardKey={card.cardKey}
+            settings={card.settings}
+          />
+        </View>
+      )}
       <Text className="text-text-secondary">{definition.description(t)}</Text>
       {Editor && (
         <Suspense fallback={null}>

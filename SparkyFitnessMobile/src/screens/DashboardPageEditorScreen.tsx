@@ -102,7 +102,9 @@ export default function DashboardPageEditorScreen({
     isShownByFeature(dashboardCardDefinition(cardKey).feature, isEnabled)
   );
   const { renderCard } = useDashboardCards({
-    cards: visibleCards,
+    cards: visibleCards.filter(
+      ({ cardKey }) => !dashboardCardDefinition(cardKey).Sample
+    ),
     selectedDate,
     isConnected,
     isOffline: status === 'unreachable',
@@ -299,6 +301,16 @@ export default function DashboardPageEditorScreen({
         {visibleCards.length < page.cards.length && (
           <FeaturesOffNotice onManage={isConnected ? manage : undefined} />
         )}
+        {visibleCards.some(
+          ({ cardKey }) => dashboardCardDefinition(cardKey).Sample
+        ) && (
+          <Text className="mt-2 text-sm text-text-secondary">
+            {t('dashboardPages.samplePreviewHelp', {
+              defaultValue:
+                'Card previews use sample data, so you can see how they look offline or before you log anything.',
+            })}
+          </Text>
+        )}
         {!page.cards.length && (
           <Text className="mt-3 text-text-secondary">
             {t('dashboardPages.keepCard', {
@@ -361,6 +373,7 @@ export default function DashboardPageEditorScreen({
         <DashboardCardSettings
           page={page}
           card={selectedCard}
+          date={selectedDate}
           destinations={destinations}
           onClose={close}
           onChange={modifyCard}

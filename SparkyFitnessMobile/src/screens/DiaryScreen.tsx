@@ -8,11 +8,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   hasSupplementNutrition,
-  isCardioModality,
   isRawSeriesCategory,
-  resolveExerciseModality,
   type ExerciseSessionResponse,
-  type PresetSessionExerciseRequest,
 } from '@workspace/shared';
 import React, {
   useCallback,
@@ -84,13 +81,11 @@ import {
   useNutrientDisplayPreferences,
   useServerConnection,
 } from '../hooks';
-import { useWorkoutPresets } from '../hooks/useWorkoutPresets';
-import { getWorkoutPresetById } from '../services/api/workoutPresetsApi';
 import RunProgramBanner from '../components/recording/RunProgramBanner';
 import RunEffortPrompt from '../components/recording/RunEffortPrompt';
 import ProgramRetestPrompt from '../components/recording/ProgramRetestPrompt';
 import { useActiveWorkoutPlans } from '../hooks/useActiveWorkoutPlan';
-import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
+import { useStartPlanAssignment } from '../hooks/useStartPlanAssignment';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   useCheckInPhotoDates,
@@ -107,13 +102,9 @@ import { useSleepDay } from '../hooks/useSleepDay';
 import { useNativeIOSTabsActive } from '../services/nativeTabBarPreference';
 import { useVerticalBar } from '../hooks/useVerticalBar';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
-import { useDiaryDateStore } from '../stores/diaryDateStore';
+import { useDiaryDateStore, type DiarySection } from '../stores/diaryDateStore';
 import type { FoodEntry } from '../types/foodEntries';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
-import type {
-  WorkoutPlanAssignment,
-  WorkoutPlanTemplate,
-} from '../types/workoutPlans';
 import { isManualSource } from '../utils/customMeasurementsForm';
 import {
   formatDateLabel,
@@ -125,12 +116,7 @@ import {
   getHistoricalMealTypeLabel,
   getMealTypeDisplayLabel,
 } from '../utils/mealNutrition';
-import {
-  liveExerciseConfigFromPreset,
-  makeDefaultStartSet,
-  normalizeWeightUnit,
-} from '../utils/workoutSession';
-import type { LiveExerciseConfig } from '../utils/workoutSession';
+import { normalizeWeightUnit } from '../utils/workoutSession';
 import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicker';
 import {
   createNativeHeaderIconButtonItem,
@@ -177,6 +163,32 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const goToToday = useDiaryDateStore((s) => s.goToToday);
   const syncTodayRollover = useDiaryDateStore((s) => s.syncTodayRollover);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
+  const sectionRequest = useDiaryDateStore((state) => state.sectionRequest);
+  const sectionPositions = useRef<
+    Partial<Record<DiarySection, { date: string; y: number }>>
+  >({});
+  const scrollToSection = useCallback(() => {
+    if (!navigation.isFocused() || sectionRequest?.date !== selectedDate)
+      return;
+    const position = sectionPositions.current[sectionRequest.section];
+    if (position?.date !== selectedDate || !scrollViewRef.current) return;
+    scrollViewRef.current.scrollTo({ y: position.y, animated: true });
+    useDiaryDateStore.getState().clearSectionRequest();
+  }, [navigation, sectionRequest, selectedDate]);
+  useFocusEffect(scrollToSection);
+  const sectionAnchor = (section: DiarySection) => (
+    <View
+      key={`${section}-${selectedDate}`}
+      collapsable={false}
+      onLayout={({ nativeEvent }) => {
+        sectionPositions.current[section] = {
+          date: selectedDate,
+          y: nativeEvent.layout.y,
+        };
+        scrollToSection();
+      }}
+    />
+  );
   const calendarRef = useRef<CalendarSheetRef>(null);
   const servingSheetRef = useRef<ServingAdjustSheetRef>(null);
 
@@ -508,140 +520,9 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     );
   }, [measurements, manualCustomMeasurements]);
 
-  const { startLiveWorkout } = useStartLiveWorkout(navigation);
   const { plans: activePlans } = useActiveWorkoutPlans(selectedDate);
-  const { presets: allPresets } = useWorkoutPresets();
 
-  const handleStartPlanAssignment = useCallback(
-    async (
-      targetPlan: WorkoutPlanTemplate,
-      assignment: WorkoutPlanAssignment
-    ) => {
-      if (!targetPlan) return;
-
-      const isSequential = targetPlan.schedule_type === 'sequential';
-      const sessionAssignments = isSequential
-        ? targetPlan.assignments?.filter(
-            (a) => (a.session_index ?? 1) === (assignment.session_index ?? 1)
-          ) || [assignment]
-        : targetPlan.assignments?.filter(
-            (a) => a.day_of_week === assignment.day_of_week
-          ) || [assignment];
-
-      const startExercises: PresetSessionExerciseRequest[] = [];
-      // Positional with startExercises: the preset's progression/ramp
-      // settings, which the server session doesn't carry.
-      const startConfigs: LiveExerciseConfig[] = [];
-
-      for (let i = 0; i < sessionAssignments.length; i++) {
-        const a = sessionAssignments[i]!;
-        if (a.workout_preset_id) {
-          let preset = allPresets.find(
-            (p) => String(p.id) === String(a.workout_preset_id)
-          );
-          if (!preset) {
-            try {
-              preset = await getWorkoutPresetById(Number(a.workout_preset_id));
-            } catch {
-              // Ignore fetch error, fallback gracefully
-            }
-          }
-          if (preset && preset.exercises) {
-            preset.exercises.forEach((ex) => {
-              const modality = resolveExerciseModality(
-                ex.modality,
-                ex.category
-              );
-              startConfigs.push(liveExerciseConfigFromPreset(ex));
-              startExercises.push({
-                exercise_id: ex.exercise_id,
-                sort_order: startExercises.length,
-                duration_minutes: 0,
-                notes: null,
-                superset_group: ex.superset_group ?? null,
-                workout_plan_assignment_id: a.id ? Number(a.id) : null,
-                sets:
-                  ex.sets.length === 0
-                    ? [makeDefaultStartSet(1, modality)]
-                    : ex.sets.map((set, setIndex) => ({
-                        set_number: setIndex + 1,
-                        set_type: set.set_type ?? 'normal',
-                        reps: set.reps ?? null,
-                        weight: set.weight ?? null,
-                        duration: set.duration ?? null,
-                        distance: isCardioModality(modality)
-                          ? (set.distance ?? null)
-                          : null,
-                        rest_time: isCardioModality(modality)
-                          ? 0
-                          : (set.rest_time ?? null),
-                        notes: set.notes ?? null,
-                        rpe: null,
-                        completed_at: null,
-                      })),
-              });
-            });
-          }
-        } else if (a.exercise_id) {
-          const modality = resolveExerciseModality(a.modality, a.category);
-          startConfigs.push(liveExerciseConfigFromPreset({}));
-          startExercises.push({
-            exercise_id: a.exercise_id,
-            sort_order: startExercises.length,
-            duration_minutes: 0,
-            notes: null,
-            superset_group: null,
-            workout_plan_assignment_id: a.id ? Number(a.id) : null,
-            sets:
-              a.sets.length === 0
-                ? [makeDefaultStartSet(1, modality)]
-                : a.sets.map((set, setIndex) => ({
-                    set_number: setIndex + 1,
-                    set_type: set.set_type ?? 'normal',
-                    reps: set.reps ?? null,
-                    weight: set.weight ?? null,
-                    duration: set.duration ?? null,
-                    distance: isCardioModality(modality)
-                      ? (set.distance ?? null)
-                      : null,
-                    rest_time: isCardioModality(modality)
-                      ? 0
-                      : (set.rest_time ?? null),
-                    notes: set.notes ?? null,
-                    rpe: null,
-                    completed_at: null,
-                  })),
-          });
-        }
-      }
-
-      if (startExercises.length === 0) return;
-
-      const sessionName =
-        assignment.session_name ||
-        targetPlan.sequence_position?.session_name ||
-        assignment.workout_preset_name ||
-        assignment.exercise_name ||
-        targetPlan.plan_name;
-
-      const singlePresetId =
-        sessionAssignments.length === 1 &&
-        sessionAssignments[0]?.workout_preset_id
-          ? Number(sessionAssignments[0].workout_preset_id)
-          : undefined;
-
-      await startLiveWorkout({
-        name: sessionName,
-        exercises: startExercises,
-        exerciseConfigs: startConfigs,
-        sourcePresetId: singlePresetId,
-        workoutPlanAssignmentId: assignment.id
-          ? Number(assignment.id)
-          : undefined,
-      });
-    },
-    [allPresets, startLiveWorkout]
-  );
+  const handleStartPlanAssignment = useStartPlanAssignment(navigation);
 
   const [refreshing, setRefreshing] = useState(false);
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding();
@@ -979,6 +860,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         )}
+        {sectionAnchor('sleep')}
         {!isDayEmpty && (
           <WakeUpCard
             entry={wakeUp}
@@ -986,6 +868,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             navigation={navigation}
           />
         )}
+        {sectionAnchor('meals')}
         {/* Keep the meal section mounted when the first copy fills an empty
             day. Its success toast can still open the preference dialog. */}
         {isDayEmpty && mealTypes.length === 0 ? (
@@ -1004,6 +887,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         ) : (
           renderFoodSection(summary.foodEntries)
         )}
+        {sectionAnchor('exercise')}
         {!isDayEmpty && (
           <>
             <ExerciseSummary

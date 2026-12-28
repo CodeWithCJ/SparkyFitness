@@ -76,7 +76,7 @@ export interface DayItems {
 }
 
 export function itemsByDay(
-  data: TrainingCalendarResponse | undefined
+  data: Pick<TrainingCalendarResponse, 'planned' | 'completed'> | undefined
 ): Map<string, DayItems> {
   const days = new Map<string, DayItems>();
   const at = (day: string) => {
