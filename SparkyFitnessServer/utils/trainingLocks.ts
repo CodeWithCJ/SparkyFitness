@@ -16,7 +16,7 @@ let activeHolders = 0;
 const slotWaiters: Array<() => void> = [];
 const userTails = new Map<string, Promise<void>>();
 
-async function enter(userId: string): Promise<() => void> {
+export async function enter(userId: string): Promise<() => void> {
   const previous = userTails.get(userId) ?? Promise.resolve();
   let endTurn = () => {};
   const turn = new Promise<void>((resolve) => {
@@ -79,6 +79,34 @@ export async function withTrainingLock<T>(
 }
 
 /**
+ * A writer's turn before it checks out a connection: it waits in memory behind
+ * Apply and the other writers, so waiting never holds a pooled connection.
+ * Call `done` after the connection is released.
+ */
+export async function checkoutForTraining(
+  userId: string,
+  authenticatedUserId?: string
+): Promise<{ client: PoolClient; done: () => void }> {
+  const leave = await enter(userId);
+  try {
+    const client = await getClient(userId, authenticatedUserId);
+    return {
+      client,
+      done: () => {
+        try {
+          client.release();
+        } finally {
+          leave();
+        }
+      },
+    };
+  } catch (error) {
+    leave();
+    throw error;
+  }
+}
+
+/**
  * The same lock for a writer that already holds its own connection and
  * transaction: it needs no second connection, and `withTrainingLock` (apply)
  * and this exclude each other because both use the one key. Held to the end of
@@ -88,6 +116,9 @@ export async function lockTrainingInTransaction(
   client: Pick<PoolClient, 'query'>,
   userId: string
 ): Promise<void> {
+  // A short wait: a writer that cannot get the lock fails instead of holding
+  // its pooled connection for long.
+  await client.query("SET LOCAL lock_timeout = '5s'");
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
     trainingLockKey(userId),
   ]);

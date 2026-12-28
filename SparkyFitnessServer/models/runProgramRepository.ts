@@ -1,5 +1,8 @@
 import { getClient } from '../db/poolManager.js';
-import { lockTrainingInTransaction } from '../utils/trainingLocks.js';
+import {
+  checkoutForTraining,
+  lockTrainingInTransaction,
+} from '../utils/trainingLocks.js';
 import {
   CUSTOM_PROGRAM_PREFIX,
   customProgramId,
@@ -129,7 +132,10 @@ async function saveRunProgram(
   body: UpsertRunProgramBody,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
     await lockTrainingInTransaction(client, userId);
@@ -140,7 +146,7 @@ async function saveRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -298,7 +304,10 @@ export async function completeRunProgramWorkout(
     requireEntry?: boolean;
   } = {}
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     // Under the training lock, so a better week sees this change or waits.
     await client.query('BEGIN');
@@ -345,7 +354,7 @@ export async function completeRunProgramWorkout(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -410,7 +419,10 @@ export async function adjustRunProgram(
   ) => AdjustResult,
   authenticatedUserId?: string
 ): Promise<RunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
     await lockTrainingInTransaction(client, userId);
@@ -450,7 +462,7 @@ export async function adjustRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
@@ -542,7 +554,10 @@ export async function updateCustomRunProgram(
   input: CustomRunProgramInput,
   authenticatedUserId?: string
 ): Promise<CustomRunProgramResponse | null> {
-  const client = await getClient(userId, authenticatedUserId);
+  const { client, done } = await checkoutForTraining(
+    userId,
+    authenticatedUserId
+  );
   try {
     await client.query('BEGIN');
     await lockTrainingInTransaction(client, userId);
@@ -588,7 +603,7 @@ export async function updateCustomRunProgram(
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
-    client.release();
+    done();
   }
 }
 
