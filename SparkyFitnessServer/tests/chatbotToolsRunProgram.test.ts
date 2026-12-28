@@ -31,7 +31,10 @@ const run = (args: Record<string, unknown>) =>
   (tool.execute as (a: unknown, o: unknown) => Promise<string>)(args, toolOpts);
 
 describe('sparky_manage_run_program description', () => {
-  it('says imported runs do not complete program workouts', () => {
+  it('says which synced runs complete program workouts', () => {
+    expect(tool.description).toContain(
+      'a Garmin run recorded from the workout the app sent to Garmin syncs back'
+    );
     expect(tool.description).toContain(
       'other runs imported or synced from a device do not complete workouts'
     );

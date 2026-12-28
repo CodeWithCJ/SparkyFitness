@@ -11,6 +11,7 @@ import {
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
+  type TrainingConflictKind,
   DEFAULT_GUIDED_COUNTDOWN_SEC,
   DEFAULT_GUIDED_SPEECH_RATE,
   DEFAULT_WARMUP_DUMBBELL_ROUNDING,
@@ -104,6 +105,11 @@ const LEGACY_KEYS = {
 
 type LegacyKey = keyof typeof LEGACY_KEYS;
 
+export const BEDTIME_REMINDER_LEAD_OPTIONS = [15, 30, 45, 60] as const;
+export type BedtimeReminderLead =
+  (typeof BEDTIME_REMINDER_LEAD_OPTIONS)[number];
+export type BedtimeReminderSource = 'suggestion' | 'target';
+
 export type FocusMediaDefault = 'expanded' | 'minimized';
 /**
  * Language exercise providers are searched in: `app` follows the app's
@@ -179,6 +185,9 @@ export const PREFERENCE_DEFAULTS = {
   coachNotificationsEnabled: true,
   mutedCoachNotificationIds: [] as string[],
   oralCareReminderTimes: [...DEFAULT_ORAL_CARE_REMINDER_TIMES] as string[],
+  bedtimeReminderEnabled: false,
+  bedtimeReminderLeadMinutes: 30 as BedtimeReminderLead,
+  bedtimeReminderSource: 'suggestion' as BedtimeReminderSource,
   challengeWeekNotificationsEnabled: true,
   liquidGlassTabBarEnabled: false,
   activeWorkoutMetricColumn: 'rpe' as ActiveWorkoutMetricColumn,
@@ -246,6 +255,7 @@ export const PREFERENCE_DEFAULTS = {
   hiddenReports: [] as ReportKey[],
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
   hiddenReportSections: [] as ReportSectionKey[],
+  hiddenTrainingTips: [] as TrainingConflictKind[],
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
   seasonalGreetingShown: {} as Record<string, string>,
@@ -316,6 +326,11 @@ export type AppPreferencesData = {
   /** Coaches whose messages do not notify; they still arrive in chat. */
   mutedCoachNotificationIds: string[];
   oralCareReminderTimes: string[];
+  bedtimeReminderEnabled: boolean;
+  /** How long before the bedtime the reminder arrives. */
+  bedtimeReminderLeadMinutes: BedtimeReminderLead;
+  /** The suggested bedtime, or the one in settings. */
+  bedtimeReminderSource: BedtimeReminderSource;
   challengeWeekNotificationsEnabled: boolean;
   liquidGlassTabBarEnabled: boolean;
   activeWorkoutMetricColumn: ActiveWorkoutMetricColumn;
@@ -426,6 +441,8 @@ export type AppPreferencesData = {
   reportDefaultRange: TrendRange;
   /** Sections turned off inside a report, namespaced by report (`sleep.stages`). */
   hiddenReportSections: ReportSectionKey[];
+  /** Kinds of training calendar tips the person does not want to see. */
+  hiddenTrainingTips: TrainingConflictKind[];
   /** Recent Compare questions, newest first (at most five). */
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
@@ -555,6 +572,9 @@ export interface AppPreferencesState extends AppPreferencesData {
   setCoachNotificationsEnabled: (enabled: boolean) => void;
   setCoachNotificationMuted: (coachId: string, muted: boolean) => void;
   setOralCareReminderTimes: (times: string[]) => void;
+  setBedtimeReminderEnabled: (enabled: boolean) => void;
+  setBedtimeReminderLeadMinutes: (minutes: BedtimeReminderLead) => void;
+  setBedtimeReminderSource: (source: BedtimeReminderSource) => void;
   setChallengeWeekNotificationsEnabled: (enabled: boolean) => void;
   setLiquidGlassTabBarEnabled: (value: boolean) => void;
   setActiveWorkoutMetricColumn: (value: ActiveWorkoutMetricColumn) => void;
@@ -616,6 +636,8 @@ export interface AppPreferencesState extends AppPreferencesData {
   setReportHidden: (key: ReportKey, isHidden: boolean) => void;
   setReportDefaultRange: (value: TrendRange) => void;
   setReportSectionHidden: (key: ReportSectionKey, isHidden: boolean) => void;
+  hideTrainingTip: (kind: TrainingConflictKind) => void;
+  showAllTrainingTips: () => void;
   setNutritionMinimumPercent: (value: number) => void;
   setReportNutrientOrder: (order: string[]) => void;
   setReportNutrientShown: (key: string, isShown: boolean) => void;
@@ -783,6 +805,12 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ checkinRemindersEnabled: enabled }),
       setCheckinReminderTimes: (times) =>
         set({ checkinReminderTimes: normalizeCheckinReminderTimes(times) }),
+      setBedtimeReminderEnabled: (enabled) =>
+        set({ bedtimeReminderEnabled: enabled }),
+      setBedtimeReminderLeadMinutes: (minutes) =>
+        set({ bedtimeReminderLeadMinutes: minutes }),
+      setBedtimeReminderSource: (source) =>
+        set({ bedtimeReminderSource: source }),
       setOralCareRemindersEnabled: (enabled) =>
         set({ oralCareRemindersEnabled: enabled }),
       setRoutineRemindersEnabled: (enabled) =>
@@ -1005,6 +1033,15 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             isHidden
           ),
         })),
+      hideTrainingTip: (kind) =>
+        set((state) => ({
+          hiddenTrainingTips: withMembership(
+            state.hiddenTrainingTips,
+            kind,
+            true
+          ),
+        })),
+      showAllTrainingTips: () => set({ hiddenTrainingTips: [] }),
       startChatConversation: (serviceConfigId) =>
         set({
           chatConversationId: newUuid(),
@@ -1144,6 +1181,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         coachNotificationsEnabled: state.coachNotificationsEnabled,
         mutedCoachNotificationIds: state.mutedCoachNotificationIds,
         oralCareReminderTimes: state.oralCareReminderTimes,
+        bedtimeReminderEnabled: state.bedtimeReminderEnabled,
+        bedtimeReminderLeadMinutes: state.bedtimeReminderLeadMinutes,
+        bedtimeReminderSource: state.bedtimeReminderSource,
         challengeWeekNotificationsEnabled:
           state.challengeWeekNotificationsEnabled,
         liquidGlassTabBarEnabled: state.liquidGlassTabBarEnabled,
@@ -1214,6 +1254,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenReports: state.hiddenReports,
         reportDefaultRange: state.reportDefaultRange,
         hiddenReportSections: state.hiddenReportSections,
+        hiddenTrainingTips: state.hiddenTrainingTips,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
         yearInReviewDismissed: state.yearInReviewDismissed,

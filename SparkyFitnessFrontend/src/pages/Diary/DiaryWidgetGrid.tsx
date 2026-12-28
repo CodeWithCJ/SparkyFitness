@@ -1,8 +1,10 @@
-import type { ComponentType, ReactNode } from 'react';
+import { useMemo, type ComponentType, type ReactNode } from 'react';
 import WidgetGrid from '@/components/widgets/WidgetGrid';
 import {
   generateDefaultLayouts,
+  isCustomReportWidgetKey,
   isMealWidgetKey,
+  withCustomReportTiles,
   type DashboardLayouts,
 } from '@/utils/dashboardLayout';
 
@@ -29,19 +31,34 @@ const PAGE_KEY = 'diary';
 const HIDDEN_BY_DEFAULT = ['weight'];
 
 const diaryDefaultLayouts = (widgetKeys: string[]): DashboardLayouts =>
-  generateDefaultLayouts(widgetKeys.filter(isMealWidgetKey));
+  withCustomReportTiles(
+    generateDefaultLayouts(widgetKeys.filter(isMealWidgetKey)),
+    widgetKeys.filter(isCustomReportWidgetKey)
+  );
 
 const DiaryWidgetGrid = ({
   widgets,
   toolbarContainer,
-}: DiaryWidgetGridProps) => (
-  <WidgetGrid
-    pageKey={PAGE_KEY}
-    widgets={widgets}
-    generateDefaultLayouts={diaryDefaultLayouts}
-    hiddenByDefault={HIDDEN_BY_DEFAULT}
-    toolbarContainer={toolbarContainer}
-  />
-);
+}: DiaryWidgetGridProps) => {
+  // A saved report is offered as a hidden widget, in every layout, until the person shows it.
+  const reportKeys = useMemo(
+    () => widgets.map((w) => w.key).filter(isCustomReportWidgetKey),
+    [widgets]
+  );
+  const hiddenByDefault = useMemo(
+    () => [...HIDDEN_BY_DEFAULT, ...reportKeys],
+    [reportKeys]
+  );
+  return (
+    <WidgetGrid
+      pageKey={PAGE_KEY}
+      widgets={widgets}
+      generateDefaultLayouts={diaryDefaultLayouts}
+      defaultHidden={reportKeys}
+      hiddenByDefault={hiddenByDefault}
+      toolbarContainer={toolbarContainer}
+    />
+  );
+};
 
 export default DiaryWidgetGrid;

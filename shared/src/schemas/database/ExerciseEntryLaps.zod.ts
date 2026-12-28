@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LAP_TYPES } from '../../utils/lapTypes.ts';
 
 export const exerciseEntryLapsIdSchema = z.string();
 
@@ -25,6 +26,8 @@ export const exerciseEntryLapsSchema = z.object({
   elevation_loss_meters: z.number().nullable(),
   moving_time_seconds: z.number().nullable(),
   avg_moving_speed_mps: z.number().nullable(),
+  /** What the lap was for; null when the source did not say. */
+  lap_type: z.enum(LAP_TYPES).nullable(),
   created_at: z.coerce.date().nullable(),
   updated_at: z.coerce.date().nullable(),
 });
@@ -52,6 +55,7 @@ export const exerciseEntryLapsInitializerSchema = z.object({
   elevation_loss_meters: z.number().optional().nullable(),
   moving_time_seconds: z.number().optional().nullable(),
   avg_moving_speed_mps: z.number().optional().nullable(),
+  lap_type: z.enum(LAP_TYPES).optional().nullable(),
   created_at: z.coerce.date().optional().nullable(),
   updated_at: z.coerce.date().optional().nullable(),
 });

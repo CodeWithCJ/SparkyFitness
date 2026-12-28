@@ -58,17 +58,17 @@ const inputFor = (label: RegExp) =>
     .querySelector('input') as HTMLInputElement;
 
 describe('CardioLog', () => {
-  it('accepts a decimal duration in minutes', () => {
+  it('accepts plain minutes and shows them as m:ss', () => {
     const onDurationChange = jest.fn();
     render(<Harness onDurationChange={onDurationChange} />);
 
-    const duration = inputFor(/Duration \(min\)/);
+    const duration = inputFor(/Duration \(m:ss\)/);
     fireEvent.focus(duration);
     fireEvent.change(duration, { target: { value: '1.25' } });
     fireEvent.blur(duration);
 
     expect(onDurationChange).toHaveBeenLastCalledWith(1.25);
-    expect(duration).toHaveValue(1.25);
+    expect(duration).toHaveValue('1:15');
   });
 
   it('accepts a decimal distance', () => {
@@ -97,16 +97,28 @@ describe('CardioLog', () => {
     expect(distance).toHaveValue(0);
   });
 
-  it('clamps a negative duration to 0 on blur', () => {
+  it('ignores text that is not a time', () => {
     const onDurationChange = jest.fn();
     render(<Harness onDurationChange={onDurationChange} />);
 
-    const duration = inputFor(/Duration \(min\)/);
+    const duration = inputFor(/Duration \(m:ss\)/);
     fireEvent.focus(duration);
     fireEvent.change(duration, { target: { value: '-2' } });
     fireEvent.blur(duration);
 
-    expect(onDurationChange).toHaveBeenLastCalledWith(0);
-    expect(duration).toHaveValue(0);
+    expect(onDurationChange).not.toHaveBeenCalled();
+    expect(duration).toHaveValue('');
+  });
+
+  it('accepts minutes and seconds (#3732)', () => {
+    const onDurationChange = jest.fn();
+    render(<Harness onDurationChange={onDurationChange} />);
+
+    const duration = inputFor(/Duration \(m:ss\)/);
+    fireEvent.change(duration, { target: { value: '7:30' } });
+    fireEvent.blur(duration);
+
+    expect(onDurationChange).toHaveBeenLastCalledWith(7.5);
+    expect(duration).toHaveValue('7:30');
   });
 });

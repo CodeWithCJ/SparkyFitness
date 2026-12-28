@@ -49,7 +49,10 @@ export const fetchShoppingList = (): Promise<ShoppingListResponse> =>
  * the phone here too: going offline before the next read must not bring back
  * the older list. Best effort, and never for another account's answer.
  */
-async function saveList(askedUnder: number, list: ShoppingListResponse) {
+export async function saveShoppingList(
+  askedUnder: number,
+  list: ShoppingListResponse
+) {
   await writeCacheDocument(
     askedUnder,
     CACHE_COLLECTIONS.shoppingList,
@@ -75,7 +78,10 @@ async function patchSavedList(
     );
     if (!row) return;
     const saved = row.payload as ShoppingListResponse;
-    await saveList(askedUnder, { ...saved, items: change(saved.items) });
+    await saveShoppingList(askedUnder, {
+      ...saved,
+      items: change(saved.items),
+    });
   } catch {
     // The next read from the server replaces the saved copy.
   }
@@ -90,7 +96,7 @@ export const addShoppingListItems = async (items: NewShoppingListItem[]) => {
     method: 'POST',
     body: { items },
   });
-  await saveList(askedUnder, list);
+  await saveShoppingList(askedUnder, list);
   return list;
 };
 
@@ -105,7 +111,7 @@ export const addMealToShoppingList = async (
     method: 'POST',
     body,
   });
-  await saveList(askedUnder, list);
+  await saveShoppingList(askedUnder, list);
   return list;
 };
 

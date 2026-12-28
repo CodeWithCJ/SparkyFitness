@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 
 # Stage 1: Build the React application
-FROM --platform=$BUILDPLATFORM node:26.13.1-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:26.15.1-alpine3.24 AS builder
 WORKDIR /app
 
 # Install pnpm
@@ -25,6 +25,8 @@ RUN pnpm install --frozen-lockfile --filter sparkyfitnessfrontend...
 # Copy the frontend and shared source code
 COPY SparkyFitnessFrontend/ ./SparkyFitnessFrontend/
 COPY shared/ ./shared/
+# The body model for rep counting; the web build serves its own copy.
+COPY SparkyFitnessMobile/modules/pose-tracking/assets/ ./SparkyFitnessMobile/modules/pose-tracking/assets/
 
 # Build the application
 RUN pnpm --filter sparkyfitnessfrontend run build

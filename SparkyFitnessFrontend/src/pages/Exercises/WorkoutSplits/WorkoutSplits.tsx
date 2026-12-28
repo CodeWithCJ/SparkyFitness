@@ -27,6 +27,7 @@ import { useImportWorkoutSplitMutation } from '@/hooks/Exercises/useWorkoutSplit
 import { goalLabel, levelLabel, venueLabel } from '@/utils/workoutSplits';
 import ImportWorkoutProgramDialog from '../ImportWorkoutProgramDialog';
 import ImportWorkoutSplitDialog from './ImportWorkoutSplitDialog';
+import RunnerRoutines from './RunnerRoutines';
 import WorkoutSplitCard from './WorkoutSplitCard';
 
 const ANY = 'any';
@@ -221,6 +222,8 @@ const WorkoutSplits = () => {
         </div>
       )}
 
+      <RunnerRoutines />
+
       <ImportWorkoutProgramDialog
         open={importingFile}
         onClose={() => setImportingFile(false)}
@@ -234,9 +237,12 @@ const WorkoutSplits = () => {
         split={importing}
         busy={importSplit.isPending}
         onCancel={() => setImporting(null)}
-        onImport={(split, planName, sessionNames, activate) =>
+        onImport={(split, planName, sessionNames, activate, trainingDays) =>
           importSplit.mutate(
-            { splitId: split.id, body: { planName, sessionNames, activate } },
+            {
+              splitId: split.id,
+              body: { planName, sessionNames, activate, trainingDays },
+            },
             {
               onSuccess: () => {
                 setImporting(null);

@@ -51,6 +51,9 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
     hiddenCustomCategories: new Set<string>(),
   }),
 }));
+jest.mock('@/hooks/Reports/useCustomReports', () => ({
+  useCustomReportList: () => ({ data: [] }),
+}));
 jest.mock('@/hooks/CheckIn/useRoutines', () => ({
   useRoutinesForDay: () => ({ data: { routines: [] } }),
   useSetRoutineDone: () => ({ mutate: jest.fn() }),

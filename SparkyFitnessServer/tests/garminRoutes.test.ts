@@ -57,6 +57,7 @@ vi.mock('../integrations/garminconnect/garminConnectService.js', async () => {
       garminLogin: vi.fn(),
       garminResumeLogin: vi.fn(),
       handleGarminTokens: vi.fn(),
+      connectGarminPersonalApi: vi.fn(),
       syncGarminHealthAndWellness: vi.fn(),
       fetchGarminActivitiesAndWorkouts: vi.fn(),
       fetchGarminNutritionDiary: vi.fn(),
@@ -200,6 +201,59 @@ describe('POST /integrations/garmin/resume_login', () => {
   });
 });
 
+describe('POST /integrations/garmin/personal/connect', () => {
+  it('connects with the trimmed key', async () => {
+    vi.mocked(garminConnectService.connectGarminPersonalApi).mockResolvedValue({
+      id: 'provider-1',
+      provider_type: 'garmin_personal',
+    } as never);
+
+    const res = await request(app)
+      .post('/integrations/garmin/personal/connect')
+      .send({ api_key: '  the-key  ' });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toEqual({
+      status: 'success',
+      provider: { id: 'provider-1', provider_type: 'garmin_personal' },
+    });
+    expect(garminConnectService.connectGarminPersonalApi).toHaveBeenCalledWith(
+      'user-123',
+      'the-key'
+    );
+  });
+
+  it.each([
+    {},
+    { api_key: '   ' },
+    { api_key: 42 },
+    { api_key: 'x'.repeat(4097) },
+  ])('refuses a missing or unusable key (%o)', async (body) => {
+    const res = await request(app)
+      .post('/integrations/garmin/personal/connect')
+      .send(body);
+
+    expect(res.statusCode).toBe(400);
+    expect(
+      garminConnectService.connectGarminPersonalApi
+    ).not.toHaveBeenCalled();
+  });
+
+  it('does not answer success when Garmin refuses the key', async () => {
+    vi.mocked(garminConnectService.connectGarminPersonalApi).mockRejectedValue(
+      Object.assign(new Error('Garmin did not accept the key'), {
+        statusCode: 400,
+      })
+    );
+
+    const res = await request(app)
+      .post('/integrations/garmin/personal/connect')
+      .send({ api_key: 'bad-key' });
+
+    expect(res.statusCode).not.toBe(200);
+  });
+});
+
 describe('POST /integrations/garmin/sync date range', () => {
   const body = (b: object) =>
     request(app).post('/integrations/garmin/sync').send(b);
@@ -233,7 +287,8 @@ describe('POST /integrations/garmin/sync', () => {
     expect(res.statusCode).toBe(409);
     expect(res.body).toEqual(SYNC_ALREADY_RUNNING_RESPONSE);
     expect(startProviderSync).toHaveBeenCalledWith(
-      { userId: 'user-123', providerType: 'garmin' },
+      // Claimed by the row, so a Personal API connection is claimed too.
+      { userId: 'user-123', providerId: 'provider-1' },
       expect.any(Function)
     );
     expect(garminService.syncGarminData).not.toHaveBeenCalled();
@@ -319,6 +374,7 @@ describe('POST /integrations/garmin/sync', () => {
 describe('GET /integrations/garmin/status', () => {
   const provider = {
     id: 'provider-1',
+    provider_type: 'garmin',
     updated_at: '2026-06-08T10:00:00.000Z',
     last_sync_at: '2026-06-07T09:00:00.000Z',
     token_expires_at: '2026-06-09T10:00:00.000Z',
@@ -342,6 +398,8 @@ describe('GET /integrations/garmin/status', () => {
         lastUpdated: provider.updated_at,
         lastSyncAt: provider.last_sync_at,
         tokenExpiresAt: provider.token_expires_at,
+        providerType: 'garmin',
+        keyRefused: false,
         serviceReachable: reachable,
         message: 'Garmin Connect is linked.',
       });
@@ -360,6 +418,30 @@ describe('GET /integrations/garmin/status', () => {
 
     expect(res.body.lastSyncAt).toBeNull();
   });
+
+  it.each([
+    ['2026-06-09T10:00:00.000Z', false],
+    [null, true],
+  ])(
+    'reports a key connection with token expiry %s as keyRefused=%s',
+    async (tokenExpiresAt, keyRefused) => {
+      vi.mocked(
+        externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+      ).mockResolvedValue({
+        ...provider,
+        provider_type: 'garmin_personal',
+        token_expires_at: tokenExpiresAt,
+      } as never);
+      vi.mocked(
+        garminConnectService.checkGarminMicroserviceHealth
+      ).mockResolvedValue(true);
+
+      const res = await request(app).get('/integrations/garmin/status');
+
+      expect(res.body.providerType).toBe('garmin_personal');
+      expect(res.body.keyRefused).toBe(keyRefused);
+    }
+  );
 
   it('does not check the microservice without a linked account', async () => {
     (

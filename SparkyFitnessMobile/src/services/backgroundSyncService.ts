@@ -58,6 +58,7 @@ import {
 } from './medicationReminderService';
 import { retryPendingMedicationActions } from './medicationNotificationHandler';
 import { reconcileOralCareReminders } from './oralCareReminderService';
+import { syncBedtimeReminders } from './bedtimeReminderService';
 import {
   hasScheduledSymptomNudges,
   stopSymptomNudges,
@@ -183,6 +184,17 @@ const performBackgroundSyncInternal = async (taskId: string): Promise<void> => {
   // switches all the same.
   try {
     await reconcileRemindersInBackground();
+    // Tonight's suggestion follows new sleep and workouts; it logs its own
+    // failures, and cancels the reminders when they are off.
+    // Its own i18n setup: the reminders above return early with nothing on.
+    await whenPreferencesHydrated();
+    const bedtimePrefs = useAppPreferencesStore.getState();
+    if (bedtimePrefs.bedtimeReminderEnabled) {
+      // Not before an identity change has cleared the previous session.
+      await waitForCoachIdentityReady();
+      await ensureI18nInitialized(bedtimePrefs.languagePreference);
+    }
+    await syncBedtimeReminders();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await addLog(

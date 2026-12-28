@@ -7,6 +7,7 @@ import {
   exerciseSessionResponseSchema,
   ExerciseEntryResponse,
   CreateExerciseEntryRequest,
+  CreateLoggedWorkoutRequest,
   CreatePresetSessionRequest,
   UpdateExerciseEntryRequest,
   UpdatePresetSessionRequest,
@@ -153,6 +154,21 @@ export const logWorkoutPreset = async (
       ...(workoutPlanAssignmentId != null ? { workoutPlanAssignmentId } : {}),
     }),
   });
+};
+
+/** Adds exercises to a synced workout and links the two (#3262). */
+export const addLoggedWorkout = async (
+  entryId: string,
+  body: CreateLoggedWorkoutRequest
+): Promise<PresetSessionResponse> => {
+  return apiCall(
+    `/exercise-entries/${encodeURIComponent(entryId)}/logged-workout`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+    }
+  );
 };
 
 export const createPresetSession = async (

@@ -277,6 +277,7 @@ describe('transformHealthRecords', () => {
       }) as TransformedRecord[];
 
       expect(result).toHaveLength(1);
+      expect(result[0].timestamp).toBe(records[0].time);
       expect(result[0].value).toBe(75.5);
       expect(result[0].date).toBe('2024-01-15');
       expect(result[0].type).toBe('weight');
@@ -2356,6 +2357,47 @@ describe('transformHealthRecords', () => {
   });
 
   describe('timezone metadata', () => {
+    test.each([
+      ['Weight', { weight: { inKilograms: 80 } }],
+      ['Height', { height: { inMeters: 1.7 } }],
+      ['BodyFat', { percentage: 20 }],
+      ['BodyWaterMass', { mass: { inKilograms: 40 } }],
+      ['BoneMass', { mass: { inKilograms: 3 } }],
+      ['LeanBodyMass', { mass: { inKilograms: 60 } }],
+      ['BasalMetabolicRate', { basalMetabolicRate: 1600 }],
+    ] as const)(
+      'keeps the instant and original day of %s across midnight',
+      (recordType, fields) => {
+        const time = '2026-12-26T23:59:59.123Z';
+        const [record] = transformHealthRecords(
+          [{ ...fields, time, zoneOffset: { totalSeconds: 20700 } }],
+          { recordType, unit: 'test', type: recordType }
+        );
+        expect(record).toMatchObject({
+          timestamp: time,
+          date: '2026-12-27',
+          record_utc_offset_minutes: 345,
+        });
+      }
+    );
+
+    test('keeps each weight offset across a daylight saving transition, including zero', () => {
+      const records = [
+        { time: '2026-11-01T06:59:59Z', zoneOffset: { totalSeconds: -25200 } },
+        { time: '2026-11-01T10:00:00Z', zoneOffset: { totalSeconds: -28800 } },
+        { time: '2026-11-02T00:01:00Z', zoneOffset: { totalSeconds: 0 } },
+      ];
+      const result = transformHealthRecords(
+        records.map((record) => ({ ...record, weight: { inKilograms: 80 } })),
+        { recordType: 'Weight', unit: 'kg', type: 'weight' }
+      ) as TransformedRecord[];
+      expect(result.map((r) => [r.date, r.record_utc_offset_minutes])).toEqual([
+        ['2026-10-31', -420],
+        ['2026-11-01', -480],
+        ['2026-11-02', 0],
+      ]);
+    });
+
     test('value transformer includes record_utc_offset_minutes when startZoneOffset present', () => {
       const records = [
         {

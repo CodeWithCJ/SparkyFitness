@@ -39,7 +39,9 @@ describe('CustomReportSummary', () => {
       />
     );
     expect(screen.getByText('78.5 kg')).toBeInTheDocument();
-    expect(screen.getByText('77 kg')).toBeInTheDocument();
+    // The latest week is also the lowest one here.
+    expect(screen.getByText('Latest')).toBeInTheDocument();
+    expect(screen.getAllByText('77 kg')).toHaveLength(2);
     expect(screen.getByText('80 kg')).toBeInTheDocument();
     expect(screen.getByText('-3 kg')).toBeInTheDocument();
     expect(screen.queryByText('Trend')).not.toBeInTheDocument();

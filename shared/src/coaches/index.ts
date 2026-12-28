@@ -1,4 +1,5 @@
 export * from './catalog.ts';
+export * from './compareQuestions.ts';
 export * from './dailyOutlook.ts';
 export * from './evaluate.ts';
 export * from './habits.ts';

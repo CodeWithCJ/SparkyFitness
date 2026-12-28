@@ -118,10 +118,14 @@ async function updateSavedReports(
 export async function fetchCustomReportData(
   metrics: readonly CustomReportMetricKey[],
   startDate: string,
-  endDate: string
+  endDate: string,
+  categories: readonly string[] = []
 ): Promise<CustomReportDataResponse> {
   const search = [
     `metrics=${encodeURIComponent(metrics.join(','))}`,
+    ...(categories.length > 0
+      ? [`categories=${encodeURIComponent(categories.join(','))}`]
+      : []),
     `startDate=${startDate}`,
     `endDate=${endDate}`,
   ].join('&');

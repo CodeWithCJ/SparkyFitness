@@ -1,3 +1,4 @@
+import { ownDistanceUnit } from '@workspace/shared';
 import { useReducer, useCallback } from 'react';
 import { clearDraft } from '../services/workoutDraftService';
 import { useDraftPersistence } from './useDraftPersistence';
@@ -157,6 +158,7 @@ export function workoutFormReducer(
           exerciseCategory: exercise.exercise_snapshot?.category ?? null,
           exerciseModality: exercise.exercise_snapshot?.modality ?? null,
           images: exercise.exercise_snapshot?.images ?? [],
+          ownDistanceUnit: ownDistanceUnit(exercise.exercise_snapshot),
           supersetGroup: exercise.superset_group ?? null,
           notes: exercise.notes,
           snapshot: exercise.exercise_snapshot ?? null,
@@ -190,7 +192,8 @@ export function workoutFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise.exercise_snapshot) ??
+                          action.distanceUnit,
                         resolveSnapshotModality(exercise.exercise_snapshot)
                       ).toFixed(2)
                     )
@@ -214,6 +217,7 @@ export function workoutFormReducer(
           exerciseModality: exercise.modality ?? null,
           images: exercise.image_url ? [exercise.image_url] : [],
           exerciseEquipment: exercise.equipment ?? null,
+          ownDistanceUnit: ownDistanceUnit(exercise),
           supersetGroup: exercise.superset_group ?? null,
           sets: exercise.sets.map((set, setIdx) => ({
             clientId: action.clientIds[exerciseIdx].setClientIds[setIdx],
@@ -235,7 +239,7 @@ export function workoutFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise) ?? action.distanceUnit,
                         resolveSnapshotModality({
                           modality: exercise.modality,
                           category: exercise.category,

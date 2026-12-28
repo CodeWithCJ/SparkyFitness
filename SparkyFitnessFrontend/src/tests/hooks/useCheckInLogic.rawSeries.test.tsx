@@ -1,4 +1,6 @@
-import { renderHook } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { checkInKeys } from '@/api/keys/checkin';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { useCheckInLogic } from '@/hooks/CheckIn/useCheckInLogic';
 
 // #3848: Garmin syncs store each day's stress readings as one text value of
@@ -95,6 +97,11 @@ const mockRecentCustom = [
   },
 ];
 
+const mockReadDay = jest.fn().mockResolvedValue(null);
+const mockUpdateField = jest.fn();
+const mockSave = jest.fn();
+let mockFasts: Record<string, unknown>[] = [];
+let mockRecentStandard: Record<string, unknown>[] = [];
 const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
 
 jest.mock('react-i18next', () => ({
@@ -122,7 +129,8 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     weightUnit: 'kg',
     measurementUnit: 'cm',
-    formatDateInUserTimezone: (date: string) => date,
+    formatDateInUserTimezone: (date: string | Date, pattern: string) =>
+      jest.requireActual('date-fns').format(new Date(date), pattern),
     bodyFatAlgorithm: 'us_navy',
     timezone: 'UTC',
   }),
@@ -135,6 +143,8 @@ jest.mock('@/hooks/usePregnancy', () => ({
 }));
 jest.mock('@/api/CheckIn/checkInService', () => ({
   getMostRecentMeasurement: jest.fn(),
+  loadCheckInMeasurementsForDate: (day: string) => mockReadDay(day),
+  updateCheckInMeasurementField: (payload: unknown) => mockUpdateField(payload),
 }));
 jest.mock('@/api/Admin/userManagementService', () => ({
   userManagementService: { getUserProfile: jest.fn() },
@@ -142,15 +152,22 @@ jest.mock('@/api/Admin/userManagementService', () => ({
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useCustomCategories: () => ({ data: mockCustomCategories }),
   useDeleteCustomMeasurementMutation: () => mutation(),
-  useCheckInMeasurementsForDate: () => ({ data: undefined }),
+  useCheckInMeasurementsForDate: jest.requireActual(
+    '@/hooks/CheckIn/useCheckIn'
+  ).useCheckInMeasurementsForDate,
   useLatestCheckInMeasurements: () => ({ data: undefined }),
   useExistingCustomMeasurements: () => ({ data: mockExistingCustom }),
   useLatestManualCustomEntriesOnOrBefore: () => ({ data: [] }),
   useRecentCustomMeasurements: () => ({ data: mockRecentCustom }),
-  useRecentStandardMeasurements: () => ({ data: [] }),
-  useSaveCheckInMeasurementsMutation: () => mutation(),
+  useRecentStandardMeasurements: () => ({ data: mockRecentStandard }),
+  useSaveCheckInMeasurementsMutation: () => ({
+    ...mutation(),
+    mutateAsync: mockSave,
+  }),
   useSaveCustomMeasurementMutation: () => mutation(),
-  useUpdateCheckInMeasurementFieldMutation: () => mutation(),
+  useUpdateCheckInMeasurementFieldMutation: jest.requireActual(
+    '@/hooks/CheckIn/useCheckIn'
+  ).useUpdateCheckInMeasurementFieldMutation,
 }));
 jest.mock('@/hooks/CheckIn/useMood', () => ({
   useCreateMoodCheckinMutation: () => mutation(),
@@ -159,9 +176,24 @@ jest.mock('@/hooks/CheckIn/useMood', () => ({
   useUpdateMoodCheckinMutation: () => mutation(),
 }));
 jest.mock('@/hooks/Fasting/useFasting', () => ({
-  useFastingHistory: () => ({ data: [] }),
+  useFastingHistory: () => ({ data: mockFasts }),
   useDeleteFastMutation: () => mutation(),
 }));
+
+const dayKey = checkInKeys.dayCheckIn('2026-05-15');
+
+function renderCheckIn(row?: object) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  if (row) client.setQueryData(dayKey, row);
+  const hook = renderHook(() => useCheckInLogic('u1'), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  return { ...hook, client };
+}
 
 describe('useCheckInLogic with a raw data series', () => {
   beforeEach(() => {
@@ -169,7 +201,7 @@ describe('useCheckInLogic with a raw data series', () => {
   });
 
   it('does not offer the series category as a check-in field', () => {
-    const { result } = renderHook(() => useCheckInLogic('u1'));
+    const { result } = renderCheckIn();
 
     expect(result.current.customCategories.map((c) => c.id)).toEqual([
       'cat-mood',
@@ -179,7 +211,7 @@ describe('useCheckInLogic with a raw data series', () => {
   });
 
   it('lists a manual copy of the series, not the synced series, among recent measurements', () => {
-    const { result } = renderHook(() => useCheckInLogic('u1'));
+    const { result } = renderCheckIn();
 
     const recent = result.current.recentMeasurements;
     expect(recent.map((m) => m.id).sort()).toEqual(['r2', 'r3', 'r4']);
@@ -191,11 +223,173 @@ describe('useCheckInLogic with a raw data series', () => {
 
   it('keeps the copy summarised while the category list is not loaded', () => {
     mockCustomCategories = [];
-    const { result } = renderHook(() => useCheckInLogic('u1'));
+    const { result } = renderCheckIn();
 
     const copy = result.current.recentMeasurements.find((m) => m.id === 'r4');
     expect(copy?.custom_categories?.name).toBe('Raw Stress Data');
     expect(copy?.custom_categories?.measurement_type).toBe('JSON');
     expect(copy?.custom_categories?.id).toBe('cat-stress');
   });
+});
+
+describe('standard check-ins in Recent Measurements', () => {
+  afterEach(() => {
+    mockRecentStandard = [];
+    mockReadDay.mockReset().mockResolvedValue(null);
+    mockUpdateField.mockReset();
+    mockSave.mockClear();
+    mockFasts = [];
+  });
+
+  const saved = {
+    id: 'check-in',
+    entry_date: '2026-05-15',
+    updated_at: '2026-05-15T10:00:00Z',
+    bmr: 1500,
+  };
+
+  it('clears the recorded BMR and its draft before the day refresh finishes', async () => {
+    const recorded = { ...saved, body_water_percentage: 50 };
+    mockRecentStandard = [recorded];
+    let refresh!: () => void;
+    mockReadDay.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        refresh = resolve;
+      }).then(() => ({ ...recorded, bmr: null }))
+    );
+    const { result, client } = renderCheckIn(recorded);
+    expect(result.current.bmr).toBe('1500');
+    act(() => result.current.setBmr('1600'));
+    const entry = result.current.recentMeasurements.find(
+      (m) => m.standardField === 'bmr'
+    )!;
+    await act(() => result.current.handleDeleteMeasurementClick(entry));
+    expect(client.getQueryData(dayKey)).toEqual({ ...recorded, bmr: null });
+    await waitFor(() => expect(result.current.bmr).toBe(''));
+    expect(result.current.bodyWaterPercentage).toBe('50');
+    act(() => result.current.setBodyWaterPercentage('51'));
+    await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
+    expect(mockSave).toHaveBeenCalledWith({
+      entry_date: saved.entry_date,
+      body_water_percentage: 51,
+    });
+    await act(async () => refresh());
+  });
+
+  it('ignores a late initial day read after deleting a recent measurement', async () => {
+    mockRecentStandard = [saved];
+    let finish!: (row: typeof saved) => void;
+    mockReadDay
+      .mockClear()
+      .mockReturnValueOnce(
+        new Promise<typeof saved>((resolve) => {
+          finish = resolve;
+        })
+      )
+      .mockResolvedValueOnce({ ...saved, bmr: null, waist: 91 });
+    const { result } = renderCheckIn();
+    const entry = result.current.recentMeasurements.find(
+      (m) => m.standardField === 'bmr'
+    )!;
+    await act(() => result.current.handleDeleteMeasurementClick(entry));
+    await act(async () => finish(saved));
+    expect(mockReadDay).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(result.current.waist).toBe('91'));
+    expect(result.current.bmr).toBe('');
+  });
+
+  it.each(['1600', '1500'])(
+    'keeps a later edit back to %s during deletion',
+    async (value) => {
+      mockRecentStandard = [saved];
+      const { result } = renderCheckIn(saved);
+      const entry = result.current.recentMeasurements.find(
+        (m) => m.standardField === 'bmr'
+      )!;
+      act(() => result.current.setBmr('1600'));
+      await act(async () => {
+        const deleting = result.current.handleDeleteMeasurementClick(entry);
+        result.current.setBmr('1700');
+        result.current.setBmr(value);
+        await deleting;
+      });
+      expect(result.current.bmr).toBe(value);
+    }
+  );
+
+  it('keeps other dates and edits made during deletion', async () => {
+    mockRecentStandard = [saved];
+    const { result } = renderCheckIn();
+    const entry = result.current.recentMeasurements.find(
+      (m) => m.standardField === 'bmr'
+    )!;
+    act(() => result.current.setBmr('1500'));
+    await act(async () => {
+      const deleting = result.current.handleDeleteMeasurementClick(entry);
+      result.current.setBmr('1600');
+      await deleting;
+    });
+    expect(result.current.bmr).toBe('1600');
+    act(() => result.current.setSelectedDate('2026-05-16'));
+    act(() => result.current.setBmr('1500'));
+    await act(() => result.current.handleDeleteMeasurementClick(entry));
+    expect(result.current.bmr).toBe('1500');
+  });
+
+  it('keeps recent fasts visible when measurements fill all 20 slots', () => {
+    mockFasts = [
+      { id: 'fast', end_time: '2026-05-09T12:00:00Z', duration_minutes: 720 },
+    ];
+    mockRecentStandard = Array.from({ length: 5 }, (_, i) => ({
+      ...saved,
+      id: String(i),
+      entry_date: `2026-05-${15 - i}`,
+      weight: 80,
+      muscle_mass_kg: 32,
+      bone_mass_kg: 3,
+      body_water_percentage: 51,
+    }));
+    const { result } = renderCheckIn();
+    const rows = result.current.recentMeasurements;
+    expect(rows.filter((m) => m.type === 'fasting')).toHaveLength(1);
+    expect(rows.filter((m) => m.type !== 'fasting')).toHaveLength(20);
+  });
+
+  it.each([
+    ['muscle_mass_kg', 30, 'kg'],
+    ['bone_mass_kg', 3, 'kg'],
+    ['body_water_percentage', 51.5, '%'],
+    ['bmr', 1550, 'kcal'],
+    ['steps', 0, 'steps'],
+  ] as const)(
+    'shows and clears only the selected %s field',
+    async (field, value, unit) => {
+      const row = {
+        id: 'check-in',
+        entry_date: '2026-05-15',
+        updated_at: '2026-05-15T10:00:00Z',
+        [field]: value,
+      };
+      mockRecentStandard = [row];
+      const { result } = renderCheckIn();
+      const rows = result.current.recentMeasurements.filter(
+        (m) => m.type === 'standard'
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ value, display_unit: unit });
+      await act(() =>
+        result.current.handleDeleteMeasurementClick({
+          ...rows[0]!,
+          display_name: 'Translated label',
+        })
+      );
+      expect(mockUpdateField).toHaveBeenCalledTimes(1);
+      expect(mockUpdateField).toHaveBeenCalledWith({
+        id: row.id,
+        entry_date: row.entry_date,
+        field,
+        value: null,
+      });
+    }
+  );
 });
