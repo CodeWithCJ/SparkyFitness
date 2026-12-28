@@ -108,6 +108,7 @@ export * from './schemas/database/CustomCategories.zod.ts';
 export * from './schemas/database/CustomMeasurements.zod.ts';
 export * from './schemas/database/CustomFoodSourceConfig.zod.ts';
 export * from './schemas/database/DailySleepNeed.zod.ts';
+export * from './schemas/database/DailyWalkingLoads.zod.ts';
 export * from './schemas/database/DailyCompletenessStatus.zod.ts';
 export * from './schemas/database/JournalEntry.zod.ts';
 export * from './schemas/database/JournalEntryPhoto.zod.ts';

@@ -10,6 +10,7 @@ const m = vi.hoisted(() => ({
   getSleepEntries: vi.fn(),
   explainSleepScore: vi.fn(),
   getHealthMetricSamples: vi.fn(),
+  saveWalkingLoads: vi.fn(),
 }));
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
@@ -40,7 +41,19 @@ vi.mock('../models/sleepScoreRepository.js', () => ({
 vi.mock('../models/genericHealthRepository.js', () => ({
   getHealthMetricSamples: m.getHealthMetricSamples,
 }));
+vi.mock('../models/dailyWalkingLoadRepository.js', async () => {
+  const { daysInRange } = await import('@workspace/shared');
+  return {
+    // Every day has steps to look at and none is saved.
+    getStepRowVersions: async (_user: string, start: string, end: string) =>
+      new Map(daysInRange(start, end).map((day) => [day, ['garmin@1']])),
+    getStoredWalkingLoads: async () => [],
+    saveWalkingLoads: m.saveWalkingLoads,
+    deleteWalkingLoads: async () => {},
+  };
+});
 
+import { clearWalkingLoadMemory } from '../services/walkingLoadCache.js';
 import {
   getDailyScores,
   getDailyScoresRange,
@@ -57,6 +70,7 @@ const readiness = (score: number | null) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  clearWalkingLoadMemory();
   m.buildReadiness.mockResolvedValue(readiness(72));
   m.getReadinessHeadline.mockResolvedValue({ score: 72 });
   m.getTrainingLoadSessions.mockResolvedValue([]);
@@ -290,6 +304,34 @@ describe('getDailyScores', () => {
     const second = await getDailyScores('u1', DAY);
     expect(first.strain.briskWalkingMinutes).toBe(30);
     expect(second.strain.briskWalkingMinutes).toBe(15);
+  });
+
+  it('reads past steps once, then only the day itself', async () => {
+    await getDailyScores('u1', DAY);
+    const stepReads = () =>
+      m.getHealthMetricSamples.mock.calls.filter((c) => c[2] === 'steps');
+    expect(stepReads()).toHaveLength(2);
+    m.getHealthMetricSamples.mockClear();
+    await getDailyScores('u1', DAY);
+    expect(stepReads()).toEqual([
+      ['u1', 'u1', 'steps', addDays(DAY, -1), addDays(DAY, 1)],
+    ]);
+  });
+
+  it('still scores when the walking history cannot be saved', async () => {
+    m.saveWalkingLoads.mockRejectedValueOnce(new Error('db down'));
+    m.getTrainingLoadSessions.mockResolvedValue([
+      {
+        day: DAY,
+        durationMinutes: 60,
+        avgHeartRate: null,
+        zoneSeconds: null,
+        muscularLoad: 240,
+        effortAssumed: false,
+      },
+    ]);
+    const { strain } = await getDailyScores('u1', DAY);
+    expect(strain.score).toBeGreaterThan(0);
   });
 
   it('a failing recovery read leaves the other scores', async () => {

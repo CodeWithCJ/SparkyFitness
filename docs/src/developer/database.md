@@ -101,20 +101,20 @@ These tables are managed by Better Auth and are not exposed through family shari
 
 ### Food & Nutrition (Tier 2/3: Owner-Write, Delegate-Read/Write)
 
-| Table                            | Purpose                                                                |
-| -------------------------------- | ---------------------------------------------------------------------- |
-| `foods`                          | Custom food items created by user                                      |
-| `food_variants`                  | Serving size options for foods                                         |
-| `food_entries`                   | Logged meals/calories for the day                                      |
-| `food_entry_meals`               | Meal details associated with logged entries                            |
-| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                       |
-| `meals`                          | Custom meal templates                                                  |
-| `meal_foods`                     | Ingredients assigned to meals                                          |
-| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                  |
+| Table                            | Purpose                                                                                   |
+| -------------------------------- | ----------------------------------------------------------------------------------------- |
+| `foods`                          | Custom food items created by user                                                         |
+| `food_variants`                  | Serving size options for foods                                                            |
+| `food_entries`                   | Logged meals/calories for the day                                                         |
+| `food_entry_meals`               | Meal details associated with logged entries                                               |
+| `meal_copy_operations`           | Completed meal copy request IDs for safe retries                                          |
+| `meals`                          | Custom meal templates                                                                     |
+| `meal_foods`                     | Ingredients assigned to meals                                                             |
+| `meal_types`                     | Custom meal type definitions (breakfast, lunch, etc.)                                     |
 | `meal_plans`                     | Dated meal planner lines (a meal, food or note on a day and meal type; logged on request) |
-| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user) |
-| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                   |
-| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                        |
+| `meal_plan_templates`            | Reusable meal plan templates (supports multiple active plans per user)                    |
+| `meal_plan_template_assignments` | Scheduled meal templates to calendar                                                      |
+| `meal_plan_assignment_sets`      | Sets within assigned meal plans                                                           |
 
 ### Recipe Ingredient Imports (Tier 1: Owner-Only)
 
@@ -174,6 +174,7 @@ These tables are managed by Better Auth and are not exposed through family shari
 | `sleep_entry_stages`            | Sleep stage breakdowns (REM, Deep, Light)                                                                                                                                                                                                                            |
 | `sleep_need_calculations`       | AI sleep need calculations                                                                                                                                                                                                                                           |
 | `daily_sleep_need`              | Sleep goals calculated for the day                                                                                                                                                                                                                                   |
+| `daily_walking_loads`           | Walking load worked out per day from step samples, saved so reports load faster. Derived data, checked against the steps and workouts on every read; safe to empty                                                                                                   |
 | `health_metric_samples`         | Intraday wearable telemetry — heart rate, HRV, respiration, SpO2, stress, body battery, skin temperature, blood glucose, steps per interval. One JSONB-bucketed row per user/metric/day/provider (not one row per sample)                                            |
 | `recovery_v4_morning_snapshots` | Private, immutable morning result per local wake date. The owner can delete it with synced data.                                                                                                                                                                     |
 | `vitals_entries`                | Blood pressure, blood glucose, temperature, and pulse logs                                                                                                                                                                                                           |

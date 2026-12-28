@@ -2,6 +2,7 @@ import {
   addDays,
   allDayActivityLoad,
   dayToUtcRange,
+  dayWalkingLoad,
   instantToDay,
   computeDayStrain,
   daysInRange,
@@ -29,6 +30,7 @@ import sleepRepository from '../models/sleepRepository.js';
 import { explainSleepScore } from '../models/sleepScoreRepository.js';
 import { getHealthMetricSamples } from '../models/genericHealthRepository.js';
 import heartRateZoneService from './heartRateZoneService.js';
+import { cachedWalkingLoads } from './walkingLoadCache.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 /**
@@ -269,10 +271,95 @@ function splitAtLocalMidnight(
   return parts;
 }
 
+/** The workouts that touch each of `days`, so a day is checked against a few windows. */
+function windowsTouching(
+  days: Iterable<string>,
+  windows: readonly TimeWindow[],
+  timezone: string
+): Map<string, TimeWindow[]> {
+  const byDay = new Map<string, TimeWindow[]>();
+  for (const day of days) {
+    const range = dayToUtcRange(day, timezone);
+    byDay.set(
+      day,
+      windows.filter(
+        (w) =>
+          w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
+      )
+    );
+  }
+  return byDay;
+}
+
 /**
- * Strain for each day from `start` to `end`. Reads the range plus the 90 days
- * before it once, then scores every day against its own 90-day history, so a
- * month of days costs the same few queries as one.
+ * One provider a day: the one with the most steps outside workouts, so a
+ * phone's workout minutes cannot win and then be clipped away.
+ */
+function pickStepsByDay(
+  candidatesByDay: ReadonlyMap<string, StepsIntervalSample[][]>,
+  windowsByDay: ReadonlyMap<string, readonly TimeWindow[]>
+): Map<string, StepsIntervalSample[]> {
+  const bestByDay = new Map<string, StepsIntervalSample[]>();
+  for (const [day, candidates] of candidatesByDay) {
+    let best: StepsIntervalSample[] = [];
+    let bestTotal = 0;
+    for (const samples of candidates) {
+      const total = stepsOutsideWindows(samples, windowsByDay.get(day) ?? []);
+      if (total > bestTotal) {
+        best = samples;
+        bestTotal = total;
+      }
+    }
+    bestByDay.set(day, best);
+  }
+  return bestByDay;
+}
+
+/**
+ * The walking load of each past day behind Strain's 90-day reference. Saved
+ * per day (`walkingLoadCache`), so only days whose steps or workouts changed
+ * read their samples again.
+ */
+function getWalkingHistory(
+  userId: string,
+  start: string,
+  end: string,
+  timezone: string,
+  windows: readonly TimeWindow[]
+): Promise<Map<string, number>> {
+  const windowsByDay = windowsTouching(
+    daysInRange(start, end),
+    windows,
+    timezone
+  );
+  return cachedWalkingLoads({
+    userId,
+    kind: 'strain',
+    start,
+    end,
+    // `getAllDayStepsByDay` reads the rows of the day before and after too.
+    reachDays: 1,
+    timezone,
+    windowsByDay,
+    compute: async (from, to) => {
+      const steps = pickStepsByDay(
+        await getAllDayStepsByDay(userId, from, to, timezone),
+        windowsByDay
+      );
+      return new Map(
+        [...steps].map(([day, samples]) => [
+          day,
+          dayWalkingLoad(samples, windowsByDay.get(day) ?? []),
+        ])
+      );
+    },
+  });
+}
+
+/**
+ * Strain for each day from `start` to `end`. Reads the range once, plus the
+ * load of the 90 days before it, then scores every day against its own 90-day
+ * history, so a month of days costs the same few queries as one.
  */
 async function getStrainRange(
   userId: string,
@@ -281,27 +368,49 @@ async function getStrainRange(
   timezone: string
 ): Promise<Map<string, DailyScoresResponse['strain']>> {
   const historyStart = addDays(start, -STRAIN_HISTORY_DAYS);
-  const [sessions, zones, clocks, heartRateByDay, stepsByDay] =
-    await Promise.all([
-      reportRepository.getTrainingLoadSessions(userId, historyStart, end),
-      heartRateZoneService.resolveZonesForUser(userId),
-      // The day before the history too, for workouts that cross midnight.
-      reportRepository.getWorkoutClocks(
-        userId,
-        addDays(historyStart, -1),
-        addDays(end, 1)
-      ),
-      getAllDayHeartRateByDay(userId, start, end).catch((error) => {
-        log('warn', `Could not read all-day heart rate for ${userId}:`, error);
-        return new Map<string, HrSample[]>();
-      }),
-      getAllDayStepsByDay(userId, historyStart, end, timezone).catch(
-        (error) => {
-          log('warn', `Could not read all-day steps for ${userId}:`, error);
-          return new Map<string, StepsIntervalSample[][]>();
-        }
-      ),
-    ]);
+  // The day before the history too, for workouts that cross midnight.
+  const readWalkingHistory = async () => {
+    const clocks = await reportRepository.getWorkoutClocks(
+      userId,
+      addDays(historyStart, -1),
+      addDays(end, 1)
+    );
+    const windows: TimeWindow[] = [];
+    for (const clock of clocks) {
+      const window = workoutClockWindow(clock, timezone);
+      if (window) windows.push(window);
+    }
+    const walkingHistory = await getWalkingHistory(
+      userId,
+      historyStart,
+      addDays(start, -1),
+      timezone,
+      windows
+    ).catch((error) => {
+      log('warn', `Could not read the walking history for ${userId}:`, error);
+      return new Map<string, number>();
+    });
+    return { windows, walkingHistory };
+  };
+  const [
+    sessions,
+    zones,
+    { windows, walkingHistory },
+    heartRateByDay,
+    stepsByDay,
+  ] = await Promise.all([
+    reportRepository.getTrainingLoadSessions(userId, historyStart, end),
+    heartRateZoneService.resolveZonesForUser(userId),
+    readWalkingHistory(),
+    getAllDayHeartRateByDay(userId, start, end).catch((error) => {
+      log('warn', `Could not read all-day heart rate for ${userId}:`, error);
+      return new Map<string, HrSample[]>();
+    }),
+    getAllDayStepsByDay(userId, start, end, timezone).catch((error) => {
+      log('warn', `Could not read all-day steps for ${userId}:`, error);
+      return new Map<string, StepsIntervalSample[][]>();
+    }),
+  ]);
 
   // Each day's workout load, and its muscular part, from its sessions.
   const workoutByDay = new Map<string, number>();
@@ -323,64 +432,21 @@ async function getStrainRange(
       effortAssumedDays.add(session.day);
   }
 
-  const windows: TimeWindow[] = [];
-  for (const clock of clocks) {
-    const window = workoutClockWindow(clock, timezone);
-    if (window) windows.push(window);
-  }
-
-  // The workouts that touch each day, so a day's samples are checked against a
-  // few windows instead of three months of them. The samples were split at
-  // local midnight, so no other window can reach them.
-  const windowsByDay = new Map<string, TimeWindow[]>();
-  for (const stepsDay of stepsByDay.keys()) {
-    const range = dayToUtcRange(stepsDay, timezone);
-    windowsByDay.set(
-      stepsDay,
-      windows.filter(
-        (w) =>
-          w.endMs > range.start.getTime() && w.startMs < range.end.getTime()
-      )
-    );
-  }
-
-  // One provider a day: the one with the most steps outside workouts, so a
-  // phone's workout minutes cannot win and then be clipped away.
-  const bestStepsByDay = new Map<string, StepsIntervalSample[]>();
-  for (const [stepsDay, candidates] of stepsByDay) {
-    let best: StepsIntervalSample[] = [];
-    let bestTotal = 0;
-    for (const samples of candidates) {
-      const total = stepsOutsideWindows(
-        samples,
-        windowsByDay.get(stepsDay) ?? []
-      );
-      if (total > bestTotal) {
-        best = samples;
-        bestTotal = total;
-      }
-    }
-    bestStepsByDay.set(stepsDay, best);
-  }
+  const windowsByDay = windowsTouching(stepsByDay.keys(), windows, timezone);
+  const bestStepsByDay = pickStepsByDay(stepsByDay, windowsByDay);
 
   // A past day's load for the history: its workouts plus its walking outside
   // them. Walking only: 90 days of all-day heart rate is too much to read for
   // a reference, so a big walking day is judged against the person's own
   // walking, not only their workouts.
   const historyLoadByDay = new Map(workoutByDay);
-  for (const [stepsDay, samples] of bestStepsByDay) {
-    const walking = allDayActivityLoad(
-      [],
-      samples,
-      zones.floors,
-      windowsByDay.get(stepsDay) ?? []
-    ).walkingLoad;
+  const addWalking = (day: string, walking: number) => {
     if (walking > 0)
-      historyLoadByDay.set(
-        stepsDay,
-        (historyLoadByDay.get(stepsDay) ?? 0) + walking
-      );
-  }
+      historyLoadByDay.set(day, (historyLoadByDay.get(day) ?? 0) + walking);
+  };
+  for (const [day, walking] of walkingHistory) addWalking(day, walking);
+  for (const [day, samples] of bestStepsByDay)
+    addWalking(day, dayWalkingLoad(samples, windowsByDay.get(day) ?? []));
 
   const result = new Map<string, DailyScoresResponse['strain']>();
   for (const day of daysInRange(start, end)) {
