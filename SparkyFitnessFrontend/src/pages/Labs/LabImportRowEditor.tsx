@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   labImportEditFromForm,
   labImportMarkerSource,
+  labImportUnitTooLong,
   previewLabImportRow,
   type LabImportEdit,
   type LabImportMarkerChoice,
@@ -95,6 +96,7 @@ const LabImportRowEditor = ({
     high: boundText(preview.range.high),
   };
   const valueOk = exactLabValue(value, row.result.value) !== null;
+  const unitTooLong = labImportUnitTooLong(preview.unit);
   const printed = [
     row.result.name,
     [labNumber(row.result.value), row.result.unit ?? ''].join(' ').trim(),
@@ -202,7 +204,7 @@ const LabImportRowEditor = ({
           )}
         </p>
       )}
-      {preview.blocked === 'unit_too_long' && (
+      {unitTooLong && (
         <p role="alert" className="text-xs text-destructive">
           {t(
             'labs.import.blocked.unitTooLong',
@@ -226,9 +228,7 @@ const LabImportRowEditor = ({
         <Button
           type="button"
           size="sm"
-          disabled={
-            next === null || !valueOk || preview.blocked === 'unit_too_long'
-          }
+          disabled={next === null || !valueOk || unitTooLong}
           onClick={() => next && onApply(next, value)}
         >
           {t('common.apply', 'Apply')}

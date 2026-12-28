@@ -154,4 +154,41 @@ describe('LabImportRowEditScreen', () => {
 
     expect(popTo).not.toHaveBeenCalled();
   });
+
+  it('flags a unit too long to save on a row whose name is too long too', () => {
+    const [longRow] = planLabImport(
+      [
+        {
+          name: 'x'.repeat(121),
+          value: 95,
+          unit: 'mg/dL',
+          ref_low: null,
+          ref_high: null,
+          marker_key: null,
+        },
+      ],
+      [],
+      {},
+      'male'
+    );
+    const { getByLabelText, getByText } = render(
+      <LabImportRowEditScreen
+        navigation={navigation}
+        route={{ params: { row: longRow!, edit: {}, value: '95' } } as never}
+      />
+    );
+
+    fireEvent.changeText(getByLabelText('Unit'), 'u'.repeat(41));
+    expect(
+      getByText(
+        'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.'
+      )
+    ).toBeTruthy();
+    expect(
+      getByText('This unit is too long. Shorten it to 40 characters or fewer.')
+    ).toBeTruthy();
+    fireEvent.press(getByText('done-bar'));
+
+    expect(popTo).not.toHaveBeenCalled();
+  });
 });

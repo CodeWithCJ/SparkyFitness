@@ -157,7 +157,7 @@ const planRow = (
       !target.existing &&
       target.name.length > LAB_MARKER_NAME_MAX_LENGTH
         ? 'name_too_long'
-        : unit.length > LAB_UNIT_MAX_LENGTH
+        : labImportUnitTooLong(unit)
           ? 'unit_too_long'
           : null,
     warning:
@@ -228,6 +228,13 @@ export function previewLabImportRow(
   );
   return preview;
 }
+
+/**
+ * Whether a row's unit is too long to save. The row forms check it on its
+ * own, since a row blocked for its name is not also marked for its unit.
+ */
+export const labImportUnitTooLong = (unit: string): boolean =>
+  unit.length > LAB_UNIT_MAX_LENGTH;
 
 /** Where a row's result is saved, for the label on the row. */
 export const labImportMarkerSource = (

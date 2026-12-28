@@ -19,6 +19,7 @@ import { useProfile } from '../hooks/useProfile';
 import { useLabMarkerLabels } from '../utils/labMarkerLabels';
 import {
   labImportEditFromForm,
+  labImportUnitTooLong,
   previewLabImportRow,
   type LabImportMarkerChoice,
 } from '../utils/labReportImport';
@@ -85,8 +86,8 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
     high: boundText(preview.range.high),
   };
   const value = parseLabValue(valueText);
-  const canApply =
-    next !== null && value !== null && preview.blocked !== 'unit_too_long';
+  const unitTooLong = labImportUnitTooLong(preview.unit);
+  const canApply = next !== null && value !== null && !unitTooLong;
 
   const apply = () => {
     if (!next || value === null) return;
@@ -234,7 +235,7 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
               })}
             </Text>
           )}
-          {preview.blocked === 'unit_too_long' && (
+          {unitTooLong && (
             <Text className="text-xs text-text-danger-subtle">
               {t('labs.import.blocked.unitTooLong', {
                 defaultValue:

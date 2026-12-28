@@ -866,6 +866,41 @@ describe('LabImportDialog', () => {
     ).not.toBeChecked();
   });
 
+  it('flags a unit too long to save on a row whose name is too long too', async () => {
+    api.scanLabReport.mockResolvedValue({
+      report: {
+        lab_name: null,
+        collected_on: '2026-09-12',
+        results: [
+          {
+            name: 'x'.repeat(121),
+            marker_key: null,
+            value: 1,
+            unit: 'mg/dL',
+            ref_low: null,
+            ref_high: null,
+          },
+        ],
+      },
+    });
+    renderDialog();
+    pick(new File(['x'], 'r.pdf', { type: 'application/pdf' }));
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: `Edit ${'x'.repeat(121)}` })
+    );
+    fireEvent.change(screen.getByLabelText('Unit'), {
+      target: { value: 'u'.repeat(41) },
+    });
+
+    expect(
+      screen.getByText(
+        'This unit is too long. Shorten it to 40 characters or fewer.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+  });
+
   it('does not apply a range that runs backwards', async () => {
     api.scanLabReport.mockResolvedValue(scanResponse);
     renderDialog();
