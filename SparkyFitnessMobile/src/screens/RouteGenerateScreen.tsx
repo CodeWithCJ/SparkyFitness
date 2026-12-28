@@ -34,8 +34,8 @@ import RouteStyleControls from '../components/RouteStyleControls';
 import Button from '../components/ui/Button';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
+import { getCurrentPosition } from '../services/location/deviceLocation';
 import {
   generateRouteOptions,
   saveGeneratedRoute,
@@ -72,7 +72,6 @@ const DEFAULT_DISTANCE: Record<'km' | 'miles', string> = {
 const RouteGenerateScreen: React.FC<Props> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const { preferences } = usePreferences();
   const unit = preferences?.default_distance_unit ?? 'km';
   const lineColor = useCSSVariable('--color-accent-primary') as string;
@@ -116,11 +115,11 @@ const RouteGenerateScreen: React.FC<Props> = ({ navigation }) => {
     void (async () => {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (!permission.granted) return;
-      const position = await Location.getCurrentPositionAsync({});
-      if (pickedStart.current) return;
+      const position = await getCurrentPosition();
+      if (pickedStart.current || !position) return;
       const here = {
-        lat: position.coords.latitude,
-        lon: position.coords.longitude,
+        lat: position.latitude,
+        lon: position.longitude,
       };
       setStart(here);
       mapRef.current?.centerOn({ lat: here.lat, lon: here.lon }, 0.03);
@@ -213,10 +212,7 @@ const RouteGenerateScreen: React.FC<Props> = ({ navigation }) => {
 
   if (checking || !available) {
     return (
-      <View
-        className="flex-1 bg-background"
-        style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-      >
+      <View className="flex-1 bg-background">
         {header}
         <View className="flex-1 bg-background items-center justify-center px-6">
           {checking ? (
@@ -251,10 +247,7 @@ const RouteGenerateScreen: React.FC<Props> = ({ navigation }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <View className="flex-1 bg-background">
         <View className="flex-1">

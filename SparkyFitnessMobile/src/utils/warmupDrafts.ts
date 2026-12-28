@@ -2,8 +2,9 @@ import {
   calculateWarmupSets,
   findWarmupBaseIndex,
   isWarmupSetType,
+  type PlateInventoryConfig,
 } from '@workspace/shared';
-import { weightFromKg } from './unitConversions';
+import { storedWeightInUnit, weightFromKg } from './unitConversions';
 import { resolveWarmupOptions } from './warmupSettings';
 import {
   isCardioModality,
@@ -21,12 +22,13 @@ export interface WarmupDraft {
 
 /**
  * The warm-up ramp for an exercise in a form (preset or workout): built from
- * its first working set's weight, in the lifter's method and rounding. Empty
- * for cardio and timed exercises, when the first working set has no weight, or
+ * its first working set's weight, in the lifter's method and rounding, and for
+ * a barbell exercise never under the empty bar from `inventory`. Empty for
+ * cardio and timed exercises, when the first working set has no weight, or
  * when the calculator is off.
  */
 export function buildWarmupDrafts(
-  exercise: Pick<WorkoutCardExercise, 'sets' | 'exercise_snapshot'>,
+  exercise: Pick<WorkoutCardExercise, 'sets' | 'exercise_snapshot' | 'machine'>,
   unit: 'kg' | 'lbs',
   preferences: Pick<
     AppPreferencesData,
@@ -34,7 +36,8 @@ export function buildWarmupDrafts(
     | 'warmupMethod'
     | 'warmupPlateRounding'
     | 'warmupDumbbellRounding'
-  >
+  >,
+  inventory?: Pick<PlateInventoryConfig, 'unit' | 'bars'> | null
 ): WarmupDraft[] {
   if (!preferences.warmupCalculatorEnabled) return [];
   const modality = resolveSnapshotModality(exercise.exercise_snapshot);
@@ -48,11 +51,18 @@ export function buildWarmupDrafts(
     resolveWarmupOptions(
       preferences,
       unit,
-      exercise.exercise_snapshot?.equipment
+      exercise.exercise_snapshot?.equipment,
+      inventory,
+      exercise.machine?.weight_stack
     )
   );
+  // On a machine stack, keep the position's own precision (3.75 kg must not
+  // become 3.8, which the machine does not have).
+  const onStack = exercise.machine?.weight_stack != null;
   return warmups.map((w) => ({
-    weight: weightFromKg(w.weightKg, unit).toFixed(1),
+    weight: onStack
+      ? String(storedWeightInUnit(w.weightKg, unit))
+      : weightFromKg(w.weightKg, unit).toFixed(1),
     reps: String(w.reps),
   }));
 }

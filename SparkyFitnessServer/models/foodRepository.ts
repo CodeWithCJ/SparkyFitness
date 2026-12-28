@@ -3,6 +3,7 @@ import foodVariantDb from './foodVariant.js';
 import foodEntryDb from './foodEntry.js';
 import foodTemplateDb from './foodTemplate.js';
 import foodMiscDb from './foodMisc.js';
+import foodMergeDb from './foodMerge.js';
 export const getFoodOwnerId = foodDb.getFoodOwnerId;
 export const getFoodsNeedingReview = foodDb.getFoodsNeedingReview;
 export const clearUserIgnoredUpdate = foodDb.clearUserIgnoredUpdate;
@@ -16,6 +17,7 @@ export default {
   ...foodEntryDb,
   ...foodTemplateDb,
   ...foodMiscDb,
+  ...foodMergeDb,
   getFoodOwnerId,
   getFoodsNeedingReview,
   clearUserIgnoredUpdate,

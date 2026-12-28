@@ -6,10 +6,12 @@ import garminService from '../services/garminService.js';
 import fitbitService from '../services/fitbitService.js';
 import corosService from '../services/corosService.js';
 import ouraService from '../services/ouraService.js';
+import huaweiService from '../services/huaweiService.js';
 import stravaService from '../services/stravaService.js';
 import googleHealthService from '../services/googleHealthService.js';
 import hevyService from '../integrations/hevy/hevyService.js';
 import intervalsService from '../integrations/intervals/intervalsService.js';
+import zeppBridgeService from '../integrations/zeppbridge/zeppBridgeService.js';
 import hevyProviderRepository from '../integrations/hevy/hevyProviderRepository.js';
 import {
   PROVIDER_SYNC_CONFIGS,
@@ -65,6 +67,13 @@ vi.mock('../services/ouraService.js', () => ({
   default: { syncOuraData: vi.fn() },
 }));
 
+vi.mock('../services/huaweiService.js', () => ({
+  default: { syncHuaweiData: vi.fn() },
+}));
+
+vi.mock('../services/dexcomService.js', () => ({
+  default: { syncDexcomData: vi.fn() },
+}));
 vi.mock('../services/stravaService.js', () => ({
   default: { syncStravaData: vi.fn() },
 }));
@@ -85,6 +94,12 @@ vi.mock('../integrations/hevy/hevyProviderRepository.js', () => ({
 vi.mock('../integrations/intervals/intervalsService.js', () => ({
   default: {
     syncIntervalsData: vi.fn(),
+  },
+}));
+
+vi.mock('../integrations/zeppbridge/zeppBridgeService.js', () => ({
+  default: {
+    syncZeppBridgeData: vi.fn(),
   },
 }));
 
@@ -129,14 +144,16 @@ describe('providerSyncScheduler', () => {
     vi.useRealTimers();
   });
 
-  it('contains configurations for all 11 providers', () => {
-    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(11);
+  it('contains configurations for all 14 providers', () => {
+    expect(PROVIDER_SYNC_CONFIGS).toHaveLength(14);
     const providerNames = PROVIDER_SYNC_CONFIGS.map((c) => c.name);
     expect(providerNames).toEqual([
       'Withings',
       'Garmin',
       'Fitbit',
       'Oura',
+      'Huawei Health',
+      'Dexcom',
       'Strava',
       'Polar',
       'COROS',
@@ -144,6 +161,7 @@ describe('providerSyncScheduler', () => {
       'Hevy',
       'Liftosaur',
       'Intervals.icu',
+      'ZeppBridge',
     ]);
   });
 
@@ -168,6 +186,9 @@ describe('providerSyncScheduler', () => {
         sync_frequency: 'manual',
       } as never,
     ]);
+    vi.mocked(withingsServiceCentral.syncWithingsData).mockResolvedValueOnce({
+      failedRequiredFetches: [],
+    } as never);
 
     const withingsConfig = PROVIDER_SYNC_CONFIGS.find(
       (c) => c.name === 'Withings'
@@ -183,6 +204,31 @@ describe('providerSyncScheduler', () => {
     expect(
       externalProviderRepository.updateProviderLastSync
     ).toHaveBeenCalledWith('p-1', expect.any(Date));
+  });
+
+  it('leaves last_sync_at alone when a required Withings fetch failed', async () => {
+    vi.mocked(externalProviderRepository.getProvidersByType).mockResolvedValue([
+      {
+        id: 'p-1',
+        user_id: 'u-1',
+        is_active: true,
+        sync_frequency: 'hourly',
+      } as never,
+    ]);
+    vi.mocked(withingsServiceCentral.syncWithingsData).mockResolvedValueOnce({
+      failedRequiredFetches: ['raw_measures'],
+    } as never);
+
+    await runProviderSync(
+      PROVIDER_SYNC_CONFIGS.find(
+        (c) => c.name === 'Withings'
+      ) as ProviderSyncConfig
+    );
+
+    expect(withingsServiceCentral.syncWithingsData).toHaveBeenCalledTimes(1);
+    expect(
+      externalProviderRepository.updateProviderLastSync
+    ).not.toHaveBeenCalled();
   });
 
   it('handles provider syncing for COROS', async () => {
@@ -441,6 +487,10 @@ describe('providerSyncScheduler', () => {
       sync: () => vi.mocked(ouraService.syncOuraData),
     },
     {
+      name: 'Huawei Health',
+      sync: () => vi.mocked(huaweiService.syncHuaweiData),
+    },
+    {
       name: 'Strava',
       sync: () => vi.mocked(stravaService.syncStravaData),
     },
@@ -509,6 +559,16 @@ describe('providerSyncScheduler', () => {
           failedRequiredFetches: [],
           workoutsFailed: 2,
         } as never),
+    },
+    {
+      name: 'Huawei Health',
+      mockResult: () =>
+        vi.mocked(huaweiService.syncHuaweiData).mockResolvedValueOnce({
+          success: true,
+          source: 'live_api',
+          failedRequiredFetches: [],
+          workoutsFailed: 2,
+        }),
     },
     {
       name: 'Strava',
@@ -771,6 +831,22 @@ describe('providerSyncScheduler', () => {
     }
   );
 
+  it('syncs Hevy on demand whatever its automatic setting', async () => {
+    await PROVIDER_SYNC_CONFIGS.find((c) => c.name === 'Hevy')!.syncNow!({
+      id: 'p-hevy',
+      user_id: 'u-hevy',
+      is_active: true,
+      sync_frequency: 'manual',
+    });
+
+    expect(hevyService.syncHevyData).toHaveBeenCalledWith(
+      'u-hevy',
+      'u-hevy',
+      false,
+      'p-hevy'
+    );
+  });
+
   it('uses the generic daily gate for providers without a custom gate', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-24T08:00:00Z'));
@@ -816,10 +892,34 @@ describe('providerSyncScheduler', () => {
     );
   });
 
+  it('runs ZeppBridge with the provider id', async () => {
+    vi.mocked(externalProviderRepository.getProvidersByType).mockResolvedValue([
+      {
+        id: 'p-zepp',
+        user_id: 'u-zepp',
+        is_active: true,
+        sync_frequency: 'daily',
+      } as never,
+    ]);
+
+    const zeppConfig = PROVIDER_SYNC_CONFIGS.find(
+      (c) => c.name === 'ZeppBridge'
+    ) as ProviderSyncConfig;
+
+    expect(zeppConfig.types).toEqual(['zeppbridge']);
+    await runProviderSync(zeppConfig);
+
+    expect(zeppBridgeService.syncZeppBridgeData).toHaveBeenCalledWith(
+      'u-zepp',
+      'u-zepp',
+      'p-zepp'
+    );
+  });
+
   it('registers cron jobs on startup for each configured provider', () => {
     const tasks = startProviderSyncSchedulers();
-    expect(tasks).toHaveLength(11);
-    expect(cron.schedule).toHaveBeenCalledTimes(11);
+    expect(tasks).toHaveLength(14);
+    expect(cron.schedule).toHaveBeenCalledTimes(14);
     expect(cron.schedule).toHaveBeenCalledWith(
       '0 * * * *',
       expect.any(Function),

@@ -3,9 +3,14 @@ import i18n from '../../localization/i18n';
 import Toast from 'react-native-toast-message';
 import type { QueryClient } from '@tanstack/react-query';
 import type { FoodFormData } from '../../components/FoodForm';
-import { parseOptional } from '../../types/foodInfo';
+import { parseOptional, toFormString } from '../../types/foodInfo';
+import {
+  NUMERIC_FOOD_FORM_FIELDS,
+  NUMERIC_FOOD_FORM_FIELD_SET,
+} from '../../utils/foodFormState';
 import { updateFoodVariant, updateFood } from '../../services/api/foodsApi';
-import { foodVariantsQueryKey, foodsQueryKey } from '../../hooks/queryKeys';
+import { foodVariantsQueryKey } from '../../hooks/queryKeys';
+import { invalidateFoodCaches } from '../../hooks/invalidateFoodCache';
 import type { FoodVariantDetail } from '../../types/foods';
 import type {
   EquivalentUnit,
@@ -14,52 +19,18 @@ import type {
 } from '../../types/foodUnitVariants';
 import { parseDecimalInput } from '../../utils/numericInput';
 import { customNutrientsMatch } from '../../utils/foodDetails';
+import {
+  toDisplayCarbs,
+  toStoredTotalCarbs,
+  type CarbDisplayBasis,
+} from '@workspace/shared';
 
 export const FOOD_VARIANT_FIELDS: (keyof FoodFormData)[] = [
-  'servingSize',
+  ...NUMERIC_FOOD_FORM_FIELDS,
   'servingUnit',
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'fiber',
-  'saturatedFat',
-  'transFat',
-  'sodium',
-  'sugars',
-  'potassium',
-  'cholesterol',
-  'calcium',
-  'iron',
-  'vitaminA',
-  'vitaminC',
-  'caffeineMg',
-  'waterMl',
-  'alcoholG',
 ];
 
 const FOOD_METADATA_FIELDS: (keyof FoodFormData)[] = ['name', 'brand'];
-const NUMERIC_FOOD_FIELDS = new Set<keyof FoodFormData>([
-  'servingSize',
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'fiber',
-  'saturatedFat',
-  'transFat',
-  'sodium',
-  'sugars',
-  'potassium',
-  'cholesterol',
-  'calcium',
-  'iron',
-  'vitaminA',
-  'vitaminC',
-  'caffeineMg',
-  'waterMl',
-  'alcoholG',
-]);
 
 export function isBlankEquivalent(eq: EquivalentUnit): boolean {
   return !eq.serving_unit || eq.serving_size <= 0;
@@ -147,23 +118,20 @@ export function confirmSyncPastEntries(
             "Your library food is saved. Do you also want to update past diary entries for this food with the new nutrition? Entries you don't update keep their original values.",
         }),
         [
-          // "Update"/"Don't Update" rather than two parallel "… past entries"
-          // labels: the negation lands on the first word, so the options are
-          // told apart at a glance instead of by diffing similar phrases.
-          {
-            text: i18n.t('foodFormPersistence.dontUpdate', {
-              defaultValue: "Don't Update",
-            }),
-            style: 'cancel',
-            onPress: () => resolve('none'),
-          },
           // Photos did not change, so syncing them would be a no-op — ask for
           // the nutrition-only sync and leave every entry's photo alone.
           {
-            text: i18n.t('foodFormPersistence.update', {
-              defaultValue: 'Update',
+            text: i18n.t('common.yes', {
+              defaultValue: 'Yes',
             }),
             onPress: () => resolve('nutrition'),
+          },
+          {
+            text: i18n.t('common.no', {
+              defaultValue: 'No',
+            }),
+            style: 'cancel',
+            onPress: () => resolve('none'),
           },
         ],
         { onDismiss: () => resolve('none') }
@@ -230,13 +198,13 @@ export function confirmVariantOverwrite(
         },
         {
           text: i18n.t('foodFormPersistence.saveAsNew', {
-            defaultValue: 'Save as new',
+            defaultValue: 'Add as new serving',
           }),
           onPress: () => resolve('new'),
         },
         {
           text: i18n.t('foodFormPersistence.updateExisting', {
-            defaultValue: 'Update existing',
+            defaultValue: 'Update saved serving',
           }),
           style: 'destructive',
           onPress: () => resolve('overwrite'),
@@ -284,7 +252,9 @@ export function hasFoodFormChanges(
   fields: (keyof FoodFormData)[]
 ): boolean {
   return fields.some((field) => {
-    if (!NUMERIC_FOOD_FIELDS.has(field)) {
+    // Some callers never loaded the optional fat breakdown.
+    if (data[field] === undefined) return false;
+    if (!NUMERIC_FOOD_FORM_FIELD_SET.has(field)) {
       return (initialValues[field] ?? '') !== data[field];
     }
 
@@ -299,28 +269,6 @@ export function hasFoodFormChanges(
 
     return parseDecimalInput(initialValue) !== parseDecimalInput(nextValue);
   });
-}
-
-export function invalidateFoodCaches(
-  queryClient: QueryClient,
-  foodId: string
-): void {
-  for (const queryKey of [
-    foodVariantsQueryKey(foodId),
-    foodsQueryKey,
-    ['foodsLibrary'],
-    ['foodSearch'],
-    ['foodDetail', foodId],
-    ['favorites'],
-    ['meals'],
-    ['mealDetail'],
-    ['mealPlans'],
-    ['mealPlanTemplate'],
-    ['dailySummary'],
-    ['foodEntryMealDetail'],
-  ]) {
-    void queryClient.invalidateQueries({ queryKey, refetchType: 'all' });
-  }
 }
 
 function updateFoodVariantCache(
@@ -338,6 +286,43 @@ function updateFoodVariantCache(
   );
 }
 
+// These nutrients follow serving edits but have no text inputs of their own.
+// Only a form that never loaded a value should inherit it from the selection.
+export function unsaturatedFatsFromForm(
+  data?: Partial<FoodFormData> | null,
+  fallback?: Pick<
+    FoodUnitVariant,
+    'polyunsaturated_fat' | 'monounsaturated_fat'
+  >
+) {
+  return {
+    polyunsaturated_fat:
+      data?.polyunsaturatedFat === undefined
+        ? fallback?.polyunsaturated_fat
+        : parseOptional(data.polyunsaturatedFat),
+    monounsaturated_fat:
+      data?.monounsaturatedFat === undefined
+        ? fallback?.monounsaturated_fat
+        : parseOptional(data.monounsaturatedFat),
+  };
+}
+
+// The server keeps the active serving's stored fats on an empty update.
+// Give equivalent rows the same values on insert, without filling in the
+// historical diary snapshot or replacing a zero supplied by the form.
+export function unsaturatedFatsForEquivalents(
+  data: FoodFormData,
+  serving?: FoodVariantDetail
+) {
+  const edited = unsaturatedFatsFromForm(data);
+  return {
+    polyunsaturated_fat:
+      edited.polyunsaturated_fat ?? serving?.polyunsaturated_fat,
+    monounsaturated_fat:
+      edited.monounsaturated_fat ?? serving?.monounsaturated_fat,
+  };
+}
+
 /** Builds a variant from the form values, carrying the given custom nutrients (else the base variant's). */
 export function buildVariantFromFormData(
   data: FoodFormData,
@@ -348,6 +333,7 @@ export function buildVariantFromFormData(
 ): FoodUnitVariant {
   return {
     ...selection?.variant,
+    ...unsaturatedFatsFromForm(data, selection?.variant),
     ...(customNutrients !== undefined
       ? { custom_nutrients: customNutrients }
       : {}),
@@ -371,6 +357,7 @@ export function buildVariantFromFormData(
     caffeine_mg: parseOptional(data.caffeineMg),
     water_ml: parseOptional(data.waterMl),
     alcohol_g: parseOptional(data.alcoholG),
+    added_sugars: parseOptional(data.addedSugars) ?? null,
   };
 }
 
@@ -399,6 +386,7 @@ export function buildVariantFromInitialValues(
     fat: parseDecimalInput(initialValues.fat ?? '') || 0,
     dietary_fiber: parseOptional(initialValues.fiber ?? ''),
     saturated_fat: parseOptional(initialValues.saturatedFat ?? ''),
+    ...unsaturatedFatsFromForm(initialValues),
     sodium: parseOptional(initialValues.sodium ?? ''),
     sugars: parseOptional(initialValues.sugars ?? ''),
     trans_fat: parseOptional(initialValues.transFat ?? ''),
@@ -411,22 +399,31 @@ export function buildVariantFromInitialValues(
     caffeine_mg: parseOptional(initialValues.caffeineMg ?? ''),
     water_ml: parseOptional(initialValues.waterMl ?? ''),
     alcohol_g: parseOptional(initialValues.alcoholG ?? ''),
+    added_sugars: parseOptional(initialValues.addedSugars ?? '') ?? null,
   };
 }
 
 export function buildFormValuesFromVariant(
-  variant: FoodUnitVariant
+  variant: FoodUnitVariant,
+  carbDisplayBasis: CarbDisplayBasis = 'total'
 ): Partial<FoodFormData> {
+  const displayCarbs = toDisplayCarbs(
+    variant.carbs,
+    variant.dietary_fiber ?? 0,
+    carbDisplayBasis
+  );
   return {
     servingSize: String(variant.serving_size),
     servingUnit: variant.serving_unit,
     calories: String(variant.calories),
     protein: String(variant.protein),
-    carbs: String(variant.carbs),
+    carbs: String(displayCarbs),
     fat: String(variant.fat),
     fiber: variant.dietary_fiber != null ? String(variant.dietary_fiber) : '',
     saturatedFat:
       variant.saturated_fat != null ? String(variant.saturated_fat) : '',
+    polyunsaturatedFat: toFormString(variant.polyunsaturated_fat),
+    monounsaturatedFat: toFormString(variant.monounsaturated_fat),
     transFat: variant.trans_fat != null ? String(variant.trans_fat) : '',
     sodium: variant.sodium != null ? String(variant.sodium) : '',
     sugars: variant.sugars != null ? String(variant.sugars) : '',
@@ -439,6 +436,8 @@ export function buildFormValuesFromVariant(
     caffeineMg: variant.caffeine_mg != null ? String(variant.caffeine_mg) : '',
     waterMl: variant.water_ml != null ? String(variant.water_ml) : '',
     alcoholG: variant.alcohol_g != null ? String(variant.alcohol_g) : '',
+    addedSugars:
+      variant.added_sugars != null ? String(variant.added_sugars) : '',
   };
 }
 
@@ -452,6 +451,7 @@ export async function persistFoodEdits({
   variantInitialValues,
   variantInitialCustomNutrients,
   foodInitialValues,
+  carbDisplayBasis = 'total',
 }: {
   queryClient: QueryClient;
   foodId: string;
@@ -462,6 +462,7 @@ export async function persistFoodEdits({
   /** The variant's stored custom-nutrient values, to detect custom-only edits. */
   variantInitialCustomNutrients?: Record<string, string | number> | null;
   foodInitialValues: Partial<FoodFormData>;
+  carbDisplayBasis?: CarbDisplayBasis;
 }): Promise<boolean> {
   // Custom nutrients live outside the form fields, so a change to them alone
   // must still count as a variant change or it is never sent.
@@ -489,10 +490,15 @@ export async function persistFoodEdits({
         serving_unit: data.servingUnit || 'serving',
         calories: parseDecimalInput(data.calories) || 0,
         protein: parseDecimalInput(data.protein) || 0,
-        carbs: parseDecimalInput(data.carbs) || 0,
+        carbs: toStoredTotalCarbs(
+          parseDecimalInput(data.carbs) || 0,
+          parseOptional(data.fiber) ?? 0,
+          carbDisplayBasis
+        ),
         fat: parseDecimalInput(data.fat) || 0,
         dietary_fiber: parseOptional(data.fiber),
         saturated_fat: parseOptional(data.saturatedFat),
+        ...unsaturatedFatsFromForm(data),
         sodium: parseOptional(data.sodium),
         sugars: parseOptional(data.sugars),
         trans_fat: parseOptional(data.transFat),
@@ -505,6 +511,9 @@ export async function persistFoodEdits({
         caffeine_mg: parseOptional(data.caffeineMg),
         water_ml: parseOptional(data.waterMl),
         alcohol_g: parseOptional(data.alcoholG),
+        added_sugars: parseOptional(data.addedSugars) ?? null,
+        // In the edit state null means "not loaded yet", not "clear": keep
+        // sending undefined on a plain edit so stored values are not wiped.
         custom_nutrients: customNutrients || undefined,
       }).then((updatedVariant) => {
         updateFoodVariantCache(queryClient, updatedVariant);

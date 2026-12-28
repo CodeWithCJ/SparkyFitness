@@ -1,19 +1,33 @@
 import type { QueryClient } from '@tanstack/react-query';
 import {
+  customReportDataQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   exerciseHistoryQueryKey,
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
   suggestedExercisesQueryKey,
+  bikesQueryKey,
   dailySummaryQueryKey,
+  dailySummaryRangeRootQueryKey,
   workoutSessionQueryKeyRoot,
   workoutLocationsQueryKey,
+  strengthVolumeRootQueryKey,
+  trainingCalendarRootQueryKey,
+  trainingLoadRootQueryKey,
+  fitnessFatigueRootQueryKey,
+  dailyScoresRootQueryKey,
+  mobilitySessionsRootQueryKey,
+  powerCurveRootQueryKey,
+  fitnessTestsQueryKey,
 } from './queryKeys';
 
 export function invalidateExerciseCache(
   queryClient: QueryClient,
   entryDate: string
 ) {
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   void queryClient.invalidateQueries({ queryKey: glucoseContextQueryKeyRoot });
   void queryClient.invalidateQueries({
     queryKey: [...workoutLocationsQueryKey],
@@ -33,7 +47,14 @@ export function invalidateExerciseCache(
     queryKey: [...exerciseStatsQueryKeyRoot],
   });
   void queryClient.invalidateQueries({
+    queryKey: [...strengthVolumeRootQueryKey],
+  });
+  void queryClient.invalidateQueries({
     queryKey: dailySummaryQueryKey(entryDate),
+  });
+  // Burned calories change the day's budget in reports over a range of days.
+  void queryClient.invalidateQueries({
+    queryKey: [...dailySummaryRangeRootQueryKey],
   });
   void queryClient.invalidateQueries({ queryKey: ['goalsRange'] });
   // Every cached single-session read, by prefix. Watch telemetry lands on an
@@ -44,14 +65,35 @@ export function invalidateExerciseCache(
   void queryClient.invalidateQueries({
     queryKey: [...workoutSessionQueryKeyRoot],
   });
+  // A re-synced run can gain a track, so what it holds as a fitness test
+  // is read again.
+  void queryClient.invalidateQueries({
+    queryKey: [...fitnessTestsQueryKey, 'fromActivity'],
+  });
+  // Bike totals and component wear are derived from the linked entries.
+  void queryClient.invalidateQueries({ queryKey: [...bikesQueryKey] });
   // A cardio session read from the list or already open (distance, stride,
   // effort, pace series) and the trends built from the same entries.
   void queryClient.invalidateQueries({ queryKey: ['cardioSessionDetail'] });
   void queryClient.invalidateQueries({ queryKey: ['cardioSessions'] });
+  void queryClient.invalidateQueries({
+    queryKey: mobilitySessionsRootQueryKey,
+  });
   void queryClient.invalidateQueries({
     queryKey: ['activeWorkoutPlan'],
   });
   void queryClient.invalidateQueries({
     queryKey: ['workoutPlanTemplates'],
   });
+  // Load, readiness and the plan calendar are all worked out from the diary's
+  // workouts, so a saved, edited or deleted workout changes every one of them.
+  for (const queryKey of [
+    trainingLoadRootQueryKey,
+    fitnessFatigueRootQueryKey,
+    dailyScoresRootQueryKey,
+    trainingCalendarRootQueryKey,
+    powerCurveRootQueryKey,
+  ]) {
+    void queryClient.invalidateQueries({ queryKey: [...queryKey] });
+  }
 }

@@ -326,6 +326,18 @@ const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateSymptomEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // Before any validation against the person's definitions, which may have
+    // changed since the first request was accepted.
+    if (body.data.client_id) {
+      const stored = await symptomService.findReplayedEntry(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     res
       .status(201)
       .json(await symptomService.createEntry(req.userId, body.data));

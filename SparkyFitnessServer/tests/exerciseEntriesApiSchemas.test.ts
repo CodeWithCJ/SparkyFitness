@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROGRESSION_HISTORY_SESSIONS } from '@workspace/shared';
 import { execFileSync } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -32,6 +33,35 @@ function runSchema(schemaName: any, payload: any) {
 
 describe('Exercise entry API schemas', () => {
   const exerciseId = '11111111-1111-4111-8111-111111111111';
+
+  const entryBody = {
+    exercise_id: '123e4567-e89b-42d3-a456-426614174000',
+    entry_date: '2026-11-21',
+    entry_time: '10:56',
+    duration_minutes: 25,
+  };
+
+  it('accepts the zone an entry time was read in', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      record_timezone: 'America/Los_Angeles',
+    });
+    expect(result.success).toBe(true);
+    expect(result.data.record_timezone).toBe('America/Los_Angeles');
+  });
+
+  it('keeps accepting an entry with no zone', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', entryBody);
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a zone that does not exist', () => {
+    const result = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      record_timezone: 'Mars/Olympus',
+    });
+    expect(result.success).toBe(false);
+  });
 
   it('accepts preset-based create payloads', () => {
     const result = runSchema('createPresetSessionRequestSchema', {
@@ -326,7 +356,7 @@ describe('Exercise entry API schemas', () => {
     expect(result.success).toBe(false);
   });
 
-  it('rejects more than 3 recent sessions', () => {
+  it('accepts up to PROGRESSION_HISTORY_SESSIONS recent sessions and rejects more', () => {
     const session = {
       entryDate: '2026-05-19',
       sets: [{ setNumber: 1, setType: null, weight: 100, reps: 5 }],
@@ -334,9 +364,53 @@ describe('Exercise entry API schemas', () => {
     const result = runSchema('exerciseStatsResponseSchema', {
       bestSet: null,
       lastSet: null,
-      recentSessions: [session, session, session, session],
+      recentSessions: Array.from(
+        { length: PROGRESSION_HISTORY_SESSIONS + 1 },
+        () => session
+      ),
     });
     expect(result.success).toBe(false);
+    const most = runSchema('exerciseStatsResponseSchema', {
+      bestSet: null,
+      lastSet: null,
+      recentSessions: Array.from(
+        { length: PROGRESSION_HISTORY_SESSIONS },
+        () => session
+      ),
+    });
+    expect(most.success).toBe(true);
+  });
+
+  it('keeps workout_format on progress rows', () => {
+    const row = {
+      exercise_entry_id: 'e1',
+      entry_date: '2026-11-21',
+      notes: null,
+      image_url: null,
+      distance: null,
+      avg_heart_rate: null,
+      provider_name: null,
+      sets: [],
+    };
+    const result = runSchema('exerciseProgressResponseSchema', {
+      ...row,
+      workout_format: 'amrap',
+    });
+    if (!result.success) throw new Error(JSON.stringify(result.issues));
+    expect(result.data.workout_format).toBe('amrap');
+    expect(
+      runSchema('exerciseProgressResponseSchema', {
+        ...row,
+        workout_format: null,
+      }).success
+    ).toBe(true);
+    expect(runSchema('exerciseProgressResponseSchema', row).success).toBe(true);
+    expect(
+      runSchema('exerciseProgressResponseSchema', {
+        ...row,
+        workout_format: 5,
+      }).success
+    ).toBe(false);
   });
 
   describe('exercise snapshot modality', () => {
@@ -543,6 +617,32 @@ describe('Exercise entry API schemas', () => {
         expect(
           runSchema('exerciseEntrySetRequestSchema', { ...baseSetRequest, rir })
             .success
+        ).toBe(false);
+      }
+    });
+  });
+
+  describe('set side (single-arm / single-leg)', () => {
+    const baseSetRequest = { set_number: 1, reps: 8, weight: 20 };
+
+    it('accepts left, right and null', () => {
+      for (const side of ['left', 'right', null]) {
+        expect(
+          runSchema('exerciseEntrySetRequestSchema', {
+            ...baseSetRequest,
+            side,
+          }).success
+        ).toBe(true);
+      }
+    });
+
+    it('rejects any other side', () => {
+      for (const side of ['both', 'Left', '']) {
+        expect(
+          runSchema('exerciseEntrySetRequestSchema', {
+            ...baseSetRequest,
+            side,
+          }).success
         ).toBe(false);
       }
     });
@@ -811,5 +911,57 @@ describe('Exercise entry API schemas', () => {
       exerciseId: 'push-ups',
     });
     expect(invalid.success).toBe(false);
+  });
+
+  it('rejects unbounded sets, activity details and session exercises', () => {
+    const tooManySets = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      sets: Array.from({ length: 201 }, () => ({ reps: 1 })),
+    });
+    expect(tooManySets.success).toBe(false);
+
+    const tooManyDetails = runSchema('createExerciseEntryRequestSchema', {
+      ...entryBody,
+      activity_details: Array.from({ length: 101 }, () => ({
+        detail_type: 'x',
+      })),
+    });
+    expect(tooManyDetails.success).toBe(false);
+
+    const tooManyExercises = runSchema('createPresetSessionRequestSchema', {
+      entry_date: '2026-03-12',
+      name: 'Too many',
+      exercises: Array.from({ length: 101 }, () => ({
+        exercise_id: exerciseId,
+        sets: [],
+      })),
+    });
+    expect(tooManyExercises.success).toBe(false);
+  });
+
+  it('rejects sessions whose exercises exceed the aggregate set budget', () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+    }));
+    const session = (exerciseCount: number) => ({
+      entry_date: '2026-03-12',
+      name: 'Set budget',
+      exercises: Array.from({ length: exerciseCount }, () => ({
+        exercise_id: exerciseId,
+        sets,
+      })),
+    });
+
+    expect(
+      runSchema('createPresetSessionRequestSchema', session(10)).success
+    ).toBe(true);
+    expect(
+      runSchema('createPresetSessionRequestSchema', session(11)).success
+    ).toBe(false);
+    expect(
+      runSchema('updatePresetSessionRequestSchema', {
+        exercises: session(11).exercises,
+      }).success
+    ).toBe(false);
   });
 });

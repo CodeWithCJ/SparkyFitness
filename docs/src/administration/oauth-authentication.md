@@ -4,7 +4,7 @@ SparkyFitness supports OpenID Connect (OIDC) for user authentication, allowing i
 
 ## Overview
 
-SparkyFitness leverages the `openid-client` library to facilitate secure OIDC authentication. OIDC settings are stored in the database and can be managed via the application's administrative interface. You can configure multiple OIDC providers, allowing users to choose their preferred login method.
+SparkyFitness signs users in through Better Auth, with the OIDC providers you register under `/api/admin/oidc-settings`. OIDC settings are stored in the database and managed from the administration page. You can register several OIDC providers, and a user chooses one at sign-in.
 
 ## Configuration Steps
 

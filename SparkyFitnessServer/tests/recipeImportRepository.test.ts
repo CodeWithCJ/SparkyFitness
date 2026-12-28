@@ -5,10 +5,15 @@ const m = vi.hoisted(() => ({
   getClient: vi.fn(),
   createMeal: vi.fn(),
   getMealById: vi.fn(),
+  localizeMealImages: vi.fn(),
 }));
 vi.mock('../db/poolManager.js', () => ({ getClient: m.getClient }));
 vi.mock('../models/mealRepository.js', () => ({
-  default: { createMeal: m.createMeal, getMealById: m.getMealById },
+  default: {
+    createMeal: m.createMeal,
+    getMealById: m.getMealById,
+    localizeMealImages: m.localizeMealImages,
+  },
 }));
 import repository from '../models/recipeImportRepository.js';
 import {
@@ -36,6 +41,7 @@ beforeEach(() => {
   m.query.mockResolvedValue({ rows: [] });
   m.createMeal.mockResolvedValue({ id: 'meal' });
   m.getMealById.mockResolvedValue({ id: 'meal', foods: [] });
+  m.localizeMealImages.mockResolvedValue(undefined);
 });
 describe('recipe import persistence', () => {
   it('saves atomically without rereading the meal or persisting unused fingerprint metadata', async () => {
@@ -51,6 +57,12 @@ describe('recipe import persistence', () => {
       []
     );
     expect(m.getMealById).not.toHaveBeenCalled();
+    // The committed meal's picture is pulled local after the transaction.
+    expect(m.localizeMealImages).toHaveBeenCalledWith(
+      'meal',
+      'owner',
+      undefined
+    );
     expect(saved).not.toHaveProperty('mealFingerprint');
     const insert = m.query.mock.calls.find(([sql]) =>
       String(sql).includes('INSERT INTO recipe_imports')

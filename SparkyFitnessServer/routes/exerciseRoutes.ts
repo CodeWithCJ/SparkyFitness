@@ -1,6 +1,8 @@
 import express from 'express';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { parseLibraryDeleteMode } from '../utils/libraryDeleteMode.js';
 import exerciseService from '../services/exerciseService.js';
+import { EXERCISE_IMPORT_MAX_ROWS } from '@workspace/shared';
 import reportRepository from '../models/reportRepository.js';
 import wgerService from '../integrations/wger/wgerService.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
@@ -13,12 +15,33 @@ import {
   type ExerciseWriteArrayFields,
 } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
+import { createResponseAbortSignal } from '../utils/responseAbortSignal.js';
+import { ValidationError } from '../utils/errors.js';
+import {
+  imageFileFilter,
+  verifyUploadedImageFile,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_COUNT,
+  type StagedFile,
+} from '../middleware/imageUpload.js';
+import { randomUUID } from 'crypto';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../utils/clientIp.js';
 
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const router = express.Router();
+// Per address, on top of the per-user upload limit below.
+const exerciseWriteRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
 
 const baseUploadsDir = process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY
   ? path.resolve(process.env.SPARKY_FITNESS_CUSTOM_UPLOADS_DIRECTORY)
@@ -56,10 +79,147 @@ const storage = multer.diskStorage({
   },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   filename: (req: any, file: any, cb: any) => {
-    cb(null, `${Date.now()}-${file.originalname}`);
+    // Strip any directory part and odd characters from the client's name, and
+    // prefix a random id so two uploads never share a name.
+    const safeName = path
+      .basename(String(file.originalname ?? ''))
+      .replace(/[^\w.-]/g, '_');
+    // Keep the end of a long name (its extension) so the whole file name stays
+    // inside the 255 bytes a file system allows.
+    cb(null, `${randomUUID()}-${safeName.slice(-80)}`);
   },
 });
-const upload = multer({ storage: storage });
+const exerciseImageRateLimiter = createUserRateLimiter(30, 10 * 60_000);
+// The picture budget is charged when a request's first picture arrives, so a
+// save that sends no pictures never uses it.
+const pictureBudgetCharged = new WeakSet<object>();
+const pictureBudgetRetryAfter = new WeakMap<object, number>();
+const exerciseImageFilter: typeof imageFileFilter = (req, file, cb) => {
+  if (!pictureBudgetCharged.has(req)) {
+    pictureBudgetCharged.add(req);
+    const who = req as { authenticatedUserId?: string; userId?: string };
+    const retryAfter = exerciseImageRateLimiter.hit(
+      who.authenticatedUserId ?? who.userId ?? ''
+    );
+    if (retryAfter > 0) {
+      pictureBudgetRetryAfter.set(req, retryAfter);
+      cb(new Error('Picture upload budget used up'));
+      return;
+    }
+  }
+  imageFileFilter(req, file, cb);
+};
+// Exercise pictures: images only (JPEG, PNG, GIF, WebP), with the same size
+// and count limits as the other image uploads.
+const upload = multer({
+  storage,
+  fileFilter: exerciseImageFilter,
+  limits: { fileSize: MAX_IMAGE_BYTES, files: MAX_IMAGE_COUNT },
+});
+// The CSV import takes one text file; bound it so one request cannot fill the
+// disk or keep the import loop busy for long.
+const MAX_EXERCISE_CSV_BYTES = 5 * 1024 * 1024;
+const csvUpload = multer({
+  storage,
+  limits: { fileSize: MAX_EXERCISE_CSV_BYTES, files: 1 },
+});
+const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const enforceExerciseImportRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = exerciseImportRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many exercise import requests. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
+const uploadExerciseCsv: express.RequestHandler = (req, res, next) => {
+  csvUpload.single('file')(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      const tooLarge =
+        (err as Error & { code?: string }).code === 'LIMIT_FILE_SIZE';
+      res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge
+          ? 'The CSV file is too large (maximum 5 MB).'
+          : 'Send one CSV file in the "file" field.',
+      });
+      return;
+    }
+    next(err);
+  });
+};
+
+/**
+ * Accepts up to MAX_IMAGE_COUNT exercise pictures under `images`. Refused
+ * files answer 400 (not an image, too many) or 413 (too large) instead of
+ * reaching the error handler, every file's first bytes must prove an allowed
+ * image, and each person may send a limited number of requests with pictures.
+ */
+function uploadExerciseImages<P>(
+  req: express.Request<P>,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  upload.array('images', MAX_IMAGE_COUNT)(req, res, async (err: unknown) => {
+    if (err) {
+      const files = (req as { files?: unknown }).files;
+      await cleanupUploadedFiles(files);
+      if (err instanceof multer.MulterError) {
+        const tooLarge =
+          (err as Error & { code?: string }).code === 'LIMIT_FILE_SIZE';
+        res.status(tooLarge ? 413 : 400).json({
+          error: tooLarge
+            ? `An exercise picture is too large (maximum ${MAX_IMAGE_BYTES / (1024 * 1024)} MB).`
+            : `Send at most ${MAX_IMAGE_COUNT} pictures in the "images" field.`,
+        });
+        return;
+      }
+      const budgetRetryAfter = pictureBudgetRetryAfter.get(req);
+      if (budgetRetryAfter !== undefined) {
+        res.set('Retry-After', String(budgetRetryAfter));
+        res.status(429).json({
+          error: 'Too many exercise picture uploads. Please try again shortly.',
+        });
+        return;
+      }
+      // imageFileFilter refuses a type that is not an allowed image; anything
+      // else (a disk write that failed) is a server error.
+      if (err instanceof Error && err.message.startsWith('Unsupported image')) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(err);
+      return;
+    }
+    const files = (req as { files?: unknown }).files;
+    try {
+      for (const file of Array.isArray(files) ? (files as StagedFile[]) : []) {
+        await verifyUploadedImageFile(path.dirname(file.path), file);
+      }
+    } catch (verifyError) {
+      await cleanupUploadedFiles(files);
+      if (verifyError instanceof ValidationError) {
+        res.status(400).json({
+          error: 'Exercise pictures must be JPEG, PNG, GIF or WebP images.',
+        });
+        return;
+      }
+      next(verifyError);
+      return;
+    }
+    next();
+  });
+}
 
 type ParsedExerciseData =
   | { ok: true; data: ExerciseWriteArrayFields }
@@ -1002,7 +1162,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *             properties:
  *               exerciseData:
  *                 type: string
- *                 description: JSON string of exercise data (name, category, modality, equipment, muscle_groups, description, instructions, is_public). modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values are derived from the category.
+ *                 description: JSON string of exercise data (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume. distance_unit (km, miles or m; null follows the account) is the unit a cardio exercise's distance is typed and shown in, never the stored km. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values are derived from the category.
  *                 example: '{"name": "Push-up", "category": "Strength", "modality": "reps_only", "equipment": ["None"], "muscle_groups": ["Chest", "Triceps"], "description": "A classic bodyweight exercise.", "instructions": ["Start in a plank position.", "Lower your body until your chest nearly touches the floor.", "Push back up to the starting position."], "is_public": true}'
  *               images:
  *                 type: array
@@ -1024,8 +1184,9 @@ router.get('/:id', authenticate, async (req, res, next) => {
  */
 router.post(
   '/',
+  exerciseWriteRateLimiter,
   authenticate,
-  upload.array('images', 10),
+  uploadExerciseImages,
   async (req, res, next) => {
     try {
       const parsed = parseExerciseData(req.body?.exerciseData);
@@ -1085,7 +1246,10 @@ router.post(
  *               file:
  *                 type: string
  *                 format: binary
- *                 description: CSV file containing exercise data.
+ *                 description: >
+ *                   CSV file containing exercise data, at most 5 MB and 2000
+ *                   rows. Each row downloads at most 10 images, and one
+ *                   import at most 200.
  *     responses:
  *       201:
  *         description: Result of the import operation.
@@ -1102,23 +1266,35 @@ router.post(
  *                   type: array
  *                   items:
  *                     type: string
+ *       400:
+ *         description: No file was sent, or the file has more than 2000 rows.
+ *       413:
+ *         description: The file is larger than 5 MB.
  *       500:
  *         description: Server error.
  */
 router.post(
   '/import',
   authenticate,
-  upload.single('file'),
+  enforceExerciseImportRateLimit,
+  uploadExerciseCsv,
   async (req, res, next) => {
+    const { signal, cleanup } = createResponseAbortSignal(res);
     try {
+      const file = (req as express.Request & { file?: { path: string } }).file;
+      if (!file) {
+        return res.status(400).json({ error: 'A CSV file is required.' });
+      }
       const result = await exerciseService.importExercisesFromCSV(
         req.userId,
-        // @ts-expect-error TS(2339): Property 'file' does not exist on type 'Request<{}... Remove this comment to see the full error message
-        req.file.path
+        file.path,
+        { signal }
       );
       res.status(201).json(result);
     } catch (error) {
       next(error);
+    } finally {
+      cleanup();
     }
   }
 );
@@ -1142,9 +1318,12 @@ router.post(
  *             properties:
  *               exercises:
  *                 type: array
+ *                 maxItems: 2000
  *                 items:
  *                   $ref: '#/components/schemas/Exercise'
- *                 description: Array of exercise objects to import.
+ *                 description: >
+ *                   Array of exercise objects to import. Each downloads at
+ *                   most 10 images, and one import at most 200.
  *     responses:
  *       201:
  *         description: Result of the import operation.
@@ -1162,38 +1341,52 @@ router.post(
  *                   items:
  *                     type: string
  *       400:
- *         description: Bad request, if data format is invalid.
+ *         description: The data format is invalid, or more than 2000 exercises were sent.
  *       409:
  *         description: Conflict, if there are duplicate exercises.
  *       500:
  *         description: Server error.
  */
-router.post('/import-json', authenticate, async (req, res, next) => {
-  try {
-    const { exercises } = req.body;
-    if (!exercises || !Array.isArray(exercises)) {
-      return res.status(400).json({
-        error: 'Invalid data format. Expected an array of exercises.',
-      });
-    }
-    const result = await exerciseService.importExercisesFromJson(
-      req.userId,
-      exercises
-    );
-    res.status(201).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.status === 409) {
-      return (
-        res
-          .status(409)
-          // @ts-expect-error TS(2571): Object is of type 'unknown'.
-          .json({ error: error.message, duplicates: error.data.duplicates })
+router.post(
+  '/import-json',
+  authenticate,
+  enforceExerciseImportRateLimit,
+  async (req, res, next) => {
+    const { signal, cleanup } = createResponseAbortSignal(res);
+    try {
+      const { exercises } = req.body;
+      if (!exercises || !Array.isArray(exercises)) {
+        return res.status(400).json({
+          error: 'Invalid data format. Expected an array of exercises.',
+        });
+      }
+      if (exercises.length > EXERCISE_IMPORT_MAX_ROWS) {
+        return res.status(400).json({
+          error: `Too many exercises in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`,
+        });
+      }
+      const result = await exerciseService.importExercisesFromJson(
+        req.userId,
+        exercises,
+        { signal }
       );
+      res.status(201).json(result);
+    } catch (error) {
+      // @ts-expect-error TS(2571): Object is of type 'unknown'.
+      if (error.status === 409) {
+        return (
+          res
+            .status(409)
+            // @ts-expect-error TS(2571): Object is of type 'unknown'.
+            .json({ error: error.message, duplicates: error.data.duplicates })
+        );
+      }
+      next(error);
+    } finally {
+      cleanup();
     }
-    next(error);
   }
-});
+);
 // Endpoint to update an exercise
 /**
  * @swagger
@@ -1221,7 +1414,7 @@ router.post('/import-json', authenticate, async (req, res, next) => {
  *             properties:
  *               exerciseData:
  *                 type: string
- *                 description: JSON string of exercise data to update (name, category, modality, equipment, muscle_groups, description, instructions, is_public, images - existing image URLs). modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values leave the stored modality untouched, and changing the category alone never re-derives it.
+ *                 description: JSON string of exercise data to update (name, category, modality, load_convention, equipment, muscle_groups, description, instructions, is_public, images - existing image URLs). load_convention (total, per_hand or per_side) says how logged weight and reps count toward volume and also updates the exercise's logged entries; an omitted or unrecognized value leaves it untouched. distance_unit (km, miles or m) is the unit a cardio exercise's distance is typed and shown in; null clears it and an omitted value leaves it untouched. modality is one of weight_reps, reps_only, bodyweight_reps, weight_duration, weight_distance, duration, duration_distance; omitted or unrecognized values leave the stored modality untouched, and changing the category alone never re-derives it.
  *                 example: '{"name": "Updated Push-up", "category": "Strength", "modality": "reps_only", "equipment": ["None"], "muscle_groups": ["Chest", "Triceps"], "description": "An updated classic bodyweight exercise.", "instructions": ["Start in a plank position.", "Lower your body until your chest nearly touches the floor.", "Push back up to the starting position."], "is_public": true, "images": ["http://example.com/old_image.jpg"]}'
  *               images:
  *                 type: array
@@ -1247,10 +1440,11 @@ router.post('/import-json', authenticate, async (req, res, next) => {
  */
 router.put(
   '/:id',
+  exerciseWriteRateLimiter,
   authenticate,
-  upload.array('images', 10),
+  uploadExerciseImages,
   async (req, res, next) => {
-    const { id } = req.params;
+    const { id } = req.params as { id: string };
     const uuidRegex =
       /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
     if (!id || !uuidRegex.test(id)) {
@@ -1411,12 +1605,6 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  *           entries are preserved. delete_with_history - also delete the
  *           caller's own diary entries. Another user's diary is never touched;
  *           if anyone else still references the exercise it is hidden instead.
- *       - in: query
- *         name: forceDelete
- *         schema:
- *           type: boolean
- *           default: false
- *         description: Deprecated alias for mode=delete_with_history.
  *     responses:
  *       200:
  *         description: Exercise deleted successfully.
@@ -1428,7 +1616,7 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  *                 message:
  *                   type: string
  *       400:
- *         description: Bad request, if exercise ID is invalid.
+ *         description: Invalid exercise ID, invalid mode or retired delete parameter.
  *       403:
  *         description: Forbidden, if the user does not have access to delete the exercise.
  *       404:
@@ -1438,11 +1626,7 @@ router.get('/:id/deletion-impact', authenticate, async (req, res, next) => {
  */
 router.delete('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
-  const { forceDelete, mode, clientDate } = req.query as {
-    forceDelete?: string;
-    mode?: string;
-    clientDate?: string;
-  };
+  const { clientDate } = req.query;
   const uuidRegex =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   if (!id || !uuidRegex.test(id)) {
@@ -1450,20 +1634,13 @@ router.delete('/:id', authenticate, async (req, res, next) => {
       .status(400)
       .json({ error: 'Exercise ID is required and must be a valid UUID.' });
   }
+  const parsed = parseLibraryDeleteMode(req.query);
+  if ('error' in parsed) return res.status(400).json(parsed);
   try {
-    // `forceDelete=true` is the pre-mode spelling of delete_with_history; keep
-    // honouring it so an older client upgrading mid-release behaves the same.
-    const requestedMode =
-      mode ?? (forceDelete === 'true' ? 'delete_with_history' : 'delete');
-    if (!exerciseService.isExerciseDeleteMode(requestedMode)) {
-      return res.status(400).json({
-        error: 'mode must be one of: hide, delete, delete_with_history.',
-      });
-    }
     const result = await exerciseService.deleteExercise(
       req.userId,
       id,
-      requestedMode,
+      parsed.mode,
       typeof clientDate === 'string' ? clientDate : undefined
     );
     // Based on the result status, return appropriate messages and status codes

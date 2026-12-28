@@ -32,6 +32,18 @@ final class WorkoutSessionStore: ObservableObject {
     var loggedSteps: [WorkoutStep] {
         loggedOrder.compactMap { id in steps.first { $0.plannedSet.setId == id } }
     }
+    /// Reps counted from the wrist, by set id. Below anything typed.
+    @Published private(set) var suggestedReps: [String: Double] = [:]
+    /// The set whose wrist movement is being read now, or nil.
+    @Published var countingSetId: String?
+    /// True while the wrist is listening and has no number to show yet.
+    func isCountingReps(_ step: WorkoutStep) -> Bool {
+        let setId = step.plannedSet.setId
+        return countingSetId == setId && suggestedReps[setId] == nil
+            && editedValues[setId]?.reps == nil && !phoneRepsSetIds.contains(setId)
+    }
+    /// Sets whose reps the phone changed after arming; the wrist leaves them.
+    private var phoneRepsSetIds: Set<String> = []
     /// Edited weight/reps by set id. A set with no entry here is still on its
     /// planned targets.
     @Published private(set) var editedValues: [String: SetValues] = [:]
@@ -108,9 +120,6 @@ final class WorkoutSessionStore: ObservableObject {
     /// seconds can still be read.
     @Published private(set) var holdEndsAt: Date?
     @Published private(set) var holdTotalSeconds: Int = 0
-    /// The set whose hold countdown just reached 0:00 while running here, so
-    /// the set screen can log it. Cleared when a hold starts or is dropped.
-    @Published private(set) var holdFinishedSetId: String?
     /// Set instead of `holdEndsAt` when a timed set has no planned length and
     /// counts up. `holdStoppedAt` freezes it once the set is logged.
     @Published private(set) var holdStartedAt: Date?
@@ -255,6 +264,13 @@ final class WorkoutSessionStore: ObservableObject {
         plan?.exercises.first { $0.exerciseEntryId == step.exerciseEntryId }?.bodyweight == true
     }
 
+    /// True when the step's exercise is one-sided, so its sets can be given a
+    /// side. A set that already has one keeps the controls available.
+    func isPerSide(_ step: WorkoutStep) -> Bool {
+        step.plannedSet.side != nil
+            || plan?.exercises.first { $0.exerciseEntryId == step.exerciseEntryId }?.perSide == true
+    }
+
     /// Values to show for a set: whatever was typed, then the phone's latest
     /// target, falling back to the plan.
     func values(for step: WorkoutStep) -> SetValues {
@@ -263,9 +279,46 @@ final class WorkoutSessionStore: ObservableObject {
         let target = targetOverrides[setId]
         return SetValues(
             weightKg: edited?.weightKg ?? target?.weightKg ?? step.plannedSet.targetWeightKg,
-            reps: edited?.reps ?? target?.reps ?? step.plannedSet.targetReps,
+            reps: edited?.reps ?? suggestedReps[setId] ?? target?.reps ?? step.plannedSet.targetReps,
             distanceKm: edited?.distanceKm ?? target?.distanceKm ?? step.plannedSet.targetDistanceKm
         )
+    }
+
+    /// The set the wrist should be counting now: an open, counted, rep set
+    /// with no rest running.
+    var repCountingSetId: String? {
+        guard let step = currentStep, !isResting, !isCompleted(step), !isTimed(step), !isCarry(step),
+              plan?.exercises.first(where: { $0.exerciseEntryId == step.exerciseEntryId })?.countReps == true
+        else { return nil }
+        return step.plannedSet.setId
+    }
+
+    /// The set to record now. Unlike counting, this includes the rest before
+    /// it, so reps begun early are not lost.
+    var repRecordingSetId: String? {
+        guard let step = currentStep, !isCompleted(step), !isTimed(step), !isCarry(step),
+              plan?.exercises.first(where: { $0.exerciseEntryId == step.exerciseEntryId })?.countReps == true
+        else { return nil }
+        return step.plannedSet.setId
+    }
+
+    /// Takes a count from the wrist. One far from the plan is more likely
+    /// walking or setting up than the set, so it is ignored.
+    func suggestReps(_ reps: Int, for setId: String) {
+        guard setId == repCountingSetId, editedValues[setId]?.reps == nil,
+              !phoneRepsSetIds.contains(setId),
+              let step = currentStep else { return }
+        let planned = targetOverrides[setId]?.reps ?? step.plannedSet.targetReps
+        if let planned, Double(reps) > planned * 2 + 2 {
+            return
+        }
+        if suggestedReps[setId] != Double(reps) { suggestedReps[setId] = Double(reps) }
+    }
+
+    /// Whether the reps shown for a set came from the wrist.
+    func isRepsSuggested(_ step: WorkoutStep) -> Bool {
+        let setId = step.plannedSet.setId
+        return suggestedReps[setId] != nil && editedValues[setId]?.reps == nil
     }
 
     /// Replaces the phone-resolved targets and adopts sets logged on the
@@ -326,6 +379,16 @@ final class WorkoutSessionStore: ObservableObject {
         let newlyCompleted = phoneCompleted
             .subtracting(completedSetIds)
             .filter { knownIds.contains($0) }
+        for step in steps {
+            let setId = step.plannedSet.setId
+            let before = targetOverrides[setId]?.reps ?? step.plannedSet.targetReps
+            // Only a typed number is an edit; last time's reps arriving late are not.
+            if targets[setId]?.repsTyped ?? (before != nil),
+               let reps = targets[setId]?.reps, reps != before {
+                phoneRepsSetIds.insert(setId)
+                suggestedReps[setId] = nil
+            }
+        }
         targetOverrides = targets
         rememberLoggedValues(for: newlyCompleted)
         if !newlyCompleted.isEmpty {
@@ -586,6 +649,8 @@ final class WorkoutSessionStore: ObservableObject {
         currentStepIndex = 0
         completedSetIds = []
         editedValues = [:]
+        suggestedReps = [:]
+        phoneRepsSetIds = []
         loggedValues = [:]
         targetOverrides = [:]
         targetRevision = 0
@@ -684,7 +749,15 @@ final class WorkoutSessionStore: ObservableObject {
             intervalRevision: current.intervalRevision,
             fromPreset: current.fromPreset
         )
+        let movements = steps.map { ($0.plannedSet.setId, $0.exerciseName) }
         steps = Self.steps(for: newPlan)
+        // A swapped exercise keeps its set ids; a count of the old movement
+        // must not follow them.
+        let names = Dictionary(steps.map { ($0.plannedSet.setId, $0.exerciseName) },
+                               uniquingKeysWith: { first, _ in first })
+        for (setId, name) in movements where names[setId] != name {
+            suggestedReps[setId] = nil
+        }
         let adopted = pendingUnknownCompletions.filter { id in
             steps.contains { $0.plannedSet.setId == id }
         }
@@ -728,6 +801,8 @@ final class WorkoutSessionStore: ObservableObject {
         currentStepIndex = 0
         completedSetIds = []
         editedValues = [:]
+        suggestedReps = [:]
+        phoneRepsSetIds = []
         loggedValues = [:]
         targetOverrides = [:]
         targetRevision = 0
@@ -949,7 +1024,6 @@ final class WorkoutSessionStore: ObservableObject {
         holdStartedAt = nil
         holdStoppedAt = nil
         holdLoggedHere = false
-        holdFinishedSetId = nil
         holdSetId = setId
         holdTotalSeconds = seconds
         let start = startedAt ?? Date()
@@ -1119,9 +1193,19 @@ final class WorkoutSessionStore: ObservableObject {
         return max(0, Int(endsAt.timeIntervalSince(now).rounded()))
     }
 
+    /// Seconds past the planned length of a countdown that has run out and is
+    /// still waiting for the wearer to end it. Nil before 0:00 or with no hold.
+    /// It stops at the plan, so a hold is never logged past twice its length
+    /// (the phone's cap) when the wearer forgets to end it.
+    func holdOvertime(for setId: String, now: Date = Date()) -> Int? {
+        guard holdSetId == setId, holdStartedAt == nil, let endsAt = holdEndsAt, now >= endsAt else { return nil }
+        return min(holdTotalSeconds, max(0, Int(now.timeIntervalSince(endsAt).rounded(.down))))
+    }
+
     /// Seconds to log. Nil when the countdown was never started, so the
-    /// phone keeps the planned duration. A finished countdown logs the
-    /// target; stopping early logs how long it actually ran.
+    /// phone keeps the planned duration. The countdown logs how long it ran
+    /// when it is ended: short of the target when stopped early, past it when
+    /// the wearer kept going (it does not log by itself at 0:00).
     func holdLoggedSeconds(for setId: String, now: Date = Date()) -> Int? {
         if holdStartedAt != nil {
             guard let elapsed = stopwatchElapsed(for: setId, now: now), elapsed > 0 else { return nil }
@@ -1129,7 +1213,7 @@ final class WorkoutSessionStore: ObservableObject {
         }
         guard holdSetId == setId, holdEndsAt != nil, holdTotalSeconds > 0 else { return nil }
         let remaining = holdRemaining(for: setId, now: now) ?? 0
-        return min(holdTotalSeconds, max(0, holdTotalSeconds - remaining))
+        return holdTotalSeconds - remaining + (holdOvertime(for: setId, now: now) ?? 0)
     }
 
     /// Marks the current set done, starts the next set's rest, and advances
@@ -1250,11 +1334,24 @@ final class WorkoutSessionStore: ObservableObject {
     /// exercise should resume it, not restart it. Falls back to its first set
     /// when every one is already logged.
     func jumpToExercise(_ exerciseEntryId: String) {
-        let owned = steps.indices.filter { steps[$0].exerciseEntryId == exerciseEntryId }
-        guard let first = owned.first else { return }
+        guard let index = landingIndex(for: exerciseEntryId) else { return }
         stopRestTimer()
-        moveCursor(to: owned.first { !isCompleted(steps[$0]) } ?? first)
+        moveCursor(to: index)
         persistSnapshot(reportedEnergyKcal: nil)
+    }
+
+    /// "Do now" moves to an exercise like `jumpToExercise`, but a running or
+    /// paused rest stays: it belongs to the set just done, not to the one that
+    /// comes next, and the phone keeps it too (#3989).
+    func doExerciseNow(_ exerciseEntryId: String) {
+        guard let index = landingIndex(for: exerciseEntryId) else { return }
+        moveCursor(to: index)
+        persistSnapshot(reportedEnergyKcal: nil)
+    }
+
+    private func landingIndex(for exerciseEntryId: String) -> Int? {
+        let owned = steps.indices.filter { steps[$0].exerciseEntryId == exerciseEntryId }
+        return owned.first { !isCompleted(steps[$0]) } ?? owned.first
     }
 
     func goToNextStep() {
@@ -1795,7 +1892,6 @@ final class WorkoutSessionStore: ObservableObject {
                 self.stopHoldTimer(cancelCues: !self.holdCuesOwnEnd)
                 guard !self.holdBuzzed else { return }
                 self.holdBuzzed = true
-                self.holdFinishedSetId = self.holdSetId
                 if !self.holdCuesOwnEnd { self.onRestFinished?() }
             }
         }
@@ -1823,6 +1919,5 @@ final class WorkoutSessionStore: ObservableObject {
         holdBuzzed = false
         holdFollowsPhone = false
         holdLoggedHere = false
-        holdFinishedSetId = nil
     }
 }

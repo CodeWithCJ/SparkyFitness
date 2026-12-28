@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  RANKING_NAMES,
   rankProviderMatches,
   type ProviderFoodItem,
 } from '../utils/foodRanking.js';
@@ -206,5 +207,35 @@ describe('rankProviderMatches', () => {
     );
 
     expect(names(ranked)).toEqual(['Bagel', 'Organic Coffee']);
+  });
+
+  it('scores a food by its best-matching name, so another language can carry the match', () => {
+    // A German profile searching "oat": the German display names do not
+    // contain the word, the English names do. "Kroatische" only contains
+    // the letters, so it must not win.
+    const ranked = rankProviderMatches(
+      [
+        {
+          name: 'Salami Kroatische Art',
+          brand: null,
+          [RANKING_NAMES]: ['Salami Croatian-type'],
+        },
+        { name: 'Hafer Flocken', brand: null, [RANKING_NAMES]: ['Oat flakes'] },
+      ],
+      'oat'
+    );
+
+    expect(names(ranked)).toEqual(['Hafer Flocken', 'Salami Kroatische Art']);
+  });
+
+  it('ranks foods without other names exactly as before', () => {
+    const foods: ProviderFoodItem[] = [
+      { name: 'Salami Kroatische Art', brand: null },
+      { name: 'Hafer Flocken', brand: null },
+    ];
+
+    expect(names(rankProviderMatches(foods, 'oat'))).toEqual(
+      names(previousRanking(foods, 'oat'))
+    );
   });
 });

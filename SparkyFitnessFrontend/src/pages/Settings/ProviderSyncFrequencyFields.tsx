@@ -21,8 +21,11 @@ interface ProviderSyncFrequencyFieldsProps {
 const SCHEDULED_PROVIDER_TYPES = new Set([
   'withings',
   'garmin',
+  'garmin_personal',
   'fitbit',
   'oura',
+  'huawei',
+  'dexcom',
   'googlehealth',
   'strava',
   'polar',
@@ -30,6 +33,7 @@ const SCHEDULED_PROVIDER_TYPES = new Set([
   'hevy',
   'liftosaur',
   'intervals',
+  'zeppbridge',
 ]);
 
 export function ProviderSyncFrequencyFields({

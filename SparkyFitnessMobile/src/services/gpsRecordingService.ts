@@ -1,9 +1,16 @@
 import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
+import * as LocationNext from 'expo-location/next';
 import * as TaskManager from 'expo-task-manager';
 import i18n from '../localization/i18n';
 import { addLog } from './LogService';
+import { deleteExerciseEntry } from './api/exerciseApi';
+import { ApiError } from './api/errors';
+import { queryClient } from '../hooks/queryClient';
+import { invalidateExerciseCache } from '../hooks/invalidateExerciseCache';
+import { toLocalDateString } from '../utils/dateUtils';
 import {
   beginRecordingCues,
   endRecordingCues,
@@ -25,6 +32,10 @@ import {
 import { programSpokenCues } from '../utils/programCues';
 import { isStepActivity, type FormMetrics } from '../utils/stride';
 import { captureStepCounterBaseline } from './stepCounter';
+import {
+  isAndroidPlatform,
+  usesFrameworkLocation,
+} from './location/deviceLocation';
 import {
   INITIAL_AUTO_PAUSE_STATE,
   stepAutoPause,
@@ -52,6 +63,7 @@ import {
   type PaceAlertState,
   type PaceBand,
 } from '@workspace/shared';
+import { newUuid } from '../utils/ids';
 import { fireImpactHaptic } from './haptics';
 import {
   checkInCue,
@@ -86,10 +98,13 @@ import {
 /**
  * Records a walk, run or ride from the phone's GPS.
  *
- * A location task (`expo-location` on `expo-task-manager`) receives the fixes,
- * so recording carries on with the screen locked: a foreground service on
- * Android, the `location` background mode on iOS. Both start while the app is
- * on screen, so only the while-using-the-app permission is needed.
+ * On iOS and Android with Google Play Services, a location task
+ * (`expo-location` on `expo-task-manager`) receives the fixes, so recording
+ * carries on with the screen locked: a foreground service on Android, the
+ * `location` background mode on iOS. Android phones without Play Services use
+ * `expo-location/next`: a position watcher with a foreground-service
+ * background session. Both paths start while the app is on screen, so only
+ * the while-using-the-app permission is needed.
  *
  * Every accepted fix is written to AsyncStorage in small chunks as it
  * arrives. A dropped connection never touches the track (nothing is sent until
@@ -105,6 +120,8 @@ const AUDIO_CUES_PREF_KEY = '@SparkyFitness/gpsRecording/audioCues';
 const HEART_RATE_KEY = '@SparkyFitness/gpsRecording/heartRate';
 const chunkKey = (index: number) =>
   `@SparkyFitness/gpsRecording/chunk/${index}`;
+/** Marks a framework background session that still has to be stopped. */
+const FRAMEWORK_SESSION_KEY = '@SparkyFitness/gpsRecording/frameworkSession';
 /** Points per stored chunk: bounds how much is rewritten on each fix. */
 const CHUNK_SIZE = 100;
 
@@ -130,6 +147,12 @@ export interface RecordingSession {
   hadPause?: boolean;
   /** Current stretch; goes up on every resume. */
   seg: number;
+  /**
+   * Epoch ms when the current segment started after a resume on the
+   * framework path. A fix measured before it is not part of the route, even
+   * when its queued ingestion runs after the resume.
+   */
+  segmentStartAt?: number;
   /** Whether the recording pauses itself when the person stops moving. */
   autoPause?: boolean;
   /** True while paused by auto-pause rather than by the person. */
@@ -184,6 +207,13 @@ export interface RecordingSession {
   paceStepsOff?: boolean;
   /** Likewise for the heart-rate alert. */
   heartRateStepsOff?: boolean;
+  /**
+   * The diary entry's id, made when the recording starts and sent with the
+   * create, so saving the run twice (a lost answer, an upload queued after a
+   * timeout) never makes a second entry. Absent on sessions saved by an
+   * earlier build.
+   */
+  entryClientId?: string;
   /** Set once the diary entry exists, so a retried save never duplicates it. */
   savedEntryId: string | null;
   /**
@@ -192,11 +222,36 @@ export interface RecordingSession {
    */
   savedForm?: FormMetrics | null;
   /**
+   * `false` from the moment the entry exists until every part of the save
+   * went through (the entry, its route and a fitness test), then `true`.
+   * `savedEntryId` alone is also set by a save that failed half-way, so a
+   * Discard uses this to tell the two apart: it deletes only an entry whose
+   * save is known to be unfinished (`false`), never one saved in full, which a
+   * session left behind by a failed clear or an app killed after the save
+   * still holds. Absent on a session saved by a build from before the flag:
+   * that one cannot be told apart, so it is kept, as it always was.
+   */
+  saveComplete?: boolean;
+  /**
    * A treadmill or other indoor session: no location task and no route, just
    * the clock (and a paired watch's heart rate). Absent on sessions saved by
    * an earlier build, which were all outdoors.
    */
   indoor?: boolean;
+  /**
+   * The location provider saved with this outdoor recording. A framework
+   * recording keeps that provider after a relaunch; a legacy recording falls
+   * back to it when Play Services is unavailable on the new launch.
+   */
+  locationProvider?: 'framework' | 'legacy';
+  /**
+   * Notification shown by the Android foreground service when this recording
+   * uses the framework path. Kept for legacy recordings too so a launch
+   * without Play Services can hand capture over, and kept across relaunches
+   * so hydration can start the background session again after the app was
+   * killed between saving the session and starting it.
+   */
+  notification?: { title: string; body: string };
   /**
    * Android hardware step counter (steps since boot) when this walk or run
    * started. Finish subtracts a new reading. Absent on iOS, on a ride, and
@@ -236,19 +291,49 @@ export class RecordingPermissionError extends Error {
   }
 }
 
+/** A Discard asked for while that recording is still being saved. */
+export class RecordingSaveInProgressError extends Error {
+  constructor() {
+    super('The recording is still being saved');
+    this.name = 'RecordingSaveInProgressError';
+  }
+}
+
+/** A Save asked for while that recording is being discarded. */
+export class RecordingDiscardInProgressError extends Error {
+  constructor() {
+    super('The recording is being discarded');
+    this.name = 'RecordingDiscardInProgressError';
+  }
+}
+
 let session: RecordingSession | null = null;
 let points: RecordedPoint[] = [];
+// The recording a save is running for. A Discard of it waits for nothing: it
+// is refused, so it cannot delete an entry the save is still finishing.
+let savingSessionId: string | null = null;
+// The recording a Discard is running for. A Save of it is refused meanwhile,
+// so it cannot reuse the entry the discard is deleting.
+let discardingSessionId: string | null = null;
 let snapshot: RecordingSnapshot = { session: null, points: [] };
 let heartRate: StoredHeartRate = { samples: [], batchIds: [] };
 /** Saved entry ids by recording, for Apple zones that arrive after the session is cleared. */
 const savedEntriesBySession = new Map<string, string>();
 const MAX_SAVED_ENTRY_IDS = 5;
+// Recordings the person discarded, so the watch bridge can tell them from a
+// saved one after the session has left the store. A discard that deletes a
+// half-saved entry publishes `savedEntryId: null` first, but the bridge does
+// not have to render in between, so this is what it relies on. A discard that
+// kept a fully saved entry is not in here: the watch is told it was saved.
+const discardedSessionIds = new Set<string>();
 /** Apple's zone group for the recording, held until the diary entry can take it. */
 let appleZonesForSession: {
   sessionId: string;
   zones: AppleWorkoutZoneDuration[];
 } | null = null;
 let hydrated: Promise<void> | null = null;
+// The position watcher used on Android phones without Google Play Services.
+let frameworkWatch: LocationNext.PositionWatchHandle | null = null;
 // Detector memory for auto-pause. Not persisted: after a relaunch it just
 // starts watching again.
 let autoPauseState: AutoPauseState = INITIAL_AUTO_PAUSE_STATE;
@@ -388,7 +473,14 @@ export function hydrate(): Promise<void> {
     hydrated = (async () => {
       try {
         const raw = await AsyncStorage.getItem(SESSION_KEY);
-        if (!raw) return;
+        const frameworkStarted =
+          (await AsyncStorage.getItem(FRAMEWORK_SESSION_KEY)) !== null;
+        if (!raw) {
+          // An interrupted Finish or Discard can leave the native background
+          // service behind: clear it so it cannot restart with no recording.
+          if (frameworkStarted) await stopFrameworkSession();
+          return;
+        }
         const stored = JSON.parse(raw) as RecordingSession;
         const loaded: RecordedPoint[] = [];
         for (let index = 0; ; index++) {
@@ -407,6 +499,70 @@ export function hydrate(): Promise<void> {
           ? (JSON.parse(storedHeartRate) as StoredHeartRate)
           : { samples: [], batchIds: [] };
         publish();
+        // A watcher does not survive an app relaunch, unlike the OS location
+        // task on the legacy path. Pick the session back up with a fresh one;
+        // only the watcher, because hydrate can run in the background and a
+        // started background session comes back by itself when the app is
+        // next in front. Any other restored recording must not leave a native
+        // framework session behind after an interrupted Finish or Discard.
+        if (
+          stored.status !== 'finished' &&
+          !stored.indoor &&
+          usesFrameworkUpdates()
+        ) {
+          if (stored.locationProvider !== 'framework') {
+            // Play Services is gone on this launch: transfer the recording to
+            // the framework provider, retire the old task and save the new
+            // owner so later relaunches keep it. A recording saved before the
+            // provider was stored has none and is legacy-owned too.
+            try {
+              if (
+                await Location.hasStartedLocationUpdatesAsync(
+                  GPS_RECORDING_TASK_NAME
+                )
+              ) {
+                await Location.stopLocationUpdatesAsync(
+                  GPS_RECORDING_TASK_NAME
+                );
+              }
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              addLog(
+                `[GPS Recording] Could not stop legacy location task: ${message}`,
+                'WARNING'
+              );
+            }
+            session = { ...stored, locationProvider: 'framework' };
+            // A failed save must not stop capture: the session in memory
+            // already uses the framework provider, and the next save stores it.
+            try {
+              await persistSession();
+            } catch (error) {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              addLog(
+                `[GPS Recording] Could not save location provider: ${message}`,
+                'WARNING'
+              );
+            }
+            publish();
+          }
+          // Start the native background session from the saved notification
+          // in case the app was killed before it started. In the background
+          // Android can refuse the service start; the call still saves the
+          // options and the service starts when the app is next in front.
+          if (session.notification) {
+            try {
+              await startFrameworkBackgroundSession(session.notification);
+            } catch (error) {
+              logBackgroundSessionError(error);
+            }
+          }
+          restartFrameworkWatch();
+        } else if (frameworkStarted) {
+          await stopFrameworkSession();
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         addLog(
@@ -419,17 +575,55 @@ export function hydrate(): Promise<void> {
   return hydrated;
 }
 
-/** Feeds a batch of fixes through the noise filter into the stored track. */
-export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
+/** Which producer delivered a batch of fixes. */
+type FixSource =
+  /** The framework watcher started for this recording. */
+  | { provider: 'framework'; recordingId: string | undefined }
+  /** The legacy OS location task. */
+  | { provider: 'legacy' };
+
+/**
+ * Feeds a batch of fixes through the noise filter into the stored track.
+ * `source` names the producer: a batch queued for a recording that has since
+ * been discarded, or one from the legacy task for a recording the framework
+ * provider owns, is dropped rather than stored in the wrong recording.
+ */
+export function ingestFixes(
+  fixes: readonly RawFix[],
+  source?: FixSource
+): Promise<void> {
   return enqueue(async () => {
     await hydrate();
     if (!session) return;
+    if (
+      source?.provider === 'framework' &&
+      source.recordingId !== undefined &&
+      session.id !== source.recordingId
+    ) {
+      return;
+    }
+    if (
+      source?.provider === 'legacy' &&
+      session.locationProvider === 'framework'
+    ) {
+      return;
+    }
     noteLatestFix(fixes);
     const firstTouched = Math.floor(points.length / CHUNK_SIZE);
     let added = 0;
     let sessionChanged = false;
     let pointsRewritten = false;
     for (const fix of fixes) {
+      // A fix measured before the resumed segment started cannot affect the
+      // route or the auto-pause detector, even when it arrives from a queued
+      // ingestion job after Resume.
+      if (
+        usesFrameworkUpdates() &&
+        session.segmentStartAt !== undefined &&
+        fix.t < session.segmentStartAt
+      ) {
+        continue;
+      }
       if (session.autoPause && isWatchingForAutoPause(session)) {
         countAutoPauseFix(fix);
         const step = stepAutoPause(
@@ -462,22 +656,35 @@ export function ingestFixes(fixes: readonly RawFix[]): Promise<void> {
           addLog('[GPS Recording] Auto-paused', 'INFO');
           cueEvent(session, 'autoPaused');
         } else if (step.action.type === 'resume') {
-          session = {
-            ...session,
-            status: 'recording',
-            pausedMs:
-              session.pausedMs +
-              Math.max(
-                0,
-                step.action.at - (session.pausedAt ?? step.action.at)
-              ),
-            pausedAt: null,
-            seg: session.seg + 1,
-            autoPaused: false,
-          };
-          sessionChanged = true;
-          addLog('[GPS Recording] Auto-resumed', 'INFO');
-          cueEvent(session, 'resumed');
+          if (usesFrameworkUpdates() && !frameworkBackgroundSessionRunning()) {
+            // A failed manual resume can leave only a foreground watcher.
+            // Stay paused rather than switch back to recording without the
+            // background session that keeps capture alive when locked.
+            autoPauseState = INITIAL_AUTO_PAUSE_STATE;
+          } else {
+            session = {
+              ...session,
+              status: 'recording',
+              pausedMs:
+                session.pausedMs +
+                Math.max(
+                  0,
+                  step.action.at - (session.pausedAt ?? step.action.at)
+                ),
+              pausedAt: null,
+              seg: session.seg + 1,
+              ...(usesFrameworkUpdates() && {
+                segmentStartAt: Math.max(
+                  session.segmentStartAt ?? step.action.at,
+                  step.action.at
+                ),
+              }),
+              autoPaused: false,
+            };
+            sessionChanged = true;
+            addLog('[GPS Recording] Auto-resumed', 'INFO');
+            cueEvent(session, 'resumed');
+          }
         }
       }
       if (session.status !== 'recording') continue;
@@ -1098,6 +1305,180 @@ function toRawFix(location: Location.LocationObject): RawFix {
   };
 }
 
+function positionToRawFix(position: LocationNext.Position): RawFix {
+  return {
+    t: position.timestamp,
+    lat: position.coordinates.latitude,
+    lon: position.coordinates.longitude,
+    alt: position.altitude,
+    hacc: position.horizontalAccuracy,
+    vacc: position.verticalAccuracy,
+    speed: position.speed,
+    course: position.heading,
+  };
+}
+
+function disposeFrameworkWatch(): void {
+  const watch = frameworkWatch;
+  frameworkWatch = null;
+  if (!watch) return;
+  try {
+    watch.dispose();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not stop location watcher: ${message}`,
+      'WARNING'
+    );
+  }
+}
+
+async function stopFrameworkSession(): Promise<void> {
+  try {
+    await LocationNext.Location.stopBackgroundSession();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not stop location updates: ${message}`,
+      'WARNING'
+    );
+    return;
+  }
+  try {
+    // The native stop clears the persisted options; no reconciliation is
+    // needed after this succeeds.
+    await AsyncStorage.removeItem(FRAMEWORK_SESSION_KEY);
+  } catch {
+    // Keep the marker so the next hydrate tries to stop the session again.
+  }
+}
+
+function watchFrameworkLocation(): void {
+  // A watcher serves one recording: its fixes still queued after a Discard
+  // must not reach a recording started after it.
+  const recordingId = session?.id;
+  frameworkWatch = LocationNext.Location.watchPosition({
+    profile: LocationNext.LocationProfile.FITNESS,
+    onPosition: (position) => {
+      // ingestFixes is already serialized through the module's queue.
+      void ingestFixes([positionToRawFix(position)], {
+        provider: 'framework',
+        recordingId,
+      }).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        addLog(
+          `[GPS Recording] Could not store location fix: ${message}`,
+          'ERROR'
+        );
+      });
+    },
+    onError: (error) => {
+      addLog(
+        `[GPS Recording] Location watch error: ${error.code} ${error.message}`,
+        'ERROR'
+      );
+    },
+  });
+}
+
+/**
+ * Whether the recording's updates use Android's framework provider. A
+ * recording started on it keeps it after a relaunch, even if Play Services
+ * becomes available; otherwise the phone's choice applies.
+ */
+function usesFrameworkUpdates(): boolean {
+  return session?.locationProvider === 'framework' || usesFrameworkLocation();
+}
+
+/** Whether the native framework background session can deliver in the background. */
+function frameworkBackgroundSessionRunning(): boolean {
+  try {
+    return LocationNext.Location.getBackgroundSessionStatus().unthrottled;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Starts the framework background session with its notification. The marker
+ * is written first so a process kill during the start is reconciled on the
+ * next hydrate.
+ */
+async function startFrameworkBackgroundSession(notification: {
+  title: string;
+  body: string;
+}): Promise<void> {
+  await AsyncStorage.setItem(FRAMEWORK_SESSION_KEY, '1');
+  await LocationNext.Location.ensureBackgroundSessionStarted({
+    notificationTitle: notification.title,
+    notificationBody: notification.body,
+    stopOnTaskRemoved: false,
+  });
+}
+
+function logBackgroundSessionError(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  addLog(
+    `[GPS Recording] Could not start background session: ${message}`,
+    'WARNING'
+  );
+}
+
+/**
+ * Recreates the framework watcher for a live outdoor recording when it is
+ * missing: after a relaunch (hydrate), or when the app comes back to the front
+ * after the watcher could not start (for example location services were off).
+ * The native module persists the background session options and starts the
+ * service again when the app returns to the foreground.
+ */
+function restartFrameworkWatch(): void {
+  if (frameworkWatch !== null) return;
+  if (
+    !session ||
+    session.status === 'finished' ||
+    session.indoor ||
+    !usesFrameworkUpdates()
+  ) {
+    return;
+  }
+  try {
+    watchFrameworkLocation();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    addLog(
+      `[GPS Recording] Could not restart location watcher: ${message}`,
+      'WARNING'
+    );
+  }
+}
+
+// A watcher restart can fail while location services are off, and a
+// background-session start can fail while the app is in the background. Try
+// both again when the app comes back to the front, without waiting for a pause
+// and resume; the background start runs in the queue so it cannot race a
+// finish or discard.
+AppState.addEventListener('change', (state) => {
+  if (state !== 'active') return;
+  restartFrameworkWatch();
+  void enqueue(async () => {
+    if (
+      !session ||
+      session.status === 'finished' ||
+      session.indoor ||
+      !usesFrameworkUpdates() ||
+      frameworkBackgroundSessionRunning() ||
+      !session.notification
+    ) {
+      return;
+    }
+    try {
+      await startFrameworkBackgroundSession(session.notification);
+    } catch (error) {
+      logBackgroundSessionError(error);
+    }
+  });
+});
+
 interface LocationTaskBody {
   locations?: Location.LocationObject[];
 }
@@ -1111,7 +1492,7 @@ TaskManager.defineTask(GPS_RECORDING_TASK_NAME, async ({ data, error }) => {
   }
   const locations = (data as LocationTaskBody | undefined)?.locations;
   if (!locations || locations.length === 0) return;
-  await ingestFixes(locations.map(toRawFix));
+  await ingestFixes(locations.map(toRawFix), { provider: 'legacy' });
 });
 
 export interface StartRecordingOptions {
@@ -1146,6 +1527,29 @@ async function startUpdates(
   notification: StartRecordingOptions['notification'],
   autoPause: boolean
 ): Promise<void> {
+  if (usesFrameworkUpdates()) {
+    try {
+      await startFrameworkBackgroundSession(notification);
+    } catch (error) {
+      // A foreground retry can have created a watcher while the native start
+      // was pending. Dispose it and clear the persisted options so nothing
+      // keeps collecting without a recording, and a failed start cannot leave
+      // options that restart a ghost foreground service.
+      disposeFrameworkWatch();
+      await stopFrameworkSession();
+      throw error;
+    }
+    disposeFrameworkWatch();
+    try {
+      watchFrameworkLocation();
+    } catch (error) {
+      await stopFrameworkSession();
+      throw error;
+    }
+    // No distance filter to change on this path: acceptFix already drops
+    // standing-still jitter.
+    return;
+  }
   await Location.startLocationUpdatesAsync(GPS_RECORDING_TASK_NAME, {
     accuracy: Location.Accuracy.BestForNavigation,
     // A distance filter makes iOS stop delivering fixes once the person stands
@@ -1167,6 +1571,14 @@ async function startUpdates(
 }
 
 async function stopUpdates(): Promise<void> {
+  disposeFrameworkWatch();
+  // Stop the framework background session on every Android stop. The provider
+  // chosen after a relaunch can differ from the one that started the
+  // recording, and the native stop also clears the persisted session options.
+  // iOS has no background session to stop.
+  if (isAndroidPlatform()) {
+    await stopFrameworkSession();
+  }
   try {
     if (
       await Location.hasStartedLocationUpdatesAsync(GPS_RECORDING_TASK_NAME)
@@ -1203,6 +1615,11 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
         );
       }
     }
+    // Whatever an earlier discard could not clear must not join this track.
+    // Done before the session exists, so a failure here leaves nothing behind
+    // and the next Start can simply try again.
+    await clearStoredPoints();
+    await AsyncStorage.removeItem(HEART_RATE_KEY);
     const now = Date.now();
     // A new recording starts the alerts afresh: the state (and its epoch-ms
     // waits) belongs to the run that ended, not this one.
@@ -1227,6 +1644,7 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
         : undefined;
     session = {
       id: `rec-${now}`,
+      entryClientId: newUuid(),
       activity: options.activity,
       status: 'recording',
       startedAt: now,
@@ -1259,6 +1677,15 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
       ...(options.program && intervals ? { program: options.program } : {}),
       ...(options.fitnessTest ? { fitnessTest: options.fitnessTest } : {}),
       savedEntryId: null,
+      ...(!indoor && {
+        locationProvider: usesFrameworkLocation()
+          ? ('framework' as const)
+          : ('legacy' as const),
+        notification: {
+          title: options.notification.title,
+          body: options.notification.body,
+        },
+      }),
       ...(indoor && { indoor: true }),
       ...(stepCounterAtStart != null && { stepCounterAtStart }),
     };
@@ -1267,12 +1694,16 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
     latestFix = null;
     clearLatestFix();
     points = [];
+    heartRate = { samples: [], batchIds: [] };
     await persistSession();
     if (!indoor) {
       try {
         await startUpdates(options.notification, options.autoPause === true);
       } catch (error) {
+        // Clear the session before any await so a foreground retry cannot
+        // create another watcher for a start that has already failed.
         session = null;
+        disposeFrameworkWatch();
         await persistSession();
         throw error;
       }
@@ -1296,8 +1727,24 @@ export function startRecording(options: StartRecordingOptions): Promise<void> {
   });
 }
 
-/** Whether the location task is currently registered with the OS. */
+/** Whether the location task or watcher is currently running. */
 async function updatesRunning(): Promise<boolean> {
+  if (usesFrameworkUpdates()) {
+    if (!frameworkWatch) return false;
+    try {
+      const status = frameworkWatch.status();
+      // A foreground retry can leave a watcher running without the background
+      // session (after a failed resume stopped it). Treat that as not running
+      // so Resume starts the session again before the screen locks.
+      return (
+        status.isStarted &&
+        status.isHandleAlive &&
+        frameworkBackgroundSessionRunning()
+      );
+    } catch {
+      return false;
+    }
+  }
   try {
     return await Location.hasStartedLocationUpdatesAsync(
       GPS_RECORDING_TASK_NAME
@@ -1351,9 +1798,21 @@ export function resumeRecording(
       pausedMs: paused.pausedMs + (now - (paused.pausedAt ?? now)),
       pausedAt: null,
       seg: paused.seg + 1,
+      ...(usesFrameworkUpdates() && { segmentStartAt: now }),
       autoPaused: false,
     };
     autoPauseState = INITIAL_AUTO_PAUSE_STATE;
+    // A foreground retry after a failed resume can leave a watcher without
+    // the background session. Stop it before awaiting the native start so a
+    // fix measured during the pause cannot arrive in the resumed segment.
+    if (
+      !paused.indoor &&
+      usesFrameworkUpdates() &&
+      frameworkWatch !== null &&
+      !frameworkBackgroundSessionRunning()
+    ) {
+      disposeFrameworkWatch();
+    }
     await persistSession();
     try {
       // The task normally survived the pause. It only needs starting again
@@ -1383,8 +1842,10 @@ export function resumeRecording(
  *
  * The running location task is started again with the distance filter that
  * goes with the new setting: with the 2 m filter left on, a person standing
- * still gets no fixes and auto-pause would never trigger. This is only called
- * from the Record screen, so the app is in the foreground and may do that.
+ * still gets no fixes and auto-pause would never trigger. On Android phones
+ * without Google Play Services the position watcher has no distance filter to
+ * change, so it keeps running as it is. This is only called from the Record
+ * screen, so the app is in the foreground and may do that.
  */
 export async function setRecordingAutoPause(
   enabled: boolean,
@@ -1400,7 +1861,11 @@ export async function setRecordingAutoPause(
     autoPauseState = INITIAL_AUTO_PAUSE_STATE;
     await persistSession();
     publish();
-    if (!session.indoor && (await updatesRunning())) {
+    if (
+      !session.indoor &&
+      !usesFrameworkUpdates() &&
+      (await updatesRunning())
+    ) {
       try {
         await startUpdates(notification, enabled);
       } catch (error) {
@@ -1703,38 +2168,164 @@ export function clearAppleWorkoutZones(sessionId: string): void {
  * track, along with the form metrics saved on it.
  */
 export function markRecordingSaved(
+  sessionId: string,
   entryId: string,
   form: FormMetrics | null = null
 ): Promise<void> {
   return enqueue(async () => {
-    if (!session) return;
     // Kept outside the session, which is cleared right after the save, so
     // Apple zones that arrive late can still find the diary entry.
-    savedEntriesBySession.delete(session.id);
-    savedEntriesBySession.set(session.id, entryId);
+    savedEntriesBySession.delete(sessionId);
+    savedEntriesBySession.set(sessionId, entryId);
     if (savedEntriesBySession.size > MAX_SAVED_ENTRY_IDS) {
       const oldest = savedEntriesBySession.keys().next().value;
       if (oldest !== undefined) savedEntriesBySession.delete(oldest);
     }
-    session = { ...session, savedEntryId: entryId, savedForm: form };
+    // Only on the recording the save started from: once it was discarded and
+    // another one started, the entry must not become the new one's.
+    if (session?.id !== sessionId) return;
+    session = {
+      ...session,
+      savedEntryId: entryId,
+      savedForm: form,
+      saveComplete: false,
+    };
     await persistSession();
     publish();
   });
 }
 
-/** Drops the session and every stored point. */
-export function discardRecording(): Promise<void> {
+/**
+ * Records that the save finished, so a Discard of a session that is somehow
+ * still around afterwards clears the phone and leaves the diary entry alone.
+ */
+export function markRecordingSaveComplete(sessionId: string): Promise<void> {
   return enqueue(async () => {
-    await hydrate();
-    await stopUpdates();
-    stopRecordingCues();
-    await clearStoredPoints();
-    await AsyncStorage.removeItem(HEART_RATE_KEY);
-    session = null;
-    points = [];
-    heartRate = { samples: [], batchIds: [] };
+    if (session?.id !== sessionId) return;
+    session = { ...session, saveComplete: true };
     await persistSession();
     publish();
+  });
+}
+
+/** Whether the person discarded this recording rather than saving it. */
+export function wasRecordingDiscarded(sessionId: string): boolean {
+  return discardedSessionIds.has(sessionId);
+}
+
+/**
+ * Deletes the diary entry a failed save already created. A 404 means it is
+ * gone already, which is what a discard wants.
+ */
+async function deleteHalfSavedEntry(
+  entryId: string,
+  startedAt: number
+): Promise<void> {
+  try {
+    await deleteExerciseEntry(entryId);
+  } catch (error) {
+    if (!(error instanceof ApiError && error.statusCode === 404)) throw error;
+  }
+  invalidateExerciseCache(queryClient, toLocalDateString(new Date(startedAt)));
+}
+
+/**
+ * Marks a save of the given recording as running, so a Discard of the same
+ * recording (from the recording bar, which stays live while the Record screen
+ * saves) is refused until `endRecordingSave` instead of deleting an entry the
+ * save is still finishing.
+ */
+export function beginRecordingSave(sessionId: string): void {
+  if (discardingSessionId === sessionId) {
+    throw new RecordingDiscardInProgressError();
+  }
+  savingSessionId = sessionId;
+}
+
+export function endRecordingSave(sessionId: string): void {
+  if (savingSessionId === sessionId) savingSessionId = null;
+}
+
+/**
+ * Drops the session and every stored point.
+ *
+ * `discarded` is the person throwing the recording away. A save that created
+ * the diary entry and then failed (the route upload, say) leaves that entry
+ * behind, so it is deleted first; if that fails the recording is kept and the
+ * error thrown, so the discard can be retried. Only an entry whose save is
+ * known to be unfinished (`saveComplete === false`) is deleted; one saved in
+ * full is kept, and the watch is then told the recording was saved, not
+ * discarded, so it keeps its Apple Health workout too. Clearing the store
+ * after a successful save leaves `discarded` off.
+ */
+export function discardRecording({
+  discarded = false,
+}: { discarded?: boolean } = {}): Promise<void> {
+  return enqueue(async () => {
+    await hydrate();
+    // An entry saved in full (or by a build from before `saveComplete`) stays
+    // in the diary: the person is only clearing a leftover from the phone,
+    // and the watch is told it was saved.
+    const keepsSavedEntry =
+      session?.savedEntryId != null && session.saveComplete !== false;
+    if (discarded && session && savingSessionId === session.id) {
+      throw new RecordingSaveInProgressError();
+    }
+    if (discarded && session) discardingSessionId = session.id;
+    try {
+      let discardedId: string | null = null;
+      if (discarded && session && !keepsSavedEntry) {
+        if (session.savedEntryId) {
+          await deleteHalfSavedEntry(session.savedEntryId, session.startedAt);
+          // The entry is gone. Published at once, because the screen saves from
+          // the published session: if clearing the phone below fails, a retried
+          // Save must create a new entry rather than re-send to the deleted id.
+          session = { ...session, savedEntryId: null, savedForm: null };
+          try {
+            await persistSession();
+          } finally {
+            publish();
+          }
+        }
+        savedEntriesBySession.delete(session.id);
+        discardedId = session.id;
+      }
+      // The stored session goes first. If removing it fails, nothing else has
+      // changed: the recording keeps its track, its location updates and its
+      // status, and can still be saved or discarded again.
+      await AsyncStorage.removeItem(SESSION_KEY);
+      // Marked only once that succeeded: a discard that fails before this
+      // leaves the recording on screen, and saving it after all must reach the
+      // watch as saved.
+      if (discardedId) {
+        discardedSessionIds.add(discardedId);
+        if (discardedSessionIds.size > MAX_SAVED_ENTRY_IDS) {
+          const oldest = discardedSessionIds.values().next().value;
+          if (oldest !== undefined) discardedSessionIds.delete(oldest);
+        }
+      }
+      session = null;
+      points = [];
+      heartRate = { samples: [], batchIds: [] };
+      publish();
+      // The recording is gone now; what is left is tidying up. A leftover
+      // track or heart rate cannot come back without its session, and the
+      // next recording clears it before it starts.
+      await stopUpdates();
+      stopRecordingCues();
+      try {
+        await clearStoredPoints();
+        await AsyncStorage.removeItem(HEART_RATE_KEY);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        addLog(
+          `[GPS Recording] Could not clear the discarded track: ${message}`,
+          'WARNING'
+        );
+      }
+    } finally {
+      discardingSessionId = null;
+    }
   });
 }
 
@@ -1769,6 +2360,7 @@ export function elapsedSeconds(
 
 /** Test seam: forgets in-memory state so the next call re-reads storage. */
 export function resetRecordingStateForTests(): void {
+  disposeFrameworkWatch();
   session = null;
   points = [];
   heartRate = { samples: [], batchIds: [] };
@@ -1780,5 +2372,8 @@ export function resetRecordingStateForTests(): void {
   heartRateAlertStep = null;
   hydrated = null;
   queue = Promise.resolve();
+  discardedSessionIds.clear();
+  savingSessionId = null;
+  discardingSessionId = null;
   publish();
 }

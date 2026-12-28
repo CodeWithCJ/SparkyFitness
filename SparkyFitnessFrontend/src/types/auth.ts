@@ -11,6 +11,7 @@ export interface AuthResponse {
   twoFactorRedirect?: boolean; // Better Auth native 2FA flag
   mfa_totp_enabled?: boolean;
   mfa_email_enabled?: boolean;
+  emailVerificationRequired?: boolean;
   needs_mfa_setup?: boolean;
   mfaToken?: string;
 }
@@ -62,6 +63,7 @@ export interface BetterAuthUser {
   email: string;
   name: string;
   role?: string;
+  emailVerified?: boolean;
   twoFactorEnabled?: boolean;
   mfaEmailEnabled?: boolean;
   mfaTotpEnabled?: boolean;

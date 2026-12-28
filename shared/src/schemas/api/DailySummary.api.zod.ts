@@ -7,6 +7,66 @@ import { dailyGoalsResponseSchema } from './DailyGoals.api.zod.ts';
 import { foodEntryResponseSchema } from './FoodEntries.api.zod.ts';
 import { exerciseSessionResponseSchema } from './ExerciseEntries.api.zod.ts';
 import { calorieRulesSchema } from '../database/UserCalorieRuleHistory.zod.ts';
+import { LACTATION_ENERGY_STATUSES } from '../../utils/lactationEnergy.ts';
+
+/**
+ * Rough daily body-fat change from the day's deficit (#1992). Absent when the
+ * server cannot make a meaningful estimate (no known burn or no logged food).
+ */
+export const fatLossEstimateSchema = z.object({
+  /** Expenditure minus intake, kcal. Positive is a deficit, negative is a surplus. */
+  deficitKcal: z.number(),
+  /** Estimated body-fat change in grams. Positive is loss, negative is gain. */
+  fatChangeGrams: z.number(),
+  /** Energy density used, kcal per kg. */
+  kcalPerKg: z.number(),
+  /** True while the day is still in progress; the burn assumes the full day. */
+  isPartialDay: z.boolean(),
+});
+
+export type FatLossEstimate = z.infer<typeof fatLossEstimateSchema>;
+
+/**
+ * Maintenance for the day (#3933): the whole day's expected burn, so what's
+ * left to maintenance can sit next to what's left to target.
+ */
+export const maintenanceSchema = z.object({
+  /** The whole day's expected burn, kcal. */
+  calories: z.number(),
+  /** Maintenance minus what's eaten, kcal. Negative once past it. */
+  remaining: z.number(),
+  /** The settled Adaptive TDEE, or the day's own burn estimate. */
+  source: z.enum(['adaptive', 'day_estimate']),
+  /** True while the day is still in progress. */
+  isPartialDay: z.boolean(),
+});
+
+export type Maintenance = z.infer<typeof maintenanceSchema>;
+
+/**
+ * How Device Projection estimated a day still in progress (#3933): the whole
+ * day's resting burn, plus workouts, plus everyday activity so far or the
+ * person's usual amount, whichever is larger. Absent for a finished day, which
+ * uses what was actually burned.
+ */
+export const dayInProgressBurnSchema = z.object({
+  /** Resting burn for the whole day, kcal. */
+  resting: z.number(),
+  /** The device's own resting figure scaled to the whole day, or BMR. */
+  restingSource: z.enum(['device', 'bmr']),
+  /** Logged workouts counted so far, kcal. */
+  workouts: z.number(),
+  /** Everyday activity recorded so far, outside workouts, kcal. */
+  activity: z.number(),
+  /** The everyday activity a day usually has, kcal. */
+  usualActivity: z.number(),
+  /** The person's own recent days, or their activity level. */
+  usualActivitySource: z.enum(['history', 'activity_level']),
+  /** What the device has counted so far, when it is above the estimate. */
+  deviceSoFar: z.number().optional(),
+});
+
+export type DayInProgressBurn = z.infer<typeof dayInProgressBurnSchema>;
 
 export const calorieBalanceSchema = z.object({
   eaten: z.number(),
@@ -26,8 +86,11 @@ export const calorieBalanceSchema = z.object({
       adjustment: z.number(),
       targetCalories: z.number().optional(),
       source: z.enum(['health_connect_total', 'active_plus_bmr']).optional(),
+      dayInProgress: dayInProgressBurnSchema.optional(),
     })
     .nullable(),
+  fatLossEstimate: fatLossEstimateSchema.optional(),
+  maintenance: maintenanceSchema.optional(),
 });
 
 export type CalorieBalance = z.infer<typeof calorieBalanceSchema>;
@@ -165,6 +228,22 @@ export const dailySummaryResponseSchema = z.object({
   calorieInputs: calorieInputsSchema,
   adjustedGoals: adjustedGoalsSchema.nullable(),
   calorieCycling: calorieCyclingDaySchema.optional(),
+  // Extra calories while breastfeeding (#1929), when the setting is on. Never
+  // carries the baby's birth date.
+  breastfeeding: z
+    .object({
+      status: z.enum(LACTATION_ENERGY_STATUSES),
+      calculatedKcal: z.number(),
+      addedKcal: z.number(),
+      source: z.enum(['calculated', 'override']).nullable(),
+      stage: z.enum(['months0to6', 'months6to12', 'over12']).nullable(),
+    })
+    .optional(),
+  // Grams of each macro goal that came from exercise (#1955), omitted when
+  // there are none. Optional, so older clients ignore it.
+  exerciseMacroAdded: z
+    .object({ protein: z.number(), carbs: z.number(), fat: z.number() })
+    .optional(),
   supplementTotals: supplementTotalsSchema,
 });
 

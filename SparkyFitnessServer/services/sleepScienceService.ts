@@ -7,9 +7,24 @@ import {
   localDateToDay,
   mainSleepEntry,
   resolveRecordZone,
+  sessionLoad,
   userHourMinute,
+  median,
+  daysBetween,
+  todayInZone,
+  circularMedian,
+  computeBedtimeGuidance,
+  BEDTIME_MIN_NIGHTS,
+  BEDTIME_WAKE_HISTORY_DAYS,
 } from '@workspace/shared';
+import type { BedtimeGuidanceData } from '@workspace/shared';
+import preferenceRepository from '../models/preferenceRepository.js';
+import reportRepository from '../models/reportRepository.js';
+import heartRateZoneService from './heartRateZoneService.js';
 import {
+  STRAIN_LOAD_FOR_MAX_ADDITION,
+  STRAIN_MAX_ADDITION_HOURS,
+  MAX_TRAINING_LOAD_SCORE,
   DECAY_LAMBDA,
   DEFAULT_SLEEP_NEED_HOURS,
   DEBT_WINDOW_DAYS,
@@ -17,6 +32,7 @@ import {
   MCTQ_CONFIG,
   CHRONOTYPE_BOUNDARIES,
 } from '../constants/sleepScienceConstants.js';
+import { getRecoveryScore } from './reportService.js';
 // ==========================================
 // UTILITY FUNCTIONS
 // ==========================================
@@ -37,39 +53,11 @@ function calculatePaybackNights(debtHours: any) {
   return Math.ceil(debtHours);
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function median(values: any) {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 !== 0
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
-}
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function mean(values: any) {
   if (values.length === 0) return 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return values.reduce((sum: any, v: any) => sum + v, 0) / values.length;
-}
-// Median of clock times (decimal hours) treated as points on a 24h circle.
-function circularMedian(values: number[], period = 24): number {
-  if (values.length === 0) return 0;
-  const twoPi = 2 * Math.PI;
-  let sumSin = 0;
-  let sumCos = 0;
-  for (const v of values) {
-    const angle = (v / period) * twoPi;
-    sumSin += Math.sin(angle);
-    sumCos += Math.cos(angle);
-  }
-  const center = (Math.atan2(sumSin, sumCos) / twoPi) * period;
-  const half = period / 2;
-  const unwrapped = values.map((v) => {
-    let delta = (((v - center) % period) + period) % period;
-    if (delta > half) delta -= period;
-    return center + delta;
-  });
-  return ((median(unwrapped) % period) + period) % period;
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function standardDeviation(values: any) {
@@ -115,8 +103,15 @@ function getSleepHour(entry: SleepZoneEntry, timezone = 'UTC') {
   const { hour, minute } = instantHourMinuteInZone(ts, zone);
   return hour + minute / 60;
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function getTST(entry: any) {
+type SleepAmounts = {
+  timeAsleepHours?: number | string | null;
+  deepSleepMinutes?: number | string | null;
+  remSleepMinutes?: number | string | null;
+  lightSleepMinutes?: number | string | null;
+  sleepDurationHours?: number | string | null;
+};
+
+function getTST(entry: SleepAmounts) {
   if (entry.timeAsleepHours) return Number(entry.timeAsleepHours);
   const deep = Number(entry.deepSleepMinutes) || 0;
   const rem = Number(entry.remSleepMinutes) || 0;
@@ -126,11 +121,12 @@ function getTST(entry: any) {
   return null;
 }
 
-type SleepHistoryEntry = SleepZoneEntry & {
-  date: string | Date;
-  duration_in_seconds?: number | string | null;
-  bedtime?: string | Date | null;
-};
+type SleepHistoryEntry = SleepZoneEntry &
+  SleepAmounts & {
+    date: string | Date;
+    duration_in_seconds?: number | string | null;
+    bedtime?: string | Date | null;
+  };
 
 /**
  * One row per day from the sleep history, which holds a row per sleep: since
@@ -170,8 +166,7 @@ async function getSleepDays(userId: string, days: number, timezone: string) {
 // ==========================================
 // SLEEP DEBT CALCULATION
 // ==========================================
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function calculateSleepDebt(userId: any) {
+async function calculateSleepDebt(userId: string) {
   log('info', `Calculating sleep debt for user ${userId}`);
   const tz = await loadUserTimezone(userId);
   const profile = await sleepScienceRepository.getSleepProfile(userId);
@@ -327,8 +322,7 @@ async function calculateBaseline(
     const allTSTs = history
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .map((e: any) => getTST(e))
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      .filter((t: any) => t !== null && t >= 3 && t <= 14);
+      .filter((t): t is number => t !== null && t >= 3 && t <= 14);
     let fallbackNeed = median(allTSTs);
     // Weighted pull toward default 8.25 if data is sparse
     const weight = Math.min(1, allTSTs.length / 30);
@@ -557,12 +551,65 @@ async function getMCTQStats(userId: any) {
 // ==========================================
 // DAILY NEED (WHOOP-style decomposition)
 // ==========================================
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getDailyNeed(userId: any, targetDate: any) {
-  log(
-    'info',
-    `Getting daily sleep need for user ${userId}, date=${targetDate}`
-  );
+/**
+ * Strain for one day from its logged workouts (Apple Health, Health Connect,
+ * manual): minutes weighted by heart rate zone, the same measure as the
+ * training load report, so a workout with no granular zones still counts. Null
+ * when nothing was logged, so the breakdown can tell "no training data" from
+ * "rest day".
+ */
+async function getDayStrain(
+  userId: string,
+  day: string
+): Promise<{ loadScore: number; addition: number } | null> {
+  try {
+    const [sessions, zones] = await Promise.all([
+      reportRepository.getTrainingLoadSessions(userId, day, day),
+      heartRateZoneService.resolveZonesForUser(userId),
+    ]);
+    if (sessions.length === 0) return null;
+    const load = sessions.reduce(
+      (sum, session) => sum + sessionLoad(session, zones.floors),
+      0
+    );
+    const loadScore = Math.min(
+      MAX_TRAINING_LOAD_SCORE,
+      Math.round(load * 100) / 100
+    );
+    const addition =
+      STRAIN_MAX_ADDITION_HOURS *
+      Math.min(1, loadScore / STRAIN_LOAD_FOR_MAX_ADDITION);
+    return { loadScore, addition };
+  } catch (err) {
+    log('warn', `Failed to compute training strain for user ${userId}:`, err);
+    return null;
+  }
+}
+/**
+ * How recovered the person is on the morning of `day`: the readiness score
+ * from the night before's sleep against tonight's need and, when a watch
+ * recorded them, resting heart rate and HRV against their own 14-night
+ * baseline (Apple Health and Health Connect attach both to sleep entries),
+ * blended with training form. Null when there is no data for it or the lookup
+ * fails, so a missing figure never blocks the sleep need.
+ */
+async function getMorningRecovery(
+  userId: string,
+  day: string,
+  sleepNeedHours: number
+): Promise<number | null> {
+  try {
+    return await getRecoveryScore(userId, day, sleepNeedHours);
+  } catch (err) {
+    log('warn', `Failed to compute recovery score for user ${userId}:`, err);
+    return null;
+  }
+}
+/**
+ * Tonight's sleep need for `targetDate`: the baseline, plus the day's training
+ * strain and a share of the sleep debt. Reads only.
+ */
+async function computeDailyNeed(userId: string, targetDate: string) {
   const profile = await sleepScienceRepository.getSleepProfile(userId);
   const baselineNeed = profile?.baseline_sleep_need
     ? Number(profile.baseline_sleep_need)
@@ -570,7 +617,8 @@ async function getDailyNeed(userId: any, targetDate: any) {
   // Calculate sleep debt for strain/debt components
   const debtData = await calculateSleepDebt(userId);
   // Simple decomposition
-  const strainAddition = 0; // Would need training data integration
+  const strain = await getDayStrain(userId, targetDate);
+  const strainAddition = strain?.addition ?? 0;
   const debtAddition = Math.min(debtData.currentDebt * 0.25, 2.0);
   const napSubtraction = 0; // Would need nap detection
   const totalNeed = Math.max(
@@ -580,6 +628,34 @@ async function getDailyNeed(userId: any, targetDate: any) {
       baselineNeed + strainAddition + debtAddition - napSubtraction
     )
   );
+  return {
+    profile,
+    baselineNeed,
+    debtData,
+    strain,
+    strainAddition,
+    debtAddition,
+    napSubtraction,
+    totalNeed,
+  };
+}
+
+async function getDailyNeed(userId: string, targetDate: string) {
+  log(
+    'info',
+    `Getting daily sleep need for user ${userId}, date=${targetDate}`
+  );
+  const {
+    profile,
+    baselineNeed,
+    debtData,
+    strain,
+    strainAddition,
+    debtAddition,
+    napSubtraction,
+    totalNeed,
+  } = await computeDailyNeed(userId, targetDate);
+  const recoveryScore = await getMorningRecovery(userId, targetDate, totalNeed);
   const breakdown = {
     date: targetDate,
     baseline_need: baselineNeed,
@@ -589,10 +665,10 @@ async function getDailyNeed(userId: any, targetDate: any) {
     total_need: Math.round(totalNeed * 100) / 100,
     method: profile?.sleep_need_method || 'default',
     confidence: profile?.sleep_need_confidence || 'low',
-    training_load_score: null,
+    training_load_score: strain?.loadScore ?? null,
     current_debt_hours: debtData.currentDebt,
     nap_minutes: 0,
-    recovery_score_yesterday: null,
+    recovery_score_yesterday: recoveryScore,
   };
   // Cache it
   try {
@@ -605,6 +681,61 @@ async function getDailyNeed(userId: any, targetDate: any) {
     );
   }
   return breakdown;
+}
+// ==========================================
+// BEDTIME GUIDANCE
+// ==========================================
+async function getBedtime(
+  userId: string,
+  date: string
+): Promise<BedtimeGuidanceData> {
+  const timezone = await loadUserTimezone(userId);
+  const today = todayInZone(timezone);
+  // Far enough back for the weekday wake times of `date`, which may be before
+  // today (the phone asks about last night's bedtime after midnight).
+  const historyDays =
+    BEDTIME_WAKE_HISTORY_DAYS +
+    (date < today ? Math.abs(daysBetween(date, today)) : 0);
+  const [days, need, preferences] = await Promise.all([
+    getSleepDays(userId, historyDays, timezone),
+    computeDailyNeed(userId, date),
+    preferenceRepository.getUserPreferences(userId),
+  ]);
+  const guidance = computeBedtimeGuidance({
+    date,
+    today,
+    needHours: need.totalNeed,
+    nights: days.map((entry) => {
+      const inBed = Number(entry.sleepDurationHours) || null;
+      // Time asleep from a figure that leaves out the awake time; the in-bed
+      // length alone says nothing about how long falling asleep took.
+      const hasAsleep =
+        Boolean(entry.timeAsleepHours) ||
+        Number(entry.deepSleepMinutes) +
+          Number(entry.remSleepMinutes) +
+          Number(entry.lightSleepMinutes) >
+          0;
+      return {
+        day:
+          typeof entry.date === 'string'
+            ? entry.date
+            : localDateToDay(entry.date),
+        bedHour: getSleepHour(entry, timezone),
+        wakeHour: getWakeHour(entry, timezone),
+        inBedHours: inBed,
+        asleepHours: hasAsleep ? getTST(entry) : null,
+      };
+    }),
+  });
+  return {
+    date,
+    ...guidance,
+    sleepNeedHours: Math.round(need.totalNeed * 100) / 100,
+    nightsNeeded: BEDTIME_MIN_NIGHTS,
+    targetBedtime: preferences?.target_bedtime
+      ? String(preferences.target_bedtime).slice(0, 5)
+      : null,
+  };
 }
 // ==========================================
 // ENERGY CURVE (Two-Process Model)
@@ -908,6 +1039,7 @@ export { calculateSleepDebt };
 export { calculateBaseline };
 export { getMCTQStats };
 export { getDailyNeed };
+export { getBedtime };
 export { getEnergyCurve };
 export { getChronotype };
 export { checkDataSufficiency };
@@ -916,6 +1048,7 @@ export default {
   calculateBaseline,
   getMCTQStats,
   getDailyNeed,
+  getBedtime,
   getEnergyCurve,
   getChronotype,
   checkDataSufficiency,

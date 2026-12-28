@@ -1,5 +1,7 @@
 import measurementRepository from '../../models/measurementRepository.js';
 import { log } from '../../config/logging.js';
+import { upsertCustomMeasurementLogic } from '../../utils/providerCustomMeasurement.js';
+import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import sleepRepository from '../../models/sleepRepository.js';
@@ -40,16 +42,6 @@ interface SleepStage {
   duration_in_seconds: number;
 }
 
-interface CustomMeasurementInput {
-  categoryName: string;
-  value: number;
-  unit: string;
-  entryDate: string;
-  entryHour: number;
-  entryTimestamp: string;
-  frequency: string;
-}
-
 /**
  * Parses Oura's sleep_phase_5_min string into stage segments, merging
  * consecutive blocks of the same phase into one segment.
@@ -86,65 +78,6 @@ function parseSleepPhases(
     }
   }
   return stages;
-}
-
-interface CategoryRef {
-  id: string;
-  name: string;
-}
-
-async function upsertCustomMeasurementLogic(
-  userId: string,
-  createdByUserId: string,
-  customMeasurement: CustomMeasurementInput,
-  source = 'manual',
-  categories?: CategoryRef[]
-) {
-  const {
-    categoryName,
-    value,
-    unit,
-    entryDate,
-    entryHour,
-    entryTimestamp,
-    frequency,
-  } = customMeasurement;
-  const resolvedCategories: CategoryRef[] =
-    categories ?? (await measurementRepository.getCustomCategories(userId));
-  const category = resolvedCategories.find((cat) => cat.name === categoryName);
-  let categoryId;
-  if (!category) {
-    const newCategoryData = {
-      user_id: userId,
-      name: categoryName,
-      frequency: frequency,
-      measurement_type: unit || 'health',
-      data_type: typeof value === 'number' ? 'numeric' : 'text',
-      created_by_user_id: createdByUserId,
-    };
-    const newCategory =
-      await measurementRepository.createCustomCategory(newCategoryData);
-    categoryId = newCategory.id;
-    resolvedCategories.push({ id: newCategory.id, name: categoryName });
-    log(
-      'info',
-      `Created new custom category '${categoryName}' for user ${userId}.`
-    );
-  } else {
-    categoryId = category.id;
-  }
-  await measurementRepository.upsertCustomMeasurement(
-    userId,
-    createdByUserId,
-    categoryId,
-    value,
-    entryDate,
-    entryHour,
-    entryTimestamp,
-    null, // notes
-    frequency,
-    source
-  );
 }
 
 /**
@@ -243,7 +176,7 @@ async function processOuraSleep(
       ),
       duration_in_seconds: period.time_in_bed || 0,
       time_asleep_in_seconds: period.total_sleep_duration || 0,
-      sleep_score: scoreByDay.get(day) || 0,
+      sleep_score: scoreByDay.get(day) || null,
       source: OURA_SOURCE,
       awake_count: awakeCount,
       deep_sleep_seconds: period.deep_sleep_duration || 0,
@@ -302,7 +235,7 @@ async function processOuraSleep(
       ),
       duration_in_seconds: timeInBed,
       time_asleep_in_seconds: timeAsleep,
-      sleep_score: 0,
+      sleep_score: null,
       source: OURA_NAP_SOURCE,
       awake_count: allStages.filter((s) => s.stage_type === 'awake').length,
       deep_sleep_seconds: deepSeconds,
@@ -351,7 +284,8 @@ async function processOuraDailyActivity(
         userId,
         createdByUserId,
         activity.steps,
-        entryDate
+        entryDate,
+        OURA_SOURCE
       );
       log(
         'info',
@@ -603,7 +537,7 @@ async function processOuraVo2Max(
       {
         categoryName: 'VO2 Max',
         value: entry.vo2_max,
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         entryDate: entryDate,
         entryHour: 0,
         entryTimestamp: new Date(entryDate).toISOString(),
@@ -611,6 +545,13 @@ async function processOuraVo2Max(
       },
       OURA_SOURCE,
       categories
+    );
+    await saveDailyVo2Max(
+      userId,
+      createdByUserId,
+      entryDate,
+      entry.vo2_max,
+      'oura'
     );
   }
 }
@@ -698,7 +639,13 @@ async function processOuraWorkouts(
     log('info', `No Oura workout data to process for user ${userId}.`);
     return { processed, failed };
   }
-  // Delete existing Oura exercise entries for the covered dates to prevent duplicates
+  // Clear the Oura entries of the covered dates that this sync will not write
+  // again (workouts removed in Oura). Workouts sent again are kept and updated
+  // in place by their source_id (the Oura workout id), so what the person
+  // edited on them (manual_fields, such as their own note) survives (#3467).
+  const keepSourceIds = workouts
+    .map((workout) => workout.id)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
   const processedDates = new Set<string>();
   for (const workout of workouts) {
     const startMs = new Date(workout.start_datetime).getTime();
@@ -712,7 +659,9 @@ async function processOuraWorkouts(
         userId,
         entryDate,
         entryDate,
-        OURA_SOURCE
+        OURA_SOURCE,
+        undefined,
+        keepSourceIds
       );
       processedDates.add(entryDate);
     }
@@ -817,7 +766,8 @@ async function processOuraWorkouts(
       if (newEntry && newEntry.id) {
         // The entry is saved; a missing detail only costs the raw payload.
         try {
-          await activityDetailsRepository.createActivityDetail(userId, {
+          // Replaced, not added: a re-sent workout keeps its entry.
+          await activityDetailsRepository.replaceActivityDetail(userId, {
             exercise_entry_id: newEntry.id,
             provider_name: OURA_SOURCE,
             detail_type: 'workout_summary',

@@ -1,13 +1,17 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ShareToSocialRow from '../components/social/ShareToSocialRow';
 import { useTranslation } from 'react-i18next';
 import { View, Text, TouchableOpacity } from 'react-native';
 import FadeView from '../components/FadeView';
+import Vo2EstimateCard from '../components/Vo2EstimateCard';
 import EditableSetList from '../components/EditableSetList';
 import LinkSyncedWorkoutSheet, {
   type LinkSyncedWorkoutSheetRef,
 } from '../components/LinkSyncedWorkoutSheet';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { cardioSessionDetailQueryKey } from '../hooks/queryKeys';
+import { fetchExerciseEntry } from '../services/api/exerciseStatsApi';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
@@ -16,9 +20,10 @@ import Button from '../components/ui/Button';
 import SafeImage from '../components/SafeImage';
 import ProgramWorkoutBadge from '../components/recording/ProgramWorkoutBadge';
 import FitnessTestBadge from '../components/recording/FitnessTestBadge';
+import BikePickerCard from '../components/BikePickerCard';
 import ShoePickerCard from '../components/ShoePickerCard';
+import WorkoutNotesCard from '../components/WorkoutNotesCard';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import {
   useScreenHeader,
   SAVE_LABEL,
@@ -36,6 +41,7 @@ import {
   setDistanceFromKm,
   setDistanceUnitLabel,
   resolveSnapshotModality,
+  normalizeWeightUnit,
 } from '../utils/workoutSession';
 import {
   useDeleteExerciseEntry,
@@ -61,11 +67,16 @@ import type { WorkoutDraftSet } from '../types/drafts';
 import type { ExerciseEntrySetResponse } from '@workspace/shared';
 import {
   canEditGroupedWorkout,
-  isCalorieLinkWorkoutSource,
+  exerciseEntrySport,
+  canOpenWorkoutLink,
+  isLoggedWorkoutSource,
   energyFromKcal,
+  formatRaceTime,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { energyUnitLabel } from '../utils/energyUnit';
+import { heartRateSourceLabel } from '../utils/heartRateSourceLabel';
 import { useEnergyInputText } from '../hooks/useEnergyInputText';
 
 type Props = RootStackScreenProps<'ActivityDetail'>;
@@ -85,13 +96,18 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     ? 'pl-PL'
     : 'en-US';
   const [session, setSession] = useState(route.params.session);
+  // The session as last rendered, for callbacks that finish after a later save.
+  const latestSessionRef = useRef(session);
+  useEffect(() => {
+    latestSessionRef.current = session;
+  }, [session]);
   const queryClient = useQueryClient();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
-  const weightUnit = (preferences?.default_weight_unit as 'kg' | 'lbs') ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
 
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
   const linkSheetRef = useRef<LinkSyncedWorkoutSheetRef>(null);
@@ -101,7 +117,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     '--color-border-subtle',
     '--color-text-muted',
   ]) as [string, string, string];
-  const usesNativeHeader = useNativeIOSHeadersActive();
 
   const { getImageSource } = useExerciseImageSource();
 
@@ -111,10 +126,33 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const normalizedDate = normalizeDate(entryDate);
   const { name, duration, calories } = getWorkoutSummary(session, t);
 
-  // App-logged workouts and stable Hevy imports can link to a synced session.
-  const canLinkSynced =
-    isCalorieLinkWorkoutSource(session.source) &&
-    session.exercise_snapshot?.name !== 'Active Calories';
+  // App-logged workouts and stable Hevy imports can link to a synced session,
+  // and a synced workout to the same one from another source.
+  const canLinkSynced = canOpenWorkoutLink(session);
+  const linkToOtherSource = !isLoggedWorkoutSource(session.source);
+
+  // Only a run feeds the estimated VO2 max, so only a run offers the switch.
+  const isRun = exerciseEntrySport(session) === 'running';
+
+  // A ride is picked a bike instead of a pair of shoes. An entry that already
+  // has a bike keeps the bike picker after a rename. The query shares its key
+  // and fetcher with `BikePickerCard`, so it is one request.
+  const linkedBikeQuery = useQuery({
+    queryKey: cardioSessionDetailQueryKey('entry', session.id),
+    queryFn: () => fetchExerciseEntry(session.id),
+  });
+  const readsAsRide =
+    !!linkedBikeQuery.data?.bike_id ||
+    exerciseEntrySport(session) === 'cycling';
+  // Once a ride, always a ride on this screen: clearing the bike must not
+  // swap the picker for the shoe picker.
+  const [wasRide, setWasRide] = useState(false);
+  if (readsAsRide && !wasRide) setWasRide(true);
+  const isRide = wasRide || readsAsRide;
+  // A ride's shoe picker stays once shown, so clearing the shoe doesn't hide
+  // the picker before another can be chosen.
+  const [hadShoe, setHadShoe] = useState(false);
+  if (linkedBikeQuery.data?.shoe_id && !hadShoe) setHadShoe(true);
 
   const firstImage = session.exercise_snapshot?.images?.[0];
   const firstImageSource = firstImage ? getImageSource(firstImage) : null;
@@ -177,6 +215,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     state: formState,
     setName,
     setDuration,
+    normalizeDuration,
     setDistance,
     setCalories,
     setCaloriesApplied,
@@ -246,7 +285,6 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // is still honored at runtime; the compiler just skips optimizing this
   // component. Suppress the bailout rather than rewrite the working id counter.
   const addDraftSet = useCallback(
-    // eslint-disable-next-line react-hooks/preserve-manual-memoization
     (_exerciseId?: string) => {
       const id = `set-${nextSetIdRef.current++}`;
       setDraftSets((prev) => {
@@ -350,7 +388,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
       invalidateEntryCache(submission.entryDate);
       if (dateChanged) invalidateEntryCache(normalizedDate);
       const updatedSession = {
-        ...session,
+        ...latestSessionRef.current,
         ...updatedEntry,
         name: submission.exerciseName,
         notes: submission.notes,
@@ -362,6 +400,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         entry_date: submission.entryDate,
       };
       syncExerciseSessionInCache(queryClient, updatedSession);
+      latestSessionRef.current = updatedSession;
       setSession(updatedSession);
       setIsEditing(false);
       setActiveField(null);
@@ -402,12 +441,16 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     label: string;
     editKey?: EditableField;
     editSuffix?: string;
-    keyboardType?: 'numeric' | 'decimal-pad';
+    keyboardType?: 'numeric' | 'number-pad' | 'decimal-pad';
   };
 
   const buildStats = (): StatItem[] => {
     const stats: StatItem[] = [];
-    const distLabel = distanceUnit === 'miles' ? 'mi' : 'km';
+    // The exercise's own unit (#4307), else the account's. Pace stays per km or
+    // mile either way.
+    const shownDistanceUnit =
+      ownDistanceUnit(session.exercise_snapshot) ?? distanceUnit;
+    const distanceDecimals = shownDistanceUnit === 'm' ? 0 : 1;
     const paceDuration = isEditing ? submission.durationMinutes : duration;
     const paceDistanceKm = isEditing ? submission.distanceKm : session.distance;
 
@@ -416,12 +459,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         value: isEditing
           ? formState.duration || '-'
           : duration > 0
-            ? formatLocalizedNumber(duration, { maximumFractionDigits: 2 })
+            ? formatRaceTime(duration * 60)
             : '-',
         label: t('activityDetail.stats.duration', { defaultValue: 'Duration' }),
         editKey: 'duration',
-        editSuffix: 'min',
-        keyboardType: 'decimal-pad',
+        keyboardType: 'number-pad',
       });
     }
     if (isEditing || calories > 0) {
@@ -461,26 +503,39 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ? formState.distance || '-'
           : session.distance != null && session.distance > 0
             ? formatLocalizedNumber(
-                distanceFromKm(session.distance, distanceUnit),
-                { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+                setDistanceFromKm(session.distance, shownDistanceUnit),
+                {
+                  minimumFractionDigits: distanceDecimals,
+                  maximumFractionDigits: distanceDecimals,
+                }
               )
             : '-',
         label: t('activityDetail.stats.distance', { defaultValue: 'Distance' }),
         editKey: 'distance',
-        editSuffix: distLabel,
+        editSuffix: setDistanceUnitLabel(shownDistanceUnit),
         keyboardType: 'decimal-pad',
       });
     }
     if (isEditing || session.avg_heart_rate != null) {
+      const heartRateSource = heartRateSourceLabel(t, session.hr_source);
       stats.push({
         value: isEditing
           ? formState.avgHeartRate || '-'
           : session.avg_heart_rate != null
             ? formatLocalizedNumber(session.avg_heart_rate)
             : '-',
-        label: t('activityDetail.stats.avgHeartRate', {
-          defaultValue: 'Avg Heart Rate',
-        }),
+        label: isEditing
+          ? t('activityDetail.stats.avgHeartRate', {
+              defaultValue: 'Avg Heart Rate',
+            })
+          : heartRateSource != null
+            ? t('activityDetail.stats.avgHeartRateFrom', {
+                defaultValue: 'Avg Heart Rate · {{source}}',
+                source: heartRateSource,
+              })
+            : t('activityDetail.stats.avgHeartRate', {
+                defaultValue: 'Avg Heart Rate',
+              }),
         editKey: 'avgHeartRate',
         editSuffix: 'bpm',
         keyboardType: 'numeric',
@@ -576,7 +631,12 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               <FormInput
                 value={getFieldValue(stat.editKey)}
                 onChangeText={(v) => updateFieldValue(stat.editKey!, v)}
-                onBlur={() => setActiveField(null)}
+                onBlur={() => {
+                  if (stat.editKey === 'duration') {
+                    normalizeDuration(formState.duration);
+                  }
+                  setActiveField(null);
+                }}
                 keyboardType={stat.keyboardType ?? 'numeric'}
                 placeholder="0"
                 autoFocus
@@ -699,10 +759,7 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <KeyboardAwareScrollView
@@ -803,6 +860,32 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
         {/* Stats grid */}
         {renderStatsGrid()}
 
+        {!isEditing &&
+          canLinkSynced &&
+          linkToOtherSource &&
+          !session.calorie_link_resolution && (
+            <TouchableOpacity
+              className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
+              onPress={() =>
+                navigation.navigate('WorkoutAdd', {
+                  date: normalizedDate,
+                  addToSynced: { entryId: session.id, name },
+                })
+              }
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              testID="add-exercises-to-synced"
+            >
+              <Icon name="add" size={16} color={accentPrimary} />
+              <Text className="flex-1 ml-2 text-base text-text-primary">
+                {t('calorieLink.addExercises', {
+                  defaultValue: 'Add exercises',
+                })}
+              </Text>
+              <Icon name="chevron-forward" size={16} color={textMuted} />
+            </TouchableOpacity>
+          )}
+
         {!isEditing && canLinkSynced && (
           <TouchableOpacity
             className="bg-surface rounded-xl px-4 py-3 mt-4 shadow-sm flex-row items-center"
@@ -817,18 +900,74 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                 ? t('calorieLink.linked', {
                     defaultValue: 'Linked to a synced workout',
                   })
-                : t('calorieLink.action', {
-                    defaultValue: 'Link a synced workout',
-                  })}
+                : linkToOtherSource
+                  ? t('calorieLink.actionSynced', {
+                      defaultValue:
+                        'Link to the same workout from another source',
+                    })
+                  : t('calorieLink.action', {
+                      defaultValue: 'Link a synced workout',
+                    })}
             </Text>
             <Icon name="chevron-forward" size={16} color={textMuted} />
           </TouchableOpacity>
         )}
 
-        {!isEditing && isCardioModality(modality) && (
-          <View className="mt-4">
-            <ShoePickerCard exerciseEntryId={session.id} />
-          </View>
+        {!isEditing &&
+          (isCardioModality(modality) || isRide || modality === 'duration') &&
+          linkedBikeQuery.isError && (
+            // Without the entry read the linked bike is unknown, so show no
+            // picker rather than a shoe picker for a ride that has a bike.
+            <View className="mt-4 bg-surface rounded-xl p-4 shadow-sm">
+              <Text className="text-sm text-text-secondary mb-3">
+                {t('bikes.activityLoadFailed', {
+                  defaultValue: 'Could not load this activity.',
+                })}
+              </Text>
+              <Button
+                variant="ghost"
+                onPress={() => void linkedBikeQuery.refetch()}
+              >
+                {t('common.retry', { defaultValue: 'Retry' })}
+              </Button>
+            </View>
+          )}
+
+        {!isEditing &&
+          (isCardioModality(modality) || isRide) &&
+          !linkedBikeQuery.isLoading &&
+          !linkedBikeQuery.isError && (
+            <View className="mt-4">
+              {isRide ? (
+                <>
+                  <BikePickerCard exerciseEntryId={session.id} />
+                  {/* Only to change or clear a shoe the ride already has. */}
+                  {hadShoe || linkedBikeQuery.data?.shoe_id ? (
+                    <ShoePickerCard exerciseEntryId={session.id} />
+                  ) : null}
+                </>
+              ) : (
+                <ShoePickerCard exerciseEntryId={session.id} />
+              )}
+            </View>
+          )}
+
+        {!isEditing && isCardioModality(modality) && isRun && (
+          <Vo2EstimateCard
+            exerciseEntryId={session.id}
+            excluded={session.exclude_from_vo2_estimate === true}
+            onChanged={(excluded) => {
+              // Merge into the latest session so an edit saved while this was
+              // pending keeps its fields; only the flag changes.
+              const updatedSession = {
+                ...latestSessionRef.current,
+                exclude_from_vo2_estimate: excluded,
+              };
+              latestSessionRef.current = updatedSession;
+              syncExerciseSessionInCache(queryClient, updatedSession);
+              setSession(updatedSession);
+            }}
+          />
         )}
 
         {/* Sets section */}
@@ -944,8 +1083,25 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         ) : null}
 
+        {/* Notes of a synced workout: the rest of the entry is read-only,
+            but the person can still write their own note, which later syncs
+            keep (#3467). */}
+        {!canEditSource ? (
+          <WorkoutNotesCard
+            exerciseEntryId={session.id}
+            entryDate={entryDate}
+            notes={session.notes}
+            synced
+            onSaved={(notes) => {
+              const next = { ...latestSessionRef.current, notes };
+              setSession(next);
+              syncExerciseSessionInCache(queryClient, next);
+            }}
+          />
+        ) : null}
+
         {/* Notes section */}
-        {(isEditing || session.notes) && (
+        {canEditSource && (isEditing || session.notes) && (
           <>
             <View className="py-4">
               <Text className="text-sm font-medium text-text-secondary mb-2">
@@ -986,6 +1142,14 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           </>
         )}
 
+        {!isEditing && (
+          <ShareToSocialRow
+            kind="exercise"
+            id={session.id}
+            label={session.name ?? session.exercise_snapshot?.name ?? ''}
+          />
+        )}
+
         {/* Delete */}
         {isEditing && (
           <FadeView>
@@ -1016,10 +1180,11 @@ const ActivityDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ref={linkSheetRef}
           entryId={session.id}
           entryDate={normalizedDate}
-          onLinkChange={(resolution, applied) =>
+          onLinkChange={(resolution, applied, role) =>
             setSession((current) => ({
               ...current,
               calorie_link_resolution: resolution,
+              calorie_link_role: role,
               calories_applied: applied[current.id] ?? null,
             }))
           }

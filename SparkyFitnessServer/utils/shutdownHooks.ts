@@ -1,5 +1,12 @@
 const backgroundWork = new Set<Promise<unknown>>();
 let shuttingDown = false;
+const shutdownController = new AbortController();
+
+/**
+ * Aborts once shutdown begins. Pass it to long waits (a download that can
+ * take minutes) so they stop instead of outliving the shutdown deadline.
+ */
+export const shutdownSignal: AbortSignal = shutdownController.signal;
 
 /**
  * Registers work a route or job starts without awaiting (a 202 reply, a
@@ -30,6 +37,7 @@ export function pendingBackgroundWorkCount(): number {
 /** Set once shutdown begins, so long passes stop before starting more work. */
 export function markShuttingDown(): void {
   shuttingDown = true;
+  shutdownController.abort();
 }
 
 export function isShuttingDown(): boolean {

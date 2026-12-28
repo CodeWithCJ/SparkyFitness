@@ -68,15 +68,45 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
     ).toBe(false);
     expect(isToolCallAllowedReadOnly('sparky_manage_food', {})).toBe(false);
     expect(
-      isToolCallAllowedReadOnly('sparky_manage_food', { action: 'list_diary' })
+      isToolCallAllowedReadOnly('sparky_manage_food', { action: 'search_meal' })
     ).toBe(true);
     expect(isToolCallAllowedReadOnly('sparky_get_food_diary', {})).toBe(true);
+    for (const action of ['list_frequent_foods', 'find_duplicate_foods']) {
+      expect(
+        isToolCallAllowedReadOnly('sparky_manage_food', { action }),
+        action
+      ).toBe(true);
+    }
+  });
+
+  it('keeps a write wrapped at any depth away from read-only keys', () => {
+    for (const args of [
+      {
+        action: 'search_meal',
+        search_meal: { delete_entry: { entry_id: 'e' } },
+      },
+      {
+        action: 'search_meal',
+        search_meal: { list_meal_types: { action: 'merge_foods' } },
+      },
+      { action: 'search_meal', search_meal: { action: null } },
+    ]) {
+      expect(isToolCallAllowedReadOnly('sparky_manage_food', args)).toBe(false);
+    }
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_food', {
+        action: 'search_meal',
+        search_meal: { entry_date: 'today' },
+      })
+    ).toBe(true);
   });
 
   it('keeps known writers away from read-only keys', () => {
     expect(isToolAvailableReadOnly('sparky_log_food_photo')).toBe(false);
     for (const [tool, action] of [
       ['sparky_manage_food', 'delete_entry'],
+      ['sparky_manage_food', 'merge_foods'],
+      ['sparky_manage_food', 'create_meal'],
       ['sparky_manage_exercise', 'delete_exercise_entry'],
       ['sparky_manage_medications', 'delete_medication'],
       ['sparky_manage_workout_plans', 'delete_workout_plan'],
@@ -90,6 +120,17 @@ describe('MCP_TOOL_READ_ACCESS (#2678)', () => {
         action: 'get_run_program',
       })
     ).toBe(true);
+    // Searching the Free Exercise DB catalog only reads; importing writes.
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'search_free_exercise_db',
+      })
+    ).toBe(true);
+    expect(
+      isToolCallAllowedReadOnly('sparky_manage_exercise', {
+        action: 'import_free_exercise_db',
+      })
+    ).toBe(false);
     for (const action of [
       'realign_run_program',
       'adjust_run_program_running',

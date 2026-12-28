@@ -3,6 +3,8 @@ import { act, renderHook } from '@testing-library/react-native';
 jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
+    isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     isReachable: jest.fn(() => true),
     updateRecordingState: jest.fn(() => Promise.resolve()),
     addListener: jest.fn(),
@@ -12,6 +14,9 @@ jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { default_distance_unit: 'km' } }),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+jest.mock('../../src/services/healthkit/watchRunEntries', () => ({
+  noteWatchRunEntry: jest.fn(),
+}));
 jest.mock('../../src/services/gpsRecordingService', () => ({
   useGpsRecording: jest.fn(),
   hydrate: jest.fn(() => Promise.resolve()),
@@ -22,15 +27,32 @@ jest.mock('../../src/services/gpsRecordingService', () => ({
   addHeartRateSamples: jest.fn(() => Promise.resolve()),
   noteLiveHeartRate: jest.fn(() => Promise.resolve()),
   elapsedSeconds: jest.fn(() => 0),
+  noteAppleWorkoutZones: jest.fn(),
+  savedRecordingEntryId: jest.fn(() => null),
+  wasRecordingDiscarded: jest.fn(() => false),
+  peekAppleWorkoutZones: jest.fn(() => null),
+  clearAppleWorkoutZones: jest.fn(),
+  clearSavedRecordingEntryId: jest.fn(),
+}));
+jest.mock('../../src/services/api/exerciseApi', () => ({
+  attachExerciseEntryWatchTelemetry: jest.fn(() => Promise.resolve()),
+}));
+jest.mock('../../src/offline/runHandOver', () => ({
+  noteZonesForQueuedRun: jest.fn(),
 }));
 
 import { useWatchRecordingBridge } from '../../src/hooks/useWatchRecordingBridge';
 import * as service from '../../src/services/gpsRecordingService';
 import { useLiveHeartRateStore } from '../../src/stores/liveHeartRateStore';
+import { attachExerciseEntryWatchTelemetry } from '../../src/services/api/exerciseApi';
+import { noteZonesForQueuedRun } from '../../src/offline/runHandOver';
+import { noteWatchRunEntry } from '../../src/services/healthkit/watchRunEntries';
 
 const watch = (
   jest.requireMock('../../modules/watch-connectivity') as {
     default: {
+      isSupported: jest.Mock;
+      isPaired: jest.Mock;
       isReachable: jest.Mock;
       updateRecordingState: jest.Mock;
       addListener: jest.Mock;
@@ -75,6 +97,9 @@ function setSnapshot(
 
 beforeEach(() => {
   jest.clearAllMocks();
+  watch.isSupported.mockReturnValue(true);
+  watch.isPaired.mockReturnValue(true);
+  watch.isReachable.mockReturnValue(true);
   handlers = {};
   watch.addListener.mockImplementation(
     (name: string, handler: (payload: unknown) => void) => {
@@ -214,6 +239,32 @@ describe('useWatchRecordingBridge', () => {
       expect.objectContaining({ status: 'ended', discarded: false }),
       true
     );
+  });
+
+  it('says a half-saved recording the person discarded was discarded', () => {
+    setSnapshot({ ...baseSession, status: 'finished' });
+    const { rerender } = renderHook(() => useWatchRecordingBridge(true));
+    // A save created the entry and then failed. The discard publishes the
+    // cleared id before the session leaves, but this render may never see it,
+    // so the bridge asks the service whether the recording was discarded.
+    setSnapshot({
+      ...baseSession,
+      status: 'finished',
+      savedEntryId: 'entry-1',
+    });
+    rerender({});
+    watch.updateRecordingState.mockClear();
+    mockedService.wasRecordingDiscarded.mockReturnValue(true);
+
+    setSnapshot(null);
+    rerender({});
+
+    expect(mockedService.wasRecordingDiscarded).toHaveBeenCalledWith('rec-1');
+    expect(watch.updateRecordingState).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'ended', discarded: true }),
+      true
+    );
+    mockedService.wasRecordingDiscarded.mockReturnValue(false);
   });
 
   it('applies pause, resume and finish from the watch to the live recording only', () => {
@@ -371,6 +422,60 @@ describe('useWatchRecordingBridge', () => {
     expect(useLiveHeartRateStore.getState().reading).toBeNull();
   });
 
+  describe('the watch saves its own workout to Apple Health', () => {
+    const keepRecording = (rerender: (props?: unknown) => void) => {
+      setSnapshot({ ...baseSession, status: 'finished' });
+      rerender({});
+      setSnapshot({
+        ...baseSession,
+        status: 'finished',
+        savedEntryId: 'entry-1',
+      });
+      rerender({});
+      setSnapshot(null);
+      rerender({});
+    };
+
+    it('keeps a saved recording the watch sent readings for out of write-back', () => {
+      setSnapshot(baseSession);
+      const { rerender } = renderHook(() => useWatchRecordingBridge(true));
+      handlers.onRecordingHeartRate({
+        sessionId: 'rec-1',
+        clientId: 'batch-1',
+        samples: [{ t: '2026-10-06T10:00:00.000Z', bpm: 141 }],
+      });
+
+      keepRecording(rerender);
+
+      expect(noteWatchRunEntry).toHaveBeenCalledWith('entry-1');
+    });
+
+    it('does the same for readings that arrive after the recording was kept', () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(
+        'entry-1'
+      );
+
+      handlers.onRecordingHeartRate({
+        sessionId: 'rec-1',
+        clientId: 'batch-late',
+        samples: [{ t: '2026-10-06T10:05:00.000Z', bpm: 120 }],
+      });
+
+      expect(noteWatchRunEntry).toHaveBeenCalledWith('entry-1');
+    });
+
+    it('still writes back a recording the watch never sent readings for', () => {
+      setSnapshot(baseSession);
+      const { rerender } = renderHook(() => useWatchRecordingBridge(true));
+
+      keepRecording(rerender);
+
+      expect(noteWatchRunEntry).not.toHaveBeenCalled();
+    });
+  });
+
   it('stores heart-rate batches with their ids and times in epoch ms', () => {
     setSnapshot(baseSession);
     renderHook(() => useWatchRecordingBridge(true));
@@ -386,5 +491,117 @@ describe('useWatchRecordingBridge', () => {
       'batch-1',
       [{ t: Date.UTC(2026, 9, 6, 10, 0, 0), bpm: 141 }]
     );
+  });
+
+  it('skips sending recording state when no watch is paired while hydrating persisted recordings and keeping inbound listeners', () => {
+    watch.isPaired.mockReturnValue(false);
+    setSnapshot(baseSession);
+    renderHook(() => useWatchRecordingBridge(true, false));
+
+    expect(mockedService.hydrate).toHaveBeenCalledTimes(1);
+    expect(watch.updateRecordingState).not.toHaveBeenCalled();
+    expect(handlers.onRecordingHeartRate).toBeDefined();
+  });
+
+  it('replaces or omits non-finite numeric fields in recording state', () => {
+    setSnapshot({
+      ...baseSession,
+      startedAt: NaN,
+      pausedMs: Infinity,
+      pausedAt: NaN,
+    });
+    renderHook(() => useWatchRecordingBridge(true));
+
+    expect(watch.updateRecordingState).toHaveBeenCalledTimes(1);
+    const payload = watch.updateRecordingState.mock.calls[0][0];
+    expect(payload.startedAt).toBe(0);
+    expect(payload.pausedMs).toBe(0);
+    expect(payload.distanceMeters).toBe(0);
+    expect(payload).not.toHaveProperty('pausedAt');
+    expect(payload).not.toHaveProperty('paceSeconds');
+  });
+
+  describe('Apple heart rate zones that arrive after Finish', () => {
+    const wireZones = [1, 2, 3, 4, 5].map((index) => ({
+      index,
+      minimumBpm: 100 + index * 10,
+      maximumBpm: 110 + index * 10,
+      seconds: 60 * index,
+    }));
+    const send = () =>
+      handlers.onRecordingHeartRate({
+        sessionId: 'rec-1',
+        clientId: 'batch-z',
+        samples: [],
+        appleZones: wireZones,
+      });
+    const flush = () => act(async () => undefined);
+
+    it('go straight to the entry when the run was saved to the server', async () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(
+        'entry-9'
+      );
+      (mockedService.peekAppleWorkoutZones as jest.Mock).mockReturnValue(
+        wireZones
+      );
+
+      send();
+      await flush();
+
+      expect(attachExerciseEntryWatchTelemetry).toHaveBeenCalledWith(
+        'entry-9',
+        expect.objectContaining({ appleZones: expect.any(Array) })
+      );
+      expect(noteZonesForQueuedRun).not.toHaveBeenCalled();
+    });
+
+    it('are kept with a run still waiting to upload', async () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(null);
+      jest
+        .mocked(noteZonesForQueuedRun)
+        .mockResolvedValue({ outcome: 'queued' });
+
+      send();
+      await flush();
+
+      expect(noteZonesForQueuedRun).toHaveBeenCalledWith(
+        'rec-1',
+        expect.arrayContaining([expect.objectContaining({ seconds: 60 })])
+      );
+      expect(attachExerciseEntryWatchTelemetry).not.toHaveBeenCalled();
+    });
+
+    it('are posted to the entry of a queued run once it has uploaded', async () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(null);
+      jest
+        .mocked(noteZonesForQueuedRun)
+        .mockResolvedValue({ outcome: 'on_server', entryId: 'entry-q' });
+
+      send();
+      await flush();
+
+      expect(attachExerciseEntryWatchTelemetry).toHaveBeenCalledWith(
+        'entry-q',
+        expect.objectContaining({ appleZones: expect.any(Array) })
+      );
+    });
+
+    it('are dropped quietly when the recording was never queued', async () => {
+      setSnapshot(baseSession);
+      renderHook(() => useWatchRecordingBridge(true));
+      (mockedService.savedRecordingEntryId as jest.Mock).mockReturnValue(null);
+      jest.mocked(noteZonesForQueuedRun).mockResolvedValue({ outcome: 'none' });
+
+      send();
+      await flush();
+
+      expect(attachExerciseEntryWatchTelemetry).not.toHaveBeenCalled();
+    });
   });
 });

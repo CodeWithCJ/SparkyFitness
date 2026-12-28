@@ -1,9 +1,11 @@
 import http from 'http';
 import net from 'net';
 import type { AddressInfo } from 'net';
+import type { LookupAddress } from 'dns';
 import axios from 'axios';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { configureOutboundProxy } from '../utils/outboundProxy.js';
+import { createGuardedAgents } from '../utils/guardedAgents.js';
 
 // A local server standing in for an outbound target. NO_PROXY covers
 // 127.0.0.1, so requests to it must bypass the proxy.
@@ -101,6 +103,39 @@ describe('configureOutboundProxy', () => {
     expect(response.data).toEqual({ via: 'target' });
     expect(targetRequests).toContain('GET /axios-direct');
     expect(proxyRequests.join()).not.toContain('axios-direct');
+  });
+
+  it('keeps guarded agents and connects directly through their lookup', async () => {
+    const lookups: string[] = [];
+    const lookup = ((hostname, options, callback) => {
+      lookups.push(hostname);
+      const done = (typeof options === 'function' ? options : callback) as (
+        err: NodeJS.ErrnoException | null,
+        address: string | LookupAddress[],
+        family?: number
+      ) => void;
+      if (typeof options === 'object' && options?.all) {
+        done(null, [{ address: '127.0.0.1', family: 4 }]);
+      } else {
+        done(null, '127.0.0.1', 4);
+      }
+    }) as net.LookupFunction;
+    const response = await axios.get(
+      `http://guarded.test:${targetPort}/axios-guarded`,
+      createGuardedAgents(lookup)
+    );
+    expect(response.data).toEqual({ via: 'target' });
+    expect(lookups).toContain('guarded.test');
+    expect(targetRequests).toContain('GET /axios-guarded');
+    expect(proxyRequests.join()).not.toContain('axios-guarded');
+  });
+
+  it('still proxies requests that bring their own unguarded agents', async () => {
+    const response = await axios.get('http://proxied.test/axios-own-agent', {
+      httpAgent: new http.Agent({ keepAlive: true }),
+    });
+    expect(response.data).toEqual({ via: 'proxy' });
+    expect(proxyRequests).toContain('GET http://proxied.test/axios-own-agent');
   });
 
   it('bypasses the proxy for NO_PROXY hosts with native fetch', async () => {

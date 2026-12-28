@@ -16,9 +16,9 @@
 "widget.search_food" = "Zoek voeding";
 "widget.scan_barcode" = "Scan barcode";
 "widget.control.log_water.name" = "Water vastleggen";
-"widget.control.log_water.description" = "Legt een inname van uw waterdrager vast en toont het totaal van vandaag zonder SparkyFitness te openen.";
+"widget.control.log_water.description" = "Legt een inname van uw watereenheid vast en toont het totaal van vandaag, zonder SparkyFitness te openen.";
 "widget.control.start_fast.name" = "Begin vasten";
-"widget.control.start_fast.description" = "Begint een periode van 16 uur vasten zonder SparkyFitness te openen.";
+"widget.control.start_fast.description" = "Begint een periode van 16 uur vasten, zonder SparkyFitness te openen.";
 "widget.control.end_fast.name" = "Beëindig vasten";
 "widget.control.end_fast.description" = "Beëindigd je lopende periode vasten zonder SparkyFitness te openen.";
 "widget.water.name" = "Water";
@@ -32,3 +32,9 @@
 "widget.control.search_food.description" = "Opent SparkyFitness op voeding zoeken.";
 "widget.control.remove_water.name" = "Verwijder waterinname";
 "widget.control.calories_left.name" = "Calorieën over";
+"widget.kj_left" = "kJ over";
+"widget.kj" = "kJ";
+"widget.a11y.kj_left" = "%@ kJ over";
+"widget.a11y.kj" = "%@ kJ";
+"widget.control.remove_water.description" = "Haalt een drankje van het totale waterdoel af, zonder SparkyFitness te openen.";
+"widget.control.calories_left.description" = "Laat de calorieën zien die vandaag nog over zijn. Klik om jouw voedseldagboek te openen.";

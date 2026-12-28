@@ -100,16 +100,33 @@ function normalizeSetType(setType: string | null | undefined): string {
   return setType ? setType.toLowerCase().replace(/[^a-z]/g, '') : '';
 }
 
-/** Web labels the set type "Warm-up"; mobile uses "warmup". */
-export function isWarmupSetType(setType: string | null | undefined): boolean {
-  return normalizeSetType(setType) === 'warmup';
+export type SetTypeKind = 'warmup' | 'drop' | 'failure';
+
+/**
+ * The special kind of a stored set_type, whatever its spelling: mobile writes
+ * 'warmup' / 'drop' / 'failure', the web preset editor 'Warm-up' / 'Drop Set' /
+ * 'Failure', and MCP tools 'Warmup' / 'Drop Set' / 'Failure'. Working, normal
+ * and unknown types are null.
+ */
+export function setTypeKind(
+  setType: string | null | undefined
+): SetTypeKind | null {
+  const normalized = normalizeSetType(setType);
+  if (normalized.startsWith('warmup')) return 'warmup';
+  if (normalized.startsWith('drop')) return 'drop';
+  if (normalized.startsWith('failure')) return 'failure';
+  return null;
 }
 
-/** Web labels set types "Warm-up" / "Drop Set"; mobile uses "warmup" / "drop". */
+/** Any warm-up spelling: "Warm-up" (web), "Warmup" (MCP), "warmup" (mobile). */
+export function isWarmupSetType(setType: string | null | undefined): boolean {
+  return setTypeKind(setType) === 'warmup';
+}
+
+/** Any warm-up or drop set spelling, e.g. "Warm-up" / "Drop Set" or "warmup" / "drop". */
 export function isWarmupOrDropSetType(
   setType: string | null | undefined
 ): boolean {
-  return (
-    isWarmupSetType(setType) || normalizeSetType(setType).startsWith('drop')
-  );
+  const kind = setTypeKind(setType);
+  return kind === 'warmup' || kind === 'drop';
 }

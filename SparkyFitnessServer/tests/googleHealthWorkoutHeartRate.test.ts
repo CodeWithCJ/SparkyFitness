@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { createMockDbClient } from './helpers/mockDbClient.js';
 import { getWorkoutEntriesWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
 import exerciseEntryService from '../services/exerciseEntryService.js';
 import { fetchHeartRateSamples } from '../integrations/googlehealth/googleHealthService.js';
@@ -9,6 +10,7 @@ import {
 } from '../integrations/googlehealth/googleHealthWorkoutHeartRate.js';
 
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   getWorkoutEntriesWithoutHeartRate: vi.fn(),
 }));
@@ -272,7 +274,7 @@ describe('attachHeartRateToLoggedWorkouts', () => {
     );
     vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
       .mockRejectedValueOnce(new Error('gone'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce(true);
 
     await expect(
       attachHeartRateToLoggedWorkouts(
@@ -315,5 +317,178 @@ describe('attachHeartRateToLoggedWorkouts', () => {
       exerciseEntryService.attachWatchTelemetryToExerciseEntry
     ).mock.calls;
     expect(calls.map((call) => call[2])).toEqual(['afternoon']);
+  });
+
+  it('passes onlyIfSessionFinished and does not count entries rejected under lock', async () => {
+    vi.mocked(getWorkoutEntriesWithoutHeartRate).mockResolvedValue([
+      entry('unfinished', '12:00:00', 20),
+      entry('finished', '12:20:00', 15),
+    ]);
+    vi.mocked(fetchHeartRateSamples).mockResolvedValue(
+      readings('2026-11-02T16:55:00Z', '2026-11-02T17:45:00Z')
+    );
+    vi.mocked(exerciseEntryService.attachWatchTelemetryToExerciseEntry)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+
+    const attached = await attachHeartRateToLoggedWorkouts(
+      userId,
+      '2026-11-01',
+      '2026-11-02',
+      'America/New_York',
+      'token',
+      0,
+      NOW
+    );
+
+    expect(attached).toBe(1);
+    const calls = vi.mocked(
+      exerciseEntryService.attachWatchTelemetryToExerciseEntry
+    ).mock.calls;
+    expect(calls[0][11]).toEqual({ onlyIfSessionFinished: true });
+    expect(calls[1][11]).toEqual({ onlyIfSessionFinished: true });
+  });
+});
+
+describe('getWorkoutEntriesWithoutHeartRate', () => {
+  it('joins exercise_preset_entries and excludes unfinished sessions', async () => {
+    const client = createMockDbClient([]);
+    const { getClient } = await import('../db/poolManager.js');
+    vi.mocked(getClient).mockResolvedValue(
+      client as unknown as Awaited<ReturnType<typeof getClient>>
+    );
+
+    const actual = await vi.importActual<
+      typeof import('../models/workoutTelemetryRepository.js')
+    >('../models/workoutTelemetryRepository.js');
+    const result = await actual.getWorkoutEntriesWithoutHeartRate(
+      userId,
+      '2026-11-01',
+      '2026-11-02'
+    );
+
+    expect(result).toEqual([]);
+    expect(getClient).toHaveBeenCalledWith(userId);
+    expect(client.query).toHaveBeenCalledTimes(1);
+    const [sql, params] = client.query.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain('FROM exercise_entries ee');
+    expect(sql).toContain('LEFT JOIN exercise_preset_entries epe');
+    expect(sql).toContain('OR NOT (epe.finished_at IS NULL AND (');
+    expect(sql).toContain("IN ('sparky', 'workout plan')");
+    expect(sql).toContain('pe_e.workout_plan_assignment_id IS NOT NULL');
+    expect(sql).toContain('AND pe_s.completed_at IS NOT NULL');
+    expect(sql).not.toContain('started_at');
+    expect(params).toEqual([userId, '2026-11-01', '2026-11-02']);
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('applyWatchTelemetryAtomically (onlyIfSessionFinished)', () => {
+  const entryId = 'entry-1';
+  const presetId = 'preset-1';
+
+  it('rolls back without updating when the session is unfinished under lock', async () => {
+    const client = createMockDbClient();
+    client.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM exercise_entries')) {
+        return {
+          rows: [
+            {
+              id: entryId,
+              entry_date: '2026-11-02',
+              exercise_preset_entry_id: presetId,
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM exercise_preset_entries epe')) {
+        return { rows: [{ '?column?': 1 }] };
+      }
+      return { rows: [] };
+    });
+
+    const { getClient } = await import('../db/poolManager.js');
+    vi.mocked(getClient).mockResolvedValue(
+      client as unknown as Awaited<ReturnType<typeof getClient>>
+    );
+
+    const actual = await vi.importActual<
+      typeof import('../models/exerciseEntry.js')
+    >('../models/exerciseEntry.js');
+    const onHrAccepted = vi.fn().mockResolvedValue(undefined);
+
+    const written = await actual.default.applyWatchTelemetryAtomically(
+      entryId,
+      userId,
+      userId,
+      { avg_heart_rate: 132, max_heart_rate: 158 },
+      null,
+      onHrAccepted,
+      false,
+      false,
+      true
+    );
+
+    expect(written).toBe(false);
+    expect(onHrAccepted).not.toHaveBeenCalled();
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    expect(sqls).toContain('ROLLBACK');
+    expect(sqls).not.toContain('COMMIT');
+    expect(sqls.some((sql) => sql.includes('UPDATE exercise_entries'))).toBe(
+      false
+    );
+    expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('updates and commits when the session is finished under lock', async () => {
+    const client = createMockDbClient();
+    client.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT * FROM exercise_entries')) {
+        return {
+          rows: [
+            {
+              id: entryId,
+              entry_date: '2026-11-02',
+              exercise_preset_entry_id: presetId,
+            },
+          ],
+        };
+      }
+      if (sql.includes('FROM exercise_preset_entries epe')) {
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+
+    const { getClient } = await import('../db/poolManager.js');
+    vi.mocked(getClient).mockResolvedValue(
+      client as unknown as Awaited<ReturnType<typeof getClient>>
+    );
+
+    const actual = await vi.importActual<
+      typeof import('../models/exerciseEntry.js')
+    >('../models/exerciseEntry.js');
+    const onHrAccepted = vi.fn().mockResolvedValue(undefined);
+
+    const written = await actual.default.applyWatchTelemetryAtomically(
+      entryId,
+      userId,
+      userId,
+      { avg_heart_rate: 132, max_heart_rate: 158 },
+      null,
+      onHrAccepted,
+      false,
+      false,
+      true
+    );
+
+    expect(written).toBe(true);
+    expect(onHrAccepted).toHaveBeenCalledTimes(1);
+    const sqls = client.query.mock.calls.map((call) => String(call[0]));
+    expect(sqls).toContain('COMMIT');
+    expect(sqls.some((sql) => sql.includes('UPDATE exercise_entries'))).toBe(
+      true
+    );
+    expect(client.release).toHaveBeenCalledTimes(1);
   });
 });

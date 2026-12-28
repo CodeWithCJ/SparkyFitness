@@ -132,6 +132,21 @@ describe('DailyHealthMetricsCard section visibility', () => {
     expect(screen.getByText(/Rec: 0h/)).toBeInTheDocument();
   });
 
+  it('ignores negative sentinel values on Training Load', () => {
+    render(
+      <DailyHealthMetricsCard
+        metrics={metrics({
+          acute_training_load: 0,
+          chronic_training_load: -1,
+          acwr_ratio: -1,
+        })}
+      />
+    );
+
+    expect(screen.queryByText('Training Load')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ratio: -1')).not.toBeInTheDocument();
+  });
+
   it('reports an empty day rather than collapsing the tile', () => {
     // The Diary grid is user-arranged and persistent: the card stays put and
     // says the day has no sync, instead of vanishing and reflowing the layout.
@@ -143,5 +158,37 @@ describe('DailyHealthMetricsCard section visibility', () => {
     expect(
       screen.getByText('Daily Wearable Health Summary')
     ).toBeInTheDocument();
+  });
+});
+
+describe('DailyHealthMetricsCard running fitness', () => {
+  it('shows race predictions and running scores when Garmin reported them', () => {
+    render(
+      <DailyHealthMetricsCard
+        metrics={metrics({
+          race_prediction_5k_seconds: 1325,
+          race_prediction_marathon_seconds: 11820,
+          endurance_score: 6400,
+          hill_score: 0,
+          lactate_threshold_bpm: 168,
+        })}
+      />
+    );
+
+    expect(screen.getByText('Running fitness')).toBeInTheDocument();
+    expect(screen.getByText('22:05')).toBeInTheDocument();
+    expect(screen.getByText('3:17:00')).toBeInTheDocument();
+    expect(screen.queryByText('10K')).not.toBeInTheDocument();
+    expect(screen.getByText('6400')).toBeInTheDocument();
+    // 0 is a real hill score, not a missing one.
+    expect(screen.getByText('Hill')).toBeInTheDocument();
+    expect(screen.getByText('168')).toBeInTheDocument();
+  });
+
+  it('leaves the running block out when nothing was reported', () => {
+    render(
+      <DailyHealthMetricsCard metrics={metrics({ resting_heart_rate: 54 })} />
+    );
+    expect(screen.queryByTestId('running-fitness')).not.toBeInTheDocument();
   });
 });

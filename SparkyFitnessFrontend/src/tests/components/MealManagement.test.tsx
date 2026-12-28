@@ -51,9 +51,25 @@ jest.mock('react-i18next', () => ({
   }),
 }));
 
+let mockRecipeBook = true;
+let mockOwner = 'test-user-id';
+const mockSetFeatureOn = jest.fn();
+jest.mock('@/hooks/Settings/useFeatureChoices', () => ({
+  useSetWebFeatureChoice: () => ({
+    state: 'ready',
+    isPending: false,
+    setFeatureOn: mockSetFeatureOn,
+  }),
+}));
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isShown: (key: string) => key !== 'recipeBook' || mockRecipeBook,
+  }),
+}));
+
 // Mock contexts
 jest.mock('@/contexts/ActiveUserContext', () => ({
-  useActiveUser: () => ({ activeUserId: 'test-user-id' }),
+  useActiveUser: () => ({ activeUserId: mockOwner }),
 }));
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
@@ -96,8 +112,10 @@ jest.mock('@/api/Foods/meals', () => ({
 }));
 
 let mockRealBuilder = false;
+const mockReadSource = jest.fn();
 jest.mock('@/api/Foods/recipeImportService', () => ({
   getRecipeSource: jest.fn(),
+  readRecipeSource: (...args: unknown[]) => mockReadSource(...args),
   previewRecipeNutritionSync: jest.fn(),
   syncRecipeNutrition: jest.fn(),
 }));
@@ -161,7 +179,89 @@ jest.mock('@/api/Foods/favoritesService', () => ({
 describe('MealManagement', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRecipeBook = true;
     mockRealBuilder = false;
+    mockOwner = 'test-user-id';
+  });
+
+  it.each(['close', 'switch owners'])(
+    'keeps source text across a pause until the user chooses to %s',
+    async (action) => {
+      mockGetMeals.mockResolvedValue([]);
+      const { rerender } = renderWithClient(<MealManagement />);
+      fireEvent.click(await screen.findByText('Import a recipe'));
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Paste text' }));
+      fireEvent.change(screen.getByLabelText('Recipe text'), {
+        target: { value: 'Stir the soup' },
+      });
+      mockRecipeBook = false;
+      rerender(<MealManagement />);
+      expect(
+        screen.getByRole('button', { name: 'Turn on' })
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Read recipe' })).toBeNull();
+      mockRecipeBook = true;
+      rerender(<MealManagement />);
+      expect(screen.getByDisplayValue('Stir the soup')).toBeVisible();
+      mockRecipeBook = false;
+      rerender(<MealManagement />);
+      if (action === 'close') {
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      } else {
+        mockOwner = 'other-user';
+      }
+      mockRecipeBook = true;
+      rerender(<MealManagement />);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(screen.getByText('Import a recipe'));
+      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Paste text' }));
+      expect(screen.getByLabelText('Recipe text')).toHaveValue('');
+      expect(mockReadSource).not.toHaveBeenCalled();
+    }
+  );
+
+  it('keeps the imported meal and discard confirmation through a preference refresh', async () => {
+    mockRealBuilder = true;
+    mockGetMeals.mockResolvedValue([]);
+    const { rerender } = renderWithClient(<MealManagement />);
+    fireEvent.click(await screen.findByText('Import a recipe'));
+    mockReadSource.mockResolvedValueOnce({
+      method: 'structured',
+      name: 'Soup',
+      description: null,
+      servings: 2,
+      prepMinutes: null,
+      cookMinutes: null,
+      sourceUrl: null,
+      imageUrl: null,
+      tags: [],
+      steps: [],
+      ingredients: [{ text: 'Salt', quantity: null, unit: null, name: 'Salt' }],
+    });
+    fireEvent.change(screen.getByLabelText('Recipe web address'), {
+      target: { value: 'https://example.com/soup' },
+    });
+    fireEvent.click(screen.getByText('Read recipe'));
+    fireEvent.change(await screen.findByDisplayValue('Soup'), {
+      target: { value: 'Lentil soup' },
+    });
+    fireEvent.click(screen.getByLabelText('Skip Salt'));
+
+    mockRecipeBook = false;
+    rerender(<MealManagement />);
+    expect(screen.queryByDisplayValue('Lentil soup')).toBeNull();
+    expect(screen.queryByText('Save Meal')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Close Window')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Turn on'));
+    expect(mockSetFeatureOn).toHaveBeenCalledWith('recipeBook', true);
+
+    mockRecipeBook = true;
+    rerender(<MealManagement />);
+    expect(screen.getByDisplayValue('Lentil soup')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Skip Salt')).toBeNull();
+    expect(screen.getByText('Save Meal')).toBeInTheDocument();
   });
 
   it('renders title and empty state when no meals exist', async () => {
@@ -202,6 +302,70 @@ describe('MealManagement', () => {
       expect(screen.getAllByText('Breakfast Bowl').length).toBeGreaterThan(0);
       expect(screen.getAllByText('Protein Shake').length).toBeGreaterThan(0);
     });
+  });
+
+  it('filters the library with the quick, high protein and tag chips', async () => {
+    const food = (calories: number, protein: number) => ({
+      food_id: 'f',
+      quantity: 1,
+      unit: 'serving',
+      serving_size: 1,
+      calories,
+      protein,
+    });
+    mockGetMeals.mockResolvedValue([
+      {
+        id: 'q',
+        name: 'Quick Salad',
+        prep_minutes: 5,
+        cook_minutes: 10,
+        tags: ['Lunch'],
+        foods: [food(300, 5)],
+      },
+      { id: 's', name: 'Protein Shake', tags: [], foods: [food(200, 40)] },
+      {
+        id: 't',
+        name: 'Slow Stew',
+        prep_minutes: 20,
+        cook_minutes: 180,
+        tags: ['dinner'],
+        foods: [food(600, 20)],
+      },
+    ]);
+
+    const { rerender } = renderWithClient(<MealManagement />);
+    await waitFor(() => {
+      expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Quick (20 min or less)' })
+    );
+    expect(screen.getAllByText('Quick Salad').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Slow Stew')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'High protein' }));
+    expect(screen.getAllByText('Protein Shake').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Quick Salad')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'dinner' }));
+    expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Protein Shake')).toBeNull();
+
+    // A late preference read must also remove the active filter.
+    mockRecipeBook = false;
+    rerender(<MealManagement />);
+    expect(screen.queryByRole('group', { name: 'Filter recipes' })).toBeNull();
+    expect(screen.queryByText('Recipe')).toBeNull();
+    expect(screen.queryByText('Import a recipe')).toBeNull();
+    expect(screen.getByText('Import Mealie ingredients')).toBeInTheDocument();
+    expect(screen.getAllByText('Protein Shake').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Slow Stew').length).toBeGreaterThan(0);
+
+    mockRecipeBook = true;
+    rerender(<MealManagement />);
+    expect(screen.getByText('Import a recipe')).toBeInTheDocument();
+    expect(screen.getAllByText('Recipe').length).toBeGreaterThan(0);
   });
 
   it('shows a favorite indicator only on favorited meal rows', async () => {

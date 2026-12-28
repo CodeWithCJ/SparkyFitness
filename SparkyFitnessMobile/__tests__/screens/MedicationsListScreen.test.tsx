@@ -9,6 +9,10 @@ import type { RootStackScreenProps } from '../../src/types/navigation';
 
 type ScreenProps = RootStackScreenProps<'MedicationsList'>;
 
+const mockFeatures = { on: true };
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ isEnabled: () => mockFeatures.on }),
+}));
 jest.mock('../../src/hooks/useMedications', () => ({
   useMedications: jest.fn(),
 }));
@@ -156,13 +160,23 @@ function setupScreen(medications: MedicationDetail[]) {
 describe('MedicationsListScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockFeatures.on = true;
+  });
+
+  it('closes when medications are turned off', () => {
+    mockFeatures.on = false;
+    setupScreen([]);
+
+    expect(mockNavigation.goBack).toHaveBeenCalled();
   });
 
   it('lists active medications with a dose and schedule summary', () => {
     const screen = setupScreen([buildMedication()]);
 
     expect(screen.getByText('Lisinopril')).toBeTruthy();
-    expect(screen.getByText('1 tablet · Daily at 8:00 AM')).toBeTruthy();
+    expect(
+      screen.getByText('1 tablet (10 mg) · Daily at 8:00 AM')
+    ).toBeTruthy();
     expect(screen.queryByText(/Inactive/)).toBeNull();
   });
 

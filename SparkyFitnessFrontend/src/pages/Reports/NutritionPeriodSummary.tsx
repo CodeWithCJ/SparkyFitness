@@ -24,6 +24,7 @@ import {
   ReferenceLine,
   ReferenceArea,
 } from 'recharts';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import ZoomableChart from '@/components/ZoomableChart';
 import { format } from 'date-fns';
 import { TrendingUp, BarChart3, ChevronDown } from 'lucide-react';
@@ -52,6 +53,7 @@ import { Button } from '@/components/ui/button';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
 
 interface NutritionPeriodSummaryProps {
+  includedDates?: ReadonlySet<string>;
   nutritionData: NutritionData[];
   customNutrients: UserCustomNutrient[];
   goals?: Record<string, ExpandedGoals>;
@@ -65,6 +67,7 @@ interface NutritionPeriodSummaryProps {
 }
 
 const NutritionPeriodSummary = ({
+  includedDates,
   nutritionData,
   customNutrients,
   goals,
@@ -183,6 +186,7 @@ const NutritionPeriodSummary = ({
 
   // Calculate KPIs and prepare cumulative chart data using the same filtered dataset
   const {
+    averageVariance,
     totalEaten,
     totalGoal,
     totalGoalMin,
@@ -254,6 +258,10 @@ const NutritionPeriodSummary = ({
               acc.tGoalMax += maxVal;
               acc.tEaten += dayEaten;
               acc.vDays += 1;
+              if (!includedDates || includedDates.has(point.date)) {
+                acc.averageSum += variance;
+                acc.averageDays += 1;
+              }
             }
           } else if (effectiveDayGoal !== undefined) {
             const variance = dayEaten - effectiveDayGoal;
@@ -263,6 +271,10 @@ const NutritionPeriodSummary = ({
               acc.tGoal += effectiveDayGoal;
               acc.tEaten += dayEaten;
               acc.vDays += 1;
+              if (!includedDates || includedDates.has(point.date)) {
+                acc.averageSum += variance;
+                acc.averageDays += 1;
+              }
             }
           }
           variances[`${nutKey}_cumulative`] = acc.running[nutKey] || 0;
@@ -276,6 +288,8 @@ const NutritionPeriodSummary = ({
         return acc;
       },
       {
+        averageSum: 0,
+        averageDays: 0,
         tEaten: 0,
         tGoal: 0,
         tGoalMin: 0,
@@ -288,6 +302,9 @@ const NutritionPeriodSummary = ({
     );
 
     return {
+      averageVariance: result.averageDays
+        ? result.averageSum / result.averageDays
+        : null,
       totalEaten: result.tEaten,
       totalGoal: result.tGoal,
       totalGoalMin: result.tGoalMin,
@@ -301,14 +318,13 @@ const NutritionPeriodSummary = ({
     chartScaleMode,
     filteredNutritionData,
     goals,
+    includedDates,
     primaryNutrient,
     selectedNutrients,
     customNutrients,
     effectiveCalorieGoal,
     goalTypePreferences,
   ]);
-
-  const averageVariance = validDaysCount > 0 ? netBalance / validDaysCount : 0;
 
   /**
    * Length of the report window, taken from the balance map.
@@ -386,7 +402,7 @@ const NutritionPeriodSummary = ({
     ? `${getDisplayValue(totalGoalMin)}–${getDisplayValue(totalGoalMax)}`
     : getDisplayValue(totalGoal);
   const displayNetBalance = getDisplayValue(Math.abs(netBalance));
-  const displayAvgVariance = getDisplayValue(Math.abs(averageVariance));
+  const displayAvgVariance = getDisplayValue(Math.abs(averageVariance ?? 0));
 
   const unitStr =
     primaryNutrient === 'calories'
@@ -472,11 +488,12 @@ const NutritionPeriodSummary = ({
     }
   );
 
-  const averageEaten = calculateAverage(
-    dailyChartData as unknown as NutritionData[],
-    primaryNutrient
+  const eligible = filteredNutritionData.filter(
+    (point) => !includedDates || includedDates.has(point.date)
   );
-  const formattedAverageEaten = getDisplayValue(averageEaten);
+  const formattedAverageEaten = eligible.length
+    ? getDisplayValue(calculateAverage(eligible, primaryNutrient))
+    : '—';
 
   return (
     <div className="space-y-6">
@@ -572,7 +589,9 @@ const NutritionPeriodSummary = ({
             </CardHeader>
             <CardContent>
               <div className="text-2xl font-bold">
-                {`${averageVariance > 0 ? '+' : averageVariance < 0 ? '-' : ''}${displayAvgVariance} ${unitStr}`}
+                {averageVariance == null
+                  ? '—'
+                  : `${averageVariance > 0 ? '+' : averageVariance < 0 ? '-' : ''}${displayAvgVariance} ${unitStr}`}
               </div>
               <p className="text-xs text-muted-foreground mt-1">
                 {isPrimaryTarget
@@ -627,6 +646,13 @@ const NutritionPeriodSummary = ({
                         syncMethod={syncMethod}
                       >
                         <CartesianGrid strokeDasharray="3 3" />
+                        <YearBoundaryLines
+                          points={dailyChartData.map((point) => ({
+                            date: String(point['date']),
+                            timestamp: point.timestamp,
+                          }))}
+                          mode={chartScaleMode}
+                        />
                         <XAxis
                           {...getTimeXAxisProps({
                             chartScaleMode,
@@ -851,6 +877,13 @@ const NutritionPeriodSummary = ({
                         </linearGradient>
                       </defs>
                       <CartesianGrid strokeDasharray="3 3" />
+                      <YearBoundaryLines
+                        points={cumulativeData.map((point) => ({
+                          date: String(point['date']),
+                          timestamp: point.timestamp,
+                        }))}
+                        mode={chartScaleMode}
+                      />
                       <XAxis
                         {...getTimeXAxisProps({
                           chartScaleMode,

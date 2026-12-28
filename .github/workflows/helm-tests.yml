@@ -3,6 +3,7 @@ name: Helm Chart Tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "helm/**"
       - ".github/workflows/helm-tests.yml"
@@ -31,7 +32,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Helm
         run: |
@@ -351,7 +354,9 @@ jobs:
         k8s: ["1.28.0", "1.29.0", "1.30.0", "1.31.0"]
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Helm
         run: |
@@ -405,10 +410,12 @@ jobs:
             >> /tmp/manifests.yaml
 
       - name: Validate against k8s ${{ matrix.k8s }}
+        env:
+          K8S_VERSION: ${{ matrix.k8s }}
         run: |
           mkdir -p /tmp/kubeconform-cache
           kubeconform \
-            -kubernetes-version ${{ matrix.k8s }} \
+            -kubernetes-version "$K8S_VERSION" \
             -strict \
             -summary \
             -cache /tmp/kubeconform-cache \
@@ -423,7 +430,9 @@ jobs:
     needs: lint
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Helm
         run: |
@@ -468,7 +477,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Helm
         run: |
@@ -478,7 +489,7 @@ jobs:
           helm version --short
 
       - name: Create kind cluster
-        uses: helm/kind-action@v1
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           version: ${{ env.KIND_VERSION }}
           node_image: ${{ env.K8S_NODE_IMAGE }}

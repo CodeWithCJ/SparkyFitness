@@ -46,6 +46,38 @@ describe('getUserPreferences heart rate zone fields', () => {
   });
 });
 
+describe('the measurement source ranking', () => {
+  it('is left out of every general preferences response', async () => {
+    const row = {
+      ...stored,
+      timezone: 'Europe/Madrid',
+      measurement_source_priority: ['Withings', 'Fitbit'],
+    };
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(preferenceRepository.updateUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(preferenceRepository.upsertUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(
+      preferenceRepository.bootstrapUserTimezoneIfUnset
+    ).mockResolvedValue(row as never);
+
+    for (const response of [
+      await getUserPreferences(OWNER, OWNER),
+      await getUserPreferences(DELEGATE, OWNER),
+      await updateUserPreferences(OWNER, OWNER, {}),
+      await upsertUserPreferences(OWNER, {}),
+      await bootstrapUserTimezone(OWNER, OWNER, 'Europe/Madrid'),
+    ]) {
+      expect(response).not.toHaveProperty('measurement_source_priority');
+    }
+  });
+});
+
 describe('getUserPreferences feature choices', () => {
   it('leaves them out: they are read through GET /features only', async () => {
     vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
@@ -96,6 +128,39 @@ describe('getUserPreferences feature choices', () => {
     expect(await getUserPreferences(OWNER, OWNER)).not.toHaveProperty(
       'feature_choices'
     );
+  });
+});
+
+describe('getUserPreferences journal prompts', () => {
+  it('leaves journal prompts out of every general preferences response', async () => {
+    const row = {
+      ...stored,
+      timezone: 'Europe/Madrid',
+      journal_prompts: ['Owner prompt'],
+    };
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(preferenceRepository.updateUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(preferenceRepository.upsertUserPreferences).mockResolvedValue(
+      row as never
+    );
+    vi.mocked(
+      preferenceRepository.bootstrapUserTimezoneIfUnset
+    ).mockResolvedValue(row as never);
+
+    const responses = [
+      await getUserPreferences(OWNER, OWNER),
+      await getUserPreferences(DELEGATE, OWNER),
+      await updateUserPreferences(OWNER, OWNER, {}),
+      await upsertUserPreferences(OWNER, {}),
+      await bootstrapUserTimezone(OWNER, OWNER, 'Europe/Madrid'),
+    ];
+    for (const response of responses) {
+      expect(response).not.toHaveProperty('journal_prompts');
+    }
   });
 });
 

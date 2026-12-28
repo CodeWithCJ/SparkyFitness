@@ -185,6 +185,14 @@
     @apply bg-background text-foreground;
   }
 
+  /* Tailwind v4 removed Preflight's `cursor: pointer` on buttons; restore it
+     for enabled buttons while keeping `@layer utilities` overrides (e.g.
+     `cursor-help`, `cursor-grab`, `cursor-default`) higher priority. */
+  button:not(:disabled):not([aria-disabled='true']),
+  [role='button']:not(:disabled):not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
   /* The customizable widget grid measures its container width and picks a
      react-grid-layout breakpoint from it, while tile heights are measured from
      their content. Without a reserved gutter, a scrollbar appearing/disappearing
@@ -234,5 +242,76 @@
      capped dialog. Allowing them to shrink keeps content inside the box. */
   .dialog-viewport-fit > * {
     min-width: 0;
+  }
+}
+
+/* Recharts' default tooltip hardcodes light inline colors; follow the theme
+   so every chart that uses it stays readable in dark mode. */
+.recharts-default-tooltip {
+  background-color: hsl(var(--background)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground));
+}
+.recharts-default-tooltip .recharts-tooltip-label {
+  color: hsl(var(--foreground));
+}
+
+/* Outside @theme: Tailwind drops theme keyframes that only inline styles use. */
+/* Seasonal snow and sparkles (components/seasonal). */
+@keyframes season-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  2% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 1;
+    transform: translate(var(--dx), var(--dy));
+  }
+  45%,
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), calc(var(--dy) + 14px));
+  }
+}
+
+@keyframes season-fall {
+  from {
+    transform: translate3d(0, -24px, 0);
+  }
+  to {
+    transform: translate3d(0, calc(100vh + 24px), 0);
+  }
+}
+
+@keyframes season-sway {
+  from {
+    transform: translate3d(calc(var(--sway) * -1), 0, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(var(--sway), 0, 0) rotate(90deg);
+  }
+}
+
+/* The doctor report prints on its own: the app behind its dialog stays out. */
+.doctor-report-print {
+  display: none;
+}
+
+@media print {
+  body.printing-doctor-report {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  body.printing-doctor-report > :not(.doctor-report-print) {
+    display: none !important;
+  }
+
+  body.printing-doctor-report > .doctor-report-print {
+    display: block;
   }
 }

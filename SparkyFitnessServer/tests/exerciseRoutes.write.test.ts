@@ -8,6 +8,14 @@ import { fileURLToPath } from 'url';
 import exerciseService from '../services/exerciseService.js';
 import exerciseRoutes from '../routes/exerciseRoutes.js';
 
+// Enough of a real JPEG header for the upload's signature check.
+const JPEG_BYTES = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+]);
+const PNG_BYTES = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // Matches exerciseRoutes.ts's own baseUploadsDir resolution (no
@@ -187,7 +195,7 @@ describe('exercise create/update array-field normalization', () => {
       const res = await request(app)
         .post('/exercises')
         .field('exerciseData', '{not valid json')
-        .attach('images', Buffer.from('fake image bytes'), 'test.jpg');
+        .attach('images', JPEG_BYTES, 'test.jpg');
 
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('Invalid exercise payload.');
@@ -273,7 +281,7 @@ describe('exercise create/update array-field normalization', () => {
       const res = await request(app)
         .put(`/exercises/${VALID_UUID}`)
         .field('exerciseData', '{not valid json')
-        .attach('images', Buffer.from('fake image bytes'), 'test.jpg');
+        .attach('images', JPEG_BYTES, 'test.jpg');
 
       expect(res.statusCode).toBe(400);
       expect(res.body.error).toBe('Invalid exercise payload.');
@@ -283,6 +291,141 @@ describe('exercise create/update array-field normalization', () => {
         ? fs.readdirSync(unknownExerciseUploadDir)
         : [];
       expect(leftoverFiles).toEqual([]);
+    });
+  });
+
+  describe('exercise picture limits', () => {
+    const picturesDir = path.join(
+      __dirname,
+      '../uploads/exercises/Picture_Test'
+    );
+    const exerciseData = JSON.stringify({ name: 'Picture Test' });
+    const leftovers = () =>
+      fs.existsSync(picturesDir) ? fs.readdirSync(picturesDir) : [];
+
+    beforeEach(() => {
+      fs.rmSync(picturesDir, { recursive: true, force: true });
+    });
+
+    it('saves a real image under a random name with its proven extension', async () => {
+      const res = await request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData)
+        .attach('images', PNG_BYTES, {
+          filename: 'photo.jpg',
+          contentType: 'image/png',
+        });
+
+      expect(res.statusCode).toBe(201);
+      // @ts-expect-error TS(2339): mock.calls not on typed function.
+      const saved = exerciseService.createExercise.mock.calls[0][1].images;
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatch(/^Picture_Test\/[0-9a-f-]{36}-photo\.png$/);
+      expect(leftovers()).toHaveLength(1);
+      fs.rmSync(picturesDir, { recursive: true, force: true });
+    });
+
+    it('refuses a file that is not an image type', async () => {
+      const res = await request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData)
+        .attach('images', Buffer.from('PK zip'), {
+          filename: 'archive.zip',
+          contentType: 'application/zip',
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(exerciseService.createExercise).not.toHaveBeenCalled();
+      expect(leftovers()).toEqual([]);
+    });
+
+    it('refuses an image type whose bytes are not an image', async () => {
+      const res = await request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData)
+        .attach('images', Buffer.from('<html>not an image</html>'), {
+          filename: 'fake.png',
+          contentType: 'image/png',
+        });
+
+      expect(res.statusCode).toBe(400);
+      expect(exerciseService.createExercise).not.toHaveBeenCalled();
+      expect(leftovers()).toEqual([]);
+    });
+
+    it('refuses a picture over the size limit with 413', async () => {
+      const big = Buffer.concat([
+        PNG_BYTES,
+        Buffer.alloc(10 * 1024 * 1024 + 1),
+      ]);
+      const res = await request(app)
+        .put('/exercises/00000000-0000-4000-8000-000000000001')
+        .field('exerciseData', exerciseData)
+        .attach('images', big, {
+          filename: 'big.png',
+          contentType: 'image/png',
+        });
+
+      expect(res.statusCode).toBe(413);
+      expect(exerciseService.updateExercise).not.toHaveBeenCalled();
+      expect(leftovers()).toEqual([]);
+    });
+
+    it('refuses more than ten pictures', async () => {
+      let req = request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData);
+      for (let i = 0; i < 11; i++) {
+        req = req.attach('images', PNG_BYTES, {
+          filename: `p${i}.png`,
+          contentType: 'image/png',
+        });
+      }
+      const res = await req;
+
+      expect(res.statusCode).toBe(400);
+      expect(exerciseService.createExercise).not.toHaveBeenCalled();
+      expect(leftovers()).toEqual([]);
+    });
+
+    it('keeps a very long picture name inside the file system limit', async () => {
+      const res = await request(app)
+        .post('/exercises')
+        .field('exerciseData', exerciseData)
+        .attach('images', PNG_BYTES, {
+          filename: `${'a'.repeat(215)}.png`,
+          contentType: 'image/png',
+        });
+
+      expect(res.statusCode).toBeLessThan(300);
+      const stored = leftovers();
+      expect(stored).toHaveLength(1);
+      expect(Buffer.byteLength(stored[0] ?? '')).toBeLessThanOrEqual(255);
+    });
+
+    it('does not charge the picture budget for a save without pictures', async () => {
+      for (let i = 0; i < 40; i++) {
+        const res = await request(app)
+          .post('/exercises')
+          .field('exerciseData', exerciseData);
+        expect(res.statusCode).toBeLessThan(300);
+      }
+    });
+
+    // Runs last: it spends what is left of this person's upload budget.
+    it('limits how many requests with pictures one person can send', async () => {
+      let last = 0;
+      for (let i = 0; i < 40 && last !== 429; i++) {
+        const res = await request(app)
+          .post('/exercises')
+          .field('exerciseData', exerciseData)
+          .attach('images', PNG_BYTES, {
+            filename: `p${i}.png`,
+            contentType: 'image/png',
+          });
+        last = res.statusCode;
+      }
+      expect(last).toBe(429);
     });
   });
 });

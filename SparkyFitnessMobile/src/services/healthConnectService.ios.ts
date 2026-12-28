@@ -4,6 +4,7 @@ import * as HealthKitAggregation from './healthkit/dataAggregation';
 import * as HealthKitTransformation from './healthkit/dataTransformation';
 import * as HealthKitPreferences from './healthkit/preferences';
 import { HEALTH_METRICS } from '../HealthMetrics';
+import { healthMetricPermissions } from '../utils/healthPermissionGrants';
 import { healthReadProvider, readCumulativeByDay } from './healthkit/provider';
 import { runForegroundSync } from './shared/healthSyncEngine';
 import { fetchMoveRingActiveCaloriesSetting } from './api/preferencesApi';
@@ -33,9 +34,10 @@ export const requestHealthPermissions = HealthKit.requestHealthPermissions;
 // HealthKit never reveals which read permissions were granted, so a request
 // either covers everything asked for or nothing.
 export const requestGrantedHealthPermissions = async (
-  permissionsToRequest: PermissionRequest[]
+  permissionsToRequest: PermissionRequest[],
+  options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> =>
-  (await HealthKit.requestHealthPermissions(permissionsToRequest))
+  (await HealthKit.requestHealthPermissions(permissionsToRequest, options))
     ? permissionsToRequest
     : [];
 // HealthKit grants unlimited history with the normal read authorization — there is
@@ -131,7 +133,7 @@ export const refreshEnabledMetricPermissions = async (
   const permissions = [
     ...HEALTH_METRICS.filter(
       (metric) => healthMetricStates[metric.stateKey]
-    ).flatMap((metric) => metric.permissions),
+    ).flatMap((metric) => healthMetricPermissions(metric)),
     ...enabledWritebackPermissions(writebackStates),
   ];
   if (!(await HealthKit.hasUnrequestedHealthPermissions(permissions))) {

@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { findOwnRow, storedRowForTakenId } from './clientMintedRow.js';
 import type {
   CreatePenBody,
   UpdatePenBody,
@@ -19,10 +20,12 @@ async function createPen(
       `INSERT INTO medication_pens (
          medication_id, user_id, kind, label, dose_mg, concentration_mg_ml, volume_ml,
          doses_total, doses_used, status, opened_at, expiry_date, bud_date,
-         reorder_flag, reorder_threshold, notes, source, custom_fields)
+         reorder_flag, reorder_threshold, notes, source, custom_fields, id)
        VALUES ($1,$2, COALESCE($3,'pen'),$4,$5,$6,$7,$8, COALESCE($9,0),
          COALESCE($10,'sealed'),$11,$12,$13, COALESCE($14, FALSE),$15,$16,
-         COALESCE($17,'manual'), COALESCE($18,'{}'::jsonb))
+         COALESCE($17,'manual'), COALESCE($18,'{}'::jsonb),
+         COALESCE($19::uuid, gen_random_uuid()))
+       ON CONFLICT (id) DO NOTHING
        RETURNING ${PEN_COLS}`,
       [
         medicationId,
@@ -43,12 +46,27 @@ async function createPen(
         data.notes ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.id ?? null,
       ]
     );
-    return result.rows[0];
+    return (
+      result.rows[0] ??
+      (await storedRowForTakenId(
+        client,
+        userId,
+        'medication_pens',
+        PEN_COLS,
+        data.id
+      ))
+    );
   } finally {
     client.release();
   }
+}
+
+/** The pen a repeated create already made. */
+function findPen(userId: string, id: string) {
+  return findOwnRow(userId, 'medication_pens', PEN_COLS, id);
 }
 
 async function listPens(userId: string, medicationId?: string) {
@@ -146,4 +164,4 @@ async function deletePen(userId: string, id: string) {
 }
 
 export { createPen, listPens, updatePen, deletePen };
-export default { createPen, listPens, updatePen, deletePen };
+export default { createPen, findPen, listPens, updatePen, deletePen };

@@ -16,8 +16,14 @@ import {
   addPasskey,
   _clearTrustedOriginCache,
   _setTrustedOriginCache,
+  requestPasswordReset,
+  changePassword,
+  setPendingProxyHeaders,
+  clearPendingProxyHeaders,
+  PasswordChangedSessionNotSavedError,
 } from '../../src/services/api/authService';
 import { ServerConfig } from '../../src/services/storage';
+import * as storageService from '../../src/services/storage';
 import * as LogService from '../../src/services/LogService';
 import { TimeoutError } from '../../src/utils/concurrency';
 import * as WebBrowser from 'expo-web-browser';
@@ -745,6 +751,233 @@ describe('authService', () => {
   });
 
   // --- Trusted origin caching ---
+
+  describe('requestPasswordReset', () => {
+    const serverUrl = 'https://reset-test.example.com';
+
+    test('posts the email with a redirect to the trusted origin reset page', async () => {
+      _setTrustedOriginCache(serverUrl, 'https://app.example.com');
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ status: true }),
+      });
+
+      await requestPasswordReset(serverUrl, 'user@test.com', {
+        'CF-Access-Client-Id': 'form-id',
+      });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe(
+        'https://reset-test.example.com/api/auth/request-password-reset'
+      );
+      expect(options.method).toBe('POST');
+      expect(options.headers.Origin).toBe('https://app.example.com');
+      expect(options.headers['CF-Access-Client-Id']).toBe('form-id');
+      expect(JSON.parse(options.body)).toEqual({
+        email: 'user@test.com',
+        redirectTo: 'https://app.example.com/reset-password',
+      });
+    });
+
+    test('falls back to the server origin when the server names no trusted origin', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ trusted_origin: null }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ status: true }),
+        });
+
+      await requestPasswordReset(serverUrl, 'user@test.com', {});
+
+      const [, options] = mockFetch.mock.calls[1];
+      expect(JSON.parse(options.body).redirectTo).toBe(
+        'https://reset-test.example.com/reset-password'
+      );
+    });
+
+    test('throws a LoginError with the status when the server refuses', async () => {
+      _setTrustedOriginCache(serverUrl, serverUrl);
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        text: () =>
+          Promise.resolve(JSON.stringify({ message: 'Too many requests' })),
+      });
+
+      const promise = requestPasswordReset(serverUrl, 'user@test.com', {});
+      await expect(promise).rejects.toThrow(LoginError);
+      await expect(promise).rejects.toMatchObject({ statusCode: 429 });
+    });
+
+    test('requires HTTPS outside development', async () => {
+      const devFlag = (global as { __DEV__?: boolean }).__DEV__;
+      (global as { __DEV__?: boolean }).__DEV__ = false;
+      try {
+        await expect(
+          requestPasswordReset('http://plain.example.com', 'user@test.com', {})
+        ).rejects.toThrow(LoginError);
+        expect(mockFetch).not.toHaveBeenCalled();
+      } finally {
+        (global as { __DEV__?: boolean }).__DEV__ = devFlag;
+      }
+    });
+
+    test('sends only the given proxy headers, not those left from another sign-in', async () => {
+      setPendingProxyHeaders({ 'CF-Access-Client-Id': 'other-server-id' });
+      try {
+        mockFetch
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ trusted_origin: null }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: () => Promise.resolve({ status: true }),
+          });
+
+        await requestPasswordReset(serverUrl, 'user@test.com', {});
+
+        for (const [, options] of mockFetch.mock.calls) {
+          expect(options.headers['CF-Access-Client-Id']).toBeUndefined();
+        }
+      } finally {
+        clearPendingProxyHeaders();
+      }
+    });
+
+    test('asks for the trusted origin again after a failed lookup', async () => {
+      mockFetch
+        .mockRejectedValueOnce(new Error('network down'))
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ status: true }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () =>
+            Promise.resolve({ trusted_origin: 'https://app.example.com' }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: () => Promise.resolve({ status: true }),
+        });
+
+      await requestPasswordReset(serverUrl, 'user@test.com', {});
+      await requestPasswordReset(serverUrl, 'user@test.com', {});
+
+      expect(mockFetch).toHaveBeenCalledTimes(4);
+      expect(mockFetch.mock.calls[2][0]).toBe(
+        'https://reset-test.example.com/api/auth/settings'
+      );
+      expect(JSON.parse(mockFetch.mock.calls[3][1].body).redirectTo).toBe(
+        'https://app.example.com/reset-password'
+      );
+    });
+  });
+
+  describe('changePassword', () => {
+    const CURRENT = 'c'.repeat(10);
+    const NEXT = 'n'.repeat(10);
+    const sessionConfig: ServerConfig = {
+      id: 'cfg-1',
+      url: 'https://change-test.example.com/',
+      apiKey: '',
+      authType: 'session',
+      sessionToken: 'session-xyz',
+      proxyHeaders: [{ name: 'CF-Access-Client-Id', value: 'proxy-id' }],
+    };
+
+    test('posts both passwords with the session token and the app origin', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ token: null }),
+      });
+
+      await changePassword(sessionConfig, CURRENT, NEXT);
+
+      const [url, options] = mockFetch.mock.calls[0];
+      expect(url).toBe(
+        'https://change-test.example.com/api/auth/change-password'
+      );
+      expect(options.method).toBe('POST');
+      expect(options.headers).toMatchObject({
+        Authorization: 'Bearer session-xyz',
+        Origin: 'sparkyfitnessmobile://',
+        'CF-Access-Client-Id': 'proxy-id',
+      });
+      expect(JSON.parse(options.body)).toEqual({
+        currentPassword: CURRENT,
+        newPassword: NEXT,
+        revokeOtherSessions: true,
+      });
+    });
+
+    test('keeps the new session token without switching the active server', async () => {
+      const saveToken = jest
+        .spyOn(storageService, 'saveSessionToken')
+        .mockResolvedValue(undefined);
+      const saveConfig = jest.spyOn(storageService, 'saveServerConfig');
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ token: 'session-new' }),
+      });
+
+      await changePassword(sessionConfig, CURRENT, NEXT);
+
+      expect(saveToken).toHaveBeenCalledWith('cfg-1', 'session-new');
+      expect(saveConfig).not.toHaveBeenCalled();
+      saveToken.mockRestore();
+      saveConfig.mockRestore();
+    });
+
+    test('reports a changed password whose new session could not be stored', async () => {
+      const saveToken = jest
+        .spyOn(storageService, 'saveSessionToken')
+        .mockRejectedValue(new Error('SecureStore unavailable'));
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({ token: 'session-new' }),
+      });
+
+      await expect(
+        changePassword(sessionConfig, CURRENT, NEXT)
+      ).rejects.toBeInstanceOf(PasswordChangedSessionNotSavedError);
+      saveToken.mockRestore();
+    });
+
+    test('refuses API key connections without calling the server', async () => {
+      await expect(
+        changePassword(
+          { ...sessionConfig, authType: 'apiKey', sessionToken: undefined },
+          CURRENT,
+          NEXT
+        )
+      ).rejects.toThrow(LoginError);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    test('passes the server error code on, e.g. a wrong current password', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 400,
+        text: () =>
+          Promise.resolve(
+            JSON.stringify({
+              code: 'INVALID_PASSWORD',
+              message: 'Invalid password',
+            })
+          ),
+      });
+
+      const promise = changePassword(sessionConfig, 'wrong', NEXT);
+      await expect(promise).rejects.toThrow('INVALID_PASSWORD');
+      await expect(promise).rejects.toMatchObject({ statusCode: 400 });
+    });
+  });
 
   describe('trusted origin caching', () => {
     test('second call with same URL skips auth settings fetch', async () => {

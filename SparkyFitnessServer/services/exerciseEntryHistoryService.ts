@@ -1,4 +1,5 @@
 import {
+  classifyActivitySport,
   compareByEntryTime,
   deriveWorkoutSessionStatus,
   earliestEntryTime,
@@ -6,17 +7,22 @@ import {
   presetSessionResponseSchema,
   type PresetSessionResponse,
   type ActivityDetailResponse,
+  type ActivitySport,
   type ExerciseEntryResponse,
   type ExerciseEntrySetResponse,
   type ExerciseHistoryResponse,
   type ExerciseModality,
   type ExerciseSessionResponse,
   type CalorieLinkResolution,
+  type CalorieLinkRole,
+  isExerciseDistanceUnit,
+  isExerciseLoadConvention,
 } from '@workspace/shared';
 
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { EXERCISE_ENTRY_TELEMETRY_COLUMNS } from '../models/exerciseEntry.js';
+import { SPORT_DETAIL_LATERAL_SQL } from '../models/activityDetailsRepository.js';
 
 /** Convert a pg date value to a YYYY-MM-DD string, or return null. */
 function _dateToString(value: unknown): string | null {
@@ -102,9 +108,7 @@ interface ActivityDetailRow {
 
 // Raw provider sync dumps (Garmin's full_activity_data/full_workout_data) are large
 // (can include thousands of GPS points) and are meant to be fetched on demand for a
-// single entry, never inlined into a list/history response — see
-// activityDetailsRepository.getActivityDetailsSummaryForEntriesAndPresets, which this
-// mirrors for the hand-written queries in this file.
+// single entry, never inlined into a list/history response.
 const RAW_PROVIDER_DUMP_DETAIL_TYPES = [
   'full_activity_data',
   'full_workout_data',
@@ -125,7 +129,7 @@ const SETS_SUBQUERY = `COALESCE(
   (SELECT json_agg(set_data ORDER BY set_data.set_number)
    FROM (
      SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight,
-            ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir,
+            ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side,
             to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at,
             to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at,
             ees.is_pr, ees.distance
@@ -150,6 +154,13 @@ const HEALTH_ACTIVITY_TYPE_SUBQUERY = `CASE
    END AS resolved_health_activity_type`;
 
 /**
+ * The library exercise's own distance unit (#4307). Read live, not copied onto
+ * the entry: it only decides how the stored km are shown.
+ */
+const DISTANCE_UNIT_SUBQUERY = `(SELECT ex.distance_unit FROM exercises ex
+     WHERE ex.id = ee.exercise_id) AS distance_unit`;
+
+/**
  * Transform a raw exercise_entries row (with snapshot columns and inline sets)
  * into the shape expected by exerciseEntryResponseSchema.
  */
@@ -160,6 +171,11 @@ function _buildExerciseEntryWithSnapshot(
     exercise_name,
     category,
     modality,
+    // How weight and reps count (total, per hand, per side): decides whether a
+    // client offers left and right sides. Kept out of the entry fields so it
+    // travels in the snapshot with the rest of the exercise's settings.
+    load_convention,
+    distance_unit,
     source,
     images,
     primary_muscles,
@@ -206,17 +222,27 @@ function _buildExerciseEntryWithSnapshot(
     calorie_link_resolution:
       (entryData.calorie_link_resolution as CalorieLinkResolution | null) ??
       null,
+    calorie_link_role:
+      (entryData.calorie_link_role as CalorieLinkRole | null) ?? null,
+    link_supplies: (entryData.link_supplies as string[] | null) ?? null,
     entry_date: _dateToString(entryData.entry_date),
     entry_time: (entryData.entry_time as string) ?? null,
+    record_timezone: (entryData.record_timezone as string | null) ?? null,
     notes: (entryData.notes as string) ?? null,
     distance: (entryData.distance as number) ?? null,
     avg_heart_rate: (entryData.avg_heart_rate as number) ?? null,
+    hr_source:
+      entryData.hr_source === 'watch' || entryData.hr_source === 'headphones'
+        ? entryData.hr_source
+        : null,
     steps: (entryData.steps as number) ?? null,
     superset_group: (entryData.superset_group as number) ?? null,
     workout_plan_assignment_id:
       (entryData.workout_plan_assignment_id as string | number | null) ?? null,
     source: (source as string) ?? null,
     image_url: (entryData.image_url as string) ?? null,
+    shoe_id: (entryData.shoe_id as string | null | undefined) ?? null,
+    bike_id: (entryData.bike_id as string | null | undefined) ?? null,
     sets: ((entryData.sets as unknown[]) ?? []) as ExerciseEntrySetResponse[],
     // Wearable telemetry: entryData carries every exercise_entries column (the
     // query behind this builder is SELECT ee.*), but nothing above copies these
@@ -224,24 +250,116 @@ function _buildExerciseEntryWithSnapshot(
     // the DB and the response schema both have them.
     ...telemetryNumbers,
     ...telemetryText,
-    exercise_snapshot: {
-      id: entryData.exercise_id as string,
-      name: exercise_name as string,
-      category: (category as string) ?? null,
-      modality: (modality as ExerciseModality) ?? null,
-      images: _parseJsonArray(images),
-      primary_muscles: _parseJsonArray(primary_muscles),
-      secondary_muscles: _parseJsonArray(secondary_muscles),
-      equipment: _parseJsonArray(equipment),
-      instructions: _parseJsonArray(instructions),
-      force: (force as string) ?? null,
-      level: (level as string) ?? null,
-      mechanic: (mechanic as string) ?? null,
-      health_activity_type:
-        (resolved_health_activity_type as string | null) ?? null,
-    },
+    // Not a telemetry column; a missing value (older row) means included.
+    exclude_from_vo2_estimate: entryData.exclude_from_vo2_estimate === true,
+    // Some diary rows have no exercise name. A snapshot needs a name, but
+    // the entry and its sets still belong in the day's sessions.
+    exercise_snapshot:
+      typeof exercise_name === 'string'
+        ? {
+            id: entryData.exercise_id as string | null,
+            name: exercise_name,
+            category: (category as string) ?? null,
+            modality: (modality as ExerciseModality) ?? null,
+            distance_unit: isExerciseDistanceUnit(distance_unit)
+              ? distance_unit
+              : null,
+            ...(isExerciseLoadConvention(load_convention)
+              ? { load_convention }
+              : {}),
+            images: _parseJsonArray(images),
+            primary_muscles: _parseJsonArray(primary_muscles),
+            secondary_muscles: _parseJsonArray(secondary_muscles),
+            equipment: _parseJsonArray(equipment),
+            instructions: _parseJsonArray(instructions),
+            force: (force as string) ?? null,
+            level: (level as string) ?? null,
+            mechanic: (mechanic as string) ?? null,
+            health_activity_type:
+              (resolved_health_activity_type as string | null) ?? null,
+          }
+        : null,
     activity_details: [] as ActivityDetailResponse[],
   } satisfies ExerciseEntryResponse;
+}
+
+/**
+ * The sport of each entry the VO2 max report could count, read with the same
+ * filter, columns and unmasked provider detail row as
+ * `reportRepository.getRunCandidates`, so a client shows the VO2 switch for
+ * exactly the runs the report counts. Entries the report would never consider
+ * (no distance or duration, Active Calories) are left out of the map. A run
+ * logged by hand and linked to the synced run keeps its switch although the
+ * report counts only the synced run: that run takes its exclusion.
+ */
+export async function getActivitySportsByEntryId(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entryIds: string[]
+): Promise<Map<string, ActivitySport>> {
+  const sports = new Map<string, ActivitySport>();
+  if (entryIds.length === 0) return sports;
+  const result = await client.query(
+    `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
+            d.provider_name, d.detail_data, x.source_id AS exercise_source_id
+     FROM exercise_entries ee
+     LEFT JOIN exercises x ON x.id = ee.exercise_id
+     LEFT JOIN LATERAL (${SPORT_DETAIL_LATERAL_SQL}) d ON TRUE
+     WHERE ee.id = ANY($1::uuid[])
+       AND ee.distance > 0
+       AND ee.duration_minutes > 0
+       AND ee.exercise_name != 'Active Calories'`,
+    [entryIds]
+  );
+  for (const row of result.rows as Array<{
+    id: string;
+    exercise_name: string | null;
+    category: string | null;
+    notes: string | null;
+    provider_name: string | null;
+    detail_data: unknown;
+    exercise_source_id: string | null;
+  }>) {
+    sports.set(
+      row.id,
+      classifyActivitySport({
+        exerciseName: row.exercise_name,
+        category: row.category,
+        notes: row.notes,
+        providerName: row.provider_name,
+        detailData: row.detail_data,
+        exerciseSourceId: row.exercise_source_id,
+      }).sport
+    );
+  }
+  return sports;
+}
+
+/**
+ * Sets `activity_sport` on the listed entries the report could count. List
+ * responses strip raw provider dumps, so a client classifying from
+ * `activity_details` can miss a Garmin run's sport; this lets it ask the
+ * server instead.
+ */
+async function _attachActivitySports(
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+  client: { query: Function },
+  entries: Iterable<ExerciseEntryResponse>
+): Promise<void> {
+  const candidates = new Map<string, ExerciseEntryResponse>();
+  for (const entry of entries) {
+    // Cheap pre-filter; the query applies the report's exact one.
+    if ((entry.distance ?? 0) > 0 && (entry.duration_minutes ?? 0) > 0) {
+      candidates.set(entry.id, entry);
+    }
+  }
+  const sports = await getActivitySportsByEntryId(client, [
+    ...candidates.keys(),
+  ]);
+  for (const [id, sport] of sports) {
+    const entry = candidates.get(id);
+    if (entry) entry.activity_sport = sport;
+  }
 }
 
 /** Count the total number of "sessions" (preset entries + standalone exercise entries). */
@@ -359,7 +477,7 @@ async function getExerciseEntryHistorySessions(
     batchQueries.push(
       client
         .query(
-          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
            FROM exercise_entries ee
            WHERE ee.exercise_preset_entry_id = ANY($1::uuid[])
            ORDER BY ee.sort_order ASC, ee.created_at ASC`,
@@ -405,7 +523,7 @@ async function getExerciseEntryHistorySessions(
     batchQueries.push(
       client
         .query(
-          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+          `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
            FROM exercise_entries ee
            WHERE ee.id = ANY($1::uuid[])`,
           [individualIds]
@@ -467,6 +585,11 @@ async function getExerciseEntryHistorySessions(
       }));
     }
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   // Phase 3: Assemble sessions in stub order
   const sessions: ExerciseSessionResponse[] = [];
@@ -570,7 +693,6 @@ export async function getExerciseEntryHistory(
 
 /**
  * Get exercise sessions for a specific date, with properly parsed snapshots.
- * V2 replacement for the legacy getExerciseEntriesByDate in exerciseEntry.js.
  */
 export async function getExerciseEntriesByDateV2(
   targetUserId: string,
@@ -608,7 +730,7 @@ async function _getExerciseEntriesByDateWithClient(
       [userId, selectedDate]
     ),
     client.query(
-      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
        FROM exercise_entries ee
        WHERE ee.user_id = $1 AND ee.entry_date = $2
        ORDER BY ee.sort_order ASC, ee.created_at ASC`,
@@ -728,6 +850,11 @@ async function _getExerciseEntriesByDateWithClient(
       entryActivityMap.get(entry.id) ?? []
     );
   }
+
+  await _attachActivitySports(client, [
+    ...[...presetChildrenMap.values()].flat(),
+    ...individualMap.values(),
+  ]);
 
   const getPresetEarliestTime = (presetId: string) =>
     earliestEntryTime(presetChildrenMap.get(presetId) || []);
@@ -873,7 +1000,7 @@ export async function getGroupedExerciseSessionByIdWithClient(
   // logging out of order would otherwise reorder the workout on every save.
   const [childEntriesResult, presetActivityResult] = await Promise.all([
     client.query(
-      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}
+      `SELECT ee.*, ${SETS_SUBQUERY}, ${HEALTH_ACTIVITY_TYPE_SUBQUERY}, ${DISTANCE_UNIT_SUBQUERY}
        FROM exercise_entries ee
        WHERE ee.user_id = $1 AND ee.exercise_preset_entry_id = $2
        ORDER BY ee.sort_order ASC, ee.created_at ASC

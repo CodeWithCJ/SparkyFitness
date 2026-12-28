@@ -4,12 +4,27 @@ import {
   daysBetween,
   classifyActivitySport,
   toPrSportGroup,
+  bestEffortsFromSamples,
+  effortSamplesFromDistanceSeries,
+  effortSamplesFromGpsTrack,
+  fasterEffort,
+  fastestEffort,
+  aboveSpeedCeiling,
+  UNGUARDED_EFFORT_OPTIONS,
+  BEST_EFFORT_METERS,
+  GPS_EFFORT_OPTIONS,
   activitySportLabel,
   isExerciseModality,
+  ONE_REP_MAX_MAX_REPS,
   PR_SPORT_GROUPS,
+  POWER_CURVE_DURATIONS,
+  powerCurve,
+  todayInZone,
 } from '@workspace/shared';
 import type {
   ActivitySport,
+  BestEffort,
+  EffortSample,
   GpsTrackPoint,
   PrSportGroup,
   SportConfidence,
@@ -24,19 +39,26 @@ import type {
   ExerciseActivityQueryItem,
   ExercisePersonalRecordItem,
   MatchedCourseGroup,
+  BestEffortBoardItem,
+  BestEffortsResponse,
+  ExerciseEntryGpsPoints,
+  PowerCurveBest,
+  PowerCurveResponse,
 } from '@workspace/shared';
 import {
   bodyWeightJoinSql,
   cardioPredicateSql,
   setLoadSql,
+  setVolumeSql,
+  supersededSetsSql,
+  coveredByLinkedSyncSql,
+  effectiveLinkSql,
 } from '../utils/exerciseLoadSql.js';
 import {
-  aboveSpeedCeiling,
-  bestSplitSeconds,
-  samplesFromDistanceSeries,
-  samplesFromGpsPoints,
-} from '../utils/bestSplit.js';
-import type { SplitSample } from '../utils/bestSplit.js';
+  mobilityPredicateSql,
+  syncedMobilityPredicateSql,
+} from '../utils/mobilityActivities.js';
+import { loadUserTimezone } from '../utils/timezoneLoader.js';
 
 interface SqlRow {
   [key: string]: unknown;
@@ -91,6 +113,28 @@ function rememberSplits(
 }
 
 /**
+ * Power curve per ride, remembered the same way as the splits: keyed by the
+ * ride and its track revision, null for a track with no power. Bounded, oldest
+ * evicted first.
+ */
+const POWER_CURVE_CACHE_MAX_ENTRIES = 20000;
+const powerCurveCache = new Map<string, (number | null)[] | null>();
+
+function rememberPowerCurve(
+  key: string,
+  curve: (number | null)[] | null
+): void {
+  if (powerCurveCache.size >= POWER_CURVE_CACHE_MAX_ENTRIES) {
+    const oldest = powerCurveCache.keys().next().value;
+    if (oldest !== undefined) powerCurveCache.delete(oldest);
+  }
+  powerCurveCache.set(key, curve);
+}
+
+/** Most rides one power-curve request reads, newest first. */
+const POWER_CURVE_MAX_RIDES = 2000;
+
+/**
  * Upper bound on the stored size of an empty jsonb array. `pg_column_size` reads
  * the stored size without detoasting the value (`jsonb_array_length` would
  * detoast every track just to be asked "is it empty"). An empty array is a 4
@@ -101,6 +145,28 @@ const EMPTY_JSONB_ARRAY_MAX_BYTES = 8;
 
 /** Activities whose tracks are loaded per query when looking for best splits. */
 const TRACK_BATCH_SIZE = 25;
+
+/** Samples that cover some distance; a track that never moves has no stretch to measure. */
+const hasDistance = (samples: readonly EffortSample[]): boolean =>
+  samples.length >= 2 &&
+  ((samples[samples.length - 1] as EffortSample).meters ?? 0) > 0;
+
+/**
+ * The fastest stretch of `meters` on the recorded clock (no pause or jump
+ * exclusion), in seconds, or null when the activity never covers that far.
+ * Also null when that time is faster than the sport's speed ceiling: it comes
+ * from a jump in the recorded distance, not from the effort (#3468).
+ */
+const recordSeconds = (
+  samples: readonly EffortSample[],
+  meters: number,
+  maxSpeedMps = Number.POSITIVE_INFINITY
+): number | null => {
+  const seconds =
+    fastestEffort(samples, meters, UNGUARDED_EFFORT_OPTIONS)?.seconds ?? null;
+  if (seconds === null) return null;
+  return aboveSpeedCeiling(meters, seconds, maxSpeedMps) ? null : seconds;
+};
 
 /** Distance spread within which activities of one course are comparable. */
 const COURSE_DISTANCE_TOLERANCE = 0.05;
@@ -240,6 +306,55 @@ const STANDARD_DISTANCE_KM: Record<string, number> = {
   marathon: 42.195,
 };
 
+function activityCategoryPredicate(
+  filter: Pick<
+    ExerciseStatsSummaryQuery,
+    'category' | 'activityGroup' | 'includeSyncedMobility'
+  >,
+  params: (string | number)[],
+  alias?: string
+): string | undefined {
+  if (filter.activityGroup === 'mobility') return mobilityPredicateSql(alias);
+  if (filter.activityGroup === 'cardio') return cardioPredicateSql(alias);
+  if (!filter.category) return undefined;
+
+  const category = filter.category.trim().toLowerCase();
+  params.push(category);
+  const column = alias ? `${alias}.category` : 'category';
+  const exactCategory = `LOWER(BTRIM(${column})) = $${params.length}`;
+  return filter.includeSyncedMobility && category === 'mobility'
+    ? `(${exactCategory} OR ${syncedMobilityPredicateSql(alias)})`
+    : exactCategory;
+}
+// Totals over `exercise_entries e` that count a linked pair as one workout:
+// distance and time from the side that supplies them, the calories the link
+// counts, and both sides as one workout.
+/**
+ * `e.<column>`, or null where the other side of the link already supplies it.
+ * `partnerSql` is the filter the totals apply, so a supplier the filter leaves
+ * out does not take the value with it.
+ */
+function linkedValueSql(
+  column:
+    | 'distance'
+    | 'duration_minutes'
+    | 'elevation_gain_meters'
+    | 'avg_heart_rate',
+  partnerSql?: string
+): string {
+  const covered = coveredByLinkedSyncSql(
+    'e',
+    column,
+    partnerSql ? () => partnerSql : undefined
+  );
+  return `CASE WHEN ${covered} THEN NULL ELSE e.${column} END`;
+}
+const LINKED_CALORIES_SQL = `CASE WHEN e.calorie_link_id IS NOT NULL
+  THEN COALESCE(e.calories_applied, e.calories_burned)
+  ELSE e.calories_burned END`;
+const LINKED_WORKOUT_KEY_SQL = `COALESCE(
+  e.entry_date::text || (${effectiveLinkSql('e')})::text, e.id::text)`;
+
 /**
  * Calculates multi-interval exercise statistics and period-over-period trends.
  */
@@ -276,25 +391,39 @@ async function getExerciseStatsSummary(
       startDateStr = toDayString(start);
     }
 
+    const totalParams = [targetUserId, startDateStr, endDateStr];
+    const categoryPredicate = activityCategoryPredicate(
+      query,
+      totalParams,
+      'e'
+    );
+    const categorySql = categoryPredicate ? `AND ${categoryPredicate}` : '';
+    // The same filter for a link's other side; it binds the same parameter.
+    const partnerSql = activityCategoryPredicate(
+      query,
+      totalParams.slice(0, 3),
+      'linked'
+    );
+    const distanceSql = linkedValueSql('distance', partnerSql);
+    const durationSql = linkedValueSql('duration_minutes', partnerSql);
+    const heartRateSql = linkedValueSql('avg_heart_rate', partnerSql);
+    const elevationSql = linkedValueSql('elevation_gain_meters', partnerSql);
+
     const totalSql = `
       SELECT 
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as total_distance_km,
-        COALESCE(SUM(duration_minutes), 0) as total_duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as total_calories_burned,
-        COUNT(DISTINCT id) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as total_elevation_gain_meters
-      FROM public.exercise_entries
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as total_elevation_gain_meters
+      FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
     `;
-
-    const totalParams = query.category
-      ? [targetUserId, startDateStr, endDateStr, query.category]
-      : [targetUserId, startDateStr, endDateStr];
 
     const totalResult = await client.query(totalSql, totalParams);
     const totalsRow: SqlRow = totalResult.rows[0] || {};
@@ -318,7 +447,7 @@ async function getExerciseStatsSummary(
 
     const strengthSql = `
       SELECT 
-        COALESCE(SUM(${setLoadSql('e', 's')} * s.reps), 0) as total_volume,
+        COALESCE(SUM(${setVolumeSql('e', 's')}), 0) as total_volume,
         COALESCE(SUM(s.reps), 0) as total_reps
       FROM public.exercise_entry_sets s
       JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
@@ -326,14 +455,11 @@ async function getExerciseStatsSummary(
       WHERE e.user_id = $1
         AND e.entry_date >= $2
         AND e.entry_date <= $3
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        AND e.exercise_name != 'Active Calories'
+        AND NOT ${supersededSetsSql('e')}
+        ${categorySql}
     `;
-    const strengthResult = await client.query(
-      strengthSql,
-      query.category
-        ? [targetUserId, startDateStr, endDateStr, query.category]
-        : [targetUserId, startDateStr, endDateStr]
-    );
+    const strengthResult = await client.query(strengthSql, totalParams);
     const totalLiftedVolumeKg = parseFloat(
       String(strengthResult.rows[0]?.total_volume || '0')
     );
@@ -373,18 +499,18 @@ async function getExerciseStatsSummary(
     const breakdownSql = `
       SELECT 
         DATE_TRUNC('${truncUnit}', entry_date) as period_start,
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as distance_km,
-        COALESCE(SUM(duration_minutes), 0) as duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as calories_burned,
-        COUNT(DISTINCT id) as workout_count,
-        AVG(avg_heart_rate) as avg_heart_rate,
-        COALESCE(SUM(elevation_gain_meters), 0) as elevation_gain_meters
-      FROM public.exercise_entries
+        COALESCE(SUM(${distanceSql}), 0) as distance_km,
+        COALESCE(SUM(${durationSql}), 0) as duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count,
+        AVG(${heartRateSql}) as avg_heart_rate,
+        COALESCE(SUM(${elevationSql}), 0) as elevation_gain_meters
+      FROM public.exercise_entries e
       WHERE user_id = $1
         AND entry_date >= $2
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
       GROUP BY period_start
       ORDER BY period_start ASC
     `;
@@ -397,7 +523,7 @@ async function getExerciseStatsSummary(
     const breakdownVolumeSql = `
       SELECT
         DATE_TRUNC('${truncUnit}', e.entry_date) as period_start,
-        COALESCE(SUM(${setLoadSql('e', 's')} * s.reps), 0) as total_volume
+        COALESCE(SUM(${setVolumeSql('e', 's')}), 0) as total_volume
       FROM public.exercise_entry_sets s
       JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
       ${bodyWeightJoinSql('e')}
@@ -405,7 +531,8 @@ async function getExerciseStatsSummary(
         AND e.entry_date >= $2
         AND e.entry_date <= $3
         AND e.exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        AND NOT ${supersededSetsSql('e')}
+        ${categorySql}
       GROUP BY period_start
     `;
     const breakdownVolumeResult = await client.query(
@@ -471,20 +598,23 @@ async function getExerciseStatsSummary(
 
     const prevSql = `
       SELECT 
-        COALESCE(SUM(COALESCE(distance, 0)), 0) as total_distance_km,
-        COALESCE(SUM(duration_minutes), 0) as total_duration_minutes,
-        COALESCE(SUM(calories_burned), 0) as total_calories_burned,
-        COUNT(DISTINCT id) as workout_count
-      FROM public.exercise_entries
+        COALESCE(SUM(${distanceSql}), 0) as total_distance_km,
+        COALESCE(SUM(${durationSql}), 0) as total_duration_minutes,
+        COALESCE(SUM(${LINKED_CALORIES_SQL}), 0) as total_calories_burned,
+        COUNT(DISTINCT ${LINKED_WORKOUT_KEY_SQL}) as workout_count
+      FROM public.exercise_entries e
       WHERE user_id = $1 
         AND entry_date >= $2 
         AND entry_date <= $3
         AND exercise_name != 'Active Calories'
-        ${query.category ? 'AND LOWER(category) = LOWER($4)' : ''}
+        ${categorySql}
     `;
-    const prevParams = query.category
-      ? [targetUserId, prevStartDay, prevEndDay, query.category]
-      : [targetUserId, prevStartDay, prevEndDay];
+    const prevParams = [
+      targetUserId,
+      prevStartDay,
+      prevEndDay,
+      ...totalParams.slice(3),
+    ];
     const prevResult = await client.query(prevSql, prevParams);
     const prevRow: SqlRow = prevResult.rows[0] || {};
     const prevDistance = parseFloat(String(prevRow.total_distance_km || '0'));
@@ -512,9 +642,20 @@ async function getExerciseStatsSummary(
       FROM public.exercise_entry_hr_zones z
       JOIN public.exercise_entries e ON e.id = z.exercise_entry_id
       WHERE z.user_id = $1
-        AND z.entry_date >= $2
-        AND z.entry_date <= $3
-        ${query.category ? 'AND LOWER(e.category) = LOWER($4)' : ''}
+        AND e.entry_date >= $2
+        AND e.entry_date <= $3
+        AND e.exercise_name != 'Active Calories'
+        AND NOT ${coveredByLinkedSyncSql(
+          'e',
+          'avg_heart_rate',
+          partnerSql ? () => partnerSql : undefined,
+          // Zones are only replaced by zones, with or without an average: a
+          // supplier that recorded none leaves the other copy's in place.
+          (partner) => `(SELECT COALESCE(SUM(supplied.seconds_in_zone), 0)
+            FROM public.exercise_entry_hr_zones supplied
+            WHERE supplied.exercise_entry_id = ${partner}.id)`
+        )}
+        ${categorySql}
       GROUP BY z.zone_index
     `;
     const hrZoneResult = await client.query(hrZoneSql, totalParams);
@@ -580,10 +721,8 @@ async function queryExerciseActivities(
     const whereClauses = ['user_id = $1', "exercise_name != 'Active Calories'"];
     const params: (string | number)[] = [targetUserId];
 
-    if (request.category) {
-      params.push(request.category.toLowerCase());
-      whereClauses.push(`LOWER(category) = $${params.length}`);
-    }
+    const categoryPredicate = activityCategoryPredicate(request, params);
+    if (categoryPredicate) whereClauses.push(categoryPredicate);
 
     let minKm =
       request.distanceMinMeters !== undefined
@@ -605,7 +744,9 @@ async function queryExerciseActivities(
     if (minKm !== undefined) {
       params.push(minKm);
       whereClauses.push(`distance >= $${params.length}`);
-    } else if (!request.category) {
+      if (!categoryPredicate)
+        whereClauses.push(`NOT ${mobilityPredicateSql()}`);
+    } else if (!categoryPredicate) {
       // See cardioPredicateSql for what counts as cardio.
       whereClauses.push(cardioPredicateSql());
     }
@@ -630,8 +771,13 @@ async function queryExerciseActivities(
       );
     }
 
-    const whereSql = whereClauses.join(' AND ');
+    let whereSql = whereClauses.join(' AND ');
 
+    // A linked run is listed once: the copy that supplies the distance, unless
+    // the filters leave that copy out.
+    const partnerListed = (partner: string) =>
+      `${partner}.id IN (SELECT id FROM public.exercise_entries WHERE ${whereClauses.join(' AND ')})`;
+    whereSql += ` AND NOT (COALESCE(distance, 0) > 0 AND ${coveredByLinkedSyncSql('exercise_entries', 'distance', partnerListed)})`;
     const countSql = `SELECT COUNT(*) FROM public.exercise_entries WHERE ${whereSql}`;
     const countResult = await client.query(countSql, params);
     const totalCount = parseInt(String(countResult.rows[0]?.count || '0'), 10);
@@ -660,18 +806,23 @@ async function queryExerciseActivities(
     const itemsSql = `
       SELECT
         id, user_id, exercise_name, category, entry_date, entry_time,
-        duration_minutes, distance, avg_heart_rate, calories_burned, source, notes,
+        duration_minutes, distance, avg_heart_rate, hr_source, calories_burned, source, notes,
         floors_climbed, elevation_gain_meters, workout_effort,
         avg_cadence, stride_length_cm, modality,
         weather_temp_celsius, weather_condition,
         EXISTS (
           SELECT 1 FROM public.exercise_entry_gps_points g
           WHERE g.exercise_entry_id = exercise_entries.id
-            AND jsonb_array_length(g.points) > 0
+            -- Fast path checks point 0; jsonb_path_exists handles mixed tracks
+            -- whose leading sample is a coordinate-free sensor reading.
+            AND (
+              (g.points -> 0) ? 'lat'
+              OR jsonb_path_exists(g.points, '$[*].lat')
+            )
         ) as has_gps_track
       FROM public.exercise_entries
       WHERE ${whereSql}
-      ORDER BY ${sortCol} ${sortOrder} NULLS LAST, created_at DESC
+      ORDER BY ${sortCol} ${sortOrder} NULLS LAST, created_at DESC, id DESC
       LIMIT $${params.length - 1} OFFSET $${params.length}
     `;
 
@@ -717,6 +868,10 @@ async function queryExerciseActivities(
           avgHeartRate: row.avg_heart_rate
             ? Math.round(parseFloat(String(row.avg_heart_rate)))
             : null,
+          hrSource:
+            row.hr_source === 'watch' || row.hr_source === 'headphones'
+              ? row.hr_source
+              : null,
           floorsClimbed: positiveOrNull(row.floors_climbed, 0),
           elevationGainMeters: positiveOrNull(row.elevation_gain_meters, 1),
           avgCadence: positiveOrNull(row.avg_cadence, 0),
@@ -808,6 +963,7 @@ async function getPersonalRecordMatrix(
         AND ee.distance >= $2
         AND ee.duration_minutes > 0
         AND ee.exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql('ee')}
       ORDER BY ee.entry_date DESC
       LIMIT ${PR_MAX_ACTIVITIES}
     `;
@@ -874,8 +1030,8 @@ async function getPersonalRecordMatrix(
           MAX_SPEED_MPS[sportGroup],
         ])
       );
-      const gpsById = new Map<string, SplitSample[]>();
-      const seriesById = new Map<string, SplitSample[]>();
+      const gpsById = new Map<string, EffortSample[]>();
+      const seriesById = new Map<string, EffortSample[]>();
       if (batch.some(({ row }) => row.has_gps_track === true)) {
         const gpsResult = await client.query(
           `SELECT exercise_entry_id, points
@@ -885,11 +1041,11 @@ async function getPersonalRecordMatrix(
         );
         for (const track of gpsResult.rows as SqlRow[]) {
           const id = String(track.exercise_entry_id);
-          const samples = samplesFromGpsPoints(
+          const samples = effortSamplesFromGpsTrack(
             track.points as GpsTrackPoint[],
             speedCeilingById.get(id)
           );
-          if (samples) gpsById.set(id, samples);
+          if (hasDistance(samples)) gpsById.set(id, samples);
         }
       }
       // An indoor run has a distance series instead of a track. It is read for
@@ -903,10 +1059,12 @@ async function getPersonalRecordMatrix(
           [ids]
         );
         for (const row of seriesResult.rows as SqlRow[]) {
-          const samples = samplesFromDistanceSeries(
+          const samples = effortSamplesFromDistanceSeries(
             row.points as [number, number][]
           );
-          if (samples) seriesById.set(String(row.exercise_entry_id), samples);
+          if (hasDistance(samples)) {
+            seriesById.set(String(row.exercise_entry_id), samples);
+          }
         }
       }
       for (const id of ids) {
@@ -923,8 +1081,8 @@ async function getPersonalRecordMatrix(
         )) {
           const meters = standardKm * 1000;
           splits[stdKey] =
-            (gps ? bestSplitSeconds(gps, meters, ceiling) : null) ??
-            (series ? bestSplitSeconds(series, meters, ceiling) : null);
+            (gps ? recordSeconds(gps, meters, ceiling) : null) ??
+            (series ? recordSeconds(series, meters, ceiling) : null);
         }
         splitsById.set(id, splits);
         const cacheKey = cacheKeys.get(id);
@@ -1059,6 +1217,7 @@ async function getPersonalRecordMatrix(
           LIMIT 1
         ) d ON TRUE
         WHERE ee.user_id = $1 AND ee.distance > 0.5 AND ee.duration_minutes > 0
+          AND NOT ${mobilityPredicateSql('ee')}
           AND ee.exercise_name != 'Active Calories'
         ORDER BY ee.distance DESC, ee.duration_minutes ASC
         LIMIT ${BEST_EFFORT_MAX_ACTIVITIES}
@@ -1138,7 +1297,10 @@ async function getPersonalRecordMatrix(
         JOIN public.exercise_entries e ON s.exercise_entry_id = e.id
         ${bodyWeightJoinSql('e')}
         LEFT JOIN public.exercise_preset_entries epe ON epe.id = e.exercise_preset_entry_id
-        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0 AND s.reps > 0
+        WHERE e.user_id = $1 AND (${setLoadSql('e', 's')}) > 0
+          -- Same rep limit as epleyOneRepMaxKg: a longer set has no estimate.
+          AND s.reps BETWEEN 1 AND ${ONE_REP_MAX_MAX_REPS}
+          AND NOT ${supersededSetsSql('e')}
           -- Sets done inside interval/WOD sessions aren't comparable strength
           -- efforts; ad-hoc entries (no session) count as standard.
           AND COALESCE(epe.workout_format, 'standard') = 'standard'
@@ -1181,6 +1343,14 @@ async function getMatchedCourses(
   unitSystem: 'metric' | 'imperial' = 'metric'
 ): Promise<MatchedCoursesResponse> {
   const client = await getClient(targetUserId);
+  // What counts as a course activity, and so which linked copy can stand for
+  // the other: one without a duration must not hide the one that has it.
+  const eligibleSql = (alias: string) =>
+    `${alias}.distance > 0.5 AND ${alias}.duration_minutes > 0
+        AND ${alias}.exercise_name != 'Active Calories'
+        AND NOT ${mobilityPredicateSql(alias)}`;
+  const courseActivitySql = `${eligibleSql('exercise_entries')}
+        AND NOT ${coveredByLinkedSyncSql('exercise_entries', 'distance', eligibleSql)}`;
   try {
     const coursesSql = `
       SELECT 
@@ -1190,10 +1360,8 @@ async function getMatchedCourses(
         COUNT(id) as activity_count,
         AVG(distance) as avg_distance_km
       FROM public.exercise_entries
-      WHERE user_id = $1 
-        AND distance > 0.5 
-        AND duration_minutes > 0
-        AND exercise_name != 'Active Calories'
+      WHERE user_id = $1
+        AND ${courseActivitySql}
       GROUP BY LOWER(exercise_name), exercise_name, category
       HAVING COUNT(id) >= 2
       ORDER BY activity_count DESC
@@ -1214,6 +1382,7 @@ async function getMatchedCourses(
         SELECT id, exercise_name, entry_date, duration_minutes, distance, avg_heart_rate
         FROM public.exercise_entries
         WHERE user_id = $1 AND LOWER(exercise_name) = $2
+          AND ${courseActivitySql}
         ORDER BY entry_date DESC
         LIMIT ${COURSE_MAX_ACTIVITIES}
       `;
@@ -1315,9 +1484,327 @@ async function getMatchedCourses(
   }
 }
 
+/** Runs read per query, so a long history never loads every track at once. */
+const BEST_EFFORT_BATCH = 25;
+/** Runs searched per request; a longer history is flagged as truncated. */
+const BEST_EFFORT_MAX_RUNS = 1000;
+/** The shortest best-effort distance is 1 km; a little slack for rounded totals. */
+const BEST_EFFORT_MIN_ENTRY_KM = 0.9;
+
+/**
+ * Each run's efforts, remembered per run. Walking a track costs a read of the
+ * whole stored route, and the clients ask on every visit to the Cardio view, so
+ * a run is measured once and reused until its track changes: the key carries
+ * the run id and the track's last update and size. A value is the run's
+ * efforts, or null when it has none. In memory and bounded, oldest evicted
+ * first; a restart just recomputes.
+ */
+const BEST_EFFORT_CACHE_MAX_ENTRIES = 5000;
+const bestEffortCache = new Map<string, BestEffort[] | null>();
+
+function rememberBestEfforts(key: string, efforts: BestEffort[] | null): void {
+  if (bestEffortCache.size >= BEST_EFFORT_CACHE_MAX_ENTRIES) {
+    const oldest = bestEffortCache.keys().next().value;
+    if (oldest !== undefined) bestEffortCache.delete(oldest);
+  }
+  bestEffortCache.set(key, efforts);
+}
+
+/**
+ * The fastest stretch of 1 km, 1 mile, 5 km, 10 km and a half marathon found
+ * inside any of the person's runs, newest runs first. Computed on request from
+ * the stored GPS tracks (or the distance series of a run with no route), so it
+ * needs no table of its own and always reflects an edited or deleted run.
+ */
+async function getBestEfforts(
+  targetUserId: string
+): Promise<BestEffortsResponse> {
+  const client = await getClient(targetUserId);
+  try {
+    const best = new Map<string, BestEffortBoardItem>();
+    let runsAnalyzed = 0;
+    let truncated = false;
+
+    batches: for (let offset = 0; ; offset += BEST_EFFORT_BATCH) {
+      const entries = await client.query(
+        `SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
+                d.provider_name, d.detail_data,
+                x.source_id AS exercise_source_id,
+                (SELECT g.updated_at::text || ':' || pg_column_size(g.points)
+                   FROM public.exercise_entry_gps_points g
+                  WHERE g.exercise_entry_id = ee.id) AS track_version
+         FROM public.exercise_entries ee
+         LEFT JOIN public.exercises x ON x.id = ee.exercise_id
+         LEFT JOIN LATERAL (
+           SELECT provider_name, detail_data
+           FROM public.exercise_entry_activity_details
+           WHERE exercise_entry_id = ee.id
+           ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+           LIMIT 1
+         ) d ON TRUE
+         WHERE ee.user_id = $1
+           AND ee.distance >= $2
+           AND ee.exercise_name != 'Active Calories'
+           AND NOT ${mobilityPredicateSql('ee')}
+           AND EXISTS (SELECT 1 FROM public.exercise_entry_gps_points g
+                       WHERE g.exercise_entry_id = ee.id)
+         ORDER BY ee.entry_date DESC, ee.id
+         LIMIT $3 OFFSET $4`,
+        [targetUserId, BEST_EFFORT_MIN_ENTRY_KM, BEST_EFFORT_BATCH, offset]
+      );
+      const rows = entries.rows as (PrCandidateRow & {
+        entry_date: Date | string;
+        track_version: string | null;
+      })[];
+      if (rows.length === 0) break;
+
+      const runs = rows.filter(
+        (row) =>
+          toPrSportGroup(
+            classifyActivitySport({
+              exerciseName: row.exercise_name,
+              category: row.category,
+              notes: row.notes,
+              providerName: row.provider_name,
+              detailData: row.detail_data,
+              exerciseSourceId: row.exercise_source_id,
+            }).sport
+          ) === 'run'
+      );
+
+      if (runs.length > 0) {
+        const cacheKeyOf = (row: (typeof runs)[number]): string | null =>
+          row.track_version ? `${row.id}:${row.track_version}` : null;
+        // Only runs not measured since their track last changed are read.
+        const missing = runs.filter((row) => {
+          const key = cacheKeyOf(row);
+          return key === null || !bestEffortCache.has(key);
+        });
+        const ids = missing.map((row) => row.id);
+        const gps =
+          ids.length > 0
+            ? await client.query(
+                `SELECT exercise_entry_id, points
+                 FROM public.exercise_entry_gps_points
+                 WHERE exercise_entry_id = ANY($1::uuid[])`,
+                [ids]
+              )
+            : { rows: [] };
+        const gpsById = new Map<string, ExerciseEntryGpsPoints['points']>();
+        for (const row of gps.rows as SqlRow[]) {
+          gpsById.set(
+            String(row.exercise_entry_id),
+            row.points as ExerciseEntryGpsPoints['points']
+          );
+        }
+        for (const run of runs) {
+          // The limit holds inside a batch: a run past it is left out, flagged.
+          if (runsAnalyzed >= BEST_EFFORT_MAX_RUNS) {
+            truncated = true;
+            break batches;
+          }
+          const cacheKey = cacheKeyOf(run);
+          let efforts: BestEffort[] | null;
+          if (cacheKey !== null && bestEffortCache.has(cacheKey)) {
+            efforts = bestEffortCache.get(cacheKey) ?? null;
+          } else {
+            const track = gpsById.get(String(run.id));
+            // Only a GPS track: an indoor run's distance series is a pedometer
+            // estimate stamped on arrival, which reads faster than the run was.
+            // A stretch faster than a runner can go is a jump in the recorded
+            // distance (a watch's own figure is trusted as recorded), so it
+            // sets no effort (#3468).
+            efforts = track?.length
+              ? (bestEffortsFromSamples(
+                  effortSamplesFromGpsTrack(track),
+                  GPS_EFFORT_OPTIONS
+                )?.filter(
+                  (effort) =>
+                    !aboveSpeedCeiling(
+                      effort.distanceMeters,
+                      effort.seconds,
+                      MAX_SPEED_MPS.run
+                    )
+                ) ?? null)
+              : null;
+            if (cacheKey !== null) rememberBestEfforts(cacheKey, efforts);
+          }
+          if (!efforts) continue;
+          runsAnalyzed++;
+          const achievedAt =
+            run.entry_date instanceof Date
+              ? toDayString(run.entry_date)
+              : String(run.entry_date);
+          for (const effort of efforts) {
+            best.set(
+              effort.id,
+              fasterEffort(best.get(effort.id), {
+                id: effort.id,
+                distanceMeters: effort.distanceMeters,
+                seconds: effort.seconds,
+                activityId: String(run.id),
+                activityName: run.exercise_name || 'Run',
+                achievedAt,
+                startMeters: effort.startMeters,
+                endMeters: effort.endMeters,
+              })
+            );
+          }
+        }
+      }
+      if (rows.length < BEST_EFFORT_BATCH) break;
+    }
+
+    const efforts = [...best.values()].sort(
+      (a, b) => BEST_EFFORT_METERS[a.id] - BEST_EFFORT_METERS[b.id]
+    );
+    return { efforts, runsAnalyzed, truncated };
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Best average power for each power-curve duration, over the person's rides
+ * with power in their stored track: within the last `days` days and over every
+ * ride read. Rides are recognised by sport (`classifyActivitySport`), not a
+ * column. Each ride's curve is worked out once per track revision and cached.
+ */
+async function getPowerCurve(
+  targetUserId: string,
+  days = 90
+): Promise<PowerCurveResponse> {
+  const timezone = await loadUserTimezone(targetUserId);
+  const today = todayInZone(timezone);
+  const recentStart = addDays(today, -(days - 1));
+  const durations = [...POWER_CURVE_DURATIONS];
+  const client = await getClient(targetUserId);
+  try {
+    const result = await client.query(
+      `SELECT ee.id, ee.exercise_name, ee.category, ee.notes, ee.entry_date,
+              d.provider_name, d.detail_data,
+              x.source_id AS exercise_source_id,
+              g.updated_at::text || ':' || pg_column_size(g.points) AS track_version
+       FROM public.exercise_entries ee
+       JOIN public.exercise_entry_gps_points g ON g.exercise_entry_id = ee.id
+       LEFT JOIN public.exercises x ON x.id = ee.exercise_id
+       LEFT JOIN LATERAL (
+         SELECT provider_name, detail_data
+         FROM public.exercise_entry_activity_details
+         WHERE exercise_entry_id = ee.id
+         ORDER BY CASE WHEN detail_type LIKE '%activity_data%' THEN 0 ELSE 1 END
+         LIMIT 1
+       ) d ON TRUE
+       WHERE ee.user_id = $1
+         AND pg_column_size(g.points) > ${EMPTY_JSONB_ARRAY_MAX_BYTES}
+       ORDER BY ee.entry_date DESC
+       LIMIT ${POWER_CURVE_MAX_RIDES}`,
+      [targetUserId]
+    );
+
+    const rides = (result.rows as PrCandidateRow[]).filter(
+      (row) =>
+        classifyActivitySport({
+          exerciseName: row.exercise_name,
+          category: row.category,
+          notes: row.notes,
+          providerName: row.provider_name,
+          detailData: row.detail_data,
+          exerciseSourceId: row.exercise_source_id,
+        }).sport === 'cycling'
+    );
+
+    const curves = new Map<string, (number | null)[] | null>();
+    const misses: PrCandidateRow[] = [];
+    for (const row of rides) {
+      const key = `${row.id}:${row.track_version ?? ''}`;
+      const cached = row.track_version ? powerCurveCache.get(key) : undefined;
+      if (cached !== undefined) curves.set(String(row.id), cached);
+      else misses.push(row);
+    }
+    for (let i = 0; i < misses.length; i += TRACK_BATCH_SIZE) {
+      const batch = misses.slice(i, i + TRACK_BATCH_SIZE);
+      const tracks = await client.query(
+        `SELECT exercise_entry_id, points,
+                updated_at::text || ':' || pg_column_size(points) AS track_version
+         FROM public.exercise_entry_gps_points
+         WHERE exercise_entry_id = ANY($1::uuid[])`,
+        [batch.map((row) => String(row.id))]
+      );
+      // The revision is read in the same statement as the points, so a curve
+      // is only ever cached under the revision it was worked out from.
+      const tracksById = new Map(
+        (tracks.rows as SqlRow[]).map((track) => [
+          String(track.exercise_entry_id),
+          {
+            points: Array.isArray(track.points)
+              ? (track.points as GpsTrackPoint[])
+              : [],
+            version: track.track_version ? String(track.track_version) : null,
+          },
+        ])
+      );
+      for (const row of batch) {
+        const id = String(row.id);
+        const track = tracksById.get(id);
+        const curve = powerCurve(track?.points ?? [], durations);
+        const value = curve.some((watts) => watts !== null) ? curve : null;
+        curves.set(id, value);
+        if (track?.version) {
+          rememberPowerCurve(`${id}:${track.version}`, value);
+        }
+      }
+    }
+
+    const recent: (PowerCurveBest | null)[] = durations.map(() => null);
+    const allTime: (PowerCurveBest | null)[] = durations.map(() => null);
+    let recentRides = 0;
+    let totalRides = 0;
+    for (const row of rides) {
+      const curve = curves.get(String(row.id));
+      if (!curve) continue;
+      const entryDate =
+        row.entry_date instanceof Date
+          ? toDayString(row.entry_date)
+          : String(row.entry_date).slice(0, 10);
+      // The recent window ends today: a ride stored with a later date does not
+      // count toward it (or set a best) before that day arrives.
+      const isRecent = entryDate >= recentStart && entryDate <= today;
+      totalRides++;
+      if (isRecent) recentRides++;
+      curve.forEach((watts, i) => {
+        if (watts === null) return;
+        const best: PowerCurveBest = {
+          watts,
+          activityId: String(row.id),
+          activityName: String(
+            row.exercise_name || activitySportLabel('cycling')
+          ),
+          entryDate,
+        };
+        if (!allTime[i] || watts > (allTime[i] as PowerCurveBest).watts) {
+          allTime[i] = best;
+        }
+        if (
+          isRecent &&
+          (!recent[i] || watts > (recent[i] as PowerCurveBest).watts)
+        ) {
+          recent[i] = best;
+        }
+      });
+    }
+
+    return { durations, days, recent, allTime, recentRides, totalRides };
+  } finally {
+    client.release();
+  }
+}
+
 export default {
+  getBestEfforts,
   getExerciseStatsSummary,
   queryExerciseActivities,
   getPersonalRecordMatrix,
   getMatchedCourses,
+  getPowerCurve,
 };

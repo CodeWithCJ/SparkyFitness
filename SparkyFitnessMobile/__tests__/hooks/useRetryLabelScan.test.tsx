@@ -1,4 +1,6 @@
+import { Platform } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
+import Toast from 'react-native-toast-message';
 
 import { useRetryLabelScan } from '../../src/hooks/useRetryLabelScan';
 import {
@@ -15,7 +17,16 @@ jest.mock('../../src/services/api/externalFoodSearchApi', () => ({
 let mockAvailable = true;
 jest.mock('../../src/services/onDeviceLabelScan', () => ({
   scanLabelOnDevice: jest.fn(),
-  isOnDeviceLabelScanAvailable: () => mockAvailable,
+}));
+jest.mock('../../src/hooks/useOnDeviceLabelScanStatus', () => ({
+  useOnDeviceLabelScanStatus: () => ({
+    status: mockAvailable ? 'available' : 'unavailable',
+    isAvailable: mockAvailable,
+    isChecking: false,
+    downloadProgress: null,
+    downloadModel: jest.fn(),
+    refresh: jest.fn(),
+  }),
 }));
 jest.mock('react-native-toast-message', () => ({
   __esModule: true,
@@ -43,10 +54,17 @@ const params = (source: 'device' | 'server') =>
   }) as never;
 
 describe('useRetryLabelScan', () => {
+  const originalPlatformOS = Platform.OS;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    Platform.OS = originalPlatformOS;
     mockAvailable = true;
     useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: true });
+  });
+
+  afterAll(() => {
+    Platform.OS = originalPlatformOS;
   });
 
   it('offers the server AI after the phone read the label', () => {
@@ -90,19 +108,24 @@ describe('useRetryLabelScan', () => {
       useRetryLabelScan(params('server'), navigation as never)
     );
     expect(unavailable.result.current.canRetry).toBe(false);
+    unavailable.unmount();
 
+    rememberLabelScan('b64', 'server');
     mockAvailable = true;
     useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: false });
     const off = renderHook(() =>
       useRetryLabelScan(params('server'), navigation as never)
     );
     expect(off.result.current.canRetry).toBe(false);
+    off.unmount();
 
+    rememberLabelScan('b64', 'server');
     useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: true });
     const on = renderHook(() =>
       useRetryLabelScan(params('server'), navigation as never)
     );
     expect(on.result.current.canRetry).toBe(true);
+    on.unmount();
   });
 
   it('keeps the form when the phone cannot read the label', async () => {
@@ -156,5 +179,25 @@ describe('useRetryLabelScan', () => {
     });
 
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it('uses device-neutral error copy on Android when on-device retry returns null', async () => {
+    Platform.OS = 'android';
+    rememberLabelScan('b64', 'server');
+    (scanLabelOnDevice as jest.Mock).mockResolvedValue(null);
+    const { result: hook } = renderHook(() =>
+      useRetryLabelScan(params('server'), navigation as never)
+    );
+
+    await act(async () => {
+      hook.current.retry();
+    });
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'error',
+        text2: 'This device could not read the label.',
+      })
+    );
   });
 });

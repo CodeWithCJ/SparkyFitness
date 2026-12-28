@@ -7,6 +7,8 @@ import RouteTileMap from './RouteTileMap';
 interface RouteMapProps {
   points: readonly Pick<GpsTrackPoint, 'lat' | 'lon'>[];
   accessibilityLabel: string;
+  /** A spot on the route to mark, such as the reading under a chart finger. */
+  highlight?: { lat: number; lon: number } | null;
 }
 
 /**

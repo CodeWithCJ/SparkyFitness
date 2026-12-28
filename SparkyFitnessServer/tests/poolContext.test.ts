@@ -8,7 +8,11 @@ import {
 } from '../db/poolManager.js';
 
 const { client, connect } = vi.hoisted(() => {
-  const client = { query: vi.fn(), release: vi.fn() };
+  const client = {
+    getTransactionStatus: () => 'I',
+    query: vi.fn(),
+    release: vi.fn(),
+  };
   return { client, connect: vi.fn().mockResolvedValue(client) };
 });
 vi.mock('pg', async (importOriginal) => {

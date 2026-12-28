@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Modal, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
@@ -204,6 +204,7 @@ export const BrushingTimerModal: React.FC<BrushingTimerModalProps> = ({
 
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible={visible}
       animationType="slide"
       transparent
@@ -232,7 +233,12 @@ export const BrushingTimerModal: React.FC<BrushingTimerModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        <View className="items-center justify-center my-auto">
+        {/* Scrolls in a short landscape window, so Start and Save stay reachable. */}
+        <ScrollView
+          className="flex-1"
+          contentContainerClassName="items-center justify-center flex-grow py-2"
+          showsVerticalScrollIndicator={false}
+        >
           <View
             className="items-center justify-center"
             style={{ width: RING_SIZE, height: RING_SIZE }}
@@ -277,7 +283,7 @@ export const BrushingTimerModal: React.FC<BrushingTimerModalProps> = ({
               />
             ))}
           </View>
-        </View>
+        </ScrollView>
 
         <View className="flex-row gap-3 mt-4">
           <TouchableOpacity

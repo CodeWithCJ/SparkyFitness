@@ -1,8 +1,26 @@
 # Swedish Food Agency (Livsmedelsverket)
 
-The Swedish Food Agency (*Livsmedelsverket*) publishes the authoritative Swedish Food Composition Database (*Livsmedelsdatabasen*). It contains nutritional values for approximately 2,600 foods and over 50 nutrients per item, reflecting typical foods consumed in Sweden.
+![The Add New Data Provider form with the Swedish Food Agency chosen](/screenshots/settings/providers/livsmedelsverket.png)
 
-SparkyFitness provides native support for Livsmedelsverket with both **live on-demand search** and **high-speed offline bulk catalog import**.
+Swedish food data: about 2,600 foods, with more than 50 nutrients each.
+
+**No account.** It is a global provider, so nothing needs setting up. Results appear in the food search under **Swedish Food Agency (Livsmedelsverket)**, in Swedish or in English.
+
+## Import the whole catalog
+
+The card is for admins, and it carries **Bulk Import / Sync**. The dialog is **Swedish Food Agency (Livsmedelsverket) Bulk Import**.
+
+| Control | What it does |
+| --- | --- |
+| Language | Svenska or English names and units |
+| Sync Mode | **Library foods only** (recommended) adds and updates library foods. **Library foods and refresh past diary entries** also recalculates logged entries |
+| Test Mode | Imports 10 foods, to check before the full run |
+| Start Import | Runs in batches, with progress on the card |
+| Purge Library Foods | Deletes the imported foods. Your diary entries stay |
+
+Every food is per 100 g of edible portion. It carries energy, protein, fat and fatty acids, carbohydrate, fibre, sugars, sodium, potassium, calcium, iron and vitamins A, C and D.
+
+*Contains information published by the Swedish Food Agency (Livsmedelsverket) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 
 ## Features
 
@@ -25,6 +43,8 @@ Once the provider is active, Swedish Food Agency results stream in automatically
 
 * **Web**: Appears under the **Swedish Food Agency (Livsmedelsverket)** section in the food search dialog, or when selecting the provider filter.
 * **Mobile**: Select **Swedish Food Agency** from the online provider filter on the food search screen.
+
+If it does not work, a search finds nothing. Then check the provider is on.
 
 ## Bulk Catalog Import
 
@@ -57,3 +77,5 @@ The Swedish Food Composition Database is published by the Swedish Food Agency (*
 * **Official Open Data Portal**: [Livsmedelsverket Food Composition Data](https://www.livsmedelsverket.se/en/about-us/open-data/food-composition-data/)
 * **Interactive Search Portal**: [Sök näringsinnehåll](https://soknaringsinnehall.livsmedelsverket.se/)
 * **Swagger API Specification**: [Livsmedelsverket Swagger Documentation](https://dataportal.livsmedelsverket.se/livsmedel/swagger/index.html)
+
+Next step: [External Providers](/features/settings/external-providers) to carry on from here.

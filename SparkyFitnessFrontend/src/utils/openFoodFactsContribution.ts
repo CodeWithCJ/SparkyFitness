@@ -1,3 +1,4 @@
+import { isGtinBarcode, normalizeBarcodeValue } from '@workspace/shared';
 import type { Food } from '@/types/food';
 
 type ContributionFood = Omit<Food, 'provider_type'> & {
@@ -15,8 +16,20 @@ export function isOpenFoodFactsContributionCandidate(
     (!food.provider_type ||
       food.provider_type.trim().toLowerCase() === 'custom') &&
     !food.provider_external_id &&
-    !food.provider_verified
+    !food.provider_verified &&
+    hasContributableBarcode(food.barcode)
   );
+}
+
+/**
+ * Open Food Facts only takes GTINs. A store label code (an Amazon FNSKU, for
+ * example) must never be offered; a food with no barcode is left to the dialog.
+ */
+export function hasContributableBarcode(
+  barcode: string | null | undefined
+): boolean {
+  const value = barcode?.trim();
+  return !value || isGtinBarcode(normalizeBarcodeValue(value));
 }
 
 /** Re-encode a newly selected photo; existing food image URLs are never reused. */

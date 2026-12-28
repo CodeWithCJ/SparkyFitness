@@ -1,44 +1,42 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useTranslation } from 'react-i18next';
-import Toast from 'react-native-toast-message';
-import {
-  copyFoodEntries,
-  type CopyFoodEntriesPayload,
-} from '../services/api/foodEntriesApi';
-import { invalidateFoodCache } from './invalidateFoodCache';
+import type { CopyFoodEntriesPayload } from '../services/api/foodEntriesApi';
+import { useMealCopy } from './useMealCopy';
 
 interface UseCopyFoodEntriesOptions {
   onSuccess?: (payload: CopyFoodEntriesPayload) => void;
+  onManySuccess?: (copiedDates: string[]) => void;
 }
 
 export function useCopyFoodEntries(options?: UseCopyFoodEntriesOptions) {
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-
-  const mutation = useMutation({
-    mutationFn: (payload: CopyFoodEntriesPayload) => copyFoodEntries(payload),
-    onSuccess: (_data, payload) => {
-      // Only the target day changes; the source day is left untouched.
-      invalidateFoodCache(queryClient, payload.targetDate);
-      Toast.show({
-        type: 'success',
-        text1: t('foodEntryCopy.success', { defaultValue: 'Meal copied' }),
-      });
-      options?.onSuccess?.(payload);
-    },
-    onError: () => {
-      Toast.show({
-        type: 'error',
-        text1: t('foodEntryCopy.failed', {
-          defaultValue: 'Failed to copy meal',
-        }),
-        text2: t('common.tryAgain', { defaultValue: 'Please try again.' }),
-      });
-    },
-  });
-
+  const { copy, isPending } = useMealCopy();
+  const copyMealToDays = (payloads: CopyFoodEntriesPayload[]) => {
+    const first = payloads[0];
+    if (!first) return;
+    const targetDates = payloads.map((p) => p.targetDate);
+    copy(
+      {
+        kind: 'meal',
+        sourceDate: first.sourceDate,
+        sourceMealTypeId: first.sourceMealType,
+        targetMealTypeId: first.targetMealType,
+        targetDates,
+        useCurrentTime: targetDates.length === 1 && !!first.useCurrentTime,
+      },
+      {
+        onSuccess: (request) => {
+          const dates =
+            request.kind === 'meal'
+              ? request.targetDates
+              : [request.targetDate];
+          if (payloads.length > 1 || dates.length > 1)
+            options?.onManySuccess?.(dates);
+          else options?.onSuccess?.(first);
+        },
+      }
+    );
+  };
   return {
-    copyMeal: mutation.mutate,
-    isPending: mutation.isPending,
+    copyMeal: (payload: CopyFoodEntriesPayload) => copyMealToDays([payload]),
+    copyMealToDays,
+    isPending,
   };
 }

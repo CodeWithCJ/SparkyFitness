@@ -1,4 +1,5 @@
 import externalProviderRepository from '../models/externalProviderRepository.js';
+import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { log } from '../config/logging.js';
 import {
   runOutsideAbortScope,
@@ -54,16 +55,30 @@ export function syncClaimTarget(
 export async function claimProviderSync(
   target: SyncClaimTarget
 ): Promise<ProviderSyncClaim | null> {
+  const claim = await tryClaimProviderSync(target);
+  return typeof claim === 'string' ? null : claim;
+}
+
+/** Why a claim was refused. */
+export type ProviderSyncRefusal = 'already_running' | 'recently_tried';
+
+async function tryClaimProviderSync(
+  target: SyncClaimTarget,
+  cooldownMinutes?: number
+): Promise<ProviderSyncClaim | ProviderSyncRefusal> {
   const claimedAt = new Date();
-  const { matched, claimedIds } =
+  const { matched, claimedIds, running } =
     await externalProviderRepository.claimProviderSyncRows(
       target,
       claimedAt,
-      SYNC_CLAIM_EXPIRY_MINUTES
+      SYNC_CLAIM_EXPIRY_MINUTES,
+      cooldownMinutes
     );
   if (claimedIds.length < matched) {
     await releaseProviderSync({ ids: claimedIds, claimedAt });
-    return null;
+    return cooldownMinutes !== undefined && !running
+      ? 'recently_tried'
+      : 'already_running';
   }
   return { ids: claimedIds, claimedAt };
 }
@@ -130,7 +145,43 @@ export async function startProviderSync<T>(
   sync: () => Promise<T>
 ): Promise<{ running: Promise<T> } | null> {
   const claim = await claimProviderSync(target);
-  if (!claim) return null;
+  return claim
+    ? runClaimedSync(claim, restoringLinks(target.userId, sync))
+    : null;
+}
+
+/**
+ * startProviderSync for an on-demand sync: also refused, in the same claim
+ * statement, while the account synced or was tried in the last
+ * `cooldownMinutes`, and says which of the two refused it.
+ */
+export async function startProviderSyncAfterCooldown<T>(
+  target: SyncClaimTarget,
+  cooldownMinutes: number,
+  sync: () => Promise<T>
+): Promise<{ running: Promise<T> } | ProviderSyncRefusal> {
+  const claim = await tryClaimProviderSync(target, cooldownMinutes);
+  return typeof claim === 'string'
+    ? claim
+    : runClaimedSync(claim, restoringLinks(target.userId, sync));
+}
+
+/** A finished sync may have brought back a workout that was linked before. */
+function restoringLinks<T>(
+  userId: string,
+  sync: () => Promise<T>
+): () => Promise<T> {
+  return async () => {
+    const result = await sync();
+    await restoreRememberedCalorieLinks(userId);
+    return result;
+  };
+}
+
+function runClaimedSync<T>(
+  claim: ProviderSyncClaim,
+  sync: () => Promise<T>
+): { running: Promise<T> } {
   const controller = new AbortController();
   const stop = (reason: ProviderSyncStopReason) => {
     if (!controller.signal.aborted) {

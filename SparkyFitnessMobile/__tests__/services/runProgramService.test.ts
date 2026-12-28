@@ -3,6 +3,7 @@ import { queryClient } from '../../src/hooks/queryClient';
 import { runProgramQueryKey } from '../../src/hooks/queryKeys';
 import {
   fetchRunProgram,
+  fetchRunProgramFromServer,
   markRunProgramWorkoutDone,
   realignRunProgram,
   saveRunProgram,
@@ -44,6 +45,10 @@ const mockedDone = jest.mocked(markRunProgramWorkoutDone);
 beforeEach(() => {
   jest.resetAllMocks();
   queryClient.clear();
+  // A change reads the server's copy; here that is the same stub.
+  jest
+    .mocked(fetchRunProgramFromServer)
+    .mockImplementation(() => fetchRunProgram());
 });
 
 test('has no program until the server has one', async () => {

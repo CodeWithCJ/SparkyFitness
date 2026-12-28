@@ -57,7 +57,12 @@ export function outsideWriteRequest<T>(work: () => T): T {
   return writeRequestStorage.exit(work);
 }
 
-/** The live database's oid at the last check; a restore swaps in a new one. */
+/**
+ * The live database's identity at the last check: its oid and its comment. A
+ * restore by swap brings a new oid; a restore in place keeps the oid and
+ * writes a new comment in the transaction that loads the backup
+ * (`restoreGenerationComment`).
+ */
 export function liveDatabaseId(): string | null {
   return cached?.databaseId ?? null;
 }
@@ -68,8 +73,9 @@ export function isWriteRequest(): boolean {
 
 /**
  * Whether the live database was replaced since this write request was
- * admitted: a swapped-in database is a different database (a new oid) under
- * the same name. Reads the last check, so call it after restoreInProgress().
+ * admitted: a swapped-in database has a new oid under the same name, and one
+ * restored in place a new comment (see liveDatabaseId). Reads the last check,
+ * so call it after restoreInProgress().
  */
 export function restoredSinceAdmitted(): boolean {
   const admission = writeRequestStorage.getStore();
@@ -101,7 +107,9 @@ export async function restoreInProgress(
   if (cached && now - cached.checkedAt < RESTORE_FENCE_MS) return cached.active;
   try {
     const { rows } = await (connection ?? getRawOwnerPool()).query(
-      `SELECT (SELECT oid::text FROM pg_database
+      `SELECT (SELECT oid::text || ':'
+                      || coalesce(shobj_description(oid, 'pg_database'), '')
+                 FROM pg_database
                 WHERE datname = current_database()) AS database_id,
               EXISTS (
          SELECT 1 FROM pg_locks l
@@ -204,6 +212,16 @@ export function markRestoreRunning(): () => void {
 
 export function isRestoreRunning(): boolean {
   return restoresRunning > 0;
+}
+
+/**
+ * The comment a restore in place gives the live database in the transaction
+ * that loads the backup, so the identity liveDatabaseId reads changes with
+ * the data, as a swap's new oid does. pg_dump leaves database comments out
+ * unless it dumps the CREATE DATABASE too, so a backup never brings one back.
+ */
+export function restoreGenerationComment(generation: string): string {
+  return `SparkyFitness restore ${generation}`;
 }
 
 export function resetRestoreCheckForTests() {

@@ -98,6 +98,25 @@ describe('attachLapsToExerciseEntry', () => {
     );
   });
 
+  it('locks the entry row before it looks for a GPS track', async () => {
+    await attachLapsToExerciseEntry(userId, 'actor-1', entryId, {
+      laps: [
+        {
+          lap_index: 1,
+          start_time: '2026-10-06T10:00:00.000Z',
+          end_time: '2026-10-06T10:05:00.000Z',
+        },
+      ],
+    });
+    const sql = client.query.mock.calls.map((call) => String(call[0]));
+    const lockAt = sql.findIndex((q) => q.includes('FOR NO KEY UPDATE'));
+    const trackAt = sql.findIndex((q) =>
+      q.includes('SELECT 1 FROM exercise_entry_gps_points')
+    );
+    expect(lockAt).toBeGreaterThan(0);
+    expect(lockAt).toBeLessThan(trackAt);
+  });
+
   it('refuses an entry that has a GPS track and writes nothing', async () => {
     client.query.mockImplementation(async (sql: string) =>
       String(sql).includes('exercise_entry_gps_points')

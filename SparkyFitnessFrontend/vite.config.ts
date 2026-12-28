@@ -1,14 +1,26 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import fs from 'fs';
 import path from 'path';
+import { poseAssets } from './vite-pose-assets';
 import { VitePWA } from 'vite-plugin-pwa';
 import { reactClickToComponent } from 'vite-plugin-react-click-to-component';
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const backendHost = process.env.VITE_BACKEND_HOST || 'localhost';
-  const target = `http://${backendHost}:3010`;
+  const backendPort = process.env.VITE_BACKEND_PORT || '3010';
+  const target = `http://${backendHost}:${backendPort}`;
+  const localesDir = path.resolve(__dirname, 'public/locales');
+  const availableLocales = fs.existsSync(localesDir)
+    ? fs
+        .readdirSync(localesDir)
+        .filter((dir) =>
+          fs.existsSync(path.join(localesDir, dir, 'translation.json'))
+        )
+        .sort()
+    : [];
   return {
     // react-grid-layout reads process.env["NODE_ENV"] at runtime, but the
     // browser has no `process`. Shim just the env object so it resolves in both
@@ -16,6 +28,7 @@ export default defineConfig(({ mode }) => {
     // code here uses import.meta.env, so nothing else is affected.
     define: {
       'process.env': JSON.stringify({ NODE_ENV: mode }),
+      __AVAILABLE_LOCALES__: JSON.stringify(availableLocales),
     },
     server: {
       host: '::',
@@ -55,6 +68,7 @@ export default defineConfig(({ mode }) => {
       // Option+Right Click any element in dev to open its source in your editor.
       // Self-guards to `command === 'serve'`, so it's a no-op in production builds.
       reactClickToComponent(),
+      poseAssets(),
       // Temporarily disabled for development to debug refresh issue
       // mode === "production" && VitePWA({...})
       mode === 'production' &&
@@ -80,6 +94,13 @@ export default defineConfig(({ mode }) => {
           },
           workbox: {
             maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
+            // Rep counting is large and rarely opened: fetched on demand.
+            globIgnores: [
+              '**/vendor-three*',
+              '**/vendor-pose*',
+              '**/poseWorker*',
+              'pose/**',
+            ],
             navigateFallback: '/index.html',
             navigateFallbackDenylist: [/^\/api/, /^\/uploads/], // Don't serve index.html for API or Uploads
           },
@@ -91,6 +112,9 @@ export default defineConfig(({ mode }) => {
           manualChunks(id) {
             if (id.includes('node_modules')) {
               // Large independent packages in their own chunks
+              // Loaded only when a movement guide is opened.
+              if (id.includes('/three/')) return 'vendor-three';
+              if (id.includes('@mediapipe')) return 'vendor-pose';
               if (id.includes('recharts')) return 'vendor-recharts';
               if (id.includes('@radix-ui')) return 'vendor-radix';
               if (

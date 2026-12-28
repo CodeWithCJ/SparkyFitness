@@ -7,22 +7,39 @@ import type {
   RecipeImportBrowseResponse,
 } from '../schemas/api/RecipeImport.api.zod.ts';
 import { NormalizedFoodSchema } from '../schemas/api/FoodLookup.api.zod.ts';
+import { FOOD_PROVIDER_REGISTRY } from '../constants/foodProviderTypes.ts';
 import { getConversionFactor } from './servingSizeConversions.ts';
 
 type Suggestions = RecipeImportSuggestionResponse['ingredients'];
 
 const CORE_NUTRIENTS = ['calories', 'protein', 'carbs', 'fat'] as const;
 
+export function isRecipeImportProviderType(
+  providerType: string | null | undefined
+): boolean {
+  if (!providerType) return false;
+  return Boolean(
+    FOOD_PROVIDER_REGISTRY[providerType as keyof typeof FOOD_PROVIDER_REGISTRY]
+      ?.supportsRecipeImport
+  );
+}
+
 /** One food-search response feeds both the food picker and recipe browser. */
-export function recipeImportBrowseFromFoodSearch(response: {
-  foods: readonly unknown[];
-  pagination: RecipeImportBrowseResponse['pagination'];
-}): RecipeImportBrowseResponse {
+export function recipeImportBrowseFromFoodSearch(
+  response: {
+    foods: readonly unknown[];
+    pagination: RecipeImportBrowseResponse['pagination'];
+  },
+  providerType?: string
+): RecipeImportBrowseResponse {
   return {
     items: response.foods.map((value) => {
       const food = NormalizedFoodSchema.parse(value);
-      if (food.provider_type !== 'mealie' || !food.provider_external_id)
-        throw new Error('Invalid Mealie recipe search result');
+      const validProvider = providerType
+        ? food.provider_type === providerType
+        : isRecipeImportProviderType(food.provider_type);
+      if (!validProvider || !food.provider_external_id)
+        throw new Error('Invalid recipe search result');
       return {
         id: food.id ?? null,
         slug: food.provider_external_id,

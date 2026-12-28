@@ -9,6 +9,7 @@ import {
   createFoodVariant,
   deleteFoodVariant,
   fetchFoodVariants,
+  setDefaultFoodVariant,
   updateFoodVariant,
 } from '../services/api/foodsApi';
 
@@ -65,10 +66,20 @@ export async function saveNamedFoodPortions(
       await createFoodVariant(row.payload);
     }
   }
-  for (const id of removedIdSet) {
+  const toDelete = [...removedIdSet].filter((id) => {
     const match = existing.find((variant) => variant.id === id);
-    if (match && parseNamedFoodPortion(match.serving_unit))
-      await deleteFoodVariant(id);
+    return !!(match && parseNamedFoodPortion(match.serving_unit));
+  });
+  if (toDelete.some((id) => existing.find((v) => v.id === id)?.is_default)) {
+    const current =
+      desired.length > 0 ? await fetchFoodVariants(foodId) : existing;
+    const fallback = current.find((variant) => !removedIdSet.has(variant.id));
+    if (fallback) {
+      await setDefaultFoodVariant(foodId, fallback.id);
+    }
+  }
+  for (const id of toDelete) {
+    await deleteFoodVariant(id);
   }
   const confirmed = await fetchFoodVariants(foodId);
   if (

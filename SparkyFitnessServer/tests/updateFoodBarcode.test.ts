@@ -48,6 +48,13 @@ describe('updateFood barcode handling', () => {
     expect(params[4]).toBe('0012345678905');
   });
 
+  it('does not pad a 12-character store label and stores it uppercase', async () => {
+    await updateFood(foodId, userId, { barcode: 'abcdef123456' });
+
+    const params = mockClient.query.mock.calls[0][1];
+    expect(params[4]).toBe('ABCDEF123456');
+  });
+
   it('passes through a 13-digit EAN-13 barcode unchanged', async () => {
     await updateFood(foodId, userId, { barcode: '3017620422003' });
 

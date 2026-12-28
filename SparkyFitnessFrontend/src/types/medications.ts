@@ -5,6 +5,7 @@
 import type {
   FoodVariantNutrientField,
   MedicationWithMeal,
+  CreateScheduleInput,
 } from '@workspace/shared';
 
 /**
@@ -39,13 +40,22 @@ export interface Medication {
   nutrients: MedicationNutrients;
   notes: string | null;
   source: string;
+  /** Set when the row came from a health store (Apple Health); the sync key. */
+  source_id?: string | null;
   prescriber?: string | null;
   pharmacy?: string | null;
   rx_number?: string | null;
   custom_fields: Record<string, unknown>;
   created_at: string;
   updated_at: string;
-  schedules?: MedicationSchedule[];
+  schedules?: MedicationSchedule[] | CreateScheduleInput[];
+  /** Stock (#4413); see the shared Medication contract. */
+  stock_quantity?: number | null;
+  stock_counted_at?: string | null;
+  stock_units_per_dose?: number | null;
+  low_stock_threshold?: number | null;
+  low_stock_days?: number | null;
+  stock_remaining?: number | null;
 }
 
 export interface MedicationSchedule {
@@ -100,6 +110,9 @@ export interface MedicationEntry {
   med_name_snapshot: string | null;
   dose_amount_snapshot: number | null;
   dose_unit_snapshot: string | null;
+  /** Strength of one unit when the dose was logged. Absent from an older server. */
+  strength_value_snapshot?: number | null;
+  strength_unit_snapshot?: string | null;
   notes: string | null;
   source: string;
   custom_fields: Record<string, unknown>;

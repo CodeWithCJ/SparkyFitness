@@ -150,6 +150,25 @@ export const hypnogramStageStartMs = (
  * Maps Polar exercise types/names to SparkyFitness exercise entries.
  */
 
+/**
+ * The source_ids the exercise entries of these Polar exercises are stored
+ * under (the Polar exercise id), for the range delete to keep. An exercise
+ * without an id has no source_id and keeps the old delete-and-recreate.
+ */
+export function polarExerciseSourceIds(exerciseList: unknown[]): string[] {
+  const ids: string[] = [];
+  for (const exercise of exerciseList) {
+    const exerciseId: unknown = getVal(exercise, 'id');
+    if (
+      (typeof exerciseId === 'string' && exerciseId.length > 0) ||
+      typeof exerciseId === 'number'
+    ) {
+      ids.push(String(exerciseId));
+    }
+  }
+  return ids;
+}
+
 async function processPolarExercises(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
@@ -166,7 +185,11 @@ async function processPolarExercises(
     log('info', `No Polar exercise data to process for user ${userId}.`);
     return;
   }
-  // First, delete existing Polar exercise entries for the dates covered to avoid duplicates
+  // First, clear the Polar entries of the dates covered that this sync will
+  // not write again (workouts removed in Polar Flow). Workouts sent again are
+  // kept and updated in place by their source_id, so what the person edited on
+  // them (manual_fields, such as their own note) survives the sync (#3467).
+  const keepSourceIds = polarExerciseSourceIds(exerciseList);
   const processedDates = new Set();
   for (const exercise of exerciseList) {
     const startTime = getVal(exercise, 'start-time');
@@ -177,7 +200,9 @@ async function processPolarExercises(
         userId,
         entryDate,
         entryDate,
-        'Polar'
+        'Polar',
+        undefined,
+        keepSourceIds
       );
       processedDates.add(entryDate);
     }
@@ -274,7 +299,8 @@ async function processPolarExercises(
         'Polar'
       );
       if (newEntry && newEntry.id) {
-        await activityDetailsRepository.createActivityDetail(userId, {
+        // Replaced, not added: a re-sent workout keeps its entry.
+        await activityDetailsRepository.replaceActivityDetail(userId, {
           exercise_entry_id: newEntry.id,
           provider_name: 'Polar',
           detail_type: 'full_activity_data',
@@ -327,7 +353,8 @@ async function processPolarPhysicalInfo(
         userId,
         createdByUserId,
         entryDate,
-        measurementsToUpsert
+        measurementsToUpsert,
+        'Polar'
       );
       log(
         'info',
@@ -470,7 +497,8 @@ async function processPolarActivity(
         userId,
         createdByUserId,
         steps,
-        entryDate
+        entryDate,
+        'Polar'
       );
     }
 
@@ -699,12 +727,14 @@ async function processPolarSleep(
         for (let i = 0; i < sortedStages.length; i++) {
           const current = sortedStages[i];
           const stageCode = current.value;
-          let stageType = 'light';
+          // 5 (unrecognised) and any other code is sleep nobody staged, never
+          // light (#4126).
+          let stageType = 'asleep';
           if (stageCode === 0) stageType = 'awake';
           else if (stageCode === 1) stageType = 'rem';
+          else if (stageCode === 2 || stageCode === 3) stageType = 'light';
           else if (stageCode === 4) stageType = 'deep';
           else if (stageCode === 6) stageType = 'awake'; // 6 is short interruption
-          // Note: Stage 5 (Unknown) falls through to "light" sleep per review suggestion
           // Keys carry minute precision while bedtime carries seconds, so the
           // first stage may read a few seconds early; the session starts at
           // bedtime.
@@ -1006,11 +1036,23 @@ async function processPolarCardioLoad(
     const entryDate = getVal(entry, 'date');
     if (!entryDate) continue;
 
+    const status =
+      getVal(entry, 'cardio-load-status') ??
+      getVal(entry, 'cardio_load_status');
+    if (status === 'LOAD_STATUS_NOT_AVAILABLE') continue;
+
     const strain = toFiniteNumber(getVal(entry, 'strain'));
-    const tolerance = toFiniteNumber(getVal(entry, 'tolerance'));
-    const cardioLoadRatio = toFiniteNumber(
+    const rawTolerance = toFiniteNumber(getVal(entry, 'tolerance'));
+    const rawCardioLoadRatio = toFiniteNumber(
       getVal(entry, 'cardio-load-ratio') ?? getVal(entry, 'cardio_load_ratio')
     );
+    // Polar uses -1 as a sentinel for unavailable tolerance or ratio.
+    const tolerance =
+      rawTolerance !== null && rawTolerance >= 0 ? rawTolerance : null;
+    const cardioLoadRatio =
+      rawCardioLoadRatio !== null && rawCardioLoadRatio >= 0
+        ? rawCardioLoadRatio
+        : null;
 
     if (strain !== null || tolerance !== null || cardioLoadRatio !== null) {
       await genericHealthRepository.upsertDailyHealthMetrics(

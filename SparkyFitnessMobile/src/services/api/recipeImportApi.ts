@@ -8,24 +8,30 @@ import type {
   RecipeImportSource,
   RecipeImportSyncResponse,
   RecipeImportSyncPreview,
+  RecipeSourceRequest,
+  ImportedRecipe,
+  RecipeSourceErrorCode,
 } from '@workspace/shared';
 import {
   recipeImportSavedMappingsResponseSchema,
   recipeImportForgetMappingResponseSchema,
   recipeImportBrowseFromFoodSearch,
+  isRecipeSourceErrorCode,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 import { ApiError, getApiErrorMessage } from './errors';
 import type { FoodItem } from '../../types/foods';
 import type { ServerConfig } from '../storage';
 import { searchNormalizedExternalFoods } from './externalFoodSearchApi';
+import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 
 const root = '/api/v2/recipe-imports';
 async function request<T>(
   endpoint: string,
   body?: unknown,
   serverConfig?: ServerConfig,
-  method?: 'DELETE'
+  method?: 'DELETE',
+  timeoutMs?: number
 ): Promise<T> {
   try {
     return await apiFetch<T>({
@@ -35,6 +41,7 @@ async function request<T>(
       ...(serverConfig ? { serverConfig } : {}),
       ...(body === undefined ? {} : { method: 'POST', body }),
       ...(method ? { method } : {}),
+      ...(timeoutMs ? { timeoutMs } : {}),
     });
   } catch (error) {
     const message = getApiErrorMessage(error);
@@ -50,7 +57,7 @@ export const listRecipeMappings = async (
 ) =>
   recipeImportSavedMappingsResponseSchema.parse(
     await request(
-      `/mealie/${encodeURIComponent(providerId)}/mappings?${new URLSearchParams({ page: String(page) })}`,
+      `/${encodeURIComponent(providerId)}/mappings?${new URLSearchParams({ page: String(page) })}`,
       undefined,
       serverConfig
     )
@@ -62,7 +69,7 @@ export const forgetRecipeMapping = async (
 ) =>
   recipeImportForgetMappingResponseSchema.parse(
     await request(
-      `/mealie/${encodeURIComponent(providerId)}/mappings/${encodeURIComponent(mappingId)}`,
+      `/${encodeURIComponent(providerId)}/mappings/${encodeURIComponent(mappingId)}`,
       undefined,
       serverConfig,
       'DELETE'
@@ -71,17 +78,19 @@ export const forgetRecipeMapping = async (
 export const browseRecipes = async (
   providerId: string,
   search: string,
-  page: number
+  page: number,
+  providerType = 'mealie'
 ) =>
   recipeImportBrowseFromFoodSearch(
-    await searchNormalizedExternalFoods('mealie', search, page, providerId)
+    await searchNormalizedExternalFoods(providerType, search, page, providerId),
+    providerType
   );
 export const previewRecipe = (payload: RecipeImportPreviewRequest) =>
-  request<RecipeImportPreview>('/mealie/preview', payload);
+  request<RecipeImportPreview>('/preview', payload);
 export const suggestRecipe = (payload: RecipeImportSuggestionRequest) =>
-  request<RecipeImportSuggestionResponse>('/mealie/suggest', payload);
+  request<RecipeImportSuggestionResponse>('/suggest', payload);
 export const saveRecipe = (payload: RecipeImportSaveRequest) =>
-  request<RecipeImportSaveResponse>('/mealie/save', payload);
+  request<RecipeImportSaveResponse>('/save', payload);
 export const syncRecipeNutrition = (
   mealId: string,
   serverConfig?: ServerConfig,
@@ -119,3 +128,30 @@ export const fetchRecipeFood = (foodId: string) =>
     serviceName: 'Foods API',
     operation: 'fetch selected recipe food',
   });
+
+/** Reads a recipe from a web link, pasted text or a photo; nothing is saved. */
+export const readRecipeSource = (payload: RecipeSourceRequest) =>
+  request<ImportedRecipe>(
+    '/source',
+    payload,
+    undefined,
+    undefined,
+    AI_TIMEOUT_MS
+  );
+
+/** The server's reason a recipe could not be read, when it gave one. */
+export function recipeSourceErrorCode(
+  error: unknown
+): RecipeSourceErrorCode | null {
+  if (!(error instanceof ApiError) || !error.body) return null;
+  try {
+    const parsed: unknown = JSON.parse(error.body);
+    const code =
+      parsed && typeof parsed === 'object'
+        ? (parsed as { code?: unknown }).code
+        : undefined;
+    return isRecipeSourceErrorCode(code) ? code : null;
+  } catch {
+    return null;
+  }
+}

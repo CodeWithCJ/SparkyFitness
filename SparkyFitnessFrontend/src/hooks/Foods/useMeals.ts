@@ -117,10 +117,11 @@ export const useDeleteMealMutation = () => {
       invalidateMeal();
     },
     meta: {
-      errorMessage: t(
-        'mealManagement.failedToDeleteMeal',
-        'Failed to delete meal.'
-      ),
+      errorMessage: (err: unknown) =>
+        t('mealManagement.failedToDeleteMeal', {
+          errorMessage: err instanceof Error ? err.message : String(err),
+          defaultValue: 'Failed to delete meal: {{errorMessage}}',
+        }),
       successMessage: t(
         'mealManagement.mealDeletedSuccessfully',
         'Meal deleted successfully.'

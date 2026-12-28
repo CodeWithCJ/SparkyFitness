@@ -1,13 +1,39 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { captureArFoodPhoto } from '../../modules/ar-food-camera';
 import * as ImagePicker from 'expo-image-picker';
 import FoodPhotoImproveScreen from '../../src/screens/FoodPhotoImproveScreen';
 import type { ActionSheetRef as MockActionSheetRef } from '../../src/components/ActionSheet';
 import { useEstimateFoodPhoto } from '../../src/hooks/useEstimateFoodPhoto';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 
+let mockArSupported = false;
+let mockArEnabled = true;
+jest.mock('../../src/services/arScalePreference', () => ({
+  isArScaleEnabled: async () => mockArEnabled,
+}));
+jest.mock('../../modules/ar-food-camera', () => ({
+  ...jest.requireActual('../../modules/ar-food-camera'),
+  isArScaleSupported: () => mockArSupported,
+  captureArFoodPhoto: jest.fn(async () => ({
+    imageUri: 'file:///ar.jpg',
+    scaleMetadata: {
+      planeDetected: true,
+      cameraDistanceCm: 30,
+      frameWidthCm: 20,
+      frameHeightCm: 37,
+      tiltDegrees: 3,
+    },
+  })),
+}));
+
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('../../src/hooks/useEstimateFoodPhoto', () => ({
   useEstimateFoodPhoto: jest.fn(),
 }));
@@ -288,42 +314,56 @@ describe('FoodPhotoImproveScreen', () => {
 
     it('PL: 1 zdjęcie (one)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 1 })).toBe(
-        'zdjęcie'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_one', { count: 1 })
       );
     });
 
     it('PL: 2 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 2 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 2 })
       );
     });
 
     it('PL: 3 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 3 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 3 })
       );
     });
 
     it('PL: 5 zdjęć (many)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 5 })).toBe(
-        'zdjęć'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_many', { count: 5 })
       );
     });
 
     it('PL: 12 zdjęć (many)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 12 })).toBe(
-        'zdjęć'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_many', { count: 12 })
       );
     });
 
     it('PL: 22 zdjęcia (few)', () => {
       expect(i18n.t('foodPhotoImprove.subjectLabel', { count: 22 })).toBe(
-        'zdjęcia'
+        catalogText('pl', 'foodPhotoImprove.subjectLabel_few', { count: 22 })
       );
     });
   });
 
   describe('add another image', () => {
+    const originalPlatformOS = Platform.OS;
+    beforeEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: 'android',
+        configurable: true,
+      });
+    });
+    afterEach(() => {
+      Object.defineProperty(Platform, 'OS', {
+        value: originalPlatformOS,
+        configurable: true,
+      });
+    });
+
     const mockLibrary = ImagePicker.launchImageLibraryAsync as jest.Mock;
     const mockCamera = ImagePicker.launchCameraAsync as jest.Mock;
     const mockCameraPermission =
@@ -341,6 +381,105 @@ describe('FoodPhotoImproveScreen', () => {
       await waitFor(() => expect(mockMutate).toHaveBeenCalledTimes(1));
       return mockMutate.mock.calls[0][0].images;
     };
+
+    it('uses the standard camera while the AR scale is off', async () => {
+      mockArSupported = true;
+      mockArEnabled = false;
+      try {
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        mockCamera.mockResolvedValueOnce({ canceled: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+        await waitFor(() => expect(mockCamera).toHaveBeenCalledTimes(1));
+        expect(screen.queryByText('Frame the whole meal')).toBeNull();
+      } finally {
+        mockArSupported = false;
+        mockArEnabled = true;
+      }
+    });
+
+    it('does not add a photo still being captured when the camera is closed', async () => {
+      mockArSupported = true;
+      try {
+        let finish: (value: unknown) => void = () => {};
+        jest.mocked(captureArFoodPhoto).mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve as (value: unknown) => void;
+            })
+        );
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+
+        fireEvent.press(screen.getByLabelText('Take meal photo'));
+        // The camera's own button is rendered after the screen's.
+        fireEvent.press(screen.getAllByLabelText('Cancel').at(-1)!);
+        await act(async () =>
+          finish({ imageUri: 'file:///late.jpg', scaleMetadata: null })
+        );
+        expect(await sentImages(screen)).toHaveLength(1);
+      } finally {
+        mockArSupported = false;
+      }
+    });
+
+    it('adds an AR photo with its own table scale where AR is supported', async () => {
+      mockArSupported = true;
+      try {
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+
+        expect(mockCamera).not.toHaveBeenCalled();
+        expect(screen.getByText('Frame the whole meal')).toBeTruthy();
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Take meal photo'));
+        });
+        expect(await sentImages(screen)).toHaveLength(2);
+        expect(mockMutate.mock.calls[0][0].scaleContext).toEqual({
+          frameWidthCm: 20,
+          frameHeightCm: 37,
+          cameraDistanceCm: 30,
+          tiltDegrees: 3,
+          imageNumber: 2,
+        });
+        expect(screen.queryByText(/has no table scale/)).toBeNull();
+      } finally {
+        mockArSupported = false;
+      }
+    });
+
+    it('says so when an AR photo could not be measured', async () => {
+      mockArSupported = true;
+      try {
+        jest.mocked(captureArFoodPhoto).mockResolvedValueOnce({
+          imageUri: 'file:///ar.jpg',
+          scaleMetadata: {
+            planeDetected: false,
+            cameraDistanceCm: null,
+            frameWidthCm: null,
+            frameHeightCm: null,
+            tiltDegrees: 40,
+          },
+        });
+        mockCameraPermission.mockResolvedValueOnce({ granted: true });
+        const screen = openAddSheet();
+        fireEvent.press(screen.getByText('Take photo'));
+        await act(async () => mockAddSheet.finishDismiss());
+        await act(async () => {
+          fireEvent.press(screen.getByLabelText('Take meal photo'));
+        });
+        expect(screen.getByText(/has no table scale/)).toBeTruthy();
+        expect(await sentImages(screen)).toHaveLength(2);
+        expect(mockMutate.mock.calls[0][0].scaleContext).toBeUndefined();
+      } finally {
+        mockArSupported = false;
+      }
+    });
 
     it('opens the library only after the sheet has finished closing, and adds the pick', async () => {
       mockLibrary.mockResolvedValueOnce({

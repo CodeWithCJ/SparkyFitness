@@ -1,7 +1,9 @@
 import { log } from '../config/logging.js';
+import { ValidationError } from './errors.js';
 import {
   normalizeNutrientName,
   convertNutrientAmount,
+  normalizeBarcodeValue,
 } from '@workspace/shared';
 
 export interface FoodVariantWithProviderNutrients {
@@ -17,7 +19,7 @@ export interface FoodWithProviderNutrients {
   [key: string]: unknown;
 }
 
-interface CustomNutrientDef {
+export interface CustomNutrientDef {
   name: string;
   unit?: string | null;
   aliases?: string[] | null;
@@ -62,6 +64,24 @@ function buildAliasIndex(defs: CustomNutrientDef[]): Map<string, AliasTarget> {
 }
 
 /**
+ * Visit each distinct variant on a mapped provider food. `default_variant` is
+ * often the same object reference as an entry in `variants[]`; dedupe by
+ * reference so each variant is processed once.
+ */
+function forEachFoodVariant(
+  food: FoodWithProviderNutrients | undefined,
+  visit: (variant: FoodVariantWithProviderNutrients) => void
+): void {
+  if (!food) return;
+  const variants = new Set<FoodVariantWithProviderNutrients>(
+    [food.default_variant, ...(food.variants || [])].filter(
+      (variant): variant is FoodVariantWithProviderNutrients => !!variant
+    )
+  );
+  for (const variant of variants) visit(variant);
+}
+
+/**
  * Populate each mapped provider food's custom_nutrients by exact-matching the
  * (normalized) provider nutrient labels it carries on `provider_nutrients`
  * against the user's alias index. Mutates the foods in place. `provider_nutrients`
@@ -74,17 +94,9 @@ function applyCustomNutrientMatches(
 ): FoodWithProviderNutrients[] {
   if (!Array.isArray(foods) || aliasIndex.size === 0) return foods;
   for (const food of foods) {
-    if (!food) continue;
-    // default_variant is often the same object reference as an entry in
-    // variants[]; dedupe by reference so we only process each variant once.
-    const variants = new Set<FoodVariantWithProviderNutrients>(
-      [food.default_variant, ...(food.variants || [])].filter(
-        (v): v is FoodVariantWithProviderNutrients => !!v
-      )
-    );
-    for (const variant of variants) {
+    forEachFoodVariant(food, (variant) => {
       const raw = variant.provider_nutrients;
-      if (!raw || typeof raw !== 'object') continue;
+      if (!raw || typeof raw !== 'object') return;
       const units = variant.provider_nutrient_units;
       for (const [rawKey, rawValue] of Object.entries(raw)) {
         const target = aliasIndex.get(normalizeNutrientName(rawKey));
@@ -102,21 +114,59 @@ function applyCustomNutrientMatches(
           target.unit ?? undefined
         );
         const finalValue =
-          converted === null ? value : Math.round(converted * 1e6) / 1e6;
+          converted === null ? value : Number(converted.toPrecision(15));
         variant.custom_nutrients = {
           ...(variant.custom_nutrients || {}),
           [target.name]: finalValue,
         };
       }
-    }
+    });
   }
   return foods;
 }
 
+/**
+ * Rebuild matched custom nutrients from the provider's raw labels against the
+ * live definitions in hand. Used inside the bulk-sync locked transaction so a
+ * definition deleted or renamed after the provider fetch cannot be restored by
+ * stale enrichment on the fetched object.
+ */
+function revalidateCustomNutrientMatches(
+  foods: FoodWithProviderNutrients[],
+  definitions: CustomNutrientDef[]
+): FoodWithProviderNutrients[] {
+  if (!Array.isArray(foods)) return foods;
+  for (const food of foods) {
+    forEachFoodVariant(food, (variant) => {
+      delete variant.custom_nutrients;
+    });
+  }
+  return applyCustomNutrientMatches(foods, buildAliasIndex(definitions));
+}
+
+/** The finite, non-negative rule of sanitizeNumeric (models/food.ts), for the JSON map. */
+function assertCustomNutrientAmounts(customNutrients: unknown) {
+  if (!customNutrients || typeof customNutrients !== 'object') return;
+  for (const [key, value] of Object.entries(customNutrients)) {
+    if (value === null || value === undefined) continue;
+    const text = String(value).replace(/^["']|["']$/g, '');
+    const num = parseFloat(text);
+    // Text such as "trace" stays allowed; only an explicit NaN is refused.
+    const invalid = Number.isNaN(num)
+      ? /^\s*[+-]?NaN/.test(text)
+      : !(Number.isFinite(num) && num >= 0);
+    if (invalid) {
+      throw new ValidationError(
+        `Custom nutrient "${key}" must be finite and non-negative.`
+      );
+    }
+  }
+}
 function sanitizeCustomNutrients(
   customNutrients: Record<string, unknown> | null | undefined
 ): Record<string, unknown> {
   if (!customNutrients || typeof customNutrients !== 'object') return {};
+  assertCustomNutrientAmounts(customNutrients);
   const sanitized: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(customNutrients)) {
     // Only keep non-empty, non-null, and non-whitespace-only string values
@@ -249,10 +299,14 @@ function scaleNutritionForConsumedAmount(
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function normalizeBarcode(barcode: any) {
-  if (typeof barcode === 'string' && barcode.length === 12) {
-    return '0' + barcode;
+/**
+ * Normalises a barcode for storage and lookup: trimmed, uppercased, and a
+ * 12-digit UPC-A becomes its 13-digit EAN-13 form. Letters are never padded,
+ * so a 12-character store label (e.g. an Amazon FNSKU) is kept as it is.
+ */
+function normalizeBarcode<T>(barcode: T): T {
+  if (typeof barcode === 'string') {
+    return normalizeBarcodeValue(barcode) as T;
   }
   return barcode;
 }
@@ -264,10 +318,13 @@ function normalizeBarcode(barcode: any) {
  * Returns null when no alternate form exists.
  */
 function altBarcode(barcode: string): string | null {
+  // Only digit codes have an UPC-A / EAN-13 alternate.
+  if (!/^\d+$/.test(barcode)) return null;
   if (barcode.length === 12) return '0' + barcode;
   if (barcode.length === 13 && barcode.startsWith('0')) return barcode.slice(1);
   return null;
 }
+export { assertCustomNutrientAmounts };
 export { sanitizeCustomNutrients };
 export { normalizeServingUnit };
 export { scaleNutritionForConsumedAmount };
@@ -275,6 +332,7 @@ export { normalizeBarcode };
 export { altBarcode };
 export { buildAliasIndex };
 export { applyCustomNutrientMatches };
+export { revalidateCustomNutrientMatches };
 export default {
   sanitizeCustomNutrients,
   normalizeServingUnit,
@@ -283,4 +341,5 @@ export default {
   altBarcode,
   buildAliasIndex,
   applyCustomNutrientMatches,
+  revalidateCustomNutrientMatches,
 };

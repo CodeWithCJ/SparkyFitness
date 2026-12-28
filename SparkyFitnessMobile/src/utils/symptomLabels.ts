@@ -1,4 +1,13 @@
 import type { TFunction } from 'i18next';
+import {
+  BUILT_IN_SYMPTOM_DEFINITIONS,
+  type SymptomDefinitionCategory,
+  type SymptomScaleType,
+} from '@workspace/shared';
+
+const builtInSymptomLabelsByName = new Map(
+  BUILT_IN_SYMPTOM_DEFINITIONS.map((d) => [d.name, d.displayName])
+);
 
 /**
  * Display labels for the built-in symptom chips (locations, qualities, triggers,
@@ -288,3 +297,79 @@ export function translateBuiltInSymptomLabel(
     ? labels[label]
     : label;
 }
+
+export function isBuiltInSymptom(name: string): boolean {
+  return builtInSymptomLabelsByName.has(name);
+}
+
+export function getSymptomNameLabel(
+  labels: Record<string, string>,
+  name: string,
+  displayName: string
+): string {
+  return builtInSymptomLabelsByName.get(name) === displayName
+    ? translateBuiltInSymptomLabel(labels, displayName)
+    : displayName;
+}
+
+/** Sort a picker by its visible labels, keeping pinned items first. */
+export function sortBySymptomLabel<T>(
+  items: readonly T[],
+  labelFor: (item: T) => string,
+  locale: string,
+  isPinned: (item: T) => boolean = () => false
+): T[] {
+  return [...items].sort(
+    (a, b) =>
+      Number(isPinned(b)) - Number(isPinned(a)) ||
+      labelFor(a).localeCompare(labelFor(b), locale, { sensitivity: 'base' })
+  );
+}
+
+/** Display name of a symptom category; the stored value stays the key. */
+export const getSymptomCategoryLabel = (
+  t: TFunction,
+  cat: SymptomDefinitionCategory
+): string => {
+  switch (cat) {
+    case 'general':
+      return t('symptoms.categories.general', { defaultValue: 'General' });
+    case 'head':
+      return t('symptoms.categories.head', { defaultValue: 'Headache / Head' });
+    case 'pain':
+      return t('symptoms.categories.pain', { defaultValue: 'Pain' });
+    case 'gi':
+      return t('symptoms.categories.gi', { defaultValue: 'GI / Digestive' });
+    case 'respiratory':
+      return t('symptoms.categories.respiratory', {
+        defaultValue: 'Respiratory',
+      });
+    case 'skin':
+      return t('symptoms.categories.skin', { defaultValue: 'Skin' });
+    case 'mental':
+      return t('symptoms.categories.mental', { defaultValue: 'Mental' });
+    case 'other':
+      return t('symptoms.categories.other', { defaultValue: 'Other' });
+  }
+};
+
+/** Display name of a severity scale; the stored value stays the key. */
+export const getSymptomScaleLabel = (
+  t: TFunction,
+  scale: SymptomScaleType
+): string => {
+  switch (scale) {
+    case '1-10':
+      return t('symptoms.scales.oneToTen', { defaultValue: '1 - 10 Scale' });
+    case '1-5':
+      return t('symptoms.scales.oneToFive', { defaultValue: '1 - 5 Scale' });
+    case 'none-severe':
+      return t('symptoms.scales.noneToSevere', {
+        defaultValue: 'None - Severe (5 levels)',
+      });
+    case 'count':
+      return t('symptoms.scales.count', { defaultValue: 'Count / Frequency' });
+    case 'text':
+      return t('symptoms.scales.text', { defaultValue: 'Text / Notes Only' });
+  }
+};

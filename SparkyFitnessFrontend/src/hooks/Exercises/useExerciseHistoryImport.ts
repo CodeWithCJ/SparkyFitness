@@ -1,9 +1,11 @@
-import { useState, RefObject } from 'react';
+import { useEffect, useState, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format, parse } from 'date-fns';
 import { toast } from '@/hooks/use-toast';
 import { useImportExerciseHistoryMutation } from '@/hooks/Exercises/useExercises';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
+import { HttpApiError } from '@/api/api';
 import type {
   CsvRow,
   HistoryGroupedExerciseEntry,
@@ -16,13 +18,17 @@ import Papa from 'papaparse';
 import {
   readNumberCell,
   parseCsv,
+  parseWorkoutAppCsv,
   suggestHeaderMapping,
   MAX_CSV_FILE_SIZE_BYTES,
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   isDayString,
   type DecimalFormat,
   type CsvFormatOptions,
   type CsvImportIssue,
   type CsvImportOutcome,
+  type WorkoutAppId,
 } from '@workspace/shared';
 
 // readNumberCell (not parseFloat/parseInt/Number) so a locale-comma decimal
@@ -69,6 +75,40 @@ interface ImportError {
   };
 }
 
+/** Splits entries so each request stays under the server's row and nested-item caps. */
+export function buildExerciseHistoryImportBatches(
+  entries: HistoryImportEntry[]
+): HistoryImportEntry[][] {
+  const batches: HistoryImportEntry[][] = [];
+  let current: HistoryImportEntry[] = [];
+  let nestedItems = 0;
+  const flush = () => {
+    if (current.length > 0) {
+      batches.push(current);
+      current = [];
+      nestedItems = 0;
+    }
+  };
+  for (const entry of entries) {
+    const entryNested =
+      (Array.isArray(entry.sets) ? entry.sets.length : 0) +
+      (Array.isArray(entry.activity_details)
+        ? entry.activity_details.length
+        : 0);
+    if (
+      current.length >= EXERCISE_IMPORT_MAX_ROWS ||
+      (current.length > 0 &&
+        nestedItems + entryNested > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS)
+    ) {
+      flush();
+    }
+    current.push(entry);
+    nestedItems += entryNested;
+  }
+  flush();
+  return batches;
+}
+
 const dropdownFields = new Set([
   'exercise_force',
   'exercise_level',
@@ -90,10 +130,12 @@ export const requiredHeaders = [
 export function useExerciseHistoryImport(
   fileInputRef: RefObject<HTMLInputElement | null>,
   onImportComplete: () => void,
-  csvFormat: CsvFormatOptions
+  csvFormat: CsvFormatOptions,
+  onDirtyChange: (dirty: boolean) => void
 ) {
   const { t } = useTranslation();
   const { dateFormat, weightUnit, distanceUnit } = usePreferences();
+  const { activeUserId } = useActiveUser();
   const { mutateAsync: importAsCsv } = useImportExerciseHistoryMutation();
 
   const [loading, setLoading] = useState(false);
@@ -125,9 +167,29 @@ export function useExerciseHistoryImport(
   const [pendingWarnings, setPendingWarnings] = useState<
     CsvImportOutcome['parseWarnings']
   >([]);
+  const [detectedWorkoutApp, setDetectedWorkoutApp] =
+    useState<WorkoutAppId | null>(null);
+  const [appFallbackWeightUnit, setAppFallbackWeightUnit] = useState<
+    'kg' | 'lbs'
+  >(weightUnit === 'lbs' ? 'lbs' : 'kg');
+  const [appFallbackDistanceUnit, setAppFallbackDistanceUnit] = useState<
+    'km' | 'miles'
+  >(distanceUnit === 'miles' ? 'miles' : 'km');
 
   const weightUnitLabel = weightUnit === 'lbs' ? 'lbs' : 'kg';
   const dateFormatToUse = csvFormat.dateFormat ?? dateFormat;
+
+  // The launcher confirms closing only while this form is dirty. A successful
+  // import closes the dialog (via onImportComplete), so a clean state closes
+  // freely.
+  const isDirty =
+    groupedEntries.length > 0 ||
+    csvText.trim() !== '' ||
+    showMapping ||
+    file !== null;
+  useEffect(() => {
+    onDirtyChange(isDirty);
+  }, [isDirty, onDirtyChange]);
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     if (event.target.files?.[0]) {
@@ -378,8 +440,93 @@ export function useExerciseHistoryImport(
   // Returns whether the file parsed and grouped directly (false means the
   // header-mapping dialog was opened instead), so callers can decide
   // whether it's safe to clear the paste textarea.
+  const parseWorkoutAppIntoPreview = (
+    text: string,
+    fbWeight: 'kg' | 'lbs',
+    fbDist: 'km' | 'miles'
+  ): boolean => {
+    const appRes = parseWorkoutAppCsv(text, {
+      targetWeightUnit: weightUnit === 'lbs' ? 'lbs' : 'kg',
+      targetDistanceUnit: distanceUnit === 'miles' ? 'miles' : 'km',
+      fallbackWeightUnit: fbWeight,
+      fallbackDistanceUnit: fbDist,
+      delimiter: csvFormat.delimiter,
+      decimal: csvFormat.decimal,
+      dateFormat: dateFormatToUse,
+      quoteChar: csvFormat.quoteChar,
+    });
+    if (!appRes.detectedApp) {
+      setDetectedWorkoutApp(null);
+      return false;
+    }
+    const grouped: HistoryGroupedExerciseEntry[] = appRes.entries.map((e) => ({
+      id: uuidv4(),
+      source_id: e.sessionKey
+        ? `${e.sessionKey}::${e.exercise_name.toLowerCase()}`
+        : undefined,
+      entry_date: parse(e.entry_date, 'yyyy-MM-dd', new Date()),
+      exercise_name: e.exercise_name,
+      preset_name: e.preset_name,
+      entry_notes: e.entry_notes,
+      exercise_category: e.exercise_category,
+      distance: e.distance,
+      workout_effort: e.workout_effort,
+      sets: e.sets.map((s) => ({
+        set_number: s.set_number,
+        set_type: s.set_type,
+        reps: s.reps,
+        weight: s.weight,
+        duration_min: s.duration_min,
+        notes: s.notes,
+      })),
+      activity_details: [],
+    }));
+    setDetectedWorkoutApp(appRes.detectedApp);
+    setGroupedEntries(grouped);
+    const warnings =
+      appRes.skippedRows > 0
+        ? [
+            {
+              code: 'skipped_rows',
+              message: t(
+                'exercise.importHistoryCSV.rowsSkippedWarning',
+                '{{count}} row(s) could not be parsed and were skipped.',
+                { count: appRes.skippedRows }
+              ),
+            },
+          ]
+        : [];
+    setResult({
+      processed: grouped,
+      skipped: [],
+      errors: [],
+      parseWarnings: warnings,
+    });
+    return true;
+  };
+
+  const handleAppFallbackUnitsChange = (
+    nextWeight: 'kg' | 'lbs',
+    nextDist: 'km' | 'miles'
+  ) => {
+    setAppFallbackWeightUnit(nextWeight);
+    setAppFallbackDistanceUnit(nextDist);
+    if (loadedText && detectedWorkoutApp) {
+      parseWorkoutAppIntoPreview(loadedText, nextWeight, nextDist);
+    }
+  };
+
   const parseAndGroupText = (text: string): boolean => {
     setLoadedText(text);
+    if (
+      parseWorkoutAppIntoPreview(
+        text,
+        appFallbackWeightUnit,
+        appFallbackDistanceUnit
+      )
+    ) {
+      return true;
+    }
     const { rows, headers, resolvedDecimal, warnings, fatal } = parseCsv(
       text,
       csvFormat,
@@ -517,12 +664,41 @@ export function useExerciseHistoryImport(
     }
 
     setLoading(true);
+    const importOwnerUserId = activeUserId;
+    const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
+      ...entry,
+      entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
+    }));
+    const batches = buildExerciseHistoryImportBatches(entries);
+    let completedEntries = 0;
+    let completedBatches = 0;
     try {
-      const entries: HistoryImportEntry[] = groupedEntries.map((entry) => ({
-        ...entry,
-        entry_date: format(entry.entry_date, 'yyyy-MM-dd'),
-      }));
-      await importAsCsv(entries);
+      for (const batch of batches) {
+        let attempt = 0;
+        for (;;) {
+          try {
+            await importAsCsv({
+              entries: batch,
+              ownerUserId: importOwnerUserId,
+            });
+            break;
+          } catch (error: unknown) {
+            if (
+              error instanceof HttpApiError &&
+              error.status === 429 &&
+              attempt < 2
+            ) {
+              attempt += 1;
+              const retryAfterMs = Math.max(1, error.retryAfter ?? 1) * 1000;
+              await new Promise((resolve) => setTimeout(resolve, retryAfterMs));
+              continue;
+            }
+            throw error;
+          }
+        }
+        completedEntries += batch.length;
+        completedBatches += 1;
+      }
       onImportComplete();
     } catch (error: unknown) {
       const importError = error as ImportError;
@@ -536,6 +712,13 @@ export function useExerciseHistoryImport(
         });
       } else if (error instanceof Error) {
         errorMessage = error.message;
+      }
+      if (completedBatches > 0) {
+        errorMessage += ` ${t(
+          'exercise.importHistoryCSV.partialBatchesImported',
+          '{{completed}} of {{total}} entries were already imported from earlier batches.',
+          { completed: completedEntries, total: entries.length }
+        )}`;
       }
 
       toast({
@@ -552,6 +735,7 @@ export function useExerciseHistoryImport(
     setFile(null);
     setCsvText('');
     setLoadedText('');
+    setDetectedWorkoutApp(null);
     setGroupedEntries([]);
     setResult(null);
     setShowMapping(false);
@@ -650,6 +834,10 @@ export function useExerciseHistoryImport(
     loadedText,
     groupedEntries,
     result,
+    detectedWorkoutApp,
+    appFallbackWeightUnit,
+    appFallbackDistanceUnit,
+    handleAppFallbackUnitsChange,
     dropdownOptions,
     weightUnit,
     distanceUnit,

@@ -8,6 +8,7 @@ import { CalculatedNutrition } from '@/utils/nutritionCalculations';
 import { UserCustomNutrient } from '@/types/customNutrient';
 import { useTranslation } from 'react-i18next';
 import { formatServingLabel } from '@/utils/foodServing';
+import { toDisplayCarbs } from '@workspace/shared';
 
 interface NutrientGridProps {
   nutrition: CalculatedNutrition;
@@ -20,6 +21,7 @@ interface NutrientGridProps {
   ) => number;
   baseVariant: FoodVariant | null | undefined;
   visibleNutrients: string[];
+  showNetCarbs?: boolean;
 }
 
 export const NutrientGrid = ({
@@ -29,6 +31,7 @@ export const NutrientGrid = ({
   convertEnergy,
   baseVariant,
   visibleNutrients,
+  showNetCarbs = false,
 }: NutrientGridProps) => {
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
     return unit === 'kcal' ? 'kcal' : 'kJ';
@@ -75,15 +78,29 @@ export const NutrientGrid = ({
 
           if (key in nutrition && key !== 'custom_nutrients') {
             const meta = getNutrientMetadata(key, customNutrients);
-            const value = nutrition[key as keyof CalculatedNutrition] as number;
+            const rawValue = nutrition[key as keyof CalculatedNutrition] as
+              number | null;
+            const value =
+              key === 'carbs' && showNetCarbs
+                ? toDisplayCarbs(
+                    rawValue ?? 0,
+                    nutrition.dietary_fiber ?? 0,
+                    'excluding_fiber'
+                  )
+                : rawValue;
+            const label =
+              key === 'carbs' && showNetCarbs
+                ? t('nutrition.netCarbs', 'Net Carbs')
+                : t(meta.label, { defaultValue: meta.defaultLabel });
             return (
               <div key={key}>
                 <Label className="text-sm">
-                  {t(meta.label, { defaultValue: meta.defaultLabel })} (
-                  {meta.unit})
+                  {label} ({meta.unit})
                 </Label>
                 <div className="text-lg font-medium">
-                  {formatNutrientValue(key, value, customNutrients)}
+                  {value === null
+                    ? '—'
+                    : formatNutrientValue(key, value, customNutrients)}
                 </div>
               </div>
             );

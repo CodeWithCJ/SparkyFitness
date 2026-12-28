@@ -12,6 +12,7 @@ interface UseFamilyDailySummaryOptions {
   familyUserId: string;
   date: string;
   enabled?: boolean;
+  refetchOnFocus?: boolean;
 }
 
 interface UseFamilyUsersOptions {
@@ -57,10 +58,15 @@ export function useFamilyDailySummary({
   familyUserId,
   date,
   enabled = true,
+  refetchOnFocus = false,
 }: UseFamilyDailySummaryOptions) {
-  return useQuery({
+  const canFetch = enabled && familyUserId.length > 0;
+  const query = useQuery({
     queryKey: familyDailySummaryQueryKey(familyUserId, date),
     queryFn: () => fetchDailySummary(date, familyUserId),
-    enabled: enabled && familyUserId.length > 0,
+    enabled: canFetch,
+    ...(refetchOnFocus ? { staleTime: 0 } : {}),
   });
+  useRefetchOnFocus(query.refetch, canFetch && refetchOnFocus, 0);
+  return query;
 }

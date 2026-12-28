@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next';
 import {
+  classifyActivitySport,
   convertTemperature,
   type ExerciseActivityQueryItem,
   type TemperatureUnit,
@@ -7,8 +8,16 @@ import {
 } from '@workspace/shared';
 import { formatLocalizedNumber } from '../localization';
 import { energyUnitLabel, formatEnergyNumber } from './energyUnit';
+import { METERS_PER_KM, METERS_PER_MILE } from './gpsRecording';
+import { heartRateSourceLabel } from './heartRateSourceLabel';
 
-const FEET_PER_METER = 3.28084;
+export const FEET_PER_METER = 3.28084;
+const SECONDS_PER_HOUR = 3600;
+
+export type CardioSessionItem = ExerciseActivityQueryItem & {
+  avgSpeedMps?: number | null;
+  maxSpeedMps?: number | null;
+};
 
 export interface Stat {
   key: string;
@@ -98,9 +107,61 @@ export function strideText(
       });
 }
 
+/** A speed in metres per second, shown to one decimal in km/h or mph. */
+function speedText(
+  t: TFunction,
+  speedMps: number,
+  distanceUnit: 'km' | 'miles'
+): string {
+  const miles = distanceUnit === 'miles';
+  const unitMeters = miles ? METERS_PER_MILE : METERS_PER_KM;
+  const speed = (speedMps * SECONDS_PER_HOUR) / unitMeters;
+  const value = formatLocalizedNumber(speed, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  return miles
+    ? t('exerciseStatistics.cardio.mph', {
+        defaultValue: '{{value}} mph',
+        value,
+      })
+    : t('exerciseStatistics.cardio.kmh', {
+        defaultValue: '{{value}} km/h',
+        value,
+      });
+}
+
+function positiveFinite(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+function resolvedSpeedMps(
+  session: CardioSessionItem,
+  distanceUnit: 'km' | 'miles'
+): number | null {
+  const explicit = positiveFinite(session.avgSpeedMps);
+  if (explicit != null) return explicit;
+  const durationSeconds = positiveFinite(session.durationMinutes * 60);
+  if (durationSeconds != null) {
+    const distanceMeters = positiveFinite(session.distanceMeters);
+    if (distanceMeters != null) return distanceMeters / durationSeconds;
+    const distanceFormatted = positiveFinite(session.distanceFormatted);
+    if (distanceFormatted != null) {
+      const unitMeters =
+        distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
+      return (distanceFormatted * unitMeters) / durationSeconds;
+    }
+  }
+  const paceSecondsPerKm = positiveFinite(session.avgPaceSecondsPerKm);
+  if (paceSecondsPerKm != null) return METERS_PER_KM / paceSecondsPerKm;
+  return null;
+}
+
 export function sessionStats(
   t: TFunction,
-  session: ExerciseActivityQueryItem,
+  session: CardioSessionItem,
   distanceUnit: 'km' | 'miles',
   temperatureUnit: TemperatureUnit,
   energyUnit: EnergyUnit = 'kcal'
@@ -130,11 +191,32 @@ export function sessionStats(
       value: minutesText(t, Math.round(session.durationMinutes)),
     });
   }
-  if (session.formattedPace) {
+  const isCycling =
+    classifyActivitySport({
+      exerciseName: session.exerciseName,
+      category: session.category,
+      notes: session.notes,
+    }).sport === 'cycling';
+  const speedMps = isCycling
+    ? resolvedSpeedMps(session, distanceUnit)
+    : positiveFinite(session.avgSpeedMps);
+  if (isCycling && speedMps != null) {
+    stats.push({
+      key: 'speed',
+      label: t('exerciseStatistics.cardio.speed', { defaultValue: 'Speed' }),
+      value: speedText(t, speedMps, distanceUnit),
+    });
+  } else if (session.formattedPace) {
     stats.push({
       key: 'pace',
       label: t('exerciseStatistics.cardio.pace', { defaultValue: 'Pace' }),
       value: session.formattedPace,
+    });
+  } else if (speedMps != null) {
+    stats.push({
+      key: 'speed',
+      label: t('exerciseStatistics.cardio.speed', { defaultValue: 'Speed' }),
+      value: speedText(t, speedMps, distanceUnit),
     });
   }
   if (session.floorsClimbed != null && session.floorsClimbed > 0) {
@@ -205,11 +287,17 @@ export function sessionStats(
     });
   }
   if (session.avgHeartRate != null && session.avgHeartRate > 0) {
+    const heartRateSource = heartRateSourceLabel(t, session.hrSource);
     stats.push({
       key: 'hr',
-      label: t('exerciseStatistics.cardio.avgHeartRate', {
-        defaultValue: 'Avg heart rate',
-      }),
+      label: heartRateSource
+        ? t('exerciseStatistics.cardio.avgHeartRateFrom', {
+            defaultValue: 'Avg heart rate · {{source}}',
+            source: heartRateSource,
+          })
+        : t('exerciseStatistics.cardio.avgHeartRate', {
+            defaultValue: 'Avg heart rate',
+          }),
       value: bpmText(t, session.avgHeartRate),
     });
   }

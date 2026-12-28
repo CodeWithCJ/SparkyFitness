@@ -16,9 +16,11 @@ jest.mock('react-native-toast-message', () => ({
 
 const mockUseHeartRateZones = jest.fn();
 const mockMutate = jest.fn();
+const mockGarmin = jest.fn(() => ({ linked: false, read: jest.fn() }));
 jest.mock('../../src/hooks/useHeartRateZones', () => ({
   useHeartRateZones: () => mockUseHeartRateZones(),
   useUpdateHeartRateZones: () => ({ mutate: mockMutate, isPending: false }),
+  useGarminHeartRateZones: () => mockGarmin(),
 }));
 
 const mockNavigation = { goBack: jest.fn(), setOptions: jest.fn() } as any;

@@ -18,11 +18,9 @@ import { formatTimeWithPreference } from '@/utils/timeFormatters';
 import { axisLabelValue } from '@/utils/chartUtils';
 import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
 import { HeartRateZoneLegend } from '@/components/HeartRateZoneLegend';
-import {
-  zoneEdges,
-  zoneGradientStops,
-  zoneStroke,
-} from '@/utils/heartRateZoneBands';
+import { zoneEdgeLines, zoneGradientStops } from '@workspace/shared';
+import { zoneStroke } from '@/utils/heartRateZoneBands';
+import type { HeartRateSummary } from '@/utils/activityReportUtil';
 
 interface ActivityHeartRateChartProps {
   data: ChartDataPoint[];
@@ -30,6 +28,8 @@ interface ActivityHeartRateChartProps {
   getXAxisDataKey: () => string;
   getXAxisLabel: () => string;
   distanceUnit: string;
+  /** Optional pre-downsampling Min/Avg/Max summary (for 50-point sampled provider metrics). */
+  hrSummary?: HeartRateSummary | null;
 }
 
 export const ActivityHeartRateChart = ({
@@ -37,30 +37,78 @@ export const ActivityHeartRateChart = ({
   xAxisMode,
   getXAxisDataKey,
   distanceUnit,
+  hrSummary = null,
 }: ActivityHeartRateChartProps) => {
   const { t } = useTranslation();
-  const { timeFormat } = usePreferences();
+  const { timeFormat, timezone } = usePreferences();
   const { resolved, isDefault, displayZones, bands } =
-    useResolvedHeartRateZones();
+    useResolvedHeartRateZones(timezone);
 
-  // Color edges follow the person's own zones, not fixed bpm values
-  const edges = useMemo(() => zoneEdges(bands), [bands]);
+  // Dotted zone lines follow the person's own zones, in each zone's color
+  const edges = useMemo(() => zoneEdgeLines(bands), [bands]);
+  const hrStats = useMemo(() => {
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    let count = 0;
+    for (const point of data) {
+      const value = Number(point.heartRate);
+      if (!Number.isFinite(value) || value <= 0) continue;
+      if (value < min) min = value;
+      if (value > max) max = value;
+      sum += value;
+      count += 1;
+    }
+    if (count === 0) return null;
+    return {
+      rawMin: min,
+      rawMax: max,
+      min: Math.round(min),
+      max: Math.round(max),
+      avg: Math.round(sum / count),
+    };
+  }, [data]);
+  const displaySummary = hrSummary ?? hrStats;
   const gradientStops = useMemo(() => {
-    const values = data
-      .map((p) => Number(p.heartRate))
-      .filter((v) => Number.isFinite(v) && v > 0);
-    if (values.length === 0) return [];
-    return zoneGradientStops(Math.min(...values), Math.max(...values), bands);
-  }, [data, bands]);
+    if (!hrStats) return [];
+    return zoneGradientStops(hrStats.rawMin, hrStats.rawMax, bands);
+  }, [hrStats, bands]);
 
   return (
     <ZoomableChart title={t('reports.activityReport.heartRateBpm')}>
       {(isMaximized, zoomLevel) => (
         <Card className={`mb-8 ${isMaximized ? 'h-full flex flex-col' : ''}`}>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-semibold">
-              {t('reports.activityReport.heartRateBpm', 'Heart Rate (bpm)')}
-            </CardTitle>
+          <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-2">
+            <div className="space-y-1">
+              <CardTitle className="text-sm font-semibold">
+                {t('reports.activityReport.heartRateBpm', 'Heart Rate (bpm)')}
+              </CardTitle>
+              {displaySummary && (
+                <div
+                  className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground"
+                  data-testid="activity-hr-summary"
+                >
+                  <span>
+                    {t('reports.activityReport.minHrValue', {
+                      defaultValue: 'Min {{bpm}} bpm',
+                      bpm: displaySummary.min,
+                    })}
+                  </span>
+                  <span>
+                    {t('reports.activityReport.avgHrValue', {
+                      defaultValue: 'Avg {{bpm}} bpm',
+                      bpm: displaySummary.avg,
+                    })}
+                  </span>
+                  <span>
+                    {t('reports.activityReport.maxHrValue', {
+                      defaultValue: 'Max {{bpm}} bpm',
+                      bpm: displaySummary.max,
+                    })}
+                  </span>
+                </div>
+              )}
+            </div>
             <HeartRateZoneLegend
               resolved={resolved}
               displayZones={displayZones}
@@ -149,13 +197,14 @@ export const ActivityHeartRateChart = ({
                     return String(value);
                   }}
                 />
-                {edges.map((bpm) => (
+                {edges.map((edge) => (
                   <ReferenceLine
-                    key={bpm}
-                    y={bpm}
-                    stroke="hsl(var(--muted-foreground))"
-                    strokeDasharray="4 4"
-                    strokeOpacity={0.3}
+                    key={edge.bpm}
+                    y={edge.bpm}
+                    stroke={edge.color}
+                    strokeDasharray="2 5"
+                    strokeWidth={1.5}
+                    strokeOpacity={0.8}
                   />
                 ))}
                 <Line

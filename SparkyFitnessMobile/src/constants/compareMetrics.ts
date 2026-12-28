@@ -4,6 +4,8 @@ import {
   type CompareMetricDef,
   type CompareMetricKey,
   type CompareMode,
+  type FeatureKey,
+  isCompareMetricShown,
   offeredInMode,
 } from '@workspace/shared';
 import type { PickerSection } from '../components/BottomSheetPicker';
@@ -21,6 +23,10 @@ export const COMPARE_GROUP_LABELS: Record<
   food: (t) => t('compareReport.groups.food', { defaultValue: 'Food' }),
   training: (t) =>
     t('compareReport.groups.training', { defaultValue: 'Training' }),
+  bloodPressure: (t) =>
+    t('compareReport.groups.bloodPressure', {
+      defaultValue: 'Blood pressure',
+    }),
   body: (t) => t('compareReport.groups.body', { defaultValue: 'Body' }),
 };
 
@@ -30,6 +36,7 @@ const GROUP_ORDER: readonly CompareMetricDef['group'][] = [
   'meditation',
   'food',
   'training',
+  'bloodPressure',
   'body',
 ];
 
@@ -90,14 +97,31 @@ export const COMPARE_METRIC_LABELS: Record<
     }),
   trainingLoad: (t) =>
     t('compareReport.metrics.trainingLoad', { defaultValue: 'Training load' }),
+  systolic: (t) =>
+    t('customReports.metrics.systolic', {
+      defaultValue: 'Blood pressure (top number)',
+    }),
+  diastolic: (t) =>
+    t('customReports.metrics.diastolic', {
+      defaultValue: 'Blood pressure (bottom number)',
+    }),
+  cuffPulse: (t) =>
+    t('customReports.metrics.cuffPulse', {
+      defaultValue: 'Pulse (blood pressure cuff)',
+    }),
   weightTrend: (t) =>
     t('compareReport.metrics.weightTrend', { defaultValue: 'Weight trend' }),
   steps: (t) => t('compareReport.metrics.steps', { defaultValue: 'Steps' }),
+  vo2Max: (t) => t('compareReport.metrics.vo2Max', { defaultValue: 'VO2 max' }),
 };
 
+/** The metric picker's sections. `isShown` is the app's feature switch check:
+ * the metrics of a feature turned off (meditation while mindfulness is off)
+ * are left out. */
 export function compareMetricSections(
   t: Translator,
   mode: CompareMode,
+  isShown: (feature: FeatureKey) => boolean,
   exclude?: CompareMetricKey
 ): PickerSection<CompareMetricKey>[] {
   return GROUP_ORDER.map((group) => ({
@@ -106,7 +130,8 @@ export function compareMetricSections(
       return (
         COMPARE_METRICS[key].group === group &&
         key !== exclude &&
-        offeredInMode(key, mode)
+        offeredInMode(key, mode) &&
+        isCompareMetricShown(key, isShown)
       );
     }).map((key) => ({ label: COMPARE_METRIC_LABELS[key](t), value: key })),
   })).filter((section) => section.options.length > 0);

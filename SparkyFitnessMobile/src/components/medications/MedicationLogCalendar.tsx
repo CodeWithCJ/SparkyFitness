@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { serverMayBeDown } from '../../utils/serverErrors';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
@@ -18,6 +19,7 @@ import BottomSheetPicker, { type PickerOption } from '../BottomSheetPicker';
 import Icon from '../Icon';
 import { useMedicationEntries } from '../../hooks/useMedications';
 import { useSymptomEntries } from '../../hooks/useSymptoms';
+import { useMobileFeatures } from '../../hooks/useMobileFeatures';
 import { usePreferences } from '../../hooks/usePreferences';
 import {
   formatMonthLabel,
@@ -89,9 +91,11 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
   const [selectedMedId, setSelectedMedId] = useState(ALL_MEDS);
 
   // Picking a day elsewhere (the adjacent-month cells, Back to today) brings its month in.
-  useEffect(() => {
+  const [lastSelectedDate, setLastSelectedDate] = useState(selectedDate);
+  if (lastSelectedDate !== selectedDate) {
+    setLastSelectedDate(selectedDate);
     setMonth(selectedDate.slice(0, 7));
-  }, [selectedDate]);
+  }
 
   const loggableMeds = useMemo(
     () => medications.filter((m) => m.is_active),
@@ -114,16 +118,21 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
     [year, monthNumber, firstDayOfWeek]
   );
 
-  const { data: entries = [] } = useMedicationEntries({
+  const { data: entries = [], error: entriesError } = useMedicationEntries({
     fromDate: grid.gridStart,
     toDate: grid.gridEnd,
     medicationId: activeMedId,
   });
   // Symptoms are a separate permission; without it the query fails and the month simply
-  // shows no symptom dots.
+  // shows no symptom dots. The dots belong to Symptoms: they leave only while it is
+  // turned off on purpose (Settings → Features), never while the choices load or for
+  // someone who never chose. A disabled read still returns what was cached, so the
+  // tally gets an empty list then.
+  const symptomsOff = useMobileFeatures().isExplicitlyOff('symptoms');
   const { entries: symptoms } = useSymptomEntries({
     fromDate: grid.gridStart,
     toDate: grid.gridEnd,
+    enabled: !symptomsOff,
   });
 
   const include = useMemo(
@@ -136,8 +145,12 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
     [entries, activeMedId, include]
   );
   const symptomsByDay = useMemo(
-    () => tallySymptomsByDay(symptoms, { medicationId: activeMedId, include }),
-    [symptoms, activeMedId, include]
+    () =>
+      tallySymptomsByDay(symptomsOff ? [] : symptoms, {
+        medicationId: activeMedId,
+        include,
+      }),
+    [symptomsOff, symptoms, activeMedId, include]
   );
   const monthTotal = useMemo(
     () => monthDoseTotal(entriesByDay, month),
@@ -225,7 +238,8 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
       color: colors.generalSymptom,
       dot: true,
     },
-  ];
+    // The two symptom dots leave the legend with the dots themselves.
+  ].filter((item) => !symptomsOff || !item.dot);
 
   return (
     <View className="bg-surface rounded-xl p-4 mb-3 shadow-sm">
@@ -266,6 +280,13 @@ const MedicationLogCalendar: React.FC<MedicationLogCalendarProps> = ({
               month: monthLabel,
             })}
           </Text>
+          {serverMayBeDown(entriesError) ? (
+            <Text className="text-xs text-text-muted mt-1">
+              {t('medications.adherence.needsConnection', {
+                defaultValue: 'Connect to see older days.',
+              })}
+            </Text>
+          ) : null}
 
           <View className="flex-row justify-between items-center mt-3 mb-2">
             <Pressable

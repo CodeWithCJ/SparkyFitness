@@ -78,7 +78,10 @@ export interface SymptomFormState {
  * The request body for saving the form.
  *
  * A quick log belongs to the chosen calendar day, at the current time when that
- * day is today and at midday otherwise. An episode carries its own start (and
+ * day is today and at midday otherwise. When the person picked an exact moment
+ * (`loggedAt`, #3705) that instant is sent instead and the server works out the
+ * day in their timezone, so a late-night log never lands on the wrong day. An
+ * episode carries its own start (and
  * end, unless it is still going) and lets the server work out the day. When an
  * edit turns an episode back into a quick log, its times are cleared.
  *
@@ -94,6 +97,10 @@ export function buildEntryBody(input: {
   today: string;
   isEdit: boolean;
   now?: Date;
+  /** ISO instant the person chose for a quick log; leave out for the default. */
+  loggedAt?: string | null;
+  /** The stored diary day, kept while an edit leaves the moment unchanged. */
+  keepEntryDate?: string | null;
 }): CreateSymptomEntryBody {
   const { state, choice, symptomId, selectedDate, today, isEdit } = input;
   const now = input.now ?? new Date();
@@ -138,11 +145,16 @@ export function buildEntryBody(input: {
     body.started_at = state.startedAt;
     body.ended_at = state.ongoing ? null : state.endedAt;
   } else {
-    body.entry_date = selectedDate;
-    body.logged_at =
-      selectedDate === today
-        ? now.toISOString()
-        : new Date(`${selectedDate}T12:00:00`).toISOString();
+    if (input.loggedAt) {
+      body.logged_at = input.loggedAt;
+      if (input.keepEntryDate) body.entry_date = input.keepEntryDate;
+    } else {
+      body.entry_date = selectedDate;
+      body.logged_at =
+        selectedDate === today
+          ? now.toISOString()
+          : new Date(`${selectedDate}T12:00:00`).toISOString();
+    }
     if (isEdit) {
       body.started_at = null;
       body.ended_at = null;

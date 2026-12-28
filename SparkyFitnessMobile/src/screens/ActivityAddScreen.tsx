@@ -1,4 +1,5 @@
 import React, { useRef, useCallback, useEffect, useState } from 'react';
+import UnitChip from '../components/UnitChip';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -9,7 +10,6 @@ import {
 } from 'react-native';
 import FadeView from '../components/FadeView';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
 import FormInput from '../components/FormInput';
@@ -21,6 +21,7 @@ import DateSelectRow from '../components/DateSelectRow';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import {
   useActivityForm,
+  activityDistanceUnit,
   getActivityDraftSubmission,
 } from '../hooks/useActivityForm';
 import { useSelectedExercise } from '../hooks/useSelectedExercise';
@@ -39,7 +40,10 @@ import {
   buildActivitySetsPayload,
   isCardioModality,
 } from '../utils/workoutSession';
-import { resolveExerciseModality } from '@workspace/shared';
+import {
+  resolveExerciseModality,
+  exerciseDistanceUnitLabel,
+} from '@workspace/shared';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { Exercise } from '../types/exercise';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -57,7 +61,6 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const popCount = route.params?.popCount ?? 1;
   const isEditMode = !!entry;
 
-  const insets = useSafeAreaInsets();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
 
   const [accentPrimary, textMuted, raisedBg] = useCSSVariable([
@@ -72,7 +75,9 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
     setExercise,
     setName,
     setDuration,
+    normalizeDuration,
     setDistance,
+    switchDistanceUnit,
     setCalories,
     setAvgHeartRate,
     setDate: setFormDate,
@@ -151,6 +156,8 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 
   const submission = getActivityDraftSubmission(state, distanceUnit);
+  const shownDistanceUnit = activityDistanceUnit(state, distanceUnit);
+  const ownsDistanceUnit = state.ownDistanceUnit != null;
   const canSave = submission.canSave;
 
   const handleCancel = useCallback(async () => {
@@ -261,10 +268,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <KeyboardAwareScrollView
@@ -425,36 +429,54 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
           {/* Duration */}
           <View className="mb-4">
             <Text className="text-sm font-medium text-text-secondary mb-1.5">
-              {t('activityAdd.fields.duration', {
-                defaultValue: 'Duration (min)',
+              {t('activityAdd.fields.durationClock', {
+                defaultValue: 'Duration (m:ss)',
               })}
             </Text>
             <FormInput
               value={state.duration}
               onChangeText={setDuration}
-              accessibilityLabel={t('activityAdd.accessibility.duration', {
-                defaultValue: 'Duration in minutes',
+              onBlur={() => normalizeDuration(state.duration)}
+              accessibilityLabel={t('activityAdd.accessibility.durationClock', {
+                defaultValue: 'Duration in minutes and seconds',
               })}
-              placeholder="0"
-              keyboardType="decimal-pad"
+              placeholder="0:00"
+              keyboardType="number-pad"
               returnKeyType="done"
             />
           </View>
 
           {/* Distance */}
           <View className="mb-4">
-            <Text className="text-sm font-medium text-text-secondary mb-1.5">
-              {t('activityAdd.fields.distance', {
-                defaultValue: 'Distance ({{unit}})',
-                unit: distanceUnit === 'miles' ? 'mi' : 'km',
-              })}
-            </Text>
+            <View className="mb-1.5 flex-row items-center gap-1.5">
+              <Text className="text-sm font-medium text-text-secondary">
+                {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
+              </Text>
+              {ownsDistanceUnit || shownDistanceUnit === 'm' ? (
+                <Text className="text-sm font-medium text-text-secondary">
+                  ({exerciseDistanceUnitLabel(shownDistanceUnit)})
+                </Text>
+              ) : (
+                <UnitChip
+                  kind="distance"
+                  weightUnit="kg"
+                  distanceUnit={shownDistanceUnit}
+                  switched={shownDistanceUnit !== distanceUnit}
+                  onPress={() => switchDistanceUnit(distanceUnit)}
+                />
+              )}
+            </View>
             <FormInput
               value={state.distance}
               onChangeText={setDistance}
               accessibilityLabel={t('activityAdd.accessibility.distance', {
                 defaultValue: 'Distance in {{unit}}',
-                unit: distanceUnit === 'miles' ? 'miles' : 'kilometers',
+                unit:
+                  shownDistanceUnit === 'm'
+                    ? 'meters'
+                    : shownDistanceUnit === 'miles'
+                      ? 'miles'
+                      : 'kilometers',
               })}
               placeholder="0"
               keyboardType="decimal-pad"

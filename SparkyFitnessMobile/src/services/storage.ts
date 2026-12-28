@@ -29,6 +29,9 @@ interface StoredServerConfig {
 export type TimeRange =
   'today' | '24h' | '3d' | '7d' | '30d' | '90d' | '180d' | '365d';
 
+export const versionWarningStorageKey = (configId: string) =>
+  '@versionWarning:' + configId;
+
 const SERVER_CONFIGS_KEY = 'serverConfigs';
 const ACTIVE_SERVER_CONFIG_ID_KEY = 'activeServerConfigId';
 const TIME_RANGE_KEY = 'timeRange';
@@ -37,6 +40,18 @@ const LAST_WRITEBACK_TIME_KEY = 'lastWritebackTime';
 const BACKGROUND_SYNC_ENABLED_KEY = 'backgroundSyncEnabled';
 const SYNC_ON_OPEN_ENABLED_KEY = 'syncOnOpenEnabled';
 const PENDING_HEALTH_SYNC_CACHE_REFRESH_KEY = 'pendingHealthSyncCacheRefresh';
+export const COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY =
+  '@SparkyFitness/coachNotificationsCleanupPending';
+
+let activeServerConfigTransitions = 0;
+
+/**
+ * True while a server configuration save, active-server switch, or active
+ * deletion is committing. Coach notification cleanup refuses to clear its
+ * pending marker or admit new notifications/cursors until the transition ends.
+ */
+export const hasActiveServerConfigTransition = (): boolean =>
+  activeServerConfigTransitions > 0;
 
 const secureStoreKey = (configId: string) => `apiKey_${configId}`;
 const sessionTokenSecureStoreKey = (configId: string) =>
@@ -70,12 +85,38 @@ const getRawStoredConfigs = async (): Promise<StoredServerConfig[]> => {
 };
 
 /**
+ * The URLs of every saved server, read from AsyncStorage alone (no keys or
+ * tokens). Unlike `getAllServerConfigs`, a storage failure rejects instead of
+ * reading as "no servers", so a caller that must not act on a failed read (the
+ * hosts the TLS client certificate may be sent to) can tell the two apart.
+ */
+export const getSavedServerUrls = async (): Promise<string[]> => {
+  const jsonValue = await AsyncStorage.getItem(SERVER_CONFIGS_KEY);
+  if (jsonValue == null) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonValue);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed.flatMap((entry: { url?: unknown }) =>
+    typeof entry?.url === 'string' ? [entry.url] : []
+  );
+};
+
+/**
  * Saves a new server configuration or updates an existing one.
  * The API key is stored in SecureStore; only id and url go to AsyncStorage.
  * Also sets the saved/updated config as the active one.
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
+  activeServerConfigTransitions += 1;
   try {
+    // Persist the coach-notification cleanup marker before writing replacement
+    // credentials so an exit or failed write before notifyIdentityChanged
+    // never lets a successor inherit previous-account cursors or banners.
+    await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     const stored = await getRawStoredConfigs();
     const index = stored.findIndex((c) => c.id === config.id);
     const existingAuthType = index > -1 ? stored[index].authType : undefined;
@@ -124,12 +165,67 @@ export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
     }
 
     await AsyncStorage.setItem(SERVER_CONFIGS_KEY, JSON.stringify(stored));
+    // The saved list has changed, so the hosts the TLS client certificate may
+    // be offered to must follow now, not after the steps below that can fail.
+    notifyServerConfigsChanged();
     activeServerConfigCache = undefined;
-    await setActiveServerConfig(config.id);
+    await setActiveServerConfigInternal(config.id, false);
   } catch (e) {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to save server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    activeServerConfigTransitions -= 1;
+  }
+};
+
+const sessionTokenSavedListeners = new Set<() => void>();
+
+/**
+ * Runs `listener` after a server's session token was replaced in place (a
+ * password change revokes the old session), for anything that built requests
+ * from the previous token. Returns the unsubscribe.
+ */
+export const subscribeSessionTokenSaved = (
+  listener: () => void
+): (() => void) => {
+  sessionTokenSavedListeners.add(listener);
+  return () => {
+    sessionTokenSavedListeners.delete(listener);
+  };
+};
+
+/**
+ * Replaces the stored session token of one server and changes nothing else.
+ * Unlike saveServerConfig, it leaves the active server as it is, so a late
+ * response for one server cannot switch the user back to it.
+ */
+export const saveSessionToken = async (
+  configId: string,
+  sessionToken: string
+): Promise<void> => {
+  try {
+    await SecureStore.setItemAsync(
+      sessionTokenSecureStoreKey(configId),
+      sessionToken,
+      secureStoreOptions
+    );
+    activeServerConfigCache = undefined;
+  } catch (e) {
+    const message = getErrorMessage(e);
+    addLog(`[Storage] Failed to save session token: ${message}`, 'ERROR');
+    throw e;
+  }
+  // The token is written, so a failing listener must not fail the caller.
+  for (const listener of [...sessionTokenSavedListeners]) {
+    try {
+      listener();
+    } catch (e) {
+      addLog(
+        `[Storage] Session token listener failed: ${getErrorMessage(e)}`,
+        'WARNING'
+      );
+    }
   }
 };
 
@@ -146,6 +242,22 @@ export const getActiveServerConfigId = async (): Promise<string | null> => {
     return activeServerConfigCache?.id ?? null;
   }
   return AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
+};
+
+/**
+ * The active server's id when it names a saved server, read from AsyncStorage
+ * alone (no keys or tokens), so a failed keychain read does not make it look
+ * like none. Null when none is active, or when the stored id names a server
+ * that is no longer saved (a delete cut short before it cleared the id). A
+ * storage failure rejects instead of reading as "none".
+ */
+export const getSavedActiveServerConfigId = async (): Promise<
+  string | null
+> => {
+  const activeId = await getActiveServerConfigId();
+  if (activeId === null) return null;
+  const saved = await getRawStoredConfigs();
+  return saved.some((entry) => entry.id === activeId) ? activeId : null;
 };
 
 /**
@@ -298,20 +410,56 @@ export const takeIdentityChangeServerConfigIds = async (): Promise<
   return [...ids];
 };
 
-/**
- * Sets a specific server configuration as the active one.
- */
-export const setActiveServerConfig = async (
-  configId: string
+const setActiveServerConfigInternal = async (
+  configId: string,
+  markCoachCleanupPending: boolean
 ): Promise<void> => {
+  activeServerConfigTransitions += 1;
   try {
     await rememberOutgoingServerConfig(configId);
+    if (markCoachCleanupPending) {
+      await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
+    }
     await AsyncStorage.setItem(ACTIVE_SERVER_CONFIG_ID_KEY, configId);
     activeServerConfigCache = undefined;
   } catch (e) {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to set active server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    activeServerConfigTransitions -= 1;
+  }
+};
+
+/**
+ * Sets a specific server configuration as the active one.
+ */
+export const setActiveServerConfig = async (configId: string): Promise<void> =>
+  setActiveServerConfigInternal(configId, true);
+
+let onServerConfigsChanged: (() => void) | null = null;
+
+/**
+ * Runs after a server config is saved or deleted, for anything derived from
+ * the list of saved servers (the hosts the TLS client certificate may be
+ * presented to). Registered by the app rather than imported here, so storage
+ * does not load native modules.
+ */
+export const setOnServerConfigsChanged = (
+  callback: (() => void) | null
+): void => {
+  onServerConfigsChanged = callback;
+};
+
+/** The saved list is already written, so a failing listener must not fail the caller. */
+const notifyServerConfigsChanged = (): void => {
+  try {
+    onServerConfigsChanged?.();
+  } catch (e) {
+    addLog(
+      `[Storage] Server config listener failed: ${getErrorMessage(e)}`,
+      'WARNING'
+    );
   }
 };
 
@@ -333,11 +481,29 @@ export const setOnServerConfigDeleted = (
  * If the deleted config was active, it clears the active config.
  */
 export const deleteServerConfig = async (configId: string): Promise<void> => {
+  let trackingTransition = false;
   try {
+    const activeIdBeforeDelete = await AsyncStorage.getItem(
+      ACTIVE_SERVER_CONFIG_ID_KEY
+    );
+    if (activeIdBeforeDelete === configId) {
+      activeServerConfigTransitions += 1;
+      trackingTransition = true;
+      await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
+    }
     let stored = await getRawStoredConfigs();
     stored = stored.filter((config) => config.id !== configId);
     await AsyncStorage.setItem(SERVER_CONFIGS_KEY, JSON.stringify(stored));
+    // The server is off the saved list: stop offering it the TLS client
+    // certificate now, whether or not the credential clean-up below succeeds.
+    notifyServerConfigsChanged();
     activeServerConfigCache = undefined;
+    // A dismissed warning stores the URL even after the saved config is gone.
+    try {
+      await AsyncStorage.removeItem(versionWarningStorageKey(configId));
+    } catch {
+      addLog('[Storage] Failed to clear version warning dismissal', 'WARNING');
+    }
     await SecureStore.deleteItemAsync(secureStoreKey(configId));
     await SecureStore.deleteItemAsync(sessionTokenSecureStoreKey(configId));
     await SecureStore.deleteItemAsync(proxyHeadersSecureStoreKey(configId));
@@ -346,6 +512,10 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
     if (activeId === configId) {
       await rememberOutgoingServerConfig(null);
       await AsyncStorage.removeItem(ACTIVE_SERVER_CONFIG_ID_KEY);
+    }
+    if (trackingTransition) {
+      activeServerConfigTransitions -= 1;
+      trackingTransition = false;
     }
     // The config is already gone, so a failure here only leaves unreadable
     // data behind; it must not fail the delete.
@@ -361,6 +531,10 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
     const message = getErrorMessage(e);
     addLog(`[Storage] Failed to delete server config: ${message}`, 'ERROR');
     throw e;
+  } finally {
+    if (trackingTransition) {
+      activeServerConfigTransitions -= 1;
+    }
   }
 };
 
@@ -435,6 +609,66 @@ export const saveLastWritebackTime = async (): Promise<string | null> => {
     const message = getErrorMessage(error);
     addLog(`[Storage] Failed to save writeback time: ${message}`, 'ERROR');
     return null;
+  }
+};
+
+const HEALTH_WATER_SYNC_TOKEN_KEY = (
+  platform: 'ios' | 'android',
+  configId?: string | null
+) =>
+  configId
+    ? `healthWaterSyncToken_${platform}_${configId}`
+    : `healthWaterSyncToken_${platform}`;
+
+export const loadHealthWaterSyncToken = async (
+  platform: 'ios' | 'android',
+  configId?: string | null
+): Promise<string | null> => {
+  const resolvedConfigId =
+    configId !== undefined ? configId : await getActiveServerConfigId();
+  if (resolvedConfigId) {
+    const scoped = await AsyncStorage.getItem(
+      HEALTH_WATER_SYNC_TOKEN_KEY(platform, resolvedConfigId)
+    );
+    if (scoped != null) return scoped;
+  }
+  return await AsyncStorage.getItem(HEALTH_WATER_SYNC_TOKEN_KEY(platform));
+};
+
+export const saveHealthWaterSyncToken = async (
+  platform: 'ios' | 'android',
+  token: string,
+  configId?: string | null
+): Promise<void> => {
+  try {
+    const resolvedConfigId =
+      configId !== undefined ? configId : await getActiveServerConfigId();
+    await AsyncStorage.setItem(
+      HEALTH_WATER_SYNC_TOKEN_KEY(platform, resolvedConfigId),
+      token
+    );
+  } catch (error) {
+    const message = getErrorMessage(error);
+    addLog(`[Storage] Failed to save water sync token: ${message}`, 'ERROR');
+  }
+};
+
+export const clearHealthWaterSyncToken = async (
+  platform: 'ios' | 'android',
+  configId?: string | null
+): Promise<void> => {
+  try {
+    const resolvedConfigId =
+      configId !== undefined ? configId : await getActiveServerConfigId();
+    if (resolvedConfigId) {
+      await AsyncStorage.removeItem(
+        HEALTH_WATER_SYNC_TOKEN_KEY(platform, resolvedConfigId)
+      );
+    }
+    await AsyncStorage.removeItem(HEALTH_WATER_SYNC_TOKEN_KEY(platform));
+  } catch (error) {
+    const message = getErrorMessage(error);
+    addLog(`[Storage] Failed to clear water sync token: ${message}`, 'ERROR');
   }
 };
 

@@ -2123,5 +2123,35 @@
   },
   "release": {
     "whatsNew": "Hva er nytt"
+  },
+  "recipeImport": {
+    "weightHelpLabel": "Som ferdig kokt vekt",
+    "removeIngredient": "Fjern {{name}}",
+    "columnActions": "Handlinger",
+    "columnIngredient": "Oppskriftsingrediens",
+    "columnMatched": "Tilpasset mat og mengde",
+    "confirmAllSuggested": "Bekreft alle forslag",
+    "hideAlternatives": "Skjul andre treff",
+    "ingredientCount_one": "{{count}} ingrediens",
+    "ingredientCount_other": "{{count}} ingredienser",
+    "noFoodMatchedYet": "Ingen matvarer funnet ennå – søk eller se forslag.",
+    "otherMatches_one": "{{count}} andre treff",
+    "otherMatches_other": "{{count}} andre treff",
+    "perServingPreview": "Per servering",
+    "suggestingProgress": "Foreslår{{done}}/{{total}}…",
+    "macroFatShort": "F {{value}} g",
+    "macroProteinVerbose": "{{value}} g protein",
+    "macroCarbsShort": "K {{value}} g",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsVerbose": "{{value}} g karbohydrater",
+    "macroFatVerbose": "{{value}} g fett",
+    "perServingSuffix": "per servering",
+    "inactive": "Inaktiv",
+    "inactiveManagement": "Aktiver denne leverandøren i Innstillinger for å importere oppskrifter. Lagrede valg kan fortsatt administreres her.",
+    "syncEnergy": "Energi",
+    "syncProtein": "Protein",
+    "syncCarbs": "Karbohydrater",
+    "syncFat": "Fett",
+    "syncSaturatedFat": "Saturert fett"
   }
 }

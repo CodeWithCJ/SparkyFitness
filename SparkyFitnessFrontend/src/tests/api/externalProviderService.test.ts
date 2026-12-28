@@ -48,6 +48,38 @@ describe('createExternalProvider', () => {
     }
   );
 
+  it('keeps the ZeppBridge URL and token, and no app id', async () => {
+    jest.mocked(apiCall).mockResolvedValue({
+      id: 'zepp-1',
+      provider_type: 'zeppbridge',
+      is_active: true,
+    });
+
+    await createExternalProvider({
+      user_id: 'user-1',
+      provider_name: 'My ZeppBridge',
+      provider_type: 'zeppbridge',
+      app_id: 'stale-value',
+      app_key: 'pull-token',
+      is_active: true,
+      base_url: 'http://127.0.0.1:43921',
+    });
+
+    expect(apiCall).toHaveBeenLastCalledWith('/external-providers', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: 'user-1',
+        provider_name: 'My ZeppBridge',
+        provider_type: 'zeppbridge',
+        app_id: null,
+        app_key: 'pull-token',
+        is_active: true,
+        base_url: 'http://127.0.0.1:43921',
+        sync_frequency: null,
+      }),
+    });
+  });
+
   it('keeps Open Food Facts contribution consent out of provider credentials', async () => {
     jest.mocked(apiCall).mockResolvedValue({
       id: 'provider-1',
@@ -236,5 +268,44 @@ describe('getEnrichedProviders Garmin last sync', () => {
     const garmin = await enrichGarmin({});
 
     expect(garmin.garmin_last_status_check).toBeNull();
+  });
+});
+
+describe('getEnrichedProviders Garmin Personal API key', () => {
+  const enrich = async (status: Record<string, unknown>) => {
+    jest.mocked(apiCall).mockReset();
+    jest.mocked(apiCall).mockImplementation(async (endpoint: string) => {
+      if (endpoint === '/external-providers') {
+        return [
+          { id: 'garmin-1', provider_type: 'garmin_personal', is_active: true },
+        ];
+      }
+      return {
+        isLinked: true,
+        lastUpdated: '2026-11-01T08:00:00Z',
+        lastSyncAt: '2026-11-05T08:00:00Z',
+        tokenExpiresAt: '2026-11-06T08:00:00Z',
+        providerType: 'garmin_personal',
+        ...status,
+      };
+    });
+    const [garmin] = await getEnrichedProviders();
+    if (!garmin) throw new Error('Expected an enriched Garmin provider.');
+    return garmin;
+  };
+
+  it('reads the Garmin status and hides the self-renewing token expiry', async () => {
+    const garmin = await enrich({ keyRefused: false });
+
+    expect(garmin.garmin_connect_status).toBe('linked');
+    expect(garmin.garmin_last_status_check).toBe('2026-11-05T08:00:00Z');
+    expect(garmin.garmin_token_expires).toBeNull();
+    expect(garmin.garmin_key_refused).toBe(false);
+  });
+
+  it('carries a refused key through to the card', async () => {
+    const garmin = await enrich({ keyRefused: true });
+
+    expect(garmin.garmin_key_refused).toBe(true);
   });
 });

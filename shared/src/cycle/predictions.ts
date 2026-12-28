@@ -4,6 +4,7 @@
 // unit-tested from the server package.
 
 import { addDays, compareDays, daysBetween } from '../utils/timezone.ts';
+import { median } from '../utils/baselineBand.ts';
 import {
   isPeriodEvidenceFlow,
   isHormonalBc,
@@ -92,15 +93,6 @@ export function deriveCycles(evidence: DayEvidence[]): DerivedCycle[] {
     });
   }
   return cycles;
-}
-
-function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1]! + sorted[mid]!) / 2
-    : sorted[mid]!;
 }
 
 function stdDev(values: number[], mean: number): number {

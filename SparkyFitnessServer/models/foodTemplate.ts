@@ -1,14 +1,28 @@
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
 import foodEntryMealRepository from './foodEntryMealRepository.js';
 import {
+  type FoodVariants,
   addDays,
   compareDays,
   dayOfWeek,
   localDateToDay,
 } from '@workspace/shared';
+
+// One year, the span an open-ended plan has always filled. A longer plan fills a
+// year from its first written day; saving it again moves that year forward.
+export const TEMPLATE_HORIZON_DAYS = 365;
+// About 137 entries a day for a full year; a heavy real plan writes a few dozen.
+export const MAX_TEMPLATE_FOOD_ENTRIES = 50_000;
+// Day strings compare as text, so a five-digit year would sort before 9999.
+const LAST_DAY = '9999-12-31';
+const withinLastDay = (day: string) =>
+  day.length > LAST_DAY.length ? LAST_DAY : day;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteFoodEntriesByMealPlanId(mealPlanId: any, userId: any) {
   const client = await getClient(userId); // User-specific operation
@@ -30,69 +44,75 @@ async function deleteFoodEntriesByMealPlanId(mealPlanId: any, userId: any) {
   }
 }
 
-async function deleteFoodEntriesByTemplateId(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  templateId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  today: any
+async function deleteFoodEntriesByTemplateIdWithClient(
+  client: PoolClient,
+  templateId: string,
+  userId: string,
+  today: string
 ) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const params = [templateId, userId, today];
-    // Only delete from today onwards
-    const query =
-      'DELETE FROM food_entries WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3';
-    // 1. Identify food_entry_meals to delete (orphaned by this operation)
-    const entryMealsQuery = `
+  const params = [templateId, userId, today];
+  // Only delete from today onwards
+  const query =
+    'DELETE FROM food_entries WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3';
+  // 1. Identify food_entry_meals to delete (orphaned by this operation)
+  const entryMealsQuery = `
       SELECT DISTINCT food_entry_meal_id
       FROM food_entries
       WHERE meal_plan_template_id = $1 AND user_id = $2 AND entry_date >= $3 AND food_entry_meal_id IS NOT NULL
     `;
-    const entryMealsResult = await client.query(entryMealsQuery, params);
-
-    const entryMealIds = entryMealsResult.rows.map(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (r: any) => r.food_entry_meal_id
+  const entryMealsResult = await client.query<{ food_entry_meal_id: string }>(
+    entryMealsQuery,
+    params
+  );
+  const entryMealIds = entryMealsResult.rows.map((r) => r.food_entry_meal_id);
+  // 2. Delete the food entries
+  const result = await client.query(query, params);
+  // 3. Delete the orphaned food_entry_meals. What is left in them was moved to a
+  // past day or added by hand, so it is detached first and stays in the diary.
+  if (entryMealIds.length > 0) {
+    await client.query(
+      `UPDATE food_entries SET food_entry_meal_id = NULL
+        WHERE food_entry_meal_id = ANY($1::uuid[])`,
+      [entryMealIds]
     );
-    // 2. Delete the food entries
-    const result = await client.query(query, params);
-    // 3. Delete the orphaned food_entry_meals
-    if (entryMealIds.length > 0) {
-      await client.query(
-        'DELETE FROM food_entry_meals WHERE id = ANY($1::uuid[])',
-        [entryMealIds]
-      );
-      log(
-        'info',
-        `Deleted ${entryMealIds.length} orphaned food_entry_meals for template ${templateId}`
-      );
-    }
-    return result.rowCount;
-  } catch (error) {
+    await client.query(
+      'DELETE FROM food_entry_meals WHERE id = ANY($1::uuid[])',
+      [entryMealIds]
+    );
     log(
-      'error',
-      `Error deleting food entries for template ${templateId}:`,
-      error
+      'info',
+      `Deleted ${entryMealIds.length} orphaned food_entry_meals for template ${templateId}`
     );
-    throw error;
-  } finally {
-    client.release();
   }
+  return result.rowCount;
+}
+
+type TemplateAssignment = {
+  day_of_week: number;
+  meal_type_id: string;
+  quantity: number | null;
+  unit: string | null;
+} & (
+  | { item_type: 'food'; food_id: string; variant_id: string | null }
+  | { item_type: 'meal'; meal_id: string }
+);
+
+interface MealComponent {
+  meal_id: string;
+  food_id: string;
+  variant_id: string;
+  quantity: number;
+  unit: string;
+  food_name: string;
+  brand_name: string | null;
 }
 
 async function createFoodEntriesFromTemplate(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  templateId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  userId: any,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  today: any
+  templateId: string,
+  userId: string,
+  today: string
 ) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    await client.query('BEGIN');
+  const writeTemplateEntries = async (client: TransactionClient) => {
     log(
       'info',
       `Creating food entries from template ${templateId} for user ${userId}`
@@ -123,10 +143,11 @@ async function createFoodEntriesFromTemplate(
             FROM meal_plan_templates t
             WHERE t.id = $1 AND t.user_id = $2
         `;
-    const templateResult = await client.query(templateQuery, [
-      templateId,
-      userId,
-    ]);
+    const templateResult = await client.query<{
+      start_date: string | Date;
+      end_date: string | Date | null;
+      assignments: TemplateAssignment[];
+    }>(templateQuery, [templateId, userId]);
     if (templateResult.rows.length === 0) {
       throw new Error('Meal plan template not found or access denied.');
     }
@@ -136,7 +157,6 @@ async function createFoodEntriesFromTemplate(
         'info',
         `No assignments for template ${templateId}, skipping food entry creation.`
       );
-      await client.query('COMMIT');
       return;
     }
     // start_date/end_date come from pg as Date objects; extract the YYYY-MM-DD string
@@ -144,23 +164,25 @@ async function createFoodEntriesFromTemplate(
       typeof start_date === 'string'
         ? start_date.slice(0, 10)
         : localDateToDay(start_date);
-    // If end_date is not provided, default to one year from start_date
-    const endDay = end_date
+    // Start from today if template start_date is in the past
+    let currentDay = compareDays(startDay, today) < 0 ? today : startDay;
+    const planEndDay = end_date
       ? typeof end_date === 'string'
         ? end_date.slice(0, 10)
         : localDateToDay(end_date)
-      : addDays(startDay, 365);
-    // Start from today if template start_date is in the past
-    let currentDay = compareDays(startDay, today) < 0 ? today : startDay;
+      : withinLastDay(addDays(startDay, TEMPLATE_HORIZON_DAYS));
+    const horizonEndDay = withinLastDay(
+      addDays(currentDay, TEMPLATE_HORIZON_DAYS - 1)
+    );
+    const endDay =
+      compareDays(planEndDay, horizonEndDay) > 0 ? horizonEndDay : planEndDay;
     const foodEntriesToInsert = [];
-    const mealIds = new Set();
-    const foodIds = new Set();
-    const variantIds = new Set();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    assignments.forEach((assignment: any) => {
+    const mealIds = new Set<string>();
+    const foodIds = new Set<string>();
+    const variantIds = new Set<string>();
+    assignments.forEach((assignment) => {
       if (assignment.item_type === 'meal') {
         mealIds.add(assignment.meal_id);
-        foodIds.add(assignment.meal_id);
       } else if (assignment.item_type === 'food') {
         foodIds.add(assignment.food_id);
         if (assignment.variant_id) {
@@ -168,56 +190,58 @@ async function createFoodEntriesFromTemplate(
         }
       }
     });
-    const mealFoodsMap = new Map();
+    const mealFoodsMap = new Map<string, MealComponent[]>();
     if (mealIds.size > 0) {
-      const mealFoodsResult = await client.query(
-        `SELECT mf.meal_id, mf.food_id, mf.variant_id, mf.quantity, mf.unit, f.name as food_name, f.brand as brand_name, fv.*
+      const mealFoodsResult = await client.query<MealComponent>(
+        `SELECT mf.meal_id, mf.food_id, mf.variant_id, mf.quantity, mf.unit, f.name as food_name, f.brand as brand_name
              FROM meal_foods mf
              JOIN foods f ON mf.food_id = f.id
              JOIN food_variants fv ON mf.variant_id = fv.id
              WHERE mf.meal_id = ANY($1::uuid[])`,
         [Array.from(mealIds)]
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mealFoodsResult.rows.forEach((row: any) => {
-        if (!mealFoodsMap.has(row.meal_id)) {
-          mealFoodsMap.set(row.meal_id, []);
-        }
-        mealFoodsMap.get(row.meal_id).push(row);
-        foodIds.add(row.food_id);
-        if (row.variant_id) {
-          variantIds.add(row.variant_id);
-        }
+      mealFoodsResult.rows.forEach((row) => {
+        const components = mealFoodsMap.get(row.meal_id) ?? [];
+        components.push(row);
+        mealFoodsMap.set(row.meal_id, components);
+        variantIds.add(row.variant_id);
       });
     }
-    const foodsMap = new Map();
+    const foodsMap = new Map<string, { name: string; brand: string | null }>();
     if (foodIds.size > 0) {
-      const foodsResult = await client.query(
-        'SELECT * FROM foods WHERE id = ANY($1::uuid[])',
-        [Array.from(foodIds)]
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      foodsResult.rows.forEach((row: any) => foodsMap.set(row.id, row));
+      const foodsResult = await client.query<{
+        id: string;
+        name: string;
+        brand: string | null;
+      }>('SELECT id, name, brand FROM foods WHERE id = ANY($1::uuid[])', [
+        Array.from(foodIds),
+      ]);
+      foodsResult.rows.forEach((row) => foodsMap.set(row.id, row));
     }
-    const mealsMap = new Map();
+    type Meal = {
+      id: string;
+      name: string;
+      description: string | null;
+      serving_size: number;
+      total_servings: number;
+    };
+    const mealsMap = new Map<string, Meal>();
     if (mealIds.size > 0) {
-      const mealsResult = await client.query(
-        'SELECT * FROM meals WHERE id = ANY($1::uuid[])',
+      const mealsResult = await client.query<Meal>(
+        'SELECT id, name, description, serving_size, total_servings FROM meals WHERE id = ANY($1::uuid[])',
         [Array.from(mealIds)]
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      mealsResult.rows.forEach((row: any) => mealsMap.set(row.id, row));
+      mealsResult.rows.forEach((row) => mealsMap.set(row.id, row));
     }
-    const variantsMap = new Map();
+    const variantsMap = new Map<string, FoodVariants>();
     if (variantIds.size > 0) {
-      const variantsResult = await client.query(
+      const variantsResult = await client.query<FoodVariants>(
         'SELECT * FROM food_variants WHERE id = ANY($1::uuid[])',
         [Array.from(variantIds)]
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      variantsResult.rows.forEach((row: any) => variantsMap.set(row.id, row));
+      variantsResult.rows.forEach((row) => variantsMap.set(row.id, row));
     }
-    const existingFoodEntries = new Set();
+    const existingFoodEntries = new Set<string>();
     const existingEntriesQuery = `
         SELECT food_id, meal_id, meal_type_id, entry_date, variant_id
         FROM food_entries
@@ -226,14 +250,14 @@ async function createFoodEntriesFromTemplate(
           AND entry_date >= $3
           AND entry_date <= $4
     `;
-    const existingEntriesResult = await client.query(existingEntriesQuery, [
-      userId,
-      templateId,
-      currentDay,
-      endDay,
-    ]);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    existingEntriesResult.rows.forEach((entry: any) => {
+    const existingEntriesResult = await client.query<{
+      food_id: string | null;
+      meal_id: string | null;
+      meal_type_id: string;
+      entry_date: string | Date;
+      variant_id: string | null;
+    }>(existingEntriesQuery, [userId, templateId, currentDay, endDay]);
+    existingEntriesResult.rows.forEach((entry) => {
       const dateStr =
         typeof entry.entry_date === 'string'
           ? entry.entry_date.slice(0, 10)
@@ -241,13 +265,22 @@ async function createFoodEntriesFromTemplate(
       const key = `${entry.food_id || entry.meal_id}-${entry.meal_type_id}-${dateStr}-${entry.variant_id}`;
       existingFoodEntries.add(key);
     });
-    while (compareDays(currentDay, endDay) <= 0) {
+    let mealOverBudget = false;
+    const rowCapReached = () =>
+      mealOverBudget || foodEntriesToInsert.length >= MAX_TEMPLATE_FOOD_ENTRIES;
+    while (compareDays(currentDay, endDay) <= 0 && !rowCapReached()) {
       const dow = dayOfWeek(currentDay);
       const assignmentsForDay = assignments.filter(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (a: any) => a.day_of_week === dow
+        (a) => a.day_of_week === dow
       );
+      // The diary breaks ties on created_at, but CURRENT_TIMESTAMP is fixed
+      // for the transaction. Pass the previous meal to preserve generation
+      // order for this run. Template assignments have no guaranteed order.
+      // Saving and reading them by sort_order would let drag-and-drop edits
+      // survive saving the plan and regenerating the diary.
+      let previousMealId: string | null = null;
       for (const assignment of assignmentsForDay) {
+        if (rowCapReached()) break;
         if (assignment.item_type === 'meal') {
           const mealFoods = mealFoodsMap.get(assignment.meal_id) || [];
           if (mealFoods.length === 0) continue;
@@ -255,6 +288,17 @@ async function createFoodEntriesFromTemplate(
           if (existingFoodEntries.has(entryKey)) continue;
           const meal = mealsMap.get(assignment.meal_id);
           if (!meal) continue;
+          const mealRows = mealFoods.filter((foodItem) =>
+            variantsMap.has(foodItem.variant_id)
+          ).length;
+          if (mealRows === 0) continue;
+          if (
+            foodEntriesToInsert.length + mealRows >
+            MAX_TEMPLATE_FOOD_ENTRIES
+          ) {
+            mealOverBudget = true;
+            break;
+          }
           const mealQuantity = assignment.quantity || 1.0;
           const mealUnit = assignment.unit || 'serving';
           log(
@@ -277,10 +321,13 @@ async function createFoodEntriesFromTemplate(
             updated_by_user_id: userId,
           };
           const newFoodEntryMeal =
-            await foodEntryMealRepository.createFoodEntryMeal(
+            await foodEntryMealRepository.createFoodEntryMealWithClient(
+              client,
               foodEntryMealData,
-              userId
+              userId,
+              previousMealId
             );
+          previousMealId = newFoodEntryMeal.id;
           log(
             'info',
             `Created food_entry_meal ${newFoodEntryMeal.id} for meal ${meal.name}`
@@ -343,6 +390,7 @@ async function createFoodEntriesFromTemplate(
               variant.caffeine_mg,
               variant.water_ml,
               variant.alcohol_g,
+              variant.added_sugars,
             ]);
           }
           log(
@@ -352,7 +400,8 @@ async function createFoodEntriesFromTemplate(
           existingFoodEntries.add(entryKey);
         } else if (assignment.item_type === 'food') {
           const food = foodsMap.get(assignment.food_id);
-          const variant = variantsMap.get(assignment.variant_id);
+          const variant =
+            assignment.variant_id && variantsMap.get(assignment.variant_id);
           if (!food || !variant) continue;
           const entryKey = `${assignment.food_id}-${assignment.meal_type_id}-${currentDay}-${assignment.variant_id}`;
           if (existingFoodEntries.has(entryKey)) continue;
@@ -393,11 +442,18 @@ async function createFoodEntriesFromTemplate(
             variant.caffeine_mg,
             variant.water_ml,
             variant.alcohol_g,
+            variant.added_sugars,
           ]);
           existingFoodEntries.add(entryKey);
         }
       }
       currentDay = addDays(currentDay, 1);
+    }
+    if (rowCapReached()) {
+      log(
+        'warn',
+        `Template ${templateId} stopped at the ${MAX_TEMPLATE_FOOD_ENTRIES} food entry cap`
+      );
     }
     if (foodEntriesToInsert.length > 0) {
       const insertQuery = format(
@@ -407,7 +463,7 @@ async function createFoodEntriesFromTemplate(
                 calories, protein, carbs, fat,
                 saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
                 cholesterol, sodium, potassium, dietary_fiber, sugars,
-                vitamin_a, vitamin_c, calcium, iron, meal_id, created_by_user_id, food_entry_meal_id, custom_nutrients, caffeine_mg, water_ml, alcohol_g
+                vitamin_a, vitamin_c, calcium, iron, meal_id, created_by_user_id, food_entry_meal_id, custom_nutrients, caffeine_mg, water_ml, alcohol_g, added_sugars
             ) VALUES %L`,
         foodEntriesToInsert
       );
@@ -419,29 +475,27 @@ async function createFoodEntriesFromTemplate(
     } else {
       log('info', `No new food entries to insert for template ${templateId}`);
     }
-    await client.query('COMMIT');
+  };
+  try {
+    await withTransaction({ targetUserId: userId }, writeTemplateEntries);
     log(
       'info',
       `Successfully created food entries from template ${templateId}`
     );
   } catch (error) {
-    await client.query('ROLLBACK');
     log(
       'error',
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      `Error creating food entries from template ${templateId}: ${error.message}`,
+      `Error creating food entries from template ${templateId}`,
       error
     );
     throw error;
-  } finally {
-    client.release();
   }
 }
+
 export { deleteFoodEntriesByMealPlanId };
-export { deleteFoodEntriesByTemplateId };
+export { deleteFoodEntriesByTemplateIdWithClient };
 export { createFoodEntriesFromTemplate };
 export default {
   deleteFoodEntriesByMealPlanId,
-  deleteFoodEntriesByTemplateId,
   createFoodEntriesFromTemplate,
 };

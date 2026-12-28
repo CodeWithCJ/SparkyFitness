@@ -79,6 +79,16 @@ async function getEpisodeContext(
   ]);
 
   const foodsByDay = groupNames(foods, (r) => r.food_name);
+  const alcoholByDay = new Map<string, number>();
+  for (const row of foods) {
+    const g = Number(row.alcohol_g) || 0;
+    if (g > 0) {
+      alcoholByDay.set(
+        row.entry_date,
+        (alcoholByDay.get(row.entry_date) ?? 0) + g
+      );
+    }
+  }
   const workoutsByDay = groupNames(workouts, (r) => r.exercise_name);
   const waterByDay = new Map<string, number>(
     (water as Array<{ entry_date: string; water_ml: number | string }>).map(
@@ -119,6 +129,7 @@ async function getEpisodeContext(
     date,
     label,
     foods: (foodsByDay.get(date) ?? []).slice(0, MAX_NAMES_PER_DAY),
+    alcohol_g: alcoholByDay.get(date) ?? 0,
     water_ml: waterByDay.has(date) ? (waterByDay.get(date) as number) : null,
     steps: stepsByDay.has(date) ? (stepsByDay.get(date) as number) : null,
     workouts: unique(workoutsByDay.get(date) ?? []).slice(0, MAX_NAMES_PER_DAY),

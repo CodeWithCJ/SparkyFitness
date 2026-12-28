@@ -5,22 +5,28 @@ import type { NextFunction, Request, Response } from 'express';
 import request from 'supertest';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import exerciseStatsRoutes from '../routes/exerciseStatsRoutes.js';
+import { canAccessUserData } from '../utils/permissionUtils.js';
 
 vi.mock('../services/exerciseStatsService.js', () => ({
   default: {
+    getExerciseStatsSummary: vi.fn(),
     getPersonalRecordMatrix: vi.fn(),
     getMatchedCourses: vi.fn(),
+    getBestEfforts: vi.fn(),
+    queryExerciseActivities: vi.fn(),
+    getPowerCurve: vi.fn(),
   },
 }));
 vi.mock('../utils/permissionUtils.js', () => ({
   canAccessUserData: vi.fn().mockResolvedValue(true),
 }));
+const authState = vi.hoisted(() => ({ switched: false }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   // types/express.d.ts augments Request with userId/authenticatedUserId, so
   // this mock needs no `any` casts to stand in for the real middleware.
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
     req.userId = 'user-123';
-    req.authenticatedUserId = 'user-123';
+    req.authenticatedUserId = authState.switched ? 'delegate-456' : 'user-123';
     next();
   },
 }));
@@ -33,8 +39,48 @@ app.use('/exercise-stats', exerciseStatsRoutes);
 const prMatrix = { cardioPRs: [], strength1RMs: [] };
 const courses = { courses: [] };
 
+it('accepts the mobile opt-in to include synced Mobility sessions', async () => {
+  vi.mocked(exerciseStatsService.queryExerciseActivities).mockResolvedValue({
+    items: [],
+    totalCount: 0,
+    page: 1,
+    pageSize: 20,
+    totalPages: 1,
+  });
+  const res = await request(app)
+    .get('/exercise-stats/query')
+    .query({ category: 'mobility', includeSyncedMobility: 'true' });
+  expect(res.status).toBe(200);
+  expect(exerciseStatsService.queryExerciseActivities).toHaveBeenCalledWith(
+    'user-123',
+    expect.objectContaining({
+      category: 'mobility',
+      includeSyncedMobility: true,
+    })
+  );
+});
+
+it('passes the mobility group and legacy opt-in to the summary endpoint', async () => {
+  const res = await request(app).get('/exercise-stats/summary').query({
+    activityGroup: 'mobility',
+    category: 'Mobility',
+    includeSyncedMobility: 'true',
+  });
+  expect(res.status).toBe(200);
+  expect(exerciseStatsService.getExerciseStatsSummary).toHaveBeenCalledWith(
+    'user-123',
+    expect.objectContaining({
+      activityGroup: 'mobility',
+      category: 'Mobility',
+      includeSyncedMobility: true,
+    })
+  );
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.switched = false;
+  vi.mocked(canAccessUserData).mockResolvedValue(true);
   (
     exerciseStatsService.getPersonalRecordMatrix as ReturnType<typeof vi.fn>
   ).mockResolvedValue(prMatrix);
@@ -90,4 +136,105 @@ describe.each([
     expect(res.status).toBe(400);
     expect(exerciseStatsService[serviceMethod]).not.toHaveBeenCalled();
   });
+});
+
+describe('GET /exercise-stats/best-efforts', () => {
+  it('returns the board for the authenticated user', async () => {
+    const board = { efforts: [], runsAnalyzed: 0, truncated: false };
+    (
+      exerciseStatsService.getBestEfforts as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(board);
+    const res = await request(app).get('/exercise-stats/best-efforts');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(board);
+    expect(exerciseStatsService.getBestEfforts).toHaveBeenCalledWith(
+      'user-123'
+    );
+  });
+});
+
+describe('GET /exercise-stats/power-curve', () => {
+  const curve = {
+    durations: [5],
+    days: 90,
+    recent: [null],
+    allTime: [null],
+    recentRides: 0,
+    totalRides: 0,
+  };
+  beforeEach(() => {
+    (
+      exerciseStatsService.getPowerCurve as ReturnType<typeof vi.fn>
+    ).mockResolvedValue(curve);
+  });
+
+  it('reads the last 90 days by default', async () => {
+    const res = await request(app).get('/exercise-stats/power-curve');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(curve);
+    expect(exerciseStatsService.getPowerCurve).toHaveBeenCalledWith(
+      'user-123',
+      90
+    );
+  });
+
+  it('takes a window of 7 to 365 days', async () => {
+    await request(app).get('/exercise-stats/power-curve?days=30');
+    expect(exerciseStatsService.getPowerCurve).toHaveBeenCalledWith(
+      'user-123',
+      30
+    );
+    for (const days of ['3', '400', 'soon', '30.5']) {
+      const res = await request(app).get(
+        `/exercise-stats/power-curve?days=${days}`
+      );
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("needs reports permission for someone else's curve", async () => {
+    const other = '00000000-0000-4000-8000-000000000001';
+    (canAccessUserData as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      false
+    );
+    const res = await request(app).get(
+      `/exercise-stats/power-curve?userId=${other}`
+    );
+    expect(res.status).toBe(403);
+    expect(exerciseStatsService.getPowerCurve).not.toHaveBeenCalled();
+    expect(canAccessUserData).toHaveBeenCalledWith(
+      other,
+      'reports',
+      'user-123'
+    );
+  });
+});
+
+describe('switched-context delegate reports permission enforcement', () => {
+  it.each([
+    ['get', '/exercise-stats/summary', undefined],
+    ['post', '/exercise-stats/query', {}],
+    ['get', '/exercise-stats/query', undefined],
+    ['get', '/exercise-stats/prs', undefined],
+    ['get', '/exercise-stats/best-efforts', undefined],
+    ['get', '/exercise-stats/matched-courses', undefined],
+    ['get', '/exercise-stats/power-curve', undefined],
+  ] as const)(
+    '%s %s returns 403 for a switched-context delegate lacking reports permission',
+    async (method, path, body) => {
+      authState.switched = true;
+      vi.mocked(canAccessUserData).mockResolvedValue(false);
+      const req =
+        method === 'post'
+          ? request(app).post(path).send(body)
+          : request(app).get(path);
+      const res = await req;
+      expect(res.status).toBe(403);
+      expect(canAccessUserData).toHaveBeenCalledWith(
+        'user-123',
+        'reports',
+        'delegate-456'
+      );
+    }
+  );
 });

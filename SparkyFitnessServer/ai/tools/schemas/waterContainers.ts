@@ -36,6 +36,8 @@ const servingsSchema = z
   .int()
   .min(1, 'Servings per container must be at least 1');
 
+const linkedMealIdSchema = z.string().uuid().nullable();
+
 const listWaterContainersSchema = z
   .object({
     action: z.literal('list_water_containers'),
@@ -57,6 +59,7 @@ const createWaterContainerSchema = z
     unit: unitSchema,
     is_primary: z.boolean().optional(),
     servings_per_container: servingsSchema.optional(),
+    linked_meal_id: linkedMealIdSchema.optional(),
   })
   .strict();
 
@@ -69,6 +72,7 @@ const updateWaterContainerSchema = z
     unit: unitSchema.optional(),
     is_primary: z.boolean().optional(),
     servings_per_container: servingsSchema.optional(),
+    linked_meal_id: linkedMealIdSchema.optional(),
   })
   .strict()
   .refine(
@@ -77,10 +81,11 @@ const updateWaterContainerSchema = z
       data.volume !== undefined ||
       data.unit !== undefined ||
       data.is_primary !== undefined ||
-      data.servings_per_container !== undefined,
+      data.servings_per_container !== undefined ||
+      data.linked_meal_id !== undefined,
     {
       message:
-        'Provide at least one field to update (name, volume, unit, is_primary, or servings_per_container).',
+        'Provide at least one field to update (name, volume, unit, is_primary, servings_per_container, or linked_meal_id).',
     }
   )
   .refine((data) => data.volume === undefined || data.unit !== undefined, {
@@ -145,4 +150,9 @@ export const manageWaterContainersInput = z.object({
   servings_per_container: servingsSchema
     .optional()
     .describe('create/update: number of servings a full container provides'),
+  linked_meal_id: linkedMealIdSchema
+    .optional()
+    .describe(
+      'create/update: ID of a saved meal one press logs; null unlinks it'
+    ),
 });

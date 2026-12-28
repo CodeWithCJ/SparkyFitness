@@ -1,4 +1,4 @@
-import { parseStressMeasurement } from '@/utils/reportUtil';
+import { parseStressMeasurement } from '@/utils/rawStressSeries';
 
 describe('parseStressMeasurement', () => {
   it('parses a valid single JSON object', () => {

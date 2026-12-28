@@ -6,6 +6,10 @@ import type {
   LoginSettings,
 } from '@/types/auth';
 import { apiCall } from '../api';
+import {
+  mfaStatusResponseSchema,
+  type MfaStatusResponse,
+} from '@workspace/shared';
 
 import i18n from 'i18next';
 interface AuthError extends Error {
@@ -15,10 +19,12 @@ interface AuthError extends Error {
 
 interface BetterAuthResponse {
   user: BetterAuthUser;
+  token?: string | null;
   twoFactorRedirect?: boolean;
 }
 
 export interface IdentityUserResponse {
+  authenticatedUserId?: string;
   activeUserId: string;
   fullName: string | null;
   activeUserFullName?: string;
@@ -87,6 +93,8 @@ export const registerUser = async (
     userId: authData?.user?.id,
     role: authData?.user?.role || 'user',
     fullName: authData?.user?.name || '',
+    emailVerificationRequired:
+      !authData.token && authData.user.emailVerified === false,
   } as AuthResponse;
 };
 
@@ -135,6 +143,8 @@ export const loginUser = async (
     userId: authData?.user?.id,
     role: authData?.user?.role || 'user',
     fullName: authData?.user?.name || '',
+    emailVerificationRequired:
+      !authData.token && authData.user.emailVerified === false,
   } as AuthResponse;
 };
 
@@ -194,8 +204,20 @@ export const getMfaFactors = async (email: string) => {
   });
 };
 
-export const fetchIdentityUser = async (): Promise<IdentityUserResponse> => {
+/** Whether the server requires two-step sign-in and the person has it. */
+export const getMfaStatus = async (): Promise<MfaStatusResponse> => {
+  const data = await apiCall('/identity/mfa-status', {
+    method: 'GET',
+    suppressErrorToast: true,
+  });
+  return mfaStatusResponseSchema.parse(data);
+};
+
+export const fetchIdentityUser = async (options?: {
+  suppressErrorToast?: boolean;
+}): Promise<IdentityUserResponse> => {
   return apiCall('/identity/user', {
+    ...options,
     method: 'GET',
   });
 };

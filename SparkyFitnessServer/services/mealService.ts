@@ -1,12 +1,18 @@
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import * as mealPlannerRepository from '../models/mealPlannerRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
 import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
 import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
-import { roundMealServingValue } from '@workspace/shared';
+import {
+  MEAL_RECIPE_FIELD_KEYS,
+  mealRecipeFieldsSchema,
+  roundMealServingValue,
+} from '@workspace/shared';
+import { sanitizeNumeric, sanitizeNutrientFields } from '../models/food.js';
 import type { MealTypes } from '@workspace/shared';
 
 interface ServingFields {
@@ -128,6 +134,31 @@ function normalizeServingFields(
     data.serving_size = 1;
   }
 }
+/**
+ * Validates and normalizes the recipe fields (steps, times, tags, source) a
+ * meal create or update carries, in place. Only keys the caller sent are
+ * touched, so an update that omits them leaves the stored values alone.
+ */
+function normalizeRecipeFields(data: Record<string, unknown>) {
+  const present: Record<string, unknown> = {};
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      present[key] = data[key];
+    }
+  }
+  if (Object.keys(present).length === 0) return;
+  const parsed = mealRecipeFieldsSchema.safeParse(present);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const field = issue?.path.join('.') || 'recipe';
+    throw new ValidationError(
+      `Invalid recipe field ${field}: ${issue?.message ?? 'invalid value'}.`
+    );
+  }
+  for (const key of MEAL_RECIPE_FIELD_KEYS) {
+    if (key in present) data[key] = parsed.data[key];
+  }
+}
 // Maximum linked-sub-meal nesting depth. A meal that links other meals may be
 // nested at most this many levels deep; deeper links are rejected to bound
 // recursive resolution/flatten cost. See MEAL_COMPOSITION_PLAN.md.
@@ -153,6 +184,14 @@ async function validateMealIngredients(
 ) {
   if (!Array.isArray(foods)) return;
   for (const item of foods) {
+    // Every ingredient, snapshots included: logging the meal copies these into other users' diaries.
+    if (item) {
+      sanitizeNutrientFields(item);
+      item.quantity = sanitizeNumeric(item.quantity, 'Ingredient quantity');
+      if (item.quantity === null) {
+        throw new ValidationError('Ingredient quantity is required.');
+      }
+    }
     if (isMealIngredient(item)) {
       if (!item.child_meal_id) {
         // Allow deleted/unlinked sub-meals to remain as static snapshots
@@ -283,14 +322,17 @@ const RESOLVED_NUTRIENT_KEYS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ] as const;
 
-interface ResolvedChildSnapshot {
+export interface ResolvedChildSnapshot {
   serving_size: number;
   serving_unit: string;
+  child_serving_size: number;
+  total_servings: number;
   name: string;
   custom_nutrients: Record<string, number>;
-  [key: string]: number | string | Record<string, number>;
+  [key: string]: number | string | null | Record<string, number>;
 }
 
 // Computes a child meal's FULL-recipe nutrition (recursively resolving nested
@@ -301,8 +343,8 @@ interface ResolvedChildSnapshot {
 async function resolveChildMealSnapshot(
   userId: string,
   childMealId: string,
-  cache: Map<string, ResolvedChildSnapshot | null>,
-  depth: number
+  cache: Map<string, ResolvedChildSnapshot | null> = new Map(),
+  depth = 0
 ): Promise<ResolvedChildSnapshot | null> {
   if (cache.has(childMealId)) return cache.get(childMealId) ?? null;
   if (depth > MAX_MEAL_NESTING_DEPTH + 1) return null;
@@ -313,6 +355,9 @@ async function resolveChildMealSnapshot(
   if (!child) return null;
   const totals: Record<string, number> = {};
   for (const key of RESOLVED_NUTRIENT_KEYS) totals[key] = 0;
+  // A Nutri-Score input: one unknown ingredient leaves added_sugars unknown,
+  // while other nutrients keep partial sums (matching web and mobile).
+  let addedSugarsKnown = (child.foods || []).length > 0;
   const custom: Record<string, number> = {};
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const addCustom = (source: any, factor: number) => {
@@ -342,6 +387,9 @@ async function resolveChildMealSnapshot(
         for (const key of RESOLVED_NUTRIENT_KEYS) {
           totals[key] += (Number(sub[key]) || 0) * factor;
         }
+        if (sub.added_sugars === null || sub.added_sugars === undefined) {
+          addedSugarsKnown = false;
+        }
         addCustom(sub.custom_nutrients, factor);
         continue;
       }
@@ -349,26 +397,35 @@ async function resolveChildMealSnapshot(
 
     // Fallback for foods or deleted sub-meals (where child_meal_id is null or not found)
     const serving = Number(row.serving_size) || 1;
+    const servingMultiplier = isMealIngredient(row)
+      ? Number(row.child_meal_serving_size) || 1
+      : serving;
     const quantityInBaseUnit =
       row.unit === 'serving' &&
       row.serving_unit &&
       row.serving_unit !== 'serving'
-        ? (Number(row.quantity) || 0) *
-          (Number(row.child_meal_serving_size) || 1)
+        ? (Number(row.quantity) || 0) * servingMultiplier
         : Number(row.quantity) || 0;
     const per = serving > 0 ? quantityInBaseUnit / serving : 0;
     for (const key of RESOLVED_NUTRIENT_KEYS) {
       totals[key] += (Number(row[key]) || 0) * per;
     }
+    if (row.added_sugars === null || row.added_sugars === undefined) {
+      addedSugarsKnown = false;
+    }
     addCustom(row.custom_nutrients, per);
   }
-  const servingSize =
-    (Number(child.serving_size) || 1) * (Number(child.total_servings) || 1);
+  const childServingSize = Number(child.serving_size) || 1;
+  const totalServings = Number(child.total_servings) || 1;
+  const servingSize = childServingSize * totalServings;
   const snapshot: ResolvedChildSnapshot = {
     ...totals,
+    added_sugars: addedSugarsKnown ? totals.added_sugars : null,
     custom_nutrients: custom,
     serving_size: servingSize,
     serving_unit: child.serving_unit || 'serving',
+    child_serving_size: childServingSize,
+    total_servings: totalServings,
     name: child.name,
   };
   cache.set(childMealId, snapshot);
@@ -420,6 +477,7 @@ async function createMeal(userId: string, mealData: CreateMealData) {
   try {
     mealData.user_id = userId;
     normalizeServingFields(mealData, { mode: 'create' });
+    normalizeRecipeFields(mealData);
     await validateMealIngredients(userId, mealData.foods, null);
     const newMeal = await mealRepository.createMeal(mealData);
     log(
@@ -535,6 +593,9 @@ async function updateMeal(
     if (!meal) {
       throw new Error('Meal not found.');
     }
+    if (meal.user_id !== undefined && meal.user_id !== userId) {
+      throw new Error('Forbidden: You do not own this meal.');
+    }
     // If serving_unit is being updated to 'serving' but serving_size isn't supplied,
     // normalize it to 1 based on the new unit. Otherwise normalizeServingFields only
     // sees the partial payload and can't enforce the consistency rule.
@@ -545,6 +606,7 @@ async function updateMeal(
       updateData.serving_size = 1;
     }
     normalizeServingFields(updateData, { mode: 'update' });
+    normalizeRecipeFields(updateData);
     if (updateData.foods !== undefined) {
       await validateMealIngredients(userId, updateData.foods, mealId);
     }
@@ -554,6 +616,9 @@ async function updateMeal(
       userId,
       updateData
     );
+    if (!updatedMeal) {
+      throw new Error('Forbidden: You do not own this meal.');
+    }
     let confirmationMessage = null;
     if (updateData.is_public) {
       const mealWithFoods = await mealRepository.getMealById(mealId, userId);
@@ -584,8 +649,9 @@ async function updateMeal(
     const affectedTemplates =
       await mealPlanTemplateRepository.getMealPlanTemplatesByMealId(mealId);
     for (const template of affectedTemplates) {
-      // Only re-sync active templates
-      if (template.is_active) {
+      // Only re-sync active templates of this account: family access also shows
+      // other people's, which can't be changed from here.
+      if (template.is_active && template.user_id === userId) {
         log(
           'info',
           `Re-syncing meal plan template ${template.id} due to meal update.`
@@ -615,6 +681,9 @@ async function deleteMeal(userId: string, mealId: string) {
     const meal = await mealRepository.getMealById(mealId, userId);
     if (!meal) {
       throw new Error('Meal not found.');
+    }
+    if (meal.user_id !== undefined && meal.user_id !== userId) {
+      throw new Error('Forbidden: You do not own this meal.');
     }
     // Authorization check: User can only delete their own meals
     // Check if this meal is used in any meal plans or food entries by other users
@@ -659,6 +728,9 @@ async function getMealDeletionImpact(userId: string, mealId: string) {
     const meal = await mealRepository.getMealById(mealId, userId);
     if (!meal) {
       throw new Error('Meal not found.');
+    }
+    if (meal.user_id !== undefined && meal.user_id !== userId) {
+      throw new Error('Forbidden: You do not own this meal.');
     }
     // Authorization check: User can only get deletion impact for their own meals or public meals
     const deletionImpact = await mealRepository.getMealDeletionImpact(
@@ -784,6 +856,22 @@ async function logMealPlanEntryToDiary(
     if (!mealPlanEntry) {
       throw new Error('Meal plan entry not found or not authorized.');
     }
+    // A line already logged on that date, by either logger, is not logged
+    // again; logging it to a different date still works.
+    const diaryDate = targetDate || mealPlanEntry.plan_date;
+    const diaryDay =
+      diaryDate instanceof Date
+        ? diaryDate.toISOString().slice(0, 10)
+        : String(diaryDate).slice(0, 10);
+    if (
+      await mealPlannerRepository.plannerLineLoggedOn(
+        userId,
+        mealPlanId,
+        diaryDay
+      )
+    ) {
+      return [];
+    }
     let mealTypeId = mealPlanEntry.meal_type_id;
     if (!mealTypeId && mealPlanEntry.meal_type) {
       mealTypeId = await resolveMealTypeId(userId, mealPlanEntry.meal_type);
@@ -863,6 +951,18 @@ async function logDayMealPlanToDiary(
     );
     const createdFoodEntries = [];
     for (const entry of mealPlanEntries) {
+      // A dated planner note has nothing to log, and a line already logged on
+      // the target date, by either logger, would be logged twice.
+      if (
+        (!entry.meal_id && !entry.food_id) ||
+        (await mealPlannerRepository.plannerLineLoggedOn(
+          userId,
+          entry.id,
+          targetDate
+        ))
+      ) {
+        continue;
+      }
       const newEntries = await logMealPlanEntryToDiary(
         userId,
         entry.id,
@@ -1060,6 +1160,7 @@ async function createMealFromDiaryEntries(
         caffeine_mg: entry.caffeine_mg,
         water_ml: entry.water_ml,
         alcohol_g: entry.alcohol_g,
+        added_sugars: entry.added_sugars,
         glycemic_index: entry.glycemic_index,
         custom_nutrients: entry.custom_nutrients || {},
       });
@@ -1119,6 +1220,7 @@ export { getMealsNeedingReview };
 export { updateMealEntriesSnapshot };
 export { getMealDeletionImpact };
 export { createMealFromDiaryEntries };
+export { resolveChildMealSnapshot };
 export default {
   createMeal,
   getMeals,
@@ -1138,4 +1240,5 @@ export default {
   updateMealEntriesSnapshot,
   getMealDeletionImpact,
   createMealFromDiaryEntries,
+  resolveChildMealSnapshot,
 };

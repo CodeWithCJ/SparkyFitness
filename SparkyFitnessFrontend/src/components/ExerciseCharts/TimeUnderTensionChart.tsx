@@ -11,9 +11,14 @@ import {
   Legend,
 } from 'recharts';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import {
+  labeledDateAxisPoints,
+  withoutYearSuffix,
+} from '@/utils/yearBoundaryLines';
 
 interface TimeUnderTensionChartProps {
-  data: { date: string; timeUnderTension: number }[];
+  data: { date: string; entry_date: string; timeUnderTension: number }[];
   exerciseName: string;
 }
 
@@ -22,6 +27,11 @@ export const TimeUnderTensionChart = ({
   exerciseName,
 }: TimeUnderTensionChartProps) => {
   const { t } = useTranslation();
+  const chartData = data.map((row, index) => ({
+    ...row,
+    axisKey: `point-${index}`,
+  }));
+  const datesByKey = new Map(chartData.map((row) => [row.axisKey, row.date]));
 
   return (
     <Card>
@@ -50,11 +60,25 @@ export const TimeUnderTensionChart = ({
               debounce={100}
             >
               <BarChart
-                data={data}
+                data={chartData}
                 margin={{ top: 20, right: 30, bottom: 20, left: 20 }}
               >
                 <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="date" />
+                <YearBoundaryLines
+                  points={labeledDateAxisPoints(
+                    chartData.map((row) => ({
+                      date: row.entry_date,
+                      label: row.axisKey,
+                    }))
+                  )}
+                  mode="point"
+                />
+                <XAxis
+                  dataKey="axisKey"
+                  tickFormatter={(key: string) =>
+                    withoutYearSuffix(datesByKey.get(key) ?? '')
+                  }
+                />
                 <YAxis
                   label={{
                     value: t(
@@ -69,6 +93,7 @@ export const TimeUnderTensionChart = ({
                 />
                 <Tooltip
                   contentStyle={{ backgroundColor: 'hsl(var(--background))' }}
+                  labelFormatter={(key) => datesByKey.get(String(key)) ?? ''}
                 />
                 <Legend />
                 <Bar

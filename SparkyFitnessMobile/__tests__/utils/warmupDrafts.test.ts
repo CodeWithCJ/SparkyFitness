@@ -1,3 +1,4 @@
+import { presetInventory } from '@workspace/shared';
 import {
   buildWarmupDrafts,
   hasLoggedWarmup,
@@ -31,6 +32,29 @@ describe('buildWarmupDrafts', () => {
       { weight: '60.0', reps: '5' },
       { weight: '80.0', reps: '3' },
     ]);
+  });
+
+  it('keeps a machine position its own precision (#3990)', () => {
+    const exercise = {
+      sets: [{ id: 's1', set_type: null, weight: 10, reps: 5 }],
+      exercise_snapshot: { modality: 'weight_reps' },
+      machine: {
+        id: 'm1',
+        name: 'Cable',
+        label: null,
+        brand: null,
+        notes: null,
+        weight_stack: {
+          unit: 'kg',
+          ranges: [{ from: 1.25, step: 1.25, to: 10 }],
+          add_ons: [],
+        },
+      },
+    } as never;
+    // 40/60/80% of 10 kg lowered onto 1.25 kg steps: 3.75, 5, 7.5.
+    expect(
+      buildWarmupDrafts(exercise, 'kg', prefs).map((d) => d.weight)
+    ).toEqual(['3.75', '5', '7.5']);
   });
 
   it('works in pounds', () => {
@@ -82,6 +106,50 @@ describe('buildWarmupDrafts', () => {
   });
 });
 
+describe('buildWarmupDrafts with the plate inventory', () => {
+  const barbell = (weightKg: number) =>
+    card(weightKg, { modality: 'weight_reps', equipment: ['Barbell'] });
+
+  it('never starts a barbell ramp under the empty bar (kg)', () => {
+    // 35 kg: 15, 20, 27.5 without the bar; the bar alone, then 27.5, with it.
+    expect(
+      buildWarmupDrafts(barbell(35), 'kg', prefs).map((d) => d.weight)
+    ).toEqual(['15.0', '20.0', '27.5']);
+    expect(
+      buildWarmupDrafts(barbell(35), 'kg', prefs, presetInventory('kg'))
+    ).toEqual([
+      { weight: '20.0', reps: '5' },
+      { weight: '27.5', reps: '3' },
+    ]);
+  });
+
+  it('never starts a barbell ramp under the empty bar (lbs)', () => {
+    const drafts = buildWarmupDrafts(
+      barbell(65 * 0.45359237),
+      'lbs',
+      prefs,
+      presetInventory('lbs')
+    );
+    expect(drafts).toEqual([
+      { weight: '45.0', reps: '5' },
+      { weight: '50.0', reps: '3' },
+    ]);
+  });
+
+  it('leaves a normal barbell ramp and non-barbell exercises as they were', () => {
+    expect(
+      buildWarmupDrafts(barbell(100), 'kg', prefs, presetInventory('kg'))
+    ).toEqual(buildWarmupDrafts(barbell(100), 'kg', prefs));
+    const machine = card(35, {
+      modality: 'weight_reps',
+      equipment: ['Machine'],
+    });
+    expect(
+      buildWarmupDrafts(machine, 'kg', prefs, presetInventory('kg'))
+    ).toEqual(buildWarmupDrafts(machine, 'kg', prefs));
+  });
+});
+
 describe('hasLoggedWarmup', () => {
   it('is true only for a logged warm-up', () => {
     expect(
@@ -101,6 +169,19 @@ describe('resolveWarmupOptions', () => {
     expect(resolveWarmupOptions(prefs, 'lbs', ['dumbbell']).increment).toBe(2);
     expect(resolveWarmupOptions(prefs, 'lbs', ['barbell']).increment).toBe(5);
     expect(resolveWarmupOptions(prefs, 'kg', null).increment).toBe(2.5);
+  });
+
+  it('adds the bar weight only for a barbell exercise', () => {
+    const inventory = presetInventory('kg');
+    expect(
+      resolveWarmupOptions(prefs, 'kg', ['Barbell'], inventory).barWeightKg
+    ).toBe(20);
+    expect(
+      resolveWarmupOptions(prefs, 'kg', ['Dumbbell'], inventory)
+    ).not.toHaveProperty('barWeightKg');
+    expect(resolveWarmupOptions(prefs, 'kg', ['Barbell'])).not.toHaveProperty(
+      'barWeightKg'
+    );
   });
 
   it('falls back to the defaults for a missing or unusable setting', () => {

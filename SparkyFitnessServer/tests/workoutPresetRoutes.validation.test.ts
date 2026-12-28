@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import workoutPresetService from '../services/workoutPresetService.js';
 import workoutPresetRoutes from '../routes/workoutPresetRoutes.js';
@@ -239,6 +241,170 @@ describe('workoutPresetRoutes request validation', () => {
     expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
   });
 
+  it('passes failure handling and AMRAP bonus settings through on create', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          failures_allowed: 1,
+          deload_percent: 10,
+          amrap_bonus_reps: 10,
+          amrap_bonus_multiplier: 2,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      failures_allowed: 1,
+      deload_percent: 10,
+      amrap_bonus_reps: 10,
+      amrap_bonus_multiplier: 2,
+    });
+  });
+
+  it('passes double progression settings through on create', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          rep_goal: 12,
+          rep_range_min: 8,
+          rep_step: 2,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      progression_mode: 'double_progression',
+      rep_goal: 12,
+      rep_range_min: 8,
+      rep_step: 2,
+    });
+  });
+
+  it('accepts double progression with the range left empty', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          rep_goal: null,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+  });
+
+  it.each([
+    // An empty rep goal counts as the default top of 12.
+    [
+      'with the bottom above the default top',
+      { rep_goal: null, rep_range_min: 15 },
+    ],
+    ['with the bottom above the rep goal', { rep_goal: 8, rep_range_min: 12 }],
+    ['with no range to climb', { rep_goal: 8, rep_range_min: 8 }],
+    ['with a rep goal of 1', { rep_goal: 1 }],
+    ['with a rep step above the limit', { rep_goal: 12, rep_step: 11 }],
+  ])('rejects double progression %s with 400', async (_label, fields) => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          progression_mode: 'double_progression',
+          ...fields,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
+  it('keeps a decimal deload and multiplier as sent', async () => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [
+        {
+          ...base.exercises[0],
+          deload_percent: 12.5,
+          amrap_bonus_multiplier: 1.25,
+        },
+      ],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(201);
+    const [, data] = vi.mocked(workoutPresetService.createWorkoutPreset).mock
+      .calls[0];
+    expect(data.exercises[0]).toMatchObject({
+      deload_percent: 12.5,
+      amrap_bonus_multiplier: 1.25,
+    });
+  });
+
+  it('stores the decimals in unconstrained numeric columns', () => {
+    // numeric(p, s) would round 1.25 to 1.3, and 1.01 to 1.0, which fails
+    // the multiplier check and rolls the preset save back.
+    const sql = readFileSync(
+      fileURLToPath(
+        new URL(
+          '../db/migrations/20261129120000_add_failure_handling_to_workout_preset_exercises.sql',
+          import.meta.url
+        )
+      ),
+      'utf8'
+    );
+    expect(sql).toMatch(/deload_percent numeric,/);
+    expect(sql).toMatch(/amrap_bonus_multiplier numeric;/);
+  });
+
+  it.each([
+    ['failures_allowed', 6],
+    ['failures_allowed', 1.5],
+    ['deload_percent', 0],
+    ['deload_percent', 60],
+    ['amrap_bonus_reps', 0],
+    ['amrap_bonus_multiplier', 1],
+    ['amrap_bonus_multiplier', 6],
+  ])('rejects %s = %s with 400', async (field, value) => {
+    const base = validCreateBody();
+    const body = {
+      ...base,
+      exercises: [{ ...base.exercises[0], [field]: value }],
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
+  });
+
   it('rejects a non-numeric distance with 400', async () => {
     const body = validCreateBody();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -353,5 +519,24 @@ describe('workoutPresetRoutes request validation', () => {
 
     expect(statusCode).toBe(400);
     expect(body?.error).toBe('Invalid workout preset payload.');
+  });
+
+  it('rejects a preset whose exercises exceed the total set budget', async () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+      reps: 5,
+    }));
+    const body = {
+      name: 'Too Many Sets',
+      exercises: Array.from({ length: 11 }, () => ({
+        exercise_id: EXERCISE_ID,
+        sets,
+      })),
+    };
+
+    const { statusCode } = await invokeRoute('post', '/', { body });
+
+    expect(statusCode).toBe(400);
+    expect(workoutPresetService.createWorkoutPreset).not.toHaveBeenCalled();
   });
 });

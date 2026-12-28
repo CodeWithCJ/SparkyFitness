@@ -1,5 +1,18 @@
+diff --git a/ios/Helpers.swift b/ios/Helpers.swift
+index 85e5293447fadb162f0bac1eea9ac4fb7d3b562c..d332a64500328bd4825da41ed2ab2da7df844454 100644
+--- a/ios/Helpers.swift
++++ b/ios/Helpers.swift
+@@ -170,7 +170,7 @@ func perObjectTypeFrom(objectTypeIdentifier: PerObjectTypeIdentifier) throws ->
+ 
+   #if compiler(>=6.2)
+   if #available(iOS 26.0, *) {
+-    if typeIdentifier == "UserAnnotatedMedicationType" {
++    if typeIdentifier == "HKUserAnnotatedMedicationTypeIdentifier" {
+       return HKObjectType.userAnnotatedMedicationType()
+     }
+   }
 diff --git a/ios/WorkoutsModule.swift b/ios/WorkoutsModule.swift
-index 7ec89f173182c3f5914bb1af3928a4c3fb4da406..01ffd808c68e1b2ead841fb42f1f865b844016a4 100644
+index 7ec89f173182c3f5914bb1af3928a4c3fb4da406..e354c865d4886e1b5ca365b86014292b993c6320 100644
 --- a/ios/WorkoutsModule.swift
 +++ b/ios/WorkoutsModule.swift
 @@ -35,6 +35,27 @@ func mapLocations(from locations: [LocationForSaving]) -> [CLLocation] {

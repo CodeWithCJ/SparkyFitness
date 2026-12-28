@@ -13,7 +13,6 @@ import {
   importFoodsFromCsv,
   loadFoods,
   lookupFoodsByName,
-  refreshFoodFromSource,
   togglePublicSharing,
   updateFoodEntriesSnapshot,
 } from '@/api/Foods/foodService';
@@ -163,16 +162,14 @@ export const useDeleteFoodMutation = () => {
   });
 };
 export const useCreateFoodMutation = () => {
-  const queryClient = useQueryClient();
+  const invalidate = useFoodEntryInvalidation();
   const { t } = useTranslation();
   return useMutation({
     mutationFn: ({ foodData }: { foodData: FoodEntryCreateData }) =>
       createFoodEntry(foodData),
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: foodKeys.all,
-      });
-    },
+    // Adds a diary food entry, so refresh the diary (including the Day
+    // completeness Food pill) as well as the food library.
+    onSuccess: () => invalidate(),
     meta: {
       errorMessage: t(
         'foodDatabaseManager.failedToAddFood',
@@ -230,27 +227,6 @@ export const useUpdateFoodEntriesSnapshotMutation = () => {
   });
 };
 
-/**
- * Re-fetches a food's data from its external source. No cache invalidation:
- * the server is only *reading* the source, and nothing is written until the
- * user applies the data to the form and saves.
- */
-export const useRefreshFoodFromSourceMutation = () => {
-  const { t } = useTranslation();
-  return useMutation({
-    mutationFn: (foodId: string) => refreshFoodFromSource(foodId),
-    meta: {
-      errorMessage: t(
-        'foodDatabaseManager.failedToRefreshFoodFromSource',
-        'Failed to refresh food data from source.'
-      ),
-      successMessage: t(
-        'foodDatabaseManager.foodRefreshedFromSource',
-        'Food data refreshed from source. Review and save to apply.'
-      ),
-    },
-  });
-};
 export const useMiniNutritionTrendData = (
   userId: string | undefined,
   startDate: string,

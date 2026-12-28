@@ -199,6 +199,7 @@ async function prepareOidcProvider(
     display_name: providerData.display_name,
     logo_url: providerData.logo_url,
     auto_register: providerData.auto_register || false,
+    trust_email_verified: providerData.trust_email_verified || false,
     is_active:
       providerData.is_active !== undefined ? providerData.is_active : true,
     redirect_uris: providerData.redirect_uris || [],

@@ -31,7 +31,11 @@ export interface ActiveAiServiceSetting {
   source?: 'user' | 'global' | string;
 }
 
-export async function fetchUserAiConfigAllowed(): Promise<boolean> {
+// Request failures return false, unless `throwOnFailure` is set, so a screen
+// can tell "not allowed" from "the request failed".
+export async function fetchUserAiConfigAllowed(options?: {
+  throwOnFailure?: boolean;
+}): Promise<boolean> {
   const config = await getActiveServerConfig();
   if (!config) return false;
 
@@ -61,6 +65,9 @@ export async function fetchUserAiConfigAllowed(): Promise<boolean> {
         `[AI Settings] User AI config gate fetch failed: ${response.status}`,
         'WARNING'
       );
+      if (options?.throwOnFailure) {
+        throw new Error(`User AI config gate fetch failed: ${response.status}`);
+      }
       return false;
     }
 
@@ -72,6 +79,7 @@ export async function fetchUserAiConfigAllowed(): Promise<boolean> {
       `[AI Settings] User AI config gate fetch error: ${message}`,
       'WARNING'
     );
+    if (options?.throwOnFailure) throw error;
     return false;
   }
 }

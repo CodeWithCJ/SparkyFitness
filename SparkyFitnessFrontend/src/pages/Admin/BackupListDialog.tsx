@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, Download } from 'lucide-react';
+import { Loader2, Download, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -30,6 +30,9 @@ import { useBackupList, useDownloadBackupFile } from '@/hooks/Admin/useBackups';
 interface BackupListDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onRestore: (fileName: string) => void;
+  isRestoring: boolean;
+  restoringFileName?: string;
 }
 
 interface BackupMonthGroup {
@@ -75,6 +78,9 @@ const groupBackupsByMonth = (backups: BackupFileInfo[]): BackupMonthGroup[] => {
 export const BackupListDialog: React.FC<BackupListDialogProps> = ({
   open,
   onOpenChange,
+  onRestore,
+  isRestoring,
+  restoringFileName,
 }) => {
   const { t } = useTranslation();
   const { data, isLoading, isError } = useBackupList(open);
@@ -104,6 +110,20 @@ export const BackupListDialog: React.FC<BackupListDialogProps> = ({
     });
   };
 
+  const handleRestore = (backup: BackupFileInfo) => {
+    if (
+      window.confirm(
+        t(
+          'admin.backupSettings.restoreStoredBackupConfirm',
+          'Restore {{fileName}}? This replaces current data with the contents of the selected backup.',
+          { fileName: backup.fileName }
+        )
+      )
+    ) {
+      onRestore(backup.fileName);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-6xl w-[95vw]">
@@ -114,10 +134,19 @@ export const BackupListDialog: React.FC<BackupListDialogProps> = ({
           <DialogDescription>
             {t(
               'admin.backupSettings.availableBackupsDescription',
-              'Choose a backup file to download.'
+              'Choose a backup file to download or restore.'
             )}
           </DialogDescription>
         </DialogHeader>
+
+        {isRestoring && restoringFileName && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(
+              'admin.backupSettings.restoringBackup',
+              'Restoring backup... This may take a while.'
+            )}
+          </p>
+        )}
 
         {isLoading && (
           <div className="flex items-center justify-center py-8">
@@ -178,7 +207,7 @@ export const BackupListDialog: React.FC<BackupListDialogProps> = ({
                             {t('admin.backupSettings.backupSize', 'Size')}
                           </TableHead>
                           <TableHead className="text-right">
-                            {t('admin.backupSettings.download', 'Download')}
+                            {t('common.actions', 'Actions')}
                           </TableHead>
                         </TableRow>
                       </TableHeader>
@@ -202,24 +231,50 @@ export const BackupListDialog: React.FC<BackupListDialogProps> = ({
                                 {formatFileSize(backup.size)}
                               </TableCell>
                               <TableCell className="text-right">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={isPending}
-                                  onClick={() => handleDownload(backup)}
-                                  className="flex items-center gap-2"
-                                  aria-label={t(
-                                    'admin.backupSettings.downloadBackupFile',
-                                    'Download {{fileName}}',
-                                    { fileName: backup.fileName }
-                                  )}
-                                >
-                                  {isDownloadingThis ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                  ) : (
-                                    <Download className="h-4 w-4" />
-                                  )}
-                                </Button>
+                                <div className="flex justify-end gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isPending}
+                                    onClick={() => handleDownload(backup)}
+                                    aria-label={t(
+                                      'admin.backupSettings.downloadBackupFile',
+                                      'Download {{fileName}}',
+                                      { fileName: backup.fileName }
+                                    )}
+                                  >
+                                    {isDownloadingThis ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <Download className="h-4 w-4" />
+                                    )}
+                                    {t(
+                                      'admin.backupSettings.download',
+                                      'Download'
+                                    )}
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isRestoring}
+                                    onClick={() => handleRestore(backup)}
+                                    aria-label={t(
+                                      'admin.backupSettings.restoreBackupFile',
+                                      'Restore {{fileName}}',
+                                      { fileName: backup.fileName }
+                                    )}
+                                  >
+                                    {restoringFileName === backup.fileName ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      <RotateCcw className="h-4 w-4" />
+                                    )}
+                                    {t(
+                                      'admin.backupSettings.restore',
+                                      'Restore'
+                                    )}
+                                  </Button>
+                                </div>
                               </TableCell>
                             </TableRow>
                           );

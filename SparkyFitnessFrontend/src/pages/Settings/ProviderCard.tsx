@@ -1,7 +1,15 @@
 import { useState } from 'react';
-import { MCP_SERVER_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_API_KEY_URL,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  MCP_SERVER_PROVIDER_TYPE,
+  getFoodProviderMetadata,
+  isGarminProviderType,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { GarminWeightPush } from './GarminWeightPush';
+import { GarminWaterPush } from './GarminWaterPush';
 import {
   Tooltip,
   TooltipContent,
@@ -20,18 +28,22 @@ import {
 import { Progress } from '@/components/ui/progress';
 import { useCnfStatusQuery } from '@/hooks/Foods/useCanadianNutrientFile';
 import { useLivsmedelsverketStatusQuery } from '@/hooks/Foods/useLivsmedelsverket';
+import { useBlsStatusQuery } from '@/hooks/Foods/useBls';
 import { decodeYazioAppId } from '@/utils/settings';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
 import SyncRangeDialog from './SyncRangeDialog';
 import type { SyncMockOptions } from './SyncRangeDialog';
 import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
+import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { Trans } from 'react-i18next';
 
 import {
   useConnectFitbitMutation,
   useConnectGoogleHealthMutation,
   useConnectOuraMutation,
+  useConnectHuaweiMutation,
+  useConnectDexcomMutation,
   useConnectPolarMutation,
   useConnectStravaMutation,
   useConnectWithingsMutation,
@@ -39,6 +51,8 @@ import {
   useDisconnectGarminMutation,
   useDisconnectGoogleHealthMutation,
   useDisconnectOuraMutation,
+  useDisconnectHuaweiMutation,
+  useDisconnectDexcomMutation,
   useDisconnectPolarMutation,
   useDisconnectStravaMutation,
   useDisconnectWithingsMutation,
@@ -47,6 +61,8 @@ import {
   useManualSyncGarminMutation,
   useManualSyncGoogleHealthMutation,
   useManualSyncOuraMutation,
+  useManualSyncHuaweiMutation,
+  useManualSyncDexcomMutation,
   useManualSyncPolarMutation,
   useManualSyncStravaMutation,
   useSyncHevyMutation,
@@ -56,6 +72,9 @@ import {
   useDisconnectIntervalsMutation,
   useSetIntervalsNutritionPushMutation,
   useRemoveIntervalsPushedDataMutation,
+  useSyncZeppBridgeMutation,
+  useDisconnectZeppBridgeMutation,
+  useTestZeppBridgeMutation,
   useConnectCorosMutation,
   useDisconnectCorosMutation,
   useManualSyncCorosMutation,
@@ -71,6 +90,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { ExternalDataProvider } from './ExternalProviderSettings';
 
 import { useTranslation } from 'react-i18next';
+import { KEY_PROVIDER_PORTALS } from './providerKeyPortals';
 interface ProviderCardProps {
   provider: ExternalDataProvider;
   isLoading: boolean;
@@ -91,6 +111,14 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Oura Developer Portal',
     url: 'https://developer.ouraring.com/applications',
   },
+  huawei: {
+    label: 'HUAWEI Developers Console',
+    url: 'https://developer.huawei.com/consumer/en/console',
+  },
+  dexcom: {
+    label: 'Dexcom Developer Portal',
+    url: 'https://developer.dexcom.com',
+  },
   withings: {
     label: 'Withings Developer Dashboard',
     url: 'https://developer.withings.com/dashboard/',
@@ -102,6 +130,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
   garmin: {
     label: 'Garmin Connect',
     url: 'https://connect.garmin.com/',
+  },
+  garmin_personal: {
+    label: 'Garmin Connect Personal API Token',
+    url: GARMIN_PERSONAL_API_KEY_URL,
   },
   nutritionix: {
     label: 'Nutritionix Console',
@@ -123,6 +155,7 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Open Food Facts Portal',
     url: 'https://world.openfoodfacts.org/',
   },
+  ...KEY_PROVIDER_PORTALS,
   coros_mcp: {
     label: 'COROS Training Hub',
     url: 'https://t.coros.com',
@@ -134,6 +167,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
   livsmedelsverket: {
     label: 'Swedish Food Agency (Livsmedelsverket) Open Data',
     url: 'https://www.livsmedelsverket.se/en/about-us/open-data/food-composition-data/',
+  },
+  bls: {
+    label: 'Max Rubner-Institut BLS website',
+    url: 'https://blsdb.de',
   },
 };
 
@@ -155,6 +192,11 @@ export const ProviderCard = ({
   const { data: slvStatus } = useLivsmedelsverketStatusQuery({
     enabled: isSlv && isAdminMode,
   });
+  const [isBlsDialogOpen, setIsBlsDialogOpen] = useState(false);
+  const isBls = provider.provider_type === 'bls';
+  const { data: blsStatus } = useBlsStatusQuery({
+    enabled: isBls && isAdminMode,
+  });
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
   const {
@@ -169,6 +211,10 @@ export const ProviderCard = ({
     useConnectFitbitMutation();
   const { mutate: handleConnectOura, isPending: isConnectOuraPending } =
     useConnectOuraMutation();
+  const { mutate: handleConnectHuawei, isPending: isConnectHuaweiPending } =
+    useConnectHuaweiMutation();
+  const { mutate: handleConnectDexcom, isPending: isConnectDexcomPending } =
+    useConnectDexcomMutation();
   const {
     mutate: handleConnectGoogleHealth,
     isPending: isConnectGoogleHealthPending,
@@ -188,6 +234,14 @@ export const ProviderCard = ({
   } = useDisconnectFitbitMutation();
   const { mutate: handleDisconnectOura, isPending: isDisconnectOuraPending } =
     useDisconnectOuraMutation();
+  const {
+    mutate: handleDisconnectHuawei,
+    isPending: isDisconnectHuaweiPending,
+  } = useDisconnectHuaweiMutation();
+  const {
+    mutate: handleDisconnectDexcom,
+    isPending: isDisconnectDexcomPending,
+  } = useDisconnectDexcomMutation();
   const {
     mutate: handleDisconnectGoogleHealth,
     isPending: isDisconnectGoogleHealthPending,
@@ -215,6 +269,10 @@ export const ProviderCard = ({
     useManualSyncFitbitMutation();
   const { mutate: handleManualSyncOura, isPending: isSyncOuraPending } =
     useManualSyncOuraMutation();
+  const { mutate: handleManualSyncHuawei, isPending: isSyncHuaweiPending } =
+    useManualSyncHuaweiMutation();
+  const { mutate: handleManualSyncDexcom, isPending: isSyncDexcomPending } =
+    useManualSyncDexcomMutation();
   const { mutate: handleManualSyncGarmin, isPending: isSyncGarminPending } =
     useManualSyncGarminMutation();
   const { mutate: handleManualSyncPolar, isPending: isSyncPolarPending } =
@@ -248,6 +306,15 @@ export const ProviderCard = ({
     isPending: isRemoveIntervalsPushedPending,
   } = useRemoveIntervalsPushedDataMutation();
 
+  const { mutate: syncZeppBridgeData, isPending: isSyncZeppBridgePending } =
+    useSyncZeppBridgeMutation();
+  const {
+    mutate: handleDisconnectZeppBridge,
+    isPending: isDisconnectZeppBridgePending,
+  } = useDisconnectZeppBridgeMutation();
+  const { mutate: testZeppBridge, isPending: isTestZeppBridgePending } =
+    useTestZeppBridgeMutation();
+
   const [isSyncDialogOpen, setIsSyncDialogOpen] = useState(false);
 
   const { mutateAsync: toggleProviderActiveStatus, isPending: statusPending } =
@@ -277,6 +344,12 @@ export const ProviderCard = ({
       case 'oura':
         handleManualSyncOura({ startDate, endDate, ...mock });
         break;
+      case 'huawei':
+        handleManualSyncHuawei({ startDate, endDate, ...mock });
+        break;
+      case 'dexcom':
+        handleManualSyncDexcom({ startDate, endDate, ...mock });
+        break;
       case 'polar':
         handleManualSyncPolar({
           providerId: provider.id,
@@ -289,6 +362,7 @@ export const ProviderCard = ({
         handleManualSyncStrava({ startDate, endDate, ...mock });
         break;
       case 'garmin':
+      case 'garmin_personal':
         handleManualSyncGarmin({ startDate, endDate, ...mock });
         break;
       case 'googlehealth':
@@ -327,6 +401,13 @@ export const ProviderCard = ({
           ...mock,
         });
         break;
+      case 'zeppbridge':
+        syncZeppBridgeData({
+          providerId: provider.id,
+          startDate,
+          endDate,
+        });
+        break;
     }
   };
 
@@ -338,6 +419,8 @@ export const ProviderCard = ({
     globalDeletePending ||
     isConnectFitbitPending ||
     isConnectOuraPending ||
+    isConnectHuaweiPending ||
+    isConnectDexcomPending ||
     isConnectGoogleHealthPending ||
     isConnectPolarPending ||
     isConnectStravaPending ||
@@ -345,6 +428,8 @@ export const ProviderCard = ({
     isConnectCorosPending ||
     isDisconnectFitbitPending ||
     isDisconnectOuraPending ||
+    isDisconnectHuaweiPending ||
+    isDisconnectDexcomPending ||
     isDisconnectGoogleHealthPending ||
     isDisconnectGarminPending ||
     isDisconnectPolarPending ||
@@ -354,6 +439,8 @@ export const ProviderCard = ({
     isSyncWithingsPending ||
     isSyncFitbitPending ||
     isSyncOuraPending ||
+    isSyncHuaweiPending ||
+    isSyncDexcomPending ||
     isSyncGarminPending ||
     isSyncGoogleHealthPending ||
     isSyncPolarPending ||
@@ -365,7 +452,10 @@ export const ProviderCard = ({
     isSyncIntervalsPending ||
     isDisconnectIntervalsPending ||
     isSetIntervalsPushPending ||
-    isRemoveIntervalsPushedPending;
+    isRemoveIntervalsPushedPending ||
+    isSyncZeppBridgePending ||
+    isDisconnectZeppBridgePending ||
+    isTestZeppBridgePending;
 
   const handleToggleActive = async (providerId: string, isActive: boolean) => {
     try {
@@ -443,7 +533,8 @@ export const ProviderCard = ({
       provider.garmin_connect_status === 'connected' ||
       provider.hevy_connect_status === 'connected' ||
       provider.liftosaur_connect_status === 'connected' ||
-      provider.intervals_connect_status === 'connected';
+      provider.intervals_connect_status === 'connected' ||
+      provider.zeppbridge_connect_status === 'connected';
 
     // Polar's is the only token expiry shown: the other OAuth providers refresh their
     // access tokens on their own, so their short expiry misleads users into reconnecting.
@@ -472,6 +563,24 @@ export const ProviderCard = ({
           disconnect: () => handleDisconnectOura(),
           sync: () => setIsSyncDialogOpen(true),
           lastSync: provider.oura_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'huawei':
+        return {
+          connect: () => handleConnectHuawei(),
+          disconnect: () => handleDisconnectHuawei(),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.huawei_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
+      case 'dexcom':
+        return {
+          connect: () => handleConnectDexcom(),
+          disconnect: () => handleDisconnectDexcom(),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.dexcom_last_sync_at,
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
@@ -512,6 +621,7 @@ export const ProviderCard = ({
           hasToken: isLinked && provider.is_active,
         };
       case 'garmin':
+      case 'garmin_personal':
         return {
           connect: null,
           disconnect: () => handleDisconnectGarmin(),
@@ -547,6 +657,15 @@ export const ProviderCard = ({
           tokenExpires: null,
           hasToken: isLinked && provider.is_active,
         };
+      case 'zeppbridge':
+        return {
+          connect: null,
+          disconnect: () => handleDisconnectZeppBridge(provider.id),
+          sync: () => setIsSyncDialogOpen(true),
+          lastSync: provider.zeppbridge_last_sync_at,
+          tokenExpires: null,
+          hasToken: isLinked && provider.is_active,
+        };
       default:
         return null;
     }
@@ -555,7 +674,7 @@ export const ProviderCard = ({
   const config = getProviderConfig();
   // The Garmin status check reports null when the account has never synced.
   const garminNeverSynced =
-    provider.provider_type === 'garmin' &&
+    isGarminProviderType(provider.provider_type) &&
     provider.garmin_last_status_check === null;
 
   return (
@@ -635,6 +754,47 @@ export const ProviderCard = ({
                       'Importing ({{progress}}%)...',
                       { progress: slvStatus.progress }
                     )}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" />
+                  <span>
+                    {t(
+                      'settings.providerCard.bulkImportSync',
+                      'Bulk Import / Sync'
+                    )}
+                  </span>
+                </>
+              )}
+            </Button>
+          )}
+
+          {isAdminMode && isBls && (
+            <Button
+              variant={blsStatus?.import?.isRunning ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setIsBlsDialogOpen(true)}
+              disabled={loading}
+              title={t(
+                'settings.providerCard.bulkImportReSync',
+                'Bulk Import / Re-Sync'
+              )}
+              className="flex items-center gap-1.5"
+            >
+              {blsStatus?.import?.isRunning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <span>
+                    {/* A streamed import learns its row count only at the
+                        end, so progress stays 0 while it runs: no "0%". */}
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importing',
+                          'Importing ({{progress}}%)...',
+                          { progress: blsStatus.import.progress }
+                        )
+                      : t('common.importing', 'Importing...')}
                   </span>
                 </>
               ) : (
@@ -789,6 +949,11 @@ export const ProviderCard = ({
                   'settings.providerCard.mcpServerSendsUserId',
                   'Tells the server who is chatting'
                 )}`}
+              {provider.provider_options?.trust_results &&
+                ` - ${t(
+                  'settings.providerCard.mcpServerTrustsResults',
+                  'Adds food from its results without asking'
+                )}`}
             </span>
           )}
         </p>
@@ -796,16 +961,16 @@ export const ProviderCard = ({
         {provider.provider_type === 'swissfood' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman"
+              i18nKey="settings.providerCard.supportedLanguagesEnglishEnGerman2"
               defaults={
-                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <link>Swiss Food Composition Database</link>'
+                'Supported languages: <strong>English (en)</strong>, <strong2>German (de)</strong2>, <strong3>French (fr)</strong3>, and <strong4>Italian (it)</strong4>. Defaults to English if your active language is not supported. <site>Swiss Food Composition Database</site>'
               }
               components={{
                 strong: <strong />,
                 strong2: <strong />,
                 strong3: <strong />,
                 strong4: <strong />,
-                link: (
+                site: (
                   <a
                     href="https://naehrwertdaten.ch/en/"
                     target="_blank"
@@ -946,15 +1111,84 @@ export const ProviderCard = ({
           </>
         )}
 
+        {isBls && (
+          <>
+            <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+              <Trans
+                i18nKey="settings.bls.providerCardLicence"
+                defaults="Bundeslebensmittelschlüssel (BLS), published by the Max Rubner-Institut and licensed under <1>Creative Commons Attribution 4.0 (CC BY 4.0)</1>. Supported languages: <3>German (de)</3> and <5>English (en)</5>."
+                components={{
+                  1: (
+                    <a
+                      href="https://creativecommons.org/licenses/by/4.0/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline font-medium"
+                    />
+                  ),
+                  3: <strong />,
+                  5: <strong />,
+                }}
+              />
+            </p>
+
+            {blsStatus?.import?.isRunning && (
+              <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
+                <div className="flex items-center justify-between text-xs font-medium">
+                  <span className="flex items-center gap-1.5">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+                    {blsStatus.import.total > 0
+                      ? t(
+                          'settings.providerCard.importingCatalogFoods',
+                          'Importing catalog: {{processed}} / {{total}} foods',
+                          {
+                            processed: blsStatus.import.processed,
+                            total: blsStatus.import.total,
+                          }
+                        )
+                      : t(
+                          'settings.providerCard.importingCatalogFoodsUnknownTotal',
+                          'Importing catalog: {{processed}} foods processed',
+                          { processed: blsStatus.import.processed }
+                        )}
+                  </span>
+                  {blsStatus.import.total > 0 && (
+                    <span className="font-mono text-xs font-semibold">
+                      {blsStatus.import.progress}%
+                    </span>
+                  )}
+                </div>
+                {blsStatus.import.total > 0 && (
+                  <Progress value={blsStatus.import.progress} className="h-2" />
+                )}
+                <div className="flex justify-between text-[11px] text-muted-foreground">
+                  <span>
+                    {t(
+                      'settings.providerCard.imported',
+                      '{{imported}} imported',
+                      { imported: blsStatus.import.imported }
+                    )}
+                  </span>
+                  <span>
+                    {t('settings.providerCard.updated', '{{updated}} updated', {
+                      updated: blsStatus.import.updated,
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
         {provider.provider_type === 'free-exercise-db' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom2"
+              i18nKey="settings.providerCard.fetchesExerciseDataDirectlyFrom3"
               defaults={
-                'Fetches exercise data directly from the community repository at <link>yuhonas/free-exercise-db on GitHub</link>.'
+                'Fetches exercise data directly from the community repository at <site>yuhonas/free-exercise-db on GitHub</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://github.com/yuhonas/free-exercise-db"
                     target="_blank"
@@ -970,12 +1204,12 @@ export const ProviderCard = ({
         {provider.provider_type === 'wger' && (
           <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
             <Trans
-              i18nKey="settings.providerCard.theWgerProviderIsPublic2"
+              i18nKey="settings.providerCard.theWgerProviderIsPublic3"
               defaults={
-                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <link>wger Project Website</link>.'
+                'The wger provider is public, free, and requires no credentials. It fetches workout and exercise data directly from the official <site>wger Project Website</site>.'
               }
               components={{
-                link: (
+                site: (
                   <a
                     href="https://wger.de/"
                     target="_blank"
@@ -990,19 +1224,22 @@ export const ProviderCard = ({
 
         {(() => {
           const portal = PROVIDER_PORTALS[provider.provider_type];
-          if (!portal) return null;
+          const meta = getFoodProviderMetadata(provider.provider_type);
+          const portalUrl = portal?.url || meta?.portalUrl;
+          const portalLabel = portal?.label || meta?.displayName;
+          if (!portalUrl) return null;
           return (
             <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
               <Trans
-                i18nKey="settings.providerCard.forMoreDetailsOrTo2"
+                i18nKey="settings.providerCard.forMoreDetailsOrTo3"
                 defaults={
-                  'For more details or to manage your integration, visit the <link>{{label}}</link>.'
+                  'For more details or to manage your integration, visit the <site>{{label}}</site>.'
                 }
-                values={{ label: portal.label }}
+                values={{ label: portalLabel }}
                 components={{
-                  link: (
+                  site: (
                     <a
-                      href={portal.url}
+                      href={portalUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-primary hover:underline font-medium"
@@ -1046,7 +1283,17 @@ export const ProviderCard = ({
             </div>
           )}
 
-        {provider.provider_type === 'garmin' &&
+        {provider.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE &&
+          provider.garmin_key_refused && (
+            <p className="text-xs text-destructive mt-2">
+              {t(
+                'settings.providerCard.garminPersonalApiKeyRefused',
+                'Garmin no longer accepts this Personal API key. Disconnect, create a new key in Garmin Connect and add Garmin again.'
+              )}
+            </p>
+          )}
+
+        {isGarminProviderType(provider.provider_type) &&
           provider.garmin_service_reachable === false && (
             <p className="text-sm text-destructive">
               {t(
@@ -1056,6 +1303,14 @@ export const ProviderCard = ({
             </p>
           )}
 
+        {provider.provider_type === 'garmin' && (
+          <GarminWeightPush providerId={provider.id} />
+        )}
+
+        {provider.provider_type === 'garmin' && (
+          <GarminWaterPush providerId={provider.id} />
+        )}
+
         {provider.provider_type === 'intervals' && (
           <p className="text-xs text-muted-foreground mt-2">
             {t(
@@ -1063,6 +1318,44 @@ export const ProviderCard = ({
               'Activities that Intervals.icu received from Garmin Connect are skipped while Garmin is connected here, so they are not imported twice.'
             )}
           </p>
+        )}
+
+        {provider.provider_type === 'zeppbridge' && (
+          <div className="mt-2 space-y-2">
+            <p className="text-xs text-muted-foreground">
+              <Trans
+                i18nKey="integrations.zeppbridgeThirdPartyNote"
+                defaults={
+                  'Third-party integration: it needs <repo>ZeppBridge</repo>, an independent project not supported by SparkyFitness, running on your own machine.'
+                }
+                components={{
+                  repo: (
+                    <a
+                      href="https://github.com/lingcang728/ZeppBridge"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-500 underline"
+                    />
+                  ),
+                }}
+              />
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'integrations.zeppbridgeDuplicateNote',
+                'If the Zepp app also writes to Apple Health or Health Connect and you sync that here too, the same night or workout can appear twice. Use one of the two.'
+              )}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loading}
+              onClick={() => testZeppBridge(provider.id)}
+            >
+              {t('integrations.zeppbridgeTestButton', 'Test connection')}
+            </Button>
+          </div>
         )}
 
         {provider.provider_type === 'intervals' && (
@@ -1140,10 +1433,13 @@ export const ProviderCard = ({
       {[
         'fitbit',
         'oura',
+        'huawei',
+        'dexcom',
         'googlehealth',
         'withings',
         'polar',
         'garmin',
+        'garmin_personal',
         'hevy',
         'liftosaur',
         'strava',
@@ -1221,6 +1517,13 @@ export const ProviderCard = ({
         <LivsmedelsverketBulkImportDialog
           open={isSlvDialogOpen}
           onOpenChange={setIsSlvDialogOpen}
+        />
+      )}
+
+      {isBls && isAdminMode && (
+        <BlsBulkImportDialog
+          open={isBlsDialogOpen}
+          onOpenChange={setIsBlsDialogOpen}
         />
       )}
     </div>

@@ -1,4 +1,5 @@
 import type React from 'react';
+import { formatQuantityUnit } from '@/utils/formatQuantityUnit';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -22,17 +23,20 @@ import { toast } from '@/hooks/use-toast';
 import { warn, error } from '@/utils/logging';
 import type { Food, FoodVariant, GlycemicIndex } from '@/types/food';
 import type { Meal, MealFood, MealPayload } from '@/types/meal';
+import { computeMealFullRecipeTotals } from '@/utils/mealRecipeTotals';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
 import FoodSearchDialog from './FoodSearch/FoodSearchDialog';
 import MealUnitSelector from '@/pages/Foods/MealUnitSelector';
 import LinkedMealPreviewDialog from './LinkedMealPreviewDialog';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  toDisplayCarbs,
   toHourMinute,
   userHourMinute,
   MEAL_SERVING_PRECISION,
   MEAL_SERVING_UNITS,
   type MealServingUnit,
+  importedLineAmount,
 } from '@workspace/shared';
 import {
   mealViewOptions,
@@ -55,6 +59,19 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { MarkdownEditor } from '@/components/ui/MarkdownEditor';
 import { MarkdownView } from '@/components/ui/MarkdownView';
+import { RecipeDetailsEditor } from '@/components/recipes/RecipeDetailsEditor';
+import { ImportedIngredientsPanel } from '@/components/recipes/ImportedIngredientsPanel';
+import { PausedRecipeNotice } from '@/components/recipes/PausedRecipeNotice';
+import { MealMacroBars } from '@/components/recipes/MealMacroBars';
+import {
+  emptyRecipeDraft,
+  recipeDraftFromMeal,
+  recipeDraftToFields,
+  type RecipeDraft,
+  type RecipeDraftError,
+  type ImportedRecipe,
+  type ImportedRecipeIngredient,
+} from '@workspace/shared';
 import { usableFoodImages } from '@/utils/foodImages';
 import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { FoodImagePicker } from './FoodSearch/FoodImagePicker';
@@ -64,6 +81,22 @@ import {
   type PickerImage,
 } from '@/utils/imagePickerItems';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+/** Where a matched import line starts in a linked meal's amount selector. */
+function importedMealAmount(
+  line: ImportedRecipeIngredient | null,
+  meal: Meal
+): { quantity: number; unit: string } | null {
+  if (!line || line.quantity == null || !(line.quantity > 0)) return null;
+  // A bare count ("2 portions") is that many servings of the meal.
+  if (!line.unit) return { quantity: line.quantity, unit: 'serving' };
+  const unit = meal.serving_unit || 'serving';
+  const quantity = importedLineAmount(line, {
+    serving_size: meal.serving_size || 1,
+    serving_unit: unit,
+  });
+  return quantity == null ? null : { quantity, unit };
+}
 
 interface MealBuilderProps {
   mealId?: string; // Optional: if editing an existing meal template
@@ -86,8 +119,15 @@ interface MealBuilderProps {
   initialTotalAmount?: number | null;
   // May be async: the diary edit dialog persists staged entry photos here, so
   // callers must await it rather than floating the promise.
-  onSave?: () => void | Promise<void>;
+  // `loggedMealId` is the diary meal a new food-diary log created.
+  onSave?: (loggedMealId?: string) => void | Promise<void>;
   initialEntryTime?: string | null;
+  showRecipeBook?: boolean;
+  /** Tags used on the person's other meals, offered in the recipe editor. */
+  recipeTagSuggestions?: readonly string[];
+  /** A recipe read from a web page, text or a photo: pre-fills a new meal and
+   * lists its ingredient lines to match to foods. */
+  importedRecipe?: ImportedRecipe;
 }
 
 /**
@@ -105,32 +145,6 @@ const MEAL_SERVING_UNIT_LABELS: Record<MealServingUnit, string> = {
   piece: 'piece',
 };
 
-// Full nutrient snapshot key set (mirrors meal_foods columns), independent of
-// the user's visible-nutrient display preferences — used when aggregating a
-// linked sub-meal's full-recipe totals so the stored snapshot is complete.
-const ALL_NUTRIENT_KEYS = [
-  'calories',
-  'protein',
-  'carbs',
-  'fat',
-  'saturated_fat',
-  'polyunsaturated_fat',
-  'monounsaturated_fat',
-  'trans_fat',
-  'cholesterol',
-  'sodium',
-  'potassium',
-  'dietary_fiber',
-  'sugars',
-  'vitamin_a',
-  'vitamin_c',
-  'calcium',
-  'iron',
-  'caffeine_mg',
-  'water_ml',
-  'alcohol_g',
-] as const;
-
 // Only ingredient identities and amounts govern source nutrition sync. Keep
 // ordinary meal metadata and diary serving controls outside this comparison.
 const ingredientSignature = (foods: MealFood[]) =>
@@ -143,6 +157,14 @@ const ingredientSignature = (foods: MealFood[]) =>
       unit: food.unit,
     }))
   );
+
+const RECIPE_ERROR_DEFAULTS: Record<RecipeDraftError, string> = {
+  prepMinutes: 'Prep time must be a whole number of minutes, up to a week.',
+  cookMinutes: 'Cook time must be a whole number of minutes, up to a week.',
+  sourceUrl: 'The source link must start with http:// or https://.',
+  timer: 'A step timer must be a number of minutes, up to a day.',
+  steps: 'One of the recipe steps is too long, or there are too many steps.',
+};
 
 const MealBuilder: React.FC<MealBuilderProps> = ({
   mealId,
@@ -165,6 +187,9 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   initialTotalAmount,
   onSave,
   initialEntryTime,
+  showRecipeBook = true,
+  recipeTagSuggestions,
+  importedRecipe,
 }) => {
   const { activeUserId } = useActiveUser();
   const {
@@ -173,6 +198,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     energyUnit,
     convertEnergy,
     timezone,
+    showNetCarbs,
   } = usePreferences();
   const { t } = useTranslation();
 
@@ -194,14 +220,41 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         : ['calories', 'protein', 'carbs', 'fat'],
     [quickInfoPreferences]
   );
-  const [mealName, setMealName] = useState(initialMealName || '');
+  const [mealName, setMealName] = useState(
+    initialMealName || importedRecipe?.name || ''
+  );
   // One ordered list of saved images and staged files, so the user can drag a
   // new photo ahead of an existing one before saving.
-  const [mealImageItems, setMealImageItems] = useState<PickerImage[]>([]);
+  const [mealImageItems, setMealImageItems] = useState<PickerImage[]>(() =>
+    importedRecipe?.imageUrl ? toSavedImages([importedRecipe.imageUrl]) : []
+  );
   const [mealDescription, setMealDescription] = useState(
-    initialDescription || ''
+    initialDescription || importedRecipe?.description || ''
   );
   const [mealNotes, setMealNotes] = useState(initialNotes || '');
+  // Steps, times, tags and source: only saved meals carry them, never a
+  // logged diary meal.
+  const [initialRecipe, setInitialRecipe] = useState<RecipeDraft>(() =>
+    importedRecipe
+      ? recipeDraftFromMeal({
+          prep_minutes: importedRecipe.prepMinutes,
+          cook_minutes: importedRecipe.cookMinutes,
+          source_url: importedRecipe.sourceUrl,
+          tags: importedRecipe.tags,
+          recipe_steps: importedRecipe.steps,
+        })
+      : emptyRecipeDraft()
+  );
+  const [recipeDraft, setRecipeDraft] = useState(initialRecipe);
+  // A feature refresh can unmount the editor before the user commits a tag.
+  const [pendingRecipeTag, setPendingRecipeTag] = useState('');
+  // The imported recipe's ingredient lines not matched to a food yet, and the
+  // one being matched now (its name searches, its amount fills the selector).
+  const [ingredientsToMatch, setIngredientsToMatch] = useState<
+    ImportedRecipeIngredient[]
+  >(() => importedRecipe?.ingredients ?? []);
+  const [matchingIngredient, setMatchingIngredient] =
+    useState<ImportedRecipeIngredient | null>(null);
   // The parent template's own note, shown read-only while logging it. Kept
   // apart from `mealNotes` on purpose: copying a recipe into every logged
   // occasion duplicates it and lets the two drift.
@@ -239,13 +292,16 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   // serving_size in the uniform multiplier: quantity / (serving_size × total_servings)).
   // For serving-unit meals, this is what the user types directly.
   const [totalServings, setTotalServings] = useState<string>(
-    initialTotalServings?.toString() || '1'
+    initialTotalServings?.toString() ||
+      (importedRecipe?.servings ? String(importedRecipe.servings) : '1')
   );
   // For non-serving units we ask the user for the BATCH amount (more natural
   // mental model: "I made 2000 ml") and derive total_servings on save as
   // totalAmount / servingSize.
   const [totalAmountText, setTotalAmountText] = useState<string>(
-    initialTotalAmount?.toString() || initialTotalServings?.toString() || '1'
+    initialTotalAmount?.toString() ||
+      initialTotalServings?.toString() ||
+      (importedRecipe?.servings ? String(importedRecipe.servings) : '1')
   );
   // Nutrition view toggle. Meal-management defaults to per-serving (matches
   // mobile MealDetailScreen); diary mode with an inline yield defaults to
@@ -360,6 +416,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             setMealImageItems(toSavedImages(meal.images));
             setMealDescription(meal.description || '');
             setMealNotes(meal.notes || '');
+            const savedRecipe = recipeDraftFromMeal(meal);
+            setInitialRecipe(savedRecipe);
+            setRecipeDraft(savedRecipe);
+            setPendingRecipeTag('');
             // A duplicate is always a fresh private meal owned by the current
             // user, even when cloning a Public, Family, or System meal.
             setIsPublic(isDuplicate ? false : meal.is_public || false);
@@ -562,33 +622,6 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     setIsFoodUnitSelectorOpen(true);
   };
 
-  // Aggregates a meal's FULL recipe nutrition from its (already server-resolved,
-  // including any nested linked meals) foods list, using the same
-  // quantity/serving_size scaling as calculateMealNutrition below. Shaped so
-  // storing it on the parent's linked-meal row lets the existing per-row
-  // nutrition math (value * quantity / serving_size) work unchanged.
-  const computeMealFullRecipeTotals = (meal: Meal) => {
-    const totals: Record<string, number> = {};
-    const customTotals: Record<string, number> = {};
-    (meal.foods || []).forEach((component) => {
-      const scale = component.quantity / (component.serving_size || 1);
-      ALL_NUTRIENT_KEYS.forEach((key) => {
-        const val = component[key as keyof MealFood];
-        if (typeof val === 'number') {
-          totals[key] = (totals[key] || 0) + val * scale;
-        }
-      });
-      if (component.custom_nutrients) {
-        Object.entries(component.custom_nutrients).forEach(([name, value]) => {
-          customTotals[name] =
-            (customTotals[name] || 0) +
-            (typeof value === 'number' ? value : Number(value) || 0) * scale;
-        });
-      }
-    });
-    return { ...totals, custom_nutrients: customTotals };
-  };
-
   const handleAddMealToMeal = (meal: Meal) => {
     if (mealId && meal.id === mealId) {
       toast({
@@ -666,11 +699,16 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
     toast({
       title: t('mealBuilder.successTitle', 'Success'),
       description: t('mealBuilder.mealAddedToMeal', {
-        mealName: meal.name,
+        name: meal.name,
         defaultValue: `${meal.name} added to meal.`,
       }),
     });
 
+    if (matchingIngredient && !editingMealComponent) {
+      const matched = matchingIngredient;
+      setIngredientsToMatch((prev) => prev.filter((i) => i !== matched));
+      setMatchingIngredient(null);
+    }
     setIsMealUnitSelectorOpen(false);
     setSelectedMealForQuantitySelection(null);
     setEditingMealComponent(null);
@@ -708,6 +746,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         caffeine_mg: mealFoodToEdit.caffeine_mg,
         water_ml: mealFoodToEdit.water_ml,
         alcohol_g: mealFoodToEdit.alcohol_g,
+        added_sugars: mealFoodToEdit.added_sugars,
         glycemic_index: mealFoodToEdit.glycemic_index as GlycemicIndex,
         custom_nutrients: mealFoodToEdit.custom_nutrients,
       };
@@ -742,15 +781,15 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       fat: selectedVariant.fat,
       serving_size: selectedVariant.serving_size,
       serving_unit: selectedVariant.serving_unit,
-      saturated_fat: selectedVariant.saturated_fat,
+      saturated_fat: selectedVariant.saturated_fat ?? undefined,
       polyunsaturated_fat: selectedVariant.polyunsaturated_fat,
       monounsaturated_fat: selectedVariant.monounsaturated_fat,
       trans_fat: selectedVariant.trans_fat,
       cholesterol: selectedVariant.cholesterol,
-      sodium: selectedVariant.sodium,
+      sodium: selectedVariant.sodium ?? undefined,
       potassium: selectedVariant.potassium,
       dietary_fiber: selectedVariant.dietary_fiber,
-      sugars: selectedVariant.sugars,
+      sugars: selectedVariant.sugars ?? undefined,
       vitamin_a: selectedVariant.vitamin_a,
       vitamin_c: selectedVariant.vitamin_c,
       calcium: selectedVariant.calcium,
@@ -758,9 +797,26 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       caffeine_mg: selectedVariant.caffeine_mg,
       water_ml: selectedVariant.water_ml,
       alcohol_g: selectedVariant.alcohol_g,
+      added_sugars: selectedVariant.added_sugars,
       glycemic_index: selectedVariant.glycemic_index,
       custom_nutrients: selectedVariant.custom_nutrients,
     };
+
+    if (foodEntryId) {
+      const logged = editingMealFood?.mealFood;
+      updatedMealFood.food_entry_id = logged ? logged.food_entry_id : null;
+      if (logged) {
+        // The picker stands in a temporary food ID for a deleted food and
+        // the food ID for a missing variant. Neither is a new library link.
+        updatedMealFood.food_id = logged.food_id;
+        if (
+          !logged.food_id ||
+          (!logged.variant_id && selectedVariant.id === food.id)
+        ) {
+          updatedMealFood.variant_id = undefined;
+        }
+      }
+    }
 
     if (editingMealFood) {
       // Update existing meal food
@@ -772,13 +828,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       toast({
         title: t('mealBuilder.successTitle', 'Success'),
         description: t('mealBuilder.foodUpdatedInMeal', {
-          foodName: food.name,
+          name: food.name,
           defaultValue: `${food.name} updated in meal.`,
         }),
       });
     } else {
       // Add new meal food
       setMealFoods((prev) => [...prev, updatedMealFood]);
+      if (matchingIngredient) {
+        const matched = matchingIngredient;
+        setIngredientsToMatch((prev) => prev.filter((i) => i !== matched));
+        setMatchingIngredient(null);
+      }
       toast({
         title: t('mealBuilder.successTitle', 'Success'),
         description: t('mealBuilder.foodAddedToMeal', {
@@ -975,6 +1036,25 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       const { order: mealImageOrder, files: mealImageFiles } =
         splitPickerImages(mealImageItems);
 
+      // An edit preserves omitted fields. A duplicate creates a new row, so
+      // copy the original recipe even if the editor has since been hidden.
+      const draftToSave = showRecipeBook
+        ? recipeDraft
+        : duplicateFromMealId
+          ? initialRecipe
+          : null;
+      const recipe = draftToSave ? recipeDraftToFields(draftToSave) : null;
+      if (recipe && !recipe.ok) {
+        toast({
+          title: t('mealBuilder.errorTitle', 'Error'),
+          description: t(`recipes.errors.${recipe.error}`, {
+            defaultValue: RECIPE_ERROR_DEFAULTS[recipe.error],
+          }),
+          variant: 'destructive',
+        });
+        return;
+      }
+
       const mealData: MealPayload = {
         name: mealName,
         description: mealDescription,
@@ -986,6 +1066,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         serving_unit: servingUnit,
         total_servings: persistedTotalServings,
         images: mealImageOrder,
+        ...recipe?.fields,
         foods: resolvedFoods.map((mf) => ({
           item_type: mf.item_type || 'food',
           food_id: mf.food_id,
@@ -1016,6 +1097,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
           caffeine_mg: mf.caffeine_mg,
           water_ml: mf.water_ml,
           alcohol_g: mf.alcohol_g,
+          added_sugars: mf.added_sugars,
           glycemic_index: mf.glycemic_index,
           custom_nutrients: mf.custom_nutrients,
         })),
@@ -1152,6 +1234,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               caffeine_mg: mf.caffeine_mg,
               water_ml: mf.water_ml,
               alcohol_g: mf.alcohol_g,
+              added_sugars: mf.added_sugars,
               glycemic_index: mf.glycemic_index,
               custom_nutrients: mf.custom_nutrients,
             })),
@@ -1185,6 +1268,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       };
 
       try {
+        let loggedMealId: string | undefined;
         if (foodEntryId) {
           // Use foodEntryId for an update
           await updateFoodEntryMeal({
@@ -1192,9 +1276,10 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
             data: foodEntryMealData,
           });
         } else {
-          await createFoodEntryMeal(foodEntryMealData);
+          const logged = await createFoodEntryMeal(foodEntryMealData);
+          loggedMealId = logged?.id;
         }
-        await onSave?.();
+        await onSave?.(loggedMealId);
       } catch (err) {
         error(loggingLevel, 'Error updating food diary meal entry:', err);
       }
@@ -1253,6 +1338,18 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
   }, [mealFoods, visibleNutrients]);
 
   const mealTotals = calculateMealNutrition();
+  // Energy and macros for the bars, whatever nutrients the person shows.
+  const coreTotals = mealFoods.reduce(
+    (totals, mf) => {
+      const scale = mf.quantity / (mf.serving_size || 1);
+      totals.calories += (Number(mf.calories) || 0) * scale;
+      totals.protein += (Number(mf.protein) || 0) * scale;
+      totals.carbs += (Number(mf.carbs) || 0) * scale;
+      totals.fat += (Number(mf.fat) || 0) * scale;
+      return totals;
+    },
+    { calories: 0, protein: 0, carbs: 0, fat: 0 }
+  );
 
   let displayScale = 1;
   if (nutritionView === 'logged') {
@@ -1394,6 +1491,28 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
       )}
     </div>
   );
+
+  // A preference refresh must not close the dialog: its discard confirmation
+  // and this component's matched foods and other edits still belong to the user.
+  if (
+    !showRecipeBook &&
+    (importedRecipe ||
+      pendingRecipeTag.trim() !== '' ||
+      JSON.stringify(recipeDraft) !== JSON.stringify(initialRecipe))
+  ) {
+    return (
+      <PausedRecipeNotice
+        onDiscardChanges={
+          importedRecipe
+            ? undefined
+            : () => {
+                setRecipeDraft(initialRecipe);
+                setPendingRecipeTag('');
+              }
+        }
+      />
+    );
+  }
 
   if (!ingredientsLoaded) {
     return (
@@ -1546,6 +1665,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                       <Button
                         variant="ghost"
                         size="icon"
+                        aria-label={t('common.edit', 'Edit')}
                         onClick={() => handleEditFoodInMeal(index)}
                       >
                         <Edit className="h-4 w-4" />
@@ -1560,9 +1680,7 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                     </div>
                   </div>
                   <div className="flex flex-col sm:flex-row justify-between text-sm text-muted-foreground">
-                    <div>
-                      {mf.quantity} {mf.unit}
-                    </div>
+                    <div>{formatQuantityUnit(t, mf.quantity, mf.unit)}</div>
                     <div className="flex space-x-3 mt-1 sm:mt-0">
                       <div className="flex space-x-3 mt-1 sm:mt-0 flex-wrap gap-y-1">
                         {visibleNutrients.map((key) => {
@@ -1585,18 +1703,30 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                                 : Number(customVal) || 0;
                           }
 
+                          const effectiveVal =
+                            key === 'carbs' && showNetCarbs
+                              ? toDisplayCarbs(
+                                  val * scale,
+                                  (Number(mf.dietary_fiber) || 0) * scale,
+                                  'excluding_fiber'
+                                )
+                              : val * scale;
+
                           const displayVal =
                             key === 'calories'
                               ? Math.round(
                                   convertEnergy(val * scale, 'kcal', energyUnit)
                                 )
-                              : formatNutrientValue(key, val * scale, []);
+                              : formatNutrientValue(key, effectiveVal, []);
 
                           const unit =
                             key === 'calories'
                               ? getEnergyUnitString(energyUnit)
                               : meta.unit;
-                          const label = t(meta.label, meta.defaultLabel);
+                          const label =
+                            key === 'carbs' && showNetCarbs
+                              ? t('nutrition.netCarbs', 'Net Carbs')
+                              : t(meta.label, meta.defaultLabel);
 
                           return (
                             <span key={key} className={`${meta.color} mr-2`}>
@@ -1825,11 +1955,27 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               </TabsTrigger>
             </TabsList>
           </Tabs>
+          {mealFoods.length > 0 ? (
+            <MealMacroBars
+              calories={coreTotals.calories * displayScale}
+              protein={coreTotals.protein * displayScale}
+              carbs={coreTotals.carbs * displayScale}
+              fat={coreTotals.fat * displayScale}
+            />
+          ) : null}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm text-muted-foreground">
             {visibleNutrients.map((key) => {
               const meta = getNutrientMetadata(key);
               const rawVal = mealTotals[key] || 0;
-              const val = rawVal * displayScale;
+              const scaledVal = rawVal * displayScale;
+              const val =
+                key === 'carbs' && showNetCarbs
+                  ? toDisplayCarbs(
+                      scaledVal,
+                      (mealTotals['dietary_fiber'] || 0) * displayScale,
+                      'excluding_fiber'
+                    )
+                  : scaledVal;
               const displayVal =
                 key === 'calories'
                   ? formatNutrientValue(
@@ -1842,10 +1988,14 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
                 key === 'calories'
                   ? getEnergyUnitString(energyUnit)
                   : meta.unit;
+              const label =
+                key === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel);
 
               return (
                 <div key={key} className="whitespace-nowrap">
-                  {t(meta.label, meta.defaultLabel)}: {displayVal}
+                  {label}: {displayVal}
                   {unit}
                 </div>
               );
@@ -1863,32 +2013,68 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
               )
             : t('mealBuilder.addFoodToMealTitle', 'Add Food to Meal')}
         </h3>
-        <Button onClick={() => setShowFoodSearchDialog(true)}>
+        <Button
+          onClick={() => {
+            setMatchingIngredient(null);
+            setShowFoodSearchDialog(true);
+          }}
+        >
           <Plus className="h-4 w-4 mr-2" />{' '}
           {t('mealBuilder.addFoodButton', 'Add Food')}
         </Button>
       </div>
+
+      {showRecipeBook && source === 'meal-management' ? (
+        <ImportedIngredientsPanel
+          ingredients={ingredientsToMatch}
+          onMatch={(ingredient) => {
+            setMatchingIngredient(ingredient);
+            setShowFoodSearchDialog(true);
+          }}
+          onSkip={(ingredient) =>
+            setIngredientsToMatch((prev) =>
+              prev.filter((i) => i !== ingredient)
+            )
+          }
+        />
+      ) : null}
 
       {selectedFoodForUnitSelection && (
         <FoodUnitSelector
           key={`${selectedFoodForUnitSelection.id}-${editingMealFood?.index}-${isFoodUnitSelectorOpen}`}
           food={selectedFoodForUnitSelection}
           open={isFoodUnitSelectorOpen}
-          onOpenChange={setIsFoodUnitSelectorOpen}
+          onOpenChange={(open) => {
+            setIsFoodUnitSelectorOpen(open);
+            if (!open) setMatchingIngredient(null);
+          }}
           onSelect={handleFoodUnitSelected}
-          initialQuantity={editingMealFood?.mealFood.quantity}
+          initialQuantity={
+            editingMealFood?.mealFood.quantity ??
+            matchingIngredient?.quantity ??
+            undefined
+          }
           initialUnit={
             editingMealFood?.mealFood.unit ||
             editingMealFood?.mealFood.serving_unit ||
-            'g'
+            matchingIngredient?.unit ||
+            // A bare count ("2 eggs") is that many servings, never grams.
+            (matchingIngredient?.quantity != null ? 'serving' : 'g')
+          }
+          preserveInitialAmountUnit={
+            !editingMealFood && matchingIngredient?.quantity != null
           }
           initialVariantId={editingMealFood?.mealFood.variant_id}
         />
       )}
 
       <FoodSearchDialog
+        key={matchingIngredient?.text ?? 'add-food'}
         open={showFoodSearchDialog}
-        onOpenChange={setShowFoodSearchDialog}
+        onOpenChange={(open) => {
+          setShowFoodSearchDialog(open);
+        }}
+        initialSearchTerm={matchingIngredient?.name}
         // Linked sub-meals are a meal-template (recipe) concept: once a meal is
         // logged to the diary it is already flattened to leaf foods, so linking
         // another meal from the food-diary editor doesn't fit that model.
@@ -1917,18 +2103,41 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         <MealUnitSelector
           meal={selectedMealForQuantitySelection}
           open={isMealUnitSelectorOpen}
-          onOpenChange={setIsMealUnitSelectorOpen}
+          onOpenChange={(open) => {
+            setIsMealUnitSelectorOpen(open);
+            if (!open) {
+              setMatchingIngredient(null);
+              setSelectedMealForQuantitySelection(null);
+              setEditingMealComponent(null);
+            }
+          }}
           onSelect={handleMealQuantitySelected}
-          initialQuantity={editingMealComponent?.mealFood.quantity}
-          initialUnit={editingMealComponent?.mealFood.unit}
+          initialQuantity={
+            editingMealComponent?.mealFood.quantity ??
+            (editingMealComponent
+              ? undefined
+              : importedMealAmount(
+                  matchingIngredient,
+                  selectedMealForQuantitySelection
+                )?.quantity)
+          }
+          initialUnit={
+            editingMealComponent?.mealFood.unit ??
+            (editingMealComponent
+              ? undefined
+              : importedMealAmount(
+                  matchingIngredient,
+                  selectedMealForQuantitySelection
+                )?.unit)
+          }
           title={
             editingMealComponent
               ? t('mealBuilder.editLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Edit ${selectedMealForQuantitySelection.name}`,
                 })
               : t('mealBuilder.addLinkedMealTitle', {
-                  mealName: selectedMealForQuantitySelection.name,
+                  name: selectedMealForQuantitySelection.name,
                   defaultValue: `Add ${selectedMealForQuantitySelection.name} to meal`,
                 })
           }
@@ -1957,6 +2166,17 @@ const MealBuilder: React.FC<MealBuilderProps> = ({
         what this screen is for, and a full recipe above them would push them
         off-screen.
       */}
+      {showRecipeBook && source === 'meal-management' ? (
+        <RecipeDetailsEditor
+          value={recipeDraft}
+          onChange={setRecipeDraft}
+          pendingTag={{
+            value: pendingRecipeTag,
+            onChange: setPendingRecipeTag,
+          }}
+          tagSuggestions={recipeTagSuggestions}
+        />
+      ) : null}
       {templateNotes ? (
         <div className="space-y-2">
           <Label>{t('mealBuilder.templateNotes', 'About this meal')}</Label>

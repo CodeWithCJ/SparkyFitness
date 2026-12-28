@@ -73,10 +73,87 @@ describe('processHealthData per-record error contract', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { steps: 5000 } },
-      { entryDate: '2025-02-01', measurements: { weight: 70.5 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { steps: 5000 },
+        source: 'HealthKit',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { weight: 70.5 },
+        source: 'HealthKit',
+      },
     ]);
   });
+
+  it.each([
+    ['step', 1050.5, 1050],
+    ['steps', '8234.61', 8234],
+    ['steps', 2_147_483_647.9, 2_147_483_647],
+    ['step', '-2147483648.9', -2_147_483_648],
+  ] as const)(
+    'truncates %s totals (%s) before checking the integer range',
+    async (type, value, expected) => {
+      const day = { date: '2025-02-01', source: 'HealthKit' };
+      const result = await measurementService.processHealthData(
+        [
+          { ...day, type, value },
+          { ...day, type: 'step', value: 200, source: 'Garmin' },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toHaveLength(0);
+      expect(result.processed).toHaveLength(2);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith(userId, actingUserId, [
+        expect.objectContaining({
+          measurements: { steps: expected },
+          source: 'HealthKit',
+        }),
+        expect.objectContaining({
+          measurements: { steps: 200 },
+          source: 'Garmin',
+        }),
+      ]);
+    }
+  );
+
+  it.each([
+    2_147_483_648,
+    '-2147483649',
+    1e22,
+    '12abc',
+    '1,234',
+    ' ',
+    'Infinity',
+  ])(
+    'rejects invalid steps (%s) before merging valid readings for the same day',
+    async (value) => {
+      const day = { date: '2025-02-01', source: 'HealthKit' };
+      const invalid = { ...day, type: 'steps', value };
+      const result = await measurementService.processHealthData(
+        [
+          invalid,
+          { ...day, type: 'step', value: '5000' },
+          { ...day, type: 'weight', value: 70.5 },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toMatchObject([{ entry: invalid }]);
+      expect(result.processed).toHaveLength(2);
+      expect(
+        measurementRepository.bulkUpsertCheckInMeasurements
+      ).toHaveBeenCalledWith(userId, actingUserId, [
+        expect.objectContaining({ measurements: { steps: 5000 } }),
+        expect.objectContaining({ measurements: { weight: 70.5 } }),
+      ]);
+    }
+  );
 
   it('routes neck/waist/hips body measurements to their check_in_measurements columns', async () => {
     const result = await measurementService.processHealthData(
@@ -93,9 +170,21 @@ describe('processHealthData per-record error contract', () => {
     expect(
       measurementRepository.bulkUpsertCheckInMeasurements
     ).toHaveBeenCalledWith(userId, actingUserId, [
-      { entryDate: '2025-02-01', measurements: { waist: 82 } },
-      { entryDate: '2025-02-01', measurements: { neck: 38 } },
-      { entryDate: '2025-02-01', measurements: { hips: 95 } },
+      {
+        entryDate: '2025-02-01',
+        measurements: { waist: 82 },
+        source: 'CSV_Import',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { neck: 38 },
+        source: 'CSV_Import',
+      },
+      {
+        entryDate: '2025-02-01',
+        measurements: { hips: 95 },
+        source: 'CSV_Import',
+      },
     ]);
   });
 
@@ -269,5 +358,85 @@ describe('processHealthData per-record error contract', () => {
     expect(result.skipped[0].reason).toContain('source_id');
     // Skips do not fail the batch.
     expect(result.message).toBe('All health data successfully processed.');
+  });
+
+  describe('deletion entries', () => {
+    it('processes deleted water entry without value or date', async () => {
+      measurementRepository.deleteWaterIntakeSamplesBySourceIds = vi
+        .fn()
+        .mockResolvedValue(['2026-08-03']);
+
+      const result = await measurementService.processHealthData(
+        [
+          {
+            type: 'water',
+            deleted: true,
+            source_id: 'hk-del-123',
+            source: 'HealthKit',
+          },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.errors).toEqual([]);
+      expect(result.skipped).toEqual([]);
+      expect(result.processed).toHaveLength(1);
+      expect(result.processed[0]).toEqual({
+        type: 'water',
+        status: 'success',
+        data: {
+          deleted: true,
+          source_id: 'hk-del-123',
+          affectedDates: ['2026-08-03'],
+          affectedDateCount: 1,
+        },
+      });
+      expect(
+        measurementRepository.deleteWaterIntakeSamplesBySourceIds
+      ).toHaveBeenCalledWith(userId, actingUserId, 'HealthKit', ['hk-del-123']);
+    });
+
+    it('skips deletion entry for unsupported metric types', async () => {
+      const result = await measurementService.processHealthData(
+        [
+          {
+            type: 'Workout',
+            deleted: true,
+            source_id: 'workout-del-1',
+            source: 'HealthKit',
+          },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.processed).toEqual([]);
+      expect(result.errors).toEqual([]);
+      expect(result.skipped).toHaveLength(1);
+      expect(result.skipped[0].reason).toContain(
+        'Deletion is currently only supported for water entries'
+      );
+    });
+
+    it('reports error if deletion entry is missing source_id', async () => {
+      const result = await measurementService.processHealthData(
+        [
+          {
+            type: 'water',
+            deleted: true,
+            source: 'HealthKit',
+          },
+        ],
+        userId,
+        actingUserId
+      );
+
+      expect(result.processed).toEqual([]);
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0].error).toContain(
+        'Missing required field: source_id'
+      );
+    });
   });
 });

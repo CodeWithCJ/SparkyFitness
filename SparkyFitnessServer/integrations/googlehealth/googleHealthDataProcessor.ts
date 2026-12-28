@@ -3,6 +3,8 @@ import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import exerciseRepository from '../../models/exercise.js';
 import sleepRepository from '../../models/sleepRepository.js';
 import { log } from '../../config/logging.js';
+import { saveDailyVo2Max } from '../../utils/vo2MaxDailySummary.js';
+import { saveSleepRestlessness } from '../../models/sleepNightRepository.js';
 import {
   todayInZone,
   instantToDay,
@@ -267,7 +269,8 @@ async function processGoogleSteps(
       userId,
       createdByUserId,
       steps,
-      entryDate
+      entryDate,
+      'Google Health'
     );
     log(
       'info',
@@ -305,7 +308,8 @@ async function processGoogleWeight(
       userId,
       createdByUserId,
       entryDate,
-      { weight: weightKg }
+      { weight: weightKg },
+      'Google Health'
     );
     log(
       'info',
@@ -443,7 +447,8 @@ async function processGoogleProfile(
     userId,
     createdByUserId,
     syncDate,
-    { height: heightCm }
+    { height: heightCm },
+    'Google Health'
   );
   log(
     'info',
@@ -610,8 +615,11 @@ async function processGoogleActiveZoneMinutes(
 // ──────────────────────────────────────────────────────────────────────────────
 // Sleep
 // Google data type: sleep
-// Response: dataPoints[].sleep.{summary, stages[], interval}
+// Response: dataPoints[].sleep.{summary, stages[], interval, shortAwakenings[]}
 // Stages: AWAKE, LIGHT, DEEP, REM
+// shortAwakenings is what the Google Health app shows as Restlessness. They
+// overlap the stages (their type is the stage they happened in), so they are
+// kept apart from the stages and never added to a sleep total.
 // ──────────────────────────────────────────────────────────────────────────────
 interface SleepBiometricsByDate {
   hrvByDate?: Map<string, number>;
@@ -639,7 +647,7 @@ async function processGoogleSleep(
       wake_time: string | null;
       duration_in_seconds: number;
       time_asleep_in_seconds: number;
-      sleep_score: number;
+      sleep_score?: number | null;
       source: string;
       deep_sleep_seconds: number;
       light_sleep_seconds: number;
@@ -647,6 +655,7 @@ async function processGoogleSleep(
       awake_sleep_seconds: number;
     };
     stages: Record<string, unknown>[];
+    restless: { t: string; end: string }[];
     minutesAsleep: number;
   };
   const bestPerDate = new Map<string, SleepCandidate>();
@@ -657,6 +666,7 @@ async function processGoogleSleep(
           summary?: Record<string, unknown>;
           interval?: Record<string, unknown>;
           stages?: Record<string, unknown>[];
+          shortAwakenings?: Record<string, unknown>[];
         }
       | undefined;
     if (!sleepPayload) continue;
@@ -664,6 +674,15 @@ async function processGoogleSleep(
     const summary = sleepPayload.summary || {};
     const interval = sleepPayload.interval || {};
     const stages = sleepPayload.stages || [];
+    const restless = (sleepPayload.shortAwakenings || []).flatMap((span) => {
+      const t = googleTimeToIso(
+        span.startTime as string | Record<string, unknown> | undefined
+      );
+      const end = googleTimeToIso(
+        span.endTime as string | Record<string, unknown> | undefined
+      );
+      return t && end ? [{ t, end }] : [];
+    });
 
     const rawStartTime = (interval.startTime ?? point.startTime) as
       string | Record<string, unknown> | undefined;
@@ -692,10 +711,6 @@ async function processGoogleSleep(
       parseInt(summary.minutesInSleepPeriod as string, 10) || 0;
     const minutesToFall =
       parseInt(summary.minutesToFallAsleep as string, 10) || 0;
-    const efficiency =
-      minutesInPeriod > 0
-        ? Math.round((minutesAsleep / minutesInPeriod) * 100)
-        : 0;
 
     let deepSec = 0,
       lightSec = 0,
@@ -743,7 +758,6 @@ async function processGoogleSleep(
         : {}),
       duration_in_seconds: durationSec,
       time_asleep_in_seconds: minutesAsleep * 60,
-      sleep_score: efficiency,
       source: 'Google Health',
       deep_sleep_seconds: deepSec,
       light_sleep_seconds: lightSec,
@@ -753,11 +767,16 @@ async function processGoogleSleep(
 
     const existing = bestPerDate.get(sleepDate);
     if (!existing || minutesAsleep > existing.minutesAsleep) {
-      bestPerDate.set(sleepDate, { entryData, stages, minutesAsleep });
+      bestPerDate.set(sleepDate, {
+        entryData,
+        stages,
+        restless,
+        minutesAsleep,
+      });
     }
   }
 
-  for (const [sleepDate, { entryData, stages }] of bestPerDate) {
+  for (const [sleepDate, { entryData, stages, restless }] of bestPerDate) {
     const result = await sleepRepository.upsertSleepEntry(
       userId,
       createdByUserId,
@@ -768,6 +787,31 @@ async function processGoogleSleep(
       },
       { keepExistingBiometrics: true }
     );
+
+    if (result?.id) {
+      // Optional extra: the night is saved, so a failure here is only logged
+      // and the next sync writes it again.
+      try {
+        await saveSleepRestlessness(
+          userId,
+          createdByUserId,
+          result.id,
+          restless
+        );
+        if (restless.length > 0) {
+          log(
+            'info',
+            `Upserted ${restless.length} restless moments for entry ${result.id}.`
+          );
+        }
+      } catch (error: unknown) {
+        log(
+          'error',
+          `Error storing Google Health restlessness for user ${userId} on ${sleepDate}:`,
+          error
+        );
+      }
+    }
 
     if (result?.id && stages.length > 0) {
       await sleepRepository.deleteSleepStageEventsByEntryId(userId, result.id);
@@ -787,9 +831,9 @@ async function processGoogleSleep(
           LIGHT: 'light',
           DEEP: 'deep',
           REM: 'rem',
-          UNKNOWN: 'light',
         };
-        const stageType = stageTypeMap[stage.type as string] || 'light';
+        // Sleep Google Health did not stage is `asleep`, never light (#4126).
+        const stageType = stageTypeMap[stage.type as string] || 'asleep';
         await sleepRepository.upsertSleepStageEvent(
           userId,
           result.id,
@@ -957,7 +1001,8 @@ async function processGoogleBodyFat(
       userId,
       createdByUserId,
       entryDate,
-      { body_fat_percentage: bodyFatPct }
+      { body_fat_percentage: bodyFatPct },
+      'Google Health'
     );
     log(
       'info',
@@ -1093,6 +1138,13 @@ async function processGoogleVO2Max(
       entryTimestamp: new Date(entryDate).toISOString(),
       frequency: 'Daily',
     });
+    await saveDailyVo2Max(
+      userId,
+      createdByUserId,
+      entryDate,
+      parseFloat(vo2 as string),
+      'googlehealth'
+    );
     log(
       'info',
       `Upserted Google Health VO2 Max for user ${userId} on ${entryDate}: ${vo2} ml/kg/min.`

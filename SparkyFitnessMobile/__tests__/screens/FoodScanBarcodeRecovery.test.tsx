@@ -10,6 +10,9 @@ import {
   type BarcodeLookupResult,
 } from '../../src/services/api/externalFoodSearchApi';
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: jest.fn(() => true),
@@ -51,13 +54,22 @@ const found: BarcodeLookupResult = {
     },
   },
 };
+const blurListeners = new Set<() => void>();
 const navigation = {
   replace: jest.fn(),
   navigate: jest.fn(),
   dispatch: jest.fn(),
   goBack: jest.fn(),
   isFocused: jest.fn(() => true),
+  addListener: jest.fn((event: string, listener: () => void) => {
+    if (event === 'blur') blurListeners.add(listener);
+    return () => {
+      blurListeners.delete(listener);
+    };
+  }),
+  setOptions: jest.fn(),
 };
+const blur = () => act(() => blurListeners.forEach((listener) => listener()));
 const makeScreen = (params?: Props['route']['params']) => (
   <SafeAreaProvider
     initialMetrics={{
@@ -181,6 +193,7 @@ describe('FoodScan barcode recovery', () => {
         focused.mockReturnValue(false);
         navigation.isFocused.mockReturnValue(false);
         screen.rerender(makeScreen());
+        blur();
       } else screen.unmount();
 
       expect(signal?.aborted).toBe(true);
@@ -273,7 +286,7 @@ describe('FoodScan barcode recovery', () => {
       const screen = render(makeScreen());
       fireEvent.press(screen.getByText('Type Barcode Instead'));
       fireEvent.changeText(
-        screen.getByPlaceholderText('Barcode number'),
+        screen.getByPlaceholderText('Barcode or label code'),
         '012345678905'
       );
       act(() => {
@@ -312,6 +325,7 @@ describe('FoodScan barcode recovery', () => {
     focused.mockReturnValue(false);
     navigation.isFocused.mockReturnValue(false);
     screen.rerender(makeScreen());
+    blur();
     expect(screen.queryByTestId('camera-view')).toBeNull();
     await act(async () => pending.resolve(found));
     expect(navigation.replace).not.toHaveBeenCalled();

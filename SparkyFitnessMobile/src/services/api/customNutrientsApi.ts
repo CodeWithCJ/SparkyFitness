@@ -1,3 +1,4 @@
+import type { ServerConfig } from '../storage';
 import { apiFetch } from './apiClient';
 
 /** Mirrors the `user_custom_nutrients` table shape returned by GET /api/custom-nutrients. */
@@ -87,7 +88,8 @@ export interface ResolvedCatalogNutrient {
  * POST /api/custom-nutrients/from-catalog
  */
 export const ensureCatalogNutrients = (
-  catalogIds: string[]
+  catalogIds: string[],
+  serverConfig?: ServerConfig
 ): Promise<{ resolved: ResolvedCatalogNutrient[] }> =>
   apiFetch<{ resolved: ResolvedCatalogNutrient[] }>({
     endpoint: '/api/custom-nutrients/from-catalog',
@@ -95,4 +97,5 @@ export const ensureCatalogNutrients = (
     operation: 'create catalog nutrients',
     method: 'POST',
     body: { catalogIds },
+    serverConfig,
   });

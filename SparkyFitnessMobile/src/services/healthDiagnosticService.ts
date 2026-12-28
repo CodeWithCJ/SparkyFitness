@@ -180,11 +180,19 @@ const roundExerciseSessionRecord = (
     }
   }
 
-  // Strip GPS route data, preserve only point count
-  let routeSummary: { pointCount: number } | undefined;
+  // Strip GPS route data, keep the point count and Health Connect's answer
+  // (DATA, NO_DATA or CONSENT_REQUIRED), which tells "the source shared no
+  // route" apart from "the route was never handed to us" (#3616).
+  let routeSummary: { pointCount: number; status?: string } | undefined;
   if (exerciseRoute) {
     const route = exerciseRoute.route as unknown[] | undefined;
-    routeSummary = { pointCount: Array.isArray(route) ? route.length : 0 };
+    const type = exerciseRoute.type;
+    routeSummary = {
+      pointCount: Array.isArray(route) ? route.length : 0,
+      ...(typeof type === 'string' || typeof type === 'number'
+        ? { status: String(type) }
+        : {}),
+    };
   }
 
   return {

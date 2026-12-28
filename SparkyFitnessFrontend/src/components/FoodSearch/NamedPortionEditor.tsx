@@ -1,24 +1,31 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import type { FoodPortionDefinition } from '@workspace/shared';
+import {
+  checkFoodUnitName,
+  type FoodPortionDefinition,
+} from '@workspace/shared';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { foodUnitNameError } from '@/utils/foodUnitNameError';
+import { NamedPortionFields } from './NamedPortionFields';
 
 interface NamedPortionEditorProps {
+  id?: string;
   unit: 'g' | 'ml' | null;
   onAdd: (definition: FoodPortionDefinition) => boolean;
+  /** The food's units; a portion cannot take one of their names. */
+  existingUnits?: readonly string[];
   children?: ReactNode;
 }
 
 export function NamedPortionEditor({
+  id,
   unit,
   onAdd,
+  existingUnits = [],
   children,
 }: NamedPortionEditorProps) {
   const { t } = useTranslation();
-  const id = useId();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -29,9 +36,10 @@ export function NamedPortionEditor({
     setAmount('');
     setError(false);
   };
+  const check = checkFoodUnitName(name, existingUnits);
 
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <div id={id} className="space-y-3 rounded-lg border p-4 transition-shadow">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">
           {t('customFoodForm.portions', 'Named portions')}
@@ -63,67 +71,41 @@ export function NamedPortionEditor({
       {children}
       {open && unit && (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <Label htmlFor={`${id}-name`}>
-                {t('customFoodForm.portionName', 'Portion name')}
-              </Label>
-              <Input
-                id={`${id}-name`}
-                value={name}
-                maxLength={80}
-                placeholder={t(
-                  'customFoodForm.portionNamePlaceholder',
-                  'e.g. Package'
-                )}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setError(false);
-                }}
-              />
-            </div>
-            <div>
-              <Label htmlFor={`${id}-amount`}>
-                {unit === 'g'
-                  ? t('customFoodForm.portionWeight', 'Weight (g)')
-                  : t('customFoodForm.portionVolume', 'Volume (ml)')}
-              </Label>
-              <Input
-                id={`${id}-amount`}
-                type="number"
-                min="0"
-                step="any"
-                value={amount}
-                onChange={(event) => {
-                  setAmount(event.target.value);
-                  setError(false);
-                }}
-              />
-            </div>
-          </div>
-          {name.trim() && Number(amount) > 0 && (
-            <p className="text-sm">
-              1 {name.trim()} = {amount} {unit}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {t(
-                'customFoodForm.portionInvalid',
-                'Enter a unique portion name and a positive amount. A portion with this name and amount may already exist.'
-              )}
-            </p>
-          )}
+          <NamedPortionFields
+            name={name}
+            onNameChange={(value) => {
+              setName(value);
+              setError(false);
+            }}
+            amount={amount}
+            onAmountChange={(value) => {
+              setAmount(value);
+              setError(false);
+            }}
+            unit={unit}
+            previewName={name.trim()}
+            error={
+              (check.ok ? null : foodUnitNameError(check.reason, t)) ??
+              (error
+                ? t(
+                    'customFoodForm.portionInvalid',
+                    'Enter a unique portion name and a positive amount. A portion with this name and amount may already exist.'
+                  )
+                : null)
+            }
+          />
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               disabled={
-                !name.trim() ||
+                !check.ok ||
                 !Number.isFinite(Number(amount)) ||
                 Number(amount) <= 0
               }
               onClick={() => {
-                if (onAdd({ name, amount: Number(amount), unit })) close();
+                if (!check.ok) return;
+                if (onAdd({ name: check.name, amount: Number(amount), unit }))
+                  close();
                 else setError(true);
               }}
             >

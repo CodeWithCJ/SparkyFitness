@@ -13,22 +13,27 @@ import {
   type MoodCheckinUpdateBody,
 } from '@workspace/shared';
 import {
-  createMoodCheckin,
-  deleteMoodCheckin,
-  fetchCustomMoods,
   fetchLegacyMoodEntries,
-  fetchMoodCheckinsForDate,
-  fetchMoodEntries,
   saveMoodEntry,
-  updateMoodCheckin,
   type MoodEntry,
   type SaveMoodEntryBody,
 } from '../services/api/moodApi';
 import { addLog } from '../services/LogService';
+import {
+  readCustomMoods,
+  readMoodCheckins,
+  readMoodEntries,
+} from '../offline/wellnessReads';
+import {
+  createCheckin,
+  deleteCheckin,
+  updateCheckin,
+} from '../offline/wellnessWrites';
 import { addDays, getTodayDate, normalizeDate } from '../utils/dateUtils';
 import { RANGE_DAYS, type HealthTrendDateRange } from '../types/healthTrends';
 import {
   customMoodsQueryKey,
+  customReportDataQueryKeyRoot,
   cycleCorrelationsQueryKey,
   moodCheckinsQueryKey,
   moodCheckinsSupportQueryKey,
@@ -37,6 +42,7 @@ import {
   moodLegacyDayQueryKey,
   moodRatingsSupportQueryKey,
 } from './queryKeys';
+import { useRefetchOnFocus } from './useRefetchOnFocus';
 
 export type MoodDataPoint = {
   day: string;
@@ -49,7 +55,7 @@ export function useMoodEntries(range: HealthTrendDateRange) {
 
   const query = useQuery({
     queryKey: moodEntriesQueryKey(startDate, today),
-    queryFn: () => fetchMoodEntries(startDate, today),
+    queryFn: () => readMoodEntries(startDate, today),
   });
 
   const entries = useMemo<MoodEntry[]>(
@@ -80,11 +86,48 @@ export function useMoodEntries(range: HealthTrendDateRange) {
   };
 }
 
+interface UseMoodRangeOptions {
+  range: HealthTrendDateRange;
+  enabled?: boolean;
+}
+
+/**
+ * Mood over the Health Trends pager's window, one point per day that has a
+ * logged mood. Sparse, not zero-filled: a quiet day is a gap in the line, the
+ * same way Weight/HeartRate/VO2 max read a day with no reading.
+ */
+export function useMoodRange({ range, enabled = true }: UseMoodRangeOptions) {
+  const today = getTodayDate();
+  const startDate = addDays(today, -(RANGE_DAYS[range] - 1));
+
+  const query = useQuery({
+    queryKey: moodEntriesQueryKey(startDate, today),
+    queryFn: () => readMoodEntries(startDate, today),
+    enabled,
+    select: (entries) =>
+      dailyMoodSeries(
+        entries.map((entry) => ({
+          ...entry,
+          entry_date: normalizeDate(entry.entry_date),
+        }))
+      ).map(({ date, mood_value }) => ({ day: date, mood: mood_value })),
+  });
+
+  useRefetchOnFocus(query.refetch, enabled);
+
+  return {
+    moodData: query.data ?? [],
+    isLoading: query.isLoading,
+    isError: query.isError,
+    refetch: query.refetch,
+  };
+}
+
 /** Entries between two calendar days (inclusive), with normalized dates. */
 export function useMoodEntriesBetween(startDate: string, endDate: string) {
   const query = useQuery({
     queryKey: moodEntriesQueryKey(startDate, endDate),
-    queryFn: () => fetchMoodEntries(startDate, endDate),
+    queryFn: () => readMoodEntries(startDate, endDate),
   });
   return useMemo<MoodEntry[]>(
     () =>
@@ -115,7 +158,7 @@ export function useMoodEntryForDate(date: string) {
 export function useCustomMoods() {
   const query = useQuery({
     queryKey: customMoodsQueryKey,
-    queryFn: fetchCustomMoods,
+    queryFn: readCustomMoods,
   });
   return query.data ?? [];
 }
@@ -133,6 +176,10 @@ const serverProbeKeys = [
  * still starts over.
  */
 function invalidateMoodEntries(queryClient: QueryClient) {
+  // Pinned custom charts can plot mood.
+  void queryClient.invalidateQueries({
+    queryKey: customReportDataQueryKeyRoot,
+  });
   return queryClient.invalidateQueries({
     queryKey: moodEntriesRootQueryKey,
     predicate: (query) =>
@@ -162,7 +209,7 @@ export function useSaveMood() {
 export function useMoodCheckinsForDate(date: string) {
   const query = useQuery({
     queryKey: moodCheckinsQueryKey(date),
-    queryFn: () => fetchMoodCheckinsForDate(date),
+    queryFn: () => readMoodCheckins(date),
   });
   return {
     checkins: query.data ?? null,
@@ -187,7 +234,7 @@ function useInvalidateAfterMoodWrite() {
 export function useCreateMoodCheckin() {
   const invalidate = useInvalidateAfterMoodWrite();
   return useMutation({
-    mutationFn: (body: MoodCheckinCreateBody) => createMoodCheckin(body),
+    mutationFn: (body: MoodCheckinCreateBody) => createCheckin(body),
     onSuccess: invalidate,
   });
 }
@@ -196,7 +243,7 @@ export function useUpdateMoodCheckin() {
   const invalidate = useInvalidateAfterMoodWrite();
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: MoodCheckinUpdateBody }) =>
-      updateMoodCheckin(id, body),
+      updateCheckin(id, body),
     onSuccess: invalidate,
   });
 }
@@ -204,7 +251,7 @@ export function useUpdateMoodCheckin() {
 export function useDeleteMoodCheckin() {
   const invalidate = useInvalidateAfterMoodWrite();
   return useMutation({
-    mutationFn: (id: string) => deleteMoodCheckin(id),
+    mutationFn: (id: string) => deleteCheckin(id),
     onSuccess: invalidate,
   });
 }

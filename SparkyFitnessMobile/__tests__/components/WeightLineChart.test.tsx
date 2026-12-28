@@ -98,6 +98,35 @@ describe('WeightLineChart', () => {
     expect(screen.queryByTestId('line-mark')).toBeNull();
   });
 
+  it('smooths the trend line as a 7-day average unless the account chose otherwise', () => {
+    renderChart(weightSeries(3));
+    const [, trend] = screen.getAllByTestId('line-mark');
+    const last = trend.props.points[2].yValue as number;
+    expect(last).toBeCloseTo(81, 5);
+  });
+
+  it('smooths the trend line exponentially when the account chose it', () => {
+    render(
+      <WeightLineChart
+        data={weightSeries(3)}
+        isLoading={false}
+        isError={false}
+        range="7d"
+        unit="kg"
+        trendOptions={{ method: 'ema', alpha: 0.5 }}
+      />
+    );
+    const [readings, trend] = screen.getAllByTestId('line-mark');
+    // Seeded on the first weigh-in: 80, 80.5, 81.25.
+    expect(trend.props.points.map((p: { yValue: number }) => p.yValue)).toEqual(
+      [80, 80.5, 81.25]
+    );
+    // The raw readings are never smoothed.
+    expect(
+      readings.props.points.map((p: { yValue: number }) => p.yValue)
+    ).toEqual([80, 81, 82]);
+  });
+
   it('draws a line when the window holds several weigh-ins', () => {
     renderChart(weightSeries(3));
 
@@ -231,5 +260,50 @@ describe('WeightLineChart', () => {
 
       expect(screen.getByText('Moving away')).toBeTruthy();
     });
+  });
+});
+
+describe('WeightLineChart for another measurement', () => {
+  const bodyFatSeries = (count: number): WeightDataPoint[] =>
+    Array.from({ length: count }, (_, index) => ({
+      day: new Date(Date.UTC(2026, 5, 1 + index)).toISOString().slice(0, 10),
+      weight: 25 - 0.05 * index,
+    }));
+
+  it('uses the given title, unit and test IDs, and projects the goal', () => {
+    const screen = render(
+      <WeightLineChart
+        data={bodyFatSeries(60)}
+        isLoading={false}
+        isError={false}
+        range="30d"
+        unit="%"
+        goal={20}
+        title="Body fat"
+        emptyText="No body fat readings"
+        testIDPrefix="body-fat"
+      />
+    );
+
+    expect(screen.getByText('Body fat')).toBeTruthy();
+    expect(screen.getByTestId('body-fat-forecast-trend')).toBeTruthy();
+    expect(screen.getByTestId('body-fat-forecast-goal')).toBeTruthy();
+    expect(screen.queryByTestId('weight-forecast-trend')).toBeNull();
+    expect(screen.getByText(/\b20\d{2}\b/)).toBeTruthy();
+    expect(screen.getByTestId('goal-line')).toBeTruthy();
+  });
+
+  it('shows its own empty text', () => {
+    const screen = render(
+      <WeightLineChart
+        data={[]}
+        isLoading={false}
+        isError={false}
+        range="30d"
+        unit="%"
+        emptyText="No body fat readings"
+      />
+    );
+    expect(screen.getByText('No body fat readings')).toBeTruthy();
   });
 });

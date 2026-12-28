@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { convertMlToSelectedUnit } from '@/utils/nutritionCalculations';
 import type { WaterContainer } from '@/types/settings';
 
@@ -44,4 +45,33 @@ export function describeContainerPress(
 
   const volume = convertMlToSelectedUnit(container.volume, container.unit);
   return `${volume.toFixed(container.unit === 'ml' ? 0 : nonMlDecimals)} ${container.unit}`;
+}
+
+/** "Linked meal: Shake (1 serving) • Breakfast" for a meal-linked drink (#2898). */
+export function describeLinkedMeal(
+  container: Pick<
+    WaterContainer,
+    | 'linked_quantity'
+    | 'linked_meal_name'
+    | 'linked_meal_serving_unit'
+    | 'linked_meal_type_name'
+  >,
+  t: TFunction
+): string {
+  const meal =
+    container.linked_meal_name ||
+    t('waterContainerManager.mealUnavailable', 'Meal unavailable');
+  const serving = `${Number(container.linked_quantity ?? 1)} ${container.linked_meal_serving_unit || 'serving'}`;
+  const mealType = container.linked_meal_type_name;
+  return mealType
+    ? t(
+        'waterContainerManager.linkedMealServingMeal',
+        'Linked meal: {{meal}} ({{serving}}) • {{mealType}}',
+        { meal, serving, mealType }
+      )
+    : t(
+        'waterContainerManager.linkedMealServing',
+        'Linked meal: {{meal}} ({{serving}})',
+        { meal, serving }
+      );
 }

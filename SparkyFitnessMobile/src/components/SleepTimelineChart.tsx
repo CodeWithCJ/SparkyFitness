@@ -88,6 +88,7 @@ const X_TICK_COUNT: Record<HealthTrendDateRange, number> = {
  */
 const STAGE_COLOR_VARIABLES: Record<SleepStageLane, string> = {
   awake: '--color-cat-orange',
+  asleep: '--color-cat-slate',
   rem: '--color-cat-violet',
   light: '--color-cat-blue',
   deep: '--color-cat-teal',
@@ -174,7 +175,7 @@ const SleepStageLegend: React.FC<{
 
   return (
     <View
-      className="flex-row justify-center items-center mt-1"
+      className="flex-row flex-wrap justify-center items-center mt-1"
       testID="sleep-stage-legend"
     >
       {visibleStages.map((stage) => (

@@ -47,6 +47,7 @@ const predefinedNutrients = [
   // water content) and is one click from the summary.
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ];
 /**
  * The view groups a nutrient created from the Custom Nutrients settings page is made
@@ -136,42 +137,6 @@ async function addNutrientToSpecificViews(
           groupNutrients
         );
       }
-    }
-  }
-}
-/**
- * Removes a nutrient from all display preferences for a user.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function removeNutrientFromAllViews(userId: any, nutrientName: any) {
-  log(
-    'info',
-    `removeNutrientFromAllViews: Removing nutrient ${nutrientName} for user ${userId}`
-  );
-  const rawUserPrefs =
-    await nutrientDisplayPreferenceRepository.getNutrientDisplayPreferences(
-      userId
-    );
-  for (const pref of rawUserPrefs) {
-    const visibleNutrients =
-      typeof pref.visible_nutrients === 'string'
-        ? JSON.parse(pref.visible_nutrients)
-        : pref.visible_nutrients;
-    if (visibleNutrients.includes(nutrientName)) {
-      const updatedNutrients = visibleNutrients.filter(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (n: any) => n !== nutrientName
-      );
-      log(
-        'debug',
-        `removeNutrientFromAllViews: Updating ${pref.view_group}/${pref.platform} for user ${userId}`
-      );
-      await upsertNutrientDisplayPreference(
-        userId,
-        pref.view_group,
-        pref.platform,
-        updatedNutrients
-      );
     }
   }
 }
@@ -420,7 +385,6 @@ export { resetNutrientDisplayPreference };
 export { createDefaultNutrientPreferencesForUser };
 export { getAllNutrients };
 export { addNutrientToSpecificViews };
-export { removeNutrientFromAllViews };
 export default {
   getNutrientDisplayPreferences,
   upsertNutrientDisplayPreference,
@@ -428,5 +392,4 @@ export default {
   createDefaultNutrientPreferencesForUser,
   getAllNutrients,
   addNutrientToSpecificViews,
-  removeNutrientFromAllViews,
 };

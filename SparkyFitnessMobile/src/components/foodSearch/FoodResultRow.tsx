@@ -16,6 +16,8 @@ import type { FoodInfoItem } from '../../types/foodInfo';
 import type { FoodItem, TopFoodItem } from '../../types/foods';
 import { energyUnitLabel, roundedEnergy } from '../../utils/energyUnit';
 import { useEnergyUnit } from '../../hooks/useEnergyUnit';
+import { useFoodRowUnits } from '../../hooks/useFoodRowUnits';
+import FoodUnitsLine from '../FoodUnitsLine';
 
 /**
  * Multi-select affordance for the food-search landing lists (#1980). When
@@ -56,6 +58,8 @@ const FoodResultRow: React.FC<FoodResultRowProps> = ({
   );
   const getImageSource = useFoodImageSourceContext();
   const openLightbox = useOpenLightbox();
+  // The other units the food offers, loaded once the row has settled.
+  const units = useFoodRowUnits({ foodId: item.id });
   const images = usableFoodImages(item.images);
   // The thumbnail is a SIBLING of the row's pressable, never nested inside it —
   // nesting leaves the inner one live while the parent is disabled. Matches
@@ -140,6 +144,9 @@ const FoodResultRow: React.FC<FoodResultRowProps> = ({
             allergens={item.default_variant.allergens}
             traces={item.default_variant.traces}
           />
+          {/* In this column, not the nutrient one: only here can a long
+              units line wrap instead of running off the screen edge. */}
+          <FoodUnitsLine units={units} defaultVariant={item.default_variant} />
         </View>
         <View className="items-end">
           <Text className="text-text-primary text-base font-semibold">

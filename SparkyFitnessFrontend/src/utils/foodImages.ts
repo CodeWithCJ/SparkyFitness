@@ -1,3 +1,4 @@
+import { isFoodProviderImagePath } from '@workspace/shared';
 import type { Food, FoodEntry } from '@/types/food';
 import type { Meal } from '@/types/meal';
 
@@ -8,7 +9,10 @@ import type { Meal } from '@/types/meal';
  * (`/uploads/foods/<id>/...`) and are used as-is. Provider images that could
  * not be downloaded stay as absolute URLs and are hotlinked. Provider search
  * results that have not been imported yet are always absolute URLs, so the
- * same branch covers them with no extra casing.
+ * same branch covers them with no extra casing. Pictures of self-hosted recipe
+ * providers (Mealie, Tandoor, Norish) are server-relative
+ * `/api/v2/food-provider-images/...` paths, also used as-is: the same-origin
+ * request carries the session cookie.
  */
 export function resolveFoodImageSrc(
   image: string | null | undefined
@@ -21,7 +25,11 @@ export function resolveFoodImageSrc(
   if (trimmed === '' || trimmed === '[]') {
     return null;
   }
-  if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith('/uploads/')) {
+  if (
+    /^https?:\/\//i.test(trimmed) ||
+    trimmed.startsWith('/uploads/') ||
+    isFoodProviderImagePath(trimmed)
+  ) {
     return trimmed;
   }
   // A bare filename means an upload stored without its directory prefix.

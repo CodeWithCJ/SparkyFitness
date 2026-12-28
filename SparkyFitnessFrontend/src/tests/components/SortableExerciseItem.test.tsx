@@ -7,13 +7,17 @@ jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
       _key: string,
-      options?: string | ({ defaultValue?: string } & Record<string, unknown>)
-    ) =>
-      typeof options === 'string' || options == null
-        ? options
-        : (options.defaultValue ?? '').replace(/\{\{(\w+)\}\}/g, (_m, k) =>
-            String(options[k])
-          ),
+      options?: string | ({ defaultValue?: string } & Record<string, unknown>),
+      values?: Record<string, unknown>
+    ) => {
+      if (options == null) return options;
+      const text =
+        typeof options === 'string' ? options : (options.defaultValue ?? '');
+      const params = typeof options === 'string' ? values : options;
+      return text.replace(/\{\{(\w+)\}\}/g, (match, k) =>
+        params && k in params ? String(params[k]) : match
+      );
+    },
   }),
 }));
 
@@ -66,15 +70,15 @@ const renderItem = (ex: SortableExerciseItemData, onSetChange = jest.fn()) => {
 
 const durationInput = () =>
   screen
-    .getByText(/Duration \(min\)/)
+    .getByText(/Duration \(m:ss\)/)
     .closest('div')!
     .querySelector('input') as HTMLInputElement;
 
 describe('SortableExerciseItem cardio duration boundary', () => {
-  it('displays per-set duration seconds as minutes', () => {
+  it('displays per-set duration seconds as m:ss', () => {
     renderItem(createCardioExercise(300));
 
-    expect(durationInput()).toHaveValue(5);
+    expect(durationInput()).toHaveValue('5:00');
   });
 
   it('stores an entered minute value as seconds on set 0', () => {
@@ -106,7 +110,44 @@ describe('SortableExerciseItem cardio duration boundary', () => {
       })
     );
 
-    expect(durationInput()).toHaveValue(10);
+    expect(durationInput()).toHaveValue('10:00');
+  });
+});
+
+describe('SortableExerciseItem cardio distance (#4344, #4307)', () => {
+  const distanceInput = (label: RegExp) =>
+    screen
+      .getByText(label)
+      .closest('div')!
+      .querySelector('input') as HTMLInputElement;
+
+  it('shows and stores a target distance in km', () => {
+    const { onSetChange } = renderItem(
+      createExercise({
+        category: 'cardio',
+        sets: [{ set_number: 1, duration: 600, distance: 5 }],
+      })
+    );
+
+    const input = distanceInput(/Distance \(km\)/);
+    expect(input).toHaveValue(5);
+    fireEvent.change(input, { target: { value: '7.5' } });
+    expect(onSetChange).toHaveBeenLastCalledWith(0, 0, 'distance', 7.5);
+  });
+
+  it("types in the exercise's own unit and stores km", () => {
+    const { onSetChange } = renderItem(
+      createExercise({
+        category: 'cardio',
+        distance_unit: 'm',
+        sets: [{ set_number: 1, duration: 600, distance: 2 }],
+      })
+    );
+
+    const input = distanceInput(/Distance \(m\)/);
+    expect(input).toHaveValue(2000);
+    fireEvent.change(input, { target: { value: '500' } });
+    expect(onSetChange).toHaveBeenLastCalledWith(0, 0, 'distance', 0.5);
   });
 });
 
@@ -305,6 +346,236 @@ describe('SortableExerciseItem replace/duplicate exercise actions', () => {
       expect(
         screen.queryByPlaceholderText(/Seat setting 4/)
       ).not.toBeInTheDocument();
+    });
+
+    it('stores failure handling and AMRAP bonus settings (#3834)', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'fixed',
+          increment_type: 'weight',
+          amrap_bonus_reps: 10,
+        },
+        'kg'
+      );
+      const failures = screen.getByLabelText('Misses before deload');
+      const percent = screen.getByLabelText('Deload %');
+      // The percentage only applies once failures are allowed.
+      expect(percent).toBeDisabled();
+
+      fireEvent.change(failures, { target: { value: '1' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        1
+      );
+      expect(percent).toBeEnabled();
+      fireEvent.change(percent, { target: { value: '15' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'deload_percent',
+        15
+      );
+      // Held within what the server takes; empty switches it off.
+      fireEvent.change(failures, { target: { value: '9' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        5
+      );
+      fireEvent.change(failures, { target: { value: '' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'failures_allowed',
+        null
+      );
+
+      // On leaving the field it shows the value that will be saved.
+      fireEvent.change(failures, { target: { value: '9' } });
+      fireEvent.blur(failures);
+      expect(failures).toHaveValue(5);
+
+      expect(screen.getByLabelText('AMRAP bonus at reps')).toHaveValue(10);
+      fireEvent.change(screen.getByLabelText('Increment multiple'), {
+        target: { value: '3' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'amrap_bonus_multiplier',
+        3
+      );
+    });
+
+    it('offers failure handling for weight progression only', () => {
+      renderPresetItem(
+        { progression_mode: 'step_load', increment_type: 'reps' },
+        'kg'
+      );
+      expect(
+        screen.queryByLabelText('Misses before deload')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText('AMRAP bonus at reps')
+      ).not.toBeInTheDocument();
+    });
+
+    it('switches to double progression with a weight increment', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'fixed',
+          increment_type: 'reps',
+          increment_value: 1,
+        },
+        'lbs'
+      );
+      fireEvent.change(screen.getByDisplayValue('Fixed Target'), {
+        target: { value: 'double_progression' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'increment_type',
+        'weight'
+      );
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'progression_mode',
+        'double_progression'
+      );
+      // The typed amount is now pounds, stored as kg.
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'increment_value',
+        expect.closeTo(0.4536, 3)
+      );
+      expect(screen.queryByText('Increment Type')).not.toBeInTheDocument();
+    });
+
+    it('starts from the default range when switching from a total rep goal', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'rep_goal',
+          increment_type: 'weight',
+          rep_goal: 24,
+        },
+        'kg'
+      );
+      fireEvent.change(screen.getByDisplayValue('Total Rep Goal'), {
+        target: { value: 'double_progression' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(0, 'rep_goal', null);
+      expect(screen.getByLabelText('Top of the range')).toHaveValue(null);
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'rep_range_min',
+        null
+      );
+    });
+
+    it('holds a kept fixed target of 1 at 2 when switching to Double', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        { progression_mode: 'fixed', increment_type: 'weight', rep_goal: 1 },
+        'kg'
+      );
+      fireEvent.change(screen.getByDisplayValue('Fixed Target'), {
+        target: { value: 'double_progression' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(0, 'rep_goal', 2);
+      expect(screen.getByLabelText('Top of the range')).toHaveValue(2);
+    });
+
+    it('stores a double progression increment as weight whatever type is stored', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'double_progression',
+          increment_type: 'reps',
+          rep_goal: 12,
+        },
+        'lbs'
+      );
+      fireEvent.change(screen.getByPlaceholderText('+5'), {
+        target: { value: '10' },
+      });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'increment_value',
+        expect.closeTo(4.536, 3)
+      );
+      // The type goes with it, or the server reads 4.536 as reps and refuses.
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(
+        0,
+        'increment_type',
+        'weight'
+      );
+    });
+
+    it('stores the rep range and rep step of a double progression', () => {
+      const onExerciseFieldChange = renderPresetItem(
+        {
+          progression_mode: 'double_progression',
+          increment_type: 'weight',
+          rep_goal: 12,
+          rep_range_min: 8,
+        },
+        'kg'
+      );
+      const bottom = screen.getByLabelText('Bottom of the range');
+      const top = screen.getByLabelText('Top of the range');
+      expect(bottom).toHaveValue(8);
+      expect(top).toHaveValue(12);
+      expect(
+        screen.getByText(
+          'Reps go up at most to the top of the range. RPE and RIR are saved for your reports but do not change these suggestions.'
+        )
+      ).toBeInTheDocument();
+      // Deloads use the same settings, with their own rule for a miss.
+      expect(screen.getByText('Misses before deload')).toHaveAttribute(
+        'title',
+        'Misses in a row before a deload (0 = after the first miss, empty = just hold the weight). Missed: a set below the bottom, or no more reps than last time at this weight. A deload takes 5% off if left empty, and the reps keep climbing.'
+      );
+
+      fireEvent.change(bottom, { target: { value: '6' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'rep_range_min',
+        6
+      );
+      fireEvent.change(top, { target: { value: '15' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(0, 'rep_goal', 15);
+      // The bottom stays at least one rep under the top.
+      fireEvent.change(bottom, { target: { value: '20' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'rep_range_min',
+        14
+      );
+      fireEvent.blur(bottom);
+      expect(bottom).toHaveValue(14);
+      fireEvent.change(top, { target: { value: '7' } });
+      fireEvent.blur(top);
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'rep_range_min',
+        6
+      );
+      expect(bottom).toHaveValue(6);
+      // A top with no room for a range is held at 2, the bottom under it.
+      fireEvent.change(top, { target: { value: '1' } });
+      fireEvent.blur(top);
+      expect(onExerciseFieldChange).toHaveBeenCalledWith(0, 'rep_goal', 2);
+      expect(top).toHaveValue(2);
+      expect(bottom).toHaveValue(1);
+
+      const step = screen.getByLabelText('Rep step / session');
+      fireEvent.change(step, { target: { value: '2' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(0, 'rep_step', 2);
+      // Held within what the server takes; empty means the default of 1.
+      fireEvent.change(step, { target: { value: '20' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(0, 'rep_step', 10);
+      fireEvent.change(step, { target: { value: '' } });
+      expect(onExerciseFieldChange).toHaveBeenLastCalledWith(
+        0,
+        'rep_step',
+        null
+      );
     });
 
     it('omits the ramp where the edit cannot be saved', () => {

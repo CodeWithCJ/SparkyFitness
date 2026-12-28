@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,6 +27,18 @@ const number = (value: number | null | undefined) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? formatLocalizedNumber(value, { maximumFractionDigits: 3 })
     : '?';
+const macroDecimal = (value: number | null | undefined) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? formatLocalizedNumber(value, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      })
+    : '?';
+const MACRO_COLORS = {
+  protein: '#2563eb',
+  carbs: '#ea580c',
+  fat: '#ca8a04',
+} as const;
 interface Props {
   ingredient: RecipeImportIngredient;
   mapping?: RecipeImportMapping;
@@ -37,6 +50,7 @@ interface Props {
   onChoose: () => void;
   onCandidate: (candidate: RecipeImportCandidate) => void;
   onConfirm?: (mapping: RecipeImportMapping) => void;
+  onRemove?: () => void;
   onForgetSavedMapping?: (mappingId: string) => Promise<boolean>;
 }
 export default function RecipeImportIngredientRow({
@@ -50,12 +64,14 @@ export default function RecipeImportIngredientRow({
   onChoose,
   onCandidate,
   onConfirm,
+  onRemove,
   onForgetSavedMapping,
 }: Props) {
   const { t } = useTranslation();
   const [forgotten, setForgotten] = useState(false);
   const [forgetting, setForgetting] = useState(false);
   const [forgetError, setForgetError] = useState<Error | null>(null);
+  const [showAlternatives, setShowAlternatives] = useState(false);
   const generation = useRef(0);
   useEffect(
     () => () => {
@@ -141,23 +157,93 @@ export default function RecipeImportIngredientRow({
       if (generation.current === request) setForgetting(false);
     }
   }
+  const hasCandidate =
+    !mapping && !!suggestion && suggestion.candidates.length > 0;
+  const statusAccent = mapping
+    ? '#10b981'
+    : savedChoice || hasCandidate
+      ? '#f59e0b'
+      : '#ef4444';
+  const statusPillBg = mapping
+    ? 'rgba(16, 185, 129, 0.14)'
+    : savedChoice || hasCandidate
+      ? 'rgba(245, 158, 11, 0.14)'
+      : 'rgba(239, 68, 68, 0.12)';
+  const statusPillColor = mapping
+    ? '#059669'
+    : savedChoice || hasCandidate
+      ? '#d97706'
+      : '#dc2626';
   return (
     <View
-      className="border-b border-border-subtle py-4 gap-2"
+      className="rounded-xl border border-border-subtle bg-surface-card p-3.5 gap-2"
+      style={{ borderLeftWidth: 4, borderLeftColor: statusAccent }}
       accessibilityLabel={ingredient.name}
     >
-      <Text className="text-text-secondary text-xs">
-        {t('recipeImport.sourceIngredient', {
-          defaultValue: 'Mealie ingredient',
-        })}
-      </Text>
+      <View className="flex-row items-center justify-between gap-2">
+        <Text className="text-text-secondary text-xs">
+          {t('recipeImport.sourceIngredient', {
+            defaultValue: 'Recipe ingredient',
+          })}
+        </Text>
+        <View className="flex-row items-center gap-2">
+          <View
+            className="rounded-full px-2.5 py-0.5"
+            style={{ backgroundColor: statusPillBg }}
+          >
+            <Text
+              className="text-xs font-medium"
+              style={{ color: statusPillColor }}
+            >
+              {mapping
+                ? t('recipeImport.confirmed', { defaultValue: 'Confirmed' })
+                : savedChoice
+                  ? t('recipeImport.savedSuggestion', {
+                      defaultValue: 'Suggested from a previous import',
+                    })
+                  : t('recipeImport.unresolved', {
+                      defaultValue: 'Needs confirmation',
+                    })}
+            </Text>
+          </View>
+          {onRemove && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('recipeImport.removeIngredient', {
+                defaultValue: 'Remove {{name}}',
+                name: ingredient.name,
+              })}
+              disabled={disabled || forgetting}
+              onPress={onRemove}
+              hitSlop={8}
+              className="p-1"
+            >
+              <Ionicons name="trash-outline" size={16} color="#9ca3af" />
+            </Pressable>
+          )}
+        </View>
+      </View>
       <View className="flex-row items-center gap-2">
         {position !== undefined && (
-          <Text className="text-text-secondary" accessible={false}>
-            {position}.
-          </Text>
+          <View
+            className="h-5 w-5 rounded-full items-center justify-center"
+            style={{
+              backgroundColor: mapping
+                ? 'rgba(16, 185, 129, 0.15)'
+                : 'rgba(107, 114, 128, 0.12)',
+            }}
+            accessible={false}
+          >
+            {mapping ? (
+              <Ionicons name="checkmark" size={12} color="#059669" />
+            ) : (
+              <Text className="text-text-secondary text-xs font-medium">
+                {position}.
+              </Text>
+            )}
+          </View>
         )}
-        <Text className="text-text-primary font-semibold text-base">
+        <Text className="text-text-primary font-semibold text-base flex-1">
           {ingredient.name}
         </Text>
       </View>
@@ -178,17 +264,6 @@ export default function RecipeImportIngredientRow({
       {!!ingredient.note && (
         <Text className="text-text-secondary">{ingredient.note}</Text>
       )}
-      <Text className="text-text-primary">
-        {mapping
-          ? t('recipeImport.confirmed', { defaultValue: 'Confirmed' })
-          : savedChoice
-            ? t('recipeImport.savedSuggestion', {
-                defaultValue: 'Suggested from a previous import',
-              })
-            : t('recipeImport.unresolved', {
-                defaultValue: 'Needs confirmation',
-              })}
-      </Text>
       {noteNeedsReview && (
         <Text
           accessibilityRole="alert"
@@ -258,17 +333,31 @@ export default function RecipeImportIngredientRow({
           </Text>
           {food.data?.variant && (
             <Text className="text-text-secondary">
-              {t('recipeImport.variantNutritionEnergy', {
-                defaultValue:
-                  '{{size}} {{unit}}: {{calories}} {{energyUnit}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g',
-                size: number(food.data.variant.serving_size),
-                unit: food.data.variant.serving_unit,
-                calories: energy(food.data.variant.calories),
-                energyUnit: energyUnitLabel(energyUnit, t),
-                protein: number(food.data.variant.protein),
-                carbs: number(food.data.variant.carbs),
-                fat: number(food.data.variant.fat),
-              })}
+              {`${number(food.data.variant.serving_size)} ${food.data.variant.serving_unit}: `}
+              <Text className="text-text-primary font-medium">
+                {`${energy(food.data.variant.calories)} ${energyUnitLabel(energyUnit, t)}`}
+              </Text>
+              {' · '}
+              <Text style={{ color: MACRO_COLORS.protein, fontWeight: '500' }}>
+                {t('recipeImport.macroProteinShort', {
+                  defaultValue: 'P {{value}} g',
+                  value: macroDecimal(food.data.variant.protein),
+                })}
+              </Text>
+              {' · '}
+              <Text style={{ color: MACRO_COLORS.carbs, fontWeight: '500' }}>
+                {t('recipeImport.macroCarbsShort', {
+                  defaultValue: 'C {{value}} g',
+                  value: macroDecimal(food.data.variant.carbs),
+                })}
+              </Text>
+              {' · '}
+              <Text style={{ color: MACRO_COLORS.fat, fontWeight: '500' }}>
+                {t('recipeImport.macroFatShort', {
+                  defaultValue: 'F {{value}} g',
+                  value: macroDecimal(food.data.variant.fat),
+                })}
+              </Text>
             </Text>
           )}
           {!mapping && savedChoice && onConfirm && (
@@ -363,69 +452,128 @@ export default function RecipeImportIngredientRow({
               })}
             </Text>
           )}
-          {suggestion.candidates.map((candidate) => (
-            <View
-              key={candidate.candidateId}
-              className="gap-2 py-3 border-b border-border-subtle"
-            >
-              <Text className="text-text-primary">
-                {candidate.name}
-                {candidate.brand ? ` · ${candidate.brand}` : ''}
-              </Text>
-              <Text className="text-text-secondary">
-                {number(candidate.servingSize)} {candidate.servingUnit}
-              </Text>
-              {candidate.candidateId === suggestion.suggestedCandidateId && (
-                <Text className="text-text-secondary">
-                  {t('recipeImport.suggested', {
-                    defaultValue: 'Suggested — review required',
-                  })}
-                </Text>
-              )}
-              <Text className="text-text-secondary">
-                {t('recipeImport.candidateNutritionEnergy', {
-                  defaultValue:
-                    '{{calories}} {{energyUnit}} · P {{protein}} g · C {{carbs}} g · F {{fat}} g per serving',
-                  energyUnit: energyUnitLabel(energyUnit, t),
-                  calories: energy(candidate.nutrition.calories),
-                  ...Object.fromEntries(
-                    ['protein', 'carbs', 'fat'].map((key) => [
-                      key,
-                      candidate.nutrition[key] == null
-                        ? '?'
-                        : number(candidate.nutrition[key]),
-                    ])
-                  ),
-                })}
-              </Text>
-              {!candidate.unitCompatible && (
-                <Text className="text-text-secondary">
-                  {t('recipeImport.issues.incompatible_unit', {
-                    defaultValue:
-                      'Review the quantity in the selected food unit. Volume is never treated as mass.',
-                  })}
-                </Text>
-              )}
-              {!candidate.nutritionComplete && (
-                <Text className="text-text-secondary">
-                  {t('recipeImport.incompleteCoreNutrition', {
-                    defaultValue:
-                      'Core nutrition is incomplete. Choose a complete food variant.',
-                  })}
-                </Text>
-              )}
-              <Button
-                variant="secondary"
-                disabled={disabled || !candidate.nutritionComplete}
-                onPress={() => onCandidate(candidate)}
+          {(() => {
+            const topCandidate =
+              suggestion.candidates.length > 0
+                ? (suggestion.candidates.find(
+                    (c) => c.candidateId === suggestion.suggestedCandidateId
+                  ) ?? suggestion.candidates[0])
+                : undefined;
+            const otherCandidates = topCandidate
+              ? suggestion.candidates.filter(
+                  (c) => c.candidateId !== topCandidate.candidateId
+                )
+              : [];
+            const renderCandidate = (candidate: RecipeImportCandidate) => (
+              <View
+                key={candidate.candidateId}
+                className="gap-2 py-3 border-b border-border-subtle"
               >
-                {t('recipeImport.reviewCandidate', {
-                  defaultValue: 'Review {{name}}',
-                  name: candidate.name,
-                })}
-              </Button>
-            </View>
-          ))}
+                <Text className="text-text-primary font-medium">
+                  {candidate.name}
+                  {candidate.brand ? ` · ${candidate.brand}` : ''}
+                </Text>
+                <Text className="text-text-secondary">
+                  {number(candidate.servingSize)} {candidate.servingUnit}
+                </Text>
+                {candidate.candidateId === suggestion.suggestedCandidateId && (
+                  <Text className="text-text-secondary text-xs">
+                    {t('recipeImport.suggested', {
+                      defaultValue: 'Suggested — review required',
+                    })}
+                  </Text>
+                )}
+                <Text className="text-text-secondary">
+                  <Text className="text-text-primary font-medium">
+                    {`${energy(candidate.nutrition.calories)} ${energyUnitLabel(energyUnit, t)}`}
+                  </Text>
+                  {' · '}
+                  <Text
+                    style={{ color: MACRO_COLORS.protein, fontWeight: '500' }}
+                  >
+                    {t('recipeImport.macroProteinShort', {
+                      defaultValue: 'P {{value}} g',
+                      value: macroDecimal(candidate.nutrition.protein),
+                    })}
+                  </Text>
+                  {' · '}
+                  <Text
+                    style={{ color: MACRO_COLORS.carbs, fontWeight: '500' }}
+                  >
+                    {t('recipeImport.macroCarbsShort', {
+                      defaultValue: 'C {{value}} g',
+                      value: macroDecimal(candidate.nutrition.carbs),
+                    })}
+                  </Text>
+                  {' · '}
+                  <Text style={{ color: MACRO_COLORS.fat, fontWeight: '500' }}>
+                    {t('recipeImport.macroFatShort', {
+                      defaultValue: 'F {{value}} g',
+                      value: macroDecimal(candidate.nutrition.fat),
+                    })}
+                  </Text>
+                  {` ${t('recipeImport.perServingSuffix', {
+                    defaultValue: 'per serving',
+                  })}`}
+                </Text>
+                {!candidate.unitCompatible && (
+                  <Text className="text-text-secondary">
+                    {t('recipeImport.issues.incompatible_unit', {
+                      defaultValue:
+                        'Review the quantity in the selected food unit. Volume is never treated as mass.',
+                    })}
+                  </Text>
+                )}
+                {!candidate.nutritionComplete && (
+                  <Text className="text-text-secondary">
+                    {t('recipeImport.incompleteCoreNutrition', {
+                      defaultValue:
+                        'Core nutrition is incomplete. Choose a complete food variant.',
+                    })}
+                  </Text>
+                )}
+                <Button
+                  variant="secondary"
+                  disabled={disabled || !candidate.nutritionComplete}
+                  onPress={() => onCandidate(candidate)}
+                >
+                  {t('recipeImport.reviewCandidate', {
+                    defaultValue: 'Review {{name}}',
+                    name: candidate.name,
+                  })}
+                </Button>
+              </View>
+            );
+            return (
+              <>
+                {topCandidate && renderCandidate(topCandidate)}
+                {otherCandidates.length > 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setShowAlternatives((prev) => !prev)}
+                    className="flex-row items-center gap-1 py-1.5"
+                  >
+                    {showAlternatives ? (
+                      <Ionicons name="chevron-up" size={16} color="#6b7280" />
+                    ) : (
+                      <Ionicons name="chevron-down" size={16} color="#6b7280" />
+                    )}
+                    <Text className="text-text-secondary text-sm">
+                      {showAlternatives
+                        ? t('recipeImport.hideOtherMatches', {
+                            defaultValue: 'Hide other matches',
+                          })
+                        : t('recipeImport.showOtherMatches', {
+                            count: otherCandidates.length,
+                            defaultValue: '{{count}} other matches',
+                          })}
+                    </Text>
+                  </Pressable>
+                )}
+                {showAlternatives && otherCandidates.map(renderCandidate)}
+              </>
+            );
+          })()}
         </>
       )}
     </View>

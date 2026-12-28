@@ -41,6 +41,19 @@ const baseValues = {
   sugars: 6,
 };
 
+describe('FoodNutritionSummary — one decimal (#2728)', () => {
+  it('shows fiber and sugars in the breakdown with one decimal', () => {
+    const { getByText } = render(
+      <FoodNutritionSummary
+        name="Cilantro"
+        values={{ ...baseValues, fiber: 0.66, sugars: 2.84 }}
+      />
+    );
+    expect(getByText('0.7g')).toBeTruthy();
+    expect(getByText('2.8g')).toBeTruthy();
+  });
+});
+
 describe('FoodNutritionSummary — Total Carbs row', () => {
   describe('default behavior (showNetCarbs off)', () => {
     it('does not render a Total Carbs row', () => {

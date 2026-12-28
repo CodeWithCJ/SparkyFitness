@@ -118,7 +118,9 @@ function extractFatSecretProviderNutrients(
 }
 // In-memory cache for FatSecret food nutrient data
 const foodNutrientCache = new Map();
-const CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes
+// FatSecret's terms allow caching for at most 24 hours.
+const CACHE_DURATION_MS = 24 * 60 * 60 * 1000;
+const FOOD_CACHE_MAX_ENTRIES = 2000;
 const FATSECRET_OAUTH_TOKEN_URL = 'https://oauth.fatsecret.com/connect/token';
 const FATSECRET_API_BASE_URL = 'https://platform.fatsecret.com/rest';
 const MAX_REASONABLE_METRIC_SERVING_SIZE = 1000;
@@ -474,6 +476,7 @@ function mapFatSecretFood(data: FatSecretFoodResponse) {
       potassium: nutrientNumber(serving.potassium),
       dietary_fiber: nutrientNumber(serving.fiber),
       sugars: nutrientNumber(serving.sugar),
+      added_sugars: nutrientNumber(serving.added_sugars),
       vitamin_a: nutrientNumber(serving.vitamin_a),
       vitamin_c: nutrientNumber(serving.vitamin_c),
       calcium: nutrientNumber(serving.calcium),
@@ -689,6 +692,7 @@ export { mapFatSecretFood };
 export { mapFatSecretSearchItem };
 export { foodNutrientCache };
 export { CACHE_DURATION_MS };
+export { FOOD_CACHE_MAX_ENTRIES };
 export { FATSECRET_API_BASE_URL };
 export default {
   getFatSecretAccessToken,

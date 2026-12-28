@@ -4,8 +4,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import SyncScreen from '../../src/screens/SyncScreen';
 import { HEALTH_METRICS } from '../../src/HealthMetrics';
+import { healthMetricPermissions } from '../../src/utils/healthPermissionGrants';
 import { initializeI18n } from '../../src/localization/i18n';
 import {
+  loadAllEnabledPermissions,
   loadHealthPreference,
   requestGrantedHealthPermissions,
   saveHealthPreference,
@@ -53,6 +55,11 @@ jest.mock('../../src/services/storage', () => ({
 jest.mock('../../src/services/healthDataDisplay', () => ({
   NO_DATA_DISPLAY: '--',
   fetchHealthDisplayData: jest.fn().mockResolvedValue({}),
+}));
+
+jest.mock('../../src/services/api/healthDataApi', () => ({
+  InsecureServerUrlError: class InsecureServerUrlError extends Error {},
+  serverSupportsMedicationSync: jest.fn().mockResolvedValue(true),
 }));
 
 jest.mock('../../src/services/writeback', () => ({
@@ -115,13 +122,20 @@ jest.mock('../../src/components/Icon', () => {
 });
 
 const mockRequestGranted = requestGrantedHealthPermissions as jest.Mock;
+const mockLoadAllEnabled = loadAllEnabledPermissions as jest.Mock;
 const mockLoadPreference = loadHealthPreference as jest.Mock;
 const mockSavePreference = saveHealthPreference as jest.Mock;
 
 const navigation = { navigate: jest.fn(), goBack: jest.fn() };
 
 const allPermissions = (): PermissionRequest[] =>
-  HEALTH_METRICS.flatMap((metric) => metric.permissions);
+  HEALTH_METRICS.flatMap((metric) => healthMetricPermissions(metric));
+
+const OPTIONAL_WORKOUT_ENRICHMENT_TYPES = new Set([
+  'BasalMetabolicRate',
+  'ElevationGained',
+  'FloorsClimbed',
+]);
 
 const isHeartRate = (permission: PermissionRequest): boolean =>
   permission.recordType === 'HeartRate' && permission.accessType === 'read';
@@ -260,5 +274,106 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     }
     expect(metricSwitch('Steps').props.value).toBe(true);
     expect(metricSwitch('Heart Rate').props.value).toBe(true);
+  });
+});
+
+describe('SyncScreen optional workout enrichment permissions', () => {
+  let alertSpy: jest.SpyInstance;
+  const exerciseMetric = HEALTH_METRICS.find(
+    (metric) => metric.id === 'exerciseSession'
+  )!;
+  const weightMetric = HEALTH_METRICS.find((metric) => metric.id === 'weight')!;
+
+  beforeAll(async () => {
+    await initializeI18n('en');
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockLoadAllEnabled.mockResolvedValue([]);
+    mockLoadPreference.mockResolvedValue(false);
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    alertSpy.mockRestore();
+  });
+
+  test('enables Exercise Session individually when core permissions are granted and optional enrichment permissions are declined', async () => {
+    render(
+      <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+    );
+    await act(async () => {});
+
+    mockRequestGranted.mockResolvedValue(exerciseMetric.permissions);
+
+    await act(async () => {
+      fireEvent(metricSwitch('Exercise Session'), 'valueChange', true);
+    });
+
+    expect(mockRequestGranted).toHaveBeenCalledTimes(1);
+    const requested = mockRequestGranted.mock
+      .calls[0][0] as PermissionRequest[];
+    // Still offers the optional enrichment permissions on the sheet.
+    expect(requested).toEqual(
+      expect.arrayContaining([
+        { accessType: 'read', recordType: 'BasalMetabolicRate' },
+        { accessType: 'read', recordType: 'ElevationGained' },
+        { accessType: 'read', recordType: 'FloorsClimbed' },
+      ])
+    );
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
+  });
+
+  test('enables unrelated read metrics when Exercise Session is already enabled without optional enrichment permissions', async () => {
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === exerciseMetric.preferenceKey
+    );
+    mockLoadAllEnabled.mockResolvedValue(
+      healthMetricPermissions(exerciseMetric)
+    );
+
+    render(
+      <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+    );
+    await act(async () => {});
+
+    // User grants Weight and core Exercise Session permissions, but still
+    // declines BasalMetabolicRate, ElevationGained, and FloorsClimbed.
+    mockRequestGranted.mockResolvedValue([
+      ...exerciseMetric.permissions,
+      ...weightMetric.permissions,
+    ]);
+
+    await act(async () => {
+      fireEvent(metricSwitch('Weight'), 'valueChange', true);
+    });
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(metricSwitch('Weight').props.value).toBe(true);
+    expect(savedPreference(weightMetric.preferenceKey)).toBe(true);
+  });
+
+  test('Enable All still enables Exercise Session when BasalMetabolicRate, ElevationGained, and FloorsClimbed are declined', async () => {
+    render(
+      <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+    );
+    await act(async () => {});
+
+    mockRequestGranted.mockResolvedValue(
+      allPermissions().filter(
+        (permission) =>
+          !OPTIONAL_WORKOUT_ENRICHMENT_TYPES.has(permission.recordType)
+      )
+    );
+
+    await pressEnableAll();
+
+    expect(metricSwitch('Exercise Session').props.value).toBe(true);
+    expect(savedPreference(exerciseMetric.preferenceKey)).toBe(true);
+    expect(metricSwitch('Steps').props.value).toBe(true);
+    expect(metricSwitch('Weight').props.value).toBe(true);
   });
 });

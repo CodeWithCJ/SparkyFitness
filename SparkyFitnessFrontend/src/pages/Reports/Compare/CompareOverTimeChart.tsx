@@ -16,6 +16,8 @@ import {
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import ZoomableChart from '@/components/ZoomableChart';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { ChartErrorBoundary } from '@/pages/Errors/ChartErrorFallback';
 import { TOOLTIP_STYLE } from './compareChartTheme';
@@ -89,7 +91,8 @@ export const CompareOverTimeChart = ({
       : item.label,
   }));
 
-  const formatDay = (key: string) => formatDateInUserTimezone(key, 'MMM dd');
+  const formatDay = (key: string) =>
+    formatDateInUserTimezone(key, 'MMM dd, yyyy');
 
   const renderTooltip = ({ active, label }: TooltipProps) => {
     if (!active || typeof label !== 'string') return null;
@@ -161,12 +164,18 @@ export const CompareOverTimeChart = ({
                       strokeDasharray="3 3"
                       stroke="hsl(var(--border))"
                     />
+                    <YearBoundaryLines
+                      points={dateAxisPoints(rows.map((row) => row.key))}
+                      mode="point"
+                    />
                     <XAxis
                       dataKey="key"
                       fontSize={10}
                       stroke="hsl(var(--muted-foreground))"
                       tick={{ fill: 'hsl(var(--muted-foreground))' }}
-                      tickFormatter={formatDay}
+                      tickFormatter={(day: string) =>
+                        formatDateInUserTimezone(day, 'MMM dd')
+                      }
                       minTickGap={24}
                     />
                     <YAxis

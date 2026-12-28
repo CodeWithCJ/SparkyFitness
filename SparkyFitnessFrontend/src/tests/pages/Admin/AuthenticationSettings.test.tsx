@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import AuthenticationSettings from '@/pages/Admin/AuthenticationSettings';
 import { useSettings, useUpdateSettings } from '@/hooks/Admin/useSettings';
 import { toast } from '@/hooks/use-toast';
+import { HttpApiError } from '@/api/api';
 
 jest.mock('react-i18next', () =>
   jest.requireActual('@/tests/mocks/reactI18next')
@@ -253,6 +254,45 @@ describe('AuthenticationSettings release check switch', () => {
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({
         description: 'Login setting updated successfully.',
+      })
+    );
+  });
+});
+
+describe('AuthenticationSettings Enforce MFA refusal', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  const refuse = (error: unknown) => {
+    renderWith({});
+    fireEvent.click(
+      screen.getByRole('switch', { name: 'Enforce MFA for all users' })
+    );
+    const [, options] = updateSettings.mock.calls[0];
+    options.onError(error);
+  };
+
+  it("shows the server's reason when the admin has no MFA yet", () => {
+    refuse(
+      new HttpApiError(
+        'Set up two-step sign-in on your own account before requiring it for everyone.',
+        409,
+        'MFA_REQUIRED_FOR_ADMIN'
+      )
+    );
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description:
+          'Set up two-step sign-in on your own account before requiring it for everyone.',
+        variant: 'destructive',
+      })
+    );
+  });
+
+  it('keeps the generic line for any other failure', () => {
+    refuse(new HttpApiError('Server error', 500));
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: 'Failed to save login settings.',
       })
     );
   });

@@ -1,3 +1,4 @@
+import { settingsSectionElementId } from '@/hooks/Settings/useOpenSettingsSections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +13,8 @@ import MFASettings from '@/pages/Settings/MFASettings';
 import PasskeySettings from '@/pages/Settings/PasskeySettings';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/hooks/useAuth';
+import { useMfaStatusQuery } from '@/hooks/Auth/useAuth';
+import { usePreferences } from '@/contexts/PreferencesContext';
 import { PasswordFormState } from './SettingsPage';
 import { toast } from '@/hooks/use-toast';
 import { useState } from 'react';
@@ -19,10 +22,13 @@ import {
   useChangeEmailMutation,
   useChangePasswordMutation,
 } from '@/hooks/Settings/useAccountSecurity';
+import { RecoveryCard } from '@/components/Account/RecoveryCard';
 
 export const AccountSecurity = () => {
   const { t } = useTranslation();
+  const { loggingLevel } = usePreferences();
   const { user } = useAuth();
+  const { data: mfaStatus } = useMfaStatusQuery(user?.id);
   const [passwordForm, setPasswordForm] = useState<PasswordFormState>({
     current_password: '',
     new_password: '',
@@ -101,7 +107,11 @@ export const AccountSecurity = () => {
     });
   };
   return (
-    <AccordionItem value="account-security" className="border rounded-lg mb-4">
+    <AccordionItem
+      value="account-security"
+      id={settingsSectionElementId('account-security')}
+      className="border rounded-lg mb-4 scroll-mt-4"
+    >
       <AccordionTrigger
         className="flex items-center gap-2 p-4 hover:no-underline"
         description={t(
@@ -174,7 +184,7 @@ export const AccountSecurity = () => {
           }}
           className="space-y-4"
         >
-          <h3 className="text-lg font-medium">
+          <h3 id="change-password" className="text-lg font-medium">
             {t('settings.accountSecurity.changePassword', 'Change Password')}
           </h3>
           {/* Hidden username field for password managers */}
@@ -280,7 +290,14 @@ export const AccountSecurity = () => {
         <Separator />
         <PasskeySettings />
         <Separator />
-        <MFASettings />
+        <MFASettings
+          emailCodesAvailable={mfaStatus?.emailCodesAvailable ?? true}
+          loggingLevel={loggingLevel}
+        />
+        <Separator />
+        <div id="account-recovery">
+          <RecoveryCard />
+        </div>
       </AccordionContent>
     </AccordionItem>
   );

@@ -16,6 +16,7 @@ import {
   ESTIMATE_MACRO_KEYS,
   type FoodPhotoEstimateErrorCode,
   type FoodPhotoEstimateResponse,
+  type FoodPhotoScaleContext,
 } from '@workspace/shared';
 
 // Gemini-shaped schema for the structured estimate. The shared dispatch helper
@@ -60,14 +61,16 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
             description:
               "The same food as a plain, generic, searchable name: drop preparation adjectives, brands, and quantities. 'grilled chicken thigh' -> 'chicken thigh'; '1 cup white jasmine rice' -> 'jasmine rice'; 'steamed broccoli florets' -> 'broccoli'. This is used to look the item up in a food database, so keep it to the noun the food would be filed under.",
           },
-          estimated_grams: {
-            type: 'number',
-            description: 'Estimated weight of this item in grams',
-          },
+          // Before estimated_grams on purpose: models answer in schema order, so the
+          // size is described before a weight is committed to.
           portion_description: {
             type: 'string',
             description:
               "Human-readable portion, e.g. '1 medium thigh', '1 cup cooked', 'about 1/2 plate'",
+          },
+          estimated_grams: {
+            type: 'number',
+            description: 'Estimated weight of this item in grams',
           },
           preparation: {
             type: 'string',
@@ -164,8 +167,8 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
         required: [
           'name',
           'canonical_name',
-          'estimated_grams',
           'portion_description',
+          'estimated_grams',
           'preparation',
           'calories_kcal',
           'protein_g',
@@ -190,8 +193,8 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
         propertyOrdering: [
           'name',
           'canonical_name',
-          'estimated_grams',
           'portion_description',
+          'estimated_grams',
           'preparation',
           'calories_kcal',
           'protein_g',
@@ -278,6 +281,60 @@ const RESPONSE_SCHEMA: JsonSchemaNode = {
   ],
 };
 
+const MEASURED_SIZE_PROPERTIES: Record<string, JsonSchemaNode> = {
+  length_cm: {
+    type: 'number',
+    description:
+      "The item's longest side in cm, measured with the camera scale reference and corrected for its height above the table",
+  },
+  width_cm: {
+    type: 'number',
+    description:
+      "The item's shorter side in cm, measured and corrected the same way",
+  },
+  height_cm: {
+    type: 'number',
+    description:
+      "The item's likely average height or thickness in cm. For food in a bowl or cup, the depth of the food.",
+  },
+};
+
+/**
+ * The response schema for a photo with a table scale. The size comes right
+ * before estimated_grams, so the model has written it down before it commits
+ * to a weight, and a wrong weight can be traced to a wrong size.
+ */
+function withMeasuredSize(schema: JsonSchemaNode): JsonSchemaNode {
+  const itemsNode = schema.properties?.items as JsonSchemaNode;
+  const item = itemsNode.items as JsonSchemaNode;
+  const sizeKeys = Object.keys(MEASURED_SIZE_PROPERTIES);
+  const insertSize = (keys: string[] = []) =>
+    keys.flatMap((key) =>
+      key === 'estimated_grams' ? [...sizeKeys, key] : [key]
+    );
+  const required = insertSize(item.required);
+  const sources = { ...item.properties, ...MEASURED_SIZE_PROPERTIES };
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      items: {
+        ...itemsNode,
+        items: {
+          ...item,
+          properties: Object.fromEntries(
+            required.map((key) => [key, sources[key]])
+          ),
+          required,
+          propertyOrdering: insertSize(item.propertyOrdering),
+        },
+      },
+    },
+  };
+}
+
+const SCALED_RESPONSE_SCHEMA = withMeasuredSize(RESPONSE_SCHEMA);
+
 // Anthropic tool name / OpenAI json_schema name passed to the dispatch helper.
 // The helper keys both its request builder and its tool_use extractor off this
 // single value, so it only needs to be internally consistent.
@@ -322,14 +379,94 @@ function resolveLanguageLabel(rawLanguage?: string | null): string {
   return 'English';
 }
 
+function formatScaleReference(
+  scaleContext: FoodPhotoScaleContext,
+  imageCount: number
+): string {
+  const cm = (value: number) => String(Math.round(value * 10) / 10);
+  const frame =
+    imageCount > 1
+      ? `the full frame of photo ${scaleContext.imageNumber ?? 1} (not the other photos)`
+      : 'the full image frame';
+  let line = `Camera scale reference at table plane: ${frame} spans approximately ${cm(scaleContext.frameWidthCm)} cm × ${cm(scaleContext.frameHeightCm)} cm.`;
+  if (scaleContext.cameraDistanceCm !== undefined) {
+    line += ` The table plane is approximately ${cm(scaleContext.cameraDistanceCm)} cm from the camera.`;
+  }
+  // Under this the scale changes by only a few percent across the food.
+  if (
+    scaleContext.tiltDegrees !== undefined &&
+    scaleContext.tiltDegrees >= 10
+  ) {
+    line += ` The camera was tilted ${Math.round(scaleContext.tiltDegrees)}° from straight down, so the scale is exact only across the middle of the photo: food nearer the camera looks larger and food further away looks smaller.`;
+  }
+  return `${line} Use it to measure the food instead of assuming a typical portion:
+    - For each item, compare its length and width in the photo with the frame
+      size to get its size in cm. Include that size in "portion_description"
+      (e.g. "1 mandarin, about 6 cm wide").
+    - The scale is exact only at the table. Food standing above it is closer to
+      the camera and looks larger, so reduce the measured size: multiply it by
+      (camera distance - height of the food's widest point) / camera distance.
+    - Put the corrected size in "length_cm" and "width_cm", and the likely
+      height or thickness in "height_cm".
+    - Work out "estimated_grams" from those three sizes, the item's shape (a
+      round or domed item fills much less than its box) and the food's density. Do not fall back to a standard serving
+      weight when the measured size disagrees with it.
+    - "estimated_grams" and the nutrition cover only the part that is eaten.
+      When peel, shell, pit or bone is left out, say so in "assumptions" with
+      the approximate whole weight, and never list it as an item of its own.
+    - A total weight provided by the user still takes priority over the measured
+      size.`;
+}
+
 function buildPrompt(
   description: string,
   weight: string,
   imageCount: number,
-  language?: string | null
+  language?: string | null,
+  scaleContext?: FoodPhotoScaleContext
 ): string {
   const multiImage = imageCount > 1;
   const languageLabel = resolveLanguageLabel(language);
+  if (imageCount === 0) {
+    return `You are a nutrition estimation assistant. Parse the written or spoken meal description below and return structured nutrition data.
+
+The description is the only source of information; there is no photo.
+
+User description: "${description}"
+
+User-provided total weight (optional): "${weight}"
+
+Rules:
+
+  - Split the description into the individual ingredients the user listed. Break mixed dishes into component ingredients when reasonable (e.g. a burrito → tortilla, rice, beans, meat, cheese, salsa).
+  - Convert household measures ("a handful", "a slice", "1 small", "half a breast") into estimated_grams, and write the conversion you used in "assumptions".
+  - Keep the user's own words for the portion in "portion_description" (e.g. "half a large breast", "a handful").
+  - Lower "item_confidence" when the amount or the ingredient is vague.
+  - If the user provided a total weight, distribute it across items proportionally to your estimate, then recalculate nutrition.
+  - The "name" field must be ONLY the food name, as it would appear on a label
+    or in a diary entry — never a sentence or a description of the meal.
+    Include the brand only when the user named a brand. Put quantity and context
+    in "portion_description" and "assumptions" instead.
+  - Give every item a canonical_name as well as its display name: the plain
+    generic food noun, with preparation adjectives, brands, and quantities
+    removed. It is used to look the item up in a food database.
+  - Write all user-facing text fields ("meal_summary", "confidence_reason",
+    item "name", "canonical_name", "portion_description", "preparation",
+    "assumptions", "user_weight_reconciliation", and "clarifying_questions")
+    in ${languageLabel}, including foods whose common name you know in English.
+    Keep enum fields ("overall_confidence" and "item_confidence") in English ("high", "medium", "low").
+  - Populate the micronutrients (saturated/poly/mono/trans fat, cholesterol,
+    sodium, potassium, calcium, iron, vitamin A, vitamin C) from the typical
+    composition of each food. Estimate them; do not default them to 0 just
+    because they are not visible. 0 is only correct when it is actually true
+    (cholesterol in a plant food, trans fat in a whole food). Sodium in
+    particular is rarely 0 in a seasoned, restaurant or processed dish.
+  - meal_summary MUST be a concise 2-4 word dish title (e.g. 'Paneer Kadai', 'Chicken Alfredo Pasta'). Never write sentences, paragraphs, or descriptions for meal_summary.
+  - Keep confidence_reason concise (1 short sentence maximum, or empty string).
+  - Be explicit about assumptions (oil used, milk type, skin on/off).
+  - Lower your confidence when portions are ambiguous or ingredients are missing.
+  - Only ask clarifying questions that would materially change the estimate.`;
+  }
   const intro = multiImage
     ? `You are a nutrition estimation assistant. Analyze the ${imageCount} provided photos and return
 structured nutrition data. The photos all show ONE meal, not separate meals. They may include
@@ -340,7 +477,7 @@ same item twice when it appears in more than one photo.`
     : `You are a nutrition estimation assistant. Analyze the meal photo and return
 structured nutrition data.`;
   const visualSource = multiImage ? 'photos' : 'image';
-  return `${intro}
+  const basePrompt = `${intro}
 
 User description (optional): "${description}"
 
@@ -378,6 +515,8 @@ Rules:
   - Be explicit about assumptions (oil used, milk type, skin on/off).
   - Lower your confidence when portions are ambiguous or ingredients hidden.
   - Only ask clarifying questions that would materially change the estimate.`;
+  if (!scaleContext || imageCount === 0) return basePrompt;
+  return `${basePrompt}\n  - ${formatScaleReference(scaleContext, imageCount)}`;
 }
 
 export interface PhotoImage {
@@ -396,6 +535,8 @@ export interface EstimateFoodPhotoNutritionInput {
   serviceConfigId?: string;
   description?: string;
   weightSlot?: string;
+  /** Real-world table-plane size from the iOS ARKit camera (#3131). */
+  scaleContext?: FoodPhotoScaleContext;
   actorIsAdmin?: boolean;
 }
 
@@ -681,11 +822,12 @@ async function estimateFoodPhotoNutrition(
 ): Promise<EstimateFoodPhotoNutritionResult> {
   const { userId, description = '', weightSlot = '' } = input;
   const images = resolveImages(input);
-  if (images.length === 0) {
+  const textOnly = images.length === 0;
+  if (textOnly && description.trim().length === 0) {
     return {
       success: false,
       code: 'INVALID_REQUEST',
-      error: 'At least one image is required.',
+      error: 'At least one image or a description is required.',
     };
   }
 
@@ -695,8 +837,15 @@ async function estimateFoodPhotoNutrition(
         userId
       )
     : await (async () => {
-        const setting =
+        // Text-only estimates keep one model for photo and text when the user
+        // has a vision setting, and fall back to the chat model otherwise.
+        const visionSetting =
           await chatRepository.getActiveVisionAiServiceSetting(userId);
+        const setting =
+          visionSetting ??
+          (textOnly
+            ? await chatRepository.getActiveAiServiceSetting(userId)
+            : null);
         return setting
           ? chatRepository.getAiServiceSettingForBackend(setting.id, userId)
           : null;
@@ -727,6 +876,7 @@ async function estimateFoodPhotoNutrition(
   // reports each as a category we map back to a food-photo error code.
   const provider: ProviderConfig = {
     service_type: aiService.service_type,
+    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
     api_key: aiService.api_key ?? undefined,
     model_name: aiService.model_name ?? undefined,
     custom_url: aiService.custom_url ?? undefined,
@@ -738,9 +888,18 @@ async function estimateFoodPhotoNutrition(
       aiService,
       Boolean(input.actorIsAdmin)
     ),
-    prompt: buildPrompt(description, weightSlot, images.length, userLanguage),
+    prompt: buildPrompt(
+      description,
+      weightSlot,
+      images.length,
+      userLanguage,
+      input.scaleContext
+    ),
     images,
-    jsonSchema: RESPONSE_SCHEMA,
+    jsonSchema:
+      input.scaleContext && !textOnly
+        ? SCALED_RESPONSE_SCHEMA
+        : RESPONSE_SCHEMA,
     schemaName: SCHEMA_NAME,
   });
 
@@ -758,7 +917,7 @@ async function estimateFoodPhotoNutrition(
   if (!parsed.success) {
     log(
       'error',
-      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Raw response: ${result.text.slice(0, 2000)}`,
+      `Food-photo estimation: ${provider.service_type} JSON failed schema validation for user ${userId}. Response length: ${result.text.length} characters`,
       parsed.error.issues
     );
     return {
@@ -772,9 +931,24 @@ async function estimateFoodPhotoNutrition(
   // therefore what an older client displays, are never touched. A matching
   // failure is swallowed inside the service so it can never cost the user an
   // estimate they already paid an AI call for.
+  // Sizes only mean something against a table scale: without one, drop any
+  // the model volunteered, so the app never credits them to a scale.
+  const scaled = Boolean(input.scaleContext) && !textOnly;
+  const estimateData = scaled
+    ? parsed.data
+    : {
+        ...parsed.data,
+        items: parsed.data.items.map((item) => {
+          const copy = { ...item };
+          delete copy.length_cm;
+          delete copy.width_cm;
+          delete copy.height_cm;
+          return copy;
+        }),
+      };
   const enriched = await attachFoodMatches(
     userId,
-    withDerivedTotalMicros(parsed.data)
+    withDerivedTotalMicros(estimateData)
   );
   // After matching, so the search terms the matcher sees are the model's own.
   return { success: true, estimate: titleCaseItemNames(enriched) };

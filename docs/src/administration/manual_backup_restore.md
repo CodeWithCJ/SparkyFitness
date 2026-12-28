@@ -1,6 +1,10 @@
-# Manual Backup and Restore for SparkyFitness
+# Manual Backup and Restore
 
-This document provides instructions for performing manual backup and restore operations for SparkyFitness, primarily for disaster recovery scenarios where the in-app restore might not be feasible.
+![The Admin tab, where backups are managed](/screenshots/settings/admin.png)
+
+Back up the database and the uploads by hand, and put them back on the host when the app cannot do it for you.
+
+Use this page when the server will not start, or when you move to a new machine. The owner's normal path is **Admin → Backup Settings**, where **Run Manual Backup Now** makes an archive and **Available Backups** lists them with a **Restore** button. The steps below work on the host instead.
 
 ## 1. Manual Backup
 
@@ -15,6 +19,8 @@ A backup is built in the `.tmp` folder inside the backup directory and only move
 
 **How a restore from the admin page works:**
 
+In **Backup Settings → Available Backups**, choose **Restore** next to the backup you want and confirm the file name. The server uses that archive directly. Use the **Restore Backup** upload field in Backup Settings for an archive stored on another device.
+
 The server loads the archive beside your data: the database into a new database named after yours with `_restore_` and a random suffix added, and the uploads into a folder under `uploads/_staging`. It then brings that copy up to the running version's database schema, as a server start would. The app keeps showing your current data meanwhile, but every server instance refuses new changes (`503`, with `Retry-After`) and stops scheduled jobs from using the database until the restore is done. A request already running when the restore started can still save a change until the swap; that change stays only in the kept previous database. A refused change is not saved; make it again once the restore has finished. If the server stops during a restore, the next restore first drops the copy it left behind.
 
 Once everything has loaded, the server closes the current database to new connections, ends the sessions still open on it, including other server instances', and renames both databases in one step: the restored copy takes your database's name, and the previous database is kept as `<name>_pre_restore_<date>_<time>` (UTC). The previous uploads are kept in `uploads/_staging/pre-restore-<date>_<time>`. Requests in that moment fail once and work again on the next try.
@@ -23,7 +29,17 @@ If the archive is damaged, the load fails, or the swap cannot happen, your curre
 
 **Keeping or removing the previous data:** the kept database does not accept connections. Run the commands below connected to the `postgres` maintenance database (for example `psql -d postgres`), since PostgreSQL cannot rename or drop the database you are connected to. Once you are happy with the restore, delete it with `DROP DATABASE <name>_pre_restore_<date>_<time>;` and delete the `pre-restore-*` folder. To go back to it instead, stop the server, then run `ALTER DATABASE <name> RENAME TO <name>_unwanted;`, `ALTER DATABASE <name>_pre_restore_<date>_<time> RENAME TO <name>;` and `ALTER DATABASE <name> WITH ALLOW_CONNECTIONS true;`, then move everything in `uploads` except `_staging` into a new folder of your own (outside `uploads`) and move the `pre-restore-*` folder's contents back into `uploads` (each entry carries a short random suffix to drop). If the restore reported that the uploads were not moved, your previous uploads are still in `uploads` and there is no `pre-restore-*` folder: leave `uploads` as it is and delete the `restored-*` folder instead.
 
-**Requirements:** room for a second copy of the database and the uploads, and a database user (`SPARKY_FITNESS_DB_USER`) that can create databases, connect to the `postgres` maintenance database, and end the sessions of every role connected to your database, including `SPARKY_FITNESS_APP_DB_USER`. A superuser can do all of this. Otherwise grant it `pg_signal_backend` (`GRANT pg_signal_backend TO <user>;`, run by a superuser). Without it the restore stops before changing anything and says so. That grant does not cover a superuser's sessions, so unless your database user is a superuser, close any superuser session on the database (psql, pgAdmin) before restoring.
+**Requirements:** room for a second copy of the database and the uploads, and a database user (`SPARKY_FITNESS_DB_USER`) that can connect to the `postgres` maintenance database. Restoring beside your data as described above also needs a user that can create databases (`CREATEDB`) and end the sessions of every role connected to your database, including `SPARKY_FITNESS_APP_DB_USER`: a superuser, or a user granted `pg_signal_backend` (`GRANT pg_signal_backend TO <user>;`, run by a superuser). That grant does not cover a superuser's sessions, so a superuser session on the database (psql, pgAdmin) also makes the restore use the in-place way below.
+
+**Restoring in place (without `CREATEDB`):** when the database user cannot create databases or cannot end every session, for example on an external database set up with reduced privileges, the restore replaces your data in place instead:
+
+1. It first takes a regular backup of your current data and uploads, after new changes have stopped. It shows up under **Available Backups** like any other, so going back is a restore of that backup. If that backup fails, nothing is changed.
+2. It then loads the backup into your database in a single transaction: it ends the other sessions of the database user on your database (other server instances' included, which reconnect on their own), drops everything the database user owns there and loads the backup in its place. If anything fails, including a backup file that is cut short, the transaction is undone and your data is left exactly as it was.
+3. Finally it brings the restored data up to the running version's schema, as a server start would, and swaps in the uploads as described above. If that upgrade fails, the restore says so; restart the server, which retries it.
+
+While the backup loads, the app waits instead of showing data: every request that reads the database pauses until the load is done. If a table stays busy for more than 15 seconds when the restore starts (a long report, or a session left open in a transaction), the restore stops and nothing is changed; try again later. The restore also refuses up front, changing nothing, when something in the database belongs to another database role, or when the database user holds privileges on other databases, tablespaces or server settings, because dropping what the user owns would also revoke those. Very large databases can exceed PostgreSQL's lock table in a single transaction (`out of shared memory`, with a hint to raise `max_locks_per_transaction`); that also changes nothing.
+
+A restore in place sets the database's comment (`COMMENT ON DATABASE`) to mark it as restored, replacing any comment you gave it.
 
 ## 2. Manual Restore (Disaster Recovery)
 
@@ -150,4 +166,8 @@ This process is for situations where the SparkyFitness application or its Docker
     docker compose up -d
     ```
 
-Your SparkyFitness instance should now be restored to the state of your chosen backup.
+Your SparkyFitness instance should now be restored to the state of your chosen backup. Open the app and check that your diary shows the expected day.
+
+If the app starts but shows a database error, check three things: the dump file you extracted is the one you meant to use, the database was created with the same name as `DB_NAME`, and the uploads volume is the one the server mounts.
+
+Next step: [Admin Settings](/features/settings/admin) to carry on from here.

@@ -34,6 +34,8 @@ export interface IngredientDraftRow {
   portionDescription: string;
   confidence: FoodPhotoEstimateItem['item_confidence'];
   assumptions: string[];
+  /** Size the weight was worked out from; only for photos with a table scale. */
+  measuredSize?: { lengthCm: number; widthCm: number; heightCm: number };
 
   grams: number;
   macros: PortionMacros;
@@ -160,6 +162,15 @@ function toRow(item: FoodPhotoEstimateItem, index: number): IngredientDraftRow {
     portionDescription: item.portion_description ?? '',
     confidence: item.item_confidence,
     assumptions: item.assumptions ?? [],
+    ...(item.length_cm && item.width_cm && item.height_cm
+      ? {
+          measuredSize: {
+            lengthCm: item.length_cm,
+            widthCm: item.width_cm,
+            heightCm: item.height_cm,
+          },
+        }
+      : {}),
     grams,
     macros,
     aiGrams: grams,

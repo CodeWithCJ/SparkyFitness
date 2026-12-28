@@ -1,4 +1,9 @@
 import { z } from 'zod/v4';
+import {
+  FRONT_OF_PACK_WARNINGS,
+  NUTRI_SCORE_CATEGORIES,
+  NUTRI_SCORE_GRADES,
+} from '../../nutrients/foodHealthScore.ts';
 
 export const FoodVariantSchema = z.object({
   id: z.string().optional(),
@@ -29,6 +34,7 @@ export const FoodVariantSchema = z.object({
   caffeine_mg: z.number().optional(),
   water_ml: z.number().optional(),
   alcohol_g: z.number().optional(),
+  added_sugars: z.number().nullable().optional(),
   abv_percent: z.number().optional(),
   is_default: z.boolean(),
   glycemic_index: z.string().optional(),
@@ -58,6 +64,23 @@ export const FoodVariantSchema = z.object({
 
 export type FoodVariant = z.infer<typeof FoodVariantSchema>;
 
+const FrontOfPackWarningsSchema = z.array(z.enum(FRONT_OF_PACK_WARNINGS));
+
+export const FoodHealthScoreSchema = z.object({
+  nutri_score: z
+    .object({
+      grade: z.enum(NUTRI_SCORE_GRADES),
+      score: z.number().nullable(),
+      source: z.enum(['provider', 'computed']),
+    })
+    .nullable(),
+  warnings: z.object({
+    brazil: FrontOfPackWarningsSchema,
+    chile: FrontOfPackWarningsSchema,
+    mexico: FrontOfPackWarningsSchema,
+  }),
+});
+
 export const NormalizedFoodSchema = z.object({
   id: z.string().optional(),
   name: z.string(),
@@ -66,6 +89,8 @@ export const NormalizedFoodSchema = z.object({
   provider_external_id: z.string().optional(),
   provider_type: z.string().optional(),
   provider_verified: z.boolean().optional(),
+  has_core_nutrition: z.boolean().optional(),
+  has_calories: z.boolean().optional(),
   // Transient Mealie recipe context, never persisted on a library food.
   recipe_has_nutrition: z.boolean().optional(),
   recipe_servings: z.number().finite().positive().nullable().optional(),
@@ -73,15 +98,22 @@ export const NormalizedFoodSchema = z.object({
   // Upstream provider photo on a not-yet-imported result. Hotlinked by the
   // search UI; localized into `images` on import (see models/food.ts). Without
   // these keys the surrounding z.object() silently strips them, which leaves
-  // provider results image-less and starves the localization pipeline.
+  // provider results image-less and starves the localization pipeline. For a
+  // self-hosted recipe provider (mealie, tandoor, norish) a picture on the
+  // provider's own host is a server-relative path to the authenticated
+  // provider image route instead (FoodProviderImage.api.zod.ts).
   image_url: z.string().nullable().optional(),
-  // Full-size counterpart when a provider serves two sizes (mealie, tandoor).
+  // Full-size counterpart when a provider serves two sizes (mealie).
   image_source_url: z.string().nullable().optional(),
   // Local foods returned through this shape carry their stored array.
   images: z.array(z.string()).optional(),
   // Owner-authored markdown note. Only local foods have one; provider results
   // arrive without the key, hence optional as well as nullable.
   notes: z.string().nullable().optional(),
+  fruit_veg_legume_percent: z.number().nullable().optional(),
+  provider_nutriscore_grade: z.string().nullable().optional(),
+  nutri_score_category: z.enum(NUTRI_SCORE_CATEGORIES).nullable().optional(),
+  health_score: FoodHealthScoreSchema.optional(),
   default_variant: FoodVariantSchema,
   variants: z.array(FoodVariantSchema).optional(),
 });

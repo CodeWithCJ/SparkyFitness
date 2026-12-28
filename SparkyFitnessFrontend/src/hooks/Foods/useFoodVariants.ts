@@ -50,6 +50,8 @@ export const useCreateFoodVariantMutation = () => {
       queryClient.invalidateQueries({
         queryKey: foodVariantKeys.byFood(foodId),
       });
+      // Search results and food lists show the units too.
+      queryClient.invalidateQueries({ queryKey: foodKeys.all });
     },
     meta: {
       errorMessage: i18n.t(

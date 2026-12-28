@@ -1,7 +1,11 @@
 import {
+  type EnergyUnit,
+  energyFromKcal,
+  FOOD_FORM_UNIT_GROUPS,
   FOOD_VARIANT_NUTRIENT_FIELDS,
   parseNamedFoodPortion,
 } from '@workspace/shared';
+import type { TFunction } from 'i18next';
 import type { ExternalFoodVariant } from '../types/externalFoods';
 import type { FoodInfoItem } from '../types/foodInfo';
 import type { FoodVariantDetail } from '../types/foods';
@@ -11,7 +15,7 @@ import type {
 } from '../types/foodUnitVariants';
 import type { CreateFoodVariantPayload } from '../services/api/foodsApi';
 import { formatLocalizedNumber } from '../localization';
-import i18n from '../localization/i18n';
+import { energyUnitLabel } from './energyUnit';
 import {
   formatLocalizedUnitQuantity,
   localizeFoodUnit,
@@ -39,6 +43,7 @@ export interface FoodDisplayValues {
   caffeineMg?: number;
   waterMl?: number;
   alcoholG?: number;
+  addedSugars?: number | null;
 }
 
 export interface FoodVariantOptionData extends FoodDisplayValues {
@@ -101,6 +106,15 @@ export function formatCaloriesForDisplay(value: number): string {
   return formatPreciseNumberForDisplay(value, 4);
 }
 
+/**
+ * A nutrient amount for a label: at most one decimal, in the app locale, as
+ * the web shows it (#2728). Whole numbers keep no trailing ".0".
+ */
+export function formatMacroForDisplay(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return formatPreciseNumberForDisplay(value, 1);
+}
+
 export function convertEquivalentVariantQuantity(
   quantity: number,
   fromServingSize: number | undefined,
@@ -144,6 +158,20 @@ export function formatMacroDisplay(value: number): string {
 export function formatServingSizeDisplay(value: number): string {
   if (!Number.isFinite(value)) return '0';
   return formatPreciseNumber(value, 4);
+}
+
+/**
+ * An amount for the quantity box after a unit conversion. Keeps six significant
+ * digits, so 0.06 g in kg stays 0.00006 instead of rounding to 0.0001 as the
+ * four-decimal display does, and never uses exponent notation, which the
+ * quantity parser cannot read.
+ */
+export function formatConvertedQuantity(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  return Number(value.toPrecision(6))
+    .toFixed(12)
+    .replace(/(\.\d*?)0+$/, '$1')
+    .replace(/\.$/, '');
 }
 
 export function formatFoodFormNumber(
@@ -220,6 +248,7 @@ export function foodInfoToDisplayValues(item: FoodInfoItem): FoodDisplayValues {
     caffeineMg: item.caffeineMg,
     waterMl: item.waterMl,
     alcoholG: item.alcoholG,
+    addedSugars: item.addedSugars,
     cholesterol: item.cholesterol,
     vitaminA: item.vitaminA,
     vitaminC: item.vitaminC,
@@ -248,6 +277,7 @@ export function unitVariantToDisplayValues(
     caffeineMg: variant.caffeine_mg,
     waterMl: variant.water_ml,
     alcoholG: variant.alcohol_g,
+    addedSugars: variant.added_sugars,
     cholesterol: variant.cholesterol,
     vitaminA: variant.vitamin_a,
     vitaminC: variant.vitamin_c,
@@ -278,6 +308,7 @@ export function foodInfoToUnitVariant(item: FoodInfoItem): FoodUnitVariant {
     caffeine_mg: item.caffeineMg,
     water_ml: item.waterMl,
     alcohol_g: item.alcoholG,
+    added_sugars: item.addedSugars,
     custom_nutrients: item.customNutrients ?? null,
   };
 }
@@ -311,6 +342,7 @@ export function localVariantToUnitVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
     glycemic_index: variant.glycemic_index,
     custom_nutrients: variant.custom_nutrients ?? null,
     // Forward AI provenance so the sheet's `selectedVariant.source` check
@@ -349,6 +381,8 @@ export function externalVariantToUnitVariant(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
+    custom_nutrients: variant.custom_nutrients ?? undefined,
   };
 }
 
@@ -401,9 +435,40 @@ export function selectDisplayVariant<
   return { displayVariant, orderedVariants };
 }
 
+// The words provider unit keys are made of, such as "fl_oz".
+const PROVIDER_UNIT_WORDS = new Set([
+  ...FOOD_FORM_UNIT_GROUPS.flatMap((group) =>
+    group.units.flatMap((unit) => unit.split(' '))
+  ),
+  'floz',
+  'fluid',
+  'ounce',
+  'gram',
+  'milliliter',
+  'tablespoon',
+  'teaspoon',
+  'glass',
+  'package',
+  'pack',
+  'each',
+  'small',
+  'medium',
+  'large',
+  'extra',
+  'regular',
+  'half',
+]);
+
+/**
+ * A provider unit key ("piece_large") reads as words. Anything else is shown
+ * exactly as saved, so a unit someone typed ("St._Bottle") is never rewritten.
+ */
 export function formatServingUnit(unit: string | undefined | null): string {
   if (!unit) return '';
-  return /[._]/.test(unit) ? formatServingDescription(unit) : unit;
+  const isProviderKey =
+    /[._]/.test(unit) &&
+    unit.split(/[._]/).every((word) => PROVIDER_UNIT_WORDS.has(word));
+  return isProviderKey ? formatServingDescription(unit) : unit;
 }
 
 function isMetricUnit(unit: string | undefined | null): boolean {
@@ -463,6 +528,7 @@ function describesServing(
 }
 
 export function formatVariantServingLabel(
+  t: TFunction,
   values: Pick<
     FoodDisplayValues,
     'servingSize' | 'servingUnit' | 'calories' | 'servingDescription'
@@ -476,14 +542,14 @@ export function formatVariantServingLabel(
   const servingLabel = formatLocalizedUnitQuantity(
     values.servingSize,
     values.servingUnit,
-    i18n.t
+    t
   );
   const metricEquivalent = !isMetricUnit(values.servingUnit)
     ? findMetricEquivalent(equivalents)
     : undefined;
 
   if (metricEquivalent) {
-    return `${servingLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, i18n.t)})`;
+    return `${servingLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, t)})`;
   }
 
   return servingLabel;
@@ -494,6 +560,7 @@ export function formatVariantServingLabel(
  * the redundant serving count, but retains a known metric equivalent.
  */
 export function formatQuantityUnitLabel(
+  t: TFunction,
   values: Pick<FoodDisplayValues, 'servingUnit' | 'servingDescription'> &
     Partial<Pick<FoodDisplayValues, 'servingSize'>>,
   equivalents?: EquivalentUnit[]
@@ -505,31 +572,123 @@ export function formatQuantityUnitLabel(
   const metricEquivalent = !isMetricUnit(values.servingUnit)
     ? findMetricEquivalent(equivalents)
     : undefined;
-  const unitLabel = localizeFoodUnit(
-    formatServingUnit(values.servingUnit),
-    i18n.t
-  );
+  const unitLabel = localizeFoodUnit(formatServingUnit(values.servingUnit), t);
 
   if (metricEquivalent) {
-    return `${unitLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, i18n.t)})`;
+    return `${unitLabel} (${formatLocalizedUnitQuantity(metricEquivalent.serving_size, metricEquivalent.serving_unit, t)})`;
   }
 
   return unitLabel;
 }
 
 export function formatVariantLabel(
+  t: TFunction,
   values: Pick<
     FoodDisplayValues,
     'servingSize' | 'servingUnit' | 'calories' | 'servingDescription'
   >,
+  energyUnit: EnergyUnit = 'kcal',
   equivalents?: EquivalentUnit[]
 ): string {
-  const servingLabel = formatVariantServingLabel(values, equivalents);
-  return `${servingLabel} (${formatCaloriesForDisplay(values.calories)} cal)`;
+  const servingLabel = formatVariantServingLabel(t, values, equivalents);
+  const amount = formatCaloriesForDisplay(
+    energyFromKcal(values.calories, energyUnit)
+  );
+  return `${servingLabel} (${amount} ${energyUnitLabel(energyUnit, t)})`;
 }
 
-function getVisibleLocalVariantGroups(groups: VariantGroup[]) {
-  return groups;
+export function formatServingChoiceLabel(
+  serving: string,
+  choice: 'logged' | 'current',
+  t: TFunction
+): string {
+  return choice === 'logged'
+    ? t('foodEntryAdd.pickers.loggedServing', {
+        defaultValue: '{{serving}} — Logged',
+        serving,
+      })
+    : t('foodEntryAdd.pickers.currentServing', {
+        defaultValue: '{{serving}} — Current',
+        serving,
+      });
+}
+
+function getSelectableVariantGroups<T extends FoodVariantDetail>(
+  variants: T[] = [],
+  { expandEquivalents = false }: { expandEquivalents?: boolean } = {}
+): VariantGroup<T>[] {
+  return groupEquivalentVariants(variants).flatMap((group) => {
+    if (!expandEquivalents) {
+      // Provider foods fold a serving's weight into its label ("3 oz (85 g)");
+      // only a 100 g/ml reference stays selectable beside a named portion.
+      if (isMetricUnit(group.base.serving_unit)) return [group];
+      const references = variants.filter(
+        (variant) =>
+          isReferenceServing(variant.serving_size, variant.serving_unit) &&
+          group.equivalents.some((equivalent) => equivalent.id === variant.id)
+      );
+      return [
+        group,
+        ...references.map((reference) => ({
+          base: reference,
+          equivalents: [],
+        })),
+      ];
+    }
+
+    // Saved foods list every saved unit, as the web does: the main unit keeps
+    // its metric equivalent in the label, and each equivalent follows as a row
+    // of its own so "1 serving" or "28 g" can be picked and logged. A row that
+    // only restates one already listed is left out.
+    const rows: VariantGroup<T>[] = [group];
+    for (const variant of variants) {
+      if (!group.equivalents.some((equivalent) => equivalent.id === variant.id))
+        continue;
+      if (rows.some((row) => isSameVariant(row.base, variant))) continue;
+      rows.push({ base: variant, equivalents: [] });
+    }
+    return rows;
+  });
+}
+
+/**
+ * The amount that keeps the same food when the picker moves between two units
+ * saved as equal (0.5 cup to 2 servings or 56 g). `shownServing` is the serving
+ * the quantity is currently in; the amount is only converted when it is the
+ * `from` unit as saved, so a unit changed on the adjust screen or since the
+ * entry was logged is never converted through the wrong size. Undefined when
+ * the units are not equal, so the caller keeps its own default.
+ */
+export function equivalentQuantityOnSwitch(
+  variants: FoodVariantDetail[] | undefined,
+  fromVariantId: string | undefined,
+  toVariantId: string,
+  quantity: number,
+  shownServing: { servingSize?: number; servingUnit?: string }
+): number | undefined {
+  if (!fromVariantId || fromVariantId === toVariantId || !(quantity > 0))
+    return undefined;
+  const from = variants?.find((variant) => variant.id === fromVariantId);
+  const to = variants?.find((variant) => variant.id === toVariantId);
+  if (!from || !to) return undefined;
+  if (
+    from.serving_size !== shownServing.servingSize ||
+    from.serving_unit !== shownServing.servingUnit
+  ) {
+    return undefined;
+  }
+  // Same nutrition means the same amount of food, whether the saved rows are
+  // grouped (a named portion and its gram weight are not) or not.
+  if (
+    !nutritionMatches(from, to) ||
+    hasConflictingMetricServingContext(from, to)
+  )
+    return undefined;
+  return convertEquivalentVariantQuantity(
+    quantity,
+    from.serving_size,
+    to.serving_size
+  );
 }
 
 export function resolveLocalPickerVariantId(
@@ -538,30 +697,26 @@ export function resolveLocalPickerVariantId(
 ): string | undefined {
   if (!selectedVariantId) return undefined;
 
-  const localVariants = variants ?? [];
-  const groups = groupEquivalentVariants(localVariants);
-  const visibleGroups = getVisibleLocalVariantGroups(groups);
-  const selectedGroup = groups.find(
-    ({ base, equivalents }) =>
-      base.id === selectedVariantId ||
+  const groups = getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  });
+  const selectedGroup =
+    groups.find(({ base }) => base.id === selectedVariantId) ??
+    groups.find(({ equivalents }) =>
       equivalents.some((equivalent) => equivalent.id === selectedVariantId)
-  );
+    );
 
-  if (selectedGroup && visibleGroups.includes(selectedGroup)) {
-    return selectedGroup.base.id;
-  }
-
-  return undefined;
+  return selectedGroup?.base.id;
 }
 
 export function buildLocalVariantOptions(
-  variants?: FoodVariantDetail[]
+  t: TFunction,
+  variants?: FoodVariantDetail[],
+  energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
-  const localVariants = variants ?? [];
-
-  return getVisibleLocalVariantGroups(
-    groupEquivalentVariants(localVariants)
-  ).map(({ base, equivalents }) => {
+  return getSelectableVariantGroups(variants, {
+    expandEquivalents: true,
+  }).map(({ base, equivalents }) => {
     const values = {
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
@@ -570,9 +725,9 @@ export function buildLocalVariantOptions(
 
     return {
       id: base.id,
-      label: formatVariantLabel(values, equivalents),
-      quantityUnitLabel: formatQuantityUnitLabel(values, equivalents),
-      perServingLabel: formatVariantServingLabel(values, equivalents),
+      label: formatVariantLabel(t, values, energyUnit, equivalents),
+      quantityUnitLabel: formatQuantityUnitLabel(t, values, equivalents),
+      perServingLabel: formatVariantServingLabel(t, values, equivalents),
       servingSize: base.serving_size,
       servingUnit: base.serving_unit,
       calories: base.calories,
@@ -590,6 +745,7 @@ export function buildLocalVariantOptions(
       caffeineMg: base.caffeine_mg,
       waterMl: base.water_ml,
       alcoholG: base.alcohol_g,
+      addedSugars: base.added_sugars,
       cholesterol: base.cholesterol,
       vitaminA: base.vitamin_a,
       vitaminC: base.vitamin_c,
@@ -602,7 +758,9 @@ type ExternalOptionVariant = FoodVariantDetail & {
 };
 
 export function buildExternalVariantOptions(
-  variants?: ExternalFoodVariant[]
+  t: TFunction,
+  variants?: ExternalFoodVariant[],
+  energyUnit: EnergyUnit = 'kcal'
 ): FoodVariantOptionData[] {
   const optionVariants: ExternalOptionVariant[] = (variants ?? []).map(
     (variant, index) => ({
@@ -613,7 +771,7 @@ export function buildExternalVariantOptions(
     })
   );
 
-  return groupEquivalentVariants(optionVariants).map(
+  return getSelectableVariantGroups(optionVariants).map(
     ({ base, equivalents }) => {
       const servingDescription = base.serving_description ?? undefined;
       const values = {
@@ -627,9 +785,9 @@ export function buildExternalVariantOptions(
         : undefined;
       return {
         id: base.id,
-        label: formatVariantLabel(values, weights),
-        quantityUnitLabel: formatQuantityUnitLabel(values, weights),
-        perServingLabel: formatVariantServingLabel(values, weights),
+        label: formatVariantLabel(t, values, energyUnit, weights),
+        quantityUnitLabel: formatQuantityUnitLabel(t, values, weights),
+        perServingLabel: formatVariantServingLabel(t, values, weights),
         servingDescription,
         servingSize: base.serving_size,
         servingUnit: base.serving_unit,
@@ -648,6 +806,7 @@ export function buildExternalVariantOptions(
         caffeineMg: base.caffeine_mg,
         waterMl: base.water_ml,
         alcoholG: base.alcohol_g,
+        addedSugars: base.added_sugars,
         cholesterol: base.cholesterol,
         vitaminA: base.vitamin_a,
         vitaminC: base.vitamin_c,
@@ -744,10 +903,12 @@ export function buildCreateFoodVariantInput(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
     cholesterol: variant.cholesterol,
     vitamin_a: variant.vitamin_a,
     vitamin_c: variant.vitamin_c,
     glycemic_index: variant.glycemic_index,
+    abv_percent: variant.abv_percent,
     custom_nutrients: variant.custom_nutrients ?? undefined,
     // AI-Assisted Unit Conversions provenance — when the variant originated
     // from an AI estimate (deferred draft from FoodUnitSelectorSheet), preserve
@@ -971,8 +1132,8 @@ export interface DiffSiblingRowsResult {
 }
 
 function rowsEqual(
-  current: FoodVariantDetail,
-  desired: DesiredSiblingRow
+  current: Partial<FoodUnitVariant>,
+  desired: Partial<FoodUnitVariant>
 ): boolean {
   if (coerceNumber(current.serving_size) !== coerceNumber(desired.serving_size))
     return false;
@@ -980,7 +1141,44 @@ function rowsEqual(
     return false;
   if ((current.glycemic_index ?? '') !== (desired.glycemic_index ?? ''))
     return false;
-  return nutritionMatches(current, desired);
+  // Unknown (null) and 0 are different facts: the Nutri-Score is withheld
+  // until sugars and sodium are known, so filling a blank with 0 must save.
+  const knownChanged = FOOD_VARIANT_NUTRIENT_FIELDS.some(
+    (field) => (current[field] == null) !== (desired[field] == null)
+  );
+  return !knownChanged && nutritionMatches(current, desired);
+}
+
+// The unit grouping rules treat text as zero. For diary choices, "trace"
+// must match literally, while "3" and 3 describe the same amount.
+function comparableAmount(value: string | number) {
+  if (typeof value !== 'string' || !value.trim()) return value;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : value;
+}
+
+/** Only collapse the diary and library choices if they carry the same data.
+ * Grouping equivalent units treats a missing custom nutrient as zero, and
+ * water is outside the fields used to group units.
+ */
+export function sameServingAndNutrition(
+  current: FoodUnitVariant,
+  logged: FoodUnitVariant
+): boolean {
+  if (!rowsEqual(current, logged)) return false;
+  if ((current.water_ml ?? null) !== (logged.water_ml ?? null)) return false;
+  const currentValues = current.custom_nutrients ?? {};
+  const loggedValues = logged.custom_nutrients ?? {};
+  const keys = Object.keys(currentValues);
+  return (
+    keys.length === Object.keys(loggedValues).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(loggedValues, key) &&
+        comparableAmount(currentValues[key]) ===
+          comparableAmount(loggedValues[key])
+    )
+  );
 }
 
 export function diffSiblingRows(
@@ -1043,6 +1241,7 @@ export function applyDisplayValuesToFoodInfo(
     caffeineMg: displayValues.caffeineMg,
     waterMl: displayValues.waterMl,
     alcoholG: displayValues.alcoholG,
+    addedSugars: displayValues.addedSugars,
     cholesterol: displayValues.cholesterol,
     vitaminA: displayValues.vitaminA,
     vitaminC: displayValues.vitaminC,

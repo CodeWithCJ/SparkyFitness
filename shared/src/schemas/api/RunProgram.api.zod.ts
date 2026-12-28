@@ -120,6 +120,32 @@ export const runProgramResponseSchema = z.object({
 });
 export type RunProgramResponse = z.infer<typeof runProgramResponseSchema>;
 
+/**
+ * The next workout of the person's run program, small enough for a watch to
+ * fetch on its own (the full program carries every workout and its logs).
+ * `workout` is null when there is no enabled program or it is finished.
+ */
+export const runProgramNextResponseSchema = z.object({
+  workout: z
+    .object({
+      program_id: z.string(),
+      program_name: z.string().nullable(),
+      activity: runProgramActivitySchema,
+      /** Index into the program's workouts; send it back to `/complete`. */
+      index: z.number().int().min(0),
+      total: z.number().int().min(1),
+      week: z.number().int().min(0),
+      day: z.number().int().min(0).max(6),
+      title: z.string().nullable(),
+      style: runProgramPlanSchema.shape.style,
+      steps: z.array(runProgramStepSchema),
+    })
+    .nullable(),
+});
+export type RunProgramNextResponse = z.infer<
+  typeof runProgramNextResponseSchema
+>;
+
 /** The prefix of a person's own program in `program_id`: `custom:<id>`. */
 export const CUSTOM_PROGRAM_PREFIX = 'custom:';
 

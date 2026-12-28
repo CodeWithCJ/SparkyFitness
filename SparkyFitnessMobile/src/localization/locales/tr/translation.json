@@ -555,7 +555,6 @@
       "exercise": "Egzersiz",
       "workoutPreset": "Antrenman hazır ayarı",
       "exerciseRoutine": "Egzersiz rutini",
-      "browse": "Gözat",
       "foods": "Gıdalar",
       "meals": "Yemekler",
       "mealPlans": "Öğün planları",
@@ -2026,7 +2025,6 @@
   },
   "mealBuilder": {
     "linkedMeal": "Bağlı öğün",
-    "linkedMealWebEdit": "Bu alt öğün malzemesini web uygulamasında düzenleyin.",
     "editTitle": "Yemeği Düzenle",
     "createTitle": "Öğün Oluştur",
     "loading": "Öğün yükleniyor...",
@@ -2165,10 +2163,6 @@
     "title": {
       "wellness": "Sağlıklı Yaşam Ayarları",
       "cyclePregnancy": "Döngü ve Gebelik"
-    },
-    "enable": {
-      "title": "Döngü ve Gebelik Takibini Etkinleştir",
-      "subtitle": "Kaydı, tahminleri ve geçmişi aç"
     },
     "groups": {
       "features": "Özellik Yapılandırması",
@@ -4718,7 +4712,6 @@
     "numberOfBabies": "Bebek sayısı"
   },
   "foodEntryCopy": {
-    "success": "Öğün kopyalandı",
     "failed": "Öğün kopyalanamadı"
   },
   "foodDelete": {
@@ -4971,9 +4964,6 @@
     "primary": "Birincil kap",
     "hydrationFactor": "Sıvı katsayısı",
     "hydrationFactorHint": "Yalnızca su hesabını ölçekler: su için 1, kahve veya çay için yaklaşık 0,9, hiç su sayılmaması gereken bir içecek için 0. Kalori, kafein ve alkol her zaman tam sayılır.",
-    "linkedFood": "Bağlı besin",
-    "selectFood": "Bir besin seçin (isteğe bağlı)",
-    "unlinkFood": "Besin bağlantısını kaldır",
     "linkedMealType": "Öğün türü",
     "noMealType": "Yok (günün saatini kullan)",
     "delete": "Kabı sil",
@@ -5783,7 +5773,6 @@
       "caloriesLabel": "Kalori",
       "route": "Rota",
       "routeA11y": "Bu antrenmanın rotası, yeşil noktadan kırmızı halkaya",
-      "noRoute": "Kayıtlı GPS rotası yok. Kapalı alan antrenmanlarında rota bulunmaz. Dış mekân yürüyüşünde rota yalnızca antrenman senkronize edilirken Apple Health paylaştıysa bulunur.",
       "heartRate": "Kalp Atış Hızı",
       "average": "Ort. {{value}}",
       "peak": "Maks. {{value}}",
@@ -5819,11 +5808,9 @@
   },
   "aiSettings": {
     "server": {
-      "title": "Sunucu yapay zekâ sağlayıcısı",
       "loading": "Kontrol ediliyor…",
       "error": "Yapay zekâ sağlayıcısı kontrol edilemedi.",
-      "none": "Yapılandırılmış yapay zekâ sağlayıcısı yok",
-      "description": "Aşağıdaki cihaz içi seçenek ele almadığı sürece etiket taramaları için kullanılır. Sağlayıcılar web uygulamasında kurulur."
+      "none": "Yapılandırılmış yapay zekâ sağlayıcısı yok"
     },
     "onDevice": {
       "title": "Cihaz içi (Apple Intelligence)",

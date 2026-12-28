@@ -1,8 +1,11 @@
 import { z } from 'zod/v4';
 import {
+  clientRequestIdSchema,
   isDayString,
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
+  routineFieldsShape,
+  routineFieldsSchema,
 } from '@workspace/shared';
 
 const coerceLegacyNumber = (value: unknown) => {
@@ -125,8 +128,15 @@ export const UpsertWaterIntakeBodySchema = z
     ),
     container_id: nullableOptionalLegacyNumber,
     user_id: optionalLegacyString,
+    // Replay key from the mobile offline queue. One key names one drink, so it
+    // is only accepted with a single "+" press.
+    client_id: clientRequestIdSchema.optional(),
   })
-  .loose();
+  .loose()
+  .refine((body) => body.client_id === undefined || body.change_drinks === 1, {
+    path: ['client_id'],
+    message: 'client_id is only valid when change_drinks is 1',
+  });
 
 export type UpsertWaterIntakeBody = z.infer<typeof UpsertWaterIntakeBodySchema>;
 
@@ -140,57 +150,158 @@ export const UpdateWaterIntakeBodySchema = z
 
 export type UpdateWaterIntakeBody = z.infer<typeof UpdateWaterIntakeBodySchema>;
 
-export const UpsertCheckInBodySchema = z
+// A one-off amount with no container (#3734): the same client_id replay-key
+// contract as UpsertWaterIntakeBodySchema, carrying the millilitre amount
+// directly instead of a container-derived press count.
+export const LogWaterIntakeAmountBodySchema = z
   .object({
     entry_date: requiredLegacyString('entry_date'),
-    weight: nullableOptionalLegacyNumber,
-    neck: nullableOptionalLegacyNumber,
-    waist: nullableOptionalLegacyNumber,
-    hips: nullableOptionalLegacyNumber,
-    steps: nullableOptionalLegacyNumber,
-    height: nullableOptionalLegacyNumber,
-    body_fat_percentage: nullableOptionalLegacyNumber,
-    // Smart-scale composition. These must be declared even though the schema is
-    // .loose(): without them the values still reach the repository but skip
-    // coercion entirely, so a non-numeric or oversized value surfaced as a 500
-    // from the numeric(5,2) column instead of a 400.
-    muscle_mass_kg: smartScaleMassKg,
-    bone_mass_kg: smartScaleMassKg,
-    body_water_percentage: percentage,
-    bmr: smartScaleBmrKcal,
+    // water_intake_entries.water_ml is numeric(10,3); without the max an
+    // oversized amount reaches the database as a 500 overflow instead of a
+    // 400 here.
+    water_ml: z.preprocess(
+      coerceLegacyNumber,
+      z.number().positive().max(9999999.999)
+    ),
+    client_id: clientRequestIdSchema.optional(),
   })
   .loose();
+
+export type LogWaterIntakeAmountBody = z.infer<
+  typeof LogWaterIntakeAmountBodySchema
+>;
+
+// Direct edits, synced records and the biometrics tool accept the same
+// whole numeric input. parseFloat alone accepts a prefix such as "70kg".
+export const checkInWeight = z.preprocess(
+  coerceLegacyNumber,
+  z.number().positive()
+);
+export const checkInBodyFat = z.preprocess(
+  coerceLegacyNumber,
+  z.number().positive().max(100)
+);
+
+const checkInFields = {
+  weight: checkInWeight.nullish(),
+  neck: nullableOptionalLegacyNumber,
+  waist: nullableOptionalLegacyNumber,
+  hips: nullableOptionalLegacyNumber,
+  steps: nullableOptionalLegacyNumber,
+  height: nullableOptionalLegacyNumber,
+  body_fat_percentage: checkInBodyFat.nullish(),
+  muscle_mass_kg: smartScaleMassKg,
+  bone_mass_kg: smartScaleMassKg,
+  body_water_percentage: percentage,
+  bmr: smartScaleBmrKcal,
+  resting_heart_rate: z
+    .preprocess(coerceLegacyNumber, z.number().int().min(25).max(250))
+    .nullish(),
+};
+
+// Only explicit null clears a value. Remove blank fields before pg can bind undefined as NULL.
+function omitBlankCheckInFields(input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  // Older mobile forms (including queued edits) can resend placeholder
+  // zeros alongside a real change. Never clear or replace an existing reading
+  // with those placeholders. A request containing only placeholders is invalid.
+  return Object.fromEntries(
+    Object.entries(input).filter(([key, value]) => {
+      if (!Object.hasOwn(checkInFields, key)) return true;
+      if (value === undefined || (typeof value === 'string' && !value.trim()))
+        return false;
+      return !(
+        (key === 'weight' || key === 'body_fat_percentage') &&
+        coerceLegacyNumber(value) === 0
+      );
+    })
+  );
+}
+
+const hasMeasurement = (body: Record<string, unknown>) =>
+  Object.keys(body).some((key) => Object.hasOwn(checkInFields, key));
+
+export const UpsertCheckInBodySchema = z.preprocess(
+  omitBlankCheckInFields,
+  z
+    .looseObject({
+      entry_date: requiredLegacyString('entry_date'),
+      ...checkInFields,
+    })
+    .refine(hasMeasurement, 'At least one measurement is required.')
+);
 
 export type UpsertCheckInBody = z.infer<typeof UpsertCheckInBodySchema>;
 
-export const UpdateCheckInBodySchema = z
-  .object({
-    entry_date: optionalLegacyString,
-    weight: nullableOptionalLegacyNumber,
-    neck: nullableOptionalLegacyNumber,
-    waist: nullableOptionalLegacyNumber,
-    hips: nullableOptionalLegacyNumber,
-    steps: nullableOptionalLegacyNumber,
-    height: nullableOptionalLegacyNumber,
-    body_fat_percentage: nullableOptionalLegacyNumber,
-    muscle_mass_kg: smartScaleMassKg,
-    bone_mass_kg: smartScaleMassKg,
-    body_water_percentage: percentage,
-    bmr: smartScaleBmrKcal,
-  })
-  .loose();
+export const UpdateCheckInBodySchema = z.preprocess(
+  omitBlankCheckInFields,
+  z
+    .looseObject({ entry_date: optionalLegacyString, ...checkInFields })
+    .refine(hasMeasurement, 'At least one measurement is required.')
+);
 
 export type UpdateCheckInBody = z.infer<typeof UpdateCheckInBodySchema>;
+
+// Matches custom_categories_frequency_check; 'All' is shown as "Unlimited" in the apps.
+export const CUSTOM_CATEGORY_FREQUENCIES = ['All', 'Daily', 'Hourly'] as const;
+
+const customCategoryFrequency = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim() : value),
+  z.enum(CUSTOM_CATEGORY_FREQUENCIES, {
+    error: `Invalid frequency. Allowed: ${CUSTOM_CATEGORY_FREQUENCIES.join(', ')}`,
+  })
+);
+
+function addRoutineFieldIssues(
+  value: {
+    is_routine?: boolean;
+    data_type?: string | null;
+  } & Record<string, unknown>,
+  ctx: z.RefinementCtx
+) {
+  const routineResult = routineFieldsSchema.safeParse(value);
+  if (!routineResult.success) {
+    for (const issue of routineResult.error.issues) {
+      ctx.addIssue({
+        code: 'custom',
+        path: issue.path,
+        message: issue.message,
+      });
+    }
+  }
+  if (
+    value.is_routine === true &&
+    value.data_type &&
+    value.data_type !== 'boolean'
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['is_routine'],
+      message: 'Only yes/no categories can be routines',
+    });
+  }
+}
 
 export const CreateCustomCategoryBodySchema = z
   .object({
     name: requiredLegacyString('name'),
     display_name: nullableOptionalLegacyString,
-    frequency: requiredLegacyString('frequency'),
+    frequency: customCategoryFrequency,
     measurement_type: requiredLegacyString('measurement_type'),
     data_type: nullableOptionalLegacyString,
+    ...routineFieldsShape,
   })
-  .loose();
+  .loose()
+  .superRefine((value, ctx) => {
+    addRoutineFieldIssues(value, ctx);
+    if (value.is_routine === true && value.data_type !== 'boolean') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['is_routine'],
+        message: 'Only yes/no categories can be routines',
+      });
+    }
+  });
 
 export type CreateCustomCategoryBody = z.infer<
   typeof CreateCustomCategoryBodySchema
@@ -200,11 +311,32 @@ export const UpdateCustomCategoryBodySchema = z
   .object({
     name: optionalLegacyString,
     display_name: nullableOptionalLegacyString,
-    frequency: optionalLegacyString,
+    frequency: z.preprocess(
+      (value) =>
+        typeof value === 'string' && value.trim() === '' ? undefined : value,
+      customCategoryFrequency.optional()
+    ),
     measurement_type: optionalLegacyString,
     data_type: nullableOptionalLegacyString,
+    ...routineFieldsShape,
   })
-  .loose();
+  .loose()
+  // Field formats come from routineFieldsShape above. Whether the schedule is
+  // complete depends on the saved row (an update keeps the fields it omits),
+  // so the service checks that against the category as it will be saved.
+  .superRefine((value, ctx) => {
+    if (
+      value.is_routine === true &&
+      value.data_type &&
+      value.data_type !== 'boolean'
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['is_routine'],
+        message: 'Only yes/no categories can be routines',
+      });
+    }
+  });
 
 export type UpdateCustomCategoryBody = z.infer<
   typeof UpdateCustomCategoryBodySchema

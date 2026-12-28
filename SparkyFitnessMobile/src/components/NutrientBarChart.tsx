@@ -33,6 +33,7 @@ type NutrientBarChartProps = {
   nutrientLabel: string;
   unit: string;
   goal?: number;
+  includedDays?: readonly boolean[];
   /** Fired when a bar is touched; the selection outlives the touch, unlike the tooltip. */
   onSelectDay?: (day: string) => void;
   /** Day kept highlighted after the touch ends; the other bars are dimmed. */
@@ -103,6 +104,7 @@ const NutrientBarChart: React.FC<NutrientBarChartProps> = ({
   nutrientLabel,
   unit,
   goal,
+  includedDays,
   onSelectDay,
   selectedDay,
 }) => {
@@ -253,27 +255,50 @@ const NutrientBarChart: React.FC<NutrientBarChartProps> = ({
                     points={points.value}
                     onChange={handleTouchLayoutChange}
                   />
-                  {selectedDayIndex >= 0 ? (
+                  {selectedDayIndex >= 0 || includedDays ? (
                     <>
                       <Bar
                         points={points.value.filter(
-                          (_, index) => index !== selectedDayIndex
+                          (_, index) =>
+                            index !== selectedDayIndex &&
+                            includedDays?.[index] !== false
                         )}
                         barCount={points.value.length}
                         chartBounds={chartBounds}
                         color={accentColor}
-                        opacity={DIMMED_BAR_OPACITY}
+                        opacity={selectedDayIndex >= 0 ? DIMMED_BAR_OPACITY : 1}
                         innerPadding={INNER_PADDING[range]}
                         roundedCorners={{ topLeft: 6, topRight: 6 }}
                       />
-                      <Bar
-                        points={[points.value[selectedDayIndex]]}
-                        barCount={points.value.length}
-                        chartBounds={chartBounds}
-                        color={accentColor}
-                        innerPadding={INNER_PADDING[range]}
-                        roundedCorners={{ topLeft: 6, topRight: 6 }}
-                      />
+                      {includedDays && (
+                        <Bar
+                          points={points.value.filter(
+                            (_, index) =>
+                              index !== selectedDayIndex &&
+                              includedDays[index] === false
+                          )}
+                          barCount={points.value.length}
+                          chartBounds={chartBounds}
+                          color={textMuted}
+                          opacity={DIMMED_BAR_OPACITY}
+                          innerPadding={INNER_PADDING[range]}
+                          roundedCorners={{ topLeft: 6, topRight: 6 }}
+                        />
+                      )}
+                      {selectedDayIndex >= 0 && (
+                        <Bar
+                          points={[points.value[selectedDayIndex]]}
+                          barCount={points.value.length}
+                          chartBounds={chartBounds}
+                          color={
+                            includedDays?.[selectedDayIndex] === false
+                              ? textMuted
+                              : accentColor
+                          }
+                          innerPadding={INNER_PADDING[range]}
+                          roundedCorners={{ topLeft: 6, topRight: 6 }}
+                        />
+                      )}
                     </>
                   ) : (
                     <Bar

@@ -16,6 +16,7 @@ vi.mock('../db/poolManager.js', () => ({
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../models/exerciseEntry.js', () => ({
+  acquireExerciseEntrySyncLockWithClient: vi.fn(),
   default: {
     deleteExerciseEntriesByEntrySourceAndDateWithClient: vi.fn(),
     _createExerciseEntryWithClient: vi.fn().mockResolvedValue({
@@ -43,12 +44,20 @@ vi.mock('../models/activityDetailsRepository.js', () => ({
     _createActivityDetailWithClient: vi
       .fn()
       .mockResolvedValue({ id: 'detail-id' }),
+    _deleteActivityDetailsByEntryIdAndProviderWithClient: vi.fn(),
   },
 }));
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryLapsWithClient: vi.fn(),
+  _deleteExerciseEntryLapsWithClient: vi.fn(),
+  _deleteExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryGpsPointsWithClient: vi.fn(),
   _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
+  _replaceExerciseEntryHrZonesWithClient: vi.fn(),
+}));
+vi.mock('../models/syncedWorkoutSessionRepository.js', () => ({
+  upsertSyncedSessionWithClient: vi.fn().mockResolvedValue('preset-entry-id'),
+  moveEntryToSessionWithClient: vi.fn(),
 }));
 vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
   getOrCreateGarminExercise: vi
@@ -60,6 +69,12 @@ vi.mock('../services/garmin/garminExerciseMapper.js', () => ({
 
 import type { PoolClient } from 'pg';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
+import exercisePresetEntryRepository from '../models/exercisePresetEntryRepository.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
+import {
+  moveEntryToSessionWithClient,
+  upsertSyncedSessionWithClient,
+} from '../models/syncedWorkoutSessionRepository.js';
 import {
   processGarminWorkoutSession,
   type GarminSessionData,
@@ -267,5 +282,100 @@ describe('Garmin Strength Activity Processor - summarizedExerciseSets Fallback',
       exerciseEntryRepository._createExerciseEntryWithClient
     ).mock.calls[0][2];
     expect(callArgs.notes).toContain('BARBELL_BENCH_PRESS');
+  });
+});
+
+describe('Garmin strength sessions survive a re-sync (#3467)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const session = (activityId?: number): GarminSessionData => ({
+    activity: {
+      ...(activityId === undefined ? {} : { activityId }),
+      activityName: 'Morning Strength',
+      startTimeLocal: '2026-08-10 08:00:00',
+      summarizedExerciseSets: [
+        { category: 'BENCH_PRESS', sets: 1, reps: 10, duration: 60 },
+        { category: 'SQUAT', sets: 1, reps: 10, duration: 60 },
+      ],
+    },
+    exercise_sets: { exerciseSets: [] },
+  });
+
+  it('keeps the session by its activity id, adopting one stored before, and reports what it wrote', async () => {
+    const writes = { entryIds: [] as string[], sessionIds: [] as string[] };
+    await processGarminWorkoutSession(
+      'user-1',
+      session(10001),
+      fakeClient as unknown as PoolClient,
+      'UTC',
+      writes
+    );
+
+    expect(upsertSyncedSessionWithClient).toHaveBeenCalledWith(
+      fakeClient,
+      'user-1',
+      'user-1',
+      'garmin',
+      expect.objectContaining({
+        source_id: '10001',
+        name: 'Morning Strength',
+        entry_date: '2026-08-10',
+      }),
+      { legacyEntrySourceIdPrefix: '10001_' }
+    );
+    expect(
+      exercisePresetEntryRepository.createExercisePresetEntryWithClient
+    ).not.toHaveBeenCalled();
+    // Each entry, updated in place or new, is moved under the kept session.
+    expect(moveEntryToSessionWithClient).toHaveBeenCalledTimes(2);
+    expect(moveEntryToSessionWithClient).toHaveBeenCalledWith(
+      fakeClient,
+      'user-1',
+      'created-exercise-entry-id',
+      'preset-entry-id'
+    );
+    expect(writes).toEqual({
+      entryIds: ['created-exercise-entry-id', 'created-exercise-entry-id'],
+      sessionIds: ['preset-entry-id'],
+    });
+    const sourceIds = vi
+      .mocked(exerciseEntryRepository._createExerciseEntryWithClient)
+      .mock.calls.map(([, , entryData]) => entryData.source_id);
+    expect(sourceIds).toEqual(['10001_0', '10001_1']);
+  });
+
+  it('replaces the session detail instead of adding another copy', async () => {
+    await processGarminWorkoutSession(
+      'user-1',
+      session(10001),
+      fakeClient as unknown as PoolClient,
+      'UTC'
+    );
+
+    expect(
+      activityDetailsRepository._deleteActivityDetailsByEntryIdAndProviderWithClient
+    ).toHaveBeenCalledWith(
+      fakeClient,
+      'user-1',
+      'preset-entry-id',
+      'garmin',
+      'full_activity_data'
+    );
+  });
+
+  it('writes a new session when the activity has no id to match', async () => {
+    await processGarminWorkoutSession(
+      'user-1',
+      session(),
+      fakeClient as unknown as PoolClient,
+      'UTC'
+    );
+
+    expect(upsertSyncedSessionWithClient).not.toHaveBeenCalled();
+    expect(
+      exercisePresetEntryRepository.createExercisePresetEntryWithClient
+    ).toHaveBeenCalled();
   });
 });

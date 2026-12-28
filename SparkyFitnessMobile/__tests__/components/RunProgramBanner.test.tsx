@@ -8,6 +8,7 @@ import {
   useRunProgram,
 } from '../../src/services/runProgramService';
 import { useTrainingLoad } from '../../src/hooks/useTrainingLoad';
+import { useFitnessFatigue } from '../../src/hooks/useFitnessFatigue';
 import { addDays, toLocalDateString } from '../../src/utils/dateUtils';
 
 jest.mock('../../src/services/runProgramService', () => ({
@@ -22,10 +23,36 @@ jest.mock('../../src/hooks/useTrainingLoad', () => ({
     isError: false,
   })),
 }));
+jest.mock('../../src/hooks/useFitnessFatigue', () => ({
+  useFitnessFatigue: jest.fn(() => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+  })),
+}));
 jest.mock('../../src/hooks/useRefetchOnFocus', () => ({
   useRefetchOnFocus: jest.fn(),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+const mockSendToGarmin = jest.fn();
+const mockSendWeekToGarmin = jest.fn();
+let mockGarminLinked = false;
+jest.mock('../../src/hooks/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked,
+  useSendRunWeekToGarmin: () => ({
+    mutate: mockSendWeekToGarmin,
+    isPending: false,
+  }),
+  useSendRunWorkoutToGarmin: () => ({
+    mutate: mockSendToGarmin,
+    isPending: false,
+  }),
+}));
+
+let mockSentThrough: string | null = null;
+jest.mock('../../src/hooks/useGarminProgramSent', () => ({
+  useGarminProgramSentThrough: () => mockSentThrough,
+}));
 
 const mockedProgram = jest.mocked(useRunProgram);
 const today = toLocalDateString(new Date());
@@ -45,9 +72,17 @@ const program = (
 });
 
 beforeEach(() => {
+  mockGarminLinked = false;
+  mockSentThrough = null;
+  mockSendToGarmin.mockClear();
   mockedProgram.mockReturnValue(program());
   jest.mocked(useTrainingLoad).mockReturnValue({
     load: undefined,
+    isLoading: false,
+    isError: false,
+  });
+  jest.mocked(useFitnessFatigue).mockReturnValue({
+    data: undefined,
     isLoading: false,
     isError: false,
   });
@@ -188,6 +223,56 @@ test('offers to ease back in after two weeks away, and applies it', async () => 
   expect(adjustProgramRunning).toHaveBeenCalledWith(-15, 2);
 });
 
+test('reloads the program when an ease fails, so a saved edit is not offered again', async () => {
+  const refetch = jest.fn(() => Promise.resolve());
+  mockedProgram.mockReturnValue(program({ doneDay: daysAgo(15), refetch }));
+  jest.mocked(adjustProgramRunning).mockRejectedValueOnce(new Error('lost'));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(refetch).toHaveBeenCalled();
+});
+
+test('withdraws the ease offer when the reload after a failure fails too', async () => {
+  const refetch = jest.fn(() => Promise.resolve({ isError: true }));
+  mockedProgram.mockReturnValue(program({ doneDay: daysAgo(15), refetch }));
+  jest.mocked(adjustProgramRunning).mockRejectedValueOnce(new Error('lost'));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(screen.queryByText('Ease back in')).toBeNull();
+});
+
+test('keeps the ease offer disabled until the reload after a failure finishes', async () => {
+  let finishReload: () => void = () => undefined;
+  const refetch = jest.fn(
+    () => new Promise<void>((resolve) => (finishReload = resolve))
+  );
+  mockedProgram.mockReturnValue(program({ doneDay: daysAgo(15), refetch }));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  jest.mocked(adjustProgramRunning).mockClear();
+  jest.mocked(adjustProgramRunning).mockRejectedValueOnce(new Error('lost'));
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(adjustProgramRunning).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fireEvent.press(screen.getByText('Ease back in'));
+  });
+  expect(adjustProgramRunning).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    finishReload();
+  });
+});
+
 test('lets the person dismiss the ease-back offer', () => {
   mockedProgram.mockReturnValue(program({ doneDay: daysAgo(30) }));
   render(
@@ -249,4 +334,169 @@ test('does not repeat the load offer right after the plan was changed', () => {
     <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
   );
   expect(screen.queryByText(/jumped well above/)).toBeNull();
+});
+
+// The beginner 5K's run steps are all easy effort, which the offer skips.
+const zone2Program = () =>
+  mockedProgram.mockReturnValue(
+    program({ status: programStatus({ programId: 'zone2Base', next: 1 })! })
+  );
+
+const readiness = (
+  value: Partial<
+    NonNullable<ReturnType<typeof useFitnessFatigue>['data']>['readiness']
+  >
+) =>
+  jest.mocked(useFitnessFatigue).mockReturnValue({
+    data: {
+      fitnessFatigue: { points: [], today: null, status: 'noData' },
+      readiness: {
+        score: 41,
+        level: 'low',
+        factors: { sleep: 65, form: 30 },
+        weakest: 'sleep',
+        ...value,
+      },
+    },
+    isLoading: false,
+    isError: false,
+  });
+
+describe('readiness offer', () => {
+  beforeEach(zone2Program);
+
+  test("offers to ease today's run when readiness is low, naming short sleep", async () => {
+    readiness({
+      factors: { sleep: 30, form: 50 },
+      sleep: { hours: 5 + 10 / 60, needHours: 8 },
+    });
+    render(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    expect(
+      screen.getByText(
+        "Readiness is low today (41): your recent sleep averaged 5h 10m, under your 8h. Make today's run 20% shorter?"
+      )
+    ).toBeTruthy();
+    expect(screen.getByText('Keep the plan')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByText('Ease today'));
+    });
+    expect(adjustProgramRunning).toHaveBeenCalledWith(-20, 1);
+  });
+
+  test('eases by 10% when readiness is moderate with a low HRV', () => {
+    readiness({
+      score: 60,
+      level: 'moderate',
+      factors: { form: 90, hrv: 30 },
+      vitals: { hrv: { current: 41, baseline: 68 } },
+      weakest: 'hrv',
+    });
+    render(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    expect(
+      screen.getByText(
+        /your HRV is 41 ms against your usual 68 ms\. .*10% shorter/
+      )
+    ).toBeTruthy();
+  });
+
+  test('lets the person keep the plan', () => {
+    readiness({});
+    render(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    fireEvent.press(screen.getByText('Keep the plan'));
+    expect(screen.queryByText('Ease today')).toBeNull();
+  });
+
+  test('does not offer the readiness ease on form alone, or when a load offer shows', () => {
+    readiness({ factors: { form: 10 }, weakest: 'form' });
+    const { rerender } = render(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    expect(screen.queryByText(/Readiness is/)).toBeNull();
+
+    readiness({});
+    spike();
+    rerender(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    expect(screen.getByText(/jumped well above/)).toBeTruthy();
+    expect(screen.queryByText(/Readiness is/)).toBeNull();
+  });
+
+  test('does not offer the readiness ease for a workout that is all easy running', () => {
+    readiness({});
+    mockedProgram.mockReturnValue(program());
+    render(
+      <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+    );
+    expect(screen.queryByText(/Readiness is/)).toBeNull();
+  });
+
+  test('does not offer the readiness ease on a later scheduled day', () => {
+    readiness({});
+    mockedProgram.mockReturnValue(
+      program({
+        status: programStatus({ programId: 'zone2Base', next: 1 })!,
+        schedule: { days: [0, 1, 2, 3, 4, 5, 6], startDay: null, endDay: null },
+      })
+    );
+    render(
+      <RunProgramBanner
+        date={addDays(today, 1)}
+        exerciseEntries={[]}
+        onStart={jest.fn()}
+      />
+    );
+    expect(screen.queryByText(/Readiness is/)).toBeNull();
+  });
+});
+
+const everyDay = { days: [0, 1, 2, 3, 4, 5, 6], startDay: null, endDay: null };
+
+test('offers Send to Garmin only when Garmin is linked', () => {
+  mockedProgram.mockReturnValue(program({ schedule: everyDay }));
+  const { rerender } = render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  expect(screen.queryByTestId('run-program-send-to-garmin')).toBeNull();
+
+  mockGarminLinked = true;
+  rerender(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  fireEvent.press(screen.getByTestId('run-program-send-to-garmin'));
+  expect(mockSendToGarmin).toHaveBeenCalledWith({ date: today });
+  fireEvent.press(screen.getByTestId('run-program-send-to-garmin-treadmill'));
+  expect(mockSendToGarmin).toHaveBeenCalledWith({ date: today, indoor: true });
+  fireEvent.press(screen.getByTestId('run-program-send-week-to-garmin'));
+  expect(mockSendWeekToGarmin).toHaveBeenCalledWith(false);
+});
+
+test('leaves the week button out when no run days are chosen', () => {
+  mockGarminLinked = true;
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  expect(screen.getByTestId('run-program-send-to-garmin')).toBeTruthy();
+  expect(screen.queryByTestId('run-program-send-week-to-garmin')).toBeNull();
+});
+
+test('hides the Garmin buttons once the whole program was sent', () => {
+  mockGarminLinked = true;
+  mockSentThrough = today;
+  mockedProgram.mockReturnValue(program({ schedule: everyDay }));
+  render(
+    <RunProgramBanner date={today} exerciseEntries={[]} onStart={jest.fn()} />
+  );
+  expect(screen.queryByTestId('run-program-send-to-garmin')).toBeNull();
+  expect(
+    screen.queryByTestId('run-program-send-to-garmin-treadmill')
+  ).toBeNull();
+  expect(screen.queryByTestId('run-program-send-week-to-garmin')).toBeNull();
+  expect(screen.getByTestId('run-program-already-sent')).toBeTruthy();
 });

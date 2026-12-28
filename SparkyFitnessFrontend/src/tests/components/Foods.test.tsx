@@ -7,12 +7,21 @@ import { apiCall } from '@/api/api';
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     energyUnit: 'kcal',
+    // FoodHealthBadges reads the front-of-pack region.
+    frontOfPackRegion: 'none',
     convertEnergy: (value: number) => value,
     getEnergyUnitString: (unit: string) => unit,
   }),
 }));
 
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({ isShown: () => true }),
+}));
 jest.mock('@/api/api', () => ({ apiCall: jest.fn() }));
+// The dated meal planner has its own tests; these tests are about food rows.
+jest.mock('@/components/mealPlanner/MealPlanSection', () => ({
+  MealPlanSection: () => null,
+}));
 let mockActiveUserId = 'test-user-id';
 jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({

@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  ActionSheetIOS,
   View,
   Text,
   ActivityIndicator,
   Image,
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
@@ -34,9 +36,21 @@ import { useEstimateFoodPhoto } from '../hooks/useEstimateFoodPhoto';
 import { useHeaderActionColors } from '../hooks/useHeaderActionColors';
 import { activeAiServiceSettingQueryKey } from '../hooks/queryKeys';
 import { addLog } from '../services/LogService';
+import { logArEstimate } from '../services/arScaleLog';
 import { parseDecimalInput, DECIMAL_INPUT_REGEX } from '../utils/numericInput';
 import { mapEstimateError } from '../utils/foodPhotoEstimate';
 import { downscaleFoodPhoto } from '../utils/pickImage';
+import { isArScaleEnabled } from '../services/arScalePreference';
+import ArPhotoModal from '../components/ArPhotoModal';
+import {
+  isArScaleSupported,
+  scaleMetadataToContext,
+  type ArFoodPhotoCapture,
+} from '../../modules/ar-food-camera';
+import type { FoodPhotoScaleContext } from '@workspace/shared';
+import { formatArLength } from '../utils/arScaleLabel';
+import { usePreferences } from '../hooks/usePreferences';
+import { closeFoodPhotoFlow } from '../utils/closeFoodPhotoFlow';
 
 type Props = FoodPhotoFlowScreenProps<'Improve'>;
 
@@ -47,7 +61,14 @@ const DESCRIPTION_MAX = 500;
 // reject anything above its own configured limit.
 const MAX_IMAGES = 6;
 
-type StagedImage = { uri: string; mimeType?: string };
+type StagedImage = {
+  uri: string;
+  mimeType?: string;
+  /** Table size measured by the AR camera for this photo. */
+  scale?: FoodPhotoScaleContext;
+  /** Taken with the AR camera, but without a table measurement. */
+  scaleMissing?: boolean;
+};
 
 const SUPPORTED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -123,14 +144,31 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
   ]) as [string, string, string];
   const { backColor } = useHeaderActionColors();
 
-  const { date, photo } = route.params;
+  const { date, photo, photos } = route.params;
   const mealTypeId = route.params.mealTypeId;
+  const { scaleContext, scaleMissing } = route.params;
 
-  // The scan screen hands off a single photo; the user composes the rest of the
-  // image set here. Seeded from the handoff photo.
-  // `photo` is a required nav param, but guard against a restored/deep-linked
-  // route that arrives without it so the thumbnail map can't hit undefined.
-  const [images, setImages] = useState<StagedImage[]>(photo ? [photo] : []);
+  // The scan screen hands off one or more photos; the user composes the rest
+  // of the image set here.
+  const [images, setImages] = useState<StagedImage[]>(() => {
+    const initial: StagedImage[] =
+      photos && photos.length > 0 ? photos : photo ? [photo] : [];
+    return initial.map((img, index) =>
+      index === 0 ? { ...img, scale: scaleContext, scaleMissing } : img
+    );
+  });
+  // A scale belongs to the photo it was measured with, so removing that photo
+  // drops it. The estimate takes one: the first photo that has one.
+  const scaledIndex = images.findIndex((img) => img.scale !== undefined);
+  const measuredScale = images[scaledIndex]?.scale;
+  const activeScaleContext =
+    measuredScale && images.length > 1
+      ? { ...measuredScale, imageNumber: scaledIndex + 1 }
+      : measuredScale;
+  const [arCameraVisible, setArCameraVisible] = useState(false);
+  const { preferences } = usePreferences();
+  const lengthUnit =
+    preferences?.default_measurement_unit === 'inches' ? 'inches' : 'cm';
   const sheetRef = useRef<ActionSheetRef>(null);
   // The source picked in the sheet. The picker is launched from the sheet's
   // onDismiss, never while the sheet is still closing: iOS will not present the
@@ -162,9 +200,13 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
   const abortControllerRef = useRef<AbortController | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
 
+  const [wasPending, setWasPending] = useState(mutation.isPending);
+  if (wasPending !== mutation.isPending) {
+    setWasPending(mutation.isPending);
+    if (mutation.isPending) setElapsedSec(0);
+  }
   useEffect(() => {
     if (!mutation.isPending) return;
-    setElapsedSec(0);
     const startedAt = Date.now();
     const id = setInterval(() => {
       setElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
@@ -186,13 +228,19 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const atImageCap = images.length >= MAX_IMAGES;
 
-  const appendImage = (uri: string, mimeType?: string) => {
+  const appendImage = (
+    uri: string,
+    mimeType?: string,
+    arScale?: Pick<StagedImage, 'scale' | 'scaleMissing'>
+  ) => {
     // HEIC/HEIF support depends on the *vision* provider, which the mobile app
     // does not fetch. Gating on the active *text* provider's type is wrong once
     // vision can differ, so the server-side guard owns format rejection (it
     // returns UNSUPPORTED_MIME_TYPE, surfaced as "Unexpected image format").
     setImages((prev) =>
-      prev.length >= MAX_IMAGES ? prev : [...prev, { uri, mimeType }]
+      prev.length >= MAX_IMAGES
+        ? prev
+        : [...prev, { uri, mimeType, ...arScale }]
     );
   };
 
@@ -212,7 +260,20 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
-  const addFromCamera = async () => {
+  const addFromArCamera = async (captured: ArFoodPhotoCapture) => {
+    setArCameraVisible(false);
+    const prepared = await downscaleFoodPhoto({
+      uri: captured.imageUri,
+    }).catch(() => ({ uri: captured.imageUri }));
+    const scale = scaleMetadataToContext(captured.scaleMetadata);
+    appendImage(
+      prepared.uri,
+      'image/jpeg',
+      scale ? { scale } : { scaleMissing: true }
+    );
+  };
+
+  const addFromCamera = async (allowAr = true) => {
     if (pickerLock.current) return;
     pickerLock.current = true;
     try {
@@ -227,6 +288,10 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
             defaultValue: 'Enable camera access to add a photo.',
           }),
         });
+        return;
+      }
+      if (allowAr && isArScaleSupported() && (await isArScaleEnabled())) {
+        setArCameraVisible(true);
         return;
       }
       const result = await ImagePicker.launchCameraAsync({
@@ -295,10 +360,44 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const openAddPhotoPicker = () => {
+    Keyboard.dismiss();
+    if (Platform.OS === 'ios') {
+      const cancelIndex = 2;
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: t('foodPhotoImprove.addAnotherImage', {
+            defaultValue: 'Add another image',
+          }),
+          options: [
+            t('foodPhotoImprove.takePhoto', { defaultValue: 'Take photo' }),
+            t('foodPhotoImprove.chooseFromLibrary', {
+              defaultValue: 'Choose from library',
+            }),
+            t('common.cancel', { defaultValue: 'Cancel' }),
+          ],
+          cancelButtonIndex: cancelIndex,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 0) void addFromCamera();
+          else if (buttonIndex === 1) void addFromLibrary();
+        }
+      );
+      return;
+    }
+    sheetRef.current?.present();
+  };
+
   const selectSource = (source: 'camera' | 'library') => {
     if (pendingSourceRef.current || pickerLock.current) return;
     pendingSourceRef.current = source;
     sheetRef.current?.dismiss();
+    // Fallback in case ActionSheet onDismiss does not fire on a platform.
+    setTimeout(() => {
+      if (pendingSourceRef.current === source) {
+        handleSheetDismiss();
+      }
+    }, 450);
   };
 
   const handleSheetDismiss = () => {
@@ -414,18 +513,22 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         description: payloadDescription,
         totalWeight: payloadWeight,
         weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+        scaleContext: activeScaleContext,
         signal: controller.signal,
       },
       {
         onSuccess: (estimate) => {
           abortControllerRef.current = null;
+          if (activeScaleContext) logArEstimate(estimate);
           navigation.navigate('EstimateReview', {
             date,
             estimate,
+            photoUris: images.map((img) => img.uri),
             request: {
               description: payloadDescription,
               totalWeight: payloadWeight,
               weightUnit: payloadWeight !== undefined ? weightUnit : undefined,
+              scaleContext: activeScaleContext,
             },
             mealTypeId: mealTypeId ?? undefined,
           });
@@ -520,7 +623,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                 mealTypeId: mealTypeId ?? undefined,
               });
             } else {
-              parent?.popToTop();
+              closeFoodPhotoFlow(parent);
             }
           }
         },
@@ -555,9 +658,11 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
         <Button
           variant="ghost"
           onPress={() =>
-            navigation
-              .getParent<NativeStackNavigationProp<RootStackParamList>>()
-              ?.popToTop()
+            closeFoodPhotoFlow(
+              navigation.getParent<
+                NativeStackNavigationProp<RootStackParamList>
+              >()
+            )
           }
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           className="z-10 p-0"
@@ -598,7 +703,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Image
                   source={{ uri: img.uri }}
                   style={{ width: 96, height: 96 }}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
                 {!isPending ? (
                   <Pressable
@@ -617,7 +722,7 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
             ))}
             {!isPending && !atImageCap ? (
               <Pressable
-                onPress={() => sheetRef.current?.present()}
+                onPress={openAddPhotoPicker}
                 accessibilityLabel={t('foodPhotoImprove.addAnotherImage', {
                   defaultValue: 'Add another image',
                 })}
@@ -631,6 +736,40 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
               </Pressable>
             ) : null}
           </ScrollView>
+          {activeScaleContext ? (
+            <Text className="text-text-secondary text-sm px-4 pt-2">
+              {t('foodPhotoImprove.arScaleSent', {
+                defaultValue:
+                  'Also sent to AI: the photo covers {{width}} × {{height}} {{unit}} of the table.',
+                width: formatArLength(
+                  activeScaleContext.frameWidthCm,
+                  lengthUnit
+                ),
+                height: formatArLength(
+                  activeScaleContext.frameHeightCm,
+                  lengthUnit
+                ),
+                unit: lengthUnit === 'inches' ? 'in' : 'cm',
+              })}
+              {activeScaleContext.cameraDistanceCm !== undefined
+                ? ` ${t('foodPhotoImprove.arScaleSentDistance', {
+                    defaultValue: 'Camera distance: {{distance}} {{unit}}.',
+                    distance: formatArLength(
+                      activeScaleContext.cameraDistanceCm,
+                      lengthUnit
+                    ),
+                    unit: lengthUnit === 'inches' ? 'in' : 'cm',
+                  })}`
+                : ''}
+            </Text>
+          ) : images.some((img) => img.scaleMissing) ? (
+            <Text className="text-text-warning text-sm px-4 pt-2">
+              {t('foodPhotoImprove.arScaleMissing', {
+                defaultValue:
+                  'This photo has no table scale, so the AI will judge sizes by eye. Retake it once the badge says ready for a better estimate.',
+              })}
+            </Text>
+          ) : null}
         </View>
 
         {isPending ? (
@@ -791,6 +930,16 @@ const FoodPhotoImproveScreen: React.FC<Props> = ({ navigation, route }) => {
           },
         ]}
         onDismiss={handleSheetDismiss}
+      />
+      <ArPhotoModal
+        visible={arCameraVisible}
+        onCapture={(captured) => {
+          void addFromArCamera(captured);
+        }}
+        onCancel={() => setArCameraVisible(false)}
+        onUnavailable={() => {
+          void addFromCamera(false);
+        }}
       />
     </View>
   );

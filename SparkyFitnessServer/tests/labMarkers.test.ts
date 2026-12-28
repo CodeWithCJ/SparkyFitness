@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   LAB_MARKER_PRESETS,
   LAB_MARKER_SEX_RANGES,
+  buildLabPickerOptions,
+  foldLabMarkerName,
   hasSexSpecificRange,
   labPresetRange,
   findLabMarkerPreset,
@@ -30,8 +32,30 @@ describe('findLabMarkerPreset', () => {
     expect(findLabMarkerPreset(' LDL-C ')?.key).toBe('ldl');
     expect(findLabMarkerPreset('vitamin_d')?.key).toBe('vitamin_d');
   });
+  it('matches Vietnamese report names, with or without diacritics', () => {
+    expect(findLabMarkerPreset('Acid uric')?.key).toBe('uric_acid');
+    expect(findLabMarkerPreset('Cholesterol toàn phần')?.key).toBe(
+      'total_cholesterol'
+    );
+    expect(findLabMarkerPreset('cholesterol toan phan')?.key).toBe(
+      'total_cholesterol'
+    );
+    expect(findLabMarkerPreset('Gamma GT (GGT)')?.key).toBe('ggt');
+    expect(findLabMarkerPreset('Đường huyết đói')?.key).toBe('fasting_glucose');
+    expect(findLabMarkerPreset('Creatinin')?.key).toBe('creatinine');
+    expect(findLabMarkerPreset('AST (SGOT)')?.key).toBe('ast');
+    expect(findLabMarkerPreset('Bạch cầu')?.key).toBe('wbc');
+  });
   it('returns undefined for unknown markers', () => {
     expect(findLabMarkerPreset('not a marker')).toBeUndefined();
+  });
+  it('lets the marker picker find a Vietnamese alias without diacritics', () => {
+    const keys = (query: string) =>
+      buildLabPickerOptions([], query)
+        .filter((option) => option.kind === 'preset')
+        .map((option) => (option.kind === 'preset' ? option.preset.key : ''));
+    expect(keys('acid uric')).toContain('uric_acid');
+    expect(keys('cholesterol toan phan')).toContain('total_cholesterol');
   });
   it('has unique keys and sane ranges', () => {
     const keys = LAB_MARKER_PRESETS.map((p) => p.key);
@@ -50,9 +74,10 @@ describe('LAB_MARKER_PRESETS names', () => {
     for (const p of LAB_MARKER_PRESETS) {
       for (const name of [p.key, p.displayName.toLowerCase(), ...p.aliases]) {
         expect(name).toBe(name.toLowerCase());
-        const owner = seen.get(name);
+        const folded = foldLabMarkerName(name);
+        const owner = seen.get(folded);
         if (owner !== undefined) expect(owner).toBe(p.key);
-        seen.set(name, p.key);
+        seen.set(folded, p.key);
       }
     }
   });

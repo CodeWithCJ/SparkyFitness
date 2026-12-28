@@ -1,3 +1,4 @@
+import type { RecipeStep } from '@workspace/shared';
 // 'food' (default, omitted by legacy servers) or 'meal' when this ingredient
 // links a reusable sub-meal instead of a food. See MEAL_COMPOSITION_PLAN.md.
 export type MealComponentType = 'food' | 'meal';
@@ -41,11 +42,14 @@ export interface MealFood {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
 }
 
 export interface MealFoodPayload {
+  /** Only for logged meal edits. Null marks an ingredient added in the editor. */
+  food_entry_id?: string | null;
   item_type?: MealComponentType;
   food_id?: string;
   child_meal_id?: string;
@@ -73,6 +77,7 @@ export interface MealFoodPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: string;
   custom_nutrients?: Record<string, string | number>;
   serving_size?: number;
@@ -87,6 +92,11 @@ export interface CreateMealPayload {
   serving_size?: number;
   serving_unit?: string;
   total_servings?: number;
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods: MealFoodPayload[];
 }
 
@@ -98,6 +108,11 @@ export interface UpdateMealPayload {
   serving_size?: number;
   serving_unit?: string;
   total_servings?: number;
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods?: MealFoodPayload[];
 }
 
@@ -133,5 +148,11 @@ export interface Meal {
   favorited_at?: string;
   // Ordered image paths; index 0 is the thumbnail. See FoodItem.images.
   images?: string[] | null;
+  // Recipe detail (the recipe book). Optional: servers before it omit them.
+  prep_minutes?: number | null;
+  cook_minutes?: number | null;
+  source_url?: string | null;
+  tags?: string[];
+  recipe_steps?: RecipeStep[];
   foods: MealFood[];
 }

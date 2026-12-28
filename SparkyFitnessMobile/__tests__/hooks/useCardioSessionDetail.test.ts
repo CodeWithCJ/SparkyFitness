@@ -122,6 +122,24 @@ describe('useCardioSessionDetail', () => {
     await waitFor(() => expect(result.current.distanceSeries).toHaveLength(2));
   });
 
+  test('an indoor track gives heart rate and readings but no route', async () => {
+    mockGps.mockResolvedValue(
+      gpsRow([
+        { t: '2026-09-20T12:00:00Z', hr: 120, dist: 0 },
+        { t: '2026-09-20T12:01:00Z', hr: 130, dist: 150 },
+      ])
+    );
+    const { result } = renderHook(
+      () => useCardioSessionDetail('run-1', '2026-09-20'),
+      { wrapper: createQueryWrapper(queryClient) }
+    );
+    await waitFor(() => expect(result.current.heartRate).toHaveLength(2));
+    expect(result.current.route).toHaveLength(0);
+    expect(result.current.track).toHaveLength(2);
+    expect(mockSamples).not.toHaveBeenCalled();
+    expect(mockSeries).not.toHaveBeenCalled();
+  });
+
   test('a session with a route does not ask for a series', async () => {
     mockGps.mockResolvedValue(
       gpsRow([

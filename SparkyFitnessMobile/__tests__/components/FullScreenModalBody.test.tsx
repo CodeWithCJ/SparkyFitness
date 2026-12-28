@@ -29,7 +29,7 @@ const renderBody = (top: number, bottom: number) =>
  * the styled View, so the body is not the immediate parent.
  */
 const bodyPadding = (
-  side: 'paddingTop' | 'paddingBottom'
+  side: 'paddingTop' | 'paddingBottom' | 'paddingLeft' | 'paddingRight'
 ): number | undefined => {
   let node = screen.getByTestId('content').parent;
   while (node) {
@@ -69,6 +69,24 @@ describe('FullScreenModalBody', () => {
     renderBody(0, 8);
 
     expect(bodyPadding('paddingBottom')).toBe(16);
+  });
+
+  test('keeps clear of a side cutout in landscape', () => {
+    render(
+      <SafeAreaProvider
+        initialMetrics={{
+          insets: { top: 0, bottom: 0, left: 59, right: 34 },
+          frame,
+        }}
+      >
+        <FullScreenModalBody>
+          <View testID="content" />
+        </FullScreenModalBody>
+      </SafeAreaProvider>
+    );
+
+    expect(bodyPadding('paddingLeft')).toBe(59);
+    expect(bodyPadding('paddingRight')).toBe(34);
   });
 
   test('renders whatever content it is given', () => {

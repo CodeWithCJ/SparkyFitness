@@ -9,6 +9,8 @@ import {
   AccordionTrigger,
 } from '@/components/ui/accordion';
 import { toast } from '@/hooks/use-toast';
+import { MFA_REQUIRED_FOR_ADMIN_CODE } from '@workspace/shared';
+import { getErrorMessage } from '@/utils/api';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -74,18 +76,27 @@ const AuthenticationSettings: React.FC = () => {
               ),
         });
       },
-      onError: () => {
+      onError: (error) => {
+        // The server says why it will not turn "Enforce MFA" on yet (the admin
+        // has no second factor of their own), which a generic line would hide.
+        const reason =
+          (error as { code?: unknown } | null)?.code ===
+          MFA_REQUIRED_FOR_ADMIN_CODE
+            ? getErrorMessage(error)
+            : null;
         toast({
           title: t('admin.authenticationSettings.error', 'Error'),
-          description: isVersionCheck
-            ? t(
-                'admin.authenticationSettings.failedToSaveVersionCheck',
-                'Failed to save the release check setting.'
-              )
-            : t(
-                'admin.authenticationSettings.failedToSaveLoginSettings',
-                'Failed to save login settings.'
-              ),
+          description:
+            reason ??
+            (isVersionCheck
+              ? t(
+                  'admin.authenticationSettings.failedToSaveVersionCheck',
+                  'Failed to save the release check setting.'
+                )
+              : t(
+                  'admin.authenticationSettings.failedToSaveLoginSettings',
+                  'Failed to save login settings.'
+                )),
           variant: 'destructive',
         });
       },
@@ -368,7 +379,7 @@ const AuthenticationSettings: React.FC = () => {
                   <p className="text-sm text-muted-foreground">
                     {t(
                       'admin.authenticationSettings.mcpOAuthRedirectAllowlistDescription',
-                      'Enter one exact URI or loopback pattern per line. Use http://localhost:*, http://127.0.0.1:*, or http://[::1]:* to allow desktop clients on any local callback port.'
+                      'Enter one exact URI or pattern per line. Use http://localhost:*, http://127.0.0.1:*, or http://[::1]:* to allow desktop clients on any local callback port. An HTTPS URI ending in /* allows any path below it on that host, as Gemini needs (https://oauth-redirect.googleusercontent.com/r/*).'
                     )}
                   </p>
                   <Button

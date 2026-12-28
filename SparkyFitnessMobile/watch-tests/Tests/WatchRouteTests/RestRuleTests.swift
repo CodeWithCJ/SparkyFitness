@@ -3,12 +3,28 @@ import XCTest
 
 final class RestRuleTests: XCTestCase {
     private func step(
-        _ entry: String, set: Int, own: Int?, before: Int = 0, run: Int? = nil, drop: Bool = false
+        _ entry: String, set: Int, own: Int?, before: Int = 0, run: Int? = nil, drop: Bool = false,
+        pair: String? = nil
     ) -> RestStepFacts {
         RestStepFacts(
             exerciseEntryId: entry, supersetRun: run, setNumber: set, isDrop: drop,
-            ownRestSeconds: own, restBeforeSeconds: before
+            ownRestSeconds: own, restBeforeSeconds: before,
+            setId: "\(entry)-\(set)", sideSwitchSetId: pair
         )
+    }
+
+    func testNoRestWhenTheNextSetIsTheOtherSideOfThePair() {
+        let left = step("a", set: 1, own: 90, pair: "a-2")
+        let right = step("a", set: 2, own: 90)
+        XCTAssertEqual(RestRule.restAfter(completed: left, next: right), 0)
+    }
+
+    func testKeepsTheRestWhenThePartnerIsAlreadyLogged() {
+        // Left, right, left, right with the right side logged first: after the
+        // first left the watch moves on to the second left.
+        let left = step("a", set: 1, own: 90, pair: "a-2")
+        let nextLeft = step("a", set: 3, own: 90, pair: "a-4")
+        XCTAssertEqual(RestRule.restAfter(completed: left, next: nextLeft), 90)
     }
 
     func testPlainSetUsesItsOwnRest() {

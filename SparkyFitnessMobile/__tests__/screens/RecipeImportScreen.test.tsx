@@ -390,13 +390,15 @@ it('debounces a typed recipe name instead of searching each keystroke', async ()
   fireEvent.press(await view.findByText('Private Mealie'));
   await waitFor(() => expect(browseRecipes).toHaveBeenCalledTimes(1));
   for (const value of ['c', 'ch', 'chi', 'chic', 'chick', 'chicke', 'chicken'])
-    fireEvent.changeText(
-      view.getByPlaceholderText('Search Mealie recipes'),
-      value
-    );
+    fireEvent.changeText(view.getByPlaceholderText('Search recipes'), value);
   expect(browseRecipes).toHaveBeenCalledTimes(1);
   await waitFor(() =>
-    expect(browseRecipes).toHaveBeenLastCalledWith('provider', 'chicken', 1)
+    expect(browseRecipes).toHaveBeenLastCalledWith(
+      'provider',
+      'chicken',
+      1,
+      'mealie'
+    )
   );
   expect(browseRecipes).toHaveBeenCalledTimes(2);
 });

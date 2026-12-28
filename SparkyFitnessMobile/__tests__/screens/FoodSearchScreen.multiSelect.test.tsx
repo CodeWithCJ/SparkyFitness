@@ -6,6 +6,9 @@ jest.mock('@tanstack/react-query', () => ({
     '@tanstack/react-query'
   ),
   useQueryClient: () => mockIdentityClient,
+  // A row reads its other units through useQuery; this suite is about the
+  // screen, so it answers with no units rather than needing a provider.
+  useQuery: jest.fn(() => ({ data: undefined })),
 }));
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   ...jest.requireActual<typeof import('../../src/hooks/useRecipeImport')>(

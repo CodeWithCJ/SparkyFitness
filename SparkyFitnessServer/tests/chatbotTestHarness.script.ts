@@ -4,6 +4,14 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import pg from 'pg';
 
+interface ExecutedTool {
+  name: string;
+  args?: Record<string, unknown>;
+}
+
+const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
 // ============================================================================
 // 1. CI / VITEST GUARD
 // ============================================================================
@@ -43,7 +51,7 @@ interface TestTurn {
   prompt: string;
   expectedTool: string;
   expectedAction?: string;
-  validateArgs?: (args: Record<string, any>) => boolean;
+  validateArgs?: (args: Record<string, unknown>) => boolean;
 }
 
 interface TestScenario {
@@ -62,8 +70,7 @@ const SCENARIOS: TestScenario[] = [
     turns: [
       {
         prompt: 'Search for "apple" in my food list.',
-        expectedTool: 'sparky_manage_food',
-        expectedAction: 'search_food',
+        expectedTool: 'sparky_search_foods',
       },
       {
         prompt:
@@ -78,13 +85,11 @@ const SCENARIOS: TestScenario[] = [
       },
       {
         prompt: 'Show me my food diary for today.',
-        expectedTool: 'sparky_manage_food',
-        expectedAction: 'list_diary',
+        expectedTool: 'sparky_get_food_diary',
       },
       {
         prompt: 'Show my nutrition summary for today.',
-        expectedTool: 'sparky_manage_food',
-        expectedAction: 'get_nutritional_summary',
+        expectedTool: 'sparky_get_nutrition_summary',
       },
     ],
   },
@@ -175,8 +180,7 @@ const SCENARIOS: TestScenario[] = [
       },
       {
         prompt: 'Show my goal snapshot.',
-        expectedTool: 'sparky_manage_goals',
-        expectedAction: 'get_goals',
+        expectedTool: 'sparky_get_goal_snapshot',
       },
       {
         prompt: 'Show my goal changes timeline.',
@@ -330,64 +334,29 @@ async function runChatbotScenario(
 
       const data = await response.json();
       const content = data.content || '';
-      const executedTools = data.executedTools || [];
+      const executedTools: ExecutedTool[] = data.executedTools || [];
 
       console.log(`   ⏱️  Latency: ${latency}ms`);
       console.log(`   🤖 Sparky: "${content.trim()}"`);
 
       if (executedTools.length > 0) {
         console.log(`   🛠️  Tools called by model:`);
-        executedTools.forEach((t: any) => {
+        executedTools.forEach((t) => {
           console.log(`      - ${t.name}(${JSON.stringify(t.args)})`);
         });
       }
 
       // Verify tool execution
-      let foundTool = executedTools.find(
-        (t: any) => t.name === turn.expectedTool
-      );
+      let foundTool = executedTools.find((t) => t.name === turn.expectedTool);
       let isAlternative = false;
 
       // Handle valid alternative dedicated tools
       if (!foundTool) {
-        if (turn.expectedTool === 'sparky_manage_food') {
-          if (turn.expectedAction === 'search_food') {
-            foundTool = executedTools.find(
-              (t: any) => t.name === 'sparky_search_foods'
-            );
-            if (foundTool) isAlternative = true;
-          } else if (turn.expectedAction === 'list_diary') {
-            foundTool = executedTools.find(
-              (t: any) => t.name === 'sparky_get_food_diary'
-            );
-            if (foundTool) isAlternative = true;
-          } else if (turn.expectedAction === 'get_nutritional_summary') {
-            foundTool = executedTools.find(
-              (t: any) =>
-                t.name === 'sparky_get_nutrition_summary' ||
-                t.name === 'sparky_get_daily_report'
-            );
-            if (foundTool) isAlternative = true;
-          } else if (turn.expectedAction === 'get_water_history') {
-            foundTool = executedTools.find(
-              (t: any) => t.name === 'sparky_get_water_history'
-            );
-            if (foundTool) isAlternative = true;
-          }
-        } else if (turn.expectedTool === 'sparky_manage_goals') {
-          if (turn.expectedAction === 'get_goals') {
-            foundTool = executedTools.find(
-              (t: any) => t.name === 'sparky_get_goal_snapshot'
-            );
-            if (foundTool) isAlternative = true;
-          }
-        } else if (turn.expectedTool === 'sparky_manage_checkin') {
-          if (turn.expectedAction === 'get_biometrics_history') {
-            foundTool = executedTools.find(
-              (t: any) => t.name === 'sparky_get_biometrics_history'
-            );
-            if (foundTool) isAlternative = true;
-          }
+        if (turn.expectedTool === 'sparky_get_nutrition_summary') {
+          foundTool = executedTools.find(
+            (t) => t.name === 'sparky_get_daily_report'
+          );
+          if (foundTool) isAlternative = true;
         }
       }
 
@@ -467,28 +436,15 @@ async function runChatbotScenario(
           console.log(`   ⚠️  WARNING: Executed with parameters mismatch.`);
         }
       } else {
-        // Conversational fallback checks (some prompts invite model clarification)
-        const isSetGoalsDateClarification =
-          turn.expectedTool === 'sparky_manage_goals' &&
-          turn.expectedAction === 'get_goals' &&
-          content.toLowerCase().includes('date');
-
-        if (isSetGoalsDateClarification) {
+        console.log(
+          `   ❌ FAILURE: Expected tool "${turn.expectedTool}" was NOT called.`
+        );
+        if (executedTools.length > 0) {
           console.log(
-            `   ✅ SUCCESS: Conversational clarification (requested date/clarifying details).`
+            `      Model instead executed: ${executedTools.map((t) => `${t.name}(action: ${t.args?.action || 'none'})`).join(', ')}`
           );
-          successCount++;
         } else {
-          console.log(
-            `   ❌ FAILURE: Expected tool "${turn.expectedTool}" was NOT called.`
-          );
-          if (executedTools.length > 0) {
-            console.log(
-              `      Model instead executed: ${executedTools.map((t: any) => `${t.name}(action: ${t.args?.action || 'none'})`).join(', ')}`
-            );
-          } else {
-            console.log(`      Model did not execute any tools.`);
-          }
+          console.log(`      Model did not execute any tools.`);
         }
       }
 
@@ -505,8 +461,8 @@ async function runChatbotScenario(
         historyContent = "I've recorded that for you!";
       }
       historyMessages.push({ role: 'assistant', content: historyContent });
-    } catch (e: any) {
-      console.log(`   💥 Exception during turn execution: ${e.message}`);
+    } catch (e) {
+      console.log(`   💥 Exception during turn execution: ${messageOf(e)}`);
     }
   }
 
@@ -538,10 +494,8 @@ async function runMcpScenario(apiKey: string) {
       arguments: {},
     },
     {
-      name: 'sparky_manage_food',
-      arguments: {
-        action: 'get_nutritional_summary',
-      },
+      name: 'sparky_get_nutrition_summary',
+      arguments: {},
     },
   ];
 
@@ -588,6 +542,10 @@ async function runMcpScenario(apiKey: string) {
 
       if (data.error) {
         console.log(`   ❌ JSON-RPC Error: ${JSON.stringify(data.error)}`);
+      } else if (data.result?.isError) {
+        console.log(
+          `   ❌ Tool error: ${JSON.stringify(data.result.content?.[0]?.text || '')}`
+        );
       } else if (data.result && data.result.content) {
         console.log(`   ✅ SUCCESS: Received content from MCP:`);
         console.log(
@@ -599,8 +557,8 @@ async function runMcpScenario(apiKey: string) {
           `   ❌ FAILURE: Unknown result shape returned: ${JSON.stringify(data)}`
         );
       }
-    } catch (e: any) {
-      console.log(`   💥 Exception during MCP call: ${e.message}`);
+    } catch (e) {
+      console.log(`   💥 Exception during MCP call: ${messageOf(e)}`);
     }
   }
 
@@ -651,7 +609,10 @@ async function main() {
     '========================================================================\n'
   );
 
-  let resolvedCreds: any = null;
+  let exitStatus = 0;
+  let resolvedCreds: Awaited<
+    ReturnType<typeof resolveCredentialsAndCreateKey>
+  > | null = null;
 
   try {
     resolvedCreds = await resolveCredentialsAndCreateKey();
@@ -712,6 +673,7 @@ async function main() {
     let totalSuccess = 0;
     let totalCalls = 0;
 
+    if (results.some((r) => r.successCount < r.total)) exitStatus = 1;
     for (const r of results) {
       const pct = `${r.rate}%`;
       console.log(
@@ -735,8 +697,12 @@ async function main() {
         `${totalRate}%`
     );
     console.log('='.repeat(80) + '\n');
-  } catch (error: any) {
-    console.error('\n💥 Critical Error running test harness:', error.message);
+  } catch (error) {
+    exitStatus = 1;
+    console.error(
+      '\n💥 Critical Error running test harness:',
+      messageOf(error)
+    );
     console.error(
       'Make sure your local SparkyFitness backend server (port 3010) and frontend server (port 8080) are running.'
     );
@@ -759,14 +725,15 @@ async function main() {
         ]);
         await pool.end();
         console.log('🗑️ Temporary API key successfully deleted.');
-      } catch (err: any) {
+      } catch (err) {
+        exitStatus = 1;
         console.error(
           '⚠️ Failed to delete temporary API key during cleanup:',
-          err.message
+          messageOf(err)
         );
       }
     }
-    process.exit(0);
+    process.exit(exitStatus);
   }
 }
 

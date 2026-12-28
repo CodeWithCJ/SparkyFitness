@@ -1,3 +1,4 @@
+import { supersededSetsSql } from '../utils/exerciseLoadSql.js';
 import type { WorkoutFeedbackDifficulty } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 
@@ -202,6 +203,48 @@ export async function getAdaptiveSuggestionsSetting(
   }
 }
 
+export async function getVariationSuggestionsSetting(
+  userId: string,
+  authenticatedUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    const result = await client.query(
+      'SELECT variation_suggestions_enabled FROM user_preferences WHERE user_id = $1',
+      [userId]
+    );
+    const row = result.rows[0] as
+      { variation_suggestions_enabled: boolean } | undefined;
+    // No preferences row yet means the column default: on.
+    return row?.variation_suggestions_enabled ?? true;
+  } finally {
+    client.release();
+  }
+}
+
+export async function setVariationSuggestionsSetting(
+  userId: string,
+  enabled: boolean
+): Promise<boolean> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `INSERT INTO user_preferences (
+         user_id, variation_suggestions_enabled, created_at, updated_at
+       ) VALUES ($1, $2, now(), now())
+       ON CONFLICT (user_id) DO UPDATE SET
+         variation_suggestions_enabled = EXCLUDED.variation_suggestions_enabled,
+         updated_at = now()
+       RETURNING variation_suggestions_enabled`,
+      [userId, enabled]
+    );
+    return (result.rows[0] as { variation_suggestions_enabled: boolean })
+      .variation_suggestions_enabled;
+  } finally {
+    client.release();
+  }
+}
+
 export async function setAdaptiveSuggestionsSetting(
   userId: string,
   enabled: boolean
@@ -273,6 +316,7 @@ export async function getRecentPerformancesWithFeedback(
             AND ee.entry_date >= $3::date
             AND ee.entry_date <= $4::date
             AND ($6::uuid IS NULL OR ee.exercise_preset_entry_id IS DISTINCT FROM $6::uuid)
+            AND NOT ${supersededSetsSql('ee')}
        )
        SELECT r.exercise_id,
               r.id AS exercise_entry_id,
@@ -366,8 +410,8 @@ export async function getExerciseEntrySessionId(
   const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
-      'SELECT exercise_preset_entry_id FROM exercise_entries WHERE id = $1',
-      [exerciseEntryId]
+      'SELECT exercise_preset_entry_id FROM exercise_entries WHERE id = $1 AND user_id = $2',
+      [exerciseEntryId, userId]
     );
     const row = result.rows[0] as
       { exercise_preset_entry_id: string | null } | undefined;

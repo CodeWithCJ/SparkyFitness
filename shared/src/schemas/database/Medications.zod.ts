@@ -62,7 +62,22 @@ const medicationsFieldsSchema = z.object({
   nutrients: medicationNutrientsSchema,
   notes: z.string().nullable(),
   source: z.string(),
+  /**
+   * Provider-stable record id for an imported medication (Apple Health's
+   * medication concept identifier). NULL for a row made in Sparky.
+   */
+  source_id: z.string().nullable(),
   custom_fields: z.unknown(),
+  stock_quantity: z.number().nullable(),
+  stock_counted_at: z.date().nullable(),
+  stock_units_per_dose: z.number().nullable(),
+  low_stock_threshold: z.number().nullable(),
+  low_stock_days: z.number().int().nullable(),
+  /** Client-minted key of the last refill applied, so a repeat adds nothing. */
+  // Not selected with the medication: only the refill itself reads it.
+  refill_ids: z.array(z.string().uuid()).optional(),
+  // Not selected with the medication: read only when a dose is logged.
+  strength_changed_at: z.date().optional(),
   created_at: z.date(),
   updated_at: z.date(),
 });

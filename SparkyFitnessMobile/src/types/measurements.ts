@@ -59,6 +59,10 @@ export interface WaterContainer {
   /** Amount of the linked food one press logs, in the linked variant's unit. */
   linked_quantity?: number;
   linked_meal_type_name?: string | null;
+  /** Saved meal one press logs (#2898); never set with linked_food_id. */
+  linked_meal_id?: string | null;
+  linked_meal_name?: string | null;
+  linked_meal_serving_unit?: string | null;
   is_quick_add?: boolean;
   sort_order?: number;
 }

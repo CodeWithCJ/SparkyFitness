@@ -18,6 +18,9 @@ import {
   YAxis,
 } from 'recharts';
 import { SleepDebtData } from '@workspace/shared';
+import { sleepChartTooltipProps } from './sleepChartTooltip';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface SleepDebtHistoryProps {
   data: SleepDebtData;
@@ -63,18 +66,18 @@ const TrendIcon: React.FC<{ direction: string }> = ({ direction }) => {
 const SleepDebtHistory: React.FC<SleepDebtHistoryProps> = ({ data }) => {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
-  const { formatDateInUserTimezone, dateFormat } = usePreferences();
+  const { formatDateInUserTimezone } = usePreferences();
   const isDark = resolvedTheme === 'dark';
 
   const chartData = useMemo(() => {
     return [...data.last14Days].reverse().map((day) => ({
-      date: formatDateInUserTimezone(day.date, dateFormat),
+      date: day.date,
       deviation: Math.max(0, day.deviation),
       surplus: Math.min(0, day.deviation),
       tst: day.tst,
       rawDeviation: day.deviation,
     }));
-  }, [data.last14Days, formatDateInUserTimezone, dateFormat]);
+  }, [data.last14Days]);
 
   return (
     <Card>
@@ -98,8 +101,13 @@ const SleepDebtHistory: React.FC<SleepDebtHistoryProps> = ({ data }) => {
               stroke={isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}
               vertical={false}
             />
+            <YearBoundaryLines
+              points={dateAxisPoints(chartData.map((d) => d.date))}
+              mode="point"
+            />
             <XAxis
               dataKey="date"
+              tickFormatter={(date) => formatDateInUserTimezone(date, 'MMM dd')}
               stroke={isDark ? '#888' : '#666'}
               fontSize={10}
               interval={1}
@@ -110,12 +118,10 @@ const SleepDebtHistory: React.FC<SleepDebtHistoryProps> = ({ data }) => {
               tickFormatter={(v: number) => formatSecondsToHHMM(v * 3600)}
             />
             <Tooltip
-              contentStyle={{
-                backgroundColor: isDark ? '#1e1e1e' : '#fff',
-                border: `1px solid ${isDark ? '#333' : '#ddd'}`,
-                borderRadius: '8px',
-                fontSize: '12px',
-              }}
+              {...sleepChartTooltipProps(isDark)}
+              labelFormatter={(date) =>
+                formatDateInUserTimezone(String(date), 'MMM dd, yyyy')
+              }
               formatter={(
                 value:
                   string | number | ReadonlyArray<string | number> | undefined,

@@ -31,6 +31,11 @@ export function isInsideWorkScope(): boolean {
   return abortScopeStorage.getStore() !== undefined;
 }
 
+/** Returns the active abort signal for the surrounding work, if any. */
+export function getWorkAbortSignal(): AbortSignal | undefined {
+  return abortScopeStorage.getStore();
+}
+
 /**
  * Runs `work` so that `onActivity` is called each time it, however deep, gets
  * a database connection or runs a query. A stalled sync is told apart from a

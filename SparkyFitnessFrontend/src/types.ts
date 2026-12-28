@@ -6,10 +6,16 @@ export interface StressDataPoint {
 export interface SleepStageEvent {
   id: string;
   entry_id: string;
-  stage_type: 'awake' | 'rem' | 'light' | 'deep';
+  // `asleep`: asleep, stage unspecified (#4126).
+  stage_type: 'awake' | 'rem' | 'light' | 'deep' | 'asleep';
   start_time: string;
   end_time: string;
   duration_in_seconds: number;
+}
+
+export interface RestlessSegment {
+  t: string;
+  end: string;
 }
 
 export interface SleepEntry {
@@ -20,7 +26,10 @@ export interface SleepEntry {
   wake_time: string;
   duration_in_seconds: number;
   time_asleep_in_seconds: number | null;
+  /** What the device reported; null when it gave no score. */
   sleep_score: number | null;
+  /** Sparky's own score, worked out the same way for every source. */
+  sparky_sleep_score?: number | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -43,6 +52,8 @@ export interface SleepEntry {
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
   stage_events?: SleepStageEvent[];
+  /** Restless spans (Google Health); they overlap the stages. */
+  restless_segments?: RestlessSegment[] | null;
 }
 
 export interface SleepStageSummary {
@@ -84,6 +95,8 @@ export interface CombinedSleepData {
 export interface SleepChartData {
   date: string;
   segments: SleepStageEvent[];
+  /** Drawn in their own row, never counted as a stage. */
+  restless?: RestlessSegment[];
   record_timezone?: string | null;
   record_utc_offset_minutes?: number | null;
 }
@@ -93,4 +106,5 @@ export const SLEEP_STAGE_COLORS = {
   rem: '#C084FC', // purple-400
   light: '#60A5FA', // blue-400
   deep: '#4ADE80', // green-400
+  asleep: '#94A3B8', // slate-400: asleep, stage unspecified (#4126)
 };

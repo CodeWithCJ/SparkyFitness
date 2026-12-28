@@ -1,0 +1,24 @@
+{
+  "email": {
+    "passwordReset": {
+      "subject": "Đặt lại mật khẩu SparkyFitness",
+      "intro": "Bạn đã yêu cầu đặt lại mật khẩu cho tài khoản SparkyFitness của mình.",
+      "actionPrompt": "Nhấp vào liên kết sau để đặt lại mật khẩu:",
+      "expiry": "Liên kết này sẽ hết hạn sau {{expiresInHours}} giờ.",
+      "ignoreNotice": "Nếu bạn không yêu cầu đặt lại mật khẩu, hãy bỏ qua email này."
+    },
+    "mfaCode": {
+      "subject": "Mã xác thực đa yếu tố của SparkyFitness",
+      "intro": "Mã xác thực đa yếu tố của bạn là:",
+      "expiry": "Mã này có hiệu lực trong {{expiresInMinutes}} phút.",
+      "ignoreNotice": "Nếu bạn không yêu cầu mã này, hãy bỏ qua email này."
+    },
+    "magicLink": {
+      "subject": "Liên kết đăng nhập SparkyFitness",
+      "intro": "Bạn đã yêu cầu đăng nhập vào tài khoản SparkyFitness mà không dùng mật khẩu.",
+      "actionPrompt": "Nhấp vào liên kết sau để đăng nhập:",
+      "expiry": "Liên kết này sẽ hết hạn sau {{expiresInMinutes}} phút và chỉ dùng được một lần.",
+      "ignoreNotice": "Nếu bạn không gửi yêu cầu này, hãy bỏ qua email này."
+    }
+  }
+}

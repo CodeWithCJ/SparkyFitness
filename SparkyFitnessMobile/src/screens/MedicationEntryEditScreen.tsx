@@ -21,6 +21,8 @@ import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import type { RootStackScreenProps } from '../types/navigation';
 import { getDeviceTimezone } from '../utils/dateUtils';
 import { editedTakenAt, entryTimeOfDay } from '../utils/medicationAdherence';
@@ -52,7 +54,9 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
-  const timezone = getDeviceTimezone();
+  // Pinned at open: the time shown in the form and the zone it is saved in
+  // must stay a pair, or a zone change mid-edit would shift the saved instant.
+  const [timezone] = useState(getDeviceTimezone);
   const timeSheetRef = useRef<TimeSheetRef>(null);
 
   const updateEntry = useUpdateMedicationEntry();
@@ -72,13 +76,16 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
     const takenAt = editedTakenAt(entryDay, timeOfDay, timezone);
     const trimmedNotes = notes.trim() || null;
 
+    const queuedBefore = queuedCount();
     const onSuccess = () => {
-      Toast.show({
-        type: 'success',
-        text1: t('medications.entryEdit.saved', {
-          defaultValue: 'Dose updated',
-        }),
-      });
+      if (!toastIfKeptOnPhone(queuedBefore, t)) {
+        Toast.show({
+          type: 'success',
+          text1: t('medications.entryEdit.saved', {
+            defaultValue: 'Dose updated',
+          }),
+        });
+      }
       navigation.goBack();
     };
     const onError = (error: Error) => {
@@ -107,7 +114,7 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
         notes: trimmedNotes,
         ...(canEditStatus ? { status } : {}),
       };
-      updateEntry.mutate({ id: entry.id, body }, { onSuccess, onError });
+      updateEntry.mutate({ id: entry.id, body, entry }, { onSuccess, onError });
     }
   }, [
     isSaving,
@@ -174,10 +181,7 @@ const MedicationEntryEditScreen: React.FC<MedicationEntryEditScreenProps> = ({
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <KeyboardAwareScrollView
         contentContainerStyle={{

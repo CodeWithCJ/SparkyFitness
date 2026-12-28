@@ -1,4 +1,7 @@
+import type { Meal, MealFood } from '../../src/types/meals';
 import {
+  buildLinkedMealIngredientDraft,
+  linkedMealEditQuantity,
   buildMealIngredientDraft,
   buildMealIngredientDraftFromSavedFood,
 } from '../../src/utils/mealBuilderDraft';
@@ -57,6 +60,7 @@ describe('mealBuilderDraft', () => {
       cholesterol: 12,
       vitamin_a: 30,
       vitamin_c: 4,
+      added_sugars: null,
     });
   });
 
@@ -116,6 +120,7 @@ describe('mealBuilderDraft', () => {
       cholesterol: 0,
       vitamin_a: 4,
       vitamin_c: 10,
+      added_sugars: null,
     });
   });
 
@@ -139,5 +144,91 @@ describe('mealBuilderDraft', () => {
         40
       )
     ).toThrow('Server did not return a variant ID for the saved food');
+  });
+});
+
+describe('linked meal ingredients', () => {
+  const food = (overrides: Partial<MealFood>): MealFood => ({
+    id: 'f',
+    food_id: 'food',
+    variant_id: 'v',
+    quantity: 1,
+    unit: 'g',
+    food_name: 'Basil',
+    brand: null,
+    serving_size: 1,
+    serving_unit: 'g',
+    calories: 0,
+    protein: 0,
+    carbs: 0,
+    fat: 0,
+    ...overrides,
+  });
+  const meal = (overrides: Partial<Meal>): Meal => ({
+    id: 'meal-pesto',
+    user_id: 'u',
+    name: 'Basil Pesto',
+    description: null,
+    notes: null,
+    is_public: false,
+    serving_size: 1,
+    serving_unit: 'serving',
+    total_servings: 4,
+    created_at: '',
+    updated_at: '',
+    foods: [
+      food({
+        calories: 400,
+        protein: 8,
+        carbs: 4,
+        fat: 40,
+        serving_size: 100,
+        quantity: 100,
+      }),
+    ],
+    ...overrides,
+  });
+
+  it('links a serving meal as the whole recipe so 2 of 4 servings is half', () => {
+    const draft = buildLinkedMealIngredientDraft(meal({}), 2);
+    expect(draft).toMatchObject({
+      item_type: 'meal',
+      child_meal_id: 'meal-pesto',
+      food_name: 'Basil Pesto',
+      quantity: 2,
+      unit: 'serving',
+      serving_size: 4,
+      serving_unit: 'serving',
+      calories: 400,
+    });
+    expect(draft.food_id).toBeUndefined();
+    expect(draft.variant_id).toBeUndefined();
+    // The usual scale math gives the picked share: 2 / 4 of 400.
+    expect((draft.calories * draft.quantity) / draft.serving_size).toBe(200);
+  });
+
+  it('links a gram meal in its own unit (150 g of a 400 g batch)', () => {
+    const draft = buildLinkedMealIngredientDraft(
+      meal({ serving_size: 100, serving_unit: 'g', total_servings: 4 }),
+      150
+    );
+    expect(draft.unit).toBe('g');
+    expect(draft.serving_size).toBe(400);
+    expect((draft.calories * draft.quantity) / draft.serving_size).toBe(150);
+  });
+
+  it('converts an old servings row to the meal unit when editing', () => {
+    expect(
+      linkedMealEditQuantity(
+        { quantity: 2, unit: 'serving' },
+        { serving_size: 100, serving_unit: 'g' }
+      )
+    ).toBe(200);
+    expect(
+      linkedMealEditQuantity(
+        { quantity: 150, unit: 'g' },
+        { serving_size: 100, serving_unit: 'g' }
+      )
+    ).toBe(150);
   });
 });

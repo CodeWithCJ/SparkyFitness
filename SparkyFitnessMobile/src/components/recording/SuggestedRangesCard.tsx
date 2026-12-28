@@ -185,7 +185,7 @@ const SuggestedRangesCard: React.FC<SuggestedRangesCardProps> = ({
         accessibilityRole="button"
         onPress={onUse}
         activeOpacity={0.7}
-        className="self-start mt-3 bg-accent-primary rounded-lg px-4 py-2"
+        className="self-start mt-3 bg-accent-fill rounded-lg px-4 py-2"
       >
         <Text className="text-white font-semibold">
           {t('recordActivity.suggestedRanges.use', {

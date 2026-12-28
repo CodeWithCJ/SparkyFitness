@@ -44,6 +44,22 @@ describe('getCustomMeasurementsData - large dataset downsampling', () => {
     expect(params[4]).toBeGreaterThan(1000);
   });
 
+  it('selects each reading source so report charts can label it', async () => {
+    mockQuery.mockResolvedValueOnce({ rows: [] });
+
+    await reportRepository.getCustomMeasurementsData(
+      'user-1',
+      'cat-1',
+      '2026-01-01',
+      '2026-01-31'
+    );
+
+    const [sql] = mockQuery.mock.calls[0];
+    const [ranked, outer] = sql.split(/\)\s*SELECT/i);
+    expect(ranked).toMatch(/entry_timestamp,\s*source,/i);
+    expect(outer).toMatch(/entry_timestamp,\s*source\s+FROM ranked/i);
+  });
+
   it('returns the (already downsampled) rows unchanged', async () => {
     const rows = [
       {

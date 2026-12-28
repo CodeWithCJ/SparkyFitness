@@ -1,4 +1,8 @@
-import { MIN_BASELINE_NIGHTS } from '@workspace/shared';
+import {
+  MIN_BASELINE_NIGHTS,
+  median,
+  skinTemperatureReadings,
+} from '@workspace/shared';
 import type { SkinTemperatureRow } from '../services/api/skinTemperatureApi';
 import { addDays } from './dateUtils';
 
@@ -21,37 +25,6 @@ export interface NightSkinTemperature {
   source: SkinTemperatureSource;
 }
 
-interface Reading {
-  celsius: number | null;
-  deviation: number | null;
-  source: SkinTemperatureSource;
-}
-
-const sourceKey = (provider: string, site: string | undefined) =>
-  site ? `${provider}:${site}` : provider;
-
-/** The latest reading of each source (provider and site) in a day's row. */
-const readingsOf = (row: SkinTemperatureRow): Reading[] => {
-  const latest = new Map<SkinTemperatureSource, Reading>();
-  for (const sample of row.samples) {
-    const celsius = sample.celsius ?? sample.temperature_celsius ?? null;
-    const deviation = sample.deviation_celsius ?? null;
-    if (celsius == null && deviation == null) continue;
-    const source = sourceKey(row.source_provider, sample.site);
-    // Samples are in time order, so a later one replaces an earlier one.
-    latest.set(source, { celsius, deviation, source });
-  }
-  return [...latest.values()];
-};
-
-const median = (values: number[]): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid];
-};
-
 /**
  * Skin temperature for the night that ended on `wakeDay`, unrounded: callers
  * convert the unit first and round for display after.
@@ -70,7 +43,7 @@ export const nightSkinTemperature = (
 ): NightSkinTemperature | null => {
   const tonight = rows
     .filter((row) => row.entry_date === wakeDay)
-    .flatMap(readingsOf)
+    .flatMap(skinTemperatureReadings)
     .filter((reading) => source == null || reading.source === source);
   if (tonight.length === 0) return null;
 
@@ -86,7 +59,7 @@ export const nightSkinTemperature = (
       .filter(
         (row) => row.entry_date >= baselineStart && row.entry_date < wakeDay
       )
-      .flatMap(readingsOf)
+      .flatMap(skinTemperatureReadings)
       .filter((reading) => reading.source === best.source)
       .map((reading) => reading.celsius)
       .filter((value): value is number => value != null);

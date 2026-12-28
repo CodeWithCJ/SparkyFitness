@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { SERUM_CURVE_MIN_STEP_DAYS } from '@workspace/shared';
 import { optionalNullableNumber, optionalNullableInt } from './schema.utils.js';
 
 const customFields = z.record(z.string(), z.unknown()).nullable().optional();
@@ -44,10 +45,49 @@ export const MedicationNutrientsSchema = z
     caffeine_mg: nutrientValue.optional(),
     water_ml: nutrientValue.optional(),
     alcohol_g: nutrientValue.optional(),
+    added_sugars: nutrientValue.optional(),
     custom_nutrients: z.record(z.string(), nutrientValue).optional(),
   })
   .strict();
 export type MedicationNutrients = z.infer<typeof MedicationNutrientsSchema>;
+
+// --------------------------------------------------------------------------
+// Schedules
+// --------------------------------------------------------------------------
+/** An id the mobile app picked, so it can repeat a create (#4263). */
+const clientMintedId = z.string().uuid().optional();
+
+const ScheduleFieldsSchema = z
+  .object({
+    schedule_type_id: z.string().min(1, 'schedule_type_id is required'),
+    time_of_day: optionalNullableString, // 'HH:MM' or 'HH:MM:SS'
+    dose_amount: positiveDoseAmount,
+    days_of_week: z.array(z.number().int().min(0).max(6)).nullable().optional(),
+    interval_days: optionalNullableInt,
+    day_of_month: z.number().int().min(1).max(31).nullable().optional(),
+    cycle_on_days: optionalNullableInt,
+    cycle_off_days: optionalNullableInt,
+    with_meal: z
+      .enum(['before', 'with', 'after', 'away_from_meals'])
+      .nullable()
+      .optional(),
+    prn_reason: optionalNullableString,
+    prn_max_per_day: optionalNullableInt,
+    start_date: optionalDateString,
+    end_date: optionalDateString,
+    active: z.boolean().optional(),
+    source: z.string().optional(),
+    custom_fields: customFields,
+  })
+  .loose();
+export const CreateScheduleBodySchema = ScheduleFieldsSchema.extend({
+  id: clientMintedId,
+});
+export type CreateScheduleBody = z.infer<typeof CreateScheduleBodySchema>;
+
+// Update is a partial patch — every field optional, including schedule_type_id.
+export const UpdateScheduleBodySchema = ScheduleFieldsSchema.partial();
+export type UpdateScheduleBody = z.infer<typeof UpdateScheduleBodySchema>;
 
 // --------------------------------------------------------------------------
 // Medications
@@ -79,9 +119,15 @@ const MedicationFieldsSchema = z.object({
   notes: optionalNullableString,
   source: z.string().optional(),
   custom_fields: customFields,
+  schedules: z
+    .array(CreateScheduleBodySchema)
+    .max(20, 'At most 20 schedules may be created at once')
+    .optional(),
 });
 
-export const CreateMedicationBodySchema = MedicationFieldsSchema.loose();
+export const CreateMedicationBodySchema = MedicationFieldsSchema.extend({
+  id: clientMintedId,
+}).loose();
 export type CreateMedicationBody = z.infer<typeof CreateMedicationBodySchema>;
 
 // Update is a partial patch — every field optional, including name.
@@ -89,37 +135,28 @@ export const UpdateMedicationBodySchema =
   MedicationFieldsSchema.partial().loose();
 export type UpdateMedicationBody = z.infer<typeof UpdateMedicationBodySchema>;
 
-// --------------------------------------------------------------------------
-// Schedules
-// --------------------------------------------------------------------------
-export const CreateScheduleBodySchema = z
+// Stock (#4413). An omitted key is left as stored.
+const stockAmount = z.number().min(0).max(1_000_000);
+export const UpdateMedicationStockBodySchema = z
   .object({
-    schedule_type_id: z.string().min(1, 'schedule_type_id is required'),
-    time_of_day: optionalNullableString, // 'HH:MM' or 'HH:MM:SS'
-    dose_amount: positiveDoseAmount,
-    days_of_week: z.array(z.number().int().min(0).max(6)).nullable().optional(),
-    interval_days: optionalNullableInt,
-    day_of_month: z.number().int().min(1).max(31).nullable().optional(),
-    cycle_on_days: optionalNullableInt,
-    cycle_off_days: optionalNullableInt,
-    with_meal: z
-      .enum(['before', 'with', 'after', 'away_from_meals'])
-      .nullable()
-      .optional(),
-    prn_reason: optionalNullableString,
-    prn_max_per_day: optionalNullableInt,
-    start_date: optionalDateString,
-    end_date: optionalDateString,
-    active: z.boolean().optional(),
-    source: z.string().optional(),
-    custom_fields: customFields,
+    quantity: stockAmount.nullable().optional(),
+    add: stockAmount.positive().optional(),
+    units_per_dose: stockAmount.positive().nullable().optional(),
+    low_stock_threshold: stockAmount.nullable().optional(),
+    low_stock_days: z.number().int().min(0).max(365).nullable().optional(),
+    // When `quantity` was counted, for a count made with no connection.
+    counted_at: z.string().datetime({ offset: true }).optional(),
+    // Repeats of the same refill are added once.
+    refill_id: z.string().uuid().optional(),
   })
-  .loose();
-export type CreateScheduleBody = z.infer<typeof CreateScheduleBodySchema>;
-
-// Update is a partial patch — every field optional, including schedule_type_id.
-export const UpdateScheduleBodySchema = CreateScheduleBodySchema.partial();
-export type UpdateScheduleBody = z.infer<typeof UpdateScheduleBodySchema>;
+  .strict()
+  .refine((body) => body.add === undefined || body.quantity === undefined, {
+    message: 'Send either quantity or add, not both',
+    path: ['add'],
+  });
+export type UpdateMedicationStockBody = z.infer<
+  typeof UpdateMedicationStockBodySchema
+>;
 
 // --------------------------------------------------------------------------
 // Pens / vials
@@ -142,7 +179,9 @@ const PenFieldsSchema = z.object({
   source: z.string().optional(),
   custom_fields: customFields,
 });
-export const CreatePenBodySchema = PenFieldsSchema.loose();
+export const CreatePenBodySchema = PenFieldsSchema.extend({
+  id: clientMintedId,
+}).loose();
 export type CreatePenBody = z.infer<typeof CreatePenBodySchema>;
 export const UpdatePenBodySchema = PenFieldsSchema.partial().loose();
 export type UpdatePenBody = z.infer<typeof UpdatePenBodySchema>;
@@ -167,6 +206,8 @@ export const CreateInjectionBodySchema = z
     deduct_pen: z.boolean().optional(),
     source: z.string().optional(),
     custom_fields: customFields,
+    /** Replay key from the mobile offline queue. */
+    client_id: z.string().uuid().optional(),
   })
   .loose();
 export type CreateInjectionBody = z.infer<typeof CreateInjectionBodySchema>;
@@ -189,7 +230,7 @@ export type UpdateInjectionBody = z.infer<typeof UpdateInjectionBodySchema>;
 // --------------------------------------------------------------------------
 // Titration / taper steps
 // --------------------------------------------------------------------------
-export const CreateTitrationStepBodySchema = z
+const TitrationStepFieldsSchema = z
   .object({
     dose_mg: z.number(),
     dose_unit: z.string().optional(),
@@ -203,13 +244,16 @@ export const CreateTitrationStepBodySchema = z
     custom_fields: customFields,
   })
   .loose();
+export const CreateTitrationStepBodySchema = TitrationStepFieldsSchema.extend({
+  id: clientMintedId,
+});
 export type CreateTitrationStepBody = z.infer<
   typeof CreateTitrationStepBodySchema
 >;
 
 // Update is a partial patch — every field optional, including dose_mg.
 export const UpdateTitrationStepBodySchema =
-  CreateTitrationStepBodySchema.partial();
+  TitrationStepFieldsSchema.partial();
 export type UpdateTitrationStepBody = z.infer<
   typeof UpdateTitrationStepBodySchema
 >;
@@ -230,13 +274,29 @@ export const ListMedicationsQuerySchema = z
   .loose();
 export type ListMedicationsQuery = z.infer<typeof ListMedicationsQuerySchema>;
 
+const SERUM_CURVE_MAX_DAY = 36500;
+const serumCurveDay = z.coerce
+  .number()
+  .finite()
+  .min(-SERUM_CURVE_MAX_DAY)
+  .max(SERUM_CURVE_MAX_DAY);
+
 export const SerumCurveQuerySchema = z
   .object({
-    fromDay: z.coerce.number().optional(),
-    toDay: z.coerce.number().optional(),
-    stepDays: z.coerce.number().optional(),
+    fromDay: serumCurveDay.optional(),
+    toDay: serumCurveDay.optional(),
+    stepDays: z.coerce
+      .number()
+      .finite()
+      .min(SERUM_CURVE_MIN_STEP_DAYS)
+      .optional(),
   })
-  .loose();
+  .loose()
+  .refine(
+    (q) =>
+      q.fromDay === undefined || q.toDay === undefined || q.toDay >= q.fromDay,
+    { message: 'toDay must not be before fromDay', path: ['toDay'] }
+  );
 export type SerumCurveQuery = z.infer<typeof SerumCurveQuerySchema>;
 
 // --------------------------------------------------------------------------
@@ -256,6 +316,8 @@ export const CreateMedicationEntryBodySchema = z
     notes: optionalNullableString,
     source: z.string().optional(),
     custom_fields: customFields,
+    /** Replay key from the mobile offline queue. */
+    client_id: z.string().uuid().optional(),
   })
   .loose();
 export type CreateMedicationEntryBody = z.infer<
@@ -273,6 +335,18 @@ export const UpdateMedicationEntryBodySchema = z
     entry_date: optionalDateString,
     notes: optionalNullableString,
     custom_fields: customFields,
+    // The status/day/slot this caller observed before writing. The
+    // repository rechecks each in the UPDATE's WHERE, so a stale read (e.g.
+    // a batch that decided a slot was pending) can neither overwrite a
+    // decision recorded between the read and the commit, nor act on a row
+    // that has since moved to another day or slot. Optional: writers that
+    // did not read the row first omit them and keep the unconditional
+    // behaviour.
+    expected_status: z
+      .enum(['taken', 'skipped', 'snoozed', 'prn_taken'])
+      .optional(),
+    expected_entry_date: optionalDateString,
+    expected_schedule_id: z.string().uuid().nullable().optional(),
   })
   .loose();
 export type UpdateMedicationEntryBody = z.infer<

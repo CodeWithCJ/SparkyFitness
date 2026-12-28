@@ -58,7 +58,7 @@ it('lists a bounded saved-mapping page through the existing authenticated transp
   const result = await listRecipeMappings('provider /', 2);
   expect(result.items).toEqual([]);
   expect(apiCall).toHaveBeenCalledWith(
-    '/v2/recipe-imports/mealie/provider%20%2F/mappings',
+    '/v2/recipe-imports/provider%20%2F/mappings',
     expect.objectContaining({ params: { page: 2 } })
   );
 });
@@ -66,7 +66,7 @@ it('deletes only the encoded saved mapping without posting any nutrition or meal
   jest.mocked(apiCall).mockResolvedValue({ deleted: true });
   await forgetRecipeMapping('provider /', 'mapping /');
   expect(apiCall).toHaveBeenCalledWith(
-    '/v2/recipe-imports/mealie/provider%20%2F/mappings/mapping%20%2F',
+    '/v2/recipe-imports/provider%20%2F/mappings/mapping%20%2F',
     expect.objectContaining({ method: 'DELETE' })
   );
   expect(apiCall).toHaveBeenCalledTimes(1);

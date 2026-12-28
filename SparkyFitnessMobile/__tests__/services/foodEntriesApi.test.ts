@@ -1,8 +1,9 @@
 import {
   createFoodEntry,
   updateFoodEntry,
+  deleteDiaryEntries,
   deleteFoodEntry,
-  copyFoodEntries,
+  canCopyMealsAtomically,
   copyReviewedFoodEntriesFromUser,
   copySelectedFoodEntriesFromUser,
   copyReviewedFoodEntriesToUser,
@@ -12,6 +13,7 @@ import {
   calculateCarbs,
   calculateFat,
   calculateFiber,
+  fetchLastLoggedPortion,
 } from '../../src/services/api/foodEntriesApi';
 import type {
   CreateFoodEntryPayload,
@@ -479,6 +481,30 @@ describe('foodEntriesApi', () => {
     });
   });
 
+  it('posts the complete diary selection to the displayed server without a per-row fallback', async () => {
+    const server = { id: 'test', url: 'https://example.com', apiKey: 'key' };
+    const body = {
+      sourceDate: '2026-11-24',
+      foodEntryIds: ['oats'],
+      loggedMealIds: ['shake'],
+    };
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      text: async () => 'Not found',
+    });
+
+    await expect(deleteDiaryEntries(body, server)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch).toHaveBeenCalledWith(
+      'https://example.com/api/food-entries/delete-selected',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(body) })
+    );
+  });
+
   describe('deleteFoodEntry', () => {
     const testConfig: ServerConfig = {
       id: 'test-id',
@@ -535,69 +561,56 @@ describe('foodEntriesApi', () => {
     });
   });
 
-  describe('copyFoodEntries', () => {
+  describe('canCopyMealsAtomically', () => {
     const testConfig: ServerConfig = {
       id: 'test-id',
       url: 'https://example.com',
       apiKey: 'test-api-key-12345',
     };
 
-    const payload = {
-      sourceDate: '2024-06-15',
-      sourceMealType: 'breakfast',
-      targetDate: '2024-06-16',
-      targetMealType: 'lunch',
-    };
-
-    test('sends POST to /api/food-entries/copy with JSON body', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
-      mockFetch.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve([]),
-      });
-
-      await copyFoodEntries(payload);
-
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://example.com/api/food-entries/copy',
-        expect.objectContaining({
-          method: 'POST',
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-          }),
-          body: JSON.stringify(payload),
-        })
-      );
-    });
-
-    test('resolves on success (returns void)', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
-      mockFetch.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve([{ id: 'copied-1' }]),
-      });
-
-      await expect(copyFoodEntries(payload)).resolves.toBeUndefined();
-    });
-
-    test('throws on non-OK response', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+    test('recognizes the missing capability route without attempting a write', async () => {
       mockFetch.mockResolvedValue({
         ok: false,
-        status: 403,
-        text: () => Promise.resolve('Forbidden'),
+        status: 404,
+        text: async () =>
+          '<pre>Cannot GET /api/v2/meal-copies/capabilities</pre>',
       });
-
-      await expect(copyFoodEntries(payload)).rejects.toThrow(
-        'Server error: 403 - Forbidden'
+      await expect(canCopyMealsAtomically(testConfig)).resolves.toBe(false);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/v2/meal-copies/capabilities',
+        expect.objectContaining({ method: 'GET' })
       );
     });
 
-    test('throws when no server config', async () => {
-      mockGetActiveServerConfig.mockResolvedValue(null);
+    test('requires explicit selected-entry support only for selected copies', async () => {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig)).resolves.toBe(true);
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        false
+      );
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ atomic: true, entries: true }),
+      });
+      await expect(canCopyMealsAtomically(testConfig, true)).resolves.toBe(
+        true
+      );
+    });
 
-      await expect(copyFoodEntries(payload)).rejects.toThrow(
-        'Server configuration not found.'
+    test('propagates a proxy 404 instead of recommending a server update', async () => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: async () => 'missing upstream',
+      });
+      await expect(canCopyMealsAtomically(testConfig)).rejects.toThrow(
+        'missing upstream'
       );
     });
   });
@@ -691,6 +704,63 @@ describe('foodEntriesApi', () => {
           body: JSON.stringify(selectedPayload),
         })
       );
+    });
+  });
+
+  describe('fetchLastLoggedPortion', () => {
+    const testConfig: ServerConfig = {
+      id: 'test-id',
+      url: 'https://example.com',
+      apiKey: 'test-api-key-12345',
+    };
+
+    test('reads the amount and unit last logged for the food', async () => {
+      const portion = { quantity: 2.5, unit: 'cup', variant_id: 'var-1' };
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(portion),
+      });
+
+      const result = await fetchLastLoggedPortion('food-1');
+
+      expect(result).toEqual(portion);
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/food-entries/last-portion/food-1',
+        expect.objectContaining({ method: 'GET' })
+      );
+    });
+
+    test('reads a food never logged on its own (null body) as null', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(null),
+      });
+
+      await expect(fetchLastLoggedPortion('food-1')).resolves.toBeNull();
+    });
+
+    test('reads a server without the endpoint (404) as null', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 404,
+        text: () => Promise.resolve('Not Found'),
+      });
+
+      await expect(fetchLastLoggedPortion('food-1')).resolves.toBeNull();
+    });
+
+    test('lets any other failure through, so the screen keeps its normal start', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 500,
+        text: () => Promise.resolve('boom'),
+      });
+
+      await expect(fetchLastLoggedPortion('food-1')).rejects.toThrow();
     });
   });
 });

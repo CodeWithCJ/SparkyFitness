@@ -4,19 +4,28 @@ import request from 'supertest';
 import express from 'express';
 
 // The scope is chosen when the key is created (#2678).
-const { mockCreateApiKey } = vi.hoisted(() => ({
+const { mockCreateApiKey, mockDeleteApiKey } = vi.hoisted(() => ({
   mockCreateApiKey: vi.fn(),
+  mockDeleteApiKey: vi.fn(),
 }));
 
 vi.mock('../auth.js', () => ({
-  auth: { api: { createApiKey: mockCreateApiKey } },
+  auth: {
+    api: { createApiKey: mockCreateApiKey, deleteApiKey: mockDeleteApiKey },
+  },
 }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (
-    req: { authenticatedUserId?: string; userId?: string },
+    req: {
+      authenticatedUserId?: string;
+      userId?: string;
+      viaApiKey?: boolean;
+      headers: Record<string, string | undefined>;
+    },
     _res: unknown,
     next: () => void
   ) => {
+    req.viaApiKey = req.headers['x-test-via-api-key'] === '1';
     req.authenticatedUserId = 'u1';
     req.userId = 'u1';
     next();
@@ -88,5 +97,44 @@ describe('POST /identity/user/generate-api-key scope (#2678)', () => {
       .send(body);
     expect(res.status).toBe(400);
     expect(mockCreateApiKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('API keys cannot manage API keys', () => {
+  beforeEach(() => {
+    mockCreateApiKey.mockReset();
+    mockDeleteApiKey.mockReset();
+    mockDeleteApiKey.mockResolvedValue({ success: true });
+  });
+
+  it('refuses creating a key when the request used an API key', async () => {
+    const res = await request(app)
+      .post('/identity/user/generate-api-key')
+      .set('x-test-via-api-key', '1')
+      .send({ name: 'successor' });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/Sign in to manage API keys/);
+    expect(mockCreateApiKey).not.toHaveBeenCalled();
+  });
+
+  it('refuses deleting a key when the request used an API key', async () => {
+    const res = await request(app)
+      .delete('/identity/user/api-key/key-2')
+      .set('x-test-via-api-key', '1');
+    expect(res.status).toBe(403);
+    expect(mockDeleteApiKey).not.toHaveBeenCalled();
+  });
+
+  it('still lets a signed-in session create a key', async () => {
+    mockCreateApiKey.mockResolvedValue({
+      id: 'k',
+      key: 's',
+      name: 'n',
+      createdAt: '2026-12-22',
+    });
+    const res = await request(app)
+      .post('/identity/user/generate-api-key')
+      .send({ name: 'n' });
+    expect(res.status).toBe(201);
   });
 });

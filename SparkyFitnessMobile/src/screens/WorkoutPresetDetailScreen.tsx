@@ -19,9 +19,13 @@ import {
   useUpdateWorkoutPreset,
 } from '../hooks';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
+import {
+  useGarminLinked,
+  useSendPresetToGarmin,
+} from '../hooks/useGarminWorkoutPush';
 import { useScreenHeader, type HeaderItem } from '../hooks/useScreenHeader';
 import { useStartLiveWorkout } from '../hooks/useStartLiveWorkout';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
+import { useShareWorkoutProgram } from '../hooks/useWorkoutProgramSharing';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
@@ -31,6 +35,7 @@ import {
   presetExerciseToCardExercise,
 } from '../utils/workoutSession';
 import { useSupersetBorders } from '../components/ActiveWorkoutRail';
+import { getTodayDate } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type WorkoutPresetDetailScreenProps =
@@ -43,11 +48,12 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
   const preset = route.params.updatedPreset ?? route.params.preset;
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const { preferences } = usePreferences();
   const { profile } = useProfile();
   const { isConnected } = useServerConnection();
+  const garminLinked = useGarminLinked();
+  const sendToGarmin = useSendPresetToGarmin();
   // Workout screens only know how to display kg or lbs. Coerce st_lbs to lbs so
   // we never quietly hand an unsupported unit to weightFromKg.
   const weightUnit: 'kg' | 'lbs' =
@@ -121,6 +127,10 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     preset.user_id &&
     profile?.id === preset.user_id
   );
+
+  // Known to belong to someone else; false while the profile is loading.
+  const isOtherPersonsPreset =
+    profile?.id != null && profile.id !== preset.user_id;
 
   const isPublic = !!preset.is_public;
   const { updatePresetAsync, isPending: isSharePending } =
@@ -306,6 +316,18 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           increment_value: exercise.increment_value ?? null,
           equipment_brand: exercise.equipment_brand ?? null,
           ramp_increment: exercise.ramp_increment ?? null,
+          failures_allowed: exercise.failures_allowed ?? null,
+          deload_percent: exercise.deload_percent ?? null,
+          amrap_bonus_reps: exercise.amrap_bonus_reps ?? null,
+          amrap_bonus_multiplier: exercise.amrap_bonus_multiplier ?? null,
+          rep_range_min: exercise.rep_range_min ?? null,
+          rep_step: exercise.rep_step ?? null,
+          // A copy of your own preset keeps its machines (#3990); someone
+          // else's machines can't be linked from your account. While the
+          // profile is still unknown the links are kept, never dropped.
+          machine_id: isOtherPersonsPreset
+            ? null
+            : (exercise.machine_id ?? null),
           sets: exercise.sets.map((set) => ({
             set_number: set.set_number,
             set_type: set.set_type,
@@ -332,10 +354,26 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
     } catch {
       // useCreateWorkoutPreset already shows an error Toast on failure.
     }
-  }, [createPresetAsync, preset, navigation, t]);
+  }, [createPresetAsync, preset, navigation, t, isOtherPersonsPreset]);
+
+  const { shareProgram, isSharing } = useShareWorkoutProgram();
+  const shareFileItem: HeaderItem = {
+    kind: 'icon',
+    sfSymbol: 'doc.text',
+    ionicon: 'document-text-outline',
+    role: 'secondary',
+    disabled: isSharing,
+    onPress: () =>
+      shareProgram({ kind: 'preset', id: preset.id, name: preset.name }),
+    accessibilityLabel: t('workoutPrograms.share.action', {
+      defaultValue: 'Share as file',
+    }),
+    identifier: 'workout-preset-detail-share-file',
+  };
 
   const rightItems: HeaderItem[] = canManagePreset
     ? [
+        shareFileItem,
         {
           kind: 'icon',
           sfSymbol: isPublic ? 'lock.fill' : 'square.and.arrow.up',
@@ -364,21 +402,18 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           identifier: 'workout-preset-detail-edit',
         } as const,
       ]
-    : [];
+    : [shareFileItem];
 
   const header = useScreenHeader({
     title: preset.name,
     nativeTitle: preset.name,
     borderless: true,
     left: { kind: 'back' },
-    right: rightItems.length > 0 ? rightItems : null,
+    right: rightItems,
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <ScrollView
@@ -471,6 +506,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
         <Button
           variant="ghost"
           onPress={() => void handleLogPastWorkout()}
+          // Logging after the fact needs the server; only live workouts
+          // work offline (#1983).
           disabled={isStarting}
           className="mt-3"
           textClassName="text-text-secondary font-medium"
@@ -480,10 +517,30 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
           })}
         </Button>
 
+        {garminLinked && exerciseCount > 0 && (
+          <Button
+            variant="ghost"
+            onPress={() =>
+              sendToGarmin.mutate({
+                presetId: String(preset.id),
+                date: getTodayDate(),
+              })
+            }
+            disabled={sendToGarmin.isPending || !isConnected}
+            className="mt-3"
+            textClassName="text-text-secondary font-medium"
+            testID="preset-send-to-garmin"
+          >
+            {sendToGarmin.isPending
+              ? t('garminPush.sending', { defaultValue: 'Sending…' })
+              : t('garminPush.send', { defaultValue: 'Send to Garmin' })}
+          </Button>
+        )}
+
         <Button
           variant="ghost"
           onPress={() => void handleDuplicatePreset()}
-          disabled={isDuplicatePending}
+          disabled={isDuplicatePending || !isConnected}
           className="mt-3"
           textClassName="text-text-secondary font-medium"
           accessibilityLabel={t('workoutPresetDetail.accessibility.duplicate', {
@@ -498,6 +555,18 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
                 defaultValue: 'Duplicate preset',
               })}
         </Button>
+
+        {!isConnected && (
+          <Text
+            testID="preset-offline-note"
+            className="text-sm text-text-secondary text-center mt-3"
+          >
+            {t('offline.presetOfflineNote', {
+              defaultValue:
+                'Offline: you can start or log this workout. Changes to it, and duplicating it, need a connection.',
+            })}
+          </Text>
+        )}
 
         {canManagePreset && (
           <Button

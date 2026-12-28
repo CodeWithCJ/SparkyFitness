@@ -1,6 +1,6 @@
 import { Exercise } from './exercises';
 import { Food, FoodVariant } from './food';
-import type { ExerciseDashboardSummary } from '@workspace/shared';
+import type { ExerciseDashboardSummary, TimedSet } from '@workspace/shared';
 
 interface PersonalRecord {
   date: string;
@@ -31,6 +31,7 @@ export interface NutritionData {
   caffeine_mg: number;
   water_ml: number;
   alcohol_g: number;
+  added_sugars: number;
   [key: string]: number | string; // Add index signature for custom nutrients
 }
 
@@ -63,6 +64,9 @@ export interface DailyFoodEntry {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
+  /** Known part of a meal row's added sugars, for daily totals. */
+  known_added_sugars?: number | null;
   food_name?: string;
   brand_name?: string;
   glycemic_index?: string | number;
@@ -94,10 +98,15 @@ export interface DailyExerciseEntry {
     set_type: string;
     reps: number | null;
     weight: number | null;
+    side?: 'left' | 'right' | null;
     duration?: number; // seconds
     rest_time?: number; // seconds
     notes?: string;
+    completed_at?: string | null;
+    started_at?: string | null;
   }[];
+  /** The workout this entry belongs to, with the times of all its sets. */
+  session?: { sets?: TimedSet[] | null } | null;
   [key: string]: string | number | boolean | object | null | undefined;
 }
 
@@ -116,7 +125,7 @@ export interface ExerciseDashboardData extends ExerciseDashboardSummary {
   prProgressionData: {
     [exerciseName: string]: {
       date: string;
-      oneRM: number;
+      oneRM: number | null;
       maxWeight: number;
       maxReps: number;
     }[];
@@ -162,6 +171,14 @@ export interface ChartDataPoint {
   heartRate: number | null;
   runCadence: number;
   elevation: number | null;
+  /** Watts. */
+  power?: number;
+  /** Milliseconds. */
+  groundContactTime?: number;
+  /** Millimetres. */
+  verticalOscillation?: number;
+  /** Centimetres. */
+  strideLength?: number;
 }
 
 import {

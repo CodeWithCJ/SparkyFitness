@@ -14,6 +14,20 @@ const KG_PER_LB = 0.45359237;
 
 export type PlateUnit = 'kg' | 'lbs';
 
+/** The values `user_preferences.default_weight_unit` may hold. */
+export const WEIGHT_PREFERENCE_UNITS = ['kg', 'lbs', 'st_lbs'] as const;
+
+/**
+ * The workout weight unit for a stored weight-unit preference. A missing value
+ * or `kg` is kg; `lbs`, `st_lbs` and anything unexpected (such as `lb`) show
+ * as lbs. Every workout screen reads the preference through this, so the same
+ * set shows the same number everywhere and an odd value never reaches code
+ * that only knows kg and lbs.
+ */
+export function workoutWeightUnit(unit: string | null | undefined): PlateUnit {
+  return unit == null || unit === 'kg' ? 'kg' : 'lbs';
+}
+
 /** Plate and bar weights keep at most three decimals (1/8 lb is 0.125). */
 export const PLATE_WEIGHT_DECIMALS = 3;
 export const PLATE_WEIGHT_MIN = 0.01;
@@ -383,6 +397,35 @@ export function calculatePlateLoad(input: PlateCalcInput): PlateCalcResult {
   };
 }
 
+/**
+ * The nearest loadable weight strictly above (`up`) or below `input.targetWeight`,
+ * in the target's unit, or null past the lightest (the bar) or heaviest the
+ * plates make. The target is nudged by half a thousandth, below the search's
+ * resolution, so a loadable target steps to its neighbour and any other weight
+ * to the nearer loadable one on that side. The watch's `nextLoadable` does the
+ * same; keep the two in step.
+ */
+export function nextLoadableWeight(
+  input: PlateCalcInput,
+  direction: 'up' | 'down'
+): number | null {
+  const nudge =
+    (direction === 'up' ? 1 : -1) * 0.5 * 10 ** -PLATE_WEIGHT_DECIMALS;
+  const result = calculatePlateLoad({
+    ...input,
+    targetWeight: input.targetWeight + nudge,
+  });
+  if (result.status !== 'inexact') return null;
+  const load = direction === 'up' ? result.above : result.below;
+  if (load == null) return null;
+  const weight = convertPlateWeight(
+    load.totalWeight,
+    result.unit,
+    input.targetUnit
+  );
+  return Number(weight.toFixed(PLATE_WEIGHT_DECIMALS));
+}
+
 const EZ_BAR = /\be-?z[ -]?(curl )?bar\b|\bsz[ -]?bar\b/;
 const TRAP_BAR = /\b(trap|hex) bar\b/;
 
@@ -437,9 +480,12 @@ export interface PlateInventoryConfig {
 
 /** A starting inventory from the standard kg or lb preset. */
 export function presetInventory(unit: PlateUnit): PlateInventoryConfig {
-  const preset = PLATE_PRESETS[unit];
+  // The unit can come straight from a stored preference; never index the
+  // presets with a value they don't have.
+  const safeUnit = workoutWeightUnit(unit);
+  const preset = PLATE_PRESETS[safeUnit];
   return {
-    unit,
+    unit: safeUnit,
     bars: preset.bars.map((bar) => ({ ...bar, id: `preset-${bar.kind}` })),
     plates: preset.plates.map((plate) => ({ ...plate })),
     collarsEnabled: false,

@@ -1,4 +1,5 @@
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
+import { lockImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { sanitizeNotes } from '@workspace/shared';
 import type { PoolClient } from 'pg';
 import type {
@@ -34,9 +35,13 @@ import { log } from '../config/logging.js';
 import format from 'pg-format';
 import {
   buildSqlSearch,
-  buildSqlExactMatchOrder,
+  buildSqlRelevanceOrder,
 } from '../utils/dbSearchHelper.js';
-import { localizeImages, toImageArray } from '../utils/imageLocalizer.js';
+import {
+  localizeImages,
+  savedCopiesPresent,
+  toImageArray,
+} from '../utils/imageLocalizer.js';
 // --- Helpers ---
 // Shared column list + joins for reading a meal's ingredient rows (meal_foods).
 // A row is polymorphic (item_type 'food' | 'meal'): food rows carry the food
@@ -66,15 +71,26 @@ const MEAL_SNAPSHOT_COLUMNS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
   'glycemic_index',
   'custom_nutrients',
 ] as const;
 // Nutrition sync must retain unknown saved values instead of borrowing later
 // library corrections. Ordinary meal views keep their existing fallback.
+// Unknown added sugars are common, so their live fallback is taken only when
+// the variant still has the snapshot's serving; otherwise the pair would mix bases.
+const SAME_SERVING_FALLBACK_COLUMNS: ReadonlySet<string> = new Set([
+  'added_sugars',
+]);
+function liveFallback(column: string): string {
+  if (!SAME_SERVING_FALLBACK_COLUMNS.has(column)) return `fv.${column}`;
+  // Compare the serving the row reports (snapshot, else live) with the variant's.
+  return `CASE WHEN COALESCE(mf.serving_size, fv.serving_size) = fv.serving_size AND COALESCE(mf.serving_unit, fv.serving_unit) IS NOT DISTINCT FROM fv.serving_unit THEN fv.${column} END`;
+}
 function mealFoodsSelect(snapshotOnly: boolean): string {
   const nutrition = MEAL_SNAPSHOT_COLUMNS.map(
     (column) =>
-      `${snapshotOnly ? `mf.${column}` : `COALESCE(mf.${column}, fv.${column})`} AS ${column}`
+      `${snapshotOnly ? `mf.${column}` : `COALESCE(mf.${column}, ${liveFallback(column)})`} AS ${column}`
   ).join(',\n         ');
   return `
   SELECT mf.id, mf.meal_id, mf.food_id, mf.child_meal_id, mf.item_type,
@@ -157,17 +173,115 @@ function buildMealFoodValues(mealId: string) {
       item.caffeine_mg ?? null,
       item.water_ml ?? null,
       item.alcohol_g ?? null,
+      item.added_sugars ?? null,
     ];
   };
 }
 // --- Meal Template CRUD Operations ---
+/**
+ * Downloads a saved meal's externally-hosted images (and pictures served
+ * through a recipe provider) into uploads and writes the local paths back.
+ * Run after the meal is committed and no pooled connection is held, so network
+ * latency never blocks the database. Failures keep the original values.
+ *
+ * @returns the images the meal holds afterwards.
+ */
+async function localizeMealImages(
+  mealId: string,
+  userId: string | undefined,
+  images: unknown
+): Promise<unknown> {
+  try {
+    const localizedImages = await localizeImages(images, mealId, 'meals', {
+      userId,
+    });
+    if (!localizedImages) return images;
+    const updateClient = await getClient(userId);
+    try {
+      await updateClient.query('BEGIN');
+      // Waits for meals being logged from this template and holds new ones
+      // back until COMMIT, so none keeps the pre-download value
+      // (models/diaryImageSnapshotLock.ts).
+      await lockImageSnapshotSource(updateClient, 'meal', mealId);
+      // See writeLocalizedFoodImages: a copy removed by cleanup in between is
+      // never handed out.
+      if (!(await savedCopiesPresent(images, localizedImages))) {
+        log(
+          'warn',
+          `[meal] A saved picture of ${mealId} was removed before it was stored; keeping the original value`
+        );
+        await updateClient.query('ROLLBACK');
+        return images;
+      }
+      const write = await updateClient.query(
+        'UPDATE meals SET images = $1::jsonb WHERE id = $2 AND images = $3::jsonb',
+        [
+          JSON.stringify(localizedImages),
+          mealId,
+          JSON.stringify(toImageArray(images)),
+        ]
+      );
+      const mealUpdated = (write.rowCount ?? 0) > 0;
+      if (!mealUpdated) {
+        log(
+          'debug',
+          `[meal] Images for ${mealId} changed before localization finished; keeping the newer value`
+        );
+      }
+      // Meals logged from the template copied the pre-download value into
+      // food_entry_meals; move the ones still holding it to the local copy of
+      // the same picture, even when the meal was edited meanwhile (see
+      // food.ts). Best effort: a failure here keeps the meal's own update and
+      // leaves those rows on the route path, which still loads for anyone who
+      // can use the provider.
+      await updateClient.query('SAVEPOINT refresh_logged_meal_images');
+      try {
+        const logged = await updateClient.query(
+          'UPDATE food_entry_meals SET images = $1::jsonb WHERE meal_template_id = $2 AND images = $3::jsonb',
+          [
+            JSON.stringify(localizedImages),
+            mealId,
+            JSON.stringify(toImageArray(images)),
+          ]
+        );
+        log(
+          'debug',
+          `[meal] Refreshed images of ${logged.rowCount ?? 0} logged meals for ${mealId}`
+        );
+      } catch (refreshError) {
+        await updateClient.query(
+          'ROLLBACK TO SAVEPOINT refresh_logged_meal_images'
+        );
+        log(
+          'warn',
+          `[meal] Could not refresh logged meal images for ${mealId}:`,
+          refreshError
+        );
+      }
+      await updateClient.query('COMMIT');
+      return mealUpdated ? localizedImages : images;
+    } catch (writeError) {
+      await updateClient.query('ROLLBACK').catch(() => {});
+      throw writeError;
+    } finally {
+      updateClient.release();
+    }
+  } catch (imageError) {
+    // The meal is already committed; keep it and leave the original values.
+    log('warn', 'Error localizing meal images:', imageError);
+    return images;
+  }
+}
+
 async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
   const client = transactionClient ?? (await getClient(mealData.user_id)); // User-specific operation
+  let committed = false;
+  let released = false;
   try {
     if (!transactionClient) await client.query('BEGIN');
     const mealResult = await client.query(
-      `INSERT INTO meals (user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, now(), now()) RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at`,
+      `INSERT INTO meals (user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::text[], $14::jsonb, now(), now()) RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at`,
       [
         mealData.user_id,
         mealData.name,
@@ -178,6 +292,11 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
         mealData.total_servings,
         JSON.stringify(toImageArray(mealData.images)),
         sanitizeNotes(mealData.notes) ?? null,
+        mealData.prep_minutes ?? null,
+        mealData.cook_minutes ?? null,
+        mealData.source_url ?? null,
+        mealData.tags ?? [],
+        JSON.stringify(mealData.recipe_steps ?? []),
       ]
     );
     const newMeal = mealResult.rows[0];
@@ -192,49 +311,45 @@ async function createMeal(mealData: MealInput, transactionClient?: PoolClient) {
            saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
            cholesterol, sodium, potassium, dietary_fiber, sugars,
            vitamin_a, vitamin_c, calcium, iron, glycemic_index,
-           custom_nutrients, caffeine_mg, water_ml, alcohol_g
+           custom_nutrients, caffeine_mg, water_ml, alcohol_g, added_sugars
          ) VALUES %L RETURNING id`,
         mealFoodsValues
       );
       await client.query(mealFoodsQuery);
     }
-    if (!transactionClient) await client.query('COMMIT');
+    if (!transactionClient) {
+      await client.query('COMMIT');
+      committed = true;
+      client.release();
+      released = true;
+    }
     if (transactionClient) return newMeal;
 
-    // Pull any externally-hosted images local once the meal has an id. Runs
-    // after COMMIT so network latency never holds the transaction open.
-    try {
-      const localizedImages = await localizeImages(
-        newMeal.images,
-        newMeal.id,
-        'meals'
-      );
-      if (localizedImages) {
-        await client.query(
-          'UPDATE meals SET images = $1::jsonb WHERE id = $2',
-          [JSON.stringify(localizedImages), newMeal.id]
-        );
-        newMeal.images = localizedImages;
-      }
-    } catch (imageError) {
-      // The meal is already committed; keep it and leave the remote URLs.
-      log('warn', 'Error localizing meal images:', imageError);
-    }
+    // Pull any externally-hosted images local once the meal has an id. The
+    // transaction client is already released, so network latency never holds
+    // a pooled connection open.
+    newMeal.images = await localizeMealImages(
+      newMeal.id,
+      mealData.user_id,
+      newMeal.images
+    );
 
     return newMeal;
   } catch (error) {
-    if (!transactionClient) await client.query('ROLLBACK');
+    if (!transactionClient && !committed && !released) {
+      await client.query('ROLLBACK');
+    }
     log('error', 'Error creating meal:', error);
     throw error;
   } finally {
-    if (!transactionClient) client.release();
+    if (!transactionClient && !released) client.release();
   }
 }
 async function getMeals(userId: string, filter = 'all') {
   const client = await getClient(userId); // User-specific operation
   try {
     let query = `
-      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
       FROM meals
       WHERE 1=1`; // Start with a true condition to easily append AND clauses
     const queryParams = [];
@@ -274,14 +389,19 @@ async function searchMeals(
     const selectQueryParams = [...queryParams];
     let selectParamIndex = paramIndex;
     if (searchTerm) {
-      const exactMatchParamIndex = selectParamIndex;
-      selectQueryParams.push(`%${searchTerm}%`);
-      selectParamIndex++;
-      orderClause = `${buildSqlExactMatchOrder('name', exactMatchParamIndex)}, name ASC`;
+      const relevance = buildSqlRelevanceOrder(
+        'name',
+        'name',
+        searchTerm,
+        selectParamIndex
+      );
+      selectQueryParams.push(...relevance.queryParams);
+      selectParamIndex = relevance.nextParamIndex;
+      orderClause = `${relevance.orderClause}, name ASC`;
     }
 
     let query = `
-      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes
+      SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps
       FROM meals
       ${whereSql}
       ORDER BY ${orderClause}`;
@@ -306,7 +426,7 @@ async function getMealById(
   const client = transactionClient ?? (await getClient(userId)); // User-specific operation (RLS will handle access)
   try {
     const mealResult = await client.query(
-      `SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      `SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
        FROM meals WHERE id = $1`,
       [mealId]
     );
@@ -344,9 +464,14 @@ async function updateMeal(
         total_servings = COALESCE($6, total_servings),
         images = COALESCE($7::jsonb, images),
         notes = CASE WHEN $8::boolean THEN $9 ELSE notes END,
+        prep_minutes = CASE WHEN $11::boolean THEN $12::integer ELSE prep_minutes END,
+        cook_minutes = CASE WHEN $13::boolean THEN $14::integer ELSE cook_minutes END,
+        source_url = CASE WHEN $15::boolean THEN $16::text ELSE source_url END,
+        tags = COALESCE($17::text[], tags),
+        recipe_steps = COALESCE($18::jsonb, recipe_steps),
         updated_at = now()
        WHERE id = $10
-       RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at`,
+       RETURNING id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at`,
       [
         updateData.name,
         updateData.description,
@@ -363,6 +488,18 @@ async function updateMeal(
         notesKeyPresent,
         notesValue,
         mealId,
+        // Recipe fields: an omitted key leaves the stored value, null clears a
+        // time or the source, and an empty array clears tags or steps.
+        updateData.prep_minutes !== undefined,
+        updateData.prep_minutes ?? null,
+        updateData.cook_minutes !== undefined,
+        updateData.cook_minutes ?? null,
+        updateData.source_url !== undefined,
+        updateData.source_url ?? null,
+        updateData.tags ?? null,
+        updateData.recipe_steps === undefined
+          ? null
+          : JSON.stringify(updateData.recipe_steps),
       ]
     );
     const updatedMeal = result.rows[0];
@@ -381,7 +518,7 @@ async function updateMeal(
              saturated_fat, polyunsaturated_fat, monounsaturated_fat, trans_fat,
              cholesterol, sodium, potassium, dietary_fiber, sugars,
              vitamin_a, vitamin_c, calcium, iron, glycemic_index,
-             custom_nutrients, caffeine_mg, water_ml, alcohol_g
+             custom_nutrients, caffeine_mg, water_ml, alcohol_g, added_sugars
            ) VALUES %L RETURNING id`,
           mealFoodsValues
         );
@@ -472,6 +609,8 @@ async function getMealPlanEntries(
         mp.variant_id, 
         mp.quantity, 
         mp.unit,
+        mp.logged_food_entry_id,
+        mp.logged_food_entry_meal_id,
         mp.plan_date,  
         mt.name AS meal_type, 
         mp.meal_type_id,
@@ -697,6 +836,11 @@ async function getRecentMeals(userId: string, limit = 3) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         lu.last_used_date
@@ -750,6 +894,11 @@ async function getTopMeals(userId: string, limit = 3) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         COUNT(*) AS usage_count
@@ -962,6 +1111,23 @@ async function getMealDeletionImpact(mealId: string, userId: string) {
         usage.usedByCurrentUser = true;
       }
     }
+    if (!usage.usedByOtherUsers) {
+      // Other accounts' planner lines are hidden from this client by RLS and
+      // cascade away with the meal, so only a count crosses the boundary.
+      const system = await getSystemClient();
+      try {
+        const {
+          rows: [planned],
+        } = await system.query(
+          `SELECT count(*) AS lines FROM meal_plans
+            WHERE meal_id = $1 AND user_id != $2`,
+          [mealId, userId]
+        );
+        if (Number(planned?.lines) > 0) usage.usedByOtherUsers = true;
+      } finally {
+        system.release();
+      }
+    }
     return usage;
   } finally {
     client.release();
@@ -999,7 +1165,7 @@ async function getPublicMeals(userId: string) {
   const client = await getClient(userId); // User-specific operation for RLS
   try {
     const result =
-      await client.query(`SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, created_at, updated_at
+      await client.query(`SELECT id, user_id, name, description, is_public, serving_size, serving_unit, total_servings, images, notes, prep_minutes, cook_minutes, source_url, tags, recipe_steps, created_at, updated_at
        FROM meals
        WHERE is_public = TRUE
        ORDER BY name ASC`);
@@ -1017,7 +1183,7 @@ async function getFamilyMeals(userId: string) {
     // For now, let's assume it fetches meals shared with the user via family access.
     // This might need to be refined based on actual family sharing implementation.
     const result = await client.query(
-      `SELECT m.id, m.user_id, m.name, m.description, m.is_public, m.serving_size, m.serving_unit, m.total_servings, m.images, m.notes, m.created_at, m.updated_at
+      `SELECT m.id, m.user_id, m.name, m.description, m.is_public, m.serving_size, m.serving_unit, m.total_servings, m.images, m.notes, m.prep_minutes, m.cook_minutes, m.source_url, m.tags, m.recipe_steps, m.created_at, m.updated_at
        FROM meals m
        JOIN family_access fa ON m.user_id = fa.owner_user_id
        WHERE fa.family_user_id = $1 AND fa.is_active = TRUE
@@ -1045,6 +1211,11 @@ async function getFavoriteMeals(userId: string) {
         m.total_servings,
         m.images,
         m.notes,
+        m.prep_minutes,
+        m.cook_minutes,
+        m.source_url,
+        m.tags,
+        m.recipe_steps,
         m.created_at,
         m.updated_at,
         ff.created_at AS favorited_at
@@ -1086,7 +1257,7 @@ async function removeMealFavorite(userId: string, mealId: string) {
     client.release();
   }
 }
-export { createMeal };
+export { createMeal, localizeMealImages };
 export { getFavoriteMeals, addMealFavorite, removeMealFavorite };
 export { getMeals };
 export { getMealById };
@@ -1117,6 +1288,7 @@ export { getMealSubtreeDepth };
 export { getMealAncestryHeight };
 export default {
   createMeal,
+  localizeMealImages,
   getMeals,
   getMealById,
   updateMeal,

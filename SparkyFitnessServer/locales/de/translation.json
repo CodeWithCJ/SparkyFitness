@@ -19,6 +19,13 @@
       "actionPrompt": "Bitte klicke auf den folgenden Link, um dich anzumelden:",
       "expiry": "Dieser Link läuft in {{expiresInMinutes}} Minuten ab und kann nur einmal verwendet werden.",
       "ignoreNotice": "Falls du das nicht angefordert hast, ignoriere diese E-Mail bitte."
+    },
+    "emailVerification": {
+      "subject": "Bestätige deine SparkyFitness-E-Mail-Adresse",
+      "intro": "Bitte bestätige die E-Mail-Adresse für dein SparkyFitness-Konto.",
+      "actionPrompt": "Klicke auf den folgenden Link, um deine E-Mail-Adresse zu bestätigen:",
+      "expiry": "Dieser Link läuft in {{expiresInMinutes}} Minuten ab.",
+      "ignoreNotice": "Falls du kein Konto erstellt hast, kannst du diese E-Mail ignorieren."
     }
   }
 }

@@ -3,11 +3,13 @@ import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository from '../models/exerciseEntry.js';
 import sleepRepository from '../models/sleepRepository.js';
 import measurementRepository from '../models/measurementRepository.js';
+import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
 import { upsertSamplesByDay } from '../services/healthMetricSampleWriter.js';
 import {
   hypnogramStageStartMs,
   processPolarActivity,
+  polarExerciseSourceIds,
   processPolarExercises,
   processPolarNightlyRecharge,
   processPolarPhysicalInfo,
@@ -62,7 +64,7 @@ vi.mock('../models/sleepRepository.js', () => ({
   },
 }));
 vi.mock('../models/activityDetailsRepository.js', () => ({
-  default: { createActivityDetail: vi.fn() },
+  default: { createActivityDetail: vi.fn(), replaceActivityDetail: vi.fn() },
 }));
 
 const UID = 'user-1';
@@ -101,6 +103,76 @@ describe('processPolarExercises duration units', () => {
       CID,
       'Polar'
     );
+  });
+});
+
+describe('processPolarExercises re-sync keeps edited workouts (#3467)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(
+      exerciseRepository.getExerciseBySourceAndSourceId
+    ).mockResolvedValue({ id: 'exercise-1', name: 'Running' });
+    vi.mocked(exerciseEntryRepository.createExerciseEntry).mockResolvedValue({
+      id: 'entry-1',
+    });
+  });
+
+  const exercise = {
+    id: 42,
+    'start-time': '2026-07-15T10:00:00',
+    duration: 'PT30M',
+    calories: 300,
+    sport: 'RUNNING',
+  };
+
+  it('keeps the workouts sent again out of the day delete, so they update in place', async () => {
+    await processPolarExercises(UID, CID, [
+      exercise,
+      { ...exercise, id: 'abc', 'start-time': '2026-07-15T18:00:00' },
+    ] as Parameters<typeof processPolarExercises>[2]);
+
+    expect(
+      exerciseEntryRepository.deleteExerciseEntriesByEntrySourceAndDate
+    ).toHaveBeenCalledWith(
+      UID,
+      '2026-07-15',
+      '2026-07-15',
+      'Polar',
+      undefined,
+      ['42', 'abc']
+    );
+    expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenCalledWith(
+      UID,
+      expect.objectContaining({ source_id: '42' }),
+      CID,
+      'Polar'
+    );
+  });
+
+  it('replaces the workout detail instead of adding another copy', async () => {
+    await processPolarExercises(UID, CID, [exercise] as Parameters<
+      typeof processPolarExercises
+    >[2]);
+
+    expect(
+      activityDetailsRepository.replaceActivityDetail
+    ).toHaveBeenCalledWith(
+      UID,
+      expect.objectContaining({
+        exercise_entry_id: 'entry-1',
+        provider_name: 'Polar',
+        detail_type: 'full_activity_data',
+      })
+    );
+    expect(
+      activityDetailsRepository.createActivityDetail
+    ).not.toHaveBeenCalled();
+  });
+
+  it('lists only exercises that carry an id', () => {
+    expect(
+      polarExerciseSourceIds([{ id: 1 }, { id: '' }, {}, { id: 'x' }])
+    ).toEqual(['1', 'x']);
   });
 });
 
@@ -201,6 +273,20 @@ describe('processPolarSleep hypnogram stages (issue #2431)', () => {
         end_time: '2026-07-15T04:00:00.000Z',
         duration_in_seconds: 1200,
       },
+    ]);
+  });
+
+  it('saves unrecognised sleep as asleep, never light (#4126)', async () => {
+    await processPolarSleep(UID, CID, [
+      {
+        ...(night as Record<string, unknown>),
+        hypnogram: { '23:39': 2, '01:00': 3, '02:00': 5 },
+      } as never,
+    ]);
+    expect(stageCalls().map((s) => s.stage_type)).toEqual([
+      'light',
+      'light',
+      'asleep',
     ]);
   });
 
@@ -307,7 +393,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       8154,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
     // The old "Steps" custom category must no longer be created or written.
     expect(measurementRepository.createCustomCategory).not.toHaveBeenCalledWith(
@@ -388,7 +475,8 @@ describe('processPolarActivity daily metrics (issue #2471)', () => {
       UID,
       CID,
       0,
-      '2026-09-13'
+      '2026-09-13',
+      'Polar'
     );
   });
 
@@ -514,6 +602,22 @@ describe('processPolarCardioLoad', () => {
         acwr_ratio: 1.17,
       })
     );
+  });
+
+  it('skips entries with LOAD_STATUS_NOT_AVAILABLE and -1 sentinels', async () => {
+    await processPolarCardioLoad(UID, CID, [
+      {
+        date: '2026-08-24',
+        cardio_load_status: 'LOAD_STATUS_NOT_AVAILABLE',
+        strain: 0,
+        tolerance: -1,
+        cardio_load_ratio: -1,
+      },
+    ]);
+
+    expect(
+      genericHealthRepository.upsertDailyHealthMetrics
+    ).not.toHaveBeenCalled();
   });
 });
 

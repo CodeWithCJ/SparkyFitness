@@ -32,6 +32,7 @@ jest.mock('../../modules/watch-connectivity', () => ({
   __esModule: true,
   default: {
     isSupported: jest.fn(() => true),
+    isPaired: jest.fn(() => true),
     sendExerciseImage: jest.fn(),
   },
 }));
@@ -45,6 +46,7 @@ const mockDownload = (File as unknown as { downloadFileAsync: jest.Mock })
   .downloadFileAsync;
 const mockManipulate = ImageManipulator.manipulate as jest.Mock;
 const mockSend = WatchConnectivity.sendExerciseImage as unknown as jest.Mock;
+const mockIsPaired = WatchConnectivity.isPaired as unknown as jest.Mock;
 const created = (
   jest.requireMock('expo-file-system') as {
     __files: { uri: string; delete: jest.Mock }[];
@@ -61,6 +63,7 @@ let resized: { uri: string };
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockIsPaired.mockReturnValue(true);
   created.length = 0;
   armed += 1;
   downloaded = { uri: 'file:///cache/original.jpg', delete: jest.fn() };
@@ -113,5 +116,13 @@ describe('sendWatchExerciseImages', () => {
     expect(mockSend).toHaveBeenCalledTimes(2);
     await sendWatchExerciseImages([exercise], armed);
     expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('skips downloading and sending images when no watch is paired', async () => {
+    mockIsPaired.mockReturnValue(false);
+    await sendWatchExerciseImages([exercise], armed);
+    expect(mockDownload).not.toHaveBeenCalled();
+    expect(mockManipulate).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   });
 });

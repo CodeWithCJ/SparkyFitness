@@ -15,6 +15,8 @@ import {
 import type { HeartRateChartTheme } from './useHeartRateChartTheme';
 import type { HeartRateData } from './useHeartRateData';
 import type { HeartRateWindow } from './useHeartRateWindow';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 
 interface RestingHrTrendSectionProps {
   heartRateWindow: HeartRateWindow;
@@ -28,7 +30,7 @@ const RestingHrTrendSection: React.FC<RestingHrTrendSectionProps> = ({
   chartTheme,
 }) => {
   const { t } = useTranslation();
-  const { formatDateInUserTimezone, dateFormat } = usePreferences();
+  const { formatDateInUserTimezone } = usePreferences();
   const { setDayWindow, isSingleDay, focusedDate } = heartRateWindow;
   const { restingHrTrendStats } = data;
 
@@ -126,8 +128,17 @@ const RestingHrTrendSection: React.FC<RestingHrTrendSectionProps> = ({
                 strokeDasharray="3 3"
                 vertical={false}
               />
+              <YearBoundaryLines
+                points={dateAxisPoints(
+                  restingHrTrendStats.points.map((d) => d.date)
+                )}
+                mode="point"
+              />
               <XAxis
-                dataKey="shortDate"
+                dataKey="date"
+                tickFormatter={(date) =>
+                  formatDateInUserTimezone(date, 'MMM dd')
+                }
                 stroke={chartTheme.axisLineColor}
                 tick={{ fill: chartTheme.tickColor, fontSize: 11 }}
                 tickLine={false}
@@ -165,7 +176,10 @@ const RestingHrTrendSection: React.FC<RestingHrTrendSectionProps> = ({
                       }}
                     >
                       <div className="font-semibold text-muted-foreground text-[11px]">
-                        {formatDateInUserTimezone(dataPoint.date, dateFormat)}
+                        {formatDateInUserTimezone(
+                          dataPoint.date,
+                          'MMM dd, yyyy'
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-base font-bold text-emerald-500">

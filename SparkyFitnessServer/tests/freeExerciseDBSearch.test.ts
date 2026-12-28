@@ -80,7 +80,11 @@ describe('FreeExerciseDBService search', () => {
   });
 
   it('downloads the dataset from the raw GitHub host', async () => {
-    vi.mocked(axios.get).mockResolvedValue({ data: [] });
+    // A searchable dataset: an empty one is rejected, which the service now
+    // reports instead of returning an empty catalogue.
+    vi.mocked(axios.get).mockResolvedValue({
+      data: [{ name: 'Barbell Lunge' }],
+    });
 
     await freeExerciseDBService.searchExercises('lunge');
 
@@ -92,7 +96,11 @@ describe('FreeExerciseDBService search', () => {
   });
 
   it('configures a timeout for the dataset request', async () => {
-    vi.mocked(axios.get).mockResolvedValue({ data: [] });
+    // A searchable dataset: an empty one is rejected, which the service now
+    // reports instead of returning an empty catalogue.
+    vi.mocked(axios.get).mockResolvedValue({
+      data: [{ name: 'Barbell Lunge' }],
+    });
 
     await freeExerciseDBService.searchExercises('lunge');
 
@@ -132,11 +140,12 @@ describe('FreeExerciseDBService search', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     vi.mocked(axios.get).mockRejectedValue(new Error('network error'));
 
-    const firstResult = await freeExerciseDBService.searchExercises('lunge');
-    const retryResult = await freeExerciseDBService.searchExercises('curl');
-
-    expect(firstResult).toEqual({ exercises: [], totalCount: 0 });
-    expect(retryResult).toEqual({ exercises: [], totalCount: 0 });
+    await expect(
+      freeExerciseDBService.searchExercises('lunge')
+    ).rejects.toThrow('network error');
+    await expect(freeExerciseDBService.searchExercises('curl')).rejects.toThrow(
+      'retry interval'
+    );
     expect(axios.get).toHaveBeenCalledTimes(1);
   });
 
@@ -147,7 +156,9 @@ describe('FreeExerciseDBService search', () => {
       data: '<html>Proxy interstitial</html>',
     });
 
-    const firstResult = await freeExerciseDBService.searchExercises('lunge');
+    await expect(
+      freeExerciseDBService.searchExercises('lunge')
+    ).rejects.toThrow('Invalid exercise dataset response');
     vi.advanceTimersByTime(300_001);
     vi.mocked(axios.get).mockResolvedValue({
       data: [{ name: 'Dumbbell Curl' }],
@@ -155,7 +166,6 @@ describe('FreeExerciseDBService search', () => {
 
     const retryResult = await freeExerciseDBService.searchExercises('curl');
 
-    expect(firstResult).toEqual({ exercises: [], totalCount: 0 });
     expect(retryResult).toEqual({
       exercises: [{ name: 'Dumbbell Curl' }],
       totalCount: 1,
@@ -170,7 +180,9 @@ describe('FreeExerciseDBService search', () => {
       data: [{ name: 'Lunge' }, {}],
     });
 
-    const firstResult = await freeExerciseDBService.searchExercises('lunge');
+    await expect(
+      freeExerciseDBService.searchExercises('lunge')
+    ).rejects.toThrow('Invalid exercise dataset response');
     vi.advanceTimersByTime(300_001);
     vi.mocked(axios.get).mockResolvedValue({
       data: [{ name: 'Dumbbell Curl' }],
@@ -178,7 +190,6 @@ describe('FreeExerciseDBService search', () => {
 
     const retryResult = await freeExerciseDBService.searchExercises('curl');
 
-    expect(firstResult).toEqual({ exercises: [], totalCount: 0 });
     expect(retryResult).toEqual({
       exercises: [{ name: 'Dumbbell Curl' }],
       totalCount: 1,
@@ -191,7 +202,9 @@ describe('FreeExerciseDBService search', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     vi.mocked(axios.get).mockResolvedValueOnce({ data: [] });
 
-    const firstResult = await freeExerciseDBService.searchExercises('lunge');
+    await expect(
+      freeExerciseDBService.searchExercises('lunge')
+    ).rejects.toThrow('Invalid exercise dataset response');
     vi.advanceTimersByTime(300_001);
     vi.mocked(axios.get).mockResolvedValue({
       data: [{ name: 'Dumbbell Curl' }],
@@ -199,12 +212,26 @@ describe('FreeExerciseDBService search', () => {
 
     const retryResult = await freeExerciseDBService.searchExercises('curl');
 
-    expect(firstResult).toEqual({ exercises: [], totalCount: 0 });
     expect(retryResult).toEqual({
       exercises: [{ name: 'Dumbbell Curl' }],
       totalCount: 1,
     });
     expect(axios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns an empty result when the dataset loaded but nothing matches', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: [{ name: 'Barbell Lunge' }, { name: 'Dumbbell Curl' }],
+    });
+
+    const result = await freeExerciseDBService.searchExercises('zzz-nothing');
+
+    expect(result).toEqual({ exercises: [], totalCount: 0 });
+    expect(log).not.toHaveBeenCalledWith(
+      'error',
+      expect.stringContaining('Error searching exercises'),
+      expect.anything()
+    );
   });
 
   it('accepts searchable dataset entries with optional fields omitted', async () => {
@@ -226,7 +253,9 @@ describe('FreeExerciseDBService search', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     vi.mocked(axios.get).mockRejectedValueOnce(new Error('network error'));
 
-    await freeExerciseDBService.searchExercises('lunge');
+    await expect(
+      freeExerciseDBService.searchExercises('lunge')
+    ).rejects.toThrow('network error');
     vi.advanceTimersByTime(300_001);
     vi.mocked(axios.get).mockResolvedValue({
       data: [{ name: 'Dumbbell Curl' }],
@@ -351,6 +380,88 @@ describe('FreeExerciseDBService search', () => {
     const second = await freeExerciseDBService.getAllExercises();
 
     expect(second).toBe(first);
+    expect(axios.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('FreeExerciseDBService.getExerciseById', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetFreeExerciseDBCache();
+    vi.mocked(axios.isAxiosError).mockImplementation(
+      (error: unknown): error is import('axios').AxiosError =>
+        typeof error === 'object' && error !== null && 'isAxiosError' in error
+    );
+  });
+
+  const notFound = () =>
+    Object.assign(new Error('Request failed with status code 404'), {
+      isAxiosError: true,
+      response: { status: 404 },
+    });
+
+  it('does not ask upstream again for an exercise it does not have', async () => {
+    vi.mocked(axios.get).mockRejectedValue(notFound());
+
+    expect(await freeExerciseDBService.getExerciseById('hevy_1')).toBeNull();
+    expect(await freeExerciseDBService.getExerciseById('hevy_1')).toBeNull();
+
+    expect(axios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('never asks upstream for an id that is not shaped like an exercise id', async () => {
+    vi.mocked(axios.get).mockRejectedValue(notFound());
+
+    // Too long, and a path that would point the GitHub URL at another repo.
+    for (const odd of [
+      'x'.repeat(300),
+      '../../../owner/repo/main/exercises/X',
+    ]) {
+      await expect(
+        freeExerciseDBService.getExerciseById(odd)
+      ).resolves.toBeNull();
+    }
+
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it('keeps working, without remembering more, once the missing-id cache is full', async () => {
+    vi.mocked(axios.get).mockRejectedValue(notFound());
+
+    for (let i = 0; i < 1005; i += 1) {
+      await expect(
+        freeExerciseDBService.getExerciseById(`missing_${i}`)
+      ).resolves.toBeNull();
+    }
+    vi.mocked(axios.get).mockClear();
+
+    // An id remembered before the cache filled up is still skipped.
+    await freeExerciseDBService.getExerciseById('missing_0');
+    expect(axios.get).not.toHaveBeenCalled();
+    // One past the limit is simply asked again.
+    await freeExerciseDBService.getExerciseById('missing_1004');
+    expect(axios.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again after a failure that is not a 404, such as a timeout', async () => {
+    vi.mocked(axios.get).mockRejectedValue(
+      Object.assign(new Error('timeout'), { isAxiosError: true })
+    );
+
+    await freeExerciseDBService.getExerciseById('Chest_Press');
+    await freeExerciseDBService.getExerciseById('Chest_Press');
+
+    expect(axios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it('still returns and caches an exercise it finds', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: { name: 'Air Bike' } });
+
+    expect(await freeExerciseDBService.getExerciseById('Air_Bike')).toEqual({
+      name: 'Air Bike',
+    });
+    await freeExerciseDBService.getExerciseById('Air_Bike');
+
     expect(axios.get).toHaveBeenCalledTimes(1);
   });
 });

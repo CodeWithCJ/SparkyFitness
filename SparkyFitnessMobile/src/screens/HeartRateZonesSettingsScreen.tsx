@@ -1,9 +1,13 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+  NotSearchable,
+} from '../components/SettingsTarget';
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   Text,
   TextInput,
   View,
@@ -30,9 +34,11 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import {
+  useGarminHeartRateZones,
   useHeartRateZones,
   useUpdateHeartRateZones,
 } from '../hooks/useHeartRateZones';
+import { accountGeneration } from '../offline/accountGeneration';
 import { addLog } from '../services/LogService';
 import {
   appleHeartZonesAvailable,
@@ -102,6 +108,7 @@ const HeartRateZonesSettingsScreen: React.FC<
   useEffect(() => {
     draftRef.current = draft;
   }, [draft]);
+  const garmin = useGarminHeartRateZones();
   const importingRef = useRef(false);
   const canImportApple = appleHeartZonesAvailable();
 
@@ -236,6 +243,56 @@ const HeartRateZonesSettingsScreen: React.FC<
     }
   };
 
+  const importGarmin = async () => {
+    const current = draftRef.current;
+    if (!current || importingRef.current) return;
+    const startedUnder = accountGeneration();
+    importingRef.current = true;
+    setImporting(true);
+    setError(null);
+    try {
+      const imported = await garmin.read();
+      // The answer belongs to the account that asked; drop it if the active
+      // account changed while the request ran.
+      if (accountGeneration() !== startedUnder) return;
+      const latest = draftRef.current ?? current;
+      setDraft({
+        ...latest,
+        method: 'custom',
+        floors: imported.custom_floors.map(String),
+        maxHr:
+          imported.max_heart_rate != null
+            ? String(imported.max_heart_rate)
+            : latest.maxHr,
+        restingHr:
+          latest.restingHr !== ''
+            ? latest.restingHr
+            : imported.resting_heart_rate != null
+              ? String(imported.resting_heart_rate)
+              : latest.restingHr,
+      });
+      Toast.show({
+        type: 'success',
+        text1: t('heartRateZones.garminImported', {
+          defaultValue: 'Garmin zones filled in. Save to keep them.',
+        }),
+      });
+    } catch (garminError) {
+      addLog('Failed to read Garmin heart rate zones', 'ERROR', [
+        String(garminError),
+      ]);
+      setError(
+        t('heartRateZones.garminFailed', {
+          defaultValue:
+            "Garmin Connect didn't share heart rate zones. Check that your Garmin account is linked and synced, then try again.",
+        })
+      );
+    } finally {
+      importingRef.current = false;
+      setImporting(false);
+    }
+  };
+
   const reset = () => {
     setError(null);
     update.mutate(
@@ -256,7 +313,7 @@ const HeartRateZonesSettingsScreen: React.FC<
     right: {
       kind: 'primary',
       busy: update.isPending,
-      disabled: !dirty || update.isPending,
+      disabled: !dirty || update.isPending || importing,
       onPress: save,
     },
   });
@@ -268,24 +325,26 @@ const HeartRateZonesSettingsScreen: React.FC<
     onChange: (next: string) => void,
     placeholder?: string
   ) => (
-    <TextInput
-      testID={testID}
-      accessibilityLabel={label}
-      value={value}
-      placeholder={placeholder}
-      onChangeText={(text) => onChange(digitsOnly(text))}
-      keyboardType="number-pad"
-      selectTextOnFocus
-      className="bg-raised rounded-lg text-center font-semibold"
-      style={{
-        width: 80,
-        height: 40,
-        paddingVertical: 0,
-        fontSize: 16,
-        lineHeight: 16,
-        color: textPrimary,
-      }}
-    />
+    <NotSearchable reason="the input of the fields above">
+      <TextInput
+        testID={testID}
+        accessibilityLabel={label}
+        value={value}
+        placeholder={placeholder}
+        onChangeText={(text) => onChange(digitsOnly(text))}
+        keyboardType="number-pad"
+        selectTextOnFocus
+        className="bg-raised rounded-lg text-center font-semibold"
+        style={{
+          width: 80,
+          height: 40,
+          paddingVertical: 0,
+          fontSize: 16,
+          lineHeight: 16,
+          color: textPrimary,
+        }}
+      />
+    </NotSearchable>
   );
 
   const resolved = zones?.resolved;
@@ -305,12 +364,9 @@ const HeartRateZonesSettingsScreen: React.FC<
   }));
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           padding: 16,
@@ -412,73 +468,79 @@ const HeartRateZonesSettingsScreen: React.FC<
               ) : null}
             </View>
 
-            <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-              <Text className="text-base font-semibold text-text-primary mb-3">
-                {t('heartRateZones.method.title', {
-                  defaultValue: 'How zones are worked out',
-                })}
-              </Text>
-              <SegmentedControl
-                segments={methodSegments}
-                activeKey={draft.method}
-                onSelect={(method) => setDraft({ ...draft, method })}
-              />
-              <Text className="text-sm text-text-secondary mt-3">
-                {draft.method === 'heart_rate_reserve'
-                  ? t('heartRateZones.method.heartRateReserveHint', {
-                      defaultValue:
-                        'Zones are 50, 60, 70, 80 and 90% of the gap between your resting and max heart rate (Karvonen). Needs a resting heart rate.',
-                    })
-                  : draft.method === 'custom'
-                    ? t('heartRateZones.method.customHint', {
-                        defaultValue:
-                          'Set the bpm where each zone starts. Time below zone 1 is not counted.',
-                      })
-                    : t('heartRateZones.method.percentMaxHint', {
-                        defaultValue:
-                          'Zones start at 50, 60, 70, 80 and 90% of your max heart rate.',
-                      })}
-              </Text>
-            </View>
-
-            <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-              <Text className="text-base font-semibold text-text-primary mb-3">
-                {t('heartRateZones.display.title', {
-                  defaultValue: 'Show',
-                })}
-              </Text>
-              <SegmentedControl
-                segments={displaySegments}
-                activeKey={String(draft.displayZones)}
-                onSelect={(key) =>
-                  setDraft({ ...draft, displayZones: key === '4' ? 4 : 5 })
-                }
-              />
-              <Text className="text-sm text-text-secondary mt-3">
-                {t('heartRateZones.display.hint', {
-                  defaultValue:
-                    'Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five.',
-                })}
-              </Text>
-            </View>
-
-            <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-base text-text-primary">
-                  {t('heartRateZones.maxHr', {
-                    defaultValue: 'Max heart rate (bpm)',
+            <SettingsTarget id="zoneMethod" spaced>
+              <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+                <Text className="text-base font-semibold text-text-primary mb-3">
+                  {t('heartRateZones.method.title', {
+                    defaultValue: 'How zones are worked out',
                   })}
                 </Text>
-                {numberInput(
-                  'heart-rate-zones-max-input',
-                  t('heartRateZones.maxHr', {
-                    defaultValue: 'Max heart rate (bpm)',
-                  }),
-                  draft.maxHr,
-                  (maxHr) => setDraft({ ...draft, maxHr }),
-                  String(resolved.max_hr)
-                )}
+                <SegmentedControl
+                  segments={methodSegments}
+                  activeKey={draft.method}
+                  onSelect={(method) => setDraft({ ...draft, method })}
+                />
+                <Text className="text-sm text-text-secondary mt-3">
+                  {draft.method === 'heart_rate_reserve'
+                    ? t('heartRateZones.method.heartRateReserveHint', {
+                        defaultValue:
+                          'Zones are 50, 60, 70, 80 and 90% of the gap between your resting and max heart rate (Karvonen). Needs a resting heart rate.',
+                      })
+                    : draft.method === 'custom'
+                      ? t('heartRateZones.method.customHint', {
+                          defaultValue:
+                            'Set the bpm where each zone starts. Time below zone 1 is not counted.',
+                        })
+                      : t('heartRateZones.method.percentMaxHint', {
+                          defaultValue:
+                            'Zones start at 50, 60, 70, 80 and 90% of your max heart rate.',
+                        })}
+                </Text>
               </View>
+            </SettingsTarget>
+
+            <SettingsTarget id="displayZones">
+              <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+                <Text className="text-base font-semibold text-text-primary mb-3">
+                  {t('heartRateZones.display.title', {
+                    defaultValue: 'Show',
+                  })}
+                </Text>
+                <SegmentedControl
+                  segments={displaySegments}
+                  activeKey={String(draft.displayZones)}
+                  onSelect={(key) =>
+                    setDraft({ ...draft, displayZones: key === '4' ? 4 : 5 })
+                  }
+                />
+                <Text className="text-sm text-text-secondary mt-3">
+                  {t('heartRateZones.display.hint', {
+                    defaultValue:
+                      'Four tiers are Light (zones 1 and 2), Moderate (zone 3), Vigorous (zone 4) and Peak (zone 5). Only what you see changes: zones are still worked out and stored as five.',
+                  })}
+                </Text>
+              </View>
+            </SettingsTarget>
+
+            <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">
+              <SettingsTarget id="maxHeartRate">
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-base text-text-primary">
+                    {t('heartRateZones.maxHr', {
+                      defaultValue: 'Max heart rate (bpm)',
+                    })}
+                  </Text>
+                  {numberInput(
+                    'heart-rate-zones-max-input',
+                    t('heartRateZones.maxHr', {
+                      defaultValue: 'Max heart rate (bpm)',
+                    }),
+                    draft.maxHr,
+                    (maxHr) => setDraft({ ...draft, maxHr }),
+                    String(resolved.max_hr)
+                  )}
+                </View>
+              </SettingsTarget>
               <Text className="text-xs text-text-muted mt-1 mb-3">
                 {t('heartRateZones.maxHrHint', {
                   defaultValue:
@@ -590,10 +652,43 @@ const HeartRateZonesSettingsScreen: React.FC<
               </>
             ) : null}
 
+            {garmin.linked ? (
+              <>
+                <Pressable
+                  testID="heart-rate-zones-garmin"
+                  accessibilityRole="button"
+                  disabled={importing || update.isPending}
+                  onPress={() => {
+                    void importGarmin();
+                  }}
+                  className="py-3 items-center active:opacity-70"
+                >
+                  <Text
+                    className="text-base font-semibold"
+                    style={{ color: accent }}
+                  >
+                    {importing
+                      ? t('heartRateZones.garminReading', {
+                          defaultValue: 'Reading Garmin Connect…',
+                        })
+                      : t('heartRateZones.garminImport', {
+                          defaultValue: 'Use Garmin zones',
+                        })}
+                  </Text>
+                </Pressable>
+                <Text className="text-xs text-text-muted mb-2">
+                  {t('heartRateZones.garminHint', {
+                    defaultValue:
+                      'Fills in the zones, max heart rate and an empty resting heart rate from your Garmin account as custom zones. Save to keep them.',
+                  })}
+                </Text>
+              </>
+            ) : null}
+
             <Pressable
               testID="heart-rate-zones-reset"
               accessibilityRole="button"
-              disabled={update.isPending}
+              disabled={update.isPending || importing}
               onPress={reset}
               className="mt-2 py-3 items-center active:opacity-70"
             >
@@ -608,7 +703,7 @@ const HeartRateZonesSettingsScreen: React.FC<
             </Pressable>
           </>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import React, {
   useCallback,
   useEffect,
@@ -14,10 +15,18 @@ import {
   View,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
-import { BottomSheetModal, BottomSheetScrollView } from '@gorhom/bottom-sheet';
+import {
+  BottomSheetModal,
+  BottomSheetScrollView,
+  BottomSheetTextInput,
+} from '@gorhom/bottom-sheet';
 import { useCSSVariable, useUniwind } from 'uniwind';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import type {
   FoodUnitSelectionResult,
   FoodUnitVariant,
@@ -26,12 +35,18 @@ import {
   canAutoConvertToUnit,
   useUnitConversion,
 } from '../hooks/useUnitConversion';
+import {
+  formatServingChoiceLabel,
+  formatVariantLabel,
+  unitVariantToDisplayValues,
+} from '../utils/foodDetails';
 import { localizeAiConfidenceLevel } from '../utils/foodPhotoEstimate';
 import {
   localizeFoodUnit,
   localizeFoodUnitGroup,
 } from '../utils/foodUnitLocalization';
 import {
+  checkFoodUnitName,
   CONFIDENCE_TONES,
   FOOD_FORM_UNIT_GROUPS,
   type AiConfidence,
@@ -61,10 +76,24 @@ interface FoodUnitSelectorSheetProps {
   title?: string;
   renderTrigger: (props: { onPress: () => void }) => React.ReactNode;
   onSelect: (selection: FoodUnitSelectionResult) => Promise<void> | void;
+  /** Offers to add a typed unit; omit to hide the offer. */
+  onCreateUnit?: (name: string) => void;
+  /** Units a typed name must not repeat, besides those in `variants`. */
+  existingUnits?: readonly string[];
 }
 
 function normalizeUnitKey(unit?: string | null): string {
   return unit?.trim().toLowerCase() ?? '';
+}
+
+function TriggerHost({
+  renderTrigger,
+  onPress,
+}: {
+  renderTrigger: FoodUnitSelectorSheetProps['renderTrigger'];
+  onPress: () => void;
+}) {
+  return <>{renderTrigger({ onPress })}</>;
 }
 
 const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
@@ -74,9 +103,14 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   title,
   renderTrigger,
   onSelect,
+  onCreateUnit,
+  existingUnits,
 }) => {
   const { t } = useTranslation();
+  const energyUnit = useEnergyUnit();
+  const [query, setQuery] = useState('');
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const resolvedTitle =
     title ?? t('foodForm.selectUnit', { defaultValue: 'Select Unit' });
   const isDismissingRef = useRef(false);
@@ -119,13 +153,33 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     [dangerIcon, successIcon, warningIcon]
   );
 
-  const selectedVariant = useMemo(
-    () =>
-      variants.find((variant) => variant.id === selectedVariantId) ??
+  const logged = variants.find((variant) => variant.isLoggedSnapshot);
+  const current = logged?.id
+    ? variants.find(
+        (variant) => variant.id === logged.id && !variant.isLoggedSnapshot
+      )
+    : undefined;
+  const selectedVariant = useMemo(() => {
+    // A converted draft has no saved ID. Keep the chosen nutrition through
+    // successive conversions without treating estimates or placeholders as measured.
+    if (
+      selectedSelection?.kind === 'draft' &&
+      !selectedSelection.requiresNutritionUpdate &&
+      selectedSelection.variant.source !== 'ai_estimate'
+    ) {
+      return selectedSelection.variant;
+    }
+    return (
+      variants.find(
+        (variant) =>
+          variant.id === selectedVariantId &&
+          variant.isLoggedSnapshot ===
+            selectedSelection?.variant.isLoggedSnapshot
+      ) ??
       variants[0] ??
-      null,
-    [selectedVariantId, variants]
-  );
+      null
+    );
+  }, [selectedVariantId, selectedSelection, variants]);
 
   const { convertibleUnits, buildConvertedVariant, buildManualVariant } =
     useUnitConversion({
@@ -204,6 +258,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   }, [clearScheduledPresent]);
 
   const handleDismiss = useCallback(() => {
+    setQuery('');
     isDismissingRef.current = false;
     isOpenRef.current = false;
     isPresentingRef.current = false;
@@ -356,8 +411,22 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     [borderStrong, borderSubtle, isDarkMode, raisedBg]
   );
 
-  const renderCustomVariantRow = (variant: FoodUnitVariant) => {
-    const isSelected = variant.id != null && variant.id === selectedVariantId;
+  const renderSavedVariantRow = (variant: FoodUnitVariant) => {
+    const isSelected =
+      variant.id === selectedVariantId && variant === selectedVariant;
+    const key = variant.isLoggedSnapshot ? 'logged' : variant.id;
+    const label =
+      current && variant.id === current.id
+        ? formatServingChoiceLabel(
+            formatVariantLabel(
+              t,
+              unitVariantToDisplayValues(variant),
+              energyUnit
+            ),
+            variant.isLoggedSnapshot ? 'logged' : 'current',
+            t
+          )
+        : localizeFoodUnit(variant.serving_unit, t);
     // Only mark the row as AI-sourced once it's persisted (food_id present).
     // Fresh in-form AI estimates wait until the food is saved/updated before
     // the dropdown surfaces the indicator.
@@ -377,8 +446,9 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
 
     return (
       <TouchableOpacity
-        key={variant.id}
-        testID={`food-unit-custom-variant-${variant.id}`}
+        key={key}
+        testID={`food-unit-custom-variant-${key}`}
+        accessibilityState={{ selected: isSelected }}
         className="flex-row items-center justify-between"
         style={buildSelectedRowStyle(isSelected)}
         onPress={() => {
@@ -391,7 +461,7 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
           <Text
             className={`text-base text-text-primary ${isSelected ? 'font-semibold' : ''}`}
           >
-            {localizeFoodUnit(variant.serving_unit, t)}
+            {label}
           </Text>
           {isAiSourced && aiConfidence ? (
             <View accessible accessibilityLabel={aiAccessibilityLabel}>
@@ -409,6 +479,15 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
   };
 
   const renderUnitRow = (unit: string) => {
+    // Standard units normally have one row per unit. Each version of a
+    // logged serving needs its own action even when both use the same unit.
+    if (logged && current) {
+      const matches = [logged, current].filter(
+        (variant) =>
+          normalizeUnitKey(variant.serving_unit) === normalizeUnitKey(unit)
+      );
+      if (matches.length) return matches.map(renderSavedVariantRow);
+    }
     const matchedSavedVariant =
       variants.find(
         (variant) =>
@@ -474,12 +553,33 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
     );
   };
 
+  const needle = query.trim().toLowerCase();
+  const matchesQuery = (unit: string): boolean =>
+    !needle || localizeFoodUnit(unit, t).toLowerCase().includes(needle);
+  const shownCustomVariants = customSavedVariants.filter((variant) =>
+    matchesQuery(variant.serving_unit)
+  );
+  const shownGroups = groupedUnits
+    .map((group) => ({ ...group, units: group.units.filter(matchesQuery) }))
+    .filter((group) => group.units.length > 0);
+  const typedUnit =
+    onCreateUnit && needle
+      ? checkFoodUnitName(query, [
+          ...variants.map((variant) => variant.serving_unit),
+          ...(existingUnits ?? []),
+        ])
+      : null;
+  const searchLabel = t('foodUnit.pickOrType', {
+    defaultValue: 'Pick or type a unit',
+  });
+
   return (
     <>
-      {renderTrigger({ onPress: handleOpen })}
+      <TriggerHost renderTrigger={renderTrigger} onPress={handleOpen} />
 
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         snapPoints={[500]}
         enableDynamicSizing={false}
         backdropComponent={renderBackdrop}
@@ -501,8 +601,25 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
             </Text>
           </View>
 
-          <BottomSheetScrollView contentContainerClassName="pb-safe-or-5">
-            {customSavedVariants.length > 0 ? (
+          {onCreateUnit ? (
+            <View className="px-4 py-2 border-b border-border-subtle">
+              <BottomSheetTextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder={searchLabel}
+                placeholderTextColor={textMuted}
+                autoCorrect={false}
+                accessibilityLabel={searchLabel}
+                className="text-base text-text-primary bg-raised rounded-lg px-3 py-2.5"
+              />
+            </View>
+          ) : null}
+
+          <BottomSheetScrollView
+            contentContainerClassName="pb-safe-or-5"
+            keyboardShouldPersistTaps="handled"
+          >
+            {shownCustomVariants.length > 0 ? (
               <>
                 <View className="px-4 py-2 bg-surface">
                   <Text className="text-xs font-semibold uppercase text-text-muted">
@@ -511,11 +628,11 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
                     })}
                   </Text>
                 </View>
-                {customSavedVariants.map(renderCustomVariantRow)}
+                {shownCustomVariants.map(renderSavedVariantRow)}
               </>
             ) : null}
 
-            {groupedUnits.map((group) => (
+            {shownGroups.map((group) => (
               <React.Fragment key={group.label}>
                 <View className="px-4 py-2 bg-surface">
                   <Text className="text-xs font-semibold uppercase text-text-muted">
@@ -525,6 +642,25 @@ const FoodUnitSelectorSheet: React.FC<FoodUnitSelectorSheetProps> = ({
                 {group.units.map(renderUnitRow)}
               </React.Fragment>
             ))}
+
+            {typedUnit?.ok ? (
+              <TouchableOpacity
+                testID="food-unit-use-typed"
+                style={buildSelectedRowStyle(false)}
+                onPress={() => {
+                  dismissSheet();
+                  onCreateUnit?.(typedUnit.name);
+                }}
+                activeOpacity={0.7}
+              >
+                <Text className="text-base text-text-primary">
+                  {t('foodUnit.useTyped', {
+                    defaultValue: 'Use "{{name}}"',
+                    name: typedUnit.name,
+                  })}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
           </BottomSheetScrollView>
         </View>
       </BottomSheetModal>

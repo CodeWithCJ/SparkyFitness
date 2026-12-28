@@ -54,6 +54,7 @@ describe('mealPlanForm', () => {
         protein: 30,
         carbs: 10,
         fat: 5,
+        fiber: 0,
       },
     });
   });
@@ -114,6 +115,7 @@ describe('mealPlanForm', () => {
       protein: 40,
       carbs: 64,
       fat: 11,
+      fiber: 0,
     });
     expect(
       calculateMealPlanDayNutrition([mealAssignment, foodAssignment], 2)
@@ -122,6 +124,7 @@ describe('mealPlanForm', () => {
       protein: 0,
       carbs: 0,
       fat: 0,
+      fiber: 0,
     });
   });
 

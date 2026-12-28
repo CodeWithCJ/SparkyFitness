@@ -4,6 +4,10 @@ import '@testing-library/jest-dom';
 import { NutrientGrid } from '@/components/FoodSearch/NutrientFormGrid';
 import type { FormFoodVariant } from '@/utils/foodForm';
 
+jest.mock('@/hooks/Settings/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({ carbDisplayBasis: 'total' }),
+}));
+
 // Radix Select does not open in jsdom; the stand-in renders every option as a
 // button so the test can pick a unit directly.
 jest.mock('@/components/ui/select', () => {

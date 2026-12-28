@@ -1,12 +1,24 @@
 import { debug, error } from '@/utils/logging';
 import { getUserLoggingLevel } from '@/utils/userPreferences';
 
-let cachedSchema: unknown = null;
+interface SchemaEnum {
+  enum?: (string | null)[];
+}
+
+interface FreeExerciseDBSchema {
+  properties?: {
+    // Upstream has published `items` both as one schema and as a tuple of them.
+    primaryMuscles?: { items?: SchemaEnum | SchemaEnum[] };
+    equipment?: SchemaEnum;
+  };
+}
+
+let cachedSchema: FreeExerciseDBSchema | null = null;
 
 const GITHUB_RAW_BASE_URL =
   'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main';
 
-async function getFreeExerciseDBSchema() {
+async function getFreeExerciseDBSchema(): Promise<FreeExerciseDBSchema | null> {
   if (cachedSchema) {
     return cachedSchema;
   }
@@ -35,34 +47,19 @@ async function getFreeExerciseDBSchema() {
   }
 }
 
+// The equipment list has carried a null entry, which is not a choice to offer.
+const enumValues = (node: SchemaEnum | undefined): string[] =>
+  node?.enum?.filter((item): item is string => item !== null) ?? [];
+
 export async function getFreeExerciseDBMuscleGroups(): Promise<string[]> {
   const schema = await getFreeExerciseDBSchema();
-  if (
-    schema &&
-    schema.properties &&
-    schema.properties.primaryMuscles &&
-    schema.properties.primaryMuscles.items &&
-    schema.properties.primaryMuscles.items[0].enum
-  ) {
-    return schema.properties.primaryMuscles.items[0].enum;
-  }
-  return [];
+  const items = schema?.properties?.primaryMuscles?.items;
+  return enumValues(Array.isArray(items) ? items[0] : items);
 }
 
 export async function getFreeExerciseDBEquipment(): Promise<string[]> {
   const schema = await getFreeExerciseDBSchema();
-  if (
-    schema &&
-    schema.properties &&
-    schema.properties.equipment &&
-    schema.properties.equipment.enum
-  ) {
-    // Filter out null from the enum list
-    return schema.properties.equipment.enum.filter(
-      (item: string | null) => item !== null
-    );
-  }
-  return [];
+  return enumValues(schema?.properties?.equipment);
 }
 
 export interface WgetFilterReturn {

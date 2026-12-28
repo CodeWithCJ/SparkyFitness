@@ -34,6 +34,7 @@ jest.mock('../../../src/services/storage', () => ({
     url: 'https://sparky.example',
     apiKey: 'key-1',
   }),
+  getActiveServerConfigId: jest.fn().mockResolvedValue('server-1'),
 }));
 jest.mock('../../../src/services/api/healthSamplesApi', () => ({
   postHealthMetricSamples: jest.fn().mockResolvedValue({}),
@@ -42,6 +43,11 @@ jest.mock('../../../src/services/api/healthSamplesApi', () => ({
 jest.mock('../../../src/services/api/measurementsApi', () => ({
   serverSupportsPerRecordWater: jest.fn().mockResolvedValue(true),
 }));
+
+const storage = require('../../../src/services/storage') as {
+  getActiveServerConfig: jest.Mock;
+  getActiveServerConfigId: jest.Mock;
+};
 
 const api = require('../../../src/services/api/healthDataApi') as {
   syncHealthData: jest.Mock;
@@ -467,11 +473,11 @@ describe('collectHealthData', () => {
     });
   });
 
-  test('a timed-out metric is rejected and later batches are skipped', async () => {
+  test('a timed-out metric is rejected and unstarted metrics are skipped', async () => {
     jest.useFakeTimers();
     try {
       const provider = fakeProvider({
-        // First batch (3 metrics) never resolves; the timeout fires for all three.
+        // The first 3 metrics never resolve; the timeout fires for all three.
         readRaw: jest.fn(() => new Promise(() => {})),
       });
       const metrics = ['A', 'B', 'C', 'D'].map((recordType) =>
@@ -661,6 +667,25 @@ describe('collectHealthData', () => {
       expect(
         measurementsApi.serverSupportsPerRecordWater
       ).not.toHaveBeenCalled();
+    });
+
+    test('cancels water deletion run with runId when hydration query fails or times out', async () => {
+      const cancelWaterDeletionRun = jest.fn();
+      const beginRun = jest.fn(() => 77);
+      const provider = fakeProvider({
+        beginRun,
+        cancelWaterDeletionRun,
+        readRaw: jest.fn().mockRejectedValue(new Error('Network failure')),
+      });
+
+      const outcomes = await collectHealthData(provider, [hydration], windows, {
+        timeoutLabelPrefix: 'Test query',
+        telemetry: createTelemetryRunContext(),
+      });
+
+      expect(outcomes[0].status).toBe('rejected');
+      expect(beginRun).toHaveBeenCalled();
+      expect(cancelWaterDeletionRun).toHaveBeenCalledWith(77);
     });
   });
 });
@@ -1073,6 +1098,43 @@ describe('runForegroundSync telemetry budget (#2191)', () => {
     expect(provider.prepareInteractiveRead).toBeUndefined();
   });
 
+  test('calls prepareInteractiveRead exactly once before readRaw (does not duplicate inside collectHealthData)', async () => {
+    const order: string[] = [];
+    const prepareInteractiveRead = jest.fn(async () => {
+      order.push('prepareInteractiveRead');
+    });
+    const readRaw = jest.fn(async () => {
+      order.push('readRaw');
+      return { records: [{ id: 'session-1' }] };
+    });
+    const provider = fakeProvider({
+      prepareInteractiveRead,
+      readRaw,
+    });
+
+    await runWithExerciseSession(provider);
+
+    expect(prepareInteractiveRead).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['prepareInteractiveRead', 'readRaw']);
+  });
+
+  test('collectHealthData does not invoke prepareInteractiveRead directly', async () => {
+    const prepareInteractiveRead = jest.fn().mockResolvedValue(undefined);
+    const provider = fakeProvider({ prepareInteractiveRead });
+    const exercise = metric({
+      id: 'exerciseSession',
+      recordType: 'ExerciseSession',
+      type: 'exercise_session',
+    });
+
+    await collectHealthData(provider, [exercise], windows, {
+      timeoutLabelPrefix: 'Test query',
+      telemetry: createTelemetryRunContext({ interactive: true }),
+    });
+
+    expect(prepareInteractiveRead).not.toHaveBeenCalled();
+  });
+
   test('readRaw receives the same run context as postProcessRaw', async () => {
     const provider = fakeProvider({
       readRaw: jest.fn().mockResolvedValue({ records: [{ id: 'session-1' }] }),
@@ -1229,6 +1291,134 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
 
     expect(api.syncHealthData).not.toHaveBeenCalled();
     expect(markSpy).toHaveBeenCalled();
+  });
+
+  test('binds runId from beginRun to commitRun in runForegroundSync', async () => {
+    const beginRun = jest.fn(() => 88);
+    const commitRun = jest.fn().mockResolvedValue(undefined);
+    const provider = fakeProvider({
+      beginRun,
+      commitRun,
+      readRaw: jest.fn().mockResolvedValue({ records: [] }),
+    });
+
+    await runForegroundSync(provider, '1d', {}, opts);
+
+    expect(beginRun).toHaveBeenCalled();
+    expect(commitRun).toHaveBeenCalledWith(88);
+  });
+
+  test('passes owning runId to provider.readRaw', async () => {
+    const beginRun = jest.fn(() => 42);
+    const readRaw = jest.fn().mockResolvedValue({ records: [] });
+    const provider = fakeProvider({
+      beginRun,
+      readRaw,
+    });
+
+    await runForegroundSync(
+      provider,
+      '1d',
+      { isHydrationSyncEnabled: true },
+      opts
+    );
+
+    expect(readRaw).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+      42
+    );
+  });
+
+  test('cancels water deletion run and aborts if active account changes before upload', async () => {
+    const beginRun = jest.fn(() => 99);
+    const commitRun = jest.fn();
+    const cancelWaterDeletionRun = jest.fn();
+    const readRaw = jest.fn().mockResolvedValue({ records: [{ id: 'w1' }] });
+    const provider = fakeProvider({
+      beginRun,
+      commitRun,
+      cancelWaterDeletionRun,
+      readRaw,
+    });
+
+    let callCount = 0;
+    storage.getActiveServerConfigId.mockImplementation(async () => {
+      callCount++;
+      return callCount <= 2 ? 'acc-1' : 'acc-2';
+    });
+
+    const result = await runForegroundSync(
+      provider,
+      '1d',
+      { isHydrationSyncEnabled: true },
+      opts
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Active account changed');
+    expect(cancelWaterDeletionRun).toHaveBeenCalledWith(99);
+    expect(commitRun).not.toHaveBeenCalled();
+    expect(api.syncHealthData).not.toHaveBeenCalled();
+
+    // Reset mock
+    storage.getActiveServerConfigId.mockResolvedValue('server-1');
+  });
+
+  test('aborts before run begins if active account changes while queued', async () => {
+    const beginRun = jest.fn(() => 99);
+    const provider = fakeProvider({ beginRun });
+
+    let callCount = 0;
+    storage.getActiveServerConfigId.mockImplementation(async () => {
+      callCount++;
+      return callCount === 1 ? 'acc-1' : 'acc-2';
+    });
+
+    const result = await runForegroundSync(
+      provider,
+      '1d',
+      { isHydrationSyncEnabled: true },
+      opts
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('Active account changed while queued');
+    expect(beginRun).not.toHaveBeenCalled();
+
+    // Reset mock
+    storage.getActiveServerConfigId.mockResolvedValue('server-1');
+  });
+
+  test('cancels water deletion run when legacy sum fallback discards tombstones', async () => {
+    measurementsApi.serverSupportsPerRecordWater.mockResolvedValue(false);
+    const beginRun = jest.fn(() => 77);
+    const cancelWaterDeletionRun = jest.fn();
+    const readRaw = jest.fn().mockResolvedValue({
+      records: [
+        { deleted: true, uuid: 'del-1' },
+        { value: 250, date: '2026-07-03' },
+      ],
+    });
+    const provider = fakeProvider({
+      beginRun,
+      cancelWaterDeletionRun,
+      readRaw,
+    });
+
+    await runForegroundSync(
+      provider,
+      '1d',
+      { isHydrationSyncEnabled: true },
+      opts
+    );
+
+    expect(cancelWaterDeletionRun).toHaveBeenCalledWith(77);
+
+    // Reset mock
+    measurementsApi.serverSupportsPerRecordWater.mockResolvedValue(true);
   });
 });
 

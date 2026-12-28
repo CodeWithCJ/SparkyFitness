@@ -23,7 +23,7 @@ describe('mapActivityToModality', () => {
     });
   });
 
-  it.each(['Elliptical', 'Stair Stepper', 'HIIT', 'Yoga', 'Pilates', 'Dance'])(
+  it.each(['Elliptical', 'Stair Stepper', 'HIIT', 'Dance'])(
     "treats '%s' as duration-only",
     (label) => {
       expect(mapActivityToModality(label)).toEqual({
@@ -98,6 +98,15 @@ describe('mapActivityToModality', () => {
 // inflected label silently falling through to the default is invisible without
 // a case like these — "Hiking" does not contain "hike", nor "Dancing" "dance".
 describe('mapActivityToModality — real provider labels', () => {
+  it.each(['Flexibility', 'Stretching', 'Cooldown', 'Yoga', 'Pilates'])(
+    "stores '%s' in Mobility",
+    (label) => {
+      expect(mapActivityToModality(label)).toEqual({
+        modality: 'duration',
+        category: 'mobility',
+      });
+    }
+  );
   it.each([
     'Walking',
     'Running',

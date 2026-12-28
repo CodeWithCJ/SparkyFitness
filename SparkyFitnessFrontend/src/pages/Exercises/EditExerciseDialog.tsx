@@ -8,6 +8,9 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import ExerciseDistanceUnitField from './ExerciseDistanceUnitField';
+import ExerciseLoadConventionField from './ExerciseLoadConventionField';
+import BodyweightPercentageField from './BodyweightPercentageField';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,6 +25,7 @@ import { XCircle } from 'lucide-react';
 import {
   EXERCISE_CATEGORIES,
   EXERCISE_MODALITY_OPTIONS,
+  exerciseCategorySelectValue,
 } from '@/constants/exercises';
 import { useEditExerciseForm } from '@/hooks/Exercises/useEditExerciseForm';
 import {
@@ -102,7 +106,7 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
               </Label>
               <Select
                 onValueChange={form.setEditExerciseCategory}
-                defaultValue={form.editExerciseCategory}
+                value={exerciseCategorySelectValue(form.editExerciseCategory)}
               >
                 <SelectTrigger className="col-span-3">
                   <SelectValue
@@ -180,6 +184,25 @@ export default function EditExerciseDialog({ form }: EditExerciseDialogProps) {
                 </p>
               </div>
             </div>
+            <ExerciseLoadConventionField
+              id="edit-load-convention"
+              modality={form.editExerciseModality}
+              value={form.editExerciseLoadConvention}
+              onChange={form.setEditExerciseLoadConvention}
+            />
+            <ExerciseDistanceUnitField
+              id="edit-distance-unit"
+              modality={form.editExerciseModality}
+              value={form.editExerciseDistanceUnit}
+              onChange={form.setEditExerciseDistanceUnit}
+            />
+            <BodyweightPercentageField
+              id="edit-bodyweight-percentage"
+              modality={form.editExerciseModality}
+              value={form.editExerciseBodyweightPercentage}
+              onChange={form.setEditExerciseBodyweightPercentage}
+              layout="row"
+            />
 
             {/* Calories/Hour */}
             <div className="grid grid-cols-4 items-center gap-4">

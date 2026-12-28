@@ -1,6 +1,12 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { kgInUnit, todayInZone } from '@workspace/shared';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+  WORKOUT_PLAN_MAX_TOTAL_SETS,
+  kgInUnit,
+  todayInZone,
+} from '@workspace/shared';
 import type { PlanProposal } from '@workspace/shared';
 import { log } from '../../config/logging.js';
 import planProposalService from '../../services/planProposalService.js';
@@ -8,6 +14,7 @@ import workoutPlanTemplateService from '../../services/workoutPlanTemplateServic
 import workoutPresetRepository from '../../models/workoutPresetRepository.js';
 import type { WorkoutPlanAssignmentInput } from '../../models/workoutPlanTemplateRepository.js';
 import { ERRORS, formatZodError } from './errors.js';
+import { actorUserIdFor } from '../../db/poolManager.js';
 import { findExerciseByExactName } from './exerciseLookup.js';
 import { formatConfirmation, formatList } from './formatting.js';
 import {
@@ -67,6 +74,7 @@ interface WorkoutPlanAssignmentRow {
 
 interface WorkoutPlanTemplateRow {
   id: string | number;
+  user_id?: string;
   plan_name: string;
   description?: string | null;
   is_active?: boolean;
@@ -210,7 +218,7 @@ async function resolvePlanAssignments(
       );
       if (!exercise) {
         throw new Error(
-          `Exercise with name "${item.exercise_name}" not found. Use sparky_manage_exercise search_exercises to find the exact name or ID.`
+          `Exercise with name "${item.exercise_name}" not found. Use sparky_search_exercises to find the exact name or ID.`
         );
       }
       exerciseId = String(exercise.id);
@@ -322,9 +330,33 @@ function parseSessionsInput(
       };
     }
   }
-  const result = z.array(workoutPlanSessionItemSchema).safeParse(value);
+  const result = z
+    .array(workoutPlanSessionItemSchema)
+    .max(MAX_PLAN_ASSIGNMENTS)
+    .safeParse(value);
   if (!result.success) {
     return { ok: false, error: formatZodError(result.error) };
+  }
+  let totalSets = 0;
+  for (const session of result.data) {
+    const sets = session.sets ?? [];
+    if (sets.length > EXERCISE_ENTRY_MAX_SETS) {
+      return {
+        ok: false,
+        error: ERRORS.VALIDATION(
+          `sets must contain at most ${EXERCISE_ENTRY_MAX_SETS} items`
+        ),
+      };
+    }
+    totalSets += sets.length;
+  }
+  if (totalSets > WORKOUT_PLAN_MAX_TOTAL_SETS) {
+    return {
+      ok: false,
+      error: ERRORS.VALIDATION(
+        `sessions may contain at most ${WORKOUT_PLAN_MAX_TOTAL_SETS} sets in all`
+      ),
+    };
   }
   return { ok: true, sessions: result.data };
 }
@@ -409,6 +441,14 @@ Actions:
                   userId,
                   args.plan_id
                 )) as unknown as WorkoutPlanTemplateRow;
+              // In a family member's account the database also shows the
+              // signed-in person's own plans, so the ID may be one of those.
+              if (
+                actorUserIdFor(userId) !== userId &&
+                plan.user_id !== userId
+              ) {
+                return ERRORS.NOT_FOUND('Workout plan', String(args.plan_id));
+              }
               const assignments = plan.assignments ?? [];
               const isSequential = plan.schedule_type === 'sequential';
 

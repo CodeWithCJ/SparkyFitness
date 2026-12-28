@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import {
   Dialog,
   DialogContent,
@@ -10,7 +11,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NumericInput } from '@/components/NumericInput';
 import { Label } from '@/components/ui/label';
+import { toDisplayCarbs } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useFoodLoggingPreferences } from '@/hooks/Settings/useFoodLoggingPreferences';
 import { debug, info, warn } from '@/utils/logging';
 import type { Meal } from '@/types/meal';
 
@@ -40,6 +43,7 @@ const MealUnitSelector = ({
 }: MealUnitSelectorProps) => {
   const { t } = useTranslation();
   const { loggingLevel, energyUnit, convertEnergy } = usePreferences();
+  const { carbDisplayBasis } = useFoodLoggingPreferences();
   debug(loggingLevel, 'MealUnitSelector component rendered.', { meal, open });
 
   const getEnergyUnitString = (unit: 'kcal' | 'kJ'): string => {
@@ -53,6 +57,12 @@ const MealUnitSelector = ({
   );
   const unit = initialUnit || meal?.serving_unit || 'serving';
 
+  // The amount starts over each time the dialog opens, not when it submits,
+  // so a caller whose write fails keeps what was typed for the retry.
+  useOnChange([open], () => {
+    if (open) setQuantity(initialQuantity ?? meal?.serving_size ?? 1.0);
+  });
+
   const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     debug(loggingLevel, 'Handling meal unit selector submit.');
@@ -65,7 +75,6 @@ const MealUnitSelector = ({
 
     onSelect(meal, quantity, unit);
     onOpenChange(false);
-    setQuantity(1.0);
   };
 
   const calculateNutrition = () => {
@@ -85,7 +94,12 @@ const MealUnitSelector = ({
       const scale = foodItem.quantity / (foodItem.serving_size || 1);
       totalCalories += (foodItem.calories || 0) * scale;
       totalProtein += (foodItem.protein || 0) * scale;
-      totalCarbs += (foodItem.carbs || 0) * scale;
+      totalCarbs +=
+        toDisplayCarbs(
+          foodItem.carbs,
+          foodItem.dietary_fiber,
+          carbDisplayBasis
+        ) * scale;
       totalFat += (foodItem.fat || 0) * scale;
     });
 

@@ -101,7 +101,15 @@ import type {
 import { useSyncHealthData, usePreferences } from '../hooks';
 import type { RootStackScreenProps } from '../types/navigation';
 import { fetchHealthDisplayData } from '../services/healthDataDisplay';
-import { metricsCoveredByGrant } from '../utils/healthPermissionGrants';
+import {
+  InsecureServerUrlError,
+  serverSupportsMedicationSync,
+} from '../services/api/healthDataApi';
+import {
+  healthMetricPermissions,
+  metricsCoveredByGrant,
+  missingRequiredHealthMetricPermissions,
+} from '../utils/healthPermissionGrants';
 import { shareHealthDiagnosticReport } from '../services/healthDiagnosticService';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 
@@ -204,10 +212,25 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       });
 
   const [isSharingReport, setIsSharingReport] = useState(false);
+  // A server without the medication handlers would file the records as custom
+  // measurements, so the row is disabled with an update hint instead.
+  const [medicationSyncUnsupported, setMedicationSyncUnsupported] =
+    useState(false);
+  const [medicationSyncHint, setMedicationSyncHint] = useState<string | null>(
+    null
+  );
+  const unavailableMetricIds = useMemo(
+    () =>
+      medicationSyncUnsupported ? new Set(['medications']) : new Set<string>(),
+    [medicationSyncUnsupported]
+  );
 
   const isAllMetricsEnabled = useMemo(
-    () => HEALTH_METRICS.every((metric) => healthMetricStates[metric.stateKey]),
-    [healthMetricStates]
+    () =>
+      HEALTH_METRICS.filter(
+        (metric) => !unavailableMetricIds.has(metric.id)
+      ).every((metric) => healthMetricStates[metric.stateKey]),
+    [healthMetricStates, unavailableMetricIds]
   );
 
   const syncMutation = useSyncHealthData({
@@ -245,6 +268,34 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     setHealthMetricStates(newHealthMetricStates);
     setWritebackStates(newWritebackStates);
 
+    if (Platform.OS === 'ios') {
+      // Refresh on focus: a server updated while the app was open must clear
+      // the "Update your server" row without an app restart.
+      try {
+        setMedicationSyncUnsupported(
+          !(await serverSupportsMedicationSync(true))
+        );
+        setMedicationSyncHint(null);
+      } catch (error) {
+        if (error instanceof InsecureServerUrlError) {
+          setMedicationSyncUnsupported(true);
+          setMedicationSyncHint(
+            t('auth.errors.httpsRequiredEdit', {
+              defaultValue:
+                'HTTPS is required for server connections. Please edit this configuration to use HTTPS.',
+            })
+          );
+        } else {
+          addLog(
+            `[SyncScreen] Medication sync capability check failed: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+            'ERROR'
+          );
+        }
+      }
+    }
+
     if (initialized) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
@@ -261,7 +312,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     const loadedSyncTime = await loadLastSyncedTime();
     setLastSyncedTime(loadedSyncTime);
     setLastSyncedTimeLoaded(true);
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -396,10 +447,21 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         // Carry every already-enabled permission too (both directions, every metric),
         // so this narrow toggle can never look like it revoked something else — see
         // loadAllEnabledPermissions in healthPermissionSets.ts.
-        const granted = await requestHealthPermissions([
-          ...(await loadAllEnabledPermissions()),
-          ...metric.permissions,
-        ]);
+        // Only this metric's required permissions decide the toggle: an optional
+        // enrichment permission (or another metric's declined optional permission)
+        // never blocks enabling this metric.
+        const grantedPermissions = await requestGrantedHealthPermissions(
+          [
+            ...(await loadAllEnabledPermissions()),
+            ...healthMetricPermissions(metric),
+          ],
+          {
+            requireMedicationGrant: metric.id === 'medications',
+          }
+        );
+        const granted =
+          missingRequiredHealthMetricPermissions(metric, grantedPermissions)
+            .length === 0;
         if (!granted) {
           Alert.alert(
             t('syncScreen.permissionDenied.title', {
@@ -612,12 +674,16 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     const newHealthMetricStates: HealthMetricStates = {};
     HEALTH_METRICS.forEach((metric) => {
-      newHealthMetricStates[metric.stateKey] = newValue;
+      newHealthMetricStates[metric.stateKey] = unavailableMetricIds.has(
+        metric.id
+      )
+        ? false
+        : newValue;
     });
 
     if (newValue) {
       const allPermissions = [
-        ...HEALTH_METRICS.flatMap((metric) => metric.permissions),
+        ...HEALTH_METRICS.flatMap((metric) => healthMetricPermissions(metric)),
         ...enabledWritebackPermissions(writebackStates),
       ];
       addLog(
@@ -628,22 +694,24 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       try {
         const grantedPermissions =
           await requestGrantedHealthPermissions(allPermissions);
-        const granted = allPermissions.every((permission) =>
-          grantedPermissions.some(
-            (g) =>
-              g.recordType === permission.recordType &&
-              g.accessType === permission.accessType
-          )
+        const covered = metricsCoveredByGrant(
+          HEALTH_METRICS,
+          grantedPermissions
         );
+        const allWritebackRequiredGranted = WRITEBACK_METRICS.filter(
+          (metric) => writebackStates[metric.id] === true
+        ).every(
+          (metric) =>
+            missingRequiredWritebackPermissions(metric, grantedPermissions)
+              .length === 0
+        );
+        const granted =
+          covered.size === HEALTH_METRICS.length && allWritebackRequiredGranted;
 
         if (!granted) {
-          // Keep each metric whose own permissions were granted: one that
-          // was declined, or that this Health Connect can't grant, must not
-          // switch every other metric off.
-          const covered = metricsCoveredByGrant(
-            HEALTH_METRICS,
-            grantedPermissions
-          );
+          // Keep each metric whose own required permissions were granted: one
+          // that was declined, or that this Health Connect can't grant, must
+          // not switch every other metric off.
           const onlyWritebackDeclined = covered.size === HEALTH_METRICS.length;
           Alert.alert(
             t('syncScreen.permissionRequired.allTitle', {
@@ -855,10 +923,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         contentContainerStyle={{
@@ -1026,6 +1091,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           handleToggleAllMetrics={handleToggleAllMetrics}
           healthData={healthData}
           isLoadingHealthData={isLoadingHealthData}
+          unavailableMetricIds={unavailableMetricIds}
+          unavailableMetricHint={medicationSyncHint ?? undefined}
         />
 
         <HealthDataWriteback

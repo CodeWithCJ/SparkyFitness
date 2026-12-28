@@ -942,7 +942,6 @@
     "selectYear": "Velg år"
   },
   "mealBuilder": {
-    "linkedMealWebEdit": "Rediger denne under-måltidsingrediensen i web-appen.",
     "editTitle": "Rediger måltid",
     "createTitle": "Opprett måltid",
     "loading": "Laster inn måltid...",
@@ -2318,5 +2317,25 @@
   "healthTrendsSettings": {
     "moveUp": "Flytt opp",
     "moveDown": "Flytt ned"
+  },
+  "recipeImport": {
+    "removeIngredient": "Fjern {{name}}",
+    "confirmAllSuggested": "Bekreft alle forslag",
+    "perServingPreview": "Per servering",
+    "suggestingProgress": "Foreslår{{done}}/{{total}}…",
+    "macroFatShort": "F {{value}} g",
+    "macroProteinVerbose": "{{value}} g protein",
+    "macroCarbsShort": "K {{value}} g",
+    "macroProteinShort": "P {{value}} g",
+    "macroCarbsVerbose": "{{value}} g karbohydrater",
+    "macroFatVerbose": "{{value}} g fett",
+    "perServingSuffix": "per servering",
+    "inactive": "Inaktiv",
+    "inactiveManagement": "Aktiver denne leverandøren i Innstillinger for å importere oppskrifter. Lagrede valg kan fortsatt administreres her.",
+    "syncEnergy": "Energi",
+    "syncProtein": "Protein",
+    "syncCarbs": "Karbohydrater",
+    "syncFat": "Fett",
+    "syncSaturatedFat": "Saturert fett"
   }
 }

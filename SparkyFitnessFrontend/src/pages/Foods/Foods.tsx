@@ -1,4 +1,6 @@
 import { useTranslation } from 'react-i18next';
+import { toDisplayCarbs } from '@workspace/shared';
+import { useOnChange } from '@/hooks/useOnChange';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,13 +44,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 import FoodUnitSelector from '@/components/FoodUnitSelector';
 import MealManagement from './MealManagement';
-import MealPlanCalendar from './MealPlanCalendar';
+import { MealPlanSection } from '@/components/mealPlanner/MealPlanSection';
 import CustomFoodForm from '@/components/FoodSearch/CustomFoodForm';
 import { Meal, MealFilter } from '@/types/meal';
 import { useFoodDatabaseManager } from '@/hooks/Foods/useFoodDatabaseManager';
 import DeleteFoodDialog, { PendingDeletion } from './DeleteFoodDialog';
 import FoodSearchDialog from '@/components/FoodSearch/FoodSearchDialog';
+import { FoodUnitsLine } from '@/components/FoodUnitsLine';
 import AllergenBadges from '@/components/AllergenBadges';
+import FoodHealthBadges from '@/components/FoodHealthBadges';
 import {
   useFavoritesQuery,
   useToggleFavoriteMutation,
@@ -57,6 +61,7 @@ import {
 import { useBulkSelection } from '@/hooks/useBulkSelection';
 import BulkActionToolbar from '@/components/BulkActionToolbar';
 import BulkDeleteDialog from '@/components/BulkDeleteDialog';
+import BulkFoodSyncDialog from '@/components/BulkFoodSyncDialog';
 import { DataTable } from '@/components/ui/DataTable';
 import {
   ColumnDef,
@@ -73,7 +78,7 @@ import { Badge } from '@/components/ui/badge';
 import type { Food, FoodVariant } from '@/types/food';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { cn } from '@/lib/utils';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useCustomNutrients } from '@/hooks/Foods/useCustomNutrients';
 import { formatServingLabel } from '@/utils/foodServing';
 import { usableFoodImages } from '@/utils/foodImages';
@@ -153,9 +158,14 @@ const FoodDatabaseManager = () => {
     mealTypes,
   } = useFoodDatabaseManager();
   // Foods are stored in kcal; the calories column follows the energy unit.
-  const { energyUnit, convertEnergy } = usePreferences();
+  const { energyUnit, convertEnergy, showNetCarbs } = usePreferences();
 
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // Keep the food records selected on earlier pages so bulk actions (which use
+  // IDs from rowSelection) still know their names and provider metadata.
+  const [selectedFoodsCache, setSelectedFoodsCache] = useState<
+    Record<string, Food>
+  >({});
 
   // Sync rowSelection with useBulkSelection
   // Since we use getRowId={(row) => row.id}, rowSelection keys are food IDs.
@@ -173,13 +183,90 @@ const FoodDatabaseManager = () => {
   } = useBulkSelection(selectedIdsFromTable);
 
   // Clear table selection when exiting edit mode
-  useEffect(() => {
+  useOnChange([isEditMode], () => {
     if (!isEditMode) {
       setRowSelection({});
+      setSelectedFoodsCache({});
     }
-  }, [isEditMode]);
+  });
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
+  const [showBulkSyncDialog, setShowBulkSyncDialog] = useState(false);
+
+  const applyRowSelection = useCallback(
+    (
+      updater:
+        RowSelectionState | ((old: RowSelectionState) => RowSelectionState)
+    ) => {
+      const next =
+        typeof updater === 'function' ? updater(rowSelection) : updater;
+      setRowSelection(next);
+      const pageFoods = foodData?.foods ?? [];
+      setSelectedFoodsCache((previous) => {
+        const updated: Record<string, Food> = {};
+        let changed = false;
+        for (const food of pageFoods) {
+          if (next[food.id]) {
+            updated[food.id] = food;
+            if (previous[food.id] !== food) changed = true;
+          }
+        }
+        for (const [id, food] of Object.entries(previous)) {
+          if (!next[id] || id in updated) continue;
+          updated[id] = food;
+        }
+        return changed ? updated : previous;
+      });
+    },
+    [foodData?.foods, rowSelection]
+  );
+
+  const clearRowSelection = useCallback(() => {
+    setRowSelection({});
+    setSelectedFoodsCache({});
+  }, []);
+
+  // Only remove the foods that entered the job when it starts, so selections
+  // made later (while the job runs) are preserved until the job finishes.
+  const handleSyncStarted = useCallback((foodIds: string[]) => {
+    if (foodIds.length === 0) return;
+    const completed = new Set(foodIds);
+    setRowSelection((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const id of completed) {
+        if (next[id]) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+    setSelectedFoodsCache((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const id of completed) {
+        if (id in next) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : previous;
+    });
+  }, []);
+
+  const selectedSyncFoods = useMemo(() => {
+    return Array.from(selectedIds).flatMap((id) => {
+      const food = selectedFoodsCache[id];
+      return food &&
+        canEdit(food) &&
+        food.user_id === user?.id &&
+        Boolean(food.provider_type) &&
+        Boolean(food.provider_external_id)
+        ? [food]
+        : [];
+    });
+  }, [canEdit, selectedFoodsCache, selectedIds, user?.id]);
 
   const editableFoodIds = useMemo(() => {
     return foodData?.foods.filter((f) => canEdit(f)).map((f) => f.id) || [];
@@ -333,10 +420,12 @@ const FoodDatabaseManager = () => {
                         defaultValue: 'Per 0',
                       })}
                 </span>
+                <FoodUnitsLine food={food} compact />
                 <AllergenBadges
                   allergens={food.default_variant?.allergens}
                   traces={food.default_variant?.traces}
                 />
+                <FoodHealthBadges healthScore={food.health_score} />
               </div>
             </div>
           );
@@ -368,7 +457,11 @@ const FoodDatabaseManager = () => {
           id: nutrient,
           header: () => (
             <div className="flex flex-col text-center">
-              <span>{t(meta.label, meta.defaultLabel)}</span>
+              <span>
+                {nutrient === 'carbs' && showNetCarbs
+                  ? t('nutrition.netCarbs', 'Net Carbs')
+                  : t(meta.label, meta.defaultLabel)}
+              </span>
               <span className="text-[10px] font-normal text-muted-foreground">
                 (
                 {nutrient === 'calories'
@@ -382,11 +475,18 @@ const FoodDatabaseManager = () => {
             if (isCustom) {
               return row.default_variant?.custom_nutrients?.[nutrient] || 0;
             }
-            return (
+            const rawVal =
               (row.default_variant?.[
                 nutrient as keyof FoodVariant
-              ] as number) || 0
-            );
+              ] as number) || 0;
+            if (nutrient === 'carbs' && showNetCarbs) {
+              return toDisplayCarbs(
+                rawVal,
+                row.default_variant?.dietary_fiber ?? 0,
+                'excluding_fiber'
+              );
+            }
+            return rawVal;
           },
           cell: (info: CellContext<DataTableFeatures, Food, unknown>) => (
             <div className="text-center">
@@ -534,6 +634,7 @@ const FoodDatabaseManager = () => {
       visibleNutrients,
       energyUnit,
       convertEnergy,
+      showNetCarbs,
       t,
       canEdit,
       handleEdit,
@@ -730,7 +831,7 @@ const FoodDatabaseManager = () => {
             }}
             manualSorting
             rowSelection={rowSelection}
-            onRowSelectionChange={setRowSelection}
+            onRowSelectionChange={applyRowSelection}
             pagination={{
               pageIndex: currentPage - 1,
               pageSize: itemsPerPage,
@@ -759,9 +860,11 @@ const FoodDatabaseManager = () => {
         allSelected={allSelected}
         onClear={() => {
           clearSelection();
-          setRowSelection({});
+          clearRowSelection();
         }}
         onDelete={() => setShowBulkDeleteDialog(true)}
+        onSync={() => setShowBulkSyncDialog(true)}
+        syncDisabled={selectedSyncFoods.length === 0}
         onSelectAll={(checked) => {
           if (checked) {
             selectAll(editableFoodIds);
@@ -770,10 +873,10 @@ const FoodDatabaseManager = () => {
             foodData?.foods.forEach((food) => {
               if (canEdit(food)) newSelection[food.id] = true;
             });
-            setRowSelection(newSelection);
+            applyRowSelection(newSelection);
           } else {
             clearSelection();
-            setRowSelection({});
+            clearRowSelection();
           }
         }}
       />
@@ -791,11 +894,18 @@ const FoodDatabaseManager = () => {
         onConfirm={handleBulkDeleteConfirm}
       />
 
+      <BulkFoodSyncDialog
+        isOpen={showBulkSyncDialog}
+        onOpenChange={setShowBulkSyncDialog}
+        foods={selectedSyncFoods}
+        onStarted={handleSyncStarted}
+      />
+
       {/* Meal Management Section */}
       <MealManagement />
 
       {/* Meal Plan Calendar Section */}
-      <MealPlanCalendar />
+      <MealPlanSection />
 
       <Dialog open={showEditDialog} onOpenChange={setShowEditDialog}>
         <DialogContent
@@ -923,8 +1033,10 @@ const FoodDatabaseManager = () => {
                       servingUnit: '',
                       defaultValue: 'Per 0',
                     })}
+                {viewingFood && <FoodUnitsLine food={viewingFood} compact />}
               </div>
             </DialogDescription>
+            <FoodHealthBadges healthScore={viewingFood?.health_score} />
           </DialogHeader>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">

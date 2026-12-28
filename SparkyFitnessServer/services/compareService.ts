@@ -1,10 +1,16 @@
 import compareRepository from '../models/compareRepository.js';
-import reportRepository from '../models/reportRepository.js';
+import reportRepository, {
+  NUTRITION_RANGE_COL_ALIASES,
+} from '../models/reportRepository.js';
+import { getBloodPressureDays } from '../models/customReportMetricsRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
+import medicationRepository from '../models/medicationRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { loadFirstDayOfWeek } from '../utils/firstDayOfWeek.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import {
   addDays,
+  analyzeBeforeAndSince,
   analyzeDays,
   BEDTIME_ORIGIN_MINUTES,
   analyzeSince,
@@ -18,12 +24,16 @@ import {
   percentMaxFloors,
   instantHourMinute,
   instantHourMinuteInZone,
+  medicationDoseMarks,
+  medicationEarlierMarks,
+  medicationSinceMarks,
   resolveRecordZone,
   sampleSd,
   sessionLoad,
   SINCE_START_MAX_DAYS_AGO,
   SINCE_STRETCH_MAX_DAYS,
   suggestedHabitStart,
+  suggestedMedicationStart,
   todayInZone,
   weekSides,
   weekStartOf,
@@ -31,6 +41,8 @@ import {
   type CompareQuery,
   type CompareResponse,
   type CompareResult,
+  type CompareSinceMedicationQuery,
+  type CompareSinceMedicationResponse,
   type CompareSinceQuery,
   type CompareSinceResponse,
   type CompareSides,
@@ -161,16 +173,7 @@ export async function getCompareSince(
   const yesterday = addDays(today, -1);
   const oldest = addDays(today, -SINCE_START_MAX_DAYS_AGO);
   const { habitStart } = query;
-  if (habitStart !== undefined) {
-    if (compareDays(habitStart, today) >= 0) {
-      throw new CompareModeError('habitStart must be before today');
-    }
-    if (compareDays(habitStart, oldest) < 0) {
-      throw new CompareModeError(
-        `habitStart can be at most ${SINCE_START_MAX_DAYS_AGO} days ago`
-      );
-    }
-  }
+  assertSinceStart(habitStart, today);
   const firstDayOfWeek = await loadFirstDayOfWeek(userId);
   const ctx: MetricContext = {
     tz,
@@ -181,9 +184,7 @@ export async function getCompareSince(
   };
   const windowFrom = addDays(today, -SINCE_WINDOW_DAYS);
   const outcomeFrom = (start: string | null) =>
-    start === null
-      ? windowFrom
-      : earliest(windowFrom, addDays(start, -SINCE_BEFORE_DAYS));
+    sinceOutcomeFrom(start, windowFrom);
   // The suggestion is held to `oldest` by the shared analysis, which reads the weeks before it.
   const loadHabit = () =>
     loadMetricDays(
@@ -237,6 +238,100 @@ export async function getCompareSince(
     mode: 'since',
     habit: { key: query.a, values: between(habit, first, since.to) },
     outcome: { key: query.b, values: between(outcome, first, since.to) },
+    result,
+  };
+}
+
+/** A picked start must be a finished day no older than the limit. */
+function assertSinceStart(start: string | undefined, today: string): void {
+  if (start === undefined) return;
+  if (compareDays(start, today) >= 0) {
+    throw new CompareModeError('habitStart must be before today');
+  }
+  if (compareDays(start, addDays(today, -SINCE_START_MAX_DAYS_AGO)) < 0) {
+    throw new CompareModeError(
+      `habitStart can be at most ${SINCE_START_MAX_DAYS_AGO} days ago`
+    );
+  }
+}
+
+/** Far enough back to cover the year before the start. */
+function sinceOutcomeFrom(start: string | null, windowFrom: string): string {
+  return start === null
+    ? windowFrom
+    : earliest(windowFrom, addDays(start, -SINCE_BEFORE_DAYS));
+}
+
+/**
+ * How has B been since a medication started, changed dose or stopped? The same comparison as a
+ * habit's. The days offered come from the doses logged and the schedules, as on a custom report.
+ */
+export async function getCompareSinceMedication(
+  userId: string,
+  query: CompareSinceMedicationQuery
+): Promise<CompareSinceMedicationResponse> {
+  const tz = await loadUserTimezone(userId);
+  const today = todayInZone(tz);
+  assertSinceStart(query.habitStart, today);
+  const { medicationId } = query;
+  const medication = await medicationRepository.getMedicationById(
+    userId,
+    medicationId
+  );
+  if (!medication) throw new CompareModeError('Medication not found');
+  const entries = await medicationEntryRepository.listEntriesWithInjections(
+    userId,
+    { medicationId }
+  );
+  const doseMarks = medicationDoseMarks(entries, [medication], { today });
+  const marks = medicationSinceMarks(doseMarks, medication.id, today);
+  const earlierMarks = medicationEarlierMarks(doseMarks, medication.id, today);
+  const suggestedStart = suggestedMedicationStart(marks);
+  const start = query.habitStart ?? suggestedStart;
+
+  const outcome =
+    start === null
+      ? {}
+      : await loadMetricDays(
+          userId,
+          query.b,
+          sinceOutcomeFrom(start, addDays(today, -SINCE_WINDOW_DAYS)),
+          addDays(today, -1),
+          {
+            tz,
+            zoneFloors:
+              query.b === 'trainingLoad'
+                ? (await heartRateZoneService.resolveZonesForUser(userId))
+                    .floors
+                : percentMaxFloors(FALLBACK_MAX_HR),
+          }
+        );
+  const result = analyzeBeforeAndSince({
+    outcome: { key: query.b, values: outcome },
+    start,
+    suggestedStart,
+    line: query.line ?? null,
+    today,
+  });
+  const { before, since } = result;
+  return {
+    mode: 'sinceMedication',
+    medication: {
+      id: medication.id,
+      name: medication.display_name || medication.name,
+      marks,
+      earlierMarks,
+    },
+    outcome: {
+      key: query.b,
+      values: since
+        ? between(
+            outcome,
+            before && before.days > 0 ? before.from : since.from,
+            since.to
+          )
+        : {},
+    },
     result,
   };
 }
@@ -346,11 +441,19 @@ async function loadSeries(
         to
       );
     }
+    case 'systolic':
+    case 'diastolic':
+    case 'cuffPulse':
+      return getBloodPressureDays(userId, key, from, to);
     case 'weightTrend':
       return loadWeightTrend(userId, from, to);
     case 'steps': {
       const rows = await compareRepository.getCheckInDays(userId, from, to);
       return seriesOf(rows, (row) => row.steps);
+    }
+    case 'vo2Max': {
+      const rows = await compareRepository.getVo2MaxDays(userId, from, to);
+      return seriesOf(rows, (row) => row.vo2Max);
     }
     default: {
       const unhandled: never = key;
@@ -468,16 +571,31 @@ async function loadFood(
   from: string,
   to: string
 ): Promise<DaySeries> {
+  return loadFoodNutrientDays(userId, FOOD_COLUMNS[key], from, to);
+}
+
+/**
+ * One nutrient's total per day, on days with food logged (a day with only a supplement
+ * is not a food day, so it reads as missing, not as a near-zero intake).
+ */
+export async function loadFoodNutrientDays(
+  userId: string,
+  column: FoodVariantNutrientField,
+  from: string,
+  to: string
+): Promise<DaySeries> {
   const [rows, foodDays]: [NutritionTotalsRow[], string[]] = await Promise.all([
     reportRepository.getDailyNutritionTotalsRange(userId, from, to),
     compareRepository.getFoodLoggedDays(userId, from, to),
   ]);
   const logged = new Set(foodDays);
-  const column = FOOD_COLUMNS[key];
   const out: DaySeries = {};
   for (const row of rows) {
     if (!logged.has(row.entry_date)) continue;
-    const value = Number(row[column] ?? 0);
+    // The range row names a few nutrients differently from their column.
+    const rowKey = (NUTRITION_RANGE_COL_ALIASES[column] ??
+      column) as FoodVariantNutrientField;
+    const value = Number(row[rowKey] ?? 0);
     out[row.entry_date] = Number.isFinite(value) ? value : 0;
   }
   return out;
@@ -594,4 +712,9 @@ function weekTiming(timing: number): 0 | 1 {
   throw new RangeError(`week mode supports timing 0 or 1 only, not ${timing}`);
 }
 
-export default { getCompare, getCompareSince, loadMetricDays };
+export default {
+  getCompare,
+  getCompareSince,
+  getCompareSinceMedication,
+  loadMetricDays,
+};

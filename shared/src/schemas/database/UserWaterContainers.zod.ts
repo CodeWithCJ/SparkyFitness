@@ -26,6 +26,8 @@ export const userWaterContainersSchema = z.object({
   linked_variant_id: z.string().nullable(),
   linked_meal_type_id: z.string().nullable(),
   linked_quantity: z.number(),
+  // #2898: container -> saved meal link; never set with linked_food_id.
+  linked_meal_id: z.string().nullable(),
   is_quick_add: z.boolean(),
   sort_order: z.number(),
 });
@@ -45,6 +47,7 @@ export const userWaterContainersInitializerSchema = z.object({
   linked_variant_id: z.string().optional().nullable(),
   linked_meal_type_id: z.string().optional().nullable(),
   linked_quantity: z.number().optional(),
+  linked_meal_id: z.string().optional().nullable(),
   is_quick_add: z.boolean().optional(),
   sort_order: z.number().optional(),
 });
@@ -64,6 +67,7 @@ export const userWaterContainersMutatorSchema = z.object({
   linked_variant_id: z.string().optional().nullable(),
   linked_meal_type_id: z.string().optional().nullable(),
   linked_quantity: z.number().optional(),
+  linked_meal_id: z.string().optional().nullable(),
   is_quick_add: z.boolean().optional(),
   sort_order: z.number().optional(),
 });

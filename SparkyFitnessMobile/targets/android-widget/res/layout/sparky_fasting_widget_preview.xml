@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample content for the widget picker. The widget itself is drawn by Glance. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_vertical"
+    android:background="#FFFFFFFF"
+    android:padding="12dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_fasting_title"
+        android:textSize="12sp"
+        android:textColor="#FF5F5F5F"
+        android:gravity="center"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="12:34:56"
+        android:textSize="24sp"
+        android:textColor="#FF1F1F1F"
+        android:gravity="center"
+        android:textStyle="bold"
+        android:maxLines="1" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/widget_fasting_end"
+        android:textSize="13sp"
+        android:textColor="#FF1F2F5F"
+        android:gravity="center"
+        android:background="#FFDCE4FF"
+        android:paddingVertical="6dp"
+        android:layout_marginTop="6dp"
+        android:maxLines="1" />
+</LinearLayout>

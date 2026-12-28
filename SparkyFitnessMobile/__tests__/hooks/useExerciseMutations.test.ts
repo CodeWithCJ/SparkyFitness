@@ -1,6 +1,7 @@
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { ApiError } from '../../src/services/api/errors';
 import {
   useCreateWorkout,
   useUpdateWorkout,
@@ -12,6 +13,7 @@ import {
   useUpdateExercise,
   useDeleteExerciseLibrary,
 } from '../../src/hooks/useExerciseMutations';
+import { useActiveWorkoutStore } from '../../src/stores/activeWorkoutStore';
 import { createTestQueryClient, createQueryWrapper } from './queryTestUtils';
 import type { QueryClient } from './queryTestUtils';
 
@@ -99,6 +101,42 @@ describe('useExerciseMutations', () => {
         exercises: [],
       });
       expect(createResult).toEqual(responseData);
+    });
+
+    it('stays quiet when the server is away and the caller keeps the workout on the phone', async () => {
+      mockCreateWorkout.mockRejectedValue(
+        new TypeError('Network request failed')
+      );
+      const { result } = renderHook(
+        () => useCreateWorkout({ quietWhenServerAway: true }),
+        { wrapper }
+      );
+
+      await act(async () => {
+        await result.current
+          .createSession({ name: 'Push Day', exercises: [] } as any)
+          .catch(() => undefined);
+      });
+
+      expect(Toast.show).not.toHaveBeenCalled();
+    });
+
+    it('still announces a failure that is not a lost connection', async () => {
+      mockCreateWorkout.mockRejectedValue(new ApiError('invalid', 400));
+      const { result } = renderHook(
+        () => useCreateWorkout({ quietWhenServerAway: true }),
+        { wrapper }
+      );
+
+      await act(async () => {
+        await result.current
+          .createSession({ name: 'Push Day', exercises: [] } as any)
+          .catch(() => undefined);
+      });
+
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error' })
+      );
     });
 
     it('shows alert on error', async () => {
@@ -398,6 +436,30 @@ describe('useExerciseMutations', () => {
           ['exerciseSearch'],
         ])
       );
+    });
+
+    it('hands the saved exercise to a running workout', async () => {
+      const saved = {
+        id: 'ex-1',
+        name: 'Updated',
+        load_convention: 'per_side',
+      };
+      mockUpdateExercise.mockResolvedValue(saved);
+      const original = useActiveWorkoutStore.getState().refreshExerciseSettings;
+      const refresh = jest.fn();
+      useActiveWorkoutStore.setState({ refreshExerciseSettings: refresh });
+      try {
+        const { result } = renderHook(() => useUpdateExercise(), { wrapper });
+        await act(async () => {
+          await result.current.updateExerciseAsync({
+            id: 'ex-1',
+            payload: { load_convention: 'per_side' },
+          });
+        });
+        expect(refresh).toHaveBeenCalledWith(saved);
+      } finally {
+        useActiveWorkoutStore.setState({ refreshExerciseSettings: original });
+      }
     });
 
     it('shows permission toast on 403', async () => {

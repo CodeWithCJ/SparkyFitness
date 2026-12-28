@@ -1,5 +1,9 @@
 import { FormFoodVariant } from '@/utils/foodForm';
-import type { FoodProviderType } from '@workspace/shared';
+import type {
+  FoodHealthScore,
+  FoodProviderType,
+  NutriScoreCategory,
+} from '@workspace/shared';
 
 export type GlycemicIndex =
   'None' | 'Very Low' | 'Low' | 'Medium' | 'High' | 'Very High';
@@ -13,15 +17,16 @@ export interface FoodVariant {
   protein: number;
   carbs: number;
   fat: number;
-  saturated_fat?: number;
+  /** Null means unknown (not zero), as for sodium, sugars and added_sugars. */
+  saturated_fat?: number | null;
   polyunsaturated_fat?: number;
   monounsaturated_fat?: number;
   trans_fat?: number;
   cholesterol?: number;
-  sodium?: number;
+  sodium?: number | null;
   potassium?: number;
   dietary_fiber?: number;
-  sugars?: number;
+  sugars?: number | null;
   vitamin_a?: number;
   vitamin_c?: number;
   calcium?: number;
@@ -29,6 +34,8 @@ export interface FoodVariant {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  /** Grams per serving; null means unknown (not zero). */
+  added_sugars?: number | null;
   abv_percent?: number;
   is_default?: boolean;
   is_locked?: boolean;
@@ -60,12 +67,16 @@ export interface Food {
   /**
    * Image paths for this food. Locally uploaded images are server-relative
    * (`/uploads/foods/<id>/...`); provider images that failed to download stay
-   * as absolute URLs.
+   * as absolute URLs, or as `/api/v2/food-provider-images/...` paths for
+   * self-hosted recipe providers (Mealie, Tandoor, Norish).
    */
   images?: string[];
   /**
    * Single upstream image on a provider search result that has not been
-   * imported yet. Once imported the downloaded copy lives in `images`.
+   * imported yet. Once imported the downloaded copy lives in `images`. For
+   * self-hosted recipe providers this is a server-relative
+   * `/api/v2/food-provider-images/<providerId>?src=...` path (authenticated,
+   * streamed through the server), see docs/src/developer/food-provider-images.md.
    */
   image_url?: string | null;
   /**
@@ -81,6 +92,8 @@ export interface Food {
   provider_external_id?: string;
   provider_type?: FoodProviderType | 'nutritionix';
   provider_verified?: boolean;
+  has_core_nutrition?: boolean;
+  has_calories?: boolean;
   recipe_has_nutrition?: boolean;
   recipe_servings?: number | null;
   default_variant?: FoodVariant;
@@ -94,6 +107,13 @@ export interface Food {
    * owner can edit it.
    */
   notes?: string | null;
+  fruit_veg_legume_percent?: number | null;
+  /** Null scores with the general table. */
+  nutri_score_category?: NutriScoreCategory | null;
+  /** Set by the server from Open Food Facts only; never sent on save. */
+  provider_nutriscore_grade?: string | null;
+  /** Computed by the server on read; see `computeFoodHealthScore`. */
+  health_score?: FoodHealthScore;
   // ISO timestamp of when the current user starred this food. Present only on
   // items returned by the favorites endpoint; used to order the Favorites list.
   favorited_at?: string;
@@ -159,6 +179,8 @@ export interface FoodEntry {
    * which is shown alongside it rather than copied into it.
    */
   notes?: string | null;
+  /** Cooked weight eaten, in `unit`; `quantity` is the raw weight (#3534). */
+  cooked_quantity?: number | null;
   // Snapshotted nutrient data
   calories?: number;
   protein?: number;
@@ -183,6 +205,7 @@ export interface FoodEntry {
   // utils/nutritionCalculations.ts.
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   glycemic_index?: GlycemicIndex;
   serving_size?: number;
   custom_nutrients?: Record<string, string | number>;
@@ -219,6 +242,10 @@ export interface CSVData {
   vitamin_c: number;
   calcium: number;
   iron: number;
+  /** Grams per serving; null means unknown. */
+  added_sugars?: number | null;
+  fruit_veg_legume_percent?: number | null;
+  nutri_score_category?: NutriScoreCategory | null;
   custom_nutrients?: Record<string, string | number>; // New field for custom nutrients
 }
 

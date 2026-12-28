@@ -25,6 +25,11 @@ vi.mock('../utils/timezoneLoader.js', () => ({
   loadUserTimezone: vi.fn().mockResolvedValue('UTC'),
 }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
+const storeSleepDeviceDetails = vi.fn().mockResolvedValue(undefined);
+vi.mock('../services/sleepNightService.js', () => ({
+  storeSleepDeviceDetails: (...args: unknown[]) =>
+    storeSleepDeviceDetails(...args),
+}));
 
 import { processGarminSleepData } from '../services/garmin/garminHealthProcessor.js';
 
@@ -41,6 +46,7 @@ beforeEach(() => {
   processSleepEntry.mockReset();
   processSleepEntry.mockResolvedValue({ id: 'sleep-1' });
   deleteSleepEntriesByEntrySourceAndDate.mockClear();
+  storeSleepDeviceDetails.mockClear();
 });
 
 describe('processGarminSleepData', () => {
@@ -52,8 +58,41 @@ describe('processGarminSleepData', () => {
       '2026-10-15',
       '2026-10-15'
     );
-    expect(processSleepEntry).toHaveBeenCalledWith('user-1', 'user-1', night());
+    expect(processSleepEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      night(),
+      undefined,
+      { newSession: false }
+    );
     expect(result.processed).toHaveLength(1);
+    expect(storeSleepDeviceDetails).not.toHaveBeenCalled();
+  });
+
+  it('stores the device details on the new night, not through the upsert', async () => {
+    const details = { nap_seconds: 900 };
+    const series = { movement: [{ t: '2026-10-15T01:00:00Z', v: 1 }] };
+    await processGarminSleepData(
+      'user-1',
+      'user-1',
+      [night({ device_details: details, overnight_series: series })],
+      '2026-10-15',
+      '2026-10-15'
+    );
+    expect(processSleepEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      night(),
+      undefined,
+      { newSession: false }
+    );
+    expect(storeSleepDeviceDetails).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      'sleep-1',
+      details,
+      series
+    );
   });
 
   it('fails a night without a valid bedtime or wake time on its own, and still processes the rest', async () => {
@@ -92,7 +131,13 @@ describe('processGarminSleepData', () => {
     );
     expect(report.processed).toHaveLength(1);
     expect(processSleepEntry).toHaveBeenCalledTimes(1);
-    expect(processSleepEntry).toHaveBeenCalledWith('user-1', 'user-1', night());
+    expect(processSleepEntry).toHaveBeenCalledWith(
+      'user-1',
+      'user-1',
+      night(),
+      undefined,
+      { newSession: false }
+    );
   });
   it('clears only the nights Garmin returned, not the whole requested range', async () => {
     const earlier = night({
@@ -130,6 +175,38 @@ describe('processGarminSleepData', () => {
       'garmin',
       '2026-10-15',
       '2026-10-15'
+    );
+  });
+
+  it('stores a nap as its own session and keeps the nap marker out of the upsert', async () => {
+    const nap = night({
+      bedtime: '2026-10-15T08:00:00',
+      wake_time: '2026-10-15T08:40:00',
+      duration_in_seconds: 2400,
+    });
+    await processGarminSleepData(
+      'user-1',
+      'user-1',
+      [night(), { ...nap, is_nap: true }],
+      '2026-10-15',
+      '2026-10-15'
+    );
+    expect(deleteSleepEntriesByEntrySourceAndDate).toHaveBeenCalledTimes(1);
+    expect(processSleepEntry).toHaveBeenNthCalledWith(
+      1,
+      'user-1',
+      'user-1',
+      night(),
+      undefined,
+      { newSession: false }
+    );
+    expect(processSleepEntry).toHaveBeenNthCalledWith(
+      2,
+      'user-1',
+      'user-1',
+      nap,
+      undefined,
+      { newSession: true }
     );
   });
 

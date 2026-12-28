@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { log } from '../config/logging.js';
 import exerciseRepository from '../models/exercise.js';
 import exerciseEntryRepository, {
@@ -9,14 +10,22 @@ import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import { parseISO, isValid } from 'date-fns';
 import {
+  EXERCISE_IMPORT_MAX_ROWS,
+  EXERCISE_IMPORT_MAX_SETS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY,
+  EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS,
   instantToDay,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   setsDurationMinutes,
   type AttachExerciseEntryGpsTrackRequest,
   type AttachExerciseEntryLapsRequest,
   type AttachExerciseEntryDistanceSeriesRequest,
   type HeartRateSampleRequest,
+  type HeartRateSource,
   type SetExerciseEntryDistanceRequest,
   type SetExerciseEntryEffortRequest,
+  type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -27,8 +36,10 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  MAX_LAP_SAMPLE_WORK,
+  type DerivedLap,
   type LapWindow,
-  type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
 import {
   computeTimeInZones,
@@ -38,7 +49,19 @@ import {
   type HrSample,
 } from '@workspace/shared';
 import heartRateZoneService from './heartRateZoneService.js';
-async function importExerciseEntriesFromCsv(
+import { createImportSlotLimiter } from '../utils/importSlotLimiter.js';
+const exerciseImportSlots = createImportSlotLimiter({
+  maxGlobal: 2,
+  maxPerUser: 1,
+  busyMessage:
+    'Another exercise import is already running. Please try again shortly.',
+});
+
+function withImportSlot<T>(userId: string, run: () => Promise<T>): Promise<T> {
+  return exerciseImportSlots.run(userId, () => run());
+}
+
+async function importExerciseEntriesFromCsvUnlocked(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   authenticatedUserId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -46,6 +69,86 @@ async function importExerciseEntriesFromCsv(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   entries: any
 ) {
+  if (!Array.isArray(entries)) {
+    const error = new Error(
+      'Invalid data format. Expected an array of entries.'
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if (entries.length > EXERCISE_IMPORT_MAX_ROWS) {
+    const error = new Error(
+      `Too many entries in one request (maximum ${EXERCISE_IMPORT_MAX_ROWS}).`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  let totalNestedItems = 0;
+  for (const entryGroup of entries) {
+    if (
+      !entryGroup ||
+      typeof entryGroup !== 'object' ||
+      Array.isArray(entryGroup)
+    ) {
+      const error = new Error('Invalid entry: expected an object.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const label = entryGroup.exercise_name ?? 'unknown';
+    if (entryGroup.sets !== undefined && !Array.isArray(entryGroup.sets)) {
+      const error = new Error(
+        `Invalid sets for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (
+      entryGroup.activity_details !== undefined &&
+      !Array.isArray(entryGroup.activity_details)
+    ) {
+      const error = new Error(
+        `Invalid activity_details for entry "${label}": expected an array.`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    const setCount = Array.isArray(entryGroup.sets)
+      ? entryGroup.sets.length
+      : 0;
+    const detailCount = Array.isArray(entryGroup.activity_details)
+      ? entryGroup.activity_details.length
+      : 0;
+    if (setCount > EXERCISE_IMPORT_MAX_SETS_PER_ENTRY) {
+      const error = new Error(
+        `Too many sets for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_SETS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    if (detailCount > EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY) {
+      const error = new Error(
+        `Too many activity details for entry "${label}" (maximum ${EXERCISE_IMPORT_MAX_ACTIVITY_DETAILS_PER_ENTRY}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    totalNestedItems += setCount + detailCount;
+    if (totalNestedItems > EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS) {
+      const error = new Error(
+        `Too many sets and activity details in one request (maximum ${EXERCISE_IMPORT_MAX_TOTAL_NESTED_ITEMS}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+  }
   let createdCount = 0;
   const updatedCount = 0;
   let failedCount = 0;
@@ -66,6 +169,14 @@ async function importExerciseEntriesFromCsv(
         entryGroup.exercise_name,
         authenticatedUserId
       );
+      const hasNegativeWeight =
+        Array.isArray(entryGroup.sets) &&
+        entryGroup.sets.some(
+          (s: { weight?: number | string | null }) =>
+            s?.weight !== undefined &&
+            s?.weight !== null &&
+            Number(s.weight) < 0
+        );
       if (!exercise) {
         log(
           'debug',
@@ -79,6 +190,7 @@ async function importExerciseEntriesFromCsv(
           shared_with_public: false,
           source: entryGroup.exercise_source || 'CSV_Import', // Use provided source or default
           category: entryGroup.exercise_category,
+          ...(hasNegativeWeight ? { modality: 'bodyweight_reps' } : {}),
           calories_per_hour: entryGroup.calories_per_hour
             ? parseFloat(entryGroup.calories_per_hour)
             : undefined,
@@ -113,123 +225,174 @@ async function importExerciseEntriesFromCsv(
         );
         exercise = await exerciseRepository.createExercise(newExerciseData);
       }
-      // 3. Lookup or Create Workout Preset (if preset_name is provided)
-      // 3. Convert Distance and Weight based on user preferences and process sets
-      const preferences =
-        await preferenceRepository.getUserPreferences(authenticatedUserId);
-      const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
-      const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
-      let distanceInKm = entryGroup.distance;
-      if (distanceInKm !== undefined && distanceInKm !== null) {
-        if (distanceUnit === 'miles') {
-          distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
-        } else {
-          distanceInKm = parseFloat(distanceInKm);
+      const previousModality = exercise.modality;
+      const needsBodyweightModalityUpdate =
+        hasNegativeWeight &&
+        exercise.modality !== 'bodyweight_reps' &&
+        exercise.is_custom &&
+        exercise.source === 'CSV_Import';
+      let newEntry;
+      try {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository.updateExercise(
+            exercise.id,
+            authenticatedUserId,
+            { modality: 'bodyweight_reps' }
+          );
+          exercise.modality = 'bodyweight_reps';
         }
-      }
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setsWithConvertedWeight = entryGroup.sets.map((set: any) => {
-        let weightInKg = set.weight;
-        if (weightInKg !== undefined && weightInKg !== null) {
-          if (weightUnit === 'lbs') {
-            weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
+        // 3. Lookup or Create Workout Preset (if preset_name is provided)
+        // 3. Convert Distance and Weight based on user preferences and process sets
+        const preferences =
+          await preferenceRepository.getUserPreferences(authenticatedUserId);
+        const distanceUnit = preferences?.default_distance_unit || 'km'; // Default to km
+        const weightUnit = preferences?.default_weight_unit || 'kg'; // Default to kg
+        let distanceInKm = entryGroup.distance;
+        if (distanceInKm !== undefined && distanceInKm !== null) {
+          if (distanceUnit === 'miles') {
+            distanceInKm = parseFloat(distanceInKm) * 1.60934; // Convert miles to km
           } else {
-            weightInKg = parseFloat(weightInKg);
+            distanceInKm = parseFloat(distanceInKm);
           }
         }
-        return {
-          ...set,
-          weight: weightInKg,
-          // CSV duration_min is minutes; stored per-set duration is integer seconds.
-          duration:
-            set.duration_min !== null && set.duration_min !== undefined
-              ? Math.round(Number(set.duration_min) * 60)
-              : null,
-          rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
-        };
-      });
-      const totalDurationMinutes = setsDurationMinutes(setsWithConvertedWeight);
-      // 4. Lookup or Create Workout Preset (if preset_name is provided)
-      let workoutPresetId = null; // Initialize workoutPresetId once
-      if (entryGroup.preset_name) {
-        let workoutPreset =
-          await workoutPresetRepository.getWorkoutPresetByName(
-            authenticatedUserId,
-            entryGroup.preset_name
-          );
-        if (!workoutPreset) {
-          log(
-            'debug',
-            `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
-          // Create new workout preset and its exercises/sets from current entryGroup
-          workoutPreset = await workoutPresetRepository.createWorkoutPreset({
-            user_id: authenticatedUserId,
-            name: entryGroup.preset_name,
-            description: 'Auto-created from CSV import',
-            is_public: false,
-            exercises: [
-              {
-                exercise_id: exercise.id,
-                image_url: null, // CSV doesn't provide exercise image for preset def
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                sets: setsWithConvertedWeight.map((set: any) => ({
-                  // Use the processed sets
-                  set_number: set.set_number,
+        const rawSets = Array.isArray(entryGroup.sets) ? entryGroup.sets : [];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const setsWithConvertedWeight = rawSets.map((set: any) => {
+          let weightInKg = set.weight;
+          if (weightInKg !== undefined && weightInKg !== null) {
+            if (weightUnit === 'lbs') {
+              weightInKg = parseFloat(weightInKg) * 0.453592; // Convert lbs to kg
+            } else {
+              weightInKg = parseFloat(weightInKg);
+            }
+          }
+          return {
+            ...set,
+            weight: weightInKg,
+            // CSV duration_min is minutes; stored per-set duration is integer seconds.
+            duration:
+              set.duration_min !== null && set.duration_min !== undefined
+                ? Math.round(Number(set.duration_min) * 60)
+                : null,
+            rest_time: set.rest_time_sec, // Map frontend rest_time_sec to backend rest_time
+          };
+        });
+        const totalDurationMinutes = setsDurationMinutes(
+          setsWithConvertedWeight
+        );
+        // 4. Lookup or Create Workout Preset (if preset_name is provided)
+        let workoutPresetId = null; // Initialize workoutPresetId once
+        if (entryGroup.preset_name) {
+          let workoutPreset =
+            await workoutPresetRepository.getWorkoutPresetByName(
+              authenticatedUserId,
+              entryGroup.preset_name
+            );
+          if (!workoutPreset) {
+            log(
+              'debug',
+              `Creating new workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+            // Create new workout preset and its exercises/sets from current entryGroup
+            workoutPreset = await workoutPresetRepository.createWorkoutPreset({
+              user_id: authenticatedUserId,
+              name: entryGroup.preset_name,
+              description: 'Auto-created from CSV import',
+              is_public: false,
+              exercises: [
+                {
+                  exercise_id: exercise.id,
+                  image_url: null, // CSV doesn't provide exercise image for preset def
+                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                  sets: setsWithConvertedWeight.map((set: any) => ({
+                    // Use the processed sets
+                    set_number: set.set_number,
 
-                  set_type: set.set_type,
-                  reps: set.reps,
-                  weight: set.weight,
-                  duration: set.duration,
-                  rest_time: set.rest_time,
-                  notes: set.notes,
-                })),
-              },
-            ],
-          });
-        } else {
-          log(
-            'debug',
-            `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
-          );
+                    set_type: set.set_type,
+                    reps: set.reps,
+                    weight: set.weight,
+                    duration: set.duration,
+                    rest_time: set.rest_time,
+                    notes: set.notes,
+                  })),
+                },
+              ],
+            });
+          } else {
+            log(
+              'debug',
+              `Linking to existing workout preset from CSV for user ${authenticatedUserId}. preset_name: ${entryGroup.preset_name}`
+            );
+          }
+          workoutPresetId = workoutPreset.id;
         }
-        workoutPresetId = workoutPreset.id;
+        // 5. Create Exercise Entry
+        const rawSourceId =
+          typeof entryGroup.source_id === 'string'
+            ? entryGroup.source_id.trim()
+            : '';
+        const boundedSourceId = rawSourceId
+          ? rawSourceId.length <= 255
+            ? rawSourceId
+            : `sha256:${crypto.createHash('sha256').update(rawSourceId).digest('hex')}`
+          : undefined;
+        newEntry = await exerciseEntryRepository.createExerciseEntry(
+          authenticatedUserId,
+          {
+            exercise_id: exercise.id,
+            duration_minutes: totalDurationMinutes || 0, // Sum of set durations
+            calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
+            entry_date: entryDate,
+            notes: entryGroup.entry_notes,
+            sets: setsWithConvertedWeight,
+            distance: distanceInKm,
+            avg_heart_rate: entryGroup.avg_heart_rate,
+            exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
+            ...(hasNegativeWeight && exercise.modality === 'bodyweight_reps'
+              ? { modality: 'bodyweight_reps' }
+              : {}),
+            ...(boundedSourceId ? { source_id: boundedSourceId } : {}),
+          },
+          actingUserId,
+          'CSV_Import'
+        ); // Add source and actingUserId
+      } catch (entryError) {
+        if (needsBodyweightModalityUpdate) {
+          await exerciseRepository
+            .restoreExerciseModalityIfBodyweight(
+              exercise.id,
+              authenticatedUserId,
+              previousModality
+            )
+            .catch((restoreError) =>
+              log(
+                'error',
+                `Failed to restore modality for exercise ${exercise.id} after a failed CSV import entry.`,
+                restoreError
+              )
+            );
+        }
+        throw entryError;
       }
-      // 5. Create Exercise Entry
-      const newEntry = await exerciseEntryRepository.createExerciseEntry(
-        authenticatedUserId,
-        {
-          exercise_id: exercise.id,
-          duration_minutes: totalDurationMinutes || 0, // Sum of set durations
-          calories_burned: entryGroup.calories_burned || 0, // Default to 0 if not provided
-          entry_date: entryDate,
-          notes: entryGroup.entry_notes,
-          sets: setsWithConvertedWeight,
-          distance: distanceInKm,
-          avg_heart_rate: entryGroup.avg_heart_rate,
-          exercise_preset_entry_id: workoutPresetId, // Link to preset if created/found
-        },
-        actingUserId,
-        'CSV_Import'
-      ); // Add source and actingUserId
       // 6. Create Activity Details
       if (
-        entryGroup.activity_details &&
+        Array.isArray(entryGroup.activity_details) &&
         entryGroup.activity_details.length > 0
       ) {
-        for (const detail of entryGroup.activity_details) {
-          await activityDetailsRepository.createActivityDetail(
-            authenticatedUserId,
-            {
-              exercise_entry_id: newEntry.id,
-              provider_name: 'CSV_Import_Custom',
-              detail_type: detail.field_name,
-              detail_data: detail.value,
-              created_by_user_id: actingUserId,
-              updated_by_user_id: actingUserId,
-            }
-          );
-        }
+        await activityDetailsRepository.replaceActivityDetailsForEntry(
+          authenticatedUserId,
+          newEntry.id,
+          'CSV_Import_Custom',
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          entryGroup.activity_details.map((detail: any) => ({
+            exercise_entry_id: newEntry.id,
+            provider_name: 'CSV_Import_Custom',
+            detail_type: detail.field_name,
+            detail_data: detail.value,
+            created_by_user_id: actingUserId,
+            updated_by_user_id: actingUserId,
+          }))
+        );
       }
       createdCount++;
     } catch (error) {
@@ -276,6 +439,12 @@ async function importExerciseEntriesFromCsv(
  * `seriesSource` names the provider the stored heart rate series is kept
  * under; the Google Health sync passes its own name when it attaches a
  * tracker's readings to a workout logged in SparkyFitness.
+ *
+ * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
+ * session has heart rate by the time the entry's row is locked.
+ * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
+ * unfinished workout session by the time the entry's row is locked. Returns
+ * whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -287,8 +456,15 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch'
-): Promise<void> {
+  seriesSource = 'SparkyFitness Watch',
+  hrSource?: HeartRateSource,
+  options: {
+    onlyIfSessionHasNoHeartRate?: boolean;
+    onlyIfSessionFinished?: boolean;
+    /** Fail the whole write when the series cannot be stored. */
+    requireHeartRateSeries?: boolean;
+  } = {}
+): Promise<boolean> {
   // Fail closed: family/delegate diary *read* can SELECT another user's
   // entry via RLS, but this route must not 204 after an UPDATE that
   // matches zero rows, or write HR zones under the caller's user_id onto
@@ -316,6 +492,9 @@ async function attachWatchTelemetryToExerciseEntry(
     fields.max_heart_rate = Math.round(
       bpmValues.reduce((max, bpm) => (bpm > max ? bpm : max), -Infinity)
     );
+    // A snapshot with no source clears the old label, which described the
+    // samples it replaces.
+    fields.hr_source = hrSource ?? null;
     const observedMs = hrSamples
       .map((sample) => Date.parse(sample.t))
       .filter((ms) => Number.isFinite(ms))
@@ -375,35 +554,31 @@ async function attachWatchTelemetryToExerciseEntry(
     }));
   }
 
-  if (hrSamples && hrSamples.length > 0) {
-    const accepted = hrSamples;
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      () =>
-        storeHeartRateSeries(
-          userId,
-          actingUserId,
-          exerciseEntryId,
-          accepted,
-          seriesSource
-        ),
-      sessionZones
-    );
-  } else {
-    await exerciseEntryRepository.applyWatchTelemetryAtomically(
-      exerciseEntryId,
-      userId,
-      actingUserId,
-      fields,
-      zones,
-      undefined,
-      sessionZones
-    );
-  }
+  const onlyIfSessionHasNoHeartRate =
+    options.onlyIfSessionHasNoHeartRate === true;
+  const onHrAccepted =
+    hrSamples && hrSamples.length > 0
+      ? () =>
+          storeHeartRateSeries(
+            userId,
+            actingUserId,
+            exerciseEntryId,
+            hrSamples,
+            seriesSource,
+            options.requireHeartRateSeries === true
+          )
+      : undefined;
+  return exerciseEntryRepository.applyWatchTelemetryAtomically(
+    exerciseEntryId,
+    userId,
+    actingUserId,
+    fields,
+    zones,
+    onHrAccepted,
+    sessionZones,
+    onlyIfSessionHasNoHeartRate,
+    ...(options.onlyIfSessionFinished === true ? ([true] as const) : [])
+  );
 }
 
 /**
@@ -411,15 +586,16 @@ async function attachWatchTelemetryToExerciseEntry(
  * rate chart works without waiting for (or depending on) a later Health sync.
  * Only the span the workout covers is replaced, and only samples tagged with
  * this entry: another workout overlapping that span keeps its own readings.
- * Best effort: a failure is logged and the telemetry post still succeeds. A
- * snapshot the row lock rejected never reaches here.
+ * Best effort unless `required`: a failure is logged and the telemetry post
+ * still succeeds. A snapshot the row lock rejected never reaches here.
  */
 async function storeHeartRateSeries(
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
   hrSamples: HeartRateSampleRequest[],
-  source: string
+  source: string,
+  required = false
 ): Promise<void> {
   try {
     const tz = await loadUserTimezone(userId);
@@ -451,6 +627,8 @@ async function storeHeartRateSeries(
       'warn',
       `Could not store the heart rate series for exercise entry ${exerciseEntryId}: ${describeError(error)}`
     );
+    // Thrown before the commit, so the next sync can store the same samples.
+    if (required) throw error;
   }
 }
 
@@ -495,6 +673,23 @@ async function attachGpsTrackToExerciseEntry(
     throw error;
   }
 
+  if (track.points.length > MAX_WORKOUT_TRACK_POINTS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+  if ((track.laps?.length ?? 0) > MAX_WORKOUT_LAPS) {
+    const error = new Error(
+      `GPS track cannot exceed ${MAX_WORKOUT_LAPS} laps.`
+    );
+    // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+    error.status = 400;
+    throw error;
+  }
+
   const hasInvalidTime =
     track.points.some((p) => !Number.isFinite(Date.parse(p.t))) ||
     (track.laps ?? []).some(
@@ -509,7 +704,7 @@ async function attachGpsTrackToExerciseEntry(
     throw error;
   }
 
-  const points: TelemetryGpsPoint[] = [...track.points].sort(
+  const points = [...track.points].sort(
     (a, b) => Date.parse(a.t) - Date.parse(b.t)
   );
   if (points.length < 2) {
@@ -521,12 +716,39 @@ async function attachGpsTrackToExerciseEntry(
   const lapWindows: LapWindow[] = [...(track.laps ?? [])]
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
     .map((lap, index) => ({ ...lap, lap_index: index + 1 }));
-  const laps = deriveLaps(lapWindows, points);
+  let laps: DerivedLap[];
+  try {
+    laps = deriveLaps(lapWindows, points);
+  } catch (err) {
+    if (err instanceof LapSampleWorkBudgetError) {
+      const error = new Error(
+        `GPS track laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 400;
+      throw error;
+    }
+    throw err;
+  }
   const derived = deriveWorkoutTelemetry(points);
 
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so
+    // concurrent route attaches, lap uploads, and health-data syncs
+    // (persistWorkoutTelemetry) serialize on the same parent row lock without
+    // blocking foreign-key FOR KEY SHARE checks from standalone child inserts.
+    const locked = (await client.query(
+      'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+      [exerciseEntryId, userId]
+    )) as { rows: { id: string }[] };
+    if (locked.rows.length === 0) {
+      const error = new Error('Exercise entry not found.');
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 404;
+      throw error;
+    }
     await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
       client,
       userId,
@@ -546,7 +768,8 @@ async function attachGpsTrackToExerciseEntry(
         horizontal_accuracy_meters: p.hacc ?? null,
         vertical_accuracy_meters: p.vacc ?? null,
         course_degrees: p.course ?? null,
-      }))
+      })),
+      MAX_WORKOUT_TRACK_POINTS
     );
     await client.query(
       'DELETE FROM exercise_entry_laps WHERE exercise_entry_id = $1',
@@ -654,10 +877,22 @@ async function attachLapsToExerciseEntry(
   const client = await getClient(userId, actingUserId);
   try {
     await client.query('BEGIN');
+    // Route and lap writes for one entry take this row lock first, so a
+    // laps upload cannot read the old track state while a route attach is
+    // still uncommitted and then publish laps beside the new route.
+    await client.query(
+      'SELECT 1 FROM exercise_entries WHERE id = $1 FOR NO KEY UPDATE',
+      [exerciseEntryId]
+    );
     // An entry with a GPS track gets its laps from that track; mixing the two
-    // sources would leave a lap list that matches neither.
+    // sources would leave a lap list that matches neither. An indoor track
+    // (readings without lat/lon, see keepTrackPoints) is no route, so it
+    // does not count.
     const track = (await client.query(
-      'SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1 LIMIT 1',
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
+        LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
     if (track.rows.length > 0) {
@@ -750,6 +985,8 @@ async function getExerciseEntryDistanceSeries(
   }
 }
 
+const MAX_CORRECTABLE_TRACK_POINTS = 100_000;
+
 /**
  * Sets the distance of an entry that has no GPS track (a treadmill run) to
  * what the person read off the machine. Nothing else about the entry changes,
@@ -796,9 +1033,13 @@ async function setExerciseEntryDistance(
       throw error;
     }
     // A route gives the distance; overriding it would leave the track, the
-    // splits and the entry disagreeing.
+    // splits and the entry disagreeing. An indoor track has no route, so a
+    // treadmill distance can still be corrected.
     const track = (await client.query(
-      'SELECT 1 FROM exercise_entry_gps_points WHERE exercise_entry_id = $1 LIMIT 1',
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1
+          AND ((points -> 0) ? 'lat' OR jsonb_path_exists(points, '$[*].lat'))
+        LIMIT 1`,
       [exerciseEntryId]
     )) as { rows: unknown[] };
     if (track.rows.length > 0) {
@@ -807,6 +1048,23 @@ async function setExerciseEntryDistance(
       );
       // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
       error.status = 409;
+      throw error;
+    }
+    // The correction rewrites every stored reading in one transaction, and a
+    // client chooses how many it stores, so a track past a day of one-second
+    // readings is refused instead of rewritten.
+    const oversized = (await client.query(
+      `SELECT 1 FROM exercise_entry_gps_points
+        WHERE exercise_entry_id = $1 AND jsonb_array_length(points) > $2
+        LIMIT 1`,
+      [exerciseEntryId, MAX_CORRECTABLE_TRACK_POINTS]
+    )) as { rows: unknown[] };
+    if (oversized.rows.length > 0) {
+      const error = new Error(
+        'This entry has too many track readings to correct its distance.'
+      );
+      // @ts-expect-error TS(2339): Property 'status' does not exist on type 'Error'.
+      error.status = 413;
       throw error;
     }
     const previousKm = Number(locked.rows[0]!.distance) || 0;
@@ -827,6 +1085,20 @@ async function setExerciseEntryDistance(
          WHERE exercise_entry_id = $1 AND distance_meters IS NOT NULL`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
+      // The other speeds move with the distance too, for a lap with or
+      // without a distance of its own. They are capped at the column's
+      // NUMERIC(6,2) limit so a large correction cannot fail the request.
+      // LEAST ignores NULL, so a missing speed stays NULL through the CASE.
+      await client.query(
+        `UPDATE exercise_entry_laps SET
+           max_speed_mps = CASE WHEN max_speed_mps IS NULL THEN NULL
+             ELSE LEAST(ROUND(max_speed_mps * $2::numeric, 2), 9999.99) END,
+           avg_moving_speed_mps = CASE WHEN avg_moving_speed_mps IS NULL
+             THEN NULL ELSE LEAST(
+               ROUND(avg_moving_speed_mps * $2::numeric, 2), 9999.99) END
+         WHERE exercise_entry_id = $1`,
+        [exerciseEntryId, body.distance_km / previousKm]
+      );
     }
     if (previousKm > 0) {
       // The pace chart moves with the corrected distance, as the laps do.
@@ -839,6 +1111,33 @@ async function setExerciseEntryDistance(
              FROM jsonb_array_elements(points) WITH ORDINALITY AS t(p, ord)
            ), '[]'::jsonb),
            updated_at = NOW()
+         WHERE exercise_entry_id = $1`,
+        [exerciseEntryId, body.distance_km / previousKm]
+      );
+    }
+    if (previousKm > 0) {
+      // An indoor track keeps the foot sensor's own distance, speed and
+      // stride; they move with the corrected distance too.
+      await client.query(
+        `UPDATE exercise_entry_gps_points SET
+           points = COALESCE((
+             SELECT jsonb_agg(
+               p
+               || CASE WHEN jsonb_typeof(p->'dist') = 'number'
+                    THEN jsonb_build_object('dist',
+                      ROUND(((p->>'dist')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'speed') = 'number'
+                    THEN jsonb_build_object('speed',
+                      ROUND(((p->>'speed')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               || CASE WHEN jsonb_typeof(p->'stride') = 'number'
+                    THEN jsonb_build_object('stride',
+                      ROUND(((p->>'stride')::numeric) * $2::numeric, 2))
+                    ELSE '{}'::jsonb END
+               ORDER BY ord)
+             FROM jsonb_array_elements(points) WITH ORDINALITY AS t(p, ord)
+           ), '[]'::jsonb)
          WHERE exercise_entry_id = $1`,
         [exerciseEntryId, body.distance_km / previousKm]
       );
@@ -890,6 +1189,57 @@ async function setExerciseEntryEffort(
   }
 }
 
+/**
+ * Leaves one run out of the estimated VO2 max, or puts it back. Owner only: a
+ * delegate gets 404. Only this entry changes. The column is not a telemetry
+ * column, so a later sync or edit of the entry keeps the choice.
+ */
+async function setExerciseEntryVo2Estimate(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  body: SetExerciseEntryVo2EstimateRequest
+): Promise<void> {
+  const notFound = () =>
+    Object.assign(new Error('Exercise entry not found.'), { status: 404 });
+  // Owner-only: someone acting on the owner's behalf gets the same 404.
+  if (actingUserId !== userId) throw notFound();
+  const ownerId = await exerciseEntryRepository.getExerciseEntryOwnerId(
+    exerciseEntryId,
+    userId
+  );
+  if (!ownerId || ownerId !== userId) throw notFound();
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query(
+      `UPDATE exercise_entries
+          SET exclude_from_vo2_estimate = NULLIF($2::boolean, false),
+              updated_at = NOW()
+        WHERE id = $1 AND user_id = $3`,
+      [exerciseEntryId, body.excluded, userId]
+    );
+  } finally {
+    client.release();
+  }
+}
+
+async function importExerciseEntriesFromCsv(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  authenticatedUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  actingUserId: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  entries: any
+) {
+  return withImportSlot(String(actingUserId), () =>
+    importExerciseEntriesFromCsvUnlocked(
+      authenticatedUserId,
+      actingUserId,
+      entries
+    )
+  );
+}
+
 export {
   importExerciseEntriesFromCsv,
   attachWatchTelemetryToExerciseEntry,
@@ -899,6 +1249,7 @@ export {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };
 export default {
   importExerciseEntriesFromCsv,
@@ -909,4 +1260,5 @@ export default {
   getExerciseEntryDistanceSeries,
   setExerciseEntryDistance,
   setExerciseEntryEffort,
+  setExerciseEntryVo2Estimate,
 };

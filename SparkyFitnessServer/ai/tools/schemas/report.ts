@@ -1,11 +1,16 @@
 import { z } from 'zod';
-import { optionalDateSchema } from './common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  optionalDateSchema,
+  toolDateRangeError,
+  withDayNote,
+} from './common.js';
 
 const getWeeklyReportSchema = z
   .object({
     action: z.literal('get_weekly_report'),
     end_date: optionalDateSchema.describe(
-      'The end date for the weekly report (YYYY-MM-DD)'
+      withDayNote('The end date for the weekly report (YYYY-MM-DD)')
     ),
   })
   .strict();
@@ -24,12 +29,25 @@ export const manageReportInput = z.object({
     .optional()
     .describe('Action to perform.'),
   end_date: optionalDateSchema.describe(
-    'get_weekly_report: end date for the weekly report (YYYY-MM-DD)'
+    withDayNote(
+      'get_weekly_report: end date for the weekly report (YYYY-MM-DD)'
+    )
   ),
 });
 
-export const dailyReportSchema = z.object({
-  date: optionalDateSchema.optional(),
-  start_date: optionalDateSchema.optional(),
-  end_date: optionalDateSchema.optional(),
-});
+export const dailyReportSchema = z
+  .object({
+    date: optionalDateSchema.optional(),
+    start_date: optionalDateSchema.optional(),
+    end_date: optionalDateSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      !value.start_date ||
+      !value.end_date ||
+      toolDateRangeError(value.start_date, value.end_date) === null,
+    {
+      message: `Date range too large (maximum ${MAX_TOOL_DATE_RANGE_DAYS} days).`,
+      path: ['end_date'],
+    }
+  );

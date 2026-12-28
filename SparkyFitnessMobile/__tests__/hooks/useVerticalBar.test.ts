@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 import {
   useConfirmedVerticalBar,
+  useSideInsets,
   useVerticalBar,
 } from '../../src/hooks/useVerticalBar';
 
@@ -254,6 +255,42 @@ describe('useVerticalBar', () => {
       const { result } = renderHook(() => useConfirmedVerticalBar());
       await flush();
       expect(result.current).toBe(false);
+    });
+  });
+
+  describe('useSideInsets', () => {
+    it('is zero for a notched iPhone in landscape while the first reading is pending', async () => {
+      mockInsets = { top: 0, bottom: 21, left: 59, right: 59 };
+      mockNative = {
+        verticalBarEdge: jest.fn(() => new Promise<string>(() => {})),
+      };
+      const { result } = renderHook(() => useSideInsets());
+      await flush();
+      expect(result.current).toEqual({ left: 0, right: 0 });
+    });
+
+    it('is zero once the system reports no vertical bar', async () => {
+      mockInsets = { top: 0, bottom: 21, left: 59, right: 59 };
+      mockNative = { verticalBarEdge: jest.fn().mockResolvedValue('none') };
+      const { result } = renderHook(() => useSideInsets());
+      await flush();
+      expect(result.current).toEqual({ left: 0, right: 0 });
+    });
+
+    it('returns the insets once the system confirms a vertical bar', async () => {
+      mockInsets = { top: 0, bottom: 0, left: 0, right: 96 };
+      mockNative = {
+        verticalBarEdge: jest.fn().mockResolvedValue('trailing'),
+      };
+      const { result } = renderHook(() => useSideInsets());
+      await flush();
+      expect(result.current).toEqual({ left: 0, right: 96 });
+    });
+
+    it('falls back to the inset guess when the native module is missing', () => {
+      mockInsets = { top: 0, bottom: 0, left: 0, right: 96 };
+      const { result } = renderHook(() => useSideInsets());
+      expect(result.current).toEqual({ left: 0, right: 96 });
     });
   });
 });

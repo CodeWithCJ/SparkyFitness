@@ -18,8 +18,8 @@ const STATUS_COLOR: Record<LoadStatus, string> = {
   learning: 'text-text-secondary',
   low: 'text-text-secondary',
   steady: 'text-text-success',
-  high: 'text-text-warning',
-  spike: 'text-text-danger-subtle',
+  high: 'text-text-secondary',
+  spike: 'text-text-secondary',
 };
 
 /**
@@ -58,7 +58,7 @@ const TrainingLoadCard: React.FC<TrainingLoadCardProps> = ({
       case 'spike':
         return t('exerciseStatistics.load.status.spike', {
           defaultValue:
-            'A big jump from your usual. Ramping up this fast raises the risk of injury, so ease off.',
+            'Well above your usual this week (over 1.5 times your 4-week average). Go by how you feel.',
         });
       default:
         return t('exerciseStatistics.load.status.noData', {

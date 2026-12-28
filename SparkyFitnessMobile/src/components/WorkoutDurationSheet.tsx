@@ -8,14 +8,14 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import {
-  BottomSheetModal,
-  BottomSheetTextInput,
-  BottomSheetView,
-} from '@gorhom/bottom-sheet';
+import { BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
 import Button from './ui/Button';
-import { useSheetBackdrop } from './ui/sheetChrome';
+import {
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import StepperInput from './StepperInput';
 import { formatDuration } from '../utils/workoutSession';
 
@@ -40,6 +40,7 @@ const WorkoutDurationSheet = forwardRef<
 >(({ onSave }, ref) => {
   const { t } = useTranslation();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [surfaceBg, textMuted] = useCSSVariable([
     '--color-surface',
     '--color-text-muted',
@@ -103,6 +104,7 @@ const WorkoutDurationSheet = forwardRef<
     <BottomSheetModal
       ref={bottomSheetRef}
       enableDynamicSizing
+      style={sheetStyle}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustPan"
@@ -110,7 +112,7 @@ const WorkoutDurationSheet = forwardRef<
       backgroundStyle={{ backgroundColor: surfaceBg }}
       handleIndicatorStyle={{ backgroundColor: textMuted }}
     >
-      <BottomSheetView className="px-6 pb-safe-or-8">
+      <SheetScrollBody className="px-6 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center mb-1">
           {t('workout.durationTitle', { defaultValue: 'Workout duration' })}
         </Text>
@@ -139,7 +141,7 @@ const WorkoutDurationSheet = forwardRef<
         <Button variant="primary" onPress={handleSave}>
           {t('common.save', { defaultValue: 'Save' })}
         </Button>
-      </BottomSheetView>
+      </SheetScrollBody>
     </BottomSheetModal>
   );
 });

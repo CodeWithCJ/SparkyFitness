@@ -1,12 +1,7 @@
 import { useMemo, type FC } from 'react';
 import { View } from 'react-native';
-import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
-import {
-  dateTypeToDate,
-  timeStringToDate,
-  dateToTimeString,
-} from './TimeSheet';
+import { timeStringToDate, dateToTimeString } from './TimeSheet';
+import TimeWheel from './TimeWheel';
 
 /**
  * Shared large time wheel used by BOTH the dedicated time sheet and the
@@ -36,7 +31,6 @@ import {
  * existing `TimeSheet`, which renders the picker directly under a
  * full-width `BottomSheetView`).
  */
-export const TIME_WHEEL_CONTAINER_HEIGHT = 220;
 /** Fixed vertical space the wheel region occupies in the sheets. */
 export const TIME_WHEEL_WRAPPER_HEIGHT = 220;
 
@@ -61,62 +55,28 @@ const MealTypeTimeWheel: FC<MealTypeTimeWheelProps> = ({
   onChange,
   testID,
 }) => {
-  const textPrimary = useCSSVariable('--color-text-primary') as string;
-  const borderSubtle = useCSSVariable('--color-border-subtle') as string;
-
   // Memoized so typing in the Create Name field never re-seeds the wheel:
-  // `value` (HH:MM) → a Date for the picker, ''/null → current time.
-  const pickerDate = useMemo(() => timeStringToDate(value ?? ''), [value]);
-
-  const handleChange = ({ date }: { date: DateType }) => {
-    const js = dateTypeToDate(date);
-    if (js && !Number.isNaN(js.getTime())) {
-      onChange(dateToTimeString(js));
-    }
-  };
-
-  // The picker-specific style keys (same contract as TimeSheet): time_label is
-  // 28pt so the wheel reads clearly larger than the rejected tiny original.
-  const pickerStyles = useMemo(
-    () => ({
-      time_selector_label: { color: textPrimary, fontWeight: '600' as const },
-      time_label: {
-        color: textPrimary,
-        fontSize: 28,
-        fontWeight: '500' as const,
-      },
-      time_selected_indicator: {
-        backgroundColor: borderSubtle,
-        borderRadius: 10,
-      },
-    }),
-    [textPrimary, borderSubtle]
+  // `value` (HH:MM) → canonical HH:MM, ''/null → current time.
+  const seededValue = useMemo(
+    () => dateToTimeString(timeStringToDate(value ?? '')),
+    [value]
   );
 
   return (
     <View
       style={{
-        // Full width + stretch: the library's wheel columns are `flex:1`
-        // children that inherit their width from the parent, so a collapsed /
-        // center-shrank parent is exactly what blanks them on device. Do NOT
-        // reintroduce alignItems:'center' / justifyContent:'center' here.
+        // Full width + stretch so the wheel columns always get full horizontal space.
         width: '100%',
         alignSelf: 'stretch',
         height: TIME_WHEEL_WRAPPER_HEIGHT,
       }}
       testID={testID}
     >
-      <DateTimePicker
-        mode="single"
-        date={pickerDate}
-        timePicker
-        initialView="time"
-        hideHeader
-        // 24-hour presentation (no AM/PM), per the maintainer mockup.
-        style={{ width: '100%', alignSelf: 'stretch' }}
-        containerHeight={TIME_WHEEL_CONTAINER_HEIGHT}
-        onChange={handleChange}
-        styles={pickerStyles}
+      <TimeWheel
+        value={seededValue}
+        use12Hours={false}
+        fontSize={28}
+        onChange={onChange}
       />
     </View>
   );

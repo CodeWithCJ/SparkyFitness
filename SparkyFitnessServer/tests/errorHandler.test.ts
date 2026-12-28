@@ -237,6 +237,40 @@ describe('errorHandler', () => {
     );
   });
 
+  it('tells an administrator that the BLS provider already exists', async () => {
+    const res = await request(
+      appThrowing(
+        withFields(
+          'duplicate key value violates unique constraint "uq_external_data_providers_global_bls"',
+          {
+            code: '23505',
+            constraint: 'uq_external_data_providers_global_bls',
+          }
+        )
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/BLS\) provider already exists/);
+    expect(res.body.error).toMatch(/turn it on or off/);
+  });
+
+  it('keeps the generic 409 text for an unlisted unique violation', async () => {
+    const res = await request(
+      appThrowing(
+        withFields('duplicate key value violates unique constraint "other"', {
+          code: '23505',
+          constraint: 'some_other_index',
+        })
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toBe(
+      'Conflict: A resource with this unique identifier already exists.'
+    );
+  });
+
   it('maps a reversed lab reference range to 400', async () => {
     const res = await request(
       appThrowing(
@@ -249,6 +283,23 @@ describe('errorHandler', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('ref_range_low must not exceed ref_range_high');
+  });
+
+  it('maps a non-finite or negative nutrient amount to 400', async () => {
+    const res = await request(
+      appThrowing(
+        withFields(
+          'new row for relation "food_entries" violates check constraint "food_entries_amounts_finite_nonnegative"',
+          {
+            code: '23514',
+            constraint: 'food_entries_amounts_finite_nonnegative',
+          }
+        )
+      )
+    ).get('/boom');
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/finite and non-negative/);
   });
 
   it('still maps a too-large payload to 413', async () => {

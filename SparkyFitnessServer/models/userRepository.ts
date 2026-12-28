@@ -1,20 +1,39 @@
+import { listPostIdsOfUser, lockSocialUser } from './socialRepository.js';
+import { removePostPhotos } from '../services/social/photoService.js';
 import { PoolClient } from 'pg';
 import { getClient, getSystemClient } from '../db/poolManager.js';
+import {
+  runReadOnlyWithDeadline,
+  type QueryDeadlineOptions,
+} from '../db/queryDeadline.js';
+import type { MenstruationStatus } from '@workspace/shared';
+import { clearApiKeySessionCache } from '../utils/apiKeySessionCache.js';
+import { isAccountBanned } from '../utils/accountBan.js';
 
 async function createUser(
   userId: string,
   email: string,
   hashedPassword: string,
-  full_name: string
+  full_name: string,
+  // The first-user trigger can make a new row an admin and overrides a role in
+  // the INSERT, so a role that must not be admin is set by an UPDATE inside
+  // the same transaction: the account is never committed as admin.
+  role?: 'user'
 ) {
   const client = await getSystemClient(); // System client for user creation
   try {
     await client.query('BEGIN'); // Start transaction for atomicity
     // Insert into "user"
     await client.query(
-      'INSERT INTO "user" (id, email, name, image, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())',
+      'INSERT INTO "user" (id, email, name, image, email_verified, created_at, updated_at) VALUES ($1, $2, $3, $4, true, now(), now())',
       [userId, email, full_name, null]
     );
+    if (role) {
+      await client.query('UPDATE "user" SET role = $1 WHERE id = $2', [
+        role,
+        userId,
+      ]);
+    }
     // Insert into "account" for email/password.
     // account_id MUST be the user's id, not their email: Better Auth's
     // sign-in looks for `providerId === 'credential' && accountId === user.id`,
@@ -55,10 +74,10 @@ async function findUserByEmail(email: string) {
     client.release();
   }
 }
-async function findUserById(userId: string) {
+async function findUserById(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for finding user by ID (authentication/admin)
-  try {
-    const result = await client.query(
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query(
       `SELECT u.id, u.email, u.role, u.created_at, p.full_name,
               tf.secret as mfa_secret,
               u.two_factor_enabled,
@@ -73,9 +92,7 @@ async function findUserById(userId: string) {
       [userId]
     );
     return result.rows[0];
-  } finally {
-    client.release();
-  }
+  });
 }
 /**
  * Loads only identity fields needed to establish an authenticated request.
@@ -95,16 +112,7 @@ async function findAuthIdentityById(userId: string) {
       [userId]
     );
     const user = result.rows[0];
-    if (!user) return null;
-    const banExpiresAt = user.ban_expires
-      ? new Date(user.ban_expires).getTime()
-      : null;
-    if (
-      user.banned === true &&
-      (banExpiresAt === null || banExpiresAt > Date.now())
-    ) {
-      return null;
-    }
+    if (!user || isAccountBanned(user)) return null;
     return user;
   } finally {
     client.release();
@@ -138,12 +146,14 @@ async function getAccessibleUsers(userId: string) {
        WHERE fa.family_user_id = $1
          AND fa.is_active = TRUE
          AND (fa.access_end_date IS NULL OR fa.access_end_date > NOW())
-         AND (
-           (fa.access_permissions->>'can_manage_diary')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_checkin')::boolean = TRUE OR
-           (fa.access_permissions->>'can_view_reports')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_medications')::boolean = TRUE OR
-           (fa.access_permissions->>'can_manage_symptoms')::boolean = TRUE
+         -- Compared as text: each owner writes their own row, and a cast would
+         -- let one bad value fail the whole list.
+         AND 'true' IN (
+           fa.access_permissions->>'can_manage_diary',
+           fa.access_permissions->>'can_manage_checkin',
+           fa.access_permissions->>'can_view_reports',
+           fa.access_permissions->>'can_manage_medications',
+           fa.access_permissions->>'can_manage_symptoms'
          )`,
       [userId]
     );
@@ -162,7 +172,8 @@ async function getUserProfile(userId: string) {
   const client = await getClient(userId); // User-specific operation
   try {
     const result = await client.query(
-      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, o.target_weight
+      `SELECT p.id, p.full_name, p.phone_number, TO_CHAR(p.date_of_birth, 'YYYY-MM-DD') AS date_of_birth, p.bio, p.avatar_url, p.gender, p.menstruation_status, o.target_weight, o.target_body_fat_percentage,
+              TO_CHAR(o.target_weight_date, 'YYYY-MM-DD') AS target_weight_date
        FROM profiles p
        LEFT JOIN onboarding_data o ON p.id = o.user_id
        WHERE p.id = $1`,
@@ -180,10 +191,13 @@ async function updateUserProfile(
   date_of_birth: string | Date | null | undefined,
   bio: string | null | undefined,
   avatar_url: string | null | undefined,
-  gender: string | null | undefined
+  gender: string | null | undefined,
+  menstruation_status?: MenstruationStatus | null
 ) {
   const client = await getClient(userId); // User-specific operation
   try {
+    // menstruation_status: undefined keeps the stored value (callers such as
+    // the avatar upload send no status), null clears it.
     const result = await client.query(
       `UPDATE profiles
        SET full_name = COALESCE($2, full_name),
@@ -192,10 +206,21 @@ async function updateUserProfile(
            bio = COALESCE($5, bio),
            avatar_url = COALESCE($6, avatar_url),
            gender = COALESCE($7, gender),
+           menstruation_status = CASE WHEN $9::boolean THEN $8 ELSE menstruation_status END,
            updated_at = now()
         WHERE id = $1
         RETURNING *`,
-      [userId, full_name, phone_number, date_of_birth, bio, avatar_url, gender]
+      [
+        userId,
+        full_name,
+        phone_number,
+        date_of_birth,
+        bio,
+        avatar_url,
+        gender,
+        menstruation_status ?? null,
+        menstruation_status !== undefined,
+      ]
     );
     return result.rows[0];
   } finally {
@@ -284,16 +309,14 @@ async function updateUserEmail(userId: string, newEmail: string) {
     client.release();
   }
 }
-async function getUserRole(userId: string) {
+async function getUserRole(userId: string, options?: QueryDeadlineOptions) {
   const client = await getSystemClient(); // System client for getting user role (admin check)
-  try {
-    const result = await client.query('SELECT role FROM "user" WHERE id = $1', [
+  return runReadOnlyWithDeadline(client, options, async (query) => {
+    const result = await query('SELECT role FROM "user" WHERE id = $1', [
       userId,
     ]);
     return result.rows[0] ? result.rows[0].role : null;
-  } finally {
-    client.release();
-  }
+  });
 }
 async function updateUserRole(userId: string, role: string) {
   const client = await getSystemClient(); // System client for updating user role (admin operation)
@@ -416,6 +439,40 @@ async function findUserByPasswordResetToken(token: string) {
     client.release();
   }
 }
+/**
+ * Turns the global two-factor flag on once an authenticator code has been
+ * verified. Better Auth does this itself a moment before it marks the setup
+ * verified; a change to the email-codes switch that lands in that gap could
+ * lower it again, so the verify hook sets it once more afterwards.
+ */
+async function markTwoFactorEnabled(userId: string) {
+  const client = await getSystemClient();
+  try {
+    await client.query('BEGIN');
+    // The user's row lock first, as an MFA reset holds it until it commits, so
+    // the check below reads what the reset left (a deleted authenticator
+    // setup) and never repairs the flag over a finished reset.
+    await client.query('SELECT 1 FROM "user" WHERE id = $1 FOR UPDATE', [
+      userId,
+    ]);
+    // Only while a verified authenticator setup still exists.
+    await client.query(
+      `UPDATE "user" SET two_factor_enabled = TRUE
+        WHERE id = $1 AND two_factor_enabled IS NOT TRUE
+          AND EXISTS (
+            SELECT 1 FROM "two_factor" tf
+             WHERE tf.user_id = $1 AND tf.verified IS TRUE
+          )`,
+      [userId]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 async function updateUserLastLogin(userId: string) {
   const client = await getSystemClient(); // System client for updating last login
   try {
@@ -444,7 +501,8 @@ async function getAllUsers(
         u.last_login_at,
         u.mfa_totp_enabled,
         u.mfa_email_enabled,
-        p.full_name
+        p.full_name,
+        public.is_restricted_child(u.id) AS is_child
       FROM "user" u
       LEFT JOIN profiles p ON u.id = p.id
     `;
@@ -467,6 +525,10 @@ async function deleteUser(userId: string) {
   const client = await getSystemClient(); // System client for deleting user (admin operation)
   try {
     await client.query('BEGIN'); // Start transaction for atomicity
+    // Their Social posts cascade with the account; the pictures are files. The
+    // lock keeps a post from being added between this read and the delete.
+    await lockSocialUser(client, userId, 'exclusive');
+    const socialPostIds = await listPostIdsOfUser(client, userId);
     // Everything the user owns goes with them. Diary entries belonging to other
     // users survive because the library foreign keys null their pointer instead
     // of cascading; the entry carries its own snapshot of name and nutrition.
@@ -475,6 +537,7 @@ async function deleteUser(userId: string) {
       [userId]
     );
     await client.query('COMMIT');
+    await removePostPhotos(socialPostIds);
     return result.rowCount > 0;
   } catch (error) {
     await client.query('ROLLBACK');
@@ -487,17 +550,39 @@ async function updateUserStatus(userId: string, isActive: boolean) {
   const client = await getSystemClient(); // System client for updating user status (admin operation)
   try {
     const banned = !isActive;
+    await client.query('BEGIN');
     const result = await client.query(
-      'UPDATE "user" SET banned = $1, updated_at = now() WHERE id = $2 RETURNING id',
+      'UPDATE "user" SET banned = $1, ban_expires = NULL, updated_at = now() WHERE id = $2 RETURNING id',
       [banned, userId]
     );
+    if (result.rowCount > 0 && banned) {
+      // Deactivation must cut off live credentials immediately: delete
+      // sessions (including impersonation sessions this account started) and
+      // Better Auth API keys (keyed by reference_id = user id).
+      await client.query(
+        'DELETE FROM "session" WHERE user_id = $1 OR impersonated_by = $1',
+        [userId]
+      );
+      await client.query('DELETE FROM public.api_key WHERE reference_id = $1', [
+        userId,
+      ]);
+    }
+    await client.query('COMMIT');
+    if (result.rowCount > 0) clearApiKeySessionCache();
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
 }
+// Admin rename (PUT /api/admin/users/:userId/full-name, behind isAdmin). The
+// profiles row belongs to another account, and its modify policy only lets an
+// account change its own row, so this bypasses RLS like the other admin user
+// actions.
 async function updateUserFullName(userId: string, fullName: string) {
-  const client = await getClient(userId); // User-specific operation
+  const client = await getSystemClient(); // System client for renaming a user (admin operation)
   try {
     const result = await client.query(
       'UPDATE profiles SET full_name = $1, updated_at = now() WHERE id = $2 RETURNING id',
@@ -518,11 +603,30 @@ async function updateUserMfaSettings(
 ) {
   const client = await getSystemClient();
   try {
+    // One transaction: the UPDATE below locks the user's row until the commit,
+    // so a reset that deletes the authenticator is seen whole (never half
+    // done) by markTwoFactorEnabled, which takes the same lock.
+    await client.query('BEGIN');
     const query = `
       UPDATE "user"
       SET mfa_totp_enabled = COALESCE($2, mfa_totp_enabled),
           mfa_email_enabled = COALESCE($3, mfa_email_enabled),
-          two_factor_enabled = (COALESCE($2, mfa_totp_enabled) OR COALESCE($3, mfa_email_enabled)),
+          -- Only a TOTP setup whose code was verified counts: mfa_totp_enabled
+          -- is set when setup starts. An explicit false (an admin's reset)
+          -- clears it. A flag that is already on while email codes were off
+          -- can only have come from the authenticator app (Better Auth sets it
+          -- a moment before it marks the setup verified), so it is kept.
+          two_factor_enabled = CASE
+            WHEN $2 IS FALSE THEN COALESCE($3, mfa_email_enabled)
+            ELSE (
+              EXISTS (
+                SELECT 1 FROM "two_factor" tf
+                 WHERE tf.user_id = "user".id AND tf.verified IS TRUE
+              )
+              OR COALESCE($3, mfa_email_enabled)
+              OR (two_factor_enabled AND NOT mfa_email_enabled)
+            )
+          END,
           mfa_enforced = COALESCE($4, mfa_enforced),
           updated_at = now()
       WHERE id = $1
@@ -534,8 +638,16 @@ async function updateUserMfaSettings(
       mfaEmailEnabled,
       mfaEnforced,
     ]);
-    // Handle two_factor table updates
-    if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
+    // A null secret clears the authenticator app altogether (an admin's MFA
+    // reset). The whole row goes: one left behind, even without its secret,
+    // still counts as TOTP already set up, and Better Auth then refuses to
+    // set it up again (TOTP_ALREADY_ENABLED). Better Auth's own disable does
+    // the same.
+    if (mfaSecret === null) {
+      await client.query('DELETE FROM "two_factor" WHERE user_id = $1', [
+        userId,
+      ]);
+    } else if (mfaSecret !== undefined || mfaRecoveryCodes !== undefined) {
       const twoFactorQuery = `
         INSERT INTO "two_factor" (id, user_id, secret, backup_codes, created_at, updated_at)
         VALUES (gen_random_uuid(), $1, $2, $3, now(), now())
@@ -546,7 +658,11 @@ async function updateUserMfaSettings(
       `;
       await client.query(twoFactorQuery, [userId, mfaSecret, mfaRecoveryCodes]);
     }
+    await client.query('COMMIT');
     return result.rowCount > 0;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
   } finally {
     client.release();
   }
@@ -641,6 +757,7 @@ export { updateUserStatus };
 export { updateUserFullName };
 export { updateUserOidcLink };
 export { updateUserMfaSettings };
+export { markTwoFactorEnabled };
 export { getMfaSettings };
 export { isOidcUser };
 export { ensureUserInitialization };
@@ -672,6 +789,7 @@ export default {
   updateUserFullName,
   updateUserOidcLink,
   updateUserMfaSettings,
+  markTwoFactorEnabled,
   getMfaSettings,
   isOidcUser,
   ensureUserInitialization,

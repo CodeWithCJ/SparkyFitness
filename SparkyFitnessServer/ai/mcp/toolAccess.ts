@@ -17,24 +17,20 @@ export type ToolReadAccess = 'read' | readonly string[];
 export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // exercise
   sparky_manage_exercise: [
-    'search_exercises',
-    'list_exercise_diary',
+    'search_free_exercise_db',
     'get_workout_presets',
     'get_workout_preset',
-    'get_exercise_details',
-    'get_exercise_progress',
     'suggest_alternatives',
     'get_workout_coaching',
   ],
-  sparky_list_exercises: 'read',
   sparky_get_exercise_details: 'read',
   sparky_search_exercises: 'read',
   sparky_get_exercise_diary: 'read',
   sparky_get_daily_exercise_totals: 'read',
-  sparky_get_recent_exercise_entries: 'read',
   sparky_get_exercise_usage: 'read',
   sparky_get_exercise_progress: 'read',
   sparky_get_exercise_stats: 'read',
+  sparky_get_activity_samples: 'read',
   sparky_manage_workout_plans: [
     'list_workout_plans',
     'get_workout_plan',
@@ -42,22 +38,25 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'propose_plan_changes',
   ],
   sparky_manage_run_program: ['get_run_program', 'get_fitness_tests'],
+  sparky_manage_workout_splits: [
+    'list_workout_splits',
+    'get_workout_split',
+    'recommend_workout_split',
+  ],
   // food
   sparky_manage_food: [
-    'search_food',
     'lookup_food_nutrition',
     'list_meal_types',
     'search_meal',
-    'list_diary',
-    'get_nutritional_summary',
     'get_water_history',
+    'list_frequent_foods',
+    'find_duplicate_foods',
   ],
-  sparky_list_foods: 'read',
   sparky_get_food_details: 'read',
   sparky_search_foods: 'read',
   sparky_get_food_diary: 'read',
   sparky_get_nutrition_summary: 'read',
-  sparky_get_recent_food_entries: 'read',
+  sparky_get_day_status: 'read',
   sparky_get_food_usage: 'read',
   sparky_manage_favorites: ['list_favorites'],
   sparky_manage_meal_plans: ['list_meal_plans', 'get_meal_plan'],
@@ -71,6 +70,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_water_container',
   ],
   sparky_get_caffeine_kinetics: 'read',
+  sparky_get_blood_alcohol: 'read',
   sparky_manage_allergens: ['list_allergens'],
   sparky_get_barcode: 'read',
   // check-in
@@ -81,6 +81,8 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_biometrics_history',
     'get_custom_metrics_history',
     'get_oral_care_summary',
+    'get_blood_pressure_summary',
+    'list_immunizations',
   ],
   sparky_manage_progress_photos: ['list_photo_dates', 'list_photos'],
   // recalculate_baseline stores a new baseline, so it stays out.
@@ -91,6 +93,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'energy_curve',
     'chronotype',
     'data_sufficiency',
+    'daily_scores',
   ],
   sparky_manage_symptoms: [
     'list_definitions',
@@ -100,7 +103,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
     'get_metrics',
   ],
   // goals
-  sparky_manage_goals: ['get_goals', 'list_goal_timeline', 'get_diet_phases'],
+  sparky_manage_goals: ['list_goal_timeline', 'get_diet_phases'],
   sparky_get_goal_snapshot: 'read',
   // coaching
   sparky_get_health_summary: 'read',
@@ -112,8 +115,9 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   sparky_check_engagement: 'read',
   sparky_get_logging_streak: 'read',
   sparky_get_contextual_nudge: 'read',
-  // vision: both only ask the user's AI provider, like POST /api/foods/scan-label
+  // vision: these only ask the user's AI provider, like POST /api/foods/scan-label
   sparky_analyze_food_image: 'read',
+  sparky_estimate_meal_description: 'read',
   sparky_scan_label: 'read',
   // profile
   sparky_manage_profile: ['get_profile', 'get_preferences'],
@@ -123,7 +127,6 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   // reports
   sparky_get_report: 'read',
   sparky_get_daily_report: 'read',
-  sparky_get_dashboard: 'read',
   sparky_compare_metrics: 'read',
   // medications
   sparky_manage_medications: [
@@ -159,9 +162,44 @@ export function isToolCallAllowedReadOnly(
   if (!Object.hasOwn(MCP_TOOL_READ_ACCESS, toolName)) return false;
   const access = MCP_TOOL_READ_ACCESS[toolName];
   if (access === 'read') return true;
-  const action =
-    args && typeof args === 'object'
-      ? (args as { action?: unknown }).action
-      : undefined;
-  return typeof action === 'string' && access.includes(action);
+  return callRunsOnly(args, access);
+}
+
+/** Whether a call with an `action` can only run one of `actions`. */
+export function callRunsOnly(
+  args: unknown,
+  actions: readonly string[]
+): boolean {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const obj = args as Record<string, unknown>;
+  if (typeof obj.action !== 'string' || !actions.includes(obj.action)) {
+    return false;
+  }
+  return wrappersRunOnly(obj, actions, 0);
+}
+
+const MAX_WRAPPER_DEPTH = 8;
+
+// normalizeActionArgs lifts any plain-object key matching a valid action and
+// merges it in, so a wrapper inside a wrapper gets lifted too, and a wrapper's
+// own `action` replaces the outer one (an empty one makes the tool infer it).
+// Reject a wrapper at any depth whose key or own `action` is not in `actions`.
+function wrappersRunOnly(
+  obj: Record<string, unknown>,
+  actions: readonly string[],
+  depth: number
+): boolean {
+  for (const [key, value] of Object.entries(obj)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    if (!actions.includes(key) || depth >= MAX_WRAPPER_DEPTH) return false;
+    const wrapper = value as Record<string, unknown>;
+    if (
+      Object.hasOwn(wrapper, 'action') &&
+      !(typeof wrapper.action === 'string' && actions.includes(wrapper.action))
+    ) {
+      return false;
+    }
+    if (!wrappersRunOnly(wrapper, actions, depth + 1)) return false;
+  }
+  return true;
 }

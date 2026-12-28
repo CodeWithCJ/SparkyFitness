@@ -7,12 +7,13 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { getAppLocale, formatLocalizedNumber } from '../localization';
 import { useNutritionTrends } from '../hooks/useNutritionTrends';
 import { useFoodEntriesRange } from '../hooks/useFoodEntriesRange';
+import { useToday } from '../hooks/useDeviceClock';
 import {
   trendRangeBounds,
+  trendRangeForDay,
   trendRangeSegments,
   type TrendRange,
 } from '../utils/trendRange';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -28,12 +29,22 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   navigation,
 }) => {
   const { t } = useTranslation();
-  const { nutrientKey, nutrientLabel, unit, goal } = route.params;
+  const { nutrientKey, nutrientLabel, unit, goal, initialDay } = route.params;
+  const today = useToday();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const usesNativeHeader = useNativeIOSHeadersActive();
-  const [range, setRange] = useState<TrendRange>('7d');
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [range, setRange] = useState<TrendRange>(() => {
+    if (!initialDay) return '7d';
+    return trendRangeForDay(initialDay, today) ?? '7d';
+  });
+  const [selectedDay, setSelectedDay] = useState<string | null>(
+    initialDay ?? null
+  );
+  // Captured at mount: an initial day outside every preset window keeps its
+  // label showing the no-data state; a day inside at mount clears on rollover.
+  const [initialDayOutsideWindows] = useState(
+    () => !!initialDay && trendRangeForDay(initialDay, today) === null
+  );
 
   const handleRangeChange = (next: TrendRange) => {
     setRange(next);
@@ -48,8 +59,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { data, isLoading, isError } = useNutritionTrends({ range });
-  const { startDate, endDate } = trendRangeBounds(range);
+  const { data, isLoading, isError, includedDays } = useNutritionTrends({
+    range,
+  });
+  const { startDate, endDate } = trendRangeBounds(range, today);
+  const activeDay =
+    selectedDay &&
+    ((selectedDay >= startDate && selectedDay <= endDate) ||
+      (initialDayOutsideWindows && selectedDay === initialDay))
+      ? selectedDay
+      : null;
   const sources = useFoodEntriesRange({ startDate, endDate });
 
   // Map historical trend data to extract values for this specific nutrient
@@ -68,11 +87,12 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   // Compute stats
   const stats = useMemo(() => {
     if (chartData.length === 0) {
-      return { average: 0, peak: 0, peakDay: '' };
+      return { average: null, peak: 0, peakDay: '' };
     }
 
-    const sum = chartData.reduce((acc, point) => acc + point.value, 0);
-    const average = sum / chartData.length;
+    const eligible = chartData.filter((_, index) => includedDays[index]);
+    const sum = eligible.reduce((acc, point) => acc + point.value, 0);
+    const average = eligible.length ? sum / eligible.length : null;
 
     let peak = 0;
     let peakDay = '';
@@ -84,7 +104,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
 
     return { average, peak, peakDay };
-  }, [chartData]);
+  }, [chartData, includedDays]);
 
   const formattedPeakDay = useMemo(() => {
     if (!stats.peakDay) return '';
@@ -118,10 +138,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   }
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"
@@ -149,8 +166,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientLabel={nutrientLabel}
           unit={unit}
           goal={goal}
+          includedDays={includedDays}
           onSelectDay={setSelectedDay}
-          selectedDay={selectedDay}
+          selectedDay={activeDay}
         />
 
         {/* Statistics Summary Card */}
@@ -161,6 +179,16 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
             })}
           </Text>
 
+          <Text className="text-xs text-text-secondary">
+            {t('nutritionReport.coverage', {
+              defaultValue:
+                '{{included}} of {{total}} days averaged · Faded bars excluded',
+              included: formatLocalizedNumber(
+                includedDays.filter(Boolean).length
+              ),
+              total: formatLocalizedNumber(includedDays.length),
+            })}
+          </Text>
           <View className="flex-row justify-between py-2 border-b border-border-subtle">
             <Text className="text-text-secondary text-sm">
               {t('nutrientTrends.labels.dailyAverage', {
@@ -168,12 +196,9 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
               })}
             </Text>
             <Text className="text-text-primary text-sm font-semibold">
-              {stats.average % 1 !== 0
-                ? formatLocalizedNumber(stats.average, {
-                    maximumFractionDigits: 1,
-                  })
-                : formatLocalizedNumber(stats.average)}{' '}
-              {unit}
+              {stats.average == null
+                ? '—'
+                : `${formatLocalizedNumber(stats.average, { maximumFractionDigits: 1 })} ${unit}`}
             </Text>
           </View>
 
@@ -220,10 +245,12 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
                   })}
                 </Text>
                 <Text className="text-text-primary text-sm font-semibold">
-                  {t('nutrientTrends.labels.percentOfGoal', {
-                    defaultValue: '{{percent}}% of goal',
-                    percent: Math.round((stats.average / goal) * 100),
-                  })}
+                  {stats.average == null
+                    ? '—'
+                    : t('nutrientTrends.labels.percentOfGoal', {
+                        defaultValue: '{{percent}}% of goal',
+                        percent: Math.round((stats.average / goal) * 100),
+                      })}
                 </Text>
               </View>
             </>
@@ -237,8 +264,8 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           nutrientKey={nutrientKey}
           nutrientLabel={nutrientLabel}
           unit={unit}
-          selectedDay={selectedDay}
-          selectedDayLabel={selectedDay ? formatTooltipDate(selectedDay) : ''}
+          selectedDay={activeDay}
+          selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
           onClearDay={() => setSelectedDay(null)}
           onViewEntry={(entry) =>
             navigation.navigate('FoodEntryView', { entry })

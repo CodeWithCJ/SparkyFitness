@@ -249,4 +249,61 @@ describe('nutrition label crop review', () => {
       )
     ).toBeTruthy();
   });
+
+  it('draws a new box when dragging across a full-frame photo', () => {
+    const create = jest.spyOn(PanResponder, 'create');
+    const screen = render(
+      <EditableCrop crop={{ x: 0, y: 0, width: 1, height: 1 }} />
+    );
+    layoutCropper(screen);
+    const frame = screen.getByTestId('label-crop-image-frame');
+    // Nothing to move when the selection is the whole photo.
+    expect(within(frame).queryByLabelText('Move label crop')).toBeNull();
+    const image = frame.props.style as { width: number; height: number };
+    const surface = screen.getByTestId('label-crop-draw-surface');
+    const index = create.mock.results.findIndex(
+      (result) =>
+        result.type === 'return' &&
+        (result.value as ReturnType<typeof PanResponder.create>).panHandlers
+          .onResponderGrant === surface.props.onResponderGrant
+    );
+    const pan = create.mock.calls[index]![0];
+    expect(
+      pan.onStartShouldSetPanResponder?.({} as GestureResponderEvent, gesture())
+    ).toBe(false);
+    expect(
+      pan.onMoveShouldSetPanResponder?.(
+        {} as GestureResponderEvent,
+        gesture(2, 2)
+      )
+    ).toBe(false);
+    // Finger went down at 20% / 30%, then moved to 60% / 80% where the drag is
+    // granted; React Native reports zero deltas at the grant.
+    act(() =>
+      surface.props.onTouchStart({
+        nativeEvent: {
+          locationX: image.width * 0.2,
+          locationY: image.height * 0.3,
+        },
+      })
+    );
+    const event = {
+      nativeEvent: {
+        locationX: image.width * 0.6,
+        locationY: image.height * 0.8,
+      },
+    } as GestureResponderEvent;
+    act(() => pan.onPanResponderGrant?.(event, gesture(0, 0)));
+    expectCrop(screen, { x: 0.2, y: 0.3, width: 0.4, height: 0.5 });
+    act(() =>
+      pan.onPanResponderMove?.(
+        event,
+        gesture(image.width * 0.2, image.height * 0.1)
+      )
+    );
+    expectCrop(screen, { x: 0.2, y: 0.3, width: 0.6, height: 0.6 });
+    // Side handles appear once the box has room for them.
+    expect(screen.getByLabelText('Top crop edge')).toBeTruthy();
+    expect(screen.getByLabelText('Right crop edge')).toBeTruthy();
+  });
 });

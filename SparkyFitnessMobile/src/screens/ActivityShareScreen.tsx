@@ -7,14 +7,15 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
+import { pointsWithCoordinates } from '@workspace/shared';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { useWorkoutRoute } from '../hooks/useCardioSessionDetail';
 import { getAppLocale } from '../localization';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { shareActivityImage } from '../services/activityShareImage';
 import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
 import { pickImageFromCamera, pickImagesFromLibrary } from '../utils/pickImage';
@@ -85,8 +86,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
-  const usesNativeHeader = useNativeIOSHeadersActive();
-  const cardRef = useRef<React.ComponentRef<typeof View>>(null);
+  const cardRef = useRef<ViewInstance>(null);
 
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [template, setTemplate] = useState<ActivityShareTemplate>('classic');
@@ -101,7 +101,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   });
 
   const routeQuery = useWorkoutRoute(session.id);
-  const points = routeQuery.data?.points ?? [];
+  const points = pointsWithCoordinates(routeQuery.data?.points ?? []);
   const temperatureUnit = useTemperatureUnit();
   const energyUnit = useEnergyUnit();
   const stats = sessionStats(
@@ -162,10 +162,7 @@ const ActivityShareScreen: React.FC<ActivityShareScreenProps> = ({ route }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1"

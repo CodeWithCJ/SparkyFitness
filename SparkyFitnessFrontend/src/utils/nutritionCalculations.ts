@@ -9,6 +9,7 @@ import { getDietTemplate } from '@/constants/dietTemplates';
 import { EMPTY_MEAL_TOTALS } from '@/constants/nutrients';
 import i18n from '@/i18n';
 import type { FoodEntry, FoodVariant } from '@/types/food';
+import type { MealTypeDefinition } from '@/types/diary';
 import { FoodEntryMeal, MealTotals } from '@/types/meal';
 import {
   ACTIVITY_MULTIPLIERS,
@@ -55,6 +56,7 @@ export const calculateFoodEntryNutrition = (entry: FoodEntry) => {
       iron: 0,
       caffeine_mg: 0,
       alcohol_g: 0,
+      added_sugars: 0,
       glycemic_index: 'None',
       water_ml: 0,
       custom_nutrients: {},
@@ -81,6 +83,8 @@ export const calculateFoodEntryNutrition = (entry: FoodEntry) => {
     iron: Number(source.iron) || 0,
     caffeine_mg: Number(source.caffeine_mg) || 0,
     alcohol_g: Number(source.alcohol_g) || 0,
+    // Unknown counts as 0, so day totals are a lower bound (as on the server).
+    added_sugars: Number(source.added_sugars) || 0,
     // Kept nullable rather than coerced to 0 like the rest: only a MISSING
     // value falls back to the volume-unit heuristic below. A recorded 0 means
     // the food genuinely holds no water and must survive to the caller.
@@ -155,6 +159,14 @@ export const calculateFoodEntryNutrition = (entry: FoodEntry) => {
     alcohol_g:
       (nutrientValuesPerReferenceSize.alcohol_g / effectiveReferenceSize) *
       entry.quantity,
+    // Null stays null per entry so the diary can show it as unknown; the day
+    // and meal sums skip non-numbers, which keeps them a lower bound.
+    added_sugars:
+      source.added_sugars == null
+        ? null
+        : (nutrientValuesPerReferenceSize.added_sugars /
+            effectiveReferenceSize) *
+          entry.quantity,
     glycemic_index: nutrientValuesPerReferenceSize.glycemic_index, // Pass through glycemic_index
     // Explicit water_ml wins (scaled like every other nutrient); when the food
     // carries no water content at all, fall back to the logged volume for
@@ -251,6 +263,8 @@ export interface CalculatedNutrition {
   iron: number;
   caffeine_mg: number;
   alcohol_g: number;
+  /** null when the variant does not record added sugars. */
+  added_sugars: number | null;
   water_ml: number;
   custom_nutrients: Record<string, number>;
 }
@@ -285,6 +299,8 @@ export const calculateNutrition = (
     iron: (variant.iron || 0) * ratio,
     caffeine_mg: (variant.caffeine_mg || 0) * ratio,
     alcohol_g: (variant.alcohol_g || 0) * ratio,
+    added_sugars:
+      variant.added_sugars == null ? null : variant.added_sugars * ratio,
     // #1557/#1629: explicit water_ml wins (scaled like any other nutrient);
     // with none recorded, fall back to the logged volume when serving_unit is a
     // real volume unit -- never 'oz', which is a WEIGHT ounce in the food
@@ -406,6 +422,7 @@ export const calculateDayTotals = (
         calcium: meal.calcium || 0,
         caffeine_mg: meal.caffeine_mg || 0,
         alcohol_g: meal.alcohol_g || 0,
+        added_sugars: meal.added_sugars || 0,
         custom_nutrients:
           (meal.custom_nutrients as Record<string, number>) || {},
       },
@@ -460,6 +477,7 @@ export const calculateDayTotals = (
       calcium: 0,
       caffeine_mg: 0,
       alcohol_g: 0,
+      added_sugars: 0,
       custom_nutrients: {} as Record<string, number>,
     }
   );
@@ -468,21 +486,9 @@ export const calculateDayTotals = (
 };
 
 export const getMealTotals = (
-  mealType: string,
-  foodEntries: FoodEntry[],
-  foodEntryMeals: FoodEntryMeal[]
+  combinedItems: (FoodEntry | FoodEntryMeal)[]
 ): MealTotals => {
-  if (
-    !foodEntries ||
-    !foodEntryMeals ||
-    (foodEntries.length === 0 && foodEntryMeals.length === 0)
-  ) {
-    return EMPTY_MEAL_TOTALS;
-  }
-  const entries = foodEntries.filter((entry) => entry.meal_type === mealType);
-  const meals = foodEntryMeals.filter((meal) => meal.meal_type === mealType);
-
-  const combinedItems: (FoodEntry | FoodEntryMeal)[] = [...entries, ...meals];
+  if (combinedItems.length === 0) return EMPTY_MEAL_TOTALS;
 
   const totals = combinedItems.reduce(
     (acc, item) => {
@@ -535,6 +541,7 @@ export const getMealTotals = (
       // contribution, and calculateDayTotals deliberately does not read it.
       water_ml: 0,
       alcohol_g: 0,
+      added_sugars: 0,
       custom_nutrients: {} as Record<string, number>,
     }
   );
@@ -570,6 +577,7 @@ export const getEntryNutrition = (
       caffeine_mg: item.caffeine_mg || 0,
       water_ml: item.water_ml || 0,
       alcohol_g: item.alcohol_g || 0,
+      added_sugars: item.added_sugars ?? null,
       custom_nutrients: (item.custom_nutrients as Record<string, number>) || {},
     };
   } else {
@@ -584,40 +592,36 @@ export const getEntryNutrition = (
 };
 
 export const getMealData = (
-  mealType: string,
+  { id, name: mealType }: MealTypeDefinition,
+  mealTypes: MealTypeDefinition[],
   foodEntries: FoodEntry[],
   foodEntryMeals: FoodEntryMeal[],
-  goals: ExpandedGoals
+  goals?: ExpandedGoals
 ): {
-  name: string;
+  typeId: string;
   type: string;
   entries: (FoodEntry | FoodEntryMeal)[];
   targetCalories: number;
 } => {
-  if (!foodEntries || !foodEntryMeals) {
-    return { name: '', type: '', targetCalories: 0, entries: [] };
-  }
-
-  const entries =
-    foodEntries.length !== 0
-      ? foodEntries.filter((entry) => entry.meal_type === mealType)
-      : [];
-  const meals =
-    foodEntryMeals.length !== 0
-      ? foodEntryMeals.filter((meal) => meal.meal_type === mealType)
-      : [];
-
-  const combinedEntries: (FoodEntry | FoodEntryMeal)[] = [...entries, ...meals];
+  // The copy action uses the category ID. A legacy row without one can
+  // only be placed by name if no other category (even a hidden one) shares it.
+  const uniqueName = !mealTypes.some(
+    (type) => type.id !== id && type.name === mealType
+  );
+  const belongs = (entry: FoodEntry | FoodEntryMeal) =>
+    entry.meal_type_id
+      ? entry.meal_type_id === id
+      : uniqueName && entry.meal_type === mealType;
 
   const percentage = getMealPercentage(mealType, goals);
 
-  const i18nKey = `common.${mealType.toLowerCase()}`;
-  const displayName = i18n.exists(i18nKey) ? i18n.t(i18nKey) : mealType;
-
   return {
-    name: displayName,
+    typeId: id,
     type: mealType,
-    entries: combinedEntries,
+    entries: [
+      ...foodEntries.filter(belongs),
+      ...foodEntryMeals.filter(belongs),
+    ],
     targetCalories: goals ? (goals.calories * percentage) / 100 : 0,
   };
 };

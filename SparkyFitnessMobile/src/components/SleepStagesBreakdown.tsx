@@ -3,20 +3,17 @@ import { useTranslation } from 'react-i18next';
 import { View, Text } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import type { TFunction } from 'i18next';
+import { unstagedSleepSeconds } from '@workspace/shared';
 
 import type { SleepEntry } from '../types/sleep';
 import { formatSleepDuration } from '../utils/sleepDay';
 import { localizeSleepStage } from '../utils/sleepLocalization';
+import { restlessSecondsInStages } from './Hypnogram';
 
 interface StageDefinition {
-  key: 'deep' | 'light' | 'rem' | 'awake';
-  field: keyof Pick<
-    SleepEntry,
-    | 'deep_sleep_seconds'
-    | 'light_sleep_seconds'
-    | 'rem_sleep_seconds'
-    | 'awake_sleep_seconds'
-  >;
+  key: 'deep' | 'light' | 'rem' | 'asleep' | 'awake';
+  /** Seconds in this stage; null when the source did not report it. */
+  seconds: (entry: SleepEntry) => number | null;
   colorVariable: string;
 }
 
@@ -24,22 +21,27 @@ interface StageDefinition {
 const STAGES: StageDefinition[] = [
   {
     key: 'deep',
-    field: 'deep_sleep_seconds',
+    seconds: (entry) => entry.deep_sleep_seconds,
     colorVariable: '--color-cat-teal',
   },
   {
     key: 'light',
-    field: 'light_sleep_seconds',
+    seconds: (entry) => entry.light_sleep_seconds,
     colorVariable: '--color-cat-blue',
   },
   {
     key: 'rem',
-    field: 'rem_sleep_seconds',
+    seconds: (entry) => entry.rem_sleep_seconds,
     colorVariable: '--color-cat-violet',
   },
   {
+    key: 'asleep',
+    seconds: unstagedSleepSeconds,
+    colorVariable: '--color-cat-slate',
+  },
+  {
     key: 'awake',
-    field: 'awake_sleep_seconds',
+    seconds: (entry) => entry.awake_sleep_seconds,
     colorVariable: '--color-cat-orange',
   },
 ];
@@ -61,13 +63,27 @@ interface StageShare {
  * should not have its deep and light shares deflated by a phantom zero.
  */
 export const buildStageShares = (entry: SleepEntry): StageShare[] => {
-  const presentStages = STAGES.map((definition) => ({
-    definition,
-    seconds: entry[definition.field],
-  })).filter(
-    (stage): stage is { definition: StageDefinition; seconds: number } =>
-      stage.seconds != null
-  );
+  // A night a source never staged has 0 deep, light and REM; listing them
+  // would read as "measured, none" (#4126), so only its unstaged sleep and
+  // time awake are shown.
+  const unstaged = unstagedSleepSeconds(entry);
+  const measuredStages =
+    (entry.deep_sleep_seconds ?? 0) +
+    (entry.light_sleep_seconds ?? 0) +
+    (entry.rem_sleep_seconds ?? 0);
+  const onlyUnstaged = unstaged != null && measuredStages <= 0;
+  const presentStages = STAGES.filter(
+    (definition) =>
+      !onlyUnstaged || definition.key === 'asleep' || definition.key === 'awake'
+  )
+    .map((definition) => ({
+      definition,
+      seconds: definition.seconds(entry),
+    }))
+    .filter(
+      (stage): stage is { definition: StageDefinition; seconds: number } =>
+        stage.seconds != null
+    );
 
   if (presentStages.length === 0) return [];
 
@@ -126,7 +142,14 @@ const SleepStagesBreakdown: React.FC<SleepStagesBreakdownProps> = ({
     STAGES.map((stage) => stage.colorVariable)
   ) as string[];
 
+  const restlessColor = useCSSVariable('--color-cat-amber') as string;
+
   const shares = buildStageShares(entry);
+  // Not a share of the night: it happens during the other stages.
+  const restless = restlessSecondsInStages(
+    entry.restless_segments,
+    entry.stage_events
+  );
   if (shares.length === 0) return null;
 
   return (
@@ -171,6 +194,30 @@ const SleepStagesBreakdown: React.FC<SleepStagesBreakdownProps> = ({
           </View>
         </View>
       ))}
+
+      {restless > 0 ? (
+        <View
+          testID="sleep-stage-restless"
+          className="flex-row items-center justify-between py-1.5"
+        >
+          <View className="flex-row items-center">
+            <View
+              className="w-2.5 h-2.5 rounded-full mr-2"
+              style={{ backgroundColor: restlessColor }}
+            />
+            <Text className="text-base text-text-primary">
+              {localizeSleepStage(t, 'restless')}
+            </Text>
+          </View>
+          <View className="flex-row items-center">
+            <Text className="text-base text-text-secondary mr-3">
+              {formatSleepDuration(restless, t)}
+            </Text>
+            {/* Keeps the time in line with the stages; it has no share. */}
+            <View className="w-12" />
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 };

@@ -30,6 +30,7 @@ vi.mock('../models/externalProviderRepository.js', () => ({
 vi.mock('../integrations/mealie/mealieService.js', () => ({
   MealieRecipeTooLargeError: class extends Error {},
   default: class {
+    baseUrl = 'https://recipes.example';
     getRecipeDetails = m.recipe;
     patchRecipeNutrition = m.patch;
   },
@@ -77,6 +78,7 @@ import { recipeFingerprint } from '../services/recipeImportMath.js';
 import { recipeImportSourceSchema } from '@workspace/shared';
 import type { MealieIngredientRecipe } from '../integrations/mealie/mealieService.js';
 import { MealieRecipeTooLargeError } from '../integrations/mealie/mealieService.js';
+import { signProviderImageSrc } from '../utils/foodProviderImageSignature.js';
 import type {
   MappingWrite,
   SourceWrite,
@@ -792,6 +794,40 @@ describe('source row identity and safe mapping reuse', () => {
       })
     ).rejects.toMatchObject({ code: 'INCOMPLETE_MAPPING' });
     expect(m.save).not.toHaveBeenCalled();
+  });
+  it('allows saving a meal when unwanted original ingredients are removed', async () => {
+    const twoIngredientRecipe = {
+      ...recipe,
+      recipeIngredient: [
+        recipe.recipeIngredient[0],
+        {
+          ...recipe.recipeIngredient[0],
+          referenceId: 'water-1',
+          food: { id: 'water-food', name: 'Water' },
+          originalText: '500 ml water',
+          quantity: 500,
+          unit: { id: 'ml', name: 'ml', abbreviation: 'ml' },
+        },
+      ],
+    };
+    m.recipe.mockResolvedValue(twoIngredientRecipe);
+    const saved = await service.save('u', 'u', {
+      providerId: 'p',
+      recipeSlug: 'rice',
+      sourceFingerprint: recipeFingerprint(twoIngredientRecipe),
+      mappings: [mapping],
+    });
+    expect(saved.mealId).toBe('meal');
+    expect(m.save).toHaveBeenCalledWith(
+      'u',
+      expect.objectContaining({
+        foods: [expect.objectContaining({ food_id: 'food' })],
+      }),
+      expect.objectContaining({
+        mappings: [mapping],
+      }),
+      expect.anything()
+    );
   });
   it('reuses food identity across original text changes but ignores legacy context-v1 keys', async () => {
     const cooked = {
@@ -1852,5 +1888,32 @@ describe('candidate-only optional AI', () => {
     });
     expect(result.ingredients).toEqual([]);
     expect(m.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('recipe picture', () => {
+  async function saveWith(image: string | null) {
+    const withImage = { ...recipe, ...(image ? { image } : {}) };
+    m.recipe.mockResolvedValue(withImage);
+    await service.save('u', 'u', {
+      providerId: 'p',
+      recipeSlug: 'rice',
+      sourceFingerprint: recipeFingerprint(withImage as MealieIngredientRecipe),
+      mappings: [mapping],
+    });
+    return m.save.mock.calls[0][1] as MealInput;
+  }
+
+  it('is saved as a server route path so the meal copy is fetched with the provider credentials', async () => {
+    const meal = await saveWith('abc');
+    const src = '/api/media/recipes/recipe/images/original.webp';
+    expect(meal.images).toEqual([
+      `/api/v2/food-provider-images/p?src=${encodeURIComponent(src)}&sig=${signProviderImageSrc('p', 'https://recipes.example', src)}`,
+    ]);
+  });
+
+  it('saves no image for a recipe without one', async () => {
+    const meal = await saveWith(null);
+    expect(meal.images).toBeUndefined();
   });
 });

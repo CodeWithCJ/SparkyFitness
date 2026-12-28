@@ -1,4 +1,5 @@
 import { canActForUser } from '../utils/actForUser.js';
+import { noteAccountAccess } from '../services/accountEventService.js';
 import { log } from '../config/logging.js';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const onBehalfOfMiddleware = async (req: any, res: any, next: any) => {
@@ -6,10 +7,12 @@ const onBehalfOfMiddleware = async (req: any, res: any, next: any) => {
   const authUserId = req.authenticatedUserId || req.userId;
 
   if (onBehalfOfUserId && authUserId) {
-    // Ensure the authenticated user is not trying to act on behalf of themselves
+    // An explicit header for the authenticated user pins the request to that
+    // owner even when the active-profile cookie points at another profile
+    // (for example after a switch in another tab).
     if (authUserId === onBehalfOfUserId) {
-      // If they are trying to act on behalf of themselves, just proceed normally
-      // No need to set originalUserId or change req.userId
+      req.originalUserId = authUserId;
+      req.userId = authUserId;
       return next();
     }
     try {
@@ -17,6 +20,7 @@ const onBehalfOfMiddleware = async (req: any, res: any, next: any) => {
       if (hasAccess) {
         req.originalUserId = authUserId; // Store the actual authenticated user's ID
         req.userId = onBehalfOfUserId; // Set the userId to the one being acted on behalf of
+        noteAccountAccess(onBehalfOfUserId, authUserId);
         log(
           'info',
           `User ${req.originalUserId} is acting on behalf of user ${req.userId}`

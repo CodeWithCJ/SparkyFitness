@@ -1,5 +1,6 @@
 import RecipeImportSourcePanel from '../components/recipeImport/RecipeImportSourcePanel';
 import { useRecipeImportAccess } from '../hooks/useRecipeImport';
+import { useShoppingListMutations } from '../hooks/useShoppingList';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, TouchableOpacity, View, Alert } from 'react-native';
@@ -7,10 +8,13 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
+import { toDisplayCarbs } from '@workspace/shared';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import FoodNutritionSummary from '../components/FoodNutritionSummary';
 import { NoteMarkdown } from '../components/NoteMarkdown';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import RecipeDetailsCard from '../components/recipes/RecipeDetailsCard';
 import { usableFoodImages } from '../utils/foodImages';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
@@ -29,6 +33,7 @@ import {
 } from '../hooks';
 import { mealToFoodInfo } from '../types/foodInfo';
 import type { FoodDisplayValues } from '../utils/foodDetails';
+import { formatMacroForDisplay } from '../utils/foodDetails';
 import type { Meal, MealFood } from '../types/meals';
 import type { RootStackScreenProps } from '../types/navigation';
 import AddNfcTagRow from '../components/AddNfcTagRow';
@@ -68,7 +73,9 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
   route,
 }) => {
   const { t } = useTranslation();
+  const showRecipeBook = useMobileFeatures().isEnabled('recipeBook');
   const recipeScope = useRecipeImportAccess();
+  const { addMeal: addMealToShoppingList } = useShoppingListMutations();
   const energyUnit = useEnergyUnit();
   const { mealId, initialMeal } = route.params;
   const insets = useSafeAreaInsets();
@@ -84,12 +91,16 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
     number | null
   >(null);
 
-  const { isConnected } = useServerConnection();
+  const { isConnected, status } = useServerConnection();
+  // The meal kept on the phone is read while the server is away.
+  const canRead = isConnected || status === 'unreachable';
   const { profile } = useProfile();
   const { preferences } = usePreferences({ enabled: isConnected });
-  const showNetCarbs = preferences?.show_net_carbs === true;
+  const showNetCarbs =
+    preferences?.show_net_carbs === true ||
+    preferences?.carb_display_basis === 'excluding_fiber';
   const { meal, isLoading, isError, refetch } = useMeal(mealId, {
-    enabled: isConnected,
+    enabled: canRead,
     initialMeal,
   });
 
@@ -394,9 +405,17 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
           {effectiveFoods.map((food, index) => {
             const scale = ingredientScale(food);
             const calories = roundedEnergy(food.calories * scale, energyUnit);
-            const protein = Math.round(food.protein * scale);
-            const carbs = Math.round(food.carbs * scale);
-            const fat = Math.round(food.fat * scale);
+            const protein = formatMacroForDisplay(food.protein * scale);
+            const carbs = formatMacroForDisplay(
+              showNetCarbs
+                ? toDisplayCarbs(
+                    food.carbs * scale,
+                    (food.dietary_fiber ?? 0) * scale,
+                    'excluding_fiber'
+                  )
+                : food.carbs * scale
+            );
+            const fat = formatMacroForDisplay(food.fat * scale);
             const isLinkedMeal = food.item_type === 'meal';
 
             const row = (
@@ -437,7 +456,10 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
                     {protein}g{' '}
                     {t('mealDetail.protein', { defaultValue: 'protein' })}
                     {' · '}
-                    {carbs}g {t('mealDetail.carbs', { defaultValue: 'carbs' })}
+                    {carbs}g{' '}
+                    {showNetCarbs
+                      ? t('mealDetail.netCarbs', { defaultValue: 'net carbs' })
+                      : t('mealDetail.carbs', { defaultValue: 'carbs' })}
                     {' · '}
                     {fat}g {t('mealDetail.fat', { defaultValue: 'fat' })}
                   </Text>
@@ -515,6 +537,36 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
 
         {/* After the ingredients: the nutrition and the food list are what this
             screen is opened to check. */}
+        {showRecipeBook && (
+          <RecipeDetailsCard
+            meal={meal}
+            images={usableFoodImages(meal.images)}
+            foods={effectiveFoods}
+            totalServings={meal.total_servings}
+            onStartCooking={() =>
+              navigation.navigate('CookMode', {
+                mealId: meal.id,
+                initialMeal: meal,
+              })
+            }
+          />
+        )}
+
+        {recipeScope && meal.foods.length > 0 ? (
+          <Button
+            variant="secondary"
+            onPress={() => addMealToShoppingList.mutate({ meal_id: meal.id })}
+            disabled={addMealToShoppingList.isPending}
+            accessibilityLabel={t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          >
+            {t('shoppingList.addRecipe', {
+              defaultValue: 'Add ingredients to shopping list',
+            })}
+          </Button>
+        ) : null}
+
         {meal.notes ? (
           <View className="bg-surface rounded-xl p-4 shadow-sm">
             <Text className="text-text-secondary text-sm mb-2">
@@ -651,13 +703,13 @@ const MealDetailScreen: React.FC<MealDetailScreenProps> = ({
   // attaches the large-title collapse to a scroll view it finds at the top of
   // the screen, so wrapping it in another View breaks the inset + collapse.
   if (usesNativeHeader) {
-    return <ServerGate>{renderContent()}</ServerGate>;
+    return <ServerGate offlineCapable>{renderContent()}</ServerGate>;
   }
 
   return (
-    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+    <View className="flex-1 bg-background">
       {header}
-      <ServerGate>{renderContent()}</ServerGate>
+      <ServerGate offlineCapable>{renderContent()}</ServerGate>
     </View>
   );
 };

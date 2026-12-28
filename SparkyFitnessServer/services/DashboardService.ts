@@ -1,19 +1,27 @@
 import goalService from './goalService.js';
 import reportRepository from '../models/reportRepository.js';
-import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import {
+  calorieBurnDedupModeOnDay,
+  calorieRuleChangeDays,
   loadCalorieRuleTimeline,
   preferencesOnTimelineDay,
 } from './calorieRuleHistoryService.js';
 import nutrientGoalPreferenceService from './nutrientGoalPreferenceService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
-import { resolveBackgroundStepCalories } from '@workspace/shared';
+import {
+  normalizeCalorieGoalAdjustmentMode,
+  resolveBackgroundStepCalories,
+} from '@workspace/shared';
 import {
   computeCalorieBalance,
+  deviceProjectionTotalOf,
+  projectionExtraKcal,
   resolveDeviceProjectionSnapshot,
 } from './calorieBalanceService.js';
 
@@ -37,7 +45,6 @@ async function getDashboardStats(
     const [
       goals,
       nutritionData,
-      exerciseSplits,
       userProfile,
       userPreferences,
       calorieRuleTimeline,
@@ -58,18 +65,12 @@ async function getDashboardStats(
       // GET /daily-summary and GET /daily-summary/range, both of which pass true.
       goalService.getUserGoals(userId, date, undefined, true),
       reportRepository.getNutritionData(userId, date, date, []),
-      // Replaces a forEach over `reportRepository.getExerciseEntries`, whose SELECT omits
-      // `steps` — so the old `activitySteps` was always 0 and every step a logged workout
-      // already accounted for was charged a second time as "background".
-      exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
-        userId,
-        date,
-        date
-      ),
       userRepository.getUserProfile(userId),
       preferenceRepository.getUserPreferences(userId),
       loadCalorieRuleTimeline(userId, date, date),
-      nutrientGoalPreferenceService.getEffectiveGoalTypes(userId),
+      nutrientGoalPreferenceService.getEffectiveGoalTypes(userId, {
+        markDefaults: true,
+      }),
       includeCheckin
         ? measurementRepository.getLatestCheckInMeasurementsOnOrBeforeDate(
             userId,
@@ -96,6 +97,18 @@ async function getDashboardStats(
         : [],
     ]);
 
+    const exerciseSplits = await getDedupedDailyExerciseCalorieSplits(
+      userId,
+      date,
+      date,
+      (day) =>
+        calorieBurnDedupModeOnDay(
+          userPreferences,
+          calorieRuleTimeline.history,
+          day
+        ),
+      calorieRuleChangeDays(calorieRuleTimeline.history, date, date)
+    );
     const split = exerciseSplits[0];
     const exercise = {
       activeCalories: Number(split?.active_calories) || 0,
@@ -113,18 +126,26 @@ async function getDashboardStats(
         })
       : 0;
 
-    const dayDeviceTotal = deviceTotalRows[0];
     const timezone = userPreferences?.timezone || 'UTC';
     const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
       date,
       timezone,
-      deviceTotal: dayDeviceTotal
-        ? {
-            totalCalories: dayDeviceTotal.total_calories,
-            capturedAt: dayDeviceTotal.captured_at,
-          }
-        : null,
+      deviceTotal: deviceProjectionTotalOf(deviceTotalRows[0]),
     });
+    const dayPreferences =
+      userPreferences &&
+      preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date);
+    // The dashboard shows no maintenance, so only Device Projection needs it.
+    const usualActivityCalories =
+      normalizeCalorieGoalAdjustmentMode(
+        dayPreferences?.calorie_goal_adjustment_mode
+      ) === 'tdee'
+        ? await getUsualActivityCalories(userId, {
+            date,
+            timezone,
+            includeCheckin,
+          })
+        : null;
 
     const balance = computeCalorieBalance({
       date,
@@ -137,11 +158,11 @@ async function getDashboardStats(
       adjustedGoalCalories:
         parseFloat(String((goals as { calories?: unknown })?.calories)) || 2000,
       userProfile,
-      userPreferences:
-        userPreferences &&
-        preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date),
+      userPreferences: dayPreferences,
       measurements,
+      extraGoalKcal: projectionExtraKcal(goals),
       ...deviceProjectionSnapshot,
+      usualActivityCalories,
     });
 
     const calorieGoalType = effectiveGoalTypes?.['calories'];
@@ -162,6 +183,7 @@ async function getDashboardStats(
             goalType: calorieGoalType.goalType,
             targetMin: calorieGoalType.targetMin,
             targetMax: calorieGoalType.targetMax,
+            ...(calorieGoalType.isDefault ? { isDefault: true } : {}),
           }
         : undefined,
     };

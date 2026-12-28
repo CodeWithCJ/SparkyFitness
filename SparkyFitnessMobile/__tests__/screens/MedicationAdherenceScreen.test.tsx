@@ -173,6 +173,7 @@ describe('MedicationAdherenceScreen', () => {
       logDose: jest.fn(),
       toggleTaken: jest.fn(),
       logPrn: jest.fn(),
+      isSlotInFlight: jest.fn().mockReturnValue(false),
     });
     mockUseDeleteEntry.mockReturnValue({
       mutate: deleteEntryMutate,
@@ -204,6 +205,7 @@ describe('MedicationAdherenceScreen', () => {
     );
     expect(mockUseLogDose).toHaveBeenCalledWith(
       '2026-10-14',
+      expect.any(Array),
       expect.any(Array)
     );
   });
@@ -296,7 +298,7 @@ describe('MedicationAdherenceScreen', () => {
     expect(deleteEntryMutate).not.toHaveBeenCalled();
 
     confirmAlert();
-    expect(deleteEntryMutate).toHaveBeenCalledWith('e1', expect.any(Object));
+    expect(deleteEntryMutate).toHaveBeenCalledWith(entry, expect.any(Object));
     expect(deleteInjectionMutate).not.toHaveBeenCalled();
   });
 

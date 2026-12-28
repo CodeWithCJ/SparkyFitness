@@ -1,6 +1,11 @@
 import { instantToDay } from '@workspace/shared';
 import type { ImportFitFileResult, ImportFitResponse } from '@workspace/shared';
 import { log } from '../config/logging.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  restoreRememberedCalorieLinks,
+  lockCalorieLinkParticipantsWithClient,
+} from './exerciseCalorieLinkService.js';
 import { getClient } from '../db/poolManager.js';
 import { decodeFitBuffer } from '../integrations/garminfit/fitDecoder.js';
 import { transformFitActivity } from '../integrations/garminfit/fitActivityTransform.js';
@@ -17,6 +22,7 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import { getOrCreateGarminExercise } from './garminService.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import {
+  calibrateIndoorTelemetry,
   extractGarminLaps,
   extractGarminGpsPoints,
   extractGarminHrZones,
@@ -91,7 +97,14 @@ async function persistFitEntry(
       targetUserId,
       extractGarminTelemetryFields(detailRecord)
     );
-    const laps = extractGarminLaps(detailRecord);
+    // A treadmill run's laps and per-second distance are scaled to the session
+    // total, as the Garmin Connect sync does, so both imports agree.
+    const entryKm = Number(entry.distance);
+    const { laps, points: gpsPoints } = calibrateIndoorTelemetry(
+      extractGarminLaps(detailRecord),
+      extractGarminGpsPoints(detailRecord),
+      Number.isFinite(entryKm) && entryKm > 0 ? entryKm * 1000 : null
+    );
     if (laps.length > 0) {
       await workoutTelemetryRepo._bulkInsertExerciseEntryLapsWithClient(
         client,
@@ -104,7 +117,6 @@ async function persistFitEntry(
         }))
       );
     }
-    const gpsPoints = extractGarminGpsPoints(detailRecord);
     if (gpsPoints.length > 0) {
       await workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient(
         client,
@@ -221,7 +233,37 @@ async function persistFitStrengthWorkout(
       }
     }
 
-    // Clean up previous preset entries or loose entries for this file
+    // Clean up previous preset entries or loose entries for this file. Release
+    // any calorie link first, or the linked workout keeps counting nothing.
+    const removedResult = await client.query(
+      `SELECT id FROM exercise_entries
+       WHERE user_id = $1 AND calorie_link_id IS NOT NULL
+         AND ((source = $2 AND (source_id = $3 OR source_id LIKE $4))
+           OR exercise_preset_entry_id = ANY($5::uuid[]))`,
+      [
+        targetUserId,
+        source,
+        sourceId,
+        `${sourceId}_%`,
+        Array.from(existingPresetIds),
+      ]
+    );
+    const linkedIds: string[] = removedResult.rows.map(
+      (row: { id: string }) => row.id
+    );
+    if (linkedIds.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        targetUserId,
+        linkedIds
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        targetUserId,
+        linkedIds,
+        { rememberForResync: true }
+      );
+    }
     if (existingPresetIds.size > 0) {
       await client.query(
         'DELETE FROM exercise_preset_entries WHERE id = ANY($1::uuid[]) AND user_id = $2',
@@ -591,6 +633,9 @@ export async function importFitBuffer(
       entry = persisted.entry;
       operation = persisted.operation;
     }
+
+    // A re-import replaces rows, which can drop a link to this workout.
+    await restoreRememberedCalorieLinks(targetUserId);
 
     const result: ImportFitFileResult = {
       fileName,

@@ -295,6 +295,76 @@ describe('analyzeEpisodeFactors', () => {
     expect(find(results, 'alcohol')).toBeUndefined();
   });
 
+  it('ignores substring collisions and non-alcoholic foods with alcohol words', () => {
+    const results = analyzeEpisodeFactors([{ id: 'a', triggers: [] }], {
+      a: withDays(
+        {
+          foods: [
+            'Whisked eggs',
+            'Apple cider vinegar',
+            'Apple cider',
+            'Red wine vinegar',
+          ],
+        },
+        {
+          foods: [
+            'Root beer',
+            'Ginger beer',
+            'Shrimp cocktail',
+            'Shrimp cocktails',
+            'Fruit cocktail',
+            'Fruit cocktails',
+            'Non-alcoholic beer',
+            'Alcohol-free gin',
+            'Alcohol-free whiskeys',
+            'Non-alcoholic red wine',
+            'Non-alcoholic sparkling white wine',
+            'Hard candy and root beer',
+          ],
+        }
+      ),
+    });
+    expect(find(results, 'alcohol')).toBeUndefined();
+  });
+
+  it('still detects hard cider, hard root beer, whiskey, and mixed names with wine', () => {
+    const results = analyzeEpisodeFactors(
+      [
+        { id: 'a', triggers: [] },
+        { id: 'b', triggers: [] },
+        { id: 'c', triggers: [] },
+        { id: 'd', triggers: [] },
+      ],
+      {
+        a: withDays({ foods: ['Hard apple cider'] }),
+        b: withDays({ foods: ['Scotch whisky', 'Irish whiskies'] }),
+        c: withDays({ foods: ['Hard root beer'] }),
+        d: withDays({
+          foods: ['Non-alcoholic beer battered fish with wine sauce'],
+        }),
+      }
+    );
+    expect(find(results, 'alcohol')?.count).toBe(4);
+  });
+
+  it('detects alcohol from alcohol_g even when the name has no keyword', () => {
+    const results = analyzeEpisodeFactors(
+      [
+        { id: 'a', triggers: [] },
+        { id: 'b', triggers: [] },
+      ],
+      {
+        a: withDays({ foods: ['Margarita'], alcohol_g: 14 }),
+        b: withDays({ foods: ['Sparkling water'], alcohol_g: 0 }),
+      }
+    );
+    expect(find(results, 'alcohol')).toEqual({
+      key: 'alcohol',
+      count: 1,
+      known: 2,
+    });
+  });
+
   it('does not judge food when nothing was logged either day', () => {
     const results = analyzeEpisodeFactors([{ id: 'a', triggers: [] }], {
       a: context(),

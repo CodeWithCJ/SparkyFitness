@@ -1,5 +1,15 @@
 import { z } from 'zod';
-import { dateSchema, setTypeEnum, uuidSchema } from './common.js';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_PLAN_ASSIGNMENTS,
+} from '@workspace/shared';
+import {
+  dateSchema,
+  setTypeEnum,
+  toolDateRangeError,
+  uuidSchema,
+  withDayNote,
+} from './common.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
 // a positive integer, not a UUID. z.coerce accepts the numeric string the model
@@ -15,6 +25,27 @@ const confirmedSchema = z
   .describe(
     'Must be true to apply the mutation (update/delete). If omitted or false, the tool returns a confirmation prompt and does not change anything.'
   );
+
+function planDateRangeError(value: {
+  start_date?: string;
+  end_date?: string;
+}): string | null {
+  // Omitted/partial bounds are resolved against the active profile's
+  // timezone and the stored plan in the service. Defer them instead of
+  // assuming UTC today or validating an update's end date against today.
+  if (!value.start_date || !value.end_date) return null;
+  return toolDateRangeError(value.start_date, value.end_date);
+}
+
+function refinePlanDateRange(
+  value: { start_date?: string; end_date?: string },
+  ctx: z.RefinementCtx
+): void {
+  const error = planDateRangeError(value);
+  if (error) {
+    ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+  }
+}
 
 export const workoutPlanSetSchema = z
   .object({
@@ -83,6 +114,7 @@ export const workoutPlanSessionItemSchema = z
       ),
     sets: z
       .array(workoutPlanSetSchema)
+      .max(EXERCISE_ENTRY_MAX_SETS)
       .optional()
       .describe('Planned sets for an exercise assignment'),
     sort_order: z.coerce.number().int().min(0).optional(),
@@ -90,7 +122,10 @@ export const workoutPlanSessionItemSchema = z
   .strict();
 
 export const workoutPlanSessionsInputSchema = z
-  .union([z.array(workoutPlanSessionItemSchema), z.string()])
+  .union([
+    z.array(workoutPlanSessionItemSchema).max(MAX_PLAN_ASSIGNMENTS),
+    z.string(),
+  ])
   .describe(
     'Session assignments as array of objects or JSON string. Each item: { workout_preset_id? | preset_name? | exercise_id? | exercise_name?, session_name?, session_index?, day_of_week?, sets? }'
   );
@@ -131,7 +166,9 @@ const getActiveWorkoutPlanSchema = z
     date: dateSchema
       .optional()
       .describe(
-        'Date in YYYY-MM-DD format to check active plan progression for (defaults to today in user timezone)'
+        withDayNote(
+          'Date in YYYY-MM-DD format to check active plan progression for (defaults to today)'
+        )
       ),
   })
   .strict();
@@ -168,14 +205,15 @@ const createWorkoutPlanSchema = z
       .describe('Whether this plan is active'),
     start_date: dateSchema
       .optional()
-      .describe('Start date for the plan (YYYY-MM-DD)'),
+      .describe(withDayNote('Start date for the plan (YYYY-MM-DD)')),
     end_date: dateSchema
       .optional()
-      .describe('End date for the plan (YYYY-MM-DD)'),
+      .describe(withDayNote('End date for the plan (YYYY-MM-DD)')),
     sessions: workoutPlanSessionsInputSchema.optional(),
     assignments: workoutPlanSessionsInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refinePlanDateRange);
 
 const updateWorkoutPlanSchema = z
   .object({
@@ -192,7 +230,8 @@ const updateWorkoutPlanSchema = z
     sessions: workoutPlanSessionsInputSchema.optional(),
     assignments: workoutPlanSessionsInputSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refinePlanDateRange);
 
 const deleteWorkoutPlanSchema = z
   .object({

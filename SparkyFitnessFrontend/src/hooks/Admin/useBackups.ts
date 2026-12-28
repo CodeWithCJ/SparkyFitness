@@ -68,9 +68,11 @@ export const useTriggerManualBackup = () => {
   });
 };
 
-export const useRestoreBackup = () => {
+export const useRestoreBackup = (onSuccess: () => Promise<void>) => {
   return useMutation({
     mutationFn: restoreBackup,
+    onSuccess,
+    retry: false,
     meta: {
       successMessage: i18n.t(
         'hooks.useBackups.restoredLoggingOut',

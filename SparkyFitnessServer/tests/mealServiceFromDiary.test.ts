@@ -10,7 +10,8 @@ vi.mock('../models/foodEntry.js', () => ({
       getFoodEntriesByDateAndMealTypeMock(...(a as [])),
   },
 }));
-vi.mock('../models/food.js', () => ({
+vi.mock('../models/food.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../models/food.js')>()),
   default: {
     getFoodById: (...a: unknown[]) => getFoodByIdMock(...(a as [])),
     getFoodVariantsByFoodId: vi.fn(async () => []),

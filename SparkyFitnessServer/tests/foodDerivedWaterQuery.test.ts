@@ -42,6 +42,8 @@ describe('foodMisc getFoodDerivedWaterMlForDate / getFoodDerivedWaterMlByDateRan
     expect(sql).toContain('NOT EXISTS');
     expect(sql).toContain('water_intake_entries wie');
     expect(sql).toContain('wie.food_entry_id = fe.id');
+    // A meal-linked drink's meal is not counted again (#2898).
+    expect(sql).toContain('wie.food_entry_meal_id = fe.food_entry_meal_id');
     expect(params).toEqual(['user-1', '2026-09-05']);
   });
 

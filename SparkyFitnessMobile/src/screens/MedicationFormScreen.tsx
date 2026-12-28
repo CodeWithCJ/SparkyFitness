@@ -2,6 +2,7 @@ import React, {
   useState,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
 } from 'react';
@@ -10,6 +11,7 @@ import {
   View,
   Text,
   Alert,
+  Platform,
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
@@ -36,10 +38,16 @@ import { useSupplementLookup } from '../hooks/useSupplementLookup';
 import { useSupplementLabelScan } from '../hooks/useSupplementLabelScan';
 import { prepareLabelPhoto } from '../utils/labelPhoto';
 import { useExternalProviders } from '../hooks/useExternalProviders';
+import { usePreferences } from '../hooks/usePreferences';
+import { parseDecimalInput } from '../utils/numericInput';
+import { formatLocalizedNumber } from '../localization';
+import TimeSheet, { type TimeSheetRef } from '../components/TimeSheet';
 import {
   GLP1_DRUG_PROFILES,
   SUPPLEMENT_LOOKUP_PROVIDER_TYPE,
   type SupplementLookupProduct,
+  type CreateScheduleInput,
+  calculateTotalMedicationDose,
 } from '@workspace/shared';
 import FormInput from '../components/FormInput';
 import Icon from '../components/Icon';
@@ -60,6 +68,7 @@ import {
   unmatchedSummary,
   type NutrientRow,
 } from '../utils/supplements';
+import { serverMayBeDown } from '../utils/serverErrors';
 
 type MedicationFormScreenProps = RootStackScreenProps<'MedicationForm'>;
 
@@ -168,7 +177,10 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
   const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
+  const [textMuted, accentPrimary] = useCSSVariable([
+    '--color-text-muted',
+    '--color-accent-primary',
+  ]) as [string, string];
 
   const { data: existingMed } = useMedicationDetail(medicationId ?? '', {
     enabled: isEditing,
@@ -186,8 +198,87 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
   });
   const canLookUpSupplements = lookupProviders.length > 0;
   const { customNutrients: customNutrientDefs } = useCustomNutrients();
+  const { preferences } = usePreferences();
 
   const [edits, setEdits] = useState<Partial<FormState>>({});
+
+  // Multi-dose schedule times when creating a new medication
+  const [scheduleFrequency, setScheduleFrequency] = useState<
+    'none' | 'once' | 'bid' | 'tid' | 'qid' | 'custom'
+  >('once');
+  const [scheduleTimes, setScheduleTimes] = useState<
+    { time: string; doseOverride: string }[]
+  >([{ time: '09:00', doseOverride: '' }]);
+  const [activeTimeSlotIndex, setActiveTimeSlotIndex] = useState<number | null>(
+    null
+  );
+  const timeSheetRef = useRef<TimeSheetRef>(null);
+
+  const handleFrequencyChange = (
+    freq: 'none' | 'once' | 'bid' | 'tid' | 'qid' | 'custom'
+  ) => {
+    setScheduleFrequency(freq);
+    if (freq === 'none') {
+      setScheduleTimes([]);
+    } else if (freq === 'once') {
+      setScheduleTimes([{ time: '09:00', doseOverride: '' }]);
+    } else if (freq === 'bid') {
+      setScheduleTimes([
+        { time: '09:00', doseOverride: '' },
+        { time: '21:00', doseOverride: '' },
+      ]);
+    } else if (freq === 'tid') {
+      setScheduleTimes([
+        { time: '09:00', doseOverride: '' },
+        { time: '15:00', doseOverride: '' },
+        { time: '21:00', doseOverride: '' },
+      ]);
+    } else if (freq === 'qid') {
+      setScheduleTimes([
+        { time: '09:00', doseOverride: '' },
+        { time: '13:00', doseOverride: '' },
+        { time: '17:00', doseOverride: '' },
+        { time: '21:00', doseOverride: '' },
+      ]);
+    } else if (freq === 'custom' && scheduleTimes.length === 0) {
+      setScheduleTimes([{ time: '09:00', doseOverride: '' }]);
+    }
+  };
+
+  const openTimePickerForSlot = (index: number) => {
+    setActiveTimeSlotIndex(index);
+    const slotTime = scheduleTimes[index]?.time || '09:00';
+    timeSheetRef.current?.present(slotTime);
+  };
+
+  const handleTimeSelected = (time: string) => {
+    if (activeTimeSlotIndex !== null) {
+      setScheduleTimes((prev) =>
+        prev.map((slot, i) =>
+          i === activeTimeSlotIndex ? { ...slot, time } : slot
+        )
+      );
+    }
+  };
+
+  const addScheduleTimeSlot = () => {
+    if (scheduleTimes.length >= 20) return;
+    setScheduleFrequency('custom');
+    setScheduleTimes((prev) =>
+      prev.length >= 20 ? prev : [...prev, { time: '12:00', doseOverride: '' }]
+    );
+  };
+
+  const removeScheduleTimeSlot = (index: number) => {
+    setScheduleFrequency('custom');
+    setScheduleTimes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const updateScheduleDoseOverride = (index: number, doseOverride: string) => {
+    setScheduleTimes((prev) =>
+      prev.map((slot, i) => (i === index ? { ...slot, doseOverride } : slot))
+    );
+  };
 
   const baseForm = useMemo(
     () => baseFromMed(existingMed, startAsSupplement),
@@ -196,7 +287,9 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
   // A lookup finishes after a render of its own, and a refetch may have
   // changed the saved medication since, so it reads the base from here.
   const latestBaseForm = useRef(baseForm);
-  latestBaseForm.current = baseForm;
+  useLayoutEffect(() => {
+    latestBaseForm.current = baseForm;
+  });
   const form: FormState = useMemo(
     () => ({ ...baseForm, ...edits }),
     [baseForm, edits]
@@ -218,7 +311,9 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
   // after it was turned off: a result must not leave a supplement-only type on
   // a medication.
   const isSupplementRef = useRef(isSupplement);
-  isSupplementRef.current = isSupplement;
+  useLayoutEffect(() => {
+    isSupplementRef.current = isSupplement;
+  });
   const [lookupNote, setLookupNote] = useState<string | null>(null);
 
   // Fills the form from a supplement found by barcode or read from a photo.
@@ -330,21 +425,29 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
             type: 'info',
             text1:
               reader === 'device'
-                ? t('medications.supplement.labelReadOnDevice', {
-                    defaultValue: 'Label read on this iPhone',
-                  })
+                ? Platform.OS === 'ios'
+                  ? t('medications.supplement.labelReadOnDevice', {
+                      defaultValue: 'Label read on this iPhone',
+                    })
+                  : t('medications.supplement.labelReadOnThisDevice', {
+                      defaultValue: 'Label read on this device',
+                    })
                 : t('medications.supplement.labelReadByServer', {
                     defaultValue: 'Label read by the server AI',
                   }),
           });
         },
-        onError: () =>
+        onError: (error) =>
           Alert.alert(
             t('common.error', { defaultValue: 'Error' }),
-            t('medications.supplement.labelFailed', {
-              defaultValue:
-                'Could not read the label. Check that an AI provider is set up and try again.',
-            })
+            serverMayBeDown(error)
+              ? t('offline.needsConnection', {
+                  defaultValue: 'This needs a connection.',
+                })
+              : t('medications.supplement.labelFailed', {
+                  defaultValue:
+                    'Could not read the label. Check that an AI provider is set up and try again.',
+                })
           ),
       });
     } catch {
@@ -414,13 +517,17 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
         }
         applyLookupProduct(product);
       },
-      onError: () =>
+      onError: (error) =>
         Alert.alert(
           t('common.error', { defaultValue: 'Error' }),
-          t('medications.supplement.lookupFailed', {
-            defaultValue:
-              'Could not reach the supplement label database. Try again later.',
-          })
+          serverMayBeDown(error)
+            ? t('offline.needsConnection', {
+                defaultValue: 'This needs a connection.',
+              })
+            : t('medications.supplement.lookupFailed', {
+                defaultValue:
+                  'Could not reach the supplement label database. Try again later.',
+              })
         ),
     });
     // The lookup runs once per scan; the nonce is what makes a scan new.
@@ -506,9 +613,11 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
       }
 
       const strengthNum = form.strengthValue
-        ? parseFloat(form.strengthValue)
+        ? parseDecimalInput(form.strengthValue)
         : null;
-      const doseNum = form.doseAmount ? parseFloat(form.doseAmount) : null;
+      const doseNum = form.doseAmount
+        ? parseDecimalInput(form.doseAmount)
+        : null;
 
       if (
         !isSupplement &&
@@ -548,6 +657,8 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
       // Nutrients picked from the catalog need a custom nutrient to store the
       // amount against. Created now, not when picked, so cancelling leaves none.
       const resolvedNames: Record<string, string> = {};
+      // With no connection they are set up when the supplement uploads.
+      let catalog: Record<string, string> | undefined;
       if (isSupplement) {
         const catalogIds = catalogIdsToProvision(nutrientRows);
         if (catalogIds.length > 0) {
@@ -558,14 +669,23 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                 resolvedNames[entry.catalogId] = entry.name;
             }
           } catch (error) {
-            Alert.alert(
-              t('common.error', { defaultValue: 'Error' }),
-              t('medications.supplement.nutrientsFailed', {
-                defaultValue: 'Failed to set up the nutrients: {{error}}',
-                error: error instanceof Error ? error.message : String(error),
-              })
-            );
-            return;
+            if (!serverMayBeDown(error)) {
+              Alert.alert(
+                t('common.error', { defaultValue: 'Error' }),
+                t('medications.supplement.nutrientsFailed', {
+                  defaultValue: 'Failed to set up the nutrients: {{error}}',
+                  error: error instanceof Error ? error.message : String(error),
+                })
+              );
+              return;
+            }
+            catalog = {};
+            for (const row of nutrientRows) {
+              if (row.catalogId && catalogIds.includes(row.catalogId)) {
+                catalog[row.catalogId] = row.label;
+                resolvedNames[row.catalogId] = row.label;
+              }
+            }
           }
         }
       }
@@ -686,6 +806,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
           updated = await updateMedication.mutateAsync({
             id: medicationId,
             body: { ...base, is_active: form.isActive },
+            catalog,
           });
         } catch (error) {
           const report = (warning: string | null) => {
@@ -733,10 +854,29 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
         navigation.goBack();
       } else {
         let med;
+        const initialSchedules: CreateScheduleInput[] | undefined =
+          !isSupplement && scheduleTimes.length > 0
+            ? scheduleTimes.map((slot) => {
+                const parsedDose = parseDecimalInput(slot.doseOverride.trim());
+                return {
+                  schedule_type_id: 'daily',
+                  time_of_day: slot.time || null,
+                  dose_amount:
+                    slot.doseOverride.trim() &&
+                    !Number.isNaN(parsedDose) &&
+                    parsedDose > 0
+                      ? parsedDose
+                      : null,
+                };
+              })
+            : undefined;
+
         try {
           med = await createMedication.mutateAsync({
             ...base,
             is_active: form.isActive,
+            ...(initialSchedules ? { schedules: initialSchedules } : {}),
+            ...(catalog ? { catalog } : {}),
           });
         } catch (error) {
           Alert.alert(
@@ -776,6 +916,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
     medicationId,
     existingMed,
     nutrientRows,
+    scheduleTimes,
     createMedication,
     updateMedication,
     updateSchedule,
@@ -830,10 +971,7 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <KeyboardAwareScrollView
         contentContainerStyle={{
@@ -933,6 +1071,9 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                   </Text>
                   <FormInput
                     placeholder="1"
+                    accessibilityLabel={t('medications.form.dose', {
+                      defaultValue: 'Dose',
+                    })}
                     value={form.doseAmount}
                     onChangeText={(v) => updateField('doseAmount', v)}
                     keyboardType="decimal-pad"
@@ -951,6 +1092,247 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
                   />
                 </View>
               </View>
+
+              {(() => {
+                const numDose = parseDecimalInput(form.doseAmount);
+                const numStrength = parseDecimalInput(form.strengthValue);
+                if (
+                  !Number.isNaN(numDose) &&
+                  !Number.isNaN(numStrength) &&
+                  numDose > 0 &&
+                  numStrength > 0
+                ) {
+                  const total = calculateTotalMedicationDose({
+                    dose_amount: numDose,
+                    dose_unit: form.doseUnit,
+                    strength_value: numStrength,
+                    strength_unit: form.strengthUnit,
+                    is_supplement: isSupplement,
+                  });
+                  if (total) {
+                    return (
+                      <Text className="text-accent-primary text-xs font-medium">
+                        {t('medications.form.calculatedTotalDose', {
+                          defaultValue: 'Total per dose: {{amount}} {{unit}}',
+                          amount: formatLocalizedNumber(total.totalAmount, {
+                            maximumSignificantDigits: 7,
+                          }),
+                          unit: total.totalUnit,
+                        })}
+                      </Text>
+                    );
+                  }
+                }
+                return null;
+              })()}
+
+              {/* Schedule & Dosing times (only when creating a new medication) */}
+              {!medicationId && (
+                <View className="gap-2.5 p-3 rounded-xl bg-card border border-chrome-border">
+                  <Text className="text-text-primary text-base font-semibold">
+                    {t('medications.form.scheduleAndFrequency', {
+                      defaultValue: 'Schedule & Times',
+                    })}
+                  </Text>
+                  <Text className="text-text-secondary text-xs">
+                    {t('medications.form.scheduleHint', {
+                      defaultValue:
+                        'Configure how often and when this medication is taken throughout the day.',
+                    })}
+                  </Text>
+
+                  {/* Frequency presets */}
+                  <View className="flex-row flex-wrap gap-2 pt-1">
+                    {[
+                      {
+                        id: 'once',
+                        label: t('medications.frequency.onceDaily', {
+                          defaultValue: 'Once daily',
+                        }),
+                      },
+                      {
+                        id: 'bid',
+                        label: t('medications.frequency.bid', {
+                          defaultValue: '2x daily (BID)',
+                        }),
+                      },
+                      {
+                        id: 'tid',
+                        label: t('medications.frequency.tid', {
+                          defaultValue: '3x daily (TID)',
+                        }),
+                      },
+                      {
+                        id: 'qid',
+                        label: t('medications.frequency.qid', {
+                          defaultValue: '4x daily (QID)',
+                        }),
+                      },
+                      {
+                        id: 'none',
+                        label: t('medications.frequency.prn', {
+                          defaultValue: 'As needed',
+                        }),
+                      },
+                      {
+                        id: 'custom',
+                        label: t('medications.frequency.custom', {
+                          defaultValue: 'Custom',
+                        }),
+                      },
+                    ].map((item) => {
+                      const isSelected = scheduleFrequency === item.id;
+                      return (
+                        <TouchableOpacity
+                          key={item.id}
+                          onPress={() =>
+                            handleFrequencyChange(
+                              item.id as
+                                | 'none'
+                                | 'once'
+                                | 'bid'
+                                | 'tid'
+                                | 'qid'
+                                | 'custom'
+                            )
+                          }
+                          className={`px-3 py-1.5 rounded-full border ${
+                            isSelected
+                              ? 'bg-accent-primary border-accent-primary'
+                              : 'bg-background border-chrome-border'
+                          }`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          activeOpacity={0.7}
+                        >
+                          <Text
+                            className={`text-xs font-medium ${
+                              isSelected ? 'text-white' : 'text-text-primary'
+                            }`}
+                          >
+                            {item.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* Time slot rows */}
+                  {scheduleTimes.length > 0 && (
+                    <View className="gap-2 pt-2">
+                      {scheduleTimes.map((slot, index) => (
+                        <View
+                          key={index}
+                          className="flex-row items-center gap-2"
+                        >
+                          <TouchableOpacity
+                            onPress={() => openTimePickerForSlot(index)}
+                            className="flex-1 py-2 px-3 rounded-lg border border-chrome-border bg-background flex-row justify-between items-center"
+                            accessibilityRole="button"
+                            activeOpacity={0.7}
+                          >
+                            <Text className="text-sm font-medium text-text-primary">
+                              {formatLocalizedTimeOfDay(
+                                slot.time,
+                                undefined,
+                                preferences?.time_format
+                              )}
+                            </Text>
+                            <Icon name="timer" size={16} color={textMuted} />
+                          </TouchableOpacity>
+
+                          <View className="w-24">
+                            <FormInput
+                              placeholder={
+                                form.doseAmount
+                                  ? `${form.doseAmount}`
+                                  : t('medications.form.doseOverride', {
+                                      defaultValue: 'Dose',
+                                    })
+                              }
+                              value={slot.doseOverride}
+                              onChangeText={(v) =>
+                                updateScheduleDoseOverride(index, v)
+                              }
+                              keyboardType="decimal-pad"
+                            />
+                            {(() => {
+                              const slotDose = parseDecimalInput(
+                                slot.doseOverride || form.doseAmount
+                              );
+                              const numStrength = parseDecimalInput(
+                                form.strengthValue
+                              );
+                              if (
+                                !Number.isNaN(slotDose) &&
+                                !Number.isNaN(numStrength) &&
+                                slotDose > 0 &&
+                                numStrength > 0
+                              ) {
+                                const total = calculateTotalMedicationDose({
+                                  dose_amount: slotDose,
+                                  dose_unit: form.doseUnit,
+                                  strength_value: numStrength,
+                                  strength_unit: form.strengthUnit,
+                                  is_supplement: isSupplement,
+                                });
+                                if (total) {
+                                  return (
+                                    <Text className="text-accent-primary text-[10px] mt-0.5 font-medium">
+                                      {`${formatLocalizedNumber(
+                                        total.totalAmount,
+                                        {
+                                          maximumSignificantDigits: 7,
+                                        }
+                                      )} ${total.totalUnit}`}
+                                    </Text>
+                                  );
+                                }
+                              }
+                              return null;
+                            })()}
+                          </View>
+
+                          {scheduleTimes.length > 1 && (
+                            <TouchableOpacity
+                              onPress={() => removeScheduleTimeSlot(index)}
+                              className="p-2"
+                              accessibilityRole="button"
+                              accessibilityLabel={t(
+                                'medications.form.removeTimeSlot',
+                                {
+                                  defaultValue: 'Remove time slot {{index}}',
+                                  index: index + 1,
+                                }
+                              )}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              activeOpacity={0.6}
+                            >
+                              <Icon name="trash" size={18} color={textMuted} />
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      ))}
+
+                      {scheduleTimes.length < 20 && (
+                        <TouchableOpacity
+                          onPress={addScheduleTimeSlot}
+                          className="flex-row items-center gap-1.5 pt-1 self-start"
+                          accessibilityRole="button"
+                          activeOpacity={0.7}
+                        >
+                          <Icon name="add" size={16} color={accentPrimary} />
+                          <Text className="text-xs font-medium text-accent-primary">
+                            {t('medications.form.addTimeSlot', {
+                              defaultValue: 'Add another time',
+                            })}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  )}
+                </View>
+              )}
             </>
           )}
 
@@ -1170,6 +1552,16 @@ const MedicationFormScreen: React.FC<MedicationFormScreenProps> = ({
           </Text>
         </View>
       )}
+      <TimeSheet
+        ref={timeSheetRef}
+        value={
+          activeTimeSlotIndex !== null
+            ? scheduleTimes[activeTimeSlotIndex]?.time || '09:00'
+            : ''
+        }
+        timeFormat={preferences?.time_format}
+        onSelectTime={handleTimeSelected}
+      />
     </View>
   );
 };

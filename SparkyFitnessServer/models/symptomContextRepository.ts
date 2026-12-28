@@ -18,6 +18,7 @@ export interface EntryAnchor {
 export interface FoodNameRow {
   entry_date: string;
   food_name: string;
+  alcohol_g?: number | string | null;
 }
 
 export interface StepsRow {
@@ -74,7 +75,8 @@ async function getFoodNames(
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT entry_date, food_name
+      `SELECT entry_date, food_name,
+              (COALESCE(alcohol_g, 0) * COALESCE(quantity, 1) / NULLIF(COALESCE(serving_size, 1), 0)) AS alcohol_g
          FROM food_entries
         WHERE user_id = $1
           AND entry_date BETWEEN $2 AND $3

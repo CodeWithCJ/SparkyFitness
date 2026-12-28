@@ -14,7 +14,8 @@ import {
   useSymptomFreeDays,
   useSymptomActions,
 } from '../hooks/useSymptoms';
-import { addDays, getTodayDate } from '../utils/dateUtils';
+import { useToday } from '../hooks/useDeviceClock';
+import { addDays } from '../utils/dateUtils';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
 
 type SymptomsCardNavigation = CompositeNavigationProp<
@@ -29,7 +30,7 @@ interface SymptomsCardProps {
 
 export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
   const { t } = useTranslation();
-  const today = getTodayDate();
+  const today = useToday();
   const selectedDate = date || today;
 
   const [accentPrimary] = useCSSVariable(['--color-accent-primary']) as [
@@ -279,7 +280,7 @@ export default function SymptomsCard({ navigation, date }: SymptomsCardProps) {
               onPress={() =>
                 navigation.navigate('SymptomLog', { date: selectedDate })
               }
-              className="px-2.5 py-1.5 rounded-lg bg-accent-primary ml-1.5"
+              className="px-2.5 py-1.5 rounded-lg bg-accent-fill ml-1.5"
             >
               <Text className="text-xs font-semibold text-white">
                 {t('symptoms.logShort', { defaultValue: '+ Log' })}

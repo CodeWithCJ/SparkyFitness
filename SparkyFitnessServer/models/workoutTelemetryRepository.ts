@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { unfinishedPresetSessionSql } from '../utils/plannedEntrySql.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
 import format from 'pg-format';
 /**
@@ -17,8 +18,17 @@ import {
   ExerciseEntryHrZones,
   ExerciseEntryHrZonesInitializer,
   GpsTrackPoint,
-  filterGpsTrackOutliers,
+  MAX_WORKOUT_TRACK_POINTS,
+  keepTrackPoints,
 } from '@workspace/shared';
+
+/** Raised when a repository write attempts to store more points than allowed. */
+export class TrackPointBudgetError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TrackPointBudgetError';
+  }
+}
 
 /**
  * One flat trackpoint row as every current caller (garminActivityProcessor.ts,
@@ -32,8 +42,8 @@ export interface FlatGpsPointRow {
   exercise_entry_id: string;
   entry_date: string;
   timestamp: Date;
-  latitude: number;
-  longitude: number;
+  latitude?: number | null;
+  longitude?: number | null;
   altitude_meters?: number | null;
   speed_mps?: number | null;
   heart_rate_bpm?: number | null;
@@ -50,31 +60,49 @@ export interface FlatGpsPointRow {
   course_degrees?: number | null;
 }
 
-const has = <T>(v: T | null | undefined): v is T =>
-  v !== null && v !== undefined;
+const hasFiniteNumber = (v: number | null | undefined): v is number =>
+  typeof v === 'number' && Number.isFinite(v);
 
-function flatRowToTrackPoint(pt: FlatGpsPointRow): GpsTrackPoint {
+function flatRowToTrackPoint(pt: FlatGpsPointRow): GpsTrackPoint | null {
   const point: GpsTrackPoint = {
     t: pt.timestamp.toISOString(),
-    lat: pt.latitude,
-    lon: pt.longitude,
   };
-  if (has(pt.altitude_meters)) point.alt = pt.altitude_meters;
-  if (has(pt.speed_mps)) point.speed = pt.speed_mps;
-  if (has(pt.heart_rate_bpm)) point.hr = pt.heart_rate_bpm;
-  if (has(pt.respiration_rate_brpm)) point.resp = pt.respiration_rate_brpm;
-  if (has(pt.cadence)) point.cad = pt.cadence;
-  if (has(pt.power_watts)) point.power = pt.power_watts;
-  if (has(pt.ground_contact_time_ms)) point.gct = pt.ground_contact_time_ms;
-  if (has(pt.vertical_oscillation_mm)) point.vo = pt.vertical_oscillation_mm;
-  if (has(pt.stride_length_cm)) point.stride = pt.stride_length_cm;
-  if (has(pt.temperature_celsius)) point.temp = pt.temperature_celsius;
-  if (has(pt.distance_meters)) point.dist = pt.distance_meters;
-  if (has(pt.horizontal_accuracy_meters))
+  const hasLatInput = pt.latitude !== undefined && pt.latitude !== null;
+  const hasLonInput = pt.longitude !== undefined && pt.longitude !== null;
+  if (hasLatInput || hasLonInput) {
+    if (
+      !hasFiniteNumber(pt.latitude) ||
+      !hasFiniteNumber(pt.longitude) ||
+      pt.latitude < -90 ||
+      pt.latitude > 90 ||
+      pt.longitude < -180 ||
+      pt.longitude > 180
+    ) {
+      return null;
+    }
+    point.lat = pt.latitude;
+    point.lon = pt.longitude;
+  }
+  if (hasFiniteNumber(pt.altitude_meters)) point.alt = pt.altitude_meters;
+  if (hasFiniteNumber(pt.speed_mps)) point.speed = pt.speed_mps;
+  if (hasFiniteNumber(pt.heart_rate_bpm)) point.hr = pt.heart_rate_bpm;
+  if (hasFiniteNumber(pt.respiration_rate_brpm))
+    point.resp = pt.respiration_rate_brpm;
+  if (hasFiniteNumber(pt.cadence)) point.cad = pt.cadence;
+  if (hasFiniteNumber(pt.power_watts)) point.power = pt.power_watts;
+  if (hasFiniteNumber(pt.ground_contact_time_ms))
+    point.gct = pt.ground_contact_time_ms;
+  if (hasFiniteNumber(pt.vertical_oscillation_mm))
+    point.vo = pt.vertical_oscillation_mm;
+  if (hasFiniteNumber(pt.stride_length_cm)) point.stride = pt.stride_length_cm;
+  if (hasFiniteNumber(pt.temperature_celsius))
+    point.temp = pt.temperature_celsius;
+  if (hasFiniteNumber(pt.distance_meters)) point.dist = pt.distance_meters;
+  if (hasFiniteNumber(pt.horizontal_accuracy_meters))
     point.hacc = pt.horizontal_accuracy_meters;
-  if (has(pt.vertical_accuracy_meters))
+  if (hasFiniteNumber(pt.vertical_accuracy_meters))
     point.vacc = pt.vertical_accuracy_meters;
-  if (has(pt.course_degrees)) point.course = pt.course_degrees;
+  if (hasFiniteNumber(pt.course_degrees)) point.course = pt.course_degrees;
   return point;
 }
 
@@ -138,10 +166,11 @@ export async function _bulkInsertExerciseEntryLapsWithClient(
       lap.elevation_loss_meters ?? null,
       lap.moving_time_seconds ?? null,
       lap.avg_moving_speed_mps ?? null,
+      lap.lap_type ?? null,
     ]);
     const query = format(
       `INSERT INTO exercise_entry_laps
-        (user_id, exercise_entry_id, entry_date, lap_index, start_time, end_time, duration_seconds, distance_meters, calories, avg_heart_rate, max_heart_rate, avg_respiration_brpm, max_respiration_brpm, avg_speed_mps, max_speed_mps, avg_cadence, avg_power_watts, elevation_gain_meters, elevation_loss_meters, moving_time_seconds, avg_moving_speed_mps)
+        (user_id, exercise_entry_id, entry_date, lap_index, start_time, end_time, duration_seconds, distance_meters, calories, avg_heart_rate, max_heart_rate, avg_respiration_brpm, max_respiration_brpm, avg_speed_mps, max_speed_mps, avg_cadence, avg_power_watts, elevation_gain_meters, elevation_loss_meters, moving_time_seconds, avg_moving_speed_mps, lap_type)
        VALUES %L
        ON CONFLICT (exercise_entry_id, lap_index) DO UPDATE SET
          entry_date = EXCLUDED.entry_date,
@@ -161,13 +190,33 @@ export async function _bulkInsertExerciseEntryLapsWithClient(
          elevation_gain_meters = EXCLUDED.elevation_gain_meters,
          elevation_loss_meters = EXCLUDED.elevation_loss_meters,
          moving_time_seconds = EXCLUDED.moving_time_seconds,
-         avg_moving_speed_mps = EXCLUDED.avg_moving_speed_mps
+         avg_moving_speed_mps = EXCLUDED.avg_moving_speed_mps,
+         lap_type = EXCLUDED.lap_type
        RETURNING *`,
       values
     );
     const res = (await client.query(query)) as { rows: ExerciseEntryLaps[] };
     return res.rows;
   }
+}
+
+/**
+ * Drops the laps of these entries, inside a caller's transaction. A re-sent
+ * workout keeps its entry now (#3467), and the lap upsert would leave laps
+ * behind when the provider later reports fewer, or puts a lap on another
+ * exercise of the session; a sync clears them before writing its laps.
+ */
+export async function _deleteExerciseEntryLapsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  exerciseEntryIds: string[]
+): Promise<void> {
+  if (exerciseEntryIds.length === 0) return;
+  await client.query(
+    `DELETE FROM exercise_entry_laps
+     WHERE user_id = $1 AND exercise_entry_id = ANY($2::uuid[])`,
+    [userId, exerciseEntryIds]
+  );
 }
 
 export async function getLapsForExerciseEntry(
@@ -188,42 +237,17 @@ export async function getLapsForExerciseEntry(
   }
 }
 
-// 2. Workout GPS Points — one row per exercise_entry_id (per workout), holding
-// the whole track as a JSONB array. A 45-minute run at 1Hz is ~2,700 rows under
-// the old per-point design; this is 1. See
-// PLAN/telemetry_redesign_phase_1_database.md for the full rationale.
-export async function bulkInsertExerciseEntryGpsPoints(
-  userId: string,
-  actingUserId: string,
+function groupTrackPointsByEntry(
   points: FlatGpsPointRow[]
-): Promise<ExerciseEntryGpsPoints[]> {
-  if (!points || points.length === 0) return [];
-  const client = await getClient(userId, actingUserId);
-  try {
-    return await _bulkInsertExerciseEntryGpsPointsWithClient(
-      client as unknown as TelemetryDbClient,
-      userId,
-      points
-    );
-  } finally {
-    if (client && typeof client.release === 'function') client.release();
-  }
-}
-
-export async function _bulkInsertExerciseEntryGpsPointsWithClient(
-  client: TelemetryDbClient,
-  userId: string,
-  points: FlatGpsPointRow[]
-): Promise<ExerciseEntryGpsPoints[]> {
-  if (!points || points.length === 0) return [];
-
+): Map<string, { entry_date: string; points: GpsTrackPoint[] }> {
   const byEntry = new Map<
     string,
     { entry_date: string; points: GpsTrackPoint[] }
   >();
   for (const pt of points) {
-    const group = byEntry.get(pt.exercise_entry_id);
     const trackPoint = flatRowToTrackPoint(pt);
+    if (!trackPoint) continue;
+    const group = byEntry.get(pt.exercise_entry_id);
     if (group) {
       group.points.push(trackPoint);
     } else {
@@ -233,32 +257,235 @@ export async function _bulkInsertExerciseEntryGpsPointsWithClient(
       });
     }
   }
-  for (const group of byEntry.values()) {
+  for (const [exerciseEntryId, group] of byEntry) {
     group.points.sort((a, b) => a.t.localeCompare(b.t));
-    group.points = filterGpsTrackOutliers(group.points);
-  }
-
-  {
-    const rows: ExerciseEntryGpsPoints[] = [];
-    for (const [exerciseEntryId, group] of byEntry) {
-      const res = (await client.query(
-        `INSERT INTO exercise_entry_gps_points
-          (user_id, exercise_entry_id, entry_date, points)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (exercise_entry_id) DO UPDATE SET
-           entry_date = EXCLUDED.entry_date,
-           points = EXCLUDED.points
-         RETURNING *`,
-        [
-          userId,
-          exerciseEntryId,
-          group.entry_date,
-          JSON.stringify(group.points),
-        ]
-      )) as { rows: ExerciseEntryGpsPoints[] };
-      if (res.rows[0]) rows.push(res.rows[0]);
+    group.points = keepTrackPoints(group.points);
+    if (group.points.length === 0) {
+      byEntry.delete(exerciseEntryId);
     }
-    return rows;
+  }
+  return byEntry;
+}
+
+async function _upsertGroupedExerciseEntryGpsPointsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  byEntry: ReadonlyMap<string, { entry_date: string; points: GpsTrackPoint[] }>,
+  entryIds: readonly string[],
+  maxPointsPerEntry?: number
+): Promise<ExerciseEntryGpsPoints[]> {
+  const rows: ExerciseEntryGpsPoints[] = [];
+  for (const exerciseEntryId of entryIds) {
+    const group = byEntry.get(exerciseEntryId);
+    if (!group || group.points.length === 0) continue;
+    if (
+      maxPointsPerEntry !== undefined &&
+      group.points.length > maxPointsPerEntry
+    ) {
+      throw new TrackPointBudgetError(
+        `Workout track exceeds maximum point budget (${group.points.length} > ${maxPointsPerEntry}).`
+      );
+    }
+    const res = (await client.query(
+      `INSERT INTO exercise_entry_gps_points
+        (user_id, exercise_entry_id, entry_date, points)
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (exercise_entry_id) DO UPDATE SET
+         entry_date = EXCLUDED.entry_date,
+         points = EXCLUDED.points
+       RETURNING *`,
+      [userId, exerciseEntryId, group.entry_date, JSON.stringify(group.points)]
+    )) as { rows: ExerciseEntryGpsPoints[] };
+    if (res.rows[0]) rows.push(res.rows[0]);
+  }
+  return rows;
+}
+
+// 2. Workout GPS Points — one row per exercise_entry_id (per workout), holding
+// the whole track as a JSONB array. A 45-minute run at 1Hz is ~2,700 rows under
+// the old per-point design; this is 1. See
+// PLAN/telemetry_redesign_phase_1_database.md for the full rationale.
+export async function bulkInsertExerciseEntryGpsPoints(
+  userId: string,
+  actingUserId: string,
+  points: FlatGpsPointRow[],
+  maxPointsPerEntry?: number
+): Promise<ExerciseEntryGpsPoints[]> {
+  if (!points || points.length === 0) return [];
+  const byEntry = groupTrackPointsByEntry(points);
+  if (byEntry.size === 0) return [];
+
+  const entryIds = [...byEntry.keys()].sort();
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query('BEGIN');
+    try {
+      // Lock target parent exercise_entries rows in deterministic ascending id
+      // order with FOR NO KEY UPDATE so concurrent GPS/lap/telemetry writers
+      // serialize cleanly without conflicting with foreign-key FOR KEY SHARE
+      // locks taken by standalone child-table inserts (e.g. Strava laps).
+      const locked = (await client.query(
+        'SELECT id FROM exercise_entries WHERE id = ANY($1::uuid[]) AND user_id = $2 ORDER BY id FOR NO KEY UPDATE',
+        [entryIds, userId]
+      )) as { rows: { id: string }[] };
+      const lockedIds = new Set(locked.rows.map((row) => row.id.toLowerCase()));
+      const survivingIds = entryIds.filter((id) =>
+        lockedIds.has(id.toLowerCase())
+      );
+      if (survivingIds.length === 0) {
+        await client.query('ROLLBACK');
+        return [];
+      }
+      const rows = await _upsertGroupedExerciseEntryGpsPointsWithClient(
+        client as unknown as TelemetryDbClient,
+        userId,
+        byEntry,
+        survivingIds,
+        maxPointsPerEntry
+      );
+      await client.query('COMMIT');
+      return rows;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    if (client && typeof client.release === 'function') client.release();
+  }
+}
+
+export async function _deleteExerciseEntryGpsPointsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  exerciseEntryIds: string[]
+): Promise<void> {
+  if (exerciseEntryIds.length === 0) return;
+  await client.query(
+    `DELETE FROM exercise_entry_gps_points
+     WHERE user_id = $1 AND exercise_entry_id = ANY($2::uuid[])`,
+    [userId, exerciseEntryIds]
+  );
+}
+
+export async function _bulkInsertExerciseEntryGpsPointsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  points: FlatGpsPointRow[],
+  maxPointsPerEntry?: number
+): Promise<ExerciseEntryGpsPoints[]> {
+  if (!points || points.length === 0) return [];
+  const byEntry = groupTrackPointsByEntry(points);
+  if (byEntry.size === 0) return [];
+  const entryIds = [...byEntry.keys()].sort();
+  return _upsertGroupedExerciseEntryGpsPointsWithClient(
+    client,
+    userId,
+    byEntry,
+    entryIds,
+    maxPointsPerEntry
+  );
+}
+
+export interface AtomicWorkoutTrackAndLapsPlan {
+  /** Flat GPS rows to upsert into `exercise_entry_gps_points`, or empty/omitted to leave the stored track untouched. */
+  gpsRows?: FlatGpsPointRow[];
+  /** Lap rows to upsert into `exercise_entry_laps`, or empty/omitted to leave stored laps untouched. */
+  laps?: ExerciseEntryLapsInitializer[];
+}
+
+export interface AtomicWorkoutTrackAndLapsResult {
+  gpsRows: ExerciseEntryGpsPoints[];
+  laps: ExerciseEntryLaps[];
+}
+
+export async function _getGpsPointsForExerciseEntryWithClient(
+  client: TelemetryDbClient,
+  exerciseEntryId: string
+): Promise<ExerciseEntryGpsPoints | null> {
+  const res = (await client.query(
+    'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
+    [exerciseEntryId]
+  )) as { rows: ExerciseEntryGpsPoints[] };
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    ...row,
+    points: keepTrackPoints(row.points || []),
+  };
+}
+
+/**
+ * Atomically locks the parent `exercise_entries` row (`FOR NO KEY UPDATE`),
+ * optionally reads any existing `exercise_entry_gps_points` on the same
+ * connection, runs `buildPlan` to compute track and/or lap writes against that
+ * locked state, and upserts both tables inside one transaction.
+ *
+ * Keeps track merges and track-dependent lap derivation/writes under a single
+ * row lock so concurrent syncs or route attaches cannot interleave between the
+ * track write and the lap write, while allowing foreign-key `FOR KEY SHARE`
+ * checks from standalone child-table inserts without deadlocking.
+ */
+export async function persistWorkoutTrackAndLapsAtomically(
+  userId: string,
+  actingUserId: string,
+  exerciseEntryId: string,
+  options: { readExistingTrack: boolean },
+  buildPlan: (
+    existingPoints: GpsTrackPoint[]
+  ) => AtomicWorkoutTrackAndLapsPlan | Promise<AtomicWorkoutTrackAndLapsPlan>
+): Promise<AtomicWorkoutTrackAndLapsResult> {
+  const client = await getClient(userId, actingUserId);
+  try {
+    await client.query('BEGIN');
+    try {
+      const locked = (await client.query(
+        'SELECT id FROM exercise_entries WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE',
+        [exerciseEntryId, userId]
+      )) as { rows: { id: string }[] };
+      if (locked.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return { gpsRows: [], laps: [] };
+      }
+
+      const existingRow = options.readExistingTrack
+        ? await _getGpsPointsForExerciseEntryWithClient(
+            client as unknown as TelemetryDbClient,
+            exerciseEntryId
+          )
+        : null;
+      const existingPoints = existingRow ? existingRow.points : [];
+
+      const maxPointsForEntry = Math.max(
+        MAX_WORKOUT_TRACK_POINTS,
+        existingPoints.length
+      );
+      const plan = await buildPlan(existingPoints);
+      const gpsRows =
+        plan.gpsRows && plan.gpsRows.length > 0
+          ? await _bulkInsertExerciseEntryGpsPointsWithClient(
+              client as unknown as TelemetryDbClient,
+              userId,
+              plan.gpsRows,
+              maxPointsForEntry
+            )
+          : [];
+      const laps =
+        plan.laps && plan.laps.length > 0
+          ? await _bulkInsertExerciseEntryLapsWithClient(
+              client as unknown as TelemetryDbClient,
+              userId,
+              plan.laps
+            )
+          : [];
+
+      await client.query('COMMIT');
+      return { gpsRows, laps };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  } finally {
+    if (client && typeof client.release === 'function') client.release();
   }
 }
 
@@ -268,16 +495,10 @@ export async function getGpsPointsForExerciseEntry(
 ): Promise<ExerciseEntryGpsPoints | null> {
   const client = await getClient(actingUserId);
   try {
-    const res = (await client.query(
-      'SELECT * FROM exercise_entry_gps_points WHERE exercise_entry_id = $1',
-      [exerciseEntryId]
-    )) as { rows: ExerciseEntryGpsPoints[] };
-    const row = res.rows[0];
-    if (!row) return null;
-    return {
-      ...row,
-      points: filterGpsTrackOutliers(row.points || []),
-    };
+    return await _getGpsPointsForExerciseEntryWithClient(
+      client as unknown as TelemetryDbClient,
+      exerciseEntryId
+    );
   } finally {
     client.release();
   }
@@ -415,6 +636,166 @@ export async function getHrZonesForExerciseEntry(
   }
 }
 
+/**
+ * A workout session imported from a lifting app, as the entry that will carry
+ * its heart rate: the session's longest entry, which holds the workout's
+ * duration, with the session's start and that duration.
+ */
+export interface ImportedSessionWithoutHeartRate {
+  id: string;
+  entry_date: string;
+  entry_time: string;
+  record_timezone: string | null;
+  /** The session's longest entry with a start time. */
+  duration_minutes: number;
+  /**
+   * The workout's own timing from the raw record the import keeps beside its
+   * entries, as stored text (Hevy's start and end, Liftosaur's start and
+   * duration in seconds), all four from the same record of the session.
+   * Unvalidated: the caller parses it and ignores what does not.
+   */
+  workout_start_time: string | null;
+  workout_end_time: string | null;
+  workout_date: string | null;
+  workout_duration_seconds: string | null;
+}
+
+/**
+ * Workout sessions imported from apps that record no heart rate of their own
+ * (Liftosaur, Hevy) between two calendar days that carry a start time and a
+ * duration, and of which no entry has heart rate yet. Their entries all start
+ * when the workout starts. The span is the workout's own length from the raw
+ * record kept beside the entries, else the session's longest entry, which
+ * holds an untimed workout's duration (Liftosaur gives the others 0; a timed
+ * Hevy exercise keeps its own on top, so summing them would overrun).
+ */
+export async function getImportedSessionsWithoutHeartRate(
+  userId: string,
+  startDate: string,
+  endDate: string,
+  sources: readonly string[]
+): Promise<ImportedSessionWithoutHeartRate[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, entry_date, entry_time, record_timezone, duration_minutes,
+              workout_start_time, workout_end_time, workout_date,
+              workout_duration_seconds
+       FROM (
+         SELECT DISTINCT ON (exercise_preset_entry_id)
+                id,
+                exercise_preset_entry_id AS session_id,
+                to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
+                (MIN(entry_time) OVER session)::text AS entry_time,
+                record_timezone,
+                (MAX(duration_minutes) FILTER (WHERE entry_time IS NOT NULL)
+                   OVER session)::float8 AS duration_minutes,
+                -- The workout's own timing from the raw record the import
+                -- keeps beside each entry, as text: a value that is not a
+                -- time must not fail the query, so the caller parses it. All
+                -- four come from one record of the session (raw_pick), so
+                -- entries whose records disagree cannot mix their fields.
+                FIRST_VALUE(raw_start_time) OVER raw_pick AS workout_start_time,
+                FIRST_VALUE(raw_end_time) OVER raw_pick AS workout_end_time,
+                FIRST_VALUE(raw_date) OVER raw_pick AS workout_date,
+                FIRST_VALUE(raw_duration_seconds) OVER raw_pick
+                  AS workout_duration_seconds
+         FROM (
+           SELECT e.*,
+                  d.detail_data #>> '{workout,start_time}' AS raw_start_time,
+                  d.detail_data #>> '{workout,end_time}' AS raw_end_time,
+                  d.detail_data #>> '{workout,date}' AS raw_date,
+                  d.detail_data #>> '{workout,durationSeconds}' AS raw_duration_seconds,
+                  d.created_at AS raw_created_at,
+                  d.id AS raw_id
+           FROM exercise_entries e
+           LEFT JOIN LATERAL (
+             SELECT id, created_at, detail_data
+             FROM exercise_entry_activity_details
+             WHERE exercise_entry_id = e.id
+               AND provider_name = e.source
+               AND detail_type = 'full_activity_data'
+             -- An edit can append a second raw row; prefer one that carries
+             -- the workout's timing, then the oldest (the import's own).
+             ORDER BY (detail_data #> '{workout,start_time}' IS NULL
+                       AND detail_data #> '{workout,durationSeconds}' IS NULL),
+                      created_at NULLS LAST, id
+             LIMIT 1
+           ) d ON TRUE
+         ) exercise_entries
+         WHERE user_id = $1
+           AND entry_date BETWEEN $2::date AND $3::date
+           AND source = ANY($4::text[])
+           AND exercise_preset_entry_id IS NOT NULL
+         WINDOW session AS (PARTITION BY exercise_preset_entry_id),
+                -- The same preference across the session: a record that
+                -- carries the workout's timing, then the oldest.
+                raw_pick AS (
+                  PARTITION BY exercise_preset_entry_id
+                  ORDER BY (raw_start_time IS NULL
+                            AND raw_duration_seconds IS NULL),
+                           raw_created_at NULLS LAST, raw_id NULLS LAST
+                )
+         ORDER BY exercise_preset_entry_id, (exercise_entries.entry_time IS NULL),
+                  exercise_entries.duration_minutes DESC NULLS LAST,
+                  sort_order NULLS LAST, id
+       ) sessions
+       WHERE entry_time IS NOT NULL
+         -- Every entry of the session counts, whatever its source (a CSV row
+         -- can join a session by its preset) and also one whose start time
+         -- was cleared, so a session that has heart rate is never filled a
+         -- second time.
+         AND NOT EXISTS (
+           SELECT 1 FROM exercise_entries other
+           WHERE other.user_id = $1
+             AND other.exercise_preset_entry_id = sessions.session_id
+             AND other.avg_heart_rate IS NOT NULL
+         )
+       ORDER BY entry_date, entry_time`,
+      [userId, startDate, endDate, [...sources]]
+    )) as { rows: ImportedSessionWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Which of these exercise entry ids still exist for the user, in lowercase,
+ * read through the caller's client (and so its RLS).
+ */
+export async function getExistingExerciseEntryIdsWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const res = (await client.query(
+    `SELECT id FROM exercise_entries
+     WHERE user_id = $1 AND id = ANY($2::uuid[])`,
+    [userId, [...new Set(ids.map((id) => id.toLowerCase()))]]
+  )) as { rows: { id: string }[] };
+  return new Set(res.rows.map((row) => row.id.toLowerCase()));
+}
+
+/** Which of these exercise entry ids still exist for the user. */
+export async function getExistingExerciseEntryIds(
+  userId: string,
+  ids: readonly string[]
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const client = await getClient(userId);
+  try {
+    return await getExistingExerciseEntryIdsWithClient(
+      client as unknown as TelemetryDbClient,
+      userId,
+      ids
+    );
+  } finally {
+    client.release();
+  }
+}
+
 /** A workout logged in SparkyFitness that has no heart rate yet. */
 export interface WorkoutEntryWithoutHeartRate {
   id: string;
@@ -438,21 +819,59 @@ export async function getWorkoutEntriesWithoutHeartRate(
   const client = await getClient(userId);
   try {
     const res = (await client.query(
-      `SELECT id,
-              to_char(entry_date, 'YYYY-MM-DD') AS entry_date,
-              entry_time::text AS entry_time,
-              record_timezone,
-              duration_minutes::float8 AS duration_minutes
-       FROM exercise_entries
-       WHERE user_id = $1
-         AND entry_date BETWEEN $2::date AND $3::date
-         AND entry_time IS NOT NULL
-         AND duration_minutes > 0
-         AND avg_heart_rate IS NULL
-         AND lower(coalesce(source, '')) IN ('', 'manual', 'sparky')
-       ORDER BY entry_date, entry_time`,
+      `SELECT ee.id,
+              to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
+              ee.entry_time::text AS entry_time,
+              ee.record_timezone,
+              ee.duration_minutes::float8 AS duration_minutes
+       FROM exercise_entries ee
+       LEFT JOIN exercise_preset_entries epe
+         ON epe.id = ee.exercise_preset_entry_id
+        AND epe.user_id = ee.user_id
+       WHERE ee.user_id = $1
+         AND ee.entry_date BETWEEN $2::date AND $3::date
+         AND ee.entry_time IS NOT NULL
+         AND ee.duration_minutes > 0
+         AND ee.avg_heart_rate IS NULL
+         AND lower(coalesce(ee.source, '')) IN ('', 'manual', 'sparky')
+         AND (
+           epe.id IS NULL
+           OR NOT ${unfinishedPresetSessionSql('epe', 'ee.user_id')}
+         )
+       ORDER BY ee.entry_date, ee.entry_time`,
       [userId, startDate, endDate]
     )) as { rows: WorkoutEntryWithoutHeartRate[] };
+    return res.rows;
+  } finally {
+    client.release();
+  }
+}
+
+// 4. Entry headers, for choosing which activity's telemetry to read.
+export interface ExerciseEntryHeader {
+  id: string;
+  exercise_name: string | null;
+  entry_date: string;
+  entry_time: string | null;
+  /** IANA zone `entry_time` is in; null when unknown. */
+  record_timezone: string | null;
+  source: string | null;
+  duration_minutes: number | null;
+}
+
+export async function getExerciseEntryHeadersByDate(
+  userId: string,
+  entryDate: string
+): Promise<ExerciseEntryHeader[]> {
+  const client = await getClient(userId);
+  try {
+    const res = (await client.query(
+      `SELECT id, exercise_name, entry_date, entry_time, record_timezone, source, duration_minutes
+       FROM exercise_entries
+       WHERE user_id = $1 AND entry_date = $2
+       ORDER BY entry_time ASC NULLS LAST, created_at ASC`,
+      [userId, entryDate]
+    )) as { rows: ExerciseEntryHeader[] };
     return res.rows;
   } finally {
     client.release();

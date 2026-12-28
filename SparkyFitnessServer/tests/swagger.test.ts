@@ -10,6 +10,45 @@ const routesDir = path.resolve(__dirname, '../routes');
 
 const serverFilePath = path.resolve(__dirname, '../SparkyFitnessServer.ts');
 
+it('requires a library food on create and allows detached ingredients on edit and read', () => {
+  const create = specs.paths['/food-entry-meals'].post;
+  const { put, get } = specs.paths['/food-entry-meals/{id}'];
+  expect(create.requestBody.content['application/json'].schema.$ref).toBe(
+    '#/components/schemas/FoodEntryMealCreate'
+  );
+  expect(put.requestBody.content['application/json'].schema.$ref).toBe(
+    '#/components/schemas/FoodEntryMealUpdate'
+  );
+  for (const response of [
+    create.responses[201],
+    put.responses[200],
+    get.responses[200],
+  ]) {
+    expect(response.content['application/json'].schema.$ref).toBe(
+      '#/components/schemas/FoodEntryMeal'
+    );
+  }
+
+  const { FoodEntryMealCreate, FoodEntryMealUpdate, FoodEntryMeal } =
+    specs.components.schemas;
+  const [food, childMeal] = FoodEntryMealCreate.properties.foods.items.oneOf;
+  expect(food.required).toContain('food_id');
+  expect(food.properties.food_id.nullable).not.toBe(true);
+  expect(food.properties.food_entry_id).toBeUndefined();
+  // Only explicitly nested meals bypass the create path's food lookup.
+  expect(childMeal.required).toContain('item_type');
+  expect(childMeal.properties.item_type.enum).toEqual(['meal']);
+  for (const schema of [FoodEntryMealUpdate, FoodEntryMeal]) {
+    const item = schema.properties.foods.items;
+    expect(item.required).not.toContain('food_id');
+    expect(item.properties.food_id.nullable).toBe(true);
+    expect(item.properties.food_entry_id).toMatchObject({
+      format: 'uuid',
+      nullable: true,
+    });
+  }
+});
+
 it('publishes strict ingredient save and suggestion request bodies in the generated paths', () => {
   for (const [operation, name] of [
     ['save', 'RecipeImportSaveRequest'],
@@ -45,6 +84,23 @@ it('publishes strict ingredient save and suggestion request bodies in the genera
   expect(suggest.required).not.toContain('useAi');
   expect(suggest.properties.useAi.default).toBe(false);
   expect(suggest.properties.serviceConfigId.format).toBe('uuid');
+});
+
+it('declares the id path parameter on every challenge path that has one', () => {
+  const paths = Object.keys(specs.paths).filter((p) =>
+    p.startsWith('/v2/challenges/{id}')
+  );
+  expect(paths.length).toBeGreaterThanOrEqual(6);
+  for (const p of paths) {
+    expect(specs.paths[p].parameters, p).toEqual([
+      {
+        in: 'path',
+        name: 'id',
+        required: true,
+        schema: { type: 'string', format: 'uuid' },
+      },
+    ]);
+  }
 });
 
 // Dynamically construct mount mappings by parsing SparkyFitnessServer.ts and sub-routers

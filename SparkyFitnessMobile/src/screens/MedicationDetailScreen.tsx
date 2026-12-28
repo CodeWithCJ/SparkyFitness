@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, Alert } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
@@ -13,7 +14,7 @@ import {
   useLogDose,
 } from '../hooks/useMedications';
 import { useCustomNutrients } from '../hooks/useCustomNutrients';
-import { formatLocalizedNumber } from '../localization';
+import { formatLocalizedNumber, useAppLocale } from '../localization';
 import { rowsFromNutrients } from '../utils/supplements';
 import { usePreferences } from '../hooks/usePreferences';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
@@ -21,10 +22,12 @@ import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import Icon from '../components/Icon';
 import DoseRow from '../components/medications/DoseRow';
+import StockCard from '../components/medications/StockCard';
 import {
   getDueDosesForDate,
-  formatDose,
   formatStrengthPerUnit,
+  isStockTrackable,
+  SYNCED_MEDICATION_SOURCE,
 } from '@workspace/shared';
 import {
   localizedDescribeSchedule,
@@ -34,6 +37,7 @@ import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import { getDeviceTimezone, formatDateLabel } from '../utils/dateUtils';
 import type { RootStackScreenProps } from '../types/navigation';
 import {
+  formatLocalizedDoseWithTotal,
   medicationTypeLabel,
   mealTimingLabel,
 } from '../utils/medicationLocalization';
@@ -70,7 +74,8 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
   const deleteEntryMutation = useDeleteMedicationEntry();
   const { entryForDue, logDose, toggleTaken, logPrn } = useLogDose(
     selectedDate,
-    entries
+    entries,
+    med ? [med] : undefined
   );
 
   const [iconDanger, textSecondary] = useCSSVariable([
@@ -78,26 +83,44 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     '--color-text-secondary',
   ]) as [string, string];
 
+  const hasNoSchedules = !med?.schedules || med.schedules.length === 0;
   const isPrn =
-    !med?.schedules ||
-    med.schedules.length === 0 ||
-    med.schedules.some((s) => s.schedule_type_id === 'prn');
+    hasNoSchedules ||
+    (med?.schedules ?? []).some((s) => s.schedule_type_id === 'prn');
+
+  const dueDoses = useMemo(() => {
+    if (!med) return [];
+    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
+  }, [med, selectedDate]);
+
+  // An imported dose that a due slot already shows must not appear twice.
+  const assignedEntryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const due of dueDoses) {
+      const entry = entryForDue(due);
+      if (entry) ids.add(entry.id);
+    }
+    return ids;
+  }, [dueDoses, entryForDue]);
 
   const todayPrnDoses = useMemo(
     () =>
       (entries ?? []).filter(
         (e) =>
           e.medication_id === medicationId &&
-          e.status === 'prn_taken' &&
-          e.entry_date === selectedDate
+          e.entry_date === selectedDate &&
+          // An imported medication starts without a schedule, so Apple's
+          // scheduled dose is stored as `taken`; it is still the day's dose
+          // and must appear here, not only in the day log. A timed schedule
+          // that already shows it as a due slot is left out to avoid a double.
+          (e.status === 'prn_taken' ||
+            (isPrn &&
+              e.status === 'taken' &&
+              e.source === SYNCED_MEDICATION_SOURCE &&
+              !assignedEntryIds.has(e.id)))
       ),
-    [entries, medicationId, selectedDate]
+    [entries, medicationId, selectedDate, isPrn, assignedEntryIds]
   );
-
-  const dueDoses = useMemo(() => {
-    if (!med) return [];
-    return getDueDosesForDate([med], selectedDate, getDeviceTimezone());
-  }, [med, selectedDate]);
 
   const handleDelete = useCallback(() => {
     if (!med) return;
@@ -166,7 +189,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
             }),
             style: 'destructive',
             onPress: () =>
-              deleteEntryMutation.mutate(entry.id, {
+              deleteEntryMutation.mutate(entry, {
                 onError: (error) => {
                   addLog(`Failed to remove dose: ${error.message}`, 'ERROR');
                   Toast.show({
@@ -207,15 +230,15 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
     [med?.nutrients, customNutrientDefs, customLoading]
   );
   const typeLabel = med ? medicationTypeLabel(med.type_id, t) : '';
-  const doseLabel = med ? formatDose(med) : null;
+  const appLocale = useAppLocale();
+  const doseLabel = med
+    ? formatLocalizedDoseWithTotal(med, null, appLocale)
+    : null;
   const strengthLabel = med ? formatStrengthPerUnit(med) : null;
   const contextLine = [typeLabel, med?.reason_text].filter(Boolean).join(' · ');
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {isLoading || !med ? (
         <View className="flex-1 items-center justify-center">
@@ -224,7 +247,10 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
           </Text>
         </View>
       ) : (
-        <ScrollView
+        <KeyboardAwareScrollView
+          // The stock card has fields; keep the focused one above the keyboard.
+          bottomOffset={120}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -261,6 +287,14 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                 </Text>
               </View>
             )}
+            {med.source_id && (
+              <Text className="text-xs text-text-muted mt-2">
+                {t('medications.detail.importedFromAppleHealth', {
+                  defaultValue:
+                    'Imported from Apple Health. Sync is one-way: changes here do not update Apple Health.',
+                })}
+              </Text>
+            )}
           </View>
 
           {med.is_active && (
@@ -290,7 +324,11 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                         )
                   }
                   subtitle={
-                    formatDose(due.medication, due.schedule) ?? undefined
+                    formatLocalizedDoseWithTotal(
+                      due.medication,
+                      due.schedule,
+                      appLocale
+                    ) ?? undefined
                   }
                 />
               ))}
@@ -310,7 +348,10 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                     title={t('medications.detail.asNeeded', {
                       defaultValue: 'As needed',
                     })}
-                    subtitle={formatDose(med) ?? undefined}
+                    subtitle={
+                      formatLocalizedDoseWithTotal(med, null, appLocale) ??
+                      undefined
+                    }
                   />
                   {todayPrnDoses.map((dose) => (
                     <View
@@ -352,6 +393,8 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
               )}
             </View>
           )}
+
+          {isStockTrackable(med) && <StockCard key={med.id} medication={med} />}
 
           {med.is_glp1 && !med.is_supplement && (
             <TouchableOpacity
@@ -410,7 +453,11 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
                 sched.dose_amount != null &&
                 sched.dose_amount !== med.dose_amount
               ) {
-                const scheduleDose = formatDose(med, sched);
+                const scheduleDose = formatLocalizedDoseWithTotal(
+                  med,
+                  sched,
+                  appLocale
+                );
                 if (scheduleDose != null) parts.push(scheduleDose);
               }
               if (sched.with_meal)
@@ -533,7 +580,7 @@ const MedicationDetailScreen: React.FC<MedicationDetailScreenProps> = ({
               })}
             </Text>
           </TouchableOpacity>
-        </ScrollView>
+        </KeyboardAwareScrollView>
       )}
     </View>
   );

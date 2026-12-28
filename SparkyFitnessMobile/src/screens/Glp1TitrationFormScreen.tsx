@@ -118,7 +118,7 @@ const Glp1TitrationFormScreen: React.FC<Glp1TitrationFormScreenProps> = ({
       );
     if (stepId) {
       updateStep.mutate(
-        { id: stepId, body },
+        { id: stepId, medicationId, body },
         { onSuccess: () => navigation.goBack(), onError }
       );
     } else {
@@ -157,13 +157,13 @@ const Glp1TitrationFormScreen: React.FC<Glp1TitrationFormScreenProps> = ({
           style: 'destructive',
           onPress: () =>
             deleteStep.mutate(
-              { id: stepId },
+              { id: stepId, medication_id: medicationId },
               { onSuccess: () => navigation.goBack() }
             ),
         },
       ]
     );
-  }, [stepId, deleteStep, navigation, t]);
+  }, [medicationId, stepId, deleteStep, navigation, t]);
 
   const title = isEditing
     ? t('medications.glp1.titration.editStep', { defaultValue: 'Edit step' })
@@ -206,10 +206,7 @@ const Glp1TitrationFormScreen: React.FC<Glp1TitrationFormScreenProps> = ({
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <KeyboardAwareScrollView
         contentContainerStyle={{

@@ -18,9 +18,17 @@ import {
   DialogTrigger,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Plus, Trash2, Edit } from 'lucide-react';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { TimeInput } from '@/components/ui/TimeInput';
+import { Plus, Trash2, Edit, X } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
+import { usePreferences } from '@/contexts/PreferencesContext';
+import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
+import { routineSummary, todayInZone } from '@workspace/shared';
+import { weekdayLabel } from '@/utils/runPrograms';
+import { formatTimeOfDayString } from '@/utils/timeFormatters';
 import {
   useAddCategoryMutation,
   useCustomCategories,
@@ -31,6 +39,351 @@ import {
   CreateCustomCategoriesRequest,
   CustomCategoriesResponse,
 } from '@workspace/shared';
+
+const MAX_ROUTINE_REMINDERS = 3;
+
+type RoutineScheduleType = 'daily' | 'specific_days' | 'every_n_days';
+
+interface RoutineDraft {
+  is_routine: boolean;
+  routine_group: string;
+  notes: string;
+  schedule_type: RoutineScheduleType;
+  schedule_days_of_week: number[];
+  schedule_interval_days: string;
+  schedule_start_date: string;
+  reminder_times: string[];
+}
+
+function routineDraftFromCategory(
+  category: Partial<CustomCategoriesResponse> | null,
+  today: string
+): RoutineDraft {
+  const scheduleType = category?.schedule_type;
+  return {
+    is_routine: category?.is_routine === true,
+    routine_group: category?.routine_group ?? '',
+    notes: category?.notes ?? '',
+    schedule_type:
+      scheduleType === 'specific_days' || scheduleType === 'every_n_days'
+        ? scheduleType
+        : 'daily',
+    schedule_days_of_week: category?.schedule_days_of_week ?? [],
+    schedule_interval_days:
+      category?.schedule_interval_days != null
+        ? String(category.schedule_interval_days)
+        : '',
+    schedule_start_date: category?.schedule_start_date ?? today,
+    reminder_times: category?.reminder_times ?? [],
+  };
+}
+
+function routinePayloadFromDraft(
+  draft: RoutineDraft,
+  dataType?: string | null
+) {
+  if (dataType !== 'boolean' || !draft.is_routine) {
+    return { is_routine: false };
+  }
+  const reminderTimes = draft.reminder_times
+    .map((time) => time.trim())
+    .filter((time) => time !== '')
+    .slice(0, MAX_ROUTINE_REMINDERS);
+  return {
+    is_routine: true,
+    routine_group: draft.routine_group.trim() || null,
+    notes: draft.notes.trim() || null,
+    schedule_type: draft.schedule_type,
+    schedule_days_of_week:
+      draft.schedule_type === 'specific_days'
+        ? draft.schedule_days_of_week
+        : null,
+    schedule_interval_days:
+      draft.schedule_type === 'every_n_days' && draft.schedule_interval_days
+        ? Number(draft.schedule_interval_days)
+        : null,
+    schedule_start_date:
+      draft.schedule_type === 'every_n_days' && draft.schedule_start_date
+        ? draft.schedule_start_date
+        : null,
+    reminder_times: reminderTimes.length > 0 ? reminderTimes : null,
+  };
+}
+
+interface RoutineFieldsEditorProps {
+  idPrefix: string;
+  draft: RoutineDraft;
+  onChange: (next: RoutineDraft) => void;
+  groups: string[];
+}
+
+function RoutineFieldsEditor({
+  idPrefix,
+  draft,
+  onChange,
+  groups,
+}: RoutineFieldsEditorProps) {
+  const { t, i18n } = useTranslation();
+  const { firstDayOfWeek, timezone } = usePreferences();
+  const weekOrder = Array.from(
+    { length: 7 },
+    (_, index) => ((firstDayOfWeek ?? 0) + index) % 7
+  );
+
+  const toggleDay = (day: number) => {
+    const selected = draft.schedule_days_of_week.includes(day)
+      ? draft.schedule_days_of_week.filter((d) => d !== day)
+      : [...draft.schedule_days_of_week, day].sort((a, b) => a - b);
+    onChange({ ...draft, schedule_days_of_week: selected });
+  };
+
+  const setReminder = (index: number, value: string) => {
+    const next = [...draft.reminder_times];
+    next[index] = value;
+    onChange({ ...draft, reminder_times: next });
+  };
+
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <Label htmlFor={`${idPrefix}-is-routine`}>
+          {t(
+            'customCategoryManager.routine.showAsRoutine',
+            'Show as a routine'
+          )}
+        </Label>
+        <Switch
+          id={`${idPrefix}-is-routine`}
+          checked={draft.is_routine}
+          onCheckedChange={(checked) =>
+            onChange({ ...draft, is_routine: checked })
+          }
+        />
+      </div>
+      {draft.is_routine && (
+        <div className="space-y-3">
+          <div>
+            <Label htmlFor={`${idPrefix}-routine-group`}>
+              {t('customCategoryManager.routine.group', 'Group (optional)')}
+            </Label>
+            <Input
+              id={`${idPrefix}-routine-group`}
+              list={`${idPrefix}-routine-groups`}
+              value={draft.routine_group}
+              maxLength={40}
+              placeholder={t(
+                'customCategoryManager.routine.groupPlaceholder',
+                'e.g. Care'
+              )}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  routine_group: e.target.value.slice(0, 40),
+                })
+              }
+            />
+            <datalist id={`${idPrefix}-routine-groups`}>
+              {groups.map((group) => (
+                <option key={group} value={group} />
+              ))}
+            </datalist>
+          </div>
+          <div>
+            <Label htmlFor={`${idPrefix}-routine-notes`}>
+              {t('customCategoryManager.routine.notes', 'Notes (optional)')}
+            </Label>
+            <Textarea
+              id={`${idPrefix}-routine-notes`}
+              value={draft.notes}
+              maxLength={500}
+              rows={2}
+              onChange={(e) =>
+                onChange({ ...draft, notes: e.target.value.slice(0, 500) })
+              }
+            />
+          </div>
+          <div>
+            <Label htmlFor={`${idPrefix}-routine-schedule`}>
+              {t('customCategoryManager.routine.schedule', 'Schedule')}
+            </Label>
+            <Select
+              value={draft.schedule_type}
+              onValueChange={(value) => {
+                const scheduleType = value as RoutineScheduleType;
+                onChange({
+                  ...draft,
+                  schedule_type: scheduleType,
+                  schedule_days_of_week:
+                    scheduleType === 'specific_days' &&
+                    draft.schedule_days_of_week.length === 0
+                      ? [0, 1, 2, 3, 4, 5, 6]
+                      : draft.schedule_days_of_week,
+                  schedule_interval_days:
+                    scheduleType === 'every_n_days' &&
+                    draft.schedule_interval_days === ''
+                      ? '3'
+                      : draft.schedule_interval_days,
+                  schedule_start_date:
+                    scheduleType === 'every_n_days' &&
+                    draft.schedule_start_date === ''
+                      ? todayInZone(timezone)
+                      : draft.schedule_start_date,
+                });
+              }}
+            >
+              <SelectTrigger id={`${idPrefix}-routine-schedule`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="daily">
+                  {t('customCategoryManager.routine.everyDay', 'Every day')}
+                </SelectItem>
+                <SelectItem value="specific_days">
+                  {t(
+                    'customCategoryManager.routine.specificDays',
+                    'Specific days'
+                  )}
+                </SelectItem>
+                <SelectItem value="every_n_days">
+                  {t(
+                    'customCategoryManager.routine.everyNDays',
+                    'Every N days'
+                  )}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {draft.schedule_type === 'specific_days' && (
+            <div className="flex flex-wrap gap-1.5">
+              {weekOrder.map((day) => {
+                const selected = draft.schedule_days_of_week.includes(day);
+                return (
+                  <Button
+                    key={day}
+                    type="button"
+                    size="sm"
+                    variant={selected ? 'default' : 'outline'}
+                    aria-pressed={selected}
+                    className="h-8 min-w-10 px-2 text-xs"
+                    onClick={() => toggleDay(day)}
+                  >
+                    {weekdayLabel(day, i18n.language || 'en')}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          {draft.schedule_type === 'every_n_days' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label htmlFor={`${idPrefix}-routine-interval`}>
+                  {t(
+                    'customCategoryManager.routine.intervalDays',
+                    'Every N days'
+                  )}
+                </Label>
+                <Input
+                  id={`${idPrefix}-routine-interval`}
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={draft.schedule_interval_days}
+                  onChange={(e) =>
+                    onChange({
+                      ...draft,
+                      schedule_interval_days: e.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <Label htmlFor={`${idPrefix}-routine-start`}>
+                  {t('customCategoryManager.routine.startDate', 'Start date')}
+                </Label>
+                <Input
+                  id={`${idPrefix}-routine-start`}
+                  type="date"
+                  value={draft.schedule_start_date}
+                  onChange={(e) =>
+                    onChange({
+                      ...draft,
+                      schedule_start_date: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label>
+                {t(
+                  'customCategoryManager.routine.reminderTimes',
+                  'Reminder times'
+                )}
+              </Label>
+              {draft.reminder_times.length < MAX_ROUTINE_REMINDERS && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() =>
+                    onChange({
+                      ...draft,
+                      reminder_times: [...draft.reminder_times, '08:00'],
+                    })
+                  }
+                >
+                  <Plus className="mr-1 h-3 w-3" />
+                  {t('customCategoryManager.routine.addReminder', 'Add time')}
+                </Button>
+              )}
+            </div>
+            {draft.reminder_times.map((time, index) => (
+              <div key={index} className="flex items-center gap-2">
+                <TimeInput
+                  aria-label={t(
+                    'customCategoryManager.routine.reminderTimeLabel',
+                    'Reminder time {{number}}',
+                    { number: index + 1 }
+                  )}
+                  value={time}
+                  onChange={(value) => setReminder(index, value)}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t(
+                    'customCategoryManager.routine.removeReminder',
+                    'Remove reminder time'
+                  )}
+                  onClick={() =>
+                    onChange({
+                      ...draft,
+                      reminder_times: draft.reminder_times.filter(
+                        (_, i) => i !== index
+                      ),
+                    })
+                  }
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              {t(
+                'customCategoryManager.routine.reminderHint',
+                'Reminders are sent by the mobile app.'
+              )}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const COMMON_UNITS = [
   { unit: 'kcal', icon: '🔥' },
@@ -45,8 +398,12 @@ const COMMON_UNITS = [
 ];
 
 const CustomCategoryManager = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { user } = useAuth();
+  const { timezone, timeFormat } = usePreferences();
+  const { isShown } = useWebFeatures();
+  const routinesShown = isShown('routines');
+  const today = todayInZone(timezone);
   const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const { data: categories = [] } = useCustomCategories(user?.activeUserId);
@@ -70,6 +427,47 @@ const CustomCategoryManager = () => {
       data_type: 'numeric',
     }
   );
+  const [newRoutine, setNewRoutine] = useState<RoutineDraft>(() =>
+    routineDraftFromCategory(null, today)
+  );
+  const [editRoutine, setEditRoutine] = useState<RoutineDraft>(() =>
+    routineDraftFromCategory(null, today)
+  );
+  const routineGroups = Array.from(
+    new Set(
+      categories
+        .filter((category) => category.is_routine && category.routine_group)
+        .map((category) => category.routine_group as string)
+    )
+  ).sort((a, b) => a.localeCompare(b));
+
+  const categoryRoutineSummary = (
+    category: CustomCategoriesResponse
+  ): string | null => {
+    if (!routinesShown) return null;
+    return routineSummary(category, {
+      routine: t('customCategoryManager.routine.badge', 'Routine'),
+      everyDay: t('customCategoryManager.routine.everyDay', 'Every day'),
+      specificDays: t(
+        'customCategoryManager.routine.specificDays',
+        'Specific days'
+      ),
+      everyNDays: (days) =>
+        t(
+          'customCategoryManager.routine.everyNDaysCount',
+          'Every {{days}} days',
+          { days }
+        ),
+      reminders: (times) =>
+        t(
+          'customCategoryManager.routine.remindersValue',
+          'Reminder times: {{times}}',
+          { times: times.join(', ') }
+        ),
+      weekday: (day) => weekdayLabel(day, i18n.language || 'en'),
+      formatTime: (time) => formatTimeOfDayString(time, timeFormat),
+    });
+  };
 
   const handleAddCategory = async () => {
     if (
@@ -96,6 +494,9 @@ const CustomCategoryManager = () => {
         measurement_type: newCategory.measurement_type.trim(),
         frequency: newCategory.frequency,
         data_type: newCategory.data_type,
+        ...(routinesShown
+          ? routinePayloadFromDraft(newRoutine, newCategory.data_type)
+          : {}),
       }); // Pass loggingLevel
       setNewCategory({
         name: '',
@@ -104,6 +505,7 @@ const CustomCategoryManager = () => {
         frequency: 'Daily',
         data_type: 'numeric',
       });
+      setNewRoutine(routineDraftFromCategory(null, today));
       setIsAddDialogOpen(false);
     } catch (error) {
       console.error('Error adding custom category:', error);
@@ -137,6 +539,9 @@ const CustomCategoryManager = () => {
           measurement_type: editingCategory.measurement_type.trim(),
           frequency: editingCategory.frequency,
           data_type: editingCategory.data_type,
+          ...(routinesShown
+            ? routinePayloadFromDraft(editRoutine, editingCategory.data_type)
+            : {}),
         },
       });
       setEditingCategory(null);
@@ -186,6 +591,7 @@ const CustomCategoryManager = () => {
 
   const openEditDialog = (category: CustomCategoriesResponse) => {
     setEditingCategory({ ...category, id: String(category.id || '') }); // Ensure ID is string, fallback to empty
+    setEditRoutine(routineDraftFromCategory(category, today));
     setIsEditDialogOpen(true);
   };
 
@@ -340,9 +746,20 @@ const CustomCategoryManager = () => {
                     <SelectItem value="text">
                       {t('customCategoryManager.textDataType', 'Text')}
                     </SelectItem>
+                    <SelectItem value="boolean">
+                      {t('customCategoryManager.booleanDataType', 'Yes / No')}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+              {routinesShown && newCategory.data_type === 'boolean' && (
+                <RoutineFieldsEditor
+                  idPrefix="new"
+                  draft={newRoutine}
+                  onChange={setNewRoutine}
+                  groups={routineGroups}
+                />
+              )}
               <div>
                 <Label htmlFor="frequency">
                   {t('customCategoryManager.frequencyLabel', 'Frequency')}
@@ -410,11 +827,20 @@ const CustomCategoryManager = () => {
                   {category.measurement_type} • {category.frequency} •{' '}
                   <span>{category.data_type}</span>
                 </div>
+                {categoryRoutineSummary(category) ? (
+                  <div className="text-sm text-gray-600">
+                    {categoryRoutineSummary(category)}
+                  </div>
+                ) : null}
               </div>
               <div className="flex gap-2">
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label={t(
+                    'customCategoryManager.editCategoryButton',
+                    'Edit'
+                  )}
                   onClick={() => openEditDialog(category)}
                 >
                   <Edit className="w-4 h-4" />
@@ -422,6 +848,10 @@ const CustomCategoryManager = () => {
                 <Button
                   variant="outline"
                   size="sm"
+                  aria-label={t(
+                    'customCategoryManager.deleteCategoryButton',
+                    'Delete'
+                  )}
                   onClick={() => handleDeleteCategory(category.id)}
                 >
                   <Trash2 className="w-4 h-4" />
@@ -572,9 +1002,20 @@ const CustomCategoryManager = () => {
                     <SelectItem value="text">
                       {t('customCategoryManager.textDataType', 'Text')}
                     </SelectItem>
+                    <SelectItem value="boolean">
+                      {t('customCategoryManager.booleanDataType', 'Yes / No')}
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
+              {routinesShown && editingCategory.data_type === 'boolean' && (
+                <RoutineFieldsEditor
+                  idPrefix="edit"
+                  draft={editRoutine}
+                  onChange={setEditRoutine}
+                  groups={routineGroups}
+                />
+              )}
               <div>
                 <Label htmlFor="edit-frequency">
                   {t('customCategoryManager.frequencyLabel', 'Frequency')}

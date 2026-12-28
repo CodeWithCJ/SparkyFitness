@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   FlatList,
@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
+import { routineSummary as buildRoutineSummary } from '@workspace/shared';
 import FooterActionBar from '../components/FooterActionBar';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
@@ -20,8 +21,12 @@ import {
   useCustomCategories,
   useDeleteCustomCategory,
 } from '../hooks/useCustomMeasurements';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
+import { useAppLocale } from '../localization';
+import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
+import { formatTimeLabel } from '../utils/entryTimeDisplay';
 import type { CustomCategory } from '../types/customMeasurements';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -32,7 +37,6 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
   const [refreshing, setRefreshing] = useState(false);
   const {
@@ -43,6 +47,14 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
   } = useCustomCategories();
   const { mutateAsync: deleteCategory, isPending: isDeleting } =
     useDeleteCustomCategory();
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const routinesFeatureOn = isFeatureOn('routines');
+  const { preferences } = usePreferences();
+  const appLocale = useAppLocale();
+  const weekdayNames = useMemo(
+    () => getCalendarWeekdayShortNames(appLocale),
+    [appLocale]
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -129,21 +141,62 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
     }
   };
 
-  const dataTypeLabel = (dataType?: string | null) =>
-    dataType === 'text'
-      ? t('customCategoryEdit.dataTypeText', { defaultValue: 'Text' })
-      : t('customCategoryEdit.dataTypeNumeric', { defaultValue: 'Numeric' });
+  const dataTypeLabel = (dataType?: string | null) => {
+    if (dataType === 'text') {
+      return t('customCategoryEdit.dataTypeText', { defaultValue: 'Text' });
+    }
+    if (dataType === 'boolean') {
+      return t('customCategoryEdit.dataTypeBoolean', {
+        defaultValue: 'Yes / No',
+      });
+    }
+    return t('customCategoryEdit.dataTypeNumeric', {
+      defaultValue: 'Numeric',
+    });
+  };
+
+  const routineSummary = (category: CustomCategory): string | null => {
+    if (!routinesFeatureOn) return null;
+    return buildRoutineSummary(category, {
+      routine: t('customCategories.routineLabel', { defaultValue: 'Routine' }),
+      everyDay: t('customCategories.routineEveryDay', {
+        defaultValue: 'Every day',
+      }),
+      specificDays: t('customCategories.routineSpecificDays', {
+        defaultValue: 'Specific days',
+      }),
+      everyNDays: (days) =>
+        t('customCategories.routineEveryNDays', {
+          defaultValue: 'Every {{days}} days',
+          days,
+        }),
+      reminders: (times) =>
+        t('customCategories.routineReminders', {
+          defaultValue: 'Reminder times: {{times}}',
+          times: times.join(', '),
+        }),
+      weekday: (day) => weekdayNames[day] ?? '',
+      formatTime: (time) =>
+        formatTimeLabel(time, preferences?.time_format) ?? time,
+    });
+  };
 
   const renderCategory = ({ item }: { item: CustomCategory }) => {
     const label = item.display_name || item.name;
+    const routine = routineSummary(item);
+    const editLabel = t('customCategories.editNamed', {
+      defaultValue: 'Edit {{name}}',
+      name: label,
+    });
     return (
       <View className="bg-surface rounded-xl mb-3 shadow-sm flex-row items-center">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t('customCategories.editNamed', {
-            defaultValue: 'Edit {{name}}',
-            name: label,
-          })}
+          accessibilityLabel={
+            routine
+              ? `${editLabel}, ${routine.replaceAll(' • ', ', ')}`
+              : editLabel
+          }
           className="flex-1 px-4 py-4"
           style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
           onPress={() =>
@@ -165,6 +218,14 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
               .filter(Boolean)
               .join(' • ')}
           </Text>
+          {routine ? (
+            <Text
+              className="text-sm text-text-primary mt-1"
+              testID={`routine-summary-${item.id}`}
+            >
+              {routine}
+            </Text>
+          ) : null}
         </Pressable>
         <Pressable
           accessibilityRole="button"
@@ -255,10 +316,7 @@ const CustomCategoriesScreen: React.FC<CustomCategoriesScreenProps> = ({
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ServerGate>{content()}</ServerGate>
       {categories.length > 0 && !isLoading && !isError ? (

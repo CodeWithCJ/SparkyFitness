@@ -1,4 +1,5 @@
 import express from 'express';
+import type { Response } from 'express';
 import { z } from 'zod';
 import { log } from '../config/logging.js';
 import {
@@ -7,6 +8,7 @@ import {
   RestoreInProgressError,
   BACKUP_DIR,
   BACKUP_FILE_PATTERN,
+  BACKUP_TEMP_DIR,
   listBackups,
 } from '../services/backupService.js';
 import { rescheduleBackups } from '../services/backupScheduler.js';
@@ -31,11 +33,13 @@ const backupSettingsBodySchema = z.object({
 });
 
 const backupFileNameSchema = z.string().regex(BACKUP_FILE_PATTERN);
+const storedBackupSchema = z.object({ fileName: backupFileNameSchema });
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'mult... Remove this comment to see the full error message
 import multer from 'multer';
 import path from 'path';
-import { promises } from 'fs';
+import { constants, createWriteStream, promises } from 'fs';
 import { randomUUID } from 'crypto';
+import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,6 +73,73 @@ async function ensureTempUploadDirectory() {
   }
 }
 ensureTempUploadDirectory(); // Call once on startup
+
+async function restoreArchive(backupPath: string, res: Response) {
+  try {
+    const result = await performRestore(backupPath);
+    if (result.success) {
+      return res
+        .status(200)
+        .json({ message: 'Restore completed successfully.' });
+    }
+    return res
+      .status(500)
+      .json({ message: 'Restore failed.', error: result.error });
+  } catch (error) {
+    return respondToRestoreError(error, res);
+  }
+}
+
+function respondToRestoreError(error: unknown, res: Response) {
+  if (error instanceof RestoreInProgressError) {
+    return res.status(409).json({ message: error.message });
+  }
+  log('error', 'Error during restore:', error);
+  return res.status(500).json({
+    message: 'Internal server error during restore.',
+    error: error instanceof Error ? error.message : undefined,
+  });
+}
+
+const hardLinkUnavailable = new Set([
+  'EACCES',
+  'EMLINK',
+  'ENOTSUP',
+  'EOPNOTSUPP',
+  'EPERM',
+  'EXDEV',
+]);
+
+async function stageStoredBackup(backupPath: string, restorePath: string) {
+  try {
+    // Pin the archive without copying it so overlapping retention cannot
+    // remove it while the restore reads it.
+    await fs.link(backupPath, restorePath);
+    // lstat checks the pinned entry without following symlinks.
+    return (await fs.lstat(restorePath)).isFile();
+  } catch (error) {
+    if (!hardLinkUnavailable.has((error as NodeJS.ErrnoException).code ?? '')) {
+      throw error;
+    }
+  }
+
+  // Some filesystems or owners disallow hard links. Opening the source pins
+  // it for the duration of the copy even if retention removes its name.
+  const archive = await fs.open(
+    backupPath,
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  );
+  try {
+    if (!(await archive.stat()).isFile()) return false;
+    await pipeline(
+      archive.createReadStream({ autoClose: false }),
+      createWriteStream(restorePath, { flags: 'wx' })
+    );
+    return true;
+  } finally {
+    await archive.close();
+  }
+}
 
 /**
  * @swagger
@@ -196,25 +267,9 @@ router.post(
       await fs.copyFile(uploadedFilePath, finalBackupPath);
       await fs.unlink(uploadedFilePath);
       log('info', `Moved uploaded file to: ${finalBackupPath}`);
-      // Perform restore
-      const result = await performRestore(finalBackupPath);
-      if (result.success) {
-        res.status(200).json({ message: 'Restore completed successfully.' });
-      } else {
-        res
-          .status(500)
-          .json({ message: 'Restore failed.', error: result.error });
-      }
+      await restoreArchive(finalBackupPath, res);
     } catch (error) {
-      if (error instanceof RestoreInProgressError) {
-        return res.status(409).json({ message: error.message });
-      }
-      log('error', 'Error during restore:', error);
-      res.status(500).json({
-        message: 'Internal server error during restore.',
-        // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        error: error.message,
-      });
+      respondToRestoreError(error, res);
     } finally {
       // Clean up the uploaded file from temp_uploads if it still exists there
       try {
@@ -241,6 +296,83 @@ router.post(
     }
   }
 );
+
+/**
+ * @swagger
+ * /admin/backup/restore-existing:
+ *   post:
+ *     summary: Restore a backup already stored on the server
+ *     tags: [System & Admin]
+ *     security:
+ *       - cookieAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [fileName]
+ *             properties:
+ *               fileName:
+ *                 type: string
+ *                 description: The backup file name, as returned by GET /admin/backup/list.
+ *     responses:
+ *       200:
+ *         description: Restore completed successfully.
+ *       400:
+ *         description: Invalid backup file name.
+ *       404:
+ *         description: Backup file not found.
+ *       409:
+ *         description: Another restore is already running.
+ *       500:
+ *         description: Server error during restore.
+ *       503:
+ *         description: Another restore is already running, with Retry-After.
+ */
+router.post('/restore-existing', authenticate, isAdmin, async (req, res) => {
+  const parsed = storedBackupSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Invalid backup file name.' });
+  }
+
+  const { fileName } = parsed.data;
+  const backupPath = path.join(BACKUP_DIR, fileName);
+  let workDir: string | undefined;
+  try {
+    if (!(await fs.lstat(backupPath)).isFile()) {
+      return res.status(404).json({ message: 'Backup file not found.' });
+    }
+    await fs.mkdir(BACKUP_TEMP_DIR, { recursive: true });
+    if (!(await fs.lstat(BACKUP_TEMP_DIR)).isDirectory()) {
+      throw new Error('Backup temporary path must be a directory.');
+    }
+    workDir = await fs.mkdtemp(path.join(BACKUP_TEMP_DIR, 'restore-'));
+    const restorePath = path.join(workDir, 'archive.tar.gz');
+    if (!(await stageStoredBackup(backupPath, restorePath))) {
+      return res.status(404).json({ message: 'Backup file not found.' });
+    }
+    log('info', `Stored backup restore initiated by admin: ${fileName}`);
+    return await restoreArchive(restorePath, res);
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ELOOP') {
+      return res.status(404).json({ message: 'Backup file not found.' });
+    }
+    return respondToRestoreError(error, res);
+  } finally {
+    if (workDir) {
+      await fs.rm(workDir, { recursive: true, force: true }).catch((error) => {
+        log(
+          'warn',
+          `Failed to remove stored backup restore directory ${workDir}:`,
+          error
+        );
+      });
+    }
+  }
+});
+
 /**
  * @swagger
  * components:

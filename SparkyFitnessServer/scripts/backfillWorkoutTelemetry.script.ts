@@ -36,8 +36,10 @@ import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import {
   extractGarminLaps,
   extractGarminGpsPoints,
+  calibrateIndoorTelemetry,
   extractGarminHrZones,
   extractGarminTelemetryFields,
+  isValidCoordinate,
 } from '../services/garmin/garminTelemetryExtractors.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -70,6 +72,8 @@ interface RawDetailRow {
   detail_data: unknown;
   user_id: string;
   entry_date: string | null;
+  // Kilometres, only selected for standalone activities.
+  distance?: string | number | null;
 }
 
 async function run() {
@@ -110,7 +114,7 @@ async function run() {
     const standaloneResult = await client.query(
       `SELECT ead.id, ead.exercise_entry_id, ead.exercise_preset_entry_id,
               ead.provider_name, ead.detail_type, ead.detail_data,
-              ee.user_id, ee.entry_date::text AS entry_date
+              ee.user_id, ee.entry_date::text AS entry_date, ee.distance
        FROM exercise_entry_activity_details ead
        JOIN exercise_entries ee ON ee.id = ead.exercise_entry_id
        WHERE ${standaloneWhere}
@@ -124,9 +128,53 @@ async function run() {
         if (!activityData || !row.exercise_entry_id || !row.entry_date)
           continue;
 
-        const telemetryFields = extractGarminTelemetryFields(activityData);
-        const laps = extractGarminLaps(activityData);
-        const gpsPoints = extractGarminGpsPoints(activityData);
+        // Only what Garmin reported: a null would blank a value another
+        // source stored.
+        const telemetryFields = Object.fromEntries(
+          Object.entries(extractGarminTelemetryFields(activityData)).filter(
+            ([, value]) => value !== null
+          )
+        );
+        // Live sync calibrates an indoor activity's laps and per-second
+        // distance to the entry's total; writing the raw values back would
+        // undo that for a run synced after the fix.
+        const entryKm = Number(row.distance);
+        const calibration = calibrateIndoorTelemetry(
+          extractGarminLaps(activityData),
+          extractGarminGpsPoints(activityData),
+          Number.isFinite(entryKm) && entryKm > 0 ? entryKm * 1000 : null
+        );
+        const { laps, points: gpsPoints } = calibration;
+        // Calibration only acts within the watch's own range. An indoor
+        // entry it leaves alone may carry a manual distance correction
+        // beyond that range, so the raw archive must not replace the laps
+        // and track already stored for it.
+        const indoor =
+          gpsPoints.length > 0 &&
+          !gpsPoints.some((p) => isValidCoordinate(p.latitude, p.longitude));
+        // Each stream is judged on its own: one that calibration changed is
+        // written, one it left alone keeps what is stored, and either is
+        // filled in when nothing is stored for it.
+        let keepLaps = false;
+        let keepPoints = false;
+        if (indoor && calibration.lapFactor === null && laps.length > 0) {
+          const stored = await client.query(
+            'SELECT 1 FROM exercise_entry_laps WHERE exercise_entry_id = $1 LIMIT 1',
+            [row.exercise_entry_id]
+          );
+          keepLaps = stored.rows.length > 0;
+        }
+        if (indoor && calibration.pointFactor === null) {
+          const stored = await client.query(
+            `SELECT 1 FROM exercise_entry_gps_points
+              WHERE exercise_entry_id = $1 AND jsonb_array_length(points) > 0
+              LIMIT 1`,
+            [row.exercise_entry_id]
+          );
+          keepPoints = stored.rows.length > 0;
+        }
+        const lapsToWrite = keepLaps ? [] : laps;
+        const pointsToWrite = keepPoints ? [] : gpsPoints;
         const hrZones = extractGarminHrZones(activityData);
 
         if (!dryRun) {
@@ -135,12 +183,12 @@ async function run() {
             row.user_id,
             telemetryFields
           );
-          if (laps.length > 0) {
+          if (lapsToWrite.length > 0) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
                 row.user_id,
                 row.user_id,
-                laps.map(({ startMs: _s, endMs: _e, ...lap }) => ({
+                lapsToWrite.map(({ startMs: _s, endMs: _e, ...lap }) => ({
                   user_id: row.user_id,
                   exercise_entry_id: row.exercise_entry_id as string,
                   entry_date: row.entry_date as string,
@@ -149,12 +197,12 @@ async function run() {
               );
             lapsWritten += written.length;
           }
-          if (gpsPoints.length > 0) {
+          if (pointsToWrite.length > 0) {
             const written =
               await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
                 row.user_id,
                 row.user_id,
-                gpsPoints.map(({ timestampMs: _t, ...pt }) => ({
+                pointsToWrite.map(({ timestampMs: _t, ...pt }) => ({
                   user_id: row.user_id,
                   exercise_entry_id: row.exercise_entry_id as string,
                   entry_date: row.entry_date as string,
@@ -179,8 +227,8 @@ async function run() {
             hrZonesWritten += written.length;
           }
         } else {
-          lapsWritten += laps.length;
-          gpsPointsWritten += gpsPoints.length;
+          lapsWritten += lapsToWrite.length;
+          gpsPointsWritten += pointsToWrite.length;
           hrZonesWritten += hrZones.length;
         }
         processedStandalone++;

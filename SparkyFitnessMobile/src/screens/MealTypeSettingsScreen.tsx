@@ -1,10 +1,12 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { NotSearchable } from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -211,14 +213,16 @@ const CustomMealTypeRow: React.FC<{
         t={t}
       />
       <View className="pr-4 pl-1">
-        <Switch
-          value={mt.is_visible}
-          onValueChange={(val) => onToggleVisibility(mt, val)}
-          accessibilityLabel={t('mealTypeSettings.visible', {
-            defaultValue: 'Visible {{name}}',
-            name: mt.name,
-          })}
-        />
+        <NotSearchable reason="your own meal types">
+          <Switch
+            value={mt.is_visible}
+            onValueChange={(val) => onToggleVisibility(mt, val)}
+            accessibilityLabel={t('mealTypeSettings.visible', {
+              defaultValue: 'Visible {{name}}',
+              name: mt.name,
+            })}
+          />
+        </NotSearchable>
       </View>
     </Animated.View>
   );
@@ -308,14 +312,16 @@ const SystemMealTypeRow: React.FC<{
         t={t}
       />
       <View className="pr-4 pl-1">
-        <Switch
-          value={mt.is_visible}
-          onValueChange={(val) => onToggleVisibility(mt, val)}
-          accessibilityLabel={t('mealTypeSettings.visible', {
-            defaultValue: 'Visible {{name}}',
-            name: getMealTypeDisplayLabel(mt, t),
-          })}
-        />
+        <NotSearchable reason="your own meal types">
+          <Switch
+            value={mt.is_visible}
+            onValueChange={(val) => onToggleVisibility(mt, val)}
+            accessibilityLabel={t('mealTypeSettings.visible', {
+              defaultValue: 'Visible {{name}}',
+              name: getMealTypeDisplayLabel(mt, t),
+            })}
+          />
+        </NotSearchable>
       </View>
     </Animated.View>
   );
@@ -627,7 +633,9 @@ const MealTypeSettingsScreen: React.FC<MealTypeSettingsScreenProps> = () => {
   // worker never persists writes built from a STALE closure (CodeRabbit:
   // "no stale closure over old customTypes").
   const customTypesRef = useRef(customTypes);
-  customTypesRef.current = customTypes;
+  useLayoutEffect(() => {
+    customTypesRef.current = customTypes;
+  });
 
   /**
    * Optimistic gap assignment while a reorder is pending (gapKey → ordered ids).
@@ -1094,10 +1102,7 @@ const MealTypeSettingsScreen: React.FC<MealTypeSettingsScreenProps> = () => {
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {isLoading ? (
         <View className="flex-1 items-center justify-center">

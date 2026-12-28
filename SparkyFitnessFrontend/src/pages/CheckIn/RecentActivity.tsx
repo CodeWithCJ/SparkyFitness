@@ -6,7 +6,8 @@ import {
   CardDescription,
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Trash2, ClipboardList, Pencil } from 'lucide-react';
+import { Trash2, ClipboardList, Pencil, Plus } from 'lucide-react';
+import { useFastOutcomeLabel } from '@/hooks/Fasting/useFastOutcomeLabel';
 
 import { Timer, Activity } from 'lucide-react';
 import {
@@ -18,6 +19,17 @@ import { useTranslation } from 'react-i18next';
 import { CombinedMeasurement } from '@/types/checkin';
 import { formatWeight, formatHeight } from '@/utils/numberFormatting';
 import { healthMetricLabel } from '@/utils/healthMetricLabels';
+import { isRawSeriesCategory } from '@workspace/shared';
+import { rawSeriesSummary } from '@/utils/rawStressSeries';
+
+// Every row shows the day it belongs to (entry_date). Standard check-in values
+// and Daily custom measurements hold one value per day and their timestamp is
+// only when the row was last written (a sync rewrites every day in its range),
+// so they show no time (#3849).
+const isDayOnlyMeasurement = (measurement: CombinedMeasurement) =>
+  measurement.type === 'standard' ||
+  (measurement.type === 'custom' &&
+    measurement.custom_categories?.frequency?.toLowerCase() === 'daily');
 
 interface RecentActivityProps {
   convertMeasurement: (
@@ -36,6 +48,8 @@ interface RecentActivityProps {
   recentMeasurements: CombinedMeasurement[];
   shouldConvertCustomMeasurement: (unit: string) => boolean;
   handleEditFastClick?: (measurement: CombinedMeasurement) => void;
+  /** Shows an "Add past fast" button in the header (#2502). */
+  onAddPastFast?: () => void;
   title?: string;
   description?: string;
 }
@@ -45,33 +59,47 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
   recentMeasurements,
   shouldConvertCustomMeasurement,
   handleEditFastClick,
+  onAddPastFast,
   title,
   description,
 }) => {
   const {
     weightUnit: defaultWeightUnit,
     measurementUnit: defaultMeasurementUnit,
+    energyUnit,
+    convertEnergy,
     measurementDecimalPlaces,
     formatDateInUserTimezone,
     formatTime,
   } = usePreferences();
   const { t } = useTranslation();
+  const outcomeLabel = useFastOutcomeLabel();
 
   return (
     <>
       <Card className="border-t shadow-sm">
         <CardHeader className="bg-muted/10">
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Activity className="w-5 h-5 text-primary" />
-            {title || t('checkIn.recentMeasurements', 'Recent Activity')}
-          </CardTitle>
-          <CardDescription>
-            {description ||
-              t(
-                'checkIn.recentMeasurementsDescription',
-                'Your latest logs including measurements, completed fasts, and synced health data.'
-              )}
-          </CardDescription>
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Activity className="w-5 h-5 text-primary" />
+                {title || t('checkIn.recentMeasurements', 'Recent Activity')}
+              </CardTitle>
+              <CardDescription>
+                {description ||
+                  t(
+                    'checkIn.recentMeasurementsDescription',
+                    'Your latest logged weight, body metrics, and custom categories.'
+                  )}
+              </CardDescription>
+            </div>
+            {onAddPastFast && (
+              <Button variant="outline" size="sm" onClick={onAddPastFast}>
+                <Plus className="mr-1 h-4 w-4" />
+                {t('fasting.addPastFast', 'Add past fast')}
+              </Button>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="p-0">
           <div className="divide-y divide-border">
@@ -96,7 +124,12 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                   const isConvertible = shouldConvertCustomMeasurement(
                     measurement.custom_categories.measurement_type
                   );
-                  if (isConvertible) {
+                  if (isRawSeriesCategory(measurement.custom_categories)) {
+                    // Only a row of a data series saved by hand reaches this
+                    // list (useCheckInLogic), kept so it can be deleted; it is
+                    // summarised, never printed.
+                    displayString = rawSeriesSummary(t, measurement.value);
+                  } else if (isConvertible) {
                     const isWeight =
                       measurement.custom_categories.measurement_type === 'kg' ||
                       measurement.custom_categories.measurement_type ===
@@ -125,20 +158,33 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                     displayString = `${val} ${unit}`.trim();
                   }
                 } else if (measurement.type === 'standard') {
-                  if (measurement.display_name === 'Weight') {
+                  const field = measurement.standardField;
+                  if (
+                    field === 'weight' ||
+                    field === 'muscle_mass_kg' ||
+                    field === 'bone_mass_kg'
+                  ) {
                     displayString = formatWeight(
                       Number(measurement.value),
                       defaultWeightUnit
                     );
                   } else if (
-                    ['Neck', 'Waist', 'Hips', 'Height'].includes(
-                      measurement.display_name
-                    )
+                    field === 'neck' ||
+                    field === 'waist' ||
+                    field === 'hips' ||
+                    field === 'height'
                   ) {
                     displayString = formatHeight(
                       Number(measurement.value),
                       defaultMeasurementUnit
                     );
+                  } else if (field === 'bmr') {
+                    const energy = convertEnergy(
+                      Number(measurement.value),
+                      'kcal',
+                      energyUnit
+                    );
+                    displayString = `${Number(energy.toFixed(measurementDecimalPlaces))} ${energyUnit}`;
                   } else {
                     const unit =
                       measurement.display_unit === 'N/A'
@@ -198,12 +244,27 @@ export const RecentActivity: React.FC<RecentActivityProps> = ({
                             : measurementName}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {formatTime(measurement.entry_timestamp)} &middot;{' '}
-                          {formatDateInUserTimezone(
-                            measurement.entry_timestamp,
-                            'MMM d'
+                          {isDayOnlyMeasurement(measurement) ? (
+                            formatDateInUserTimezone(
+                              measurement.entry_date,
+                              'MMM d'
+                            )
+                          ) : (
+                            <>
+                              {formatTime(measurement.entry_timestamp)} &middot;{' '}
+                              {formatDateInUserTimezone(
+                                measurement.entry_date,
+                                'MMM d'
+                              )}
+                            </>
                           )}
                         </p>
+                        {measurement.type === 'fasting' &&
+                          outcomeLabel(measurement.originalFast?.outcome) && (
+                            <p className="text-xs text-muted-foreground">
+                              {outcomeLabel(measurement.originalFast?.outcome)}
+                            </p>
+                          )}
                       </div>
                     </div>
                     <div className="font-semibold tabular-nums text-right">

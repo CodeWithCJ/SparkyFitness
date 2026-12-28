@@ -1308,3 +1308,26 @@ describe('CalorieTargetBreakdown calorie cycling', () => {
     expect(screen.queryByTestId('calorie-cycling-step')).toBeNull();
   });
 });
+
+describe('CalorieTargetBreakdown breastfeeding (#1929)', () => {
+  it('shows the extra and adds it to the final target', () => {
+    render(
+      <CalorieTargetBreakdown
+        {...defaultProps}
+        defaultOpen
+        breastfeeding={{
+          status: 'added',
+          calculatedKcal: 500,
+          addedKcal: 500,
+          source: 'calculated',
+          stage: 'months0to6',
+        }}
+      />
+    );
+    const step = screen.getByTestId('breastfeeding-step');
+    expect(step).toHaveTextContent('+500 kcal');
+    expect(screen.getByTestId('breakdown-step-goal')).toHaveTextContent(
+      `${Math.round(defaultProps.previewResult.finalTarget + 500)} kcal`
+    );
+  });
+});

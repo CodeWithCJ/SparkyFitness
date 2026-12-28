@@ -20,6 +20,13 @@ let mockLocationState: {
   ownerId?: string;
 } | null = null;
 
+jest.mock('@/hooks/Exercises/useWorkoutCoaching', () => ({
+  useWorkoutCoachingSettings: () => ({ data: undefined }),
+  fetchWorkoutCoachingSettings: () =>
+    Promise.resolve({ adaptive_suggestions: true }),
+  fetchWorkoutCoachingSignals: () =>
+    Promise.resolve({ adaptive_suggestions: true, signals: [] }),
+}));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
@@ -43,13 +50,20 @@ jest.mock('react-router-dom', () => ({
 }));
 
 let mockActiveUserId = 'user-1';
+// The load pass reads the plate inventory for a barbell's empty bar; the
+// standard set stands in for it here.
+jest.mock('@/hooks/PlateInventory/usePlateInventory', () => ({
+  useLoadPlateInventory: () => async () => null,
+}));
+
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: mockActiveUserId }),
 }));
 
+let mockWeightUnit: 'kg' | 'lbs' | 'st_lbs' = 'kg';
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
-    weightUnit: 'kg',
+    weightUnit: mockWeightUnit,
     timezone: 'UTC',
     timeFormat: 'HH:mm',
   }),
@@ -92,6 +106,7 @@ describe('WorkoutPlaybackPage', () => {
     mockCreatePresetSession.mockReset();
     window.localStorage.clear();
     mockActiveUserId = 'user-1';
+    mockWeightUnit = 'kg';
     mockLocationState = { returnTo: '/?date=2026-04-27' };
   });
 
@@ -446,5 +461,43 @@ describe('WorkoutPlaybackPage', () => {
     );
 
     expect(screen.getByLabelText('Pause')).toBeInTheDocument();
+  });
+
+  it('displays live workout volume in lbs when weight preference is lbs', () => {
+    mockWeightUnit = 'lbs';
+    const lbsPreset = {
+      ...presetFixture,
+      exercises: [
+        {
+          exercise_id: 'exercise-1',
+          exercise_name: 'Bench Press',
+          sets: [{ set_number: 1, reps: 5, weight: 61.23, rest_time: 90 }],
+        },
+      ],
+    } as unknown as WorkoutPreset;
+    const draft = createWorkoutPlaybackDraftFromPreset(lbsPreset, '2026-04-27');
+    if (draft.exercises[0]?.sets[0]) {
+      draft.exercises[0].sets[0].completed = true;
+    }
+    mockLocationState = { returnTo: '/?date=2026-04-27', draft };
+
+    render(<WorkoutPlaybackPage />);
+
+    expect(screen.getByText('675')).toBeInTheDocument();
+  });
+
+  it('displays live workout volume in kg when weight preference is kg', () => {
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      presetFixture,
+      '2026-04-27'
+    );
+    if (draft.exercises[0]?.sets[0]) {
+      draft.exercises[0].sets[0].completed = true;
+    }
+    mockLocationState = { returnTo: '/?date=2026-04-27', draft };
+
+    render(<WorkoutPlaybackPage />);
+
+    expect(screen.getByText('640')).toBeInTheDocument();
   });
 });

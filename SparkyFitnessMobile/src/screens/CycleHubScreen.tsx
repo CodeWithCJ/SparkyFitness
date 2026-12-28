@@ -6,15 +6,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDiscreetMode } from '../hooks/useDiscreetMode';
 import { useCycleMode } from '../hooks/useCycleMode';
 import { useCycleSettings } from '../hooks/useCycleSettings';
+import { useCycleSwitch } from '../hooks/useMobileFeatures';
 import { useCycleHistory } from '../hooks/useCycleHistory';
 import { useCycleLogsRange } from '../hooks/useCycleLogs';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
 
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import SegmentedControl from '../components/SegmentedControl';
 import StatusView from '../components/StatusView';
+import FeatureOffView from '../components/FeatureOffView';
 import CycleCalendarGrid from '../components/wellness/CycleCalendarGrid';
 import CycleHistoryList from '../components/wellness/CycleHistoryList';
 import CycleInsightsView from '../components/wellness/CycleInsightsView';
@@ -33,25 +34,23 @@ type CycleHubScreenProps = RootStackScreenProps<'CycleHub'>;
 const CycleHubScreen: React.FC<CycleHubScreenProps> = ({ navigation }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
 
-  const {
-    mode,
-    enabled,
-    isLoading: isModeLoading,
-    onboardedAt,
-  } = useCycleMode();
+  const { mode, isLoading: isModeLoading } = useCycleMode();
   const { settings, isLoading: isSettingsLoading } = useCycleSettings();
   const { discreetMode } = useDiscreetMode();
+  const cycle = useCycleSwitch();
 
-  // Redirect to Onboarding if not enabled or not onboarded
+  // Never set up, or its setup was reset: run the setup. Once it was set up,
+  // a hub turned off in Settings → Features offers to turn it back on as it
+  // was instead, so the setup never asks again and overwrites the settings;
+  // a failed load offers Retry, never the setup.
+  const isSetUp = !!cycle.settings?.onboarded_at;
+  const needsSetup = cycle.state === 'ready' && !isSetUp;
+  const isOff = cycle.state === 'ready' && isSetUp && !cycle.on;
+  const showsHub = cycle.state === 'ready' && isSetUp && cycle.on;
   useEffect(() => {
-    if (!isModeLoading) {
-      if (!enabled || !onboardedAt) {
-        navigation.replace('CycleOnboarding');
-      }
-    }
-  }, [isModeLoading, enabled, onboardedAt, navigation]);
+    if (needsSetup) navigation.replace('CycleOnboarding');
+  }, [needsSetup, navigation]);
 
   // Anchor date for predictions, alerts, and the header log action
   const [selectedDate] = useState(getTodayDate);
@@ -144,26 +143,71 @@ const CycleHubScreen: React.FC<CycleHubScreenProps> = ({ navigation }) => {
     title: hubTitle,
     nativeTitle: hubTitle,
     left: { kind: 'back' },
-    right: {
-      kind: 'icon',
-      ionicon: 'add-outline',
-      sfSymbol: 'plus',
-      role: 'primary',
-      accessibilityLabel: t('cycleHub.logEntry', { defaultValue: 'Log Entry' }),
-      onPress: () =>
-        navigation.navigate('CycleLogModal', { date: selectedDate }),
-    },
+    right: showsHub
+      ? {
+          kind: 'icon',
+          ionicon: 'add-outline',
+          sfSymbol: 'plus',
+          role: 'primary',
+          accessibilityLabel: t('cycleHub.logEntry', {
+            defaultValue: 'Log Entry',
+          }),
+          onPress: () =>
+            navigation.navigate('CycleLogModal', { date: selectedDate }),
+        }
+      : undefined,
   });
 
-  if (isLoading || !settings) {
+  if (cycle.state === 'loadFailed' || isOff) {
+    return (
+      <View className="flex-1 bg-background">
+        {header}
+        {isOff ? (
+          <FeatureOffView
+            title={
+              discreetMode
+                ? t('cycleHub.off.discreetTitle', {
+                    defaultValue: 'Wellness is turned off',
+                  })
+                : t('cycleHub.off.title', {
+                    defaultValue: 'Cycle tracking is turned off',
+                  })
+            }
+            description={t('cycleHub.off.description', {
+              defaultValue:
+                'Your history is kept. Turn it back on to see it here again.',
+            })}
+            turnOnLabel={t('cycleHub.off.turnOn', { defaultValue: 'Turn on' })}
+            openFeaturesLabel={t('cycleHub.off.openFeatures', {
+              defaultValue: 'Open Features',
+            })}
+            turnOnDisabled={cycle.isPending}
+            onTurnOn={() => cycle.setOn(true)}
+            onOpenFeatures={() => navigation.navigate('FeatureSettings')}
+          />
+        ) : (
+          <StatusView
+            icon="alert-circle"
+            iconTone="muted"
+            title={t('cycleHub.loadFailed', {
+              defaultValue: 'Could not load your settings.',
+            })}
+            action={{
+              label: t('common.retry', { defaultValue: 'Retry' }),
+              onPress: cycle.reload,
+            }}
+          />
+        )}
+      </View>
+    );
+  }
+
+  if (!showsHub || isLoading || !settings) {
     return <StatusView loading className="bg-background" />;
   }
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       {/* Header Bar with Segmented Control */}

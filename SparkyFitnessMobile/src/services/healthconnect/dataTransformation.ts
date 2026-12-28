@@ -11,7 +11,13 @@ import {
   HEALTH_CONNECT_SOURCE,
 } from '../../types/healthRecords';
 import { toLocalDateString } from '../../utils/dateUtils';
-import type { MindfulnessSessionType } from '@workspace/shared';
+import { BODY_CLIENT_RECORD_PREFIX } from '../shared/bodyWriteback';
+import { VO2_CLIENT_RECORD_PREFIX } from '../shared/vo2Writeback';
+import {
+  instantToDayWithOffset,
+  isDayString,
+  type MindfulnessSessionType,
+} from '@workspace/shared';
 import {
   BLOOD_GLUCOSE_MG_DL_PER_MMOL_L,
   createBloodPressureTransformer,
@@ -61,6 +67,29 @@ export const isOwnWrittenExerciseRecord = (rec: unknown): boolean => {
   return typeof id === 'string' && id.startsWith(EXERCISE_CLIENT_RECORD_PREFIX);
 };
 
+/**
+ * True for a record body measurement write-back (#2465) wrote, by its client
+ * record id. The read side skips these: the value came from the check-in. Matched
+ * by id rather than this app's package, as the dev seed tool writes body records too.
+ */
+export const isOwnWrittenBodyRecord = (rec: unknown): boolean => {
+  const id = (rec as { metadata?: { clientRecordId?: unknown } } | null)
+    ?.metadata?.clientRecordId;
+  return typeof id === 'string' && id.startsWith(BODY_CLIENT_RECORD_PREFIX);
+};
+
+/**
+ * True for a record estimated VO2 max write-back wrote, by its client record id.
+ * The read side skips these: the value is a model estimate, never a device
+ * reading, and would otherwise return as one. Matched by id rather than this
+ * app's package, as the dev seed tool writes records from the same package.
+ */
+export const isOwnWrittenVo2Record = (rec: unknown): boolean => {
+  const id = (rec as { metadata?: { clientRecordId?: unknown } } | null)
+    ?.metadata?.clientRecordId;
+  return typeof id === 'string' && id.startsWith(VO2_CLIENT_RECORD_PREFIX);
+};
+
 let ownPackageName: string | null = null;
 export const getOwnPackageName = (): string | null => ownPackageName;
 export const setOwnPackageName = (pkg: string | null): void => {
@@ -99,7 +128,7 @@ const extractDate = (
 
 /**
  * Extract UTC offset from Health Connect zone offset fields.
- * Most Health Connect records carry startZoneOffset/endZoneOffset as { totalSeconds: number }.
+ * Instantaneous records use zoneOffset. Intervals carry startZoneOffset/endZoneOffset.
  * Defaults to startZoneOffset; direct transformers (e.g., SleepSession) can override
  * to use endZoneOffset for wake-based day derivation.
  */
@@ -107,6 +136,16 @@ export const extractTimezoneMetadata = (
   rec: Record<string, unknown>,
   preferEnd = false
 ): RecordTimezoneMetadata => {
+  const instantOffset = (
+    rec.zoneOffset as { totalSeconds?: number } | undefined
+  )?.totalSeconds;
+  if (
+    rec.time &&
+    typeof instantOffset === 'number' &&
+    Number.isFinite(instantOffset)
+  ) {
+    return { record_utc_offset_minutes: Math.round(instantOffset / 60) };
+  }
   const preferred = preferEnd ? 'endZoneOffset' : 'startZoneOffset';
   const fallback = preferEnd ? 'startZoneOffset' : 'endZoneOffset';
 
@@ -247,18 +286,6 @@ const VALUE_TRANSFORMERS: Record<string, ValueTransformer> = {
 
   ElevationGained: (rec) => {
     const value = extractNestedValue(rec, 'elevation', 'inMeters');
-    const date = getDateString(rec.startTime);
-    return value !== null && date ? { value, date } : null;
-  },
-
-  Power: (rec) => {
-    const value = extractNestedValue(rec, 'power', 'inWatts');
-    const date = getDateString(rec.startTime);
-    return value !== null && date ? { value, date } : null;
-  },
-
-  Speed: (rec) => {
-    const value = extractNestedValue(rec, 'speed', 'inMetersPerSecond');
     const date = getDateString(rec.startTime);
     return value !== null && date ? { value, date } : null;
   },
@@ -514,7 +541,7 @@ export const mapHealthConnectSleepStage = (
     case 1:
       return 'awake';
     case 2:
-      return 'light'; // SLEEPING (generic) → light
+      return 'asleep'; // SLEEPING: asleep, stage unspecified (#4126)
     case 3:
       return 'awake'; // OUT_OF_BED → awake
     case 4:
@@ -611,7 +638,53 @@ const extractEnergyKcal = (
   return kcal != null && kcal > 0 ? tidyNumber(kcal) : undefined;
 };
 
+const createSeriesOrFlatTransformer =
+  (field: string, nestedUnitKey: string): DirectTransformer =>
+  (rec, _record, metricConfig, output) => {
+    const { unit, type } = metricConfig;
+    const tz = extractTimezoneMetadata(rec);
+    const samples = rec.samples as
+      (Record<string, unknown> & { time?: string })[] | undefined;
+
+    if (Array.isArray(samples)) {
+      for (const sample of samples) {
+        if (!sample || typeof sample !== 'object') continue;
+        const value = extractNestedValue(sample, field, nestedUnitKey);
+        if (value === null || !Number.isFinite(value)) continue;
+        const date = getDateString(sample.time ?? rec.startTime);
+        if (!date) continue;
+        output.push({
+          value: parseFloat(value.toFixed(2)),
+          type,
+          date,
+          unit,
+          source: HEALTH_CONNECT_SOURCE,
+          ...(sample.time ? { timestamp: sample.time } : {}),
+          ...tz,
+        });
+      }
+      return;
+    }
+
+    // Backward-compatible fallback for flat fixtures passing rec[field] directly.
+    const value = extractNestedValue(rec, field, nestedUnitKey);
+    const date = getDateString(rec.startTime);
+    if (value !== null && Number.isFinite(value) && date) {
+      output.push({
+        value: parseFloat(value.toFixed(2)),
+        type,
+        date,
+        unit,
+        source: HEALTH_CONNECT_SOURCE,
+        ...tz,
+      });
+    }
+  };
+
 const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
+  Power: createSeriesOrFlatTransformer('power', 'inWatts'),
+
+  Speed: createSeriesOrFlatTransformer('speed', 'inMetersPerSecond'),
   Nutrition: (rec, _record, _metricConfig, output) => {
     if (!rec.startTime) return;
     if (isOwnRecord(rec)) return; // don't re-import nutrition Sparky wrote
@@ -740,6 +813,7 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     let lightSeconds = 0;
     let remSeconds = 0;
     let awakeSeconds = 0;
+    let unstagedSeconds = 0;
     let hasRecognizedStages = false;
     const stageEvents: AggregatedSleepSession['stage_events'] = [];
 
@@ -776,12 +850,15 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
           case 'awake':
             awakeSeconds += stageDuration;
             break;
+          case 'asleep':
+            unstagedSeconds += stageDuration;
+            break;
         }
       }
     }
 
     const timeAsleep = hasRecognizedStages
-      ? deepSeconds + lightSeconds + remSeconds
+      ? deepSeconds + lightSeconds + remSeconds + unstagedSeconds
       : durationInSeconds;
 
     const sleepSession: AggregatedSleepSession = {
@@ -796,9 +873,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       stage_events: stageEvents,
       sleep_score: 0,
       deep_sleep_seconds: deepSeconds,
-      light_sleep_seconds: hasRecognizedStages
-        ? lightSeconds
-        : durationInSeconds,
+      // A session without stages says nothing about light sleep (#4126); the
+      // server stores it as one unstaged "asleep" stage.
+      light_sleep_seconds: lightSeconds,
       rem_sleep_seconds: remSeconds,
       awake_sleep_seconds: awakeSeconds,
       ...extractTimezoneMetadata(rec, true),
@@ -861,12 +938,17 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     }
 
     // Exercise entries store distance in kilometers, but Health Connect
-    // returns aggregate session distance in meters.
-    let distanceKm = 0;
-    const distanceObj = rec.distance as Record<string, number> | undefined;
-    if (distanceObj?.inMeters != null && !isNaN(distanceObj.inMeters)) {
-      distanceKm = distanceObj.inMeters / 1000;
-    }
+    // returns aggregate session distance in meters. Omit `distance` when
+    // absent instead of sending `0`: on a cached or background re-sync where
+    // route consent cannot be prompted and no HC Distance record exists,
+    // sending `distance: 0` would overwrite a previously stored GPS-derived
+    // distance on the server, while omitting it preserves the existing value.
+    const distanceObj = rec.distance as Record<string, unknown> | undefined;
+    const distanceMeters =
+      typeof distanceObj?.inMeters === 'number' &&
+      Number.isFinite(distanceObj.inMeters)
+        ? distanceObj.inMeters
+        : undefined;
 
     const metadata = rec.metadata as { id?: string } | undefined;
 
@@ -882,7 +964,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       activityType: activityTypeName,
       title: title,
       caloriesBurned: parseFloat(caloriesBurned.toFixed(2)),
-      distance: parseFloat(distanceKm.toFixed(2)),
+      ...(distanceMeters !== undefined
+        ? { distance: parseFloat((distanceMeters / 1000).toFixed(2)) }
+        : {}),
       ...(typeof rec.steps === 'number' &&
       Number.isFinite(rec.steps) &&
       rec.steps > 0
@@ -1047,6 +1131,54 @@ VALUE_TRANSFORMERS['TotalCaloriesBurned'] = createCalorieTransformer(
   'total_calories',
   'TotalCalories'
 );
+
+// The server trusts a supplied day even when a timestamp accompanies it.
+// Use the measurement's own offset for that day, keeping the existing device
+// day when no offset was recorded. Writeback must match this same day.
+export const bodyReadingTime = (rec: Record<string, unknown>) => {
+  const timestamp = rec.time ?? rec.startTime ?? rec.timestamp;
+  if (
+    typeof timestamp !== 'string' ||
+    isDayString(timestamp) ||
+    !Number.isFinite(Date.parse(timestamp))
+  ) {
+    return null;
+  }
+  const offset = extractTimezoneMetadata(rec).record_utc_offset_minutes;
+  return {
+    timestamp,
+    date:
+      offset == null
+        ? toLocalDateString(timestamp)
+        : instantToDayWithOffset(timestamp, offset),
+  };
+};
+
+for (const type of [
+  'Weight',
+  'BodyFat',
+  'Height',
+  'BoneMass',
+  'BodyWaterMass',
+  'LeanBodyMass',
+  'BasalMetabolicRate',
+]) {
+  const base = VALUE_TRANSFORMERS[type];
+  VALUE_TRANSFORMERS[type] = (rec, metricConfig, index) => {
+    if (isOwnWrittenBodyRecord(rec)) return null;
+    const result = base(rec, metricConfig, index);
+    if (!result) return null;
+    const reading = bodyReadingTime(rec);
+    return reading ? { ...result, ...reading } : result;
+  };
+}
+
+// VO2 max write-back's own records are never imported (see isOwnWrittenVo2Record).
+{
+  const base = VALUE_TRANSFORMERS['Vo2Max'];
+  VALUE_TRANSFORMERS['Vo2Max'] = (rec, metricConfig, index) =>
+    isOwnWrittenVo2Record(rec) ? null : base(rec, metricConfig, index);
+}
 
 // ============================================================================
 // Skip Types - qualitative records that should be skipped

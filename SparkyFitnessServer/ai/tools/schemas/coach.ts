@@ -1,12 +1,26 @@
 import { z } from 'zod';
-import { optionalDateSchema } from './common.js';
+import {
+  MAX_TOOL_DATE_RANGE_DAYS,
+  optionalDateSchema,
+  toolDateRangeError,
+} from './common.js';
 
 export const GetHealthSummarySchema = z
   .object({
     start_date: optionalDateSchema,
     end_date: optionalDateSchema,
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) =>
+      !value.start_date ||
+      !value.end_date ||
+      toolDateRangeError(value.start_date, value.end_date) === null,
+    {
+      message: `Date range too large (maximum ${MAX_TOOL_DATE_RANGE_DAYS} days).`,
+      path: ['end_date'],
+    }
+  );
 
 export const DaysRangeSchema = z
   .object({

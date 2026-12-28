@@ -7,6 +7,7 @@ import Toast from 'react-native-toast-message';
 import FoodFormScreen from '../../src/screens/FoodFormScreen';
 import type { FoodFormProps } from '../../src/components/FoodForm';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import { useMealTypes, usePreferences } from '../../src/hooks';
 import { useSaveFood } from '../../src/hooks/useSaveFood';
 import { useAddFoodEntry } from '../../src/hooks/useAddFoodEntry';
@@ -20,6 +21,7 @@ import { consumePendingActionTagSelection } from '../../src/services/actionTagSe
 import { consumePendingContainerLinkSelection } from '../../src/services/waterContainerLinkSelection';
 import {
   createFoodVariant,
+  fetchFoodHealthScore,
   fetchFoodVariants,
   saveFood,
   updateFood,
@@ -27,6 +29,7 @@ import {
   deleteFoodVariant,
   updateFoodEntriesSnapshot,
 } from '../../src/services/api/foodsApi';
+import type { FoodHealthScore } from '@workspace/shared';
 import { createFoodEntry } from '../../src/services/api/foodEntriesApi';
 import type { FoodEntry } from '../../src/types/foodEntries';
 import type { FoodItem, FoodVariantDetail } from '../../src/types/foods';
@@ -44,6 +47,7 @@ const mockNavigation = {
   setOptions: jest.fn(),
   goBack: jest.fn(),
   navigate: jest.fn(),
+  replace: jest.fn(),
   dispatch: jest.fn(),
   addListener: jest.fn(() => jest.fn()),
 } as any;
@@ -64,6 +68,19 @@ jest.mock('../../src/hooks', () => ({
   useMealTypes: jest.fn(),
   usePreferences: jest.fn(),
 }));
+
+// The account's "share new foods publicly" default (#2435).
+let mockShareFoodsPublic = false;
+jest.mock('../../src/hooks/useFoodLoggingPreferences', () => ({
+  useFoodLoggingPreferences: () => ({
+    quantityMode: 'current',
+    shareFoodsPublic: mockShareFoodsPublic,
+    shareExercisesPublic: false,
+  }),
+}));
+afterEach(() => {
+  mockShareFoodsPublic = false;
+});
 
 jest.mock('../../src/hooks/useSaveFood', () => ({
   useSaveFood: jest.fn(),
@@ -93,15 +110,34 @@ jest.mock('../../src/services/mealPlanSelection', () => ({
 // The edit path writes through foodsApi directly (not a hook), so without this
 // the save hits the real client, throws for lack of a server config, and never
 // reaches the post-save prompt.
-jest.mock('../../src/services/api/foodsApi', () => ({
-  createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
-  deleteFoodVariant: jest.fn(() => Promise.resolve()),
-  updateFoodVariant: jest.fn(() => Promise.resolve({})),
-  updateFood: jest.fn(() => Promise.resolve({})),
-  updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
-  fetchFoodVariants: jest.fn(() => Promise.resolve([])),
-  saveFood: jest.fn(),
-}));
+jest.mock('../../src/services/api/foodsApi', () => {
+  const updateFood = jest.fn(() => Promise.resolve({}));
+  return {
+    createFoodVariant: jest.fn(() => Promise.resolve({ id: 'variant-new' })),
+    deleteFoodVariant: jest.fn(() => Promise.resolve()),
+    updateFoodVariant: jest.fn(() => Promise.resolve({})),
+    updateFood,
+    // The real function is tested in foodsApi.test.ts; this one applies an explicit share
+    // choice through this file's updateFood mock.
+    applyExplicitSharing: jest.fn(async (saved: any, shared?: boolean) => {
+      if (
+        shared === undefined ||
+        typeof saved.shared_with_public !== 'boolean' ||
+        saved.shared_with_public === shared
+      ) {
+        return saved;
+      }
+      const updated: any = await (updateFood as any)(saved.id, {
+        shared_with_public: shared,
+      });
+      return { ...saved, ...updated, default_variant: saved.default_variant };
+    }),
+    updateFoodEntriesSnapshot: jest.fn(() => Promise.resolve()),
+    fetchFoodVariants: jest.fn(() => Promise.resolve([])),
+    fetchFoodHealthScore: jest.fn(() => Promise.resolve(undefined)),
+    saveFood: jest.fn(),
+  };
+});
 
 jest.mock('../../src/services/api/foodEntriesApi', () => ({
   createFoodEntry: jest.fn(),
@@ -123,6 +159,39 @@ jest.mock('../../src/components/Icon', () => {
   return {
     __esModule: true,
     default: ({ name }: any) => <View testID={`icon-${name}`} />,
+  };
+});
+
+jest.mock('../../src/components/ActionSheet', () => {
+  const React = require('react');
+  const { View, Text, Pressable } = require('react-native');
+  return {
+    __esModule: true,
+    default: React.forwardRef(({ title, items }: any, ref: any) => {
+      const [open, setOpen] = React.useState(false);
+      React.useImperativeHandle(ref, () => ({
+        present: () => setOpen(true),
+        dismiss: () => setOpen(false),
+      }));
+      if (!open) return null;
+      return (
+        <View>
+          <Text>{title}</Text>
+          {items.map((item: any) => (
+            <Pressable
+              key={item.key}
+              testID={`action-sheet-${item.key}`}
+              onPress={() => {
+                setOpen(false);
+                item.onPress();
+              }}
+            >
+              <Text>{item.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      );
+    }),
   };
 });
 
@@ -300,12 +369,11 @@ function answerSyncPrompt(choice: 'keep' | 'update' = 'keep') {
         list.find((b) => b.text === text)?.onPress?.();
 
       if (title === 'Update past entries?') {
-        press(choice === 'update' ? 'Update' : "Don't Update");
+        press(choice === 'update' ? 'Yes' : 'No');
         return;
       }
-      if (title === 'Save nutrition' || title === 'Zapisz wartości odżywcze') {
-        press('Zaktualizuj istniejący');
-        press('Update existing');
+      if (title === i18n.t('foodFormPersistence.saveNutritionTitle')) {
+        press(i18n.t('foodFormPersistence.updateExisting'));
         return;
       }
       // Anything else: take the first non-cancel action so the flow proceeds.
@@ -419,6 +487,7 @@ describe('FoodFormScreen', () => {
       caffeineMg: '',
       waterMl: '',
       alcoholG: '',
+      addedSugars: '',
     };
     const state: {
       food: FoodItem | null;
@@ -577,6 +646,7 @@ describe('FoodFormScreen', () => {
       iron: '',
       vitaminA: '',
       vitaminC: '',
+      addedSugars: '',
     };
     mockUnitSelectionResult = {
       kind: 'draft',
@@ -759,6 +829,7 @@ describe('FoodFormScreen', () => {
         caffeineMg: '',
         waterMl: '',
         alcoholG: '',
+        addedSugars: '',
       };
       const reference: FoodVariantDetail = {
         id: 'grams',
@@ -1135,6 +1206,7 @@ describe('FoodFormScreen', () => {
         caffeineMg: '',
         waterMl: '',
         alcoholG: '',
+        addedSugars: '',
       };
       mockUseAddFoodEntry.mockImplementation(
         jest.requireActual<typeof import('../../src/hooks/useAddFoodEntry')>(
@@ -1443,6 +1515,45 @@ describe('FoodFormScreen', () => {
     }
   );
 
+  it('switches custom nutrients when a logged serving and its library version share an ID', async () => {
+    const current = {
+      id: 'variant-1',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 120,
+      protein: 10,
+      carbs: 8,
+      fat: 4,
+      custom_nutrients: { Zinc: 0 },
+    };
+    const logged = {
+      ...current,
+      isLoggedSnapshot: true as const,
+      custom_nutrients: { Zinc: 'trace' },
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      foodId: current.food_id,
+      variantId: current.id,
+      initialValues: { ...mockSubmittedFoodFormData },
+      customNutrients: logged.custom_nutrients,
+      availableUnitVariants: [logged, current],
+      selectedUnitSelection: { kind: 'existing', variant: logged },
+    });
+    for (const variant of [current, logged]) {
+      mockUnitSelectionResult = { kind: 'existing', variant };
+      await act(async () => {
+        fireEvent.press(screen.getByText('Select Converted Unit'));
+      });
+      expect(mockFoodForm).toHaveBeenLastCalledWith(
+        expect.objectContaining({ customNutrients: variant.custom_nutrients })
+      );
+    }
+  });
+
   it.each(['edit-food', 'adjust-entry-nutrition'] as const)(
     'clears custom nutrients when a converted unit comes from a variant without them (%s)',
     async (mode) => {
@@ -1507,6 +1618,154 @@ describe('FoodFormScreen', () => {
     }
   );
 
+  it.each([
+    ['', '', 1, 2],
+    ['0', '0.5', 0, 0.5],
+    ['0.25', '', 0.25, 2],
+  ] as const)(
+    'uses the saved serving for missing fats on a new equivalent (poly %s, mono %s)',
+    async (poly, mono, expectedPoly, expectedMono) => {
+      const stored = {
+        id: 'grams',
+        food_id: 'food-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 200,
+        protein: 10,
+        carbs: 20,
+        fat: 5,
+        polyunsaturated_fat: 1,
+        monounsaturated_fat: 2,
+      };
+      const logged = {
+        ...stored,
+        isLoggedSnapshot: true as const,
+        polyunsaturated_fat: undefined,
+        monounsaturated_fat: undefined,
+      };
+      mockUseFoodVariants.mockReturnValue({
+        variants: [stored],
+        isLoading: false,
+        isError: false,
+      });
+      mockSubmittedFoodFormData = {
+        ...mockSubmittedFoodFormData,
+        polyunsaturatedFat: poly,
+        monounsaturatedFat: mono,
+      };
+      mockEquivalentDraft = [{ serving_size: 1, serving_unit: 'slice' }];
+      jest
+        .spyOn(Alert, 'alert')
+        .mockImplementation((title, _message, buttons) => {
+          const choice =
+            title === 'Save nutrition' ? 'Update saved serving' : 'No';
+          buttons?.find((button) => button.text === choice)?.onPress?.();
+        });
+      const screen = renderScreen({
+        mode: 'adjust-entry-nutrition',
+        foodId: 'food-1',
+        variantId: 'grams',
+        returnTo: 'FoodEntryAdd',
+        returnKey: 'FoodEntryAdd-key',
+        initialValues: { ...mockSubmittedFoodFormData },
+        customNutrients: null,
+        availableUnitVariants: [logged, stored],
+        selectedUnitSelection: { kind: 'existing', variant: logged },
+      });
+      fireEvent(
+        screen.getByLabelText('Save nutrition for future use'),
+        'valueChange',
+        true
+      );
+      fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+      expect(createFoodVariant).toHaveBeenCalledWith(
+        expect.objectContaining({
+          serving_unit: 'slice',
+          polyunsaturated_fat: expectedPoly,
+          monounsaturated_fat: expectedMono,
+        })
+      );
+      // Saving the equivalent must not fill in unknowns in the diary.
+      expect(navigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: {
+            params: expect.objectContaining({
+              adjustedValues: expect.objectContaining({
+                polyunsaturatedFat: poly,
+                monounsaturatedFat: mono,
+              }),
+            }),
+          },
+        })
+      );
+    }
+  );
+
+  it('saves the edited fat breakdown on the serving and its equivalent units', async () => {
+    const grams = {
+      id: 'grams',
+      food_id: 'food-1',
+      serving_size: 100,
+      serving_unit: 'g',
+      calories: 200,
+      protein: 10,
+      carbs: 20,
+      fat: 5,
+      polyunsaturated_fat: 1,
+      monounsaturated_fat: 2,
+    };
+    const slice = {
+      ...grams,
+      id: 'slice',
+      serving_size: 1,
+      serving_unit: 'slice',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [grams, slice],
+      isLoading: false,
+      isError: false,
+    });
+    const initialValues = {
+      ...mockSubmittedFoodFormData,
+      polyunsaturatedFat: '1',
+      monounsaturatedFat: '2',
+    };
+    mockSubmittedFoodFormData = {
+      ...initialValues,
+      polyunsaturatedFat: '0.5',
+      monounsaturatedFat: '1',
+    };
+    const screen = renderScreen({
+      mode: 'adjust-entry-nutrition',
+      foodId: 'food-1',
+      variantId: 'grams',
+      returnTo: 'FoodEntryAdd',
+      returnKey: 'FoodEntryAdd-key',
+      initialValues,
+      customNutrients: null,
+      availableUnitVariants: [grams, slice],
+      selectedUnitSelection: { kind: 'existing', variant: grams },
+    });
+    fireEvent(
+      screen.getByLabelText('Save nutrition for future use'),
+      'valueChange',
+      true
+    );
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    for (const id of ['grams', 'slice']) {
+      expect(updateFoodVariant).toHaveBeenCalledWith(
+        id,
+        expect.objectContaining({
+          polyunsaturated_fat: 0.5,
+          monounsaturated_fat: 1,
+        })
+      );
+    }
+  });
+
   it('updates equivalent units with the saved custom nutrients when overwriting in adjust mode', async () => {
     const grams: FoodVariantDetail = {
       id: 'grams',
@@ -1538,7 +1797,7 @@ describe('FoodFormScreen', () => {
           onPress?: () => void;
         }[];
         const label =
-          title === 'Save nutrition' ? 'Update existing' : "Don't Update";
+          title === 'Save nutrition' ? 'Update saved serving' : 'No';
         list.find((b) => b.text === label)?.onPress?.();
       });
     const screen = renderScreen({
@@ -1611,9 +1870,9 @@ describe('FoodFormScreen', () => {
         }[];
         const label =
           title === 'Save nutrition'
-            ? 'Save as new'
+            ? 'Add as new serving'
             : title === 'Update past entries?'
-              ? "Don't Update"
+              ? 'No'
               : undefined;
         (label
           ? list.find((b) => b.text === label)
@@ -1648,6 +1907,7 @@ describe('FoodFormScreen', () => {
     });
     fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
     fireEvent.press(screen.getByText('Save'));
+    fireEvent.press(await screen.findByText('Add as new serving'));
     await waitFor(() =>
       expect(mockToast.show).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2244,6 +2504,54 @@ describe('FoodFormScreen', () => {
     });
   });
 
+  it('asks for the recipe amount after saving a food for a recipe import ingredient', async () => {
+    mockSaveFoodAsync.mockResolvedValue({
+      id: 'saved-food-1',
+      name: 'Custom Flour',
+      brand: null,
+      is_custom: true,
+      default_variant: {
+        id: 'saved-variant-1',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 340,
+        protein: 10,
+        carbs: 72,
+        fat: 1,
+      },
+    });
+    const recipeImportTarget = {
+      draftKey: 'recipe-draft',
+      ingredientId: 'flour',
+      quantity: 500,
+      unit: 'g',
+    };
+
+    const screen = renderScreen({
+      mode: 'create-food',
+      pickerMode: 'meal-builder',
+      returnDepth: 2,
+      recipeImportTarget,
+    });
+
+    fireEvent.press(screen.getByText('Add Food'));
+
+    await waitFor(() =>
+      expect(navigation.replace).toHaveBeenCalledWith('FoodEntryAdd', {
+        item: expect.objectContaining({
+          id: 'saved-food-1',
+          source: 'local',
+          variantId: 'saved-variant-1',
+        }),
+        pickerMode: 'meal-builder',
+        recipeImportTarget,
+        returnDepth: 2,
+      })
+    );
+    expect(mockSetPendingMealIngredientSelection).not.toHaveBeenCalled();
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+  });
+
   it('saves a custom food and returns it to the meal-plan editor', async () => {
     mockSaveFoodAsync.mockResolvedValue({
       id: 'saved-food-1',
@@ -2366,6 +2674,7 @@ describe('FoodFormScreen', () => {
 
     await waitFor(() =>
       expect(consumePendingContainerLinkSelection()).toEqual({
+        kind: 'food',
         foodId: 'saved-food-1',
         variantId: 'saved-variant-1',
         foodName: 'Custom Meal Food',
@@ -2385,6 +2694,8 @@ describe('FoodFormScreen', () => {
 
     await waitFor(() => {
       expect(mockAddEntry).toHaveBeenCalledWith({
+        // No equivalent servings in this form, so the food may wait on the phone.
+        hasEquivalentServings: false,
         saveFoodPayload: expect.objectContaining({
           name: 'Custom Meal Food',
           brand: 'Brand Co',
@@ -2703,6 +3014,229 @@ describe('FoodFormScreen', () => {
     expect(screen.getByText('Scan with camera')).toBeTruthy();
   });
 
+  describe('sharing a new food (#2435)', () => {
+    const SHARE = 'Share this food publicly';
+
+    it.each([false, true])(
+      'starts the switch from the account default (%s) and saves it',
+      async (accountDefault) => {
+        mockShareFoodsPublic = accountDefault;
+        mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+        const screen = renderScreen({
+          mode: 'create-food',
+          pickerMode: 'library',
+        });
+        expect(screen.getByLabelText(SHARE).props.value).toBe(accountDefault);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => {
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ shared_with_public: accountDefault }),
+            undefined,
+            undefined,
+            true
+          );
+        });
+      }
+    );
+
+    it('lets the switch override the account default for this food', async () => {
+      mockShareFoodsPublic = true;
+      mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => {
+        expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+          expect.objectContaining({ shared_with_public: false }),
+          undefined,
+          undefined,
+          true
+        );
+      });
+    });
+
+    it('is offered while building a meal', () => {
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'meal-builder',
+      });
+      expect(screen.getByLabelText(SHARE)).toBeTruthy();
+    });
+
+    it('is offered only while a logged food is also saved, so a quick food stays private', () => {
+      mockShareFoodsPublic = true;
+      const screen = renderScreen({ mode: 'create-food' });
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+      fireEvent(
+        screen.getByLabelText('Save to Database'),
+        'valueChange',
+        false
+      );
+      expect(screen.queryByLabelText(SHARE)).toBeNull();
+      fireEvent(screen.getByLabelText('Save to Database'), 'valueChange', true);
+      expect(screen.getByLabelText(SHARE).props.value).toBe(true);
+    });
+
+    describe('when the server matches an existing food by barcode', () => {
+      // The server returned the food the person already had, with its own sharing.
+      const existing = (shared: boolean) => ({
+        id: 'lib-food-1',
+        name: 'Greek Yogurt',
+        shared_with_public: shared,
+        default_variant: { id: 'variant-1' },
+      });
+      const renderLibrary = () =>
+        renderScreen({ mode: 'create-food', pickerMode: 'library' });
+
+      it('applies a share choice the person made to that food', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(updateFood).toHaveBeenCalledWith('lib-food-1', {
+            shared_with_public: false,
+          })
+        );
+      });
+
+      it('leaves that food alone when the person did not touch the switch', async () => {
+        mockShareFoodsPublic = false;
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        const screen = renderLibrary();
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+
+      it('keeps such a food off the phone, since only the server can apply the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent.changeText(
+          screen.getByPlaceholderText('012345678905'),
+          '0123456789012'
+        );
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+            expect.objectContaining({ barcode: '0123456789012' }),
+            undefined,
+            undefined,
+            false
+          )
+        );
+      });
+
+      it('keeps the switch locked until the sharing request has settled', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        let finish!: (value: object) => void;
+        jest
+          .mocked(updateFood)
+          .mockImplementation(
+            () => new Promise((resolve) => (finish = resolve as never)) as never
+          );
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(updateFood).toHaveBeenCalled());
+        // The food is saved and the sharing request is in flight: still locked.
+        expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+        await act(async () => finish({}));
+        await waitFor(() =>
+          expect(screen.getByLabelText(SHARE).props.disabled).toBe(false)
+        );
+      });
+
+      it('refreshes cached search rows once the sharing request succeeded', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest
+          .mocked(updateFood)
+          .mockResolvedValue({ shared_with_public: false } as never);
+        const live = new QueryClient();
+        const spy = jest.spyOn(live, 'invalidateQueries');
+        mockLiveQueryClient = live;
+        try {
+          const screen = renderLibrary();
+          fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+          fireEvent.press(screen.getByText('Save'));
+          await waitFor(() =>
+            expect(spy).toHaveBeenCalledWith(
+              expect.objectContaining({ queryKey: ['foodSearch'] })
+            )
+          );
+        } finally {
+          mockLiveQueryClient = undefined;
+          live.clear();
+        }
+      });
+
+      it('tells the person when the sharing request fails and keeps the form', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(true));
+        jest.mocked(updateFood).mockRejectedValue(new Error('server down'));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() =>
+          expect(mockToast.show).toHaveBeenCalledWith(
+            expect.objectContaining({
+              type: 'error',
+              text1: 'Could not update sharing',
+            })
+          )
+        );
+        expect(navigation.dispatch).not.toHaveBeenCalled();
+        expect(screen.getByLabelText(SHARE)).toBeTruthy();
+      });
+
+      it('does nothing extra when the food already has the choice', async () => {
+        mockSaveFoodAsync.mockResolvedValue(existing(false));
+        const screen = renderLibrary();
+        fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+        fireEvent.press(screen.getByText('Save'));
+        await waitFor(() => expect(mockSaveFoodAsync).toHaveBeenCalled());
+        expect(updateFood).not.toHaveBeenCalled();
+      });
+    });
+
+    it('locks the switch while the food is being saved', () => {
+      mockUseSaveFood.mockReturnValue({
+        saveFood: jest.fn(),
+        saveFoodAsync: mockSaveFoodAsync,
+        isPending: true,
+        isSaved: false,
+      });
+      const screen = renderScreen({
+        mode: 'create-food',
+        pickerMode: 'library',
+      });
+      expect(screen.getByLabelText(SHARE).props.disabled).toBe(true);
+    });
+
+    it('sends a changed share choice when a saved food is retried', async () => {
+      const { screen } = renderFailedEntryRetry();
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', true);
+      fireEvent.press(screen.getByText('Add Food'));
+      await expectFailedEntry();
+      expect(jest.mocked(saveFood).mock.calls[0]![0]).toMatchObject({
+        shared_with_public: true,
+      });
+
+      fireEvent(screen.getByLabelText(SHARE), 'valueChange', false);
+      fireEvent.press(screen.getByText('Add Food'));
+      await waitFor(() => expect(navigation.dispatch).toHaveBeenCalled());
+      expect(saveFood).toHaveBeenCalledTimes(1);
+      expect(updateFood).toHaveBeenLastCalledWith(
+        'food-1',
+        { shared_with_public: false },
+        undefined
+      );
+    });
+  });
+
   it('saves a typed barcode with the new food in library mode', async () => {
     mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-1' });
 
@@ -2720,20 +3254,71 @@ describe('FoodFormScreen', () => {
     await waitFor(() => {
       // Second argument is the optional image payload — undefined when the
       // user added no photos, which keeps the request plain JSON.
+      // The last argument lets a plain food made for the library wait on the
+      // phone when the server cannot be reached.
       expect(mockSaveFoodAsync).toHaveBeenCalledWith(
         expect.objectContaining({ barcode: '0123456789012' }),
-        undefined
+        undefined,
+        undefined,
+        true
       );
     });
   });
 
-  it('blocks save and toasts when the barcode is not 8-14 digits', () => {
+  it('sends the chosen Nutri-Score category and the entered added sugars, never 0 for a blank', async () => {
+    mockSaveFoodAsync.mockResolvedValue({ id: 'lib-food-2' });
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      addedSugars: '4.5',
+      nutriScoreCategory: 'beverage',
+    };
+
+    const screen = renderScreen({
+      mode: 'create-food',
+      pickerMode: 'library',
+    });
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          added_sugars: 4.5,
+          nutri_score_category: 'beverage',
+        }),
+        undefined,
+        undefined,
+        true
+      );
+    });
+
+    mockSaveFoodAsync.mockClear();
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      addedSugars: '',
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+
+    await waitFor(() => {
+      expect(mockSaveFoodAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          added_sugars: null,
+          nutri_score_category: null,
+        }),
+        undefined,
+        undefined,
+        true
+      );
+    });
+  });
+
+  it('blocks save and toasts when the barcode is neither a product code nor a label code', () => {
     const screen = renderScreen({
       mode: 'create-food',
       pickerMode: 'library',
     });
 
-    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), '12345');
+    fireEvent.changeText(screen.getByPlaceholderText('012345678905'), 'A B');
     fireEvent.press(screen.getByText('Save'));
 
     expect(mockSaveFoodAsync).not.toHaveBeenCalled();
@@ -3173,6 +3758,7 @@ describe('FoodFormScreen', () => {
         caffeine_mg: 0,
         water_ml: 0,
         alcohol_g: 0,
+        added_sugars: null,
         glycemic_index: undefined,
         custom_nutrients: {},
         source: undefined,
@@ -3587,6 +4173,323 @@ describe('FoodFormScreen', () => {
     expect(mockCreateVariant).not.toHaveBeenCalled();
   });
 
+  it('sends the Nutri-Score category on edit only when it changed', async () => {
+    answerSyncPrompt('keep');
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as any);
+    const renderEdit = (initialCategory: '' | 'beverage') =>
+      renderScreen({
+        mode: 'edit-food',
+        item: {
+          id: 'food-1',
+          name: 'Tomato Soup',
+          brand: 'Brand Co',
+          servingSize: 250,
+          servingUnit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          source: 'local',
+          originalItem: {},
+        },
+        initialValues: { ...baseValues, nutriScoreCategory: initialCategory },
+        returnKey: 'FoodDetail-key',
+        foodId: 'food-1',
+        variantId: 'variant-1',
+      });
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(renderEdit('').getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalled());
+    expect(updateFood).toHaveBeenLastCalledWith(
+      'food-1',
+      expect.objectContaining({ nutri_score_category: 'beverage' }),
+      undefined
+    );
+
+    updateFood.mockClear();
+    navigation.goBack.mockClear();
+    fireEvent.press(renderEdit('beverage').getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(updateFood).not.toHaveBeenCalled();
+  });
+
+  describe('health score returned after an edit save', () => {
+    const shownBeforeSave: FoodHealthScore = {
+      nutri_score: { grade: 'b', score: null, source: 'provider' },
+      warnings: { brazil: [], chile: [], mexico: [] },
+    };
+    const heldByServer: FoodHealthScore = {
+      nutri_score: { grade: 'd', score: 12, source: 'computed' },
+      warnings: { brazil: ['sodium'], chile: [], mexico: [] },
+    };
+
+    it.each([
+      ['the server score', heldByServer, '90', heldByServer],
+      [
+        'the score shown before the save when the reload fails',
+        undefined,
+        '90',
+        shownBeforeSave,
+      ],
+      [
+        'no score when the reload fails after the default serving changed',
+        undefined,
+        '120',
+        null,
+      ],
+    ])('returns %s', async (_case, serverScore, savedCalories, expected) => {
+      answerSyncPrompt('keep');
+      jest.mocked(fetchFoodHealthScore).mockResolvedValue(serverScore);
+      mockUseFoodVariants.mockReturnValue({
+        variants: [
+          {
+            id: 'variant-1',
+            food_id: 'food-1',
+            serving_size: 250,
+            serving_unit: 'ml',
+            calories: 90,
+            protein: 2,
+            carbs: 12,
+            fat: 3,
+            is_default: true,
+          },
+        ],
+        isLoading: false,
+        isError: false,
+        refetch: jest.fn(),
+      });
+      const values = {
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: '250',
+        servingUnit: 'ml',
+        calories: '90',
+        protein: '2',
+        carbs: '12',
+        fat: '3',
+      };
+      mockSubmittedFoodFormData = {
+        ...mockSubmittedFoodFormData,
+        ...values,
+        caffeineMg: '',
+        waterMl: '',
+        alcoholG: '',
+        calories: savedCalories,
+      };
+
+      const screen = renderScreen({
+        mode: 'edit-food',
+        item: {
+          id: 'food-1',
+          name: 'Tomato Soup',
+          brand: 'Brand Co',
+          servingSize: 250,
+          servingUnit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          source: 'local',
+          originalItem: {},
+          healthScore: shownBeforeSave,
+        },
+        initialValues: values,
+        returnKey: 'FoodDetail-key',
+        foodId: 'food-1',
+        variantId: 'variant-1',
+      });
+      fireEvent.press(screen.getByText('Save'));
+      await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+
+      expect(navigation.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            params: expect.objectContaining({
+              updatedItem: expect.objectContaining({ healthScore: expected }),
+            }),
+          }),
+        })
+      );
+    });
+  });
+
+  it('resends a reverted Nutri-Score category after an edit save whose response failed', async () => {
+    answerSyncPrompt('keep');
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as any);
+    const screen = renderScreen({
+      mode: 'edit-food',
+      item: {
+        id: 'food-1',
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 90,
+        protein: 2,
+        carbs: 12,
+        fat: 3,
+        source: 'local',
+        originalItem: {},
+      },
+      initialValues: { ...baseValues, nutriScoreCategory: '' },
+      returnKey: 'FoodDetail-key',
+      foodId: 'food-1',
+      variantId: 'variant-1',
+    });
+
+    updateFood.mockRejectedValueOnce(new Error('offline'));
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalledTimes(1));
+    expect(navigation.goBack).not.toHaveBeenCalled();
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(updateFood).toHaveBeenCalledTimes(2));
+    expect(updateFood).toHaveBeenLastCalledWith(
+      'food-1',
+      expect.objectContaining({ nutri_score_category: null }),
+      undefined
+    );
+  });
+
+  it('does not resend a category from a save cancelled at the overwrite prompt', async () => {
+    const alertSpy = answerSyncPrompt('keep');
+    alertSpy.mockImplementationOnce((_title, _message, buttons) => {
+      (buttons ?? []).find((b) => b.style === 'cancel')?.onPress?.();
+    });
+    const baseValues = {
+      name: 'Tomato Soup',
+      brand: 'Brand Co',
+      servingSize: '250',
+      servingUnit: 'ml',
+      calories: '90',
+      protein: '2',
+      carbs: '12',
+      fat: '3',
+    };
+    mockUseFoodVariants.mockReturnValue({
+      variants: [
+        {
+          id: 'variant-1',
+          food_id: 'food-1',
+          serving_size: 250,
+          serving_unit: 'ml',
+          calories: 90,
+          protein: 2,
+          carbs: 12,
+          fat: 3,
+          is_default: true,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen({
+      mode: 'edit-food',
+      item: {
+        id: 'food-1',
+        name: 'Tomato Soup',
+        brand: 'Brand Co',
+        servingSize: 250,
+        servingUnit: 'ml',
+        calories: 90,
+        protein: 2,
+        carbs: 12,
+        fat: 3,
+        source: 'local',
+        originalItem: {},
+      },
+      initialValues: { ...baseValues, nutriScoreCategory: '' },
+      returnKey: 'FoodDetail-key',
+      foodId: 'food-1',
+      variantId: 'variant-1',
+    });
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      calories: '120',
+      nutriScoreCategory: 'beverage',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+
+    mockSubmittedFoodFormData = {
+      ...mockSubmittedFoodFormData,
+      ...baseValues,
+      nutriScoreCategory: '',
+    };
+    fireEvent.press(screen.getByText('Save'));
+    await waitFor(() => expect(navigation.goBack).toHaveBeenCalled());
+    expect(updateFood).not.toHaveBeenCalled();
+  });
+
   it('asks before touching past diary entries, and leaves them alone by default', async () => {
     // Diary entries hold a nutrition snapshot from when they were logged, so a
     // library edit must not silently rewrite history. Prompted on every save,
@@ -3795,6 +4698,23 @@ describe('FoodFormScreen', () => {
     };
   }
 
+  it('signals cancellation instead of returning the previous draft when keeping unsaved equivalents', async () => {
+    const screen = renderScreen(buildEquivalentEditParams(1));
+    fireEvent.press(screen.getByText('Apply Equivalent Fixture'));
+    fireEvent.press(screen.getByText('Select Converted Unit'));
+    const { unitSelector }: FoodFormProps = mockFoodForm.mock.lastCall?.[0];
+    expect(unitSelector?.selectedSelection?.kind).toBe('draft');
+
+    answerSyncPrompt().mockImplementationOnce((_title, _message, buttons) => {
+      buttons?.find((button) => button.style === 'cancel')?.onPress?.();
+    });
+    const result = await unitSelector?.onUnitSelectionChange?.({
+      kind: 'existing',
+      variant: unitSelector.variants[1],
+    });
+    expect(result).toBeNull();
+  });
+
   it.each([
     ['en', 0],
     ['en', 1],
@@ -3809,18 +4729,25 @@ describe('FoodFormScreen', () => {
     'uses the real EditFood save path for %s with %i changed equivalent rows',
     async (language, count) => {
       const normalizedLanguage = language as 'en' | 'pl';
-      const expected =
+      // Polish has three count forms; name the one each count must pick.
+      const pluralForm =
         normalizedLanguage === 'en'
-          ? count === 0
-            ? 'Saved'
-            : `Saved · ${count} equivalent ${count === 1 ? 'unit' : 'units'} updated`
-          : count === 0
-            ? 'Zapisano'
-            : count === 1
-              ? 'Zapisano · zaktualizowano 1 równoważną jednostkę'
-              : [2, 22].includes(count)
-                ? `Zapisano · zaktualizowano ${count} równoważne jednostki`
-                : `Zapisano · zaktualizowano ${count} równoważnych jednostek`;
+          ? count === 1
+            ? 'one'
+            : 'other'
+          : count === 1
+            ? 'one'
+            : [2, 22].includes(count)
+              ? 'few'
+              : 'many';
+      const expected =
+        count === 0
+          ? catalogText(normalizedLanguage, 'foodForm.saved')
+          : catalogText(
+              normalizedLanguage,
+              `foodForm.equivalentUnitsUpdated_${pluralForm}`,
+              { formattedCount: count }
+            );
       await act(async () => {
         await i18n.changeLanguage(normalizedLanguage);
       });
@@ -3833,6 +4760,9 @@ describe('FoodFormScreen', () => {
       await act(async () => {
         fireEvent.press(screen.getByText('Save'));
       });
+      if (count > 0) {
+        fireEvent.press(await screen.findByTestId('action-sheet-all'));
+      }
       await waitFor(() =>
         expect(mockToast.show).toHaveBeenCalledWith({
           type: 'success',

@@ -2,36 +2,25 @@ import { log } from '../config/logging.js';
 import externalProviderService from './externalProviderService.js';
 import preferenceService from './preferenceService.js';
 import {
-  searchOpenFoodFacts,
-  mapOpenFoodFactsProduct,
-} from '../integrations/openfoodfacts/openFoodFactsService.js';
-import {
-  searchUsdaFoods,
-  mapUsdaBarcodeProduct,
-} from '../integrations/usda/usdaService.js';
-import {
-  mapFatSecretSearchItem,
   mapFatSecretFood,
-  foodNutrientCache,
   getFatSecretAccessToken,
 } from '../integrations/fatsecret/fatsecretService.js';
-import { searchYazioFoods } from '../integrations/yazio/yazioService.js';
-import { searchSwissFoods } from '../integrations/swissfood/swissFoodService.js';
-import { searchCanadianNutrientFoods } from '../integrations/cnf/cnfService.js';
-import { searchLivsmedelsverketFoods } from '../integrations/livsmedelsverket/livsmedelsverketService.js';
-import { isPublicFoodProvider } from '@workspace/shared';
 import {
-  searchFatSecretFoods,
-  getFatSecretNutrients,
-  searchMealieFoods,
-  searchTandoorFoods,
-  searchNorishFoods,
-} from './foodIntegrationService.js';
+  isPublicFoodProvider,
+  normalizeSearchText,
+  type FoodProviderType,
+} from '@workspace/shared';
+import { getFatSecretNutrients } from './foodIntegrationService.js';
+import { enrichRows } from '../integrations/foodProviders/enrichRows.js';
 import {
   rankProviderMatches,
   PARTIAL_SERVING_DATA,
   type ProviderFoodItem,
 } from '../utils/foodRanking.js';
+import {
+  FOOD_PROVIDER_ADAPTERS,
+  type ProviderCallContext,
+} from '../integrations/foodProviders/index.js';
 
 import type { ProviderType } from '../constants/foodProviders.js';
 import type { OpenFoodFactsCredentialScope } from '../integrations/openfoodfacts/openFoodFactsAuth.js';
@@ -47,6 +36,7 @@ export interface ProviderCredentials {
   app_key?: string;
   base_url?: string;
   is_active?: boolean;
+  provider_options?: Record<string, unknown>;
 }
 
 export interface OpenFoodFactsProviderSelection {
@@ -98,6 +88,21 @@ export async function resolveProviderCredentials(
   providerId: string | undefined,
   providerType: ProviderType
 ): Promise<ProviderCredentials> {
+  if (providerType === 'custom') {
+    // The custom source is one global admin-owned provider. An explicit
+    // providerId must identify that active row; it can never select a
+    // personal or deactivated custom row.
+    const globalProvider =
+      await externalProviderService.assertActiveGlobalCustomProvider();
+    if (!providerId) return {};
+    if (!globalProvider || globalProvider.id !== providerId) {
+      throw Object.assign(new Error('Provider not found or is inactive'), {
+        status: 400,
+      });
+    }
+    return {};
+  }
+
   if (isPublicFoodProvider(providerType) && !providerId) {
     return {};
   }
@@ -142,6 +147,8 @@ export async function resolveProviderCredentials(
     app_id: details.app_id ?? undefined,
     app_key: details.app_key ?? undefined,
     base_url: details.base_url ?? undefined,
+    provider_options:
+      (details.provider_options as Record<string, unknown>) ?? undefined,
   };
 }
 
@@ -162,9 +169,10 @@ export interface ProviderSearchOptions {
   pageSize?: number;
   providerId?: string;
   autoScale?: boolean;
+  signal?: AbortSignal;
 }
 
-const EMPTY_PAGINATION = (
+export const EMPTY_PAGINATION = (
   page: number,
   pageSize: number
 ): ProviderSearchPagination => ({
@@ -173,8 +181,6 @@ const EMPTY_PAGINATION = (
   totalCount: 0,
   hasMore: false,
 });
-
-const ENRICH_SYNC_COUNT = 5;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type FatSecretSearchItem = Record<string, any>;
@@ -199,22 +205,18 @@ function applyDetailToItem(
   return item;
 }
 
-// Top ENRICH_SYNC_COUNT results are enriched with a real food.get.v4 call (parallel, all fire
-// at once) so their search-card calories match the edit form. Lower-ranked results fall back
-// to the in-memory cache if warm, otherwise stay as search-mapped. Failed detail fetches
-// log a warning and leave the item unchanged.
+// Every result is enriched with a real food.get.v4 call (a few at a time, cached
+// for 24 hours) so its search card shows the same servings and calories as the
+// edit form. A result whose call fails stays as search-mapped.
 export async function enrichFatSecretResults(
   items: FatSecretSearchItem[],
   appId: string | undefined,
   appKey: string | undefined
 ): Promise<FatSecretSearchItem[]> {
-  const top = items.slice(0, ENRICH_SYNC_COUNT);
-  const rest = items.slice(ENRICH_SYNC_COUNT);
-
   // Prefetch the access token once before firing parallel detail requests, so the
   // concurrent calls below hit the warm token cache instead of racing to fetch
   // their own token when the cache is cold or about to expire.
-  if (top.some((item) => item?.provider_external_id)) {
+  if (items.some((item) => item?.provider_external_id)) {
     try {
       await getFatSecretAccessToken(appId, appKey);
     } catch (err) {
@@ -222,51 +224,32 @@ export async function enrichFatSecretResults(
     }
   }
 
-  const enrichedTop = await Promise.all(
-    top.map(async (item) => {
+  const enriched = await enrichRows(
+    items,
+    async (item) => {
       if (!item?.provider_external_id) return item;
-      try {
-        const detail = await getFatSecretNutrients(
-          item.provider_external_id,
-          appId,
-          appKey
-        );
-        return applyDetailToItem(item, detail);
-      } catch (err) {
+      const detail = await getFatSecretNutrients(
+        item.provider_external_id,
+        appId,
+        appKey
+      );
+      return applyDetailToItem(item, detail);
+    },
+    (item, err) => {
+      if (err) {
         log(
           'warn',
           `FatSecret detail enrichment failed for ${item.provider_external_id}:`,
           err
         );
-        return item;
       }
-    })
-  );
-
-  const enrichedRest = rest.map((item) => {
-    if (!item?.provider_external_id) return item;
-    const cached = foodNutrientCache.get(item.provider_external_id);
-    if (
-      !cached ||
-      typeof cached.expiry !== 'number' ||
-      Date.now() >= cached.expiry
-    )
-      return item;
-    try {
-      return applyDetailToItem(item, cached.data);
-    } catch (err) {
-      log(
-        'warn',
-        `FatSecret cache enrichment failed for ${item.provider_external_id}:`,
-        err
-      );
       return item;
     }
-  });
+  );
 
   // An item left as search-mapped carries the summary serving, not the
   // detail record's default that a save will use.
-  return [...enrichedTop, ...enrichedRest].map((item, index) =>
+  return enriched.map((item, index) =>
     item === items[index] && item?.provider_external_id
       ? { ...item, [PARTIAL_SERVING_DATA]: true }
       : item
@@ -298,190 +281,36 @@ export async function searchProviderFoods(
   const userPrefs = await preferenceService.getUserPreferences(userId, userId);
   const language = userPrefs?.language || 'en';
 
-  let foods: unknown[] = [];
-  let pagination = EMPTY_PAGINATION(page, pageSize);
-
-  switch (providerType) {
-    case 'openfoodfacts': {
-      const offProvider = await resolveOpenFoodFactsProviderId(
-        credentialUserId,
-        providerId
-      );
-      const result = await searchOpenFoodFacts(
-        query,
-        page,
-        language,
-
-        offProvider ? credentialUserId : undefined,
-        offProvider?.id,
-        pageSize,
-        offProvider?.scope ?? 'personal'
-      );
-      const products = (result.products || []).filter(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (p: Record<string, any>) =>
-          p.product_name || p[`product_name_${language}`] || p.product_name_en
-      );
-      foods = products
-        .map((p: Record<string, unknown>) =>
-          mapOpenFoodFactsProduct(p, { autoScale, language })
-        )
-        .filter(Boolean);
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'usda': {
-      const result = await searchUsdaFoods(
-        query,
-        credentials.app_key,
-        page,
-        pageSize
-      );
-      const items = result.foods || [];
-      foods = items.map(mapUsdaBarcodeProduct).filter(Boolean);
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'fatsecret': {
-      const result = await searchFatSecretFoods(
-        query,
-        credentials.app_id,
-        credentials.app_key,
-        page
-      );
-      const rawFoods = result.foods?.food;
-      const items = Array.isArray(rawFoods)
-        ? rawFoods
-        : rawFoods
-          ? [rawFoods]
-          : [];
-      const mapped = items
-        .map(mapFatSecretSearchItem)
-        .filter(
-          (x): x is NonNullable<typeof x> => x !== null && x !== undefined
-        );
-      // Only the first few results get a detail call, so they must be the
-      // ones that will rank first.
-      foods = await enrichFatSecretResults(
-        rankProviderMatches(mapped as ProviderFoodItem[], query),
-        credentials.app_id,
-        credentials.app_key
-      );
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'mealie': {
-      const result = await searchMealieFoods(
-        query,
-        credentials.base_url,
-        credentials.app_key,
-
-        userId,
-        providerId,
-        page
-      );
-      foods = result.items || [];
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'tandoor': {
-      const results = await searchTandoorFoods(
-        query,
-        credentials.base_url,
-        credentials.app_key,
-
-        userId,
-        providerId
-      );
-      foods = results || [];
-      pagination = {
-        page: 1,
-        pageSize: foods.length,
-        totalCount: foods.length,
-        hasMore: false,
-      };
-      break;
-    }
-
-    case 'norish': {
-      const results = await searchNorishFoods(
-        query,
-        credentials.base_url,
-        credentials.app_key,
-
-        userId,
-        providerId
-      );
-      foods = results || [];
-      pagination = {
-        page: 1,
-        pageSize: foods.length,
-        totalCount: foods.length,
-        hasMore: false,
-      };
-      break;
-    }
-
-    case 'yazio': {
-      const result = await searchYazioFoods(query, {
-        username: credentials.app_id,
-        password: credentials.app_key,
-        baseUrl: credentials.base_url,
-        page,
-        pageSize,
-        language,
-      });
-      foods = result.foods || [];
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'swissfood': {
-      const result = await searchSwissFoods(
-        query,
-        page,
-        pageSize,
-        language,
-        credentials.base_url || undefined
-      );
-      foods = result.foods || [];
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'canadian-nutrient-file': {
-      const result = await searchCanadianNutrientFoods(
-        query,
-        page,
-        pageSize,
-        language,
-        credentials.base_url || undefined
-      );
-      foods = result.foods || [];
-      pagination = result.pagination;
-      break;
-    }
-
-    case 'livsmedelsverket': {
-      const result = await searchLivsmedelsverketFoods(
-        query,
-        page,
-        pageSize,
-        language,
-        credentials.base_url || undefined
-      );
-      foods = result.foods || [];
-      pagination = result.pagination;
-      break;
-    }
+  const adapter = FOOD_PROVIDER_ADAPTERS[providerType as FoodProviderType];
+  if (!adapter) {
+    throw Object.assign(
+      new Error(`Unsupported provider type: ${providerType}`),
+      {
+        status: 400,
+      }
+    );
   }
 
-  // All VALID_PROVIDER_TYPES are food providers, so this covers every case above.
-  const ranked = rankProviderMatches(foods as ProviderFoodItem[], query);
+  const ctx: ProviderCallContext = {
+    userId,
+    credentialUserId,
+    providerId,
+    credentials,
+    language,
+    autoScale,
+    signal: opts.signal,
+  };
 
-  return { foods: ranked, pagination };
+  let result = await adapter.search(ctx, query, page, pageSize);
+  const stripped = normalizeSearchText(query);
+  if (
+    (!result.foods || result.foods.length === 0) &&
+    stripped &&
+    stripped !== query.trim()
+  ) {
+    result = await adapter.search(ctx, stripped, page, pageSize);
+  }
+  const ranked = rankProviderMatches(result.foods as ProviderFoodItem[], query);
+
+  return { foods: ranked, pagination: result.pagination };
 }

@@ -247,6 +247,7 @@ function TrendBarChart<TPoint extends { day: string }>({
                   yScale={yScale}
                   goals={goalValues ?? []}
                   color={textMuted}
+                  stepAtDayStart
                 />
               </>
             )}

@@ -1,6 +1,6 @@
 ---
 title: Compare Metrics Tool
-description: Asks whether two tracked things go together, or whether something changed since a habit started, with the same statistics as the Compare report.
+description: Asks whether two tracked things go together, or whether something changed since a habit started or a medication changed, with the same statistics as the Compare report.
 ---
 
 # Compare Metrics Tool (`sparky_compare_metrics`)
@@ -30,11 +30,18 @@ The result is short Markdown text. It contains the question, the range, a one-li
     - `b` (metric key): The outcome.
     - `habit_start_date` (string, YYYY-MM-DD, optional): The day the habit started; before today and at most 730 days ago.
 
+### `since_medication`
+- **Description:** Has outcome B changed since a medication started, changed dose or stopped? The same before and since comparison as `since`. The day comes from the logged doses and schedules, as the marks on a custom report do: when the medication started, else its latest dose change. The answer lists every such day on record, and warns when the days compared include another change. It never says that the medication caused the change.
+- **Parameters:**
+    - `medication` (string): The medication's name or ID.
+    - `b` (metric key): The outcome, such as `systolic`.
+    - `habit_start_date` (string, YYYY-MM-DD, optional): The day to compare around; before today and at most 730 days ago.
+
 ### `list_metrics`
 - **Description:** Lists the metric keys with their group and unit, and notes the ones read over a rolling 7 days, offered by day only, or not for since questions.
 
 ## Metric keys
 
-`mood`, `energy`, `focus`, `timeAsleep`, `sleepScore`, `overnightHrv`, `restingHeartRate`, `bedtime`, `bedtimeConsistency`, `meditationMinutes`, `meditationSessions7d`, `meditated`, `calories`, `protein`, `carbs`, `fat`, `caffeine`, `alcohol`, `workoutMinutes`, `cardioMinutes`, `strengthVolume`, `trainingLoad`, `weightTrend`, `steps`.
+`mood`, `energy`, `focus`, `timeAsleep`, `sleepScore`, `overnightHrv`, `restingHeartRate`, `bedtime`, `bedtimeConsistency`, `meditationMinutes`, `meditationSessions7d`, `meditated`, `calories`, `protein`, `carbs`, `fat`, `caffeine`, `alcohol`, `workoutMinutes`, `cardioMinutes`, `strengthVolume`, `trainingLoad`, `systolic`, `diastolic`, `cuffPulse`, `weightTrend`, `steps`, `vo2Max`.
 
 The catalog lives in `shared/src/compare/metrics.ts`. The tool shows mood on the 1-10 scale the chat uses elsewhere, and bedtime as a clock time.

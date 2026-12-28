@@ -75,4 +75,25 @@ describe('WorkoutSessionBreakdown muscle-tab gating', () => {
     expect(musclesTab).toBeInTheDocument();
     expect(musclesTab).toHaveClass('text-primary');
   });
+
+  it('names the exercise and offers its muscles for an entry read by id, opening on the sets', () => {
+    renderWithClient(
+      <WorkoutSessionBreakdown
+        exerciseEntry={{
+          exercise_preset_entry_id: null,
+          exercise_name: '90/90 Hamstring',
+          primary_muscles: ['hamstrings'],
+          sets: [{ set_number: 1, reps: 5 }],
+        }}
+      />
+    );
+
+    expect(screen.getByText('90/90 Hamstring')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Primary Muscles/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Sets/i })).toHaveClass(
+      'text-primary'
+    );
+  });
 });

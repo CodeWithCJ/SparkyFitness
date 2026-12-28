@@ -9,6 +9,7 @@ vi.mock('../models/measurementRepository');
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
   getSystemClient: vi.fn(),
+  actorUserIdFor: () => 'actor-uuid-1',
 }));
 
 describe('Food Entry Linked Water Propagation (#2115)', () => {
@@ -189,7 +190,12 @@ describe('Food Entry Linked Water Propagation (#2115)', () => {
       // ...and the aggregate is rebuilt only once the cascade has fired.
       expect(
         measurementRepository.recomputeWaterAggregateForUser
-      ).toHaveBeenCalledWith(mockUserId, mockUserId, '2026-09-05', 'manual');
+      ).toHaveBeenCalledWith(
+        mockUserId,
+        'actor-uuid-1',
+        '2026-09-05',
+        'manual'
+      );
       const deleteOrder = (
         foodRepository.deleteFoodEntry as unknown as {
           mock: { invocationCallOrder: number[] };

@@ -12,6 +12,7 @@ export function useFoodResultNutrientConfig() {
     energyUnit,
     convertEnergy,
     getEnergyUnitString,
+    showNetCarbs,
   } = usePreferences();
   const platform = useIsMobile() ? 'mobile' : 'desktop';
   const { data: customNutrients } = useCustomNutrients();
@@ -42,5 +43,6 @@ export function useFoodResultNutrientConfig() {
     convertEnergy,
     getEnergyUnitString,
     customNutrients: customNutrients ?? [],
+    showNetCarbs,
   };
 }

@@ -269,7 +269,7 @@ const userRepository = {
 2. **Create a Pull Request** on GitHub with:
    - **Clear title**: Concise description of the change
    - **Detailed description**: What problem does this solve and how?
-   - **Screenshots**: For UI changes, include before/after screenshots
+   - **Validation proof**: For changes that affect web, mobile, server, MCP or chatbot behavior, include a screenshot or screen recording (before/after for UI changes). Test output does not count. If there is no visible change, tick **No user-visible change** and give a reason.
    - **Testing notes**: How to test the changes
    - **Breaking changes**: Note any breaking changes
    - **Related issues**: Reference any related issues (e.g., `Fixes #123`)
@@ -290,8 +290,8 @@ Brief description of changes and the problem they solve.
 - [ ] No console errors or warnings
 - [ ] Mobile responsiveness verified (for UI changes)
 
-## Screenshots (if applicable)
-Include screenshots for UI changes.
+## Validation Proof
+Attach a screenshot or recording for visible web, mobile, server, MCP or chatbot changes. Test output does not count. If there is no visible change, give a short reason.
 
 ## Additional Notes
 Any additional information or context about the changes.
@@ -300,15 +300,17 @@ Any additional information or context about the changes.
 ### Review Process
 
 1. **Automated Validation**: PR validation workflow checks that required checkboxes are checked
-   - Detects Frontend, Backend, Mobile, and UI changes automatically
+   - Detects Frontend, Backend, Mobile, and Shared changes automatically
    - Validates mandatory checkboxes based on change type
    - Posts validation results as a comment on your PR
+   - Review conversations are enforced by the repository ruleset; the workflow does not run when a review is added or a thread is resolved
    - **Important**: Do not remove checkboxes from the PR template - the validation will fail
-2. **Automated Tests**: CI tests run for changed components (Frontend, Backend, Mobile)
-3. **Code Review**: Address feedback from reviewers promptly
-4. **Testing**: Reviewers will test your changes
-5. **Approval**: Get approval from maintainers
-6. **Merge**: Maintainers will merge your PR
+2. **Inactive PR follow-up**: If required checklist items, failing CI, or open review conversations remain and the PR has no activity for 1 hour, a reminder tags you. After 24 hours of inactivity the PR is converted to draft. Fix the items, then click **Ready for review** to resubmit. The `PR Readiness #<number>` status shows when PR Checks, CI and review conversations are clear; draft PRs are skipped, and a PR converted to draft keeps its last status until it is marked ready again.
+3. **Automated Tests**: CI tests run for changed components (Frontend, Backend, Mobile)
+4. **Code Review**: Address feedback from reviewers promptly
+5. **Testing**: Reviewers will test your changes
+6. **Approval**: Get approval from maintainers
+7. **Merge**: Maintainers will merge your PR
 
 ### Automated PR Validation
 
@@ -316,9 +318,8 @@ Our PR validation workflow automatically checks your submission:
 
 **What it validates:**
 - ✅ Integrity & License checkbox (MANDATORY for all PRs)
-- ✅ Alignment checkbox (MANDATORY for new features)
 - ✅ Mobile "Tested on device or emulator" checkbox (MANDATORY for Mobile changes)
-- ✅ Validation proof: if ticked, screenshots or a recording must be attached
+- ✅ Validation proof (web, mobile, server, shared): a screenshot or recording is attached, or "No user-visible change" has a reason
 - ✅ AI assistance: pick exactly one option (helps maintainers choose review depth)
 - ✅ PR title starts with a type prefix such as `feat:` or `fix:`
 - ✅ Only one SQL migration file per PR
@@ -328,11 +329,12 @@ Our PR validation workflow automatically checks your submission:
 - ⚠️ Description completeness
 
 **How it works:**
-1. The workflow runs when you open or edit a PR
+1. The workflow runs when you open, reopen, edit, push to, mark ready for review, or convert the PR to draft
 2. It detects which parts of the codebase you changed
 3. It validates that appropriate checkboxes are checked
 4. It posts a comment with validation results and guidance
 5. The PR check will fail if required checkboxes are missing
+6. If required actions, failing CI, or open review conversations remain, the PR follow-up workflow tags the author after 1 hour of inactivity and converts the PR to draft after 24 hours. Fix the items and click **Ready for review** to resubmit. The PR Readiness status is red or yellow while these items remain and green when ready for review.
 
 **Common issues:**
 - **Don't remove checkboxes**: Keep all checkboxes in the PR template

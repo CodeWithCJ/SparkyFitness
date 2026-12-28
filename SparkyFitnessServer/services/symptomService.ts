@@ -3,6 +3,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import {
   instantToDay,
+  SYMPTOM_TREATMENTS_MAX,
   todayInZone,
   validateCustomFieldValues,
 } from '@workspace/shared';
@@ -57,6 +58,14 @@ export class SymptomConflictError extends Error {
 }
 
 const MAX_PHOTOS_PER_ENTRY = 10;
+
+function assertTreatmentBounds(treatments: unknown[] | null | undefined): void {
+  if (treatments && treatments.length > SYMPTOM_TREATMENTS_MAX) {
+    throw new ValidationError(
+      `An entry can have at most ${SYMPTOM_TREATMENTS_MAX} treatments`
+    );
+  }
+}
 const PG_FOREIGN_KEY_VIOLATION = '23503';
 const PG_CHECK_VIOLATION = '23514';
 
@@ -274,8 +283,18 @@ async function getEntry(userId: string, id: string) {
   return toEntryResponse(row);
 }
 
+/** A replayed create's stored entry, or null when it is new. */
+async function findReplayedEntry(userId: string, clientId: string) {
+  const row = await symptomRepository.findSymptomEntryByClientId(
+    userId,
+    clientId
+  );
+  return row ? toEntryResponse(row) : null;
+}
+
 async function createEntry(userId: string, body: CreateSymptomEntryBody) {
   const { treatments, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const anchor = fields.started_at ?? fields.logged_at ?? null;
@@ -328,6 +347,7 @@ async function updateEntry(
   // The source (manual / cycle) identifies where a row came from and is not
   // something an edit may change.
   const { treatments, source: _source, ...fields } = body;
+  assertTreatmentBounds(treatments);
   const tz = await loadUserTimezone(userId);
 
   const startedAt =
@@ -424,6 +444,7 @@ async function endEpisode(
     throw new SymptomConflictError('This episode has already ended');
   }
   assertEpisodeOrder(existing.started_at ?? existing.logged_at, body.ended_at);
+  assertTreatmentBounds(body.treatments);
   try {
     const row = await symptomRepository.endSymptomEpisode(
       userId,
@@ -600,6 +621,7 @@ const symptomService = {
   listEntries,
   listOngoing,
   getEntry,
+  findReplayedEntry,
   createEntry,
   updateEntry,
   endEpisode,

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { NotSearchable } from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -29,18 +30,53 @@ import {
   fetchAuthSettings,
   deletePasskey,
   LoginError,
+  setPendingProxyHeaders,
+  clearPendingProxyHeaders,
   type MobilePasskeyRecord,
 } from '../services/api/authService';
 import ReauthModal from '../components/ReauthModal';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
+  type ProxyHeader,
 } from '../services/storage';
 import { getAppLocale } from '../localization';
 
 import type { RootStackScreenProps } from '../types/navigation';
+import { useSideInsets } from '../hooks/useVerticalBar';
 
 type PasskeySettingsScreenProps = RootStackScreenProps<'PasskeySettings'>;
+
+async function loadPasskeyList(
+  url: string,
+  sessionToken: string,
+  handlers: {
+    proxyHeaders: Record<string, string>;
+    onLoginEnabled: (enabled: boolean) => void;
+    onList: (list: MobilePasskeyRecord[]) => void;
+    onError: (message: string) => void;
+    onSettled: () => void;
+  }
+) {
+  // Unknown settings leave adding available; the server still has the final say.
+  fetchAuthSettings(url, handlers.proxyHeaders)
+    .then((settings) =>
+      handlers.onLoginEnabled(settings.passkey?.enabled !== false)
+    )
+    .catch(() => handlers.onLoginEnabled(true));
+  try {
+    const list = await getPasskeys(url, sessionToken);
+    // Sort newest first
+    list.sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    handlers.onList(list);
+  } catch (err) {
+    handlers.onError(err instanceof Error ? err.message : String(err));
+  }
+  handlers.onSettled();
+}
 
 const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
   const { t } = useTranslation();
@@ -59,6 +95,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
           defaultValue: 'My Android Phone',
         });
   const insets = useSafeAreaInsets();
+  const side = useSideInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
@@ -80,70 +117,84 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
   const [reauthVisible, setReauthVisible] = useState(false);
   const pendingPasskeyName = useRef<string | null>(null);
 
-  const fetchList = React.useCallback(async () => {
+  const canFetchList =
+    !!activeConfig &&
+    activeConfig.authType === 'session' &&
+    !!activeConfig.sessionToken;
+
+  // A new account starts loading again; one that cannot list passkeys is done.
+  const [listedConfig, setListedConfig] = useState(activeConfig);
+  if (listedConfig !== activeConfig) {
+    setListedConfig(activeConfig);
+    setLoading(canFetchList);
+  } else if (!canFetchList && loading) {
+    setLoading(false);
+  }
+
+  const loadList = React.useCallback(async () => {
     if (
       !activeConfig ||
       activeConfig.authType !== 'session' ||
       !activeConfig.sessionToken
     ) {
+      return;
+    }
+    setPendingProxyHeaders(proxyHeadersToRecord(activeConfig.proxyHeaders));
+    try {
+      await loadPasskeyList(activeConfig.url, activeConfig.sessionToken, {
+        proxyHeaders: proxyHeadersToRecord(activeConfig.proxyHeaders),
+        onLoginEnabled: setPasskeyLoginEnabled,
+        onList: setPasskeys,
+        onError: (msg) =>
+          Toast.show({
+            type: 'error',
+            text1: t('common.error', { defaultValue: 'Error' }),
+            text2: t('passkeySettings.loadFailed', {
+              defaultValue: 'Failed to load passkeys: {{error}}',
+              error: msg,
+            }),
+          }),
+        onSettled: () => setLoading(false),
+      });
+    } finally {
+      clearPendingProxyHeaders();
+    }
+  }, [activeConfig, t]);
+
+  const fetchList = React.useCallback(async () => {
+    if (!canFetchList) {
       setLoading(false);
       return;
     }
     setLoading(true);
-    // Unknown settings leave adding available; the server still has the final say.
-    fetchAuthSettings(
-      activeConfig.url,
-      proxyHeadersToRecord(activeConfig.proxyHeaders)
-    )
-      .then((settings) =>
-        setPasskeyLoginEnabled(settings.passkey?.enabled !== false)
-      )
-      .catch(() => setPasskeyLoginEnabled(true));
-    try {
-      const list = await getPasskeys(
-        activeConfig.url,
-        activeConfig.sessionToken
-      );
-      // Sort newest first
-      list.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-      setPasskeys(list);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      Toast.show({
-        type: 'error',
-        text1: t('common.error', { defaultValue: 'Error' }),
-        text2: t('passkeySettings.loadFailed', {
-          defaultValue: 'Failed to load passkeys: {{error}}',
-          error: msg,
-        }),
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [activeConfig, t]);
+    await loadList();
+  }, [canFetchList, loadList]);
 
   useEffect(() => {
-    fetchList();
-  }, [fetchList]);
+    void loadList();
+  }, [loadList]);
 
   const registerPasskeyWithConfig = async (
     url: string,
     token: string,
-    name: string
+    name: string,
+    proxyHeaders: ProxyHeader[] | undefined
   ) => {
-    await addPasskey(url, token, name);
-    Toast.show({
-      type: 'success',
-      text1: t('common.success', { defaultValue: 'Success' }),
-      text2: t('passkeySettings.registered', {
-        defaultValue: 'Passkey registered successfully!',
-      }),
-    });
-    setNewPasskeyName('');
-    await fetchList();
+    setPendingProxyHeaders(proxyHeadersToRecord(proxyHeaders));
+    try {
+      await addPasskey(url, token, name);
+      Toast.show({
+        type: 'success',
+        text1: t('common.success', { defaultValue: 'Success' }),
+        text2: t('passkeySettings.registered', {
+          defaultValue: 'Passkey registered successfully!',
+        }),
+      });
+      setNewPasskeyName('');
+      await fetchList();
+    } finally {
+      clearPendingProxyHeaders();
+    }
   };
 
   const reportAddError = (err: unknown) => {
@@ -205,7 +256,8 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
       await registerPasskeyWithConfig(
         activeConfig.url,
         activeConfig.sessionToken,
-        name
+        name,
+        activeConfig.proxyHeaders
       );
     } catch (err) {
       // Adding a credential requires a fresh session; on a stale one the server
@@ -238,7 +290,12 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
           })
         );
       }
-      await registerPasskeyWithConfig(fresh.url, fresh.sessionToken, name);
+      await registerPasskeyWithConfig(
+        fresh.url,
+        fresh.sessionToken,
+        name,
+        fresh.proxyHeaders
+      );
     } catch (err) {
       reportAddError(err);
     } finally {
@@ -266,6 +323,9 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
           onPress: async () => {
             if (!activeConfig || !activeConfig.sessionToken) return;
             setActionLoading(true);
+            setPendingProxyHeaders(
+              proxyHeadersToRecord(activeConfig.proxyHeaders)
+            );
             try {
               await deletePasskey(
                 activeConfig.url,
@@ -292,6 +352,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                 })
               );
             } finally {
+              clearPendingProxyHeaders();
               setActionLoading(false);
             }
           },
@@ -308,10 +369,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
   const isSessionAuth = activeConfig && activeConfig.authType === 'session';
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
 
       <ScrollView
@@ -378,42 +436,48 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                 </Text>
               </View>
             ) : (
-              <SettingsRowGroup>
-                {passkeys.map((passkey) => (
-                  <SettingsRow
-                    key={passkey.id}
-                    icon="fingerprint"
-                    iconColor={accentPrimary}
-                    title={
-                      passkey.name ||
-                      t('passkeySettings.unnamed', {
-                        defaultValue: 'Unnamed Passkey',
-                      })
-                    }
-                    subtitle={t('passkeySettings.registeredOn', {
-                      defaultValue: 'Registered {{date}}',
-                      date: new Date(passkey.createdAt).toLocaleDateString(
-                        getAppLocale()
-                      ),
-                    })}
-                    rightAccessory={
-                      <TouchableOpacity
-                        onPress={() =>
-                          handleDeletePasskey(passkey.id, passkey.name)
-                        }
-                        disabled={actionLoading}
-                        accessibilityLabel={t(
-                          'passkeySettings.deleteAccessibility',
-                          { defaultValue: 'Delete passkey' }
-                        )}
-                        className="p-2"
-                      >
-                        <Icon name="remove-circle" size={20} color="#ef4444" />
-                      </TouchableOpacity>
-                    }
-                  />
-                ))}
-              </SettingsRowGroup>
+              <NotSearchable reason="your own passkeys">
+                <SettingsRowGroup>
+                  {passkeys.map((passkey) => (
+                    <SettingsRow
+                      key={passkey.id}
+                      icon="fingerprint"
+                      iconColor={accentPrimary}
+                      title={
+                        passkey.name ||
+                        t('passkeySettings.unnamed', {
+                          defaultValue: 'Unnamed Passkey',
+                        })
+                      }
+                      subtitle={t('passkeySettings.registeredOn', {
+                        defaultValue: 'Registered {{date}}',
+                        date: new Date(passkey.createdAt).toLocaleDateString(
+                          getAppLocale()
+                        ),
+                      })}
+                      rightAccessory={
+                        <TouchableOpacity
+                          onPress={() =>
+                            handleDeletePasskey(passkey.id, passkey.name)
+                          }
+                          disabled={actionLoading}
+                          accessibilityLabel={t(
+                            'passkeySettings.deleteAccessibility',
+                            { defaultValue: 'Delete passkey' }
+                          )}
+                          className="p-2"
+                        >
+                          <Icon
+                            name="remove-circle"
+                            size={20}
+                            color="#ef4444"
+                          />
+                        </TouchableOpacity>
+                      }
+                    />
+                  ))}
+                </SettingsRowGroup>
+              </NotSearchable>
             )}
 
             {passkeyLoginEnabled && (
@@ -456,6 +520,7 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
 
       {/* Name Passkey Modal */}
       <Modal
+        supportedOrientations={['portrait', 'landscape']}
         visible={modalVisible}
         transparent
         animationType="fade"
@@ -467,7 +532,11 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
         >
           <View
             className="flex-1 justify-center items-center p-6"
-            style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}
+            style={{
+              backgroundColor: 'rgba(0, 0, 0, 0.5)',
+              paddingLeft: 24 + side.left,
+              paddingRight: 24 + side.right,
+            }}
           >
             <View className="w-full max-w-90 rounded-2xl p-6 bg-surface shadow-sm border border-border-subtle">
               <Text className="text-[20px] font-bold text-center text-text-primary mb-4">
@@ -483,16 +552,18 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                 })}
               </Text>
 
-              <FormInput
-                placeholder={t('passkeySettings.namePlaceholder', {
-                  defaultValue: 'e.g. {{example}}',
-                  example: passkeyNameExample,
-                })}
-                value={newPasskeyName}
-                onChangeText={setNewPasskeyName}
-                autoCapitalize="sentences"
-                autoFocus
-              />
+              <NotSearchable reason="your own passkeys">
+                <FormInput
+                  placeholder={t('passkeySettings.namePlaceholder', {
+                    defaultValue: 'e.g. {{example}}',
+                    example: passkeyNameExample,
+                  })}
+                  value={newPasskeyName}
+                  onChangeText={setNewPasskeyName}
+                  autoCapitalize="sentences"
+                  autoFocus
+                />
+              </NotSearchable>
 
               <View className="flex-row gap-3 mt-5">
                 <Button
@@ -506,7 +577,6 @@ const PasskeySettingsScreen: React.FC<PasskeySettingsScreenProps> = () => {
                   variant="primary"
                   onPress={handleAddPasskey}
                   className="flex-1 py-2.5"
-                  style={{ backgroundColor: accentPrimary }}
                 >
                   {t('common.continue', { defaultValue: 'Continue' })}
                 </Button>

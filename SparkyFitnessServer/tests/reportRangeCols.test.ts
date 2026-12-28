@@ -88,6 +88,7 @@ describe('getDailyNutritionTotalsRange select list', () => {
             : field
       ),
       'legacy_ambiguous_entry_count',
+      'food_entry_count',
     ];
     expect(aliases).toEqual(expected);
     expect(new Set(aliases).size).toBe(aliases.length);

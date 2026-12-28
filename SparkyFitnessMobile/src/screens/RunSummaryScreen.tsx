@@ -23,7 +23,6 @@ import {
   setExerciseEntryStrideLength,
 } from '../services/api/exerciseApi';
 import { addLog } from '../services/LogService';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import {
   rateProgramWorkout,
   setProgramPosition,
@@ -59,6 +58,7 @@ import { correctTreadmillDistance } from '../utils/treadmillCorrection';
 import { formatTreadmillPercent } from '../utils/treadmillCorrectionFormat';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import StretchNowButton from '../components/StretchNowButton';
 
 type Props = RootStackScreenProps<'RunSummary'>;
 
@@ -73,7 +73,6 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const summary = route.params;
   const miles = summary.distanceUnit === 'miles';
   const unitMeters = miles ? METERS_PER_MILE : METERS_PER_KM;
@@ -314,10 +313,7 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
   const fastestLabel = t('recordActivity.fastest', { defaultValue: 'Fastest' });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <ScrollView
         className="flex-1 bg-background"
@@ -477,6 +473,20 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
                 {t('runSummary.saveDistance', { defaultValue: 'Update' })}
               </Button>
             </View>
+          </View>
+        ) : null}
+
+        {summary.waitingToUpload ? (
+          <View
+            testID="run-summary-waiting"
+            className="bg-surface rounded-xl p-4 mb-4"
+          >
+            <Text className="text-text-secondary text-sm">
+              {t('runSummary.waitingToUpload', {
+                defaultValue:
+                  'Saved on this phone. Personal records and the rest of the analysis appear once it uploads.',
+              })}
+            </Text>
           </View>
         ) : null}
 
@@ -690,6 +700,10 @@ const RunSummaryScreen: React.FC<Props> = ({ navigation, route }) => {
               />
             )}
           </View>
+        ) : null}
+
+        {summary.activity === 'run' ? (
+          <StretchNowButton navigation={navigation} />
         ) : null}
 
         <Button onPress={done}>

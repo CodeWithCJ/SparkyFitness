@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { serverVersionQueryKey } from '../../src/hooks/queryKeys';
 import { File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 
@@ -296,6 +297,20 @@ describe('diagnosticReportService', () => {
 
   // ---- sanitizeQueryKey ----
   describe('sanitizeQueryKey', () => {
+    it('redacts the private server address and saved configuration ID', () => {
+      const key = serverVersionQueryKey(
+        'server-a',
+        'https://private.example/home',
+        '1.0.0'
+      );
+      expect(sanitizeQueryKey(key)).toEqual([
+        'serverVersion',
+        '[REDACTED]',
+        '[REDACTED]',
+        '[REDACTED]',
+      ]);
+    });
+
     it('redacts foodSearch search terms', () => {
       const key = ['foodSearch', 'chicken breast'] as const;
       const sanitized = sanitizeQueryKey(key);

@@ -1,6 +1,9 @@
+import { HttpApiError } from '@/api/api';
 import {
   linkFitbitAccount,
   linkOuraAccount,
+  linkHuaweiAccount,
+  linkDexcomAccount,
   linkGoogleHealthAccount,
   linkPolarFlowAccount,
   linkCorosAccount,
@@ -14,7 +17,11 @@ import {
   setIntervalsNutritionPush,
   removeIntervalsPushedData,
   IntervalsRemoveResult,
+  syncZeppBridgeData,
+  testZeppBridge,
+  ZeppBridgeSyncResult,
   loginGarmin,
+  connectGarminPersonalApi,
   GarminLoginPayload,
 } from '@/api/Integrations/integrations';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,8 +38,14 @@ import {
   handleDisconnectFitbit,
   handleManualSyncFitbit,
   handleConnectOura,
+  handleConnectHuawei,
   handleDisconnectOura,
+  handleDisconnectHuawei,
   handleManualSyncOura,
+  handleManualSyncHuawei,
+  handleConnectDexcom,
+  handleDisconnectDexcom,
+  handleManualSyncDexcom,
   handleConnectPolar,
   handleDisconnectPolar,
   handleManualSyncPolar,
@@ -47,6 +60,7 @@ import {
   handleManualSyncStrava,
   handleDisconnectLiftosaur,
   handleDisconnectIntervals,
+  handleDisconnectZeppBridge,
   fetchGarminStatus,
   GarminMfaPayload,
   resumeGarminLogin,
@@ -94,6 +108,53 @@ export const useLinkOuraMutation = () => {
       successMessage: t(
         'integrations.ouraLinkSuccess',
         'Oura account successfully linked!'
+      ),
+    },
+  });
+};
+
+export const useLinkHuaweiMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkHuaweiAccount,
+    onSuccess: invalidate,
+    meta: {
+      errorMessage: t(
+        'integrations.huaweiLinkError',
+        'Failed to link Huawei Health account.'
+      ),
+      successMessage: t(
+        'integrations.huaweiLinkSuccess',
+        'Huawei Health account successfully linked!'
+      ),
+    },
+  });
+};
+
+/**
+ * True when the Dexcom callback was refused because an earlier callback already
+ * claimed its state, not because the link was cancelled meanwhile. Pages route
+ * on this instead of importing the API error class directly.
+ */
+export const isDexcomLinkAlreadyClaimedError = (error: unknown): boolean =>
+  error instanceof HttpApiError && error.code === 'DEXCOM_LINK_REPEATED';
+
+export const useLinkDexcomMutation = () => {
+  const { t } = useTranslation();
+  const invalidate = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: linkDexcomAccount,
+    onSuccess: invalidate,
+    meta: {
+      // DexcomCallback toasts real failures itself and stays quiet on a
+      // repeated callback, whose link an earlier one already claimed.
+      silentError: true,
+      successMessage: t(
+        'integrations.dexcomLinkSuccess',
+        'Dexcom account successfully linked!'
       ),
     },
   });
@@ -428,6 +489,103 @@ export const useDisconnectIntervalsMutation = () => {
     },
   });
 };
+interface SyncZeppBridgeVariables {
+  providerId?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+export const useSyncZeppBridgeMutation = () => {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const invalidateDiary = useDiaryInvalidation();
+
+  return useMutation({
+    mutationFn: ({ providerId, startDate, endDate }: SyncZeppBridgeVariables) =>
+      syncZeppBridgeData(providerId, startDate, endDate),
+    // A long sync is written span by span, so a later span can fail after the
+    // earlier ones were saved: refresh the data whether or not it finished.
+    onSettled: () => {
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+      invalidateDiary();
+    },
+    onSuccess: (data: ZeppBridgeSyncResult) => {
+      toast({
+        // Some records could not be saved; the next sync covering their day retries them.
+        variant:
+          data?.failed || data?.workoutDetailsFailed
+            ? 'destructive'
+            : 'default',
+        title: t(
+          'integrations.zeppbridgeSyncSuccessTitle',
+          'ZeppBridge synced successfully'
+        ),
+        description: t(
+          'integrations.zeppbridgeSyncDetails',
+          'Synced: {{sleepImported}} sleep sessions, {{workoutsImported}} workouts ({{workoutDetailsImported}} with route or heart rate), {{metricDays}} days of metrics ({{failed}} failed, {{workoutDetailsFailed}} workout details missing).',
+          {
+            sleepImported: data?.sleepImported ?? 0,
+            workoutsImported: data?.workoutsImported ?? 0,
+            workoutDetailsImported: data?.workoutDetailsImported ?? 0,
+            workoutDetailsFailed: data?.workoutDetailsFailed ?? 0,
+            metricDays: data?.metricDays ?? 0,
+            failed: data?.failed ?? 0,
+          }
+        ),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'integrations.zeppbridgeSyncError',
+        'ZeppBridge sync failed. Check the ZeppBridge URL and pull token in settings, and that the ZeppBridge server is running.'
+      ),
+    },
+  });
+};
+
+export const useTestZeppBridgeMutation = () => {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: (providerId?: string) => testZeppBridge(providerId),
+    onSuccess: (data) => {
+      toast({
+        title: t(
+          'integrations.zeppbridgeTestSuccessTitle',
+          'ZeppBridge connection works'
+        ),
+        description: t(
+          'integrations.zeppbridgeTestSuccessDetails',
+          'ZeppBridge {{version}} answered.',
+          { version: data.version ?? '' }
+        ),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'integrations.zeppbridgeTestError',
+        'Could not connect to ZeppBridge. Check the URL (include http://) and the pull token.'
+      ),
+    },
+  });
+};
+
+export const useDisconnectZeppBridgeMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (providerId?: string) => handleDisconnectZeppBridge(providerId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+  });
+};
 export const useLoginGarminMutation = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -435,6 +593,7 @@ export const useLoginGarminMutation = () => {
   return useMutation({
     mutationFn: (payload: GarminLoginPayload) => loginGarmin(payload),
     onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
       return queryClient.invalidateQueries({
         queryKey: externalProviderKeys.lists(),
       });
@@ -443,6 +602,31 @@ export const useLoginGarminMutation = () => {
       errorMessage: t(
         'integrations.garminLoginError',
         'Failed to connect to Garmin.'
+      ),
+      successMessage: t(
+        'integrations.garminLoginSuccess',
+        'Garmin connected successfully.'
+      ),
+    },
+  });
+};
+
+export const useConnectGarminPersonalApiMutation = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (apiKey: string) => connectGarminPersonalApi(apiKey),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      return queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+    meta: {
+      errorMessage: t(
+        'integrations.garminPersonalApiConnectError',
+        'Garmin did not accept this Personal API key.'
       ),
       successMessage: t(
         'integrations.garminLoginSuccess',
@@ -485,8 +669,15 @@ export const useManualSyncWithingsMutation = () => {
 };
 
 export const useDisconnectGarminMutation = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: handleDisconnectGarmin,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: garminKeys.status });
+      void queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
   });
 };
 
@@ -541,9 +732,27 @@ export const useConnectOuraMutation = () => {
   });
 };
 
+export const useConnectHuaweiMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectHuawei,
+  });
+};
+
 export const useDisconnectOuraMutation = () => {
   return useMutation({
     mutationFn: handleDisconnectOura,
+  });
+};
+
+export const useDisconnectHuaweiMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: handleDisconnectHuawei,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
   });
 };
 
@@ -555,6 +764,59 @@ export const useManualSyncOuraMutation = () => {
       handleManualSyncOura(startDate, endDate, mock),
     onSuccess: () => {
       invalidateSyncData();
+    },
+  });
+};
+
+export const useManualSyncHuaweiMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncHuawei(startDate, endDate, mock),
+    // A sync that failed part way may still have saved data.
+    onSettled: () => {
+      invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
+    },
+  });
+};
+
+export const useConnectDexcomMutation = () => {
+  return useMutation({
+    mutationFn: handleConnectDexcom,
+  });
+};
+
+export const useDisconnectDexcomMutation = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: handleDisconnectDexcom,
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      }),
+  });
+};
+
+export const useManualSyncDexcomMutation = () => {
+  const invalidateSyncData = useDiaryInvalidation();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ startDate, endDate, ...mock }: SyncVariables) =>
+      handleManualSyncDexcom(startDate, endDate, mock),
+    // A sync that failed part way may still have saved readings, and a refused
+    // token leaves the card needing Connect, so both refresh on any outcome.
+    onSettled: () => {
+      invalidateSyncData();
+      queryClient.invalidateQueries({
+        queryKey: externalProviderKeys.lists(),
+      });
     },
   });
 };
@@ -756,6 +1018,7 @@ export const useResumeGarminLoginMutation = () => {
   return useMutation({
     mutationFn: (payload: GarminMfaPayload) => resumeGarminLogin(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: garminKeys.status });
       queryClient.invalidateQueries({
         queryKey: externalProviderKeys.lists(),
       });

@@ -14,7 +14,8 @@ import {
 } from 'recharts';
 import { Activity } from 'lucide-react';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { parseISO } from 'date-fns';
+import { YearBoundaryLines } from '@/components/YearBoundaryLines';
+import { dateAxisPoints } from '@/utils/yearBoundaryLines';
 import { getSpO2Color, getSpO2Status } from '@/utils/reportUtil';
 import { useHealthMetricSamples } from '@/hooks/useGenericHealth';
 import IntradaySamplesChart from '@/components/Health/IntradaySamplesChart';
@@ -73,14 +74,6 @@ const SpO2Card = ({ data }: SpO2CardProps) => {
       minSpO2: lowestValues.length > 0 ? Math.min(...lowestValues) : null,
     };
   }, [validData]);
-
-  // Prepare chart data with formatted dates
-  const chartData = useMemo(() => {
-    return validData.map((d) => ({
-      ...d,
-      displayDate: formatDateInUserTimezone(parseISO(d.date), 'MMM dd'),
-    }));
-  }, [validData, formatDateInUserTimezone]);
 
   // Don't render if no SpO2 data
   if (validData.length === 0 || !stats) {
@@ -179,14 +172,21 @@ const SpO2Card = ({ data }: SpO2CardProps) => {
             minHeight={0}
             debounce={100}
           >
-            <BarChart data={chartData} barCategoryGap="20%">
+            <BarChart data={validData} barCategoryGap="20%">
               <CartesianGrid
                 strokeDasharray="3 3"
                 vertical={false}
                 stroke="hsl(var(--border))"
               />
+              <YearBoundaryLines
+                points={dateAxisPoints(validData.map((d) => d.date))}
+                mode="point"
+              />
               <XAxis
-                dataKey="displayDate"
+                dataKey="date"
+                tickFormatter={(date) =>
+                  formatDateInUserTimezone(date, 'MMM dd')
+                }
                 fontSize={10}
                 tickLine={false}
                 stroke="hsl(var(--muted-foreground))"
@@ -202,6 +202,9 @@ const SpO2Card = ({ data }: SpO2CardProps) => {
                 tickFormatter={(value) => `${value}%`}
               />
               <Tooltip
+                labelFormatter={(date) =>
+                  formatDateInUserTimezone(String(date), 'MMM dd, yyyy')
+                }
                 contentStyle={{
                   backgroundColor: 'hsl(var(--background))',
                   border: '1px solid hsl(var(--border))',
@@ -222,7 +225,7 @@ const SpO2Card = ({ data }: SpO2CardProps) => {
                 radius={[4, 4, 0, 0]}
                 isAnimationActive={false}
               >
-                {chartData.map((entry, index) => (
+                {validData.map((entry, index) => (
                   <Cell
                     key={`cell-${index}`}
                     fill={getSpO2Color(entry.average || 0)}

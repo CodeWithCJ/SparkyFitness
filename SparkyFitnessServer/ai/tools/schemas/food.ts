@@ -1,16 +1,25 @@
 import { z } from 'zod';
-import { NOTES_MAX_LENGTH } from '@workspace/shared';
+import {
+  MEAL_SERVING_UNITS,
+  NOTES_MAX_LENGTH,
+  barcodeValueSchema,
+} from '@workspace/shared';
+import { normalizePortionUnit } from '../../../utils/foodPortionResolver.js';
 import {
   dateSchema,
+  flagSchema,
+  toolDateRangeError,
+  goalNumber,
   optionalDateSchema,
   optionalEntryTimeSchema,
   uuidSchema,
   mealTypeEnum,
-  searchTypeEnum,
   foodProviderTypeEnum,
   entryTypeEnum,
   giIndexEnum,
   paginationSchema,
+  splitIdList,
+  withDayNote,
 } from './common.js';
 
 // Freeform markdown note on a food or meal template. Shared by the strict
@@ -18,12 +27,78 @@ import {
 // bound as the editors on web and mobile.
 const notesSchema = z.string().max(NOTES_MAX_LENGTH).optional();
 
+// Meal serving model (shared by create_meal and save_as_meal_template).
+const mealServingUnitSchema = z.preprocess((value) => {
+  if (typeof value !== 'string') return value;
+  const normalized = normalizePortionUnit(value);
+  return normalized === '' ? undefined : normalized;
+}, z.enum(MEAL_SERVING_UNITS).optional());
+
+const mealTotalServingsSchema = z.coerce
+  .number()
+  .finite()
+  .gt(0, 'total_servings must be greater than 0');
+
+const mealServingSizeSchema = z.coerce
+  .number()
+  .finite()
+  .gt(0, 'serving_size must be greater than 0');
+
+export const mealIngredientItemSchema = z
+  .object({
+    food_id: z
+      .string()
+      .optional()
+      .describe(
+        'Internal food UUID from sparky_search_foods (not an External ID)'
+      ),
+    food_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Exact food name in the database (alternative to food_id)'),
+    variant_id: z
+      .string()
+      .optional()
+      .describe('Optional serving variant UUID for this food'),
+    child_meal_id: z
+      .string()
+      .optional()
+      .describe(
+        'Optional UUID of an existing meal template to nest as an ingredient (alternative to food_id/food_name)'
+      ),
+    quantity: z.coerce
+      .number()
+      .finite()
+      .gt(0, 'Ingredient quantity must be greater than 0')
+      .describe('Amount of this ingredient for the WHOLE recipe batch'),
+    unit: z
+      .string()
+      .trim()
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        "Unit for quantity (e.g. 'g', 'ml', 'piece', 'serving'); defaults to 'serving'"
+      ),
+  })
+  .strict();
+
+export type MealIngredientInput = z.infer<typeof mealIngredientItemSchema>;
+
+// Mirrors presetExercisesInputSchema: accepts native JSON arrays or stringified
+// JSON arrays from smaller models, validated strictly inside the handler.
+const mealIngredientsInputSchema = z
+  .union([z.array(mealIngredientItemSchema), z.string()])
+  .describe(
+    'Ingredients for the WHOLE recipe batch as an array of objects (or JSON string): [{food_id?|food_name?|child_meal_id?, variant_id?, quantity, unit?}]'
+  );
+
 // Keep barcode as a string so leading zeroes survive. This matches the existing
 // barcode lookup contract rather than assuming a single barcode standard.
-const foodBarcodeSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{8,14}$/, 'Barcode must be 8-14 digits');
+const foodBarcodeSchema = barcodeValueSchema;
 
 // Mirrors the web/mobile "Quick Add" checkbox (foods.is_quick_food). Shared by
 // the strict create_food union member and the flat published input schema so
@@ -35,16 +110,59 @@ const quickFoodSchema = z
     'Quick Add: log this food to the diary without adding it to the user\'s reusable food list (hidden from food search, favorites, and recents). Set true ONLY when the user explicitly asks for it — "quick add", "don\'t save this to my foods", "just log it". Defaults to false. Requires meal_type_id (or meal_type) in the same call. It only skips saving a NEW food: on log_food, and on log_external_food when the food is already in the list, the existing food stays visible and the reply says Quick Add was not applied.'
   );
 
-const searchFoodSchema = z
+// Days of the profile's diary that food search counts as "recently logged".
+export const FOOD_USAGE_WINDOW_DAYS = 90;
+
+export const foodSearchSortSchema = z
+  .enum(['auto', 'relevance', 'most_used', 'recent', 'name'])
+  .optional()
+  .describe(
+    `Result order. auto (default): close name matches the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days first, most logged first, then the other matches. relevance: name match only. most_used / recent: by how often / how lately the user logged them. name: A-Z.`
+  );
+
+export const usedOnlySchema = flagSchema.describe(
+  `true returns only foods the user logged in the last ${FOOD_USAGE_WINDOW_DAYS} days.`
+);
+
+const usageDaysSchema = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(365)
+  .optional()
+  .describe(
+    `How many days back to count, ending today (1-365, default ${FOOD_USAGE_WINDOW_DAYS})`
+  );
+
+const listFrequentFoodsSchema = z
   .object({
-    action: z.literal('search_food'),
+    action: z.literal('list_frequent_foods'),
+    days: usageDaysSchema,
+    ...paginationSchema.shape,
+  })
+  .strict();
+
+const findDuplicateFoodsSchema = z
+  .object({
+    action: z.literal('find_duplicate_foods'),
     food_name: z
       .string()
       .min(1)
       .max(200)
-      .describe('Name or part of food name to search'),
-    search_type: searchTypeEnum.describe('Type of search: exact or broad'),
-    ...paginationSchema.shape,
+      .optional()
+      .describe(
+        "Only list groups where a food's name, or brand and name, contain this text (case, spaces and punctuation ignored)"
+      ),
+  })
+  .strict();
+
+const mergeFoodsSchema = z
+  .object({
+    action: z.literal('merge_foods'),
+    keep_food_id: uuidSchema.describe('UUID of the food to keep'),
+    remove_food_ids: z
+      .preprocess(splitIdList, z.array(uuidSchema).min(1).max(20))
+      .describe('UUIDs of the duplicates to fold into keep_food_id'),
   })
   .strict();
 
@@ -164,6 +282,13 @@ const logExternalFoodSchema = z
     is_quick_food: quickFoodSchema,
   })
   .strict();
+
+const estimateConfidenceSchema = z
+  .enum(['high', 'medium', 'low'])
+  .optional()
+  .describe(
+    'Set only when the values are an estimate the user asked for (a home-made, restaurant or mixed meal): how sure the estimate is. The food is then saved as an AI estimate and the app labels it so. Leave out for label or source values.'
+  );
 
 const createFoodSchema = z
   .object({
@@ -297,6 +422,9 @@ const createFoodSchema = z
       .describe(
         'Alcohol / pure ethanol (g) per serving_size. Include only when supported by the source; omit when unknown.'
       ),
+    added_sugars: goalNumber().describe(
+      'Added sugars (g) per serving_size, a part of sugar. Include only when the source states it; omit when unknown, never 0 for unknown.'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -309,12 +437,35 @@ const createFoodSchema = z
       .describe(
         'Glycemic Index classification. Include only when supported by the source; omit when unknown.'
       ),
+    serving_size: z.coerce
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        'Serving size the nutrients are for; needs serving_unit. If only serving_unit is given, it is 1 for count units and 100 otherwise. Without either serving field, quantity is the serving.'
+      ),
+    serving_unit: z
+      .string()
+      .min(1)
+      .max(50)
+      .optional()
+      .describe(
+        'Serving unit the nutrients are for. A leading count such as "4 pieces" is split into serving_size 4. Without serving_unit, unit is the serving unit.'
+      ),
     quantity: z.coerce
       .number()
       .min(0)
       .optional()
-      .describe('Default serving size value'),
-    unit: z.string().max(50).optional().describe('Default serving size unit'),
+      .describe(
+        'Amount logged when meal_type_id or meal_type is given (omit to log one serving). Without serving_unit it is also the serving the nutrients are for.'
+      ),
+    unit: z
+      .string()
+      .max(50)
+      .optional()
+      .describe(
+        'Unit of the amount logged; omitted, quantity counts servings. Without serving_unit it is also the serving unit.'
+      ),
     meal_type: mealTypeEnum
       .optional()
       .describe(
@@ -326,10 +477,11 @@ const createFoodSchema = z
         'Optional meal type UUID for automatic logging, including custom meal types'
       ),
     entry_date: optionalDateSchema.describe(
-      'Optional: Date for automatic log (YYYY-MM-DD)'
+      withDayNote('Optional: Date for automatic log (YYYY-MM-DD)')
     ),
     entry_time: optionalEntryTimeSchema,
     is_quick_food: quickFoodSchema,
+    estimate_confidence: estimateConfidenceSchema,
   })
   .strict();
 
@@ -378,13 +530,6 @@ const logMealSchema = z
   })
   .strict();
 
-const listDiarySchema = z
-  .object({
-    action: z.literal('list_diary'),
-    entry_date: optionalDateSchema,
-  })
-  .strict();
-
 const deleteEntrySchema = z
   .object({
     action: z.literal('delete_entry'),
@@ -402,7 +547,11 @@ const deleteEntrySchema = z
       ),
     entry_date: dateSchema
       .optional()
-      .describe('Diary date food_name is resolved against (defaults to today)'),
+      .describe(
+        withDayNote(
+          'Diary date food_name is resolved against (defaults to today)'
+        )
+      ),
     meal_type: mealTypeEnum
       .optional()
       .describe(
@@ -441,7 +590,11 @@ const updateEntrySchema = z
       ),
     entry_date: dateSchema
       .optional()
-      .describe('Diary date food_name is resolved against (defaults to today)'),
+      .describe(
+        withDayNote(
+          'Diary date food_name is resolved against (defaults to today)'
+        )
+      ),
     quantity: z.coerce.number().min(0).optional().describe('New amount'),
     unit: z
       .string()
@@ -457,6 +610,7 @@ const updateEntrySchema = z
     meal_type_id: uuidSchema
       .optional()
       .describe('New meal type UUID, including custom meal types'),
+    entry_time: optionalEntryTimeSchema,
   })
   .strict()
   .refine((v) => v.entry_id || v.food_name, {
@@ -480,13 +634,43 @@ const setFoodBarcodeSchema = z
   })
   .strict();
 
+const updateFoodSchema = z
+  .object({
+    action: z.literal('update_food'),
+    food_id: uuidSchema
+      .optional()
+      .describe('UUID of the food to rename or rebrand (or food_name)'),
+    food_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('Current name of the food (alternative to food_id)'),
+    new_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('New name for the food'),
+    brand: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe('New brand for the food'),
+  })
+  .strict();
+
 const updateFoodVariantSchema = z
   .object({
     action: z.literal('update_food_variant'),
     food_id: uuidSchema
       .optional()
       .describe(
-        'Food UUID from search_food. Required unless variant_id is provided. Do not call update_food_variant with only nutrient fields.'
+        'Food UUID from sparky_search_foods. Required unless variant_id is provided. Do not call update_food_variant with only nutrient fields.'
       ),
     variant_id: uuidSchema
       .optional()
@@ -589,6 +773,9 @@ const updateFoodVariantSchema = z
       .describe(
         'Updated alcohol / pure ethanol (g) per serving_size. Informational only — never added to calories.'
       ),
+    added_sugars: goalNumber().describe(
+      'Updated added sugars (g) per serving_size'
+    ),
     water_ml: z.coerce
       .number()
       .min(0)
@@ -599,8 +786,7 @@ const updateFoodVariantSchema = z
     gi: giIndexEnum
       .optional()
       .describe('Updated Glycemic Index classification'),
-    update_existing_entries: z.coerce
-      .boolean()
+    update_existing_entries: flagSchema
       .optional()
       .default(false)
       .describe(
@@ -609,23 +795,70 @@ const updateFoodVariantSchema = z
   })
   .strict();
 
-const copyFromYesterdaySchema = z
+const copyClientId = uuidSchema
+  .optional()
+  .describe(
+    'Optional UUID for copy_from_yesterday. Reuse only to retry the same copy in the same diary. Omit or change for a new serving.'
+  );
+
+export const copyFromYesterdaySchema = z
   .object({
     action: z.literal('copy_from_yesterday'),
+    client_id: copyClientId,
     target_date: optionalDateSchema.describe(
-      'Date to copy entries to (defaults to today)'
+      withDayNote('Date to copy entries to (defaults to today)')
     ),
     source_date: optionalDateSchema.describe(
-      'Date to copy entries from (defaults to yesterday)'
+      withDayNote('Date to copy entries from (defaults to yesterday)')
     ),
     meal_type_id: uuidSchema
       .optional()
       .describe('UUID of a built-in or custom meal type'),
     meal_type: z
       .string()
+      .trim()
+      .min(1)
       .max(50)
       .optional()
       .describe("Specific meal type to copy (e.g., 'breakfast')"),
+  })
+  .strict();
+
+const createMealSchema = z
+  .object({
+    action: z.literal('create_meal'),
+    meal_name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .describe(
+        'Short, concise name for the meal template (2-4 words max, e.g. "Chicken Rice Bowl")'
+      ),
+    ingredients: mealIngredientsInputSchema,
+    total_servings: mealTotalServingsSchema
+      .optional()
+      .describe(
+        'How many servings the recipe yields (defaults to 1). Logging 1 serving scales all ingredients by 1 / total_servings.'
+      ),
+    serving_size: mealServingSizeSchema
+      .optional()
+      .describe(
+        "Quantity of one serving in serving_unit (e.g. 250 for 250 ml). Normalized to 1 when serving_unit is 'serving'."
+      ),
+    serving_unit: mealServingUnitSchema.describe(
+      "Unit for one meal serving: 'serving' (default), 'g', 'ml', 'oz', 'cup', 'tbsp', 'tsp', or 'piece'."
+    ),
+    description: z
+      .string()
+      .max(1000)
+      .optional()
+      .describe(
+        'Short tag or label (under 50 chars). Put recipe steps, instructions, or long details in notes, not description'
+      ),
+    notes: notesSchema.describe(
+      'Optional markdown reference note for the meal template (recipes, preparation instructions). Put detailed info here.'
+    ),
   })
   .strict();
 
@@ -649,6 +882,19 @@ const saveAsMealTemplateSchema = z
       .describe(
         'Short, concise name for the meal template (2-4 words max, e.g. "Chicken Rice Bowl")'
       ),
+    total_servings: mealTotalServingsSchema
+      .optional()
+      .describe(
+        'How many servings the saved diary entries yield as a recipe (defaults to 1).'
+      ),
+    serving_size: mealServingSizeSchema
+      .optional()
+      .describe(
+        "Quantity of one serving in serving_unit (defaults to 1; normalized to 1 when serving_unit is 'serving')."
+      ),
+    serving_unit: mealServingUnitSchema.describe(
+      "Unit for one meal serving: 'serving' (default), 'g', 'ml', 'oz', 'cup', 'tbsp', 'tsp', or 'piece'."
+    ),
     description: z
       .string()
       .max(1000)
@@ -703,15 +949,7 @@ const logWaterSchema = z
       .number()
       .min(0)
       .describe('Amount of water in milliliters'),
-    entry_date: dateSchema.describe('Date to log the water for'),
-  })
-  .strict();
-
-const getNutritionalSummarySchema = z
-  .object({
-    action: z.literal('get_nutritional_summary'),
-    start_date: dateSchema.describe('Start date for the summary range'),
-    end_date: dateSchema.describe('End date for the summary range'),
+    entry_date: dateSchema.describe(withDayNote('Date to log the water for')),
   })
   .strict();
 
@@ -720,13 +958,21 @@ const getWaterHistorySchema = z
     action: z.literal('get_water_history'),
     start_date: dateSchema
       .optional()
-      .describe('Start date for the history range'),
-    end_date: dateSchema.optional().describe('End date for the history range'),
+      .describe(withDayNote('Start date for the history range')),
+    end_date: dateSchema
+      .optional()
+      .describe(withDayNote('End date for the history range')),
   })
-  .strict();
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!value.start_date || !value.end_date) return;
+    const error = toolDateRangeError(value.start_date, value.end_date);
+    if (error) {
+      ctx.addIssue({ code: 'custom', path: ['end_date'], message: error });
+    }
+  });
 
 export const manageFoodSchema = z.discriminatedUnion('action', [
-  searchFoodSchema,
   lookupFoodNutritionSchema,
   listMealTypesSchema,
   logFoodSchema,
@@ -734,18 +980,21 @@ export const manageFoodSchema = z.discriminatedUnion('action', [
   createFoodSchema,
   searchMealSchema,
   logMealSchema,
-  listDiarySchema,
+  createMealSchema,
   deleteEntrySchema,
   setFoodNotesSchema,
   deleteFoodSchema,
   updateEntrySchema,
   setFoodBarcodeSchema,
+  updateFoodSchema,
   updateFoodVariantSchema,
   copyFromYesterdaySchema,
   saveAsMealTemplateSchema,
   logWaterSchema,
-  getNutritionalSummarySchema,
   getWaterHistorySchema,
+  listFrequentFoodsSchema,
+  findDuplicateFoodsSchema,
+  mergeFoodsSchema,
 ]);
 
 export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
@@ -754,10 +1003,11 @@ export type ManageFoodInput = z.infer<typeof manageFoodSchema>;
 // uses `manageFoodSchema` (the discriminated union) inside the tool handler
 // via `safeParse`, so strict per-action validation is preserved while the
 // published schema stays a plain object the model can fill in.
-export const manageFoodInput = z.object({
+// Both SDKs parse this before the handler. Stripping an unknown selector
+// like mealType would turn a single meal request into a whole-day copy.
+export const manageFoodInput = z.strictObject({
   action: z
     .enum([
-      'search_food',
       'lookup_food_nutrition',
       'list_meal_types',
       'log_food',
@@ -765,18 +1015,21 @@ export const manageFoodInput = z.object({
       'create_food',
       'search_meal',
       'log_meal',
-      'list_diary',
+      'create_meal',
       'delete_entry',
       'delete_food',
       'update_entry',
       'set_food_notes',
       'set_food_barcode',
+      'update_food',
       'update_food_variant',
       'copy_from_yesterday',
       'save_as_meal_template',
       'log_water',
-      'get_nutritional_summary',
       'get_water_history',
+      'list_frequent_foods',
+      'find_duplicate_foods',
+      'merge_foods',
     ])
     .optional()
     .describe(
@@ -789,7 +1042,7 @@ export const manageFoodInput = z.object({
     .max(200)
     .optional()
     .describe(
-      'Food name — required for search_food/log_food/log_external_food/create_food/delete_food (alternative to food_id)'
+      'Food name — required for log_food/log_external_food/create_food/delete_food (alternative to food_id)'
     ),
   // Published as plain strings (advisory; the per-action union enforces UUID)
   // so a model passing a lookup result's External ID reaches the handler and
@@ -798,7 +1051,7 @@ export const manageFoodInput = z.object({
     .string()
     .optional()
     .describe(
-      'Internal food UUID — alternative to food_name. NOT the External ID from lookup_food_nutrition results. For update_food_variant, required: run search_food first and pass this id (no food_name fallback).'
+      'Internal food UUID — alternative to food_name. NOT the External ID from lookup_food_nutrition results. For update_food_variant, required: run sparky_search_foods first and pass this id (no food_name fallback).'
     ),
   variant_id: z
     .string()
@@ -813,8 +1066,7 @@ export const manageFoodInput = z.object({
     .describe(
       "For log_external_food: the lookup result's External ID pinning the exact provider item"
     ),
-  update_existing_entries: z.coerce
-    .boolean()
+  update_existing_entries: flagSchema
     .optional()
     .describe(
       'For update_food_variant: if true, also updates existing diary entries referencing this variant'
@@ -823,18 +1075,29 @@ export const manageFoodInput = z.object({
     .number()
     .min(0)
     .optional()
-    .describe('For update_food_variant: updated serving size value'),
+    .describe(
+      "For update_food_variant: updated serving size value. For create_food: the serving size the nutrients are for (> 0, needs serving_unit); quantity/unit then only give the amount logged. For create_meal/save_as_meal_template: size of one serving in serving_unit (> 0; normalized to 1 when serving_unit is 'serving')."
+    ),
   serving_unit: z
     .string()
     .min(1)
     .max(50)
     .optional()
-    .describe('For update_food_variant: updated serving unit'),
+    .describe(
+      'For update_food_variant: updated serving unit. For create_food: the serving unit the nutrients are for; a leading count such as "4 pieces" is split into serving_size 4, and without serving_size it is 1 for count units and 100 otherwise. For create_meal/save_as_meal_template: one of serving, g, ml, oz, cup, tbsp, tsp, piece (defaults to serving).'
+    ),
   brand: z
     .string()
     .max(200)
     .optional()
-    .describe('Brand name — for create_food'),
+    .describe('Brand name — for create_food, or the new brand for update_food'),
+  new_name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('New food name — for update_food'),
   barcode: foodBarcodeSchema
     .optional()
     .describe('Product barcode for create_food or set_food_barcode'),
@@ -844,7 +1107,7 @@ export const manageFoodInput = z.object({
     .min(0)
     .optional()
     .describe(
-      "Amount consumed (units defined by 'unit'). For create_food, also the serving the nutrients are for."
+      "Amount consumed (units defined by 'unit'). For create_food, the amount logged when meal_type_id or meal_type is given (omit to log one serving); the serving the nutrients are for is set by serving_size/serving_unit, falling back to quantity/unit when serving_unit is omitted."
     ),
   unit: z
     .string()
@@ -863,9 +1126,16 @@ export const manageFoodInput = z.object({
     .describe(
       'Meal type UUID for logging or moving entries, including custom meal types'
     ),
-  entry_date: dateSchema.optional().describe('Date for the entry (YYYY-MM-DD)'),
+  entry_date: dateSchema
+    .optional()
+    .describe(withDayNote('Date for the entry (YYYY-MM-DD)')),
+  // Unpublished, it would be dropped and the call would fall back to today.
+  date: dateSchema
+    .optional()
+    .describe(withDayNote('Same as entry_date (not for copy_from_yesterday)')),
   entry_time: optionalEntryTimeSchema,
   is_quick_food: quickFoodSchema,
+  estimate_confidence: estimateConfidenceSchema,
   meal_id: uuidSchema.optional().describe('Meal template UUID'),
   meal_name: z
     .string()
@@ -873,10 +1143,23 @@ export const manageFoodInput = z.object({
     .max(200)
     .optional()
     .describe('Meal template name'),
-  // search
-  search_type: searchTypeEnum
+  ingredients: mealIngredientsInputSchema.optional(),
+  total_servings: z.coerce
+    .number()
+    .finite()
+    .gt(0)
     .optional()
-    .describe('exact | broad — for search_food'),
+    .describe(
+      'For create_meal/save_as_meal_template: how many servings the recipe yields (defaults to 1)'
+    ),
+  days: usageDaysSchema,
+  keep_food_id: z
+    .string()
+    .optional()
+    .describe('merge_foods: UUID of the food to keep'),
+  remove_food_ids: z
+    .preprocess(splitIdList, z.array(z.string()).optional())
+    .describe('merge_foods: UUIDs of the duplicates to fold into keep_food_id'),
   limit: z.coerce
     .number()
     .int()
@@ -950,6 +1233,9 @@ export const manageFoodInput = z.object({
     .describe(
       'Alcohol / pure ethanol (g) — for create_food/update_food_variant, per serving_size. Informational only, never added to calories.'
     ),
+  added_sugars: goalNumber().describe(
+    'Added sugars (g) — for create_food/update_food_variant, per serving_size. Omit when unknown.'
+  ),
   water_ml: z.coerce
     .number()
     .min(0)
@@ -965,14 +1251,17 @@ export const manageFoodInput = z.object({
     .string()
     .max(1000)
     .optional()
-    .describe('Description (for save_as_meal_template)'),
+    .describe('Description (for create_meal / save_as_meal_template)'),
   notes: notesSchema.describe(
-    'Markdown reference note (for create_food / save_as_meal_template / set_food_notes; empty string clears it)'
+    'Markdown reference note (for create_food / create_meal / save_as_meal_template / set_food_notes; empty string clears it)'
   ),
   // copy_from_yesterday
-  target_date: optionalDateSchema.describe('Target date (defaults to today)'),
+  client_id: copyClientId,
+  target_date: optionalDateSchema.describe(
+    withDayNote('Target date (defaults to today)')
+  ),
   source_date: optionalDateSchema.describe(
-    'Source date (defaults to yesterday)'
+    withDayNote('Source date (defaults to yesterday)')
   ),
   // water
   amount_ml: z.coerce
@@ -981,8 +1270,12 @@ export const manageFoodInput = z.object({
     .optional()
     .describe('Water amount in milliliters'),
   // range queries
-  start_date: dateSchema.optional().describe('Start date for range queries'),
-  end_date: dateSchema.optional().describe('End date for range queries'),
+  start_date: dateSchema
+    .optional()
+    .describe(withDayNote('Start date for range queries')),
+  end_date: dateSchema
+    .optional()
+    .describe(withDayNote('End date for range queries')),
   // explicit search provider
   provider_type: foodProviderTypeEnum
     .optional()

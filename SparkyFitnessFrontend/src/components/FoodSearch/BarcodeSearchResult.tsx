@@ -2,6 +2,8 @@ import { useTranslation } from 'react-i18next';
 import {
   BARCODE_FALLBACK_PROVIDER_ID,
   barcodeNutritionPreview,
+  isGtinBarcode,
+  normalizeBarcodeValue,
   type BarcodeCandidate,
   type BarcodeLookupResponse,
 } from '@workspace/shared';
@@ -121,6 +123,9 @@ export function BarcodeSearchResult({
     !candidates.some((candidate) => sameCandidate(candidate, original))
       ? [original, ...candidates]
       : candidates;
+  // A store label code is looked up among saved foods only, so there are no
+  // other sources to compare.
+  const hasOtherSources = isGtinBarcode(normalizeBarcodeValue(barcode));
   const otherResults = withOriginal.filter(
     (candidate) => !selected || !sameCandidate(candidate, selected)
   );
@@ -149,21 +154,28 @@ export function BarcodeSearchResult({
         </div>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
-          {t(
-            'barcodeLookup.notFound',
-            'No product found. Check other sources or add a food manually.'
-          )}
+          {hasOtherSources
+            ? t(
+                'barcodeLookup.notFound',
+                'No product found. Check other sources or add a food manually.'
+              )
+            : t(
+                'barcodeLookup.codeNotLinked',
+                "This code isn't linked to a food yet. Add a food with this code, or add it to one of your foods, and the next scan will find it."
+              )}
         </p>
       )}
-      <Button
-        size="sm"
-        variant="outline"
-        aria-expanded={expanded}
-        onClick={() => setExpanded((value) => !value)}
-      >
-        {t('barcodeLookup.otherSources', 'Other sources')}
-      </Button>
-      {expanded && (
+      {hasOtherSources && (
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {t('barcodeLookup.otherSources', 'Other sources')}
+        </Button>
+      )}
+      {hasOtherSources && expanded && (
         <div className="space-y-2">
           {alternatives.isPending && (
             <p role="status" className="text-sm">

@@ -29,6 +29,7 @@ const catalogues = tracked(
   "SparkyFitnessMobile/src/localization/locales",
   "SparkyFitnessMobile/locales",
   "SparkyFitnessMobile/targets/android-widget/res/values-*/widget_strings.xml",
+  "SparkyFitnessMobile/targets/wearos/src/main/res/values-*/strings.xml",
   "SparkyFitnessMobile/targets/widget/*.lproj/Localizable.strings",
   "SparkyFitnessServer/locales",
 );
@@ -80,6 +81,8 @@ test("code, workflows, nested and non-catalogue files are rejected", () => {
     "SparkyFitnessMobile/src/localization/locales/en_US/translation.json",
     "SparkyFitnessMobile/locales/english.json",
     "SparkyFitnessServer/locales/en-US/translation.json",
+    "SparkyFitnessMobile/targets/wearos/src/main/res/values-en/strings.xml",
+    "SparkyFitnessMobile/targets/wearos/src/main/res/values-night/strings.xml",
   ];
   assert.deepEqual(
     outsideAllowlist("i18n/sync-weblate-translations", bad),
@@ -351,6 +354,16 @@ test("widget strings and .strings files are checked by key too", () => {
     ),
     ["widget.title: www.evil.org"],
   );
+  const wearPath =
+    "SparkyFitnessMobile/targets/wearos/src/main/res/values-de/strings.xml";
+  assert.deepEqual(
+    outsideAllowlist("i18n/sync-weblate-translations", [wearPath]),
+    [],
+  );
+  assert.deepEqual(
+    newLinks(wearPath, xml("Mehr: evil.com"), xml("Hallo"), xml("Hello")),
+    ["t: evil.com"],
+  );
 });
 
 test("every catalogue maps to its English source, and today none adds a link", () => {
@@ -510,4 +523,12 @@ test("hidden characters and wide dots cannot disguise a link, CJK sentences are 
   assert.deepEqual(has("登录已过期。请打开"), []);
   assert.deepEqual(has("由AI驱动。全面记录您的饮食"), []);
   assert.deepEqual(has("家族のために。AI搭載。食事"), []);
+  assert.deepEqual(has("包埋 http://（或 https://）"), []);
+  assert.deepEqual(has("包含 http://（或 https://）"), []);
+  assert.deepEqual(has("http://"), []);
+  assert.deepEqual(has("https://"), []);
+  assert.deepEqual(has("https://%65vil%2ecom"), ["https://%65vil%2ecom"]);
+  assert.deepEqual(has("https://[::1]/"), ["https://[::1]/"]);
+  assert.deepEqual(has("https://☃.com"), ["https://☃.com"]);
+  assert.deepEqual(has("[http://]"), []);
 });

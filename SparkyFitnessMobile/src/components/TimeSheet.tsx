@@ -2,17 +2,23 @@ import {
   forwardRef,
   useCallback,
   useImperativeHandle,
-  useMemo,
   useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, View } from 'react-native';
-import { BottomSheetModal, BottomSheetView } from '@gorhom/bottom-sheet';
+import { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useCSSVariable } from 'uniwind';
-import DateTimePicker, { type DateType } from 'react-native-ui-datepicker';
+import { type DateType } from 'react-native-ui-datepicker';
+import TimeWheel from './TimeWheel';
 import Button from './ui/Button';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+  useSheetHardwareBack,
+  SheetScrollBody,
+} from './ui/sheetChrome';
 import { usePreferences } from '../hooks/usePreferences';
 import {
   is12HourTimeFormat,
@@ -46,7 +52,7 @@ export function dateToTimeString(date: Date): string {
 }
 
 export interface TimeSheetRef {
-  present: () => void;
+  present: (initialTime?: string) => void;
   dismiss: () => void;
 }
 
@@ -67,43 +73,62 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
     const { t } = useTranslation();
     const { preferences } = usePreferences();
     const bottomSheetRef = useRef<BottomSheetModal>(null);
+    const { sheetStyle } = useSheetEdgeInsets();
 
     const use12Hours = is12HourTimeFormat(
       timeFormat !== undefined ? timeFormat : preferences?.time_format
     );
 
-    const [surfaceBg, textMuted, accentPrimary, textPrimary, borderSubtle] =
-      useCSSVariable([
-        '--color-surface',
-        '--color-text-muted',
-        '--color-accent-primary',
-        '--color-text-primary',
-        '--color-border-subtle',
-      ]) as [string, string, string, string, string];
+    const [surfaceBg, textMuted] = useCSSVariable([
+      '--color-surface',
+      '--color-text-muted',
+    ]) as [string, string];
 
     // The time the wheel is showing, committed by Done even if never scrolled.
     // Seeded at present() so an open sheet doesn't re-seed to "now" on parent
     // re-renders while the value is still empty.
     const [displayed, setDisplayed] = useState('');
+    const [presentNonce, setPresentNonce] = useState(0);
+    const [isOpen, setIsOpen] = useState(false);
+
+    const dismissSheet = useCallback(() => {
+      bottomSheetRef.current?.dismiss();
+    }, []);
 
     useImperativeHandle(ref, () => ({
-      present: () => {
-        setDisplayed(dateToTimeString(timeStringToDate(value)));
+      present: (initialTime?: string) => {
+        const timeToSeed = initialTime !== undefined ? initialTime : value;
+        setDisplayed(dateToTimeString(timeStringToDate(timeToSeed)));
+        setPresentNonce((n) => n + 1);
         bottomSheetRef.current?.present();
       },
-      dismiss: () => bottomSheetRef.current?.dismiss(),
+      dismiss: dismissSheet,
     }));
+
+    useSheetHardwareBack(isOpen, dismissSheet);
+
+    const handleAnimate = useCallback((_fromIndex: number, toIndex: number) => {
+      if (toIndex >= 0) {
+        setIsOpen(true);
+      }
+    }, []);
+
+    const handleSheetChange = useCallback((index: number) => {
+      if (index >= 0) {
+        setIsOpen(true);
+      }
+    }, []);
+
+    const handleDismiss = useCallback(() => {
+      setIsOpen(false);
+    }, []);
 
     const renderBackdrop = useSheetBackdrop();
 
-    const handleChange = useCallback(
-      ({ date }: { date: DateType }) => {
-        const js = dateTypeToDate(date);
-        if (js && !Number.isNaN(js.getTime())) {
-          const time = dateToTimeString(js);
-          setDisplayed(time);
-          if (commitOn === 'change') onSelectTime(time);
-        }
+    const handleWheelChange = useCallback(
+      (time: string) => {
+        setDisplayed(time);
+        if (commitOn === 'change') onSelectTime(time);
       },
       [commitOn, onSelectTime]
     );
@@ -113,54 +138,34 @@ const TimeSheet = forwardRef<TimeSheetRef, TimeSheetProps>(
       bottomSheetRef.current?.dismiss();
     }, [displayed, onSelectTime]);
 
-    const pickerStyles = useMemo(
-      () => ({
-        time_selector_label: { color: textPrimary, fontWeight: '600' as const },
-        time_label: {
-          color: textPrimary,
-          fontSize: 24,
-          fontWeight: '500' as const,
-        },
-        time_selected_indicator: {
-          backgroundColor: borderSubtle,
-          borderRadius: 10,
-        },
-        selected_month: { backgroundColor: accentPrimary },
-        selected_month_label: { color: '#FFFFFF' },
-      }),
-      [accentPrimary, textPrimary, borderSubtle]
-    );
-
     return (
       <BottomSheetModal
         ref={bottomSheetRef}
+        style={sheetStyle}
         enableDynamicSizing
         enableContentPanningGesture={Platform.OS !== 'android'}
         backdropComponent={renderBackdrop}
         containerComponent={sheetContainer}
         backgroundStyle={{ backgroundColor: surfaceBg }}
         handleIndicatorStyle={{ backgroundColor: textMuted }}
+        onAnimate={handleAnimate}
+        onChange={handleSheetChange}
+        onDismiss={handleDismiss}
       >
-        <BottomSheetView className="pb-safe-or-5 px-2">
-          <DateTimePicker
-            mode="single"
-            date={timeStringToDate(displayed || value)}
-            timePicker
-            initialView="time"
-            hideHeader
+        <SheetScrollBody className="pb-safe-or-5 px-2">
+          <TimeWheel
+            key={presentNonce}
+            value={displayed || dateToTimeString(timeStringToDate(value))}
             use12Hours={use12Hours}
-            onChange={handleChange}
-            styles={pickerStyles}
-            // The wheels render 5 rows of 44px; the default 300px container
-            // centers them inside ~80px of dead space.
-            containerHeight={220}
+            onChange={handleWheelChange}
+            testID="time-wheel"
           />
           <View className="px-2 pt-2">
             <Button variant="primary" onPress={handleDone}>
               {t('common.done', { defaultValue: 'Done' })}
             </Button>
           </View>
-        </BottomSheetView>
+        </SheetScrollBody>
       </BottomSheetModal>
     );
   }

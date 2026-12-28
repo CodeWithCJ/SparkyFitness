@@ -1,13 +1,58 @@
-import express from 'express';
+import express, { type Request, type Response } from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { z } from 'zod';
 import { authenticate } from '../middleware/authMiddleware.js';
+import { getClientIp } from '../utils/clientIp.js';
 import { canAccessUserData } from '../utils/permissionUtils.js';
 import exerciseStatsService from '../services/exerciseStatsService.js';
 import {
   exerciseStatsSummaryQuerySchema,
   exerciseActivityQueryRequestSchema,
+  powerCurveQuerySchema,
 } from '@workspace/shared';
 
 const router = express.Router();
+const statsRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(statsRateLimiter);
+
+/**
+ * Resolves the target user for an exercise-stats request and verifies `reports`
+ * access whenever the actor differs from the target (including switched-context
+ * delegates where `req.userId` is already the target owner).
+ */
+async function resolveAuthorizedTargetUserId(
+  req: Request,
+  res: Response,
+  requestedUserId: string | undefined,
+  forbiddenMessage: string
+): Promise<string | null> {
+  const targetUserId = requestedUserId || req.userId;
+  if (!targetUserId) {
+    res.status(400).json({ error: 'Target User ID is required.' });
+    return null;
+  }
+
+  const actorUserId = req.authenticatedUserId || req.userId;
+  if (actorUserId && targetUserId !== actorUserId) {
+    const hasPermission = await canAccessUserData(
+      targetUserId,
+      'reports',
+      actorUserId
+    );
+    if (!hasPermission) {
+      res.status(403).json({ error: forbiddenMessage });
+      return null;
+    }
+  }
+
+  return targetUserId;
+}
 
 const UNIT_SYSTEMS = ['metric', 'imperial'] as const;
 type UnitSystem = (typeof UNIT_SYSTEMS)[number];
@@ -25,6 +70,10 @@ function parseUnitSystem(raw: unknown): UnitSystem | null {
     : null;
 }
 
+const bestEffortsQuerySchema = z.object({
+  userId: z.string().uuid().optional(),
+});
+
 const INVALID_UNIT_SYSTEM_ERROR =
   "Invalid unitSystem. Expected 'metric' or 'imperial'.";
 
@@ -40,25 +89,13 @@ const INVALID_UNIT_SYSTEM_ERROR =
 router.get('/summary', authenticate, async (req, res, next) => {
   try {
     const { userId, ...queryParams } = req.query;
-    const targetUserId = (userId as string) || req.userId;
-
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        userId as string,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view stats for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId as string | undefined,
+      'Forbidden: You do not have permission to view stats for this user.'
+    );
+    if (!targetUserId) return;
 
     const parsedQuery = exerciseStatsSummaryQuerySchema.parse(queryParams);
     const summary = await exerciseStatsService.getExerciseStatsSummary(
@@ -83,25 +120,13 @@ router.get('/summary', authenticate, async (req, res, next) => {
  */
 router.post('/query', authenticate, async (req, res, next) => {
   try {
-    const targetUserId = req.body.userId || req.userId;
-
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-
-    if (req.body.userId && req.body.userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        req.body.userId,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to query activities for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      req.body.userId,
+      'Forbidden: You do not have permission to query activities for this user.'
+    );
+    if (!targetUserId) return;
 
     const parsedBody = exerciseActivityQueryRequestSchema.parse(req.body);
     const queryResults = await exerciseStatsService.queryExerciseActivities(
@@ -128,25 +153,13 @@ router.get('/query', authenticate, async (req, res, next) => {
       distanceMaxMeters,
       ...otherQuery
     } = req.query;
-    const targetUserId = (userId as string) || req.userId;
-
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        userId as string,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to query activities for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId as string | undefined,
+      'Forbidden: You do not have permission to query activities for this user.'
+    );
+    if (!targetUserId) return;
 
     const parsedQuery = exerciseActivityQueryRequestSchema.parse({
       ...otherQuery,
@@ -208,25 +221,13 @@ router.get('/query', authenticate, async (req, res, next) => {
  */
 router.get('/prs', authenticate, async (req, res, next) => {
   try {
-    const targetUserId = (req.query.userId as string) || req.userId;
-
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-
-    if (req.query.userId && req.query.userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        req.query.userId as string,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view PRs for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      req.query.userId as string | undefined,
+      'Forbidden: You do not have permission to view PRs for this user.'
+    );
+    if (!targetUserId) return;
 
     const unitSystem = parseUnitSystem(req.query.unitSystem);
     if (!unitSystem) {
@@ -237,6 +238,107 @@ router.get('/prs', authenticate, async (req, res, next) => {
       unitSystem
     );
     res.status(200).json(prMatrix);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /exercise-stats/best-efforts:
+ *   get:
+ *     summary: Fastest 1 km, 1 mile, 5 km, 10 km and half marathon found inside any run
+ *     tags: [Exercise Stats]
+ *     description: >
+ *       Searches the stored GPS tracks of runs for the fastest contiguous
+ *       stretch of each distance, so a quick kilometre inside a long run counts.
+ *       A run with no GPS track is not searched. A stretch never spans a pause or a
+ *       gap in the recording. Distances are returned in metres; the client
+ *       formats them in the person's unit. At most the 1000 most recent
+ *       qualifying runs are searched; `truncated` says when there were more.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *         description: Target user; defaults to the authenticated user. Requires reports permission for anyone else.
+ *     responses:
+ *       200:
+ *         description: One item per distance the runs reach, shortest first.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/BestEffortsResponse'
+ *       400:
+ *         description: Target User ID is required, or userId is not a valid UUID.
+ *       403:
+ *         description: Forbidden — no reports permission for the requested user.
+ */
+router.get('/best-efforts', authenticate, async (req, res, next) => {
+  try {
+    const query = bestEffortsQuerySchema.safeParse(req.query);
+    if (!query.success) {
+      return res.status(400).json({ error: 'userId must be a valid UUID.' });
+    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      query.data.userId,
+      'Forbidden: You do not have permission to view best efforts for this user.'
+    );
+    if (!targetUserId) return;
+
+    const bestEfforts = await exerciseStatsService.getBestEfforts(targetUserId);
+    res.status(200).json(bestEfforts);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * @swagger
+ * /exercise-stats/power-curve:
+ *   get:
+ *     summary: Get the best average power for each duration (5 s to 60 min) over rides with power
+ *     tags: [Exercise Stats]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *         description: Target user; defaults to the account the session is currently acting in (the signed-in person, or the family member after a profile switch). Requires reports permission for anyone else.
+ *       - in: query
+ *         name: days
+ *         schema: { type: integer, minimum: 7, maximum: 365, default: 90 }
+ *         description: Length of the recent window, ending today.
+ *     responses:
+ *       200:
+ *         description: Best power per duration in the recent window and over every ride read, each with the ride it came from.
+ *       400:
+ *         description: Target User ID is required, or days is out of range.
+ *       403:
+ *         description: Forbidden — no reports permission for the requested user.
+ */
+router.get('/power-curve', authenticate, async (req, res, next) => {
+  try {
+    const parsed = powerCurveQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: 'Invalid query. days must be a whole number from 7 to 365.',
+      });
+    }
+    const { userId, days } = parsed.data;
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      userId,
+      'Forbidden: You do not have permission to view the power curve for this user.'
+    );
+    if (!targetUserId) return;
+    const curve = await exerciseStatsService.getPowerCurve(targetUserId, days);
+    res.status(200).json(curve);
   } catch (error) {
     next(error);
   }
@@ -273,25 +375,13 @@ router.get('/prs', authenticate, async (req, res, next) => {
  */
 router.get('/matched-courses', authenticate, async (req, res, next) => {
   try {
-    const targetUserId = (req.query.userId as string) || req.userId;
-
-    if (!targetUserId) {
-      return res.status(400).json({ error: 'Target User ID is required.' });
-    }
-
-    if (req.query.userId && req.query.userId !== req.userId) {
-      const hasPermission = await canAccessUserData(
-        req.query.userId as string,
-        'reports',
-        req.authenticatedUserId || req.userId
-      );
-      if (!hasPermission) {
-        return res.status(403).json({
-          error:
-            'Forbidden: You do not have permission to view matched courses for this user.',
-        });
-      }
-    }
+    const targetUserId = await resolveAuthorizedTargetUserId(
+      req,
+      res,
+      req.query.userId as string | undefined,
+      'Forbidden: You do not have permission to view matched courses for this user.'
+    );
+    if (!targetUserId) return;
 
     const unitSystem = parseUnitSystem(req.query.unitSystem);
     if (!unitSystem) {

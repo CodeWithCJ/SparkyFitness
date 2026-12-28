@@ -5,6 +5,8 @@ import garminService from './garminService.js';
 import { getGarminSyncPhaseErrors } from './garminSyncResult.js';
 import fitbitService from './fitbitService.js';
 import ouraService from './ouraService.js';
+import huaweiService from './huaweiService.js';
+import dexcomService from './dexcomService.js';
 import polarService from './polarService.js';
 import corosService from './corosService.js';
 import stravaService from './stravaService.js';
@@ -13,7 +15,9 @@ import hevyService from '../integrations/hevy/hevyService.js';
 import hevyProviderRepository from '../integrations/hevy/hevyProviderRepository.js';
 import liftosaurService from '../integrations/liftosaur/liftosaurService.js';
 import intervalsService from '../integrations/intervals/intervalsService.js';
+import zeppBridgeService from '../integrations/zeppbridge/zeppBridgeService.js';
 import { log } from '../config/logging.js';
+import { GARMIN_PROVIDER_TYPES } from '@workspace/shared';
 import { startProviderSync } from './providerSyncClaim.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import {
@@ -37,6 +41,15 @@ export interface ProviderSyncConfig {
   cronExpression?: string;
   isDue?: (provider: ProviderSyncTarget) => Promise<boolean>;
   sync: (provider: ProviderSyncTarget) => Promise<void>;
+  /**
+   * What an on-demand sync runs instead of `sync`. Only needed where `sync`
+   * also decides whether the account is due.
+   */
+  syncNow?: (provider: ProviderSyncTarget) => Promise<void>;
+}
+
+async function syncHevyAccount(p: ProviderSyncTarget): Promise<void> {
+  await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
 }
 
 async function isHevySyncDue(p: ProviderSyncTarget): Promise<boolean> {
@@ -81,13 +94,20 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     name: 'Withings',
     types: ['withings'],
     sync: async (p) => {
-      await withingsServiceCentral.syncWithingsData(p.user_id, 'scheduled');
-      await externalProviderRepository.updateProviderLastSync(p.id, new Date());
+      const result = await withingsServiceCentral.syncWithingsData(
+        p.user_id,
+        'scheduled'
+      );
+      await updateLastSyncIfComplete(
+        'Withings',
+        p,
+        result.failedRequiredFetches
+      );
     },
   },
   {
     name: 'Garmin',
-    types: ['garmin'],
+    types: [...GARMIN_PROVIDER_TYPES],
     sync: async (p) => {
       const result = await garminService.syncGarminData(p.user_id, 'scheduled');
       const failedPhases = getGarminSyncPhaseErrors(result);
@@ -123,6 +143,29 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         result.failedRequiredFetches,
         result.workoutsFailed
       );
+    },
+  },
+  {
+    name: 'Huawei Health',
+    types: ['huawei'],
+    sync: async (p) => {
+      const result = await huaweiService.syncHuaweiData(p.user_id, 'scheduled');
+      await updateLastSyncIfComplete(
+        'Huawei Health',
+        p,
+        result.failedRequiredFetches,
+        result.workoutsFailed
+      );
+    },
+  },
+  {
+    // Each run re-reads from two days before the last successful sync (30 days
+    // on the first one), so readings Dexcom delivers late are picked up. The
+    // service moves last_sync_at itself, only while the link it read is current.
+    name: 'Dexcom',
+    types: ['dexcom'],
+    sync: async (p) => {
+      await dexcomService.syncDexcomData(p.user_id, 'scheduled');
     },
   },
   {
@@ -195,8 +238,9 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
         p.id
       );
       if (!current?.is_active || !(await isHevySyncDue(current))) return;
-      await hevyService.syncHevyData(p.user_id, p.user_id, false, p.id);
+      await syncHevyAccount(p);
     },
+    syncNow: syncHevyAccount,
   },
   {
     name: 'Liftosaur',
@@ -217,6 +261,15 @@ export const PROVIDER_SYNC_CONFIGS: readonly ProviderSyncConfig[] = [
     types: ['intervals'],
     sync: async (p) => {
       await intervalsService.syncIntervalsData(p.user_id, p.user_id, p.id);
+    },
+  },
+  {
+    // Pulls from the user's own ZeppBridge server; each run re-reads the last
+    // 3 days (30 on the first sync) so whole days are always rewritten.
+    name: 'ZeppBridge',
+    types: ['zeppbridge'],
+    sync: async (p) => {
+      await zeppBridgeService.syncZeppBridgeData(p.user_id, p.user_id, p.id);
     },
   },
 ];

@@ -1,4 +1,5 @@
 import { vi, describe, expect, it, beforeAll, beforeEach } from 'vitest';
+import { bridgeBearerAuthHeader } from '../utils/bearerAuthBridge.js';
 
 /**
  * Tests for the browser-based passkey web-bridge routes in authCoreRoutes:
@@ -196,6 +197,37 @@ describe('POST /web-login/register-ticket', () => {
     );
     expect(res.statusCode).toBe(403);
     expect((res.jsonBody as { code: string }).code).toBe('SESSION_NOT_FRESH');
+    expect(mintMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an API key sent as the Bearer token', async () => {
+    const key = 'k'.repeat(64);
+    vi.mocked(bridgeBearerAuthHeader).mockResolvedValueOnce({
+      apiKeyToken: key,
+    });
+    const res = makeRes();
+    await getHandler('/web-login/register-ticket')(
+      { headers: { authorization: `Bearer ${key}` } },
+      res
+    );
+    expect(res.statusCode).toBe(403);
+    expect(getSessionMock).not.toHaveBeenCalled();
+    expect(mintMock).not.toHaveBeenCalled();
+  });
+
+  it('refuses an x-api-key header sent beside a session token', async () => {
+    const res = makeRes();
+    await getHandler('/web-login/register-ticket')(
+      {
+        headers: {
+          authorization: 'Bearer tok-abc',
+          'x-api-key': 'k'.repeat(64),
+        },
+      },
+      res
+    );
+    expect(res.statusCode).toBe(403);
+    expect(getSessionMock).not.toHaveBeenCalled();
     expect(mintMock).not.toHaveBeenCalled();
   });
 

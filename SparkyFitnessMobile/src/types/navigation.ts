@@ -1,15 +1,20 @@
+import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
+import type { PickerImage } from '../utils/pickerImages';
 import type { RunSummaryParams } from '../utils/runSummary';
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type {
   ExerciseActivityQueryItem,
+  ImportedRecipe,
   TagAction,
   FitnessTestType,
   ExerciseRecentSessionSet,
   FoodPhotoEstimateResponse,
   FoodPhotoLogItem,
+  FoodPhotoScaleContext,
+  ImmunizationResponse,
   IndividualSessionResponse,
   MedicationEntry,
   MindfulnessSessionResponse,
@@ -18,7 +23,10 @@ import type {
   PresetSessionResponse,
   RaceDistance,
   SharedPregnancy,
+  TrainerOptions,
   WorkoutFormat,
+  WorkoutProgramFile,
+  SocialPost,
 } from '@workspace/shared';
 import type { FoodFormData } from '../components/FoodForm';
 import type { NutritionLabelScan } from '../utils/labelScanFood';
@@ -94,9 +102,13 @@ export type TabParamList = {
   Settings: undefined;
 };
 
+/** `settingId` is the setting Settings search asked a screen to show. */
+export type SettingsTargetParams = { settingId?: string } | undefined;
+
 export type RootStackParamList = {
   Onboarding: undefined;
   Tabs: NavigatorScreenParams<TabParamList>;
+  Journal: undefined;
   FamilyMembers: { copySource: FamilyCopySource } | undefined;
   FamilyDiary: { familyUser: FamilyDiaryUser; date?: string };
   FamilyMealDetail: {
@@ -115,15 +127,19 @@ export type RootStackParamList = {
     sourceEntries: FoodEntry[];
     selectedEntryIds: string[];
   };
-  CycleSettings: undefined;
+  CycleSettings: SettingsTargetParams;
+  FeatureSettings: SettingsTargetParams;
   CycleOnboarding: undefined;
   CycleHub: undefined;
   CycleLogModal: { date?: string } | undefined;
   PregnancySetup: { pregnancy?: SharedPregnancy } | undefined;
   FoodsLibrary: undefined;
   MealsLibrary: undefined;
+  LibraryHub: undefined;
   RecipeImport:
     { providerId: string; recipeSlug: string; scope: string } | undefined;
+  /** Read a recipe from a web link, pasted text or a photo. */
+  RecipeSourceImport: undefined;
   MealPlans: undefined;
   WorkoutPlans: undefined;
   WorkoutPlanForm:
@@ -135,23 +151,74 @@ export type RootStackParamList = {
     | undefined;
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
-  RunProgramCalendar: undefined;
-  RunProgramWorkout: { index: number };
+  FuelingPlan: undefined;
+  WorkoutSplits: undefined;
+  WorkoutFinder: undefined;
+  RunnerRoutines: undefined;
+  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
+  /** A shared workout file, already checked against the shared schema. */
+  WorkoutProgramImport: { program: WorkoutProgramFile };
+  /** Every built-in program to look through without changing the current one. */
+  RunProgramBrowse: undefined;
+  /** `programId` is the program the row was shown for; a different active program is "not in your program any more". */
+  RunProgramWorkout: { index: number; programId: string };
   RunProgramRace: { distance?: RaceDistance; raceDay?: string } | undefined;
   FitnessTest: undefined;
   FitnessTestResult: { id: string };
   RunProgramEdit: { id?: string; fromProgramId?: string } | undefined;
   PersonalRecords: undefined;
   LabResults: undefined;
+  Immunizations: undefined;
+  /** `immunization` edits a saved record; without it a new one is added. */
+  ImmunizationForm: { immunization?: ImmunizationResponse };
+  ImmunizationImport: undefined;
+  /** The challenges the user is in, with join by code. */
+  Social: undefined;
+  SocialPost: { postId: string };
+  SocialComposer:
+    | {
+        /** A diary entry to attach, from a Share to Social button. */
+        share?: SocialShareSource;
+        repostOf?: string;
+        /** The post to change, as it was when Edit was pressed. */
+        editing?: SocialPost;
+      }
+    | undefined;
+  SocialProfile: { handle: string };
+  SocialPeople: undefined;
+  SocialNotifications: undefined;
+  Challenges: undefined;
+  /** One challenge's standings; `name` titles the screen until it loads. */
+  ChallengeDetail: { id: string; name?: string };
+  /** Join a challenge with an invite code; `code` prefills it. */
+  ChallengeJoin: { code?: string } | undefined;
   /** `marker` is a `LabMarker` id: `builtin:<key>` or `custom:<uuid>`. */
   LabResultDetail: { marker: string; name?: string };
   LabResultAdd: { marker?: string };
+  BloodPressure: undefined;
+  BloodPressureAdd: {
+    /** A reading to edit. */
+    reading?: {
+      id: string;
+      /** From a device or health app: values and time stay, context can change. */
+      synced?: boolean;
+      /** Epoch ms of the reading. */
+      at: number;
+      systolic: number;
+      diastolic: number;
+      pulse: number | null;
+      arm: string | null;
+      bodyPosition: string | null;
+      note: string | null;
+    };
+  };
   LabReportImport: undefined;
   Routes: undefined;
   RouteDetail: { id: string };
   /** `routeId` opens a saved route in the editor and saves over it. */
   RouteDraw: { routeId?: string } | undefined;
   RouteGenerate: undefined;
+  TrainingCalendar: undefined;
   WatchRunLive: undefined;
   MealPlanForm: { template?: MealPlanTemplate; initialMeal?: Meal } | undefined;
   // #2115, Phase 12: mobile-only water-container CRUD.
@@ -189,6 +256,9 @@ export type RootStackParamList = {
         selectionNonce?: number;
       };
   MealDetail: { mealId: string; initialMeal?: Meal };
+  ShoppingList: undefined;
+  /** Cook a saved recipe step by step. */
+  CookMode: { mealId: string; initialMeal?: Meal };
   FoodDetail: {
     item: FoodInfoItem;
     updatedItem?: FoodInfoItem;
@@ -221,15 +291,32 @@ export type RootStackParamList = {
         date?: string;
         pickerMode?: FoodPickerMode;
         recipeImportTarget?: RecipeImportPickerTarget;
+        /**
+         * Offer saved meals in the meal-builder picker so they can be linked
+         * as sub-meals. `excludeMealId` is the meal being edited.
+         */
+        subMeals?: { excludeMealId?: string };
         /** Optional canonical meal type id to pre-select when logging. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        /** Text the search box starts with (an imported ingredient's name). */
+        initialQuery?: string;
+        /**
+         * Route to pop back to after a logged food/meal is saved, so the
+         * entry returns to the screen it came from (e.g. a meal-type view)
+         * rather than the diary root. Threaded through to FoodEntryAdd.
+         */
+        returnRoute?: keyof RootStackParamList;
       }
     | undefined;
   FoodEntryAdd: {
     barcodeLookup?: BarcodeLookupContext;
     entryNotes?: string;
     entryTime?: string;
+    /** Photos picked for the entry, carried across a barcode source switch. */
+    entryPhotos?: PickerImage[];
+    /** The food-photo switch as the user set it; absent follows the default. */
+    foodPhotoChoice?: boolean;
     item: FoodInfoItem;
     date?: string;
     adjustedValues?: FoodFormData;
@@ -239,8 +326,12 @@ export type RootStackParamList = {
     selectedVariantOverride?: FoodUnitVariant;
     pickerMode?: FoodPickerMode;
     ingredientIndex?: number;
+    /** Quantity to start from when editing a linked meal ingredient. */
+    initialQuantity?: number;
     recipeImportTarget?: RecipeImportPickerTarget;
     returnDepth?: number;
+    /** Route to pop back to after a logged food/meal is saved. */
+    returnRoute?: keyof RootStackParamList;
     /** Optional canonical meal type id to pre-select when logging. */
     mealTypeId?: string;
     mealPlanTarget?: MealPlanPickerTarget;
@@ -273,8 +364,12 @@ export type RootStackParamList = {
     nutrientLabel: string;
     unit: string;
     goal?: number;
+    initialDay?: string;
   };
   ExerciseStatistics: undefined;
+  /** `date` is the day to show (the Dashboard's day); today when left out. */
+  DailyScoresDetail:
+    { initialTab?: 'recovery' | 'strain' | 'sleep'; date?: string } | undefined;
   /** `programWorkout` opens it with today's training-program workout chosen. */
   RecordActivity:
     | {
@@ -290,12 +385,15 @@ export type RootStackParamList = {
   OralCareReport: undefined;
   SubstancesReport: undefined;
   MeasurementsReport: undefined;
-  ReportsSettings: undefined;
+  ReportsSettings: SettingsTargetParams;
   NutritionReport: undefined;
   SleepAnalytics: undefined;
   MoodReport: undefined;
   HeartRateReport: undefined;
   CompareReport: undefined;
+  CustomReports: undefined;
+  YearInReview: undefined;
+  CustomReportEdit: { reportId?: string } | undefined;
   CardioSession: {
     session: ExerciseActivityQueryItem;
     distanceUnit: 'km' | 'miles';
@@ -320,6 +418,7 @@ export type RootStackParamList = {
         pendingScannedBarcode?: string;
         scannedBarcodeNonce?: number;
         mealPlanTarget?: MealPlanPickerTarget;
+        recipeImportTarget?: RecipeImportPickerTarget;
         mealTypeId?: string;
         entryTime?: string;
       }
@@ -334,6 +433,8 @@ export type RootStackParamList = {
         customNutrients?: Record<string, string | number> | null;
         availableUnitVariants?: FoodUnitVariant[];
         selectedUnitSelection?: FoodUnitSelectionResult;
+        /** Unsaved equivalent servings from the external add-food draft. */
+        initialEquivalents?: EquivalentUnit[];
       }
     | {
         mode: 'edit-food';
@@ -352,7 +453,9 @@ export type RootStackParamList = {
         duplicateOf?: Exercise;
       }
     | { mode: 'edit-exercise'; exercise: Exercise; returnKey: string };
-  AiSettings: undefined;
+  AiSettings: SettingsTargetParams;
+  /** Add an AI service, or edit one of the person's own with `serviceId`. */
+  AiServiceForm: { serviceId?: string } | undefined;
   FoodScan:
     | {
         mode?: 'lookup';
@@ -364,6 +467,9 @@ export type RootStackParamList = {
         /** Preserved when the scan was started from a meal detail screen. */
         mealTypeId?: string;
         mealPlanTarget?: MealPlanPickerTarget;
+        recipeImportTarget?: RecipeImportPickerTarget;
+        /** Route to pop back to after a logged food/meal is saved. */
+        returnRoute?: keyof RootStackParamList;
       }
     | {
         mode: 'capture-barcode';
@@ -386,12 +492,16 @@ export type RootStackParamList = {
         mode?: 'create';
         selectedIngredient?: MealIngredientDraft;
         ingredientIndex?: number;
+        /** A recipe read from a link, text or photo, to fill the new meal. */
+        importedRecipe?: ImportedRecipe;
       }
     | undefined;
   ExerciseSearch: {
     returnKey: string;
     /** Set when replacing an exercise: opens on ranked alternatives. */
     replaceFor?: ExerciseReplaceContext;
+    /** Opened from the focus view: draws the suggestions as the Replace page's cards. */
+    focusStyle?: boolean;
   };
   PresetSearch:
     { selectedExercise?: Exercise; selectionNonce?: number } | undefined;
@@ -404,6 +514,8 @@ export type RootStackParamList = {
         selectedExercise?: Exercise;
         selectionNonce?: number;
         skipDraftLoad?: boolean;
+        /** Adds exercises to a synced workout as a linked logged one. */
+        addToSynced?: { entryId: string; name: string };
       }
     | undefined;
   ActivityAdd:
@@ -423,6 +535,8 @@ export type RootStackParamList = {
   };
   ActiveWorkout:
     { selectedExercise?: Exercise; selectionNonce?: number } | undefined;
+  // Native modal over ActiveWorkout; reads and reorders the live session.
+  WorkoutReorder: undefined;
   // Post-save celebration for a finished live workout. Renders entirely from
   // the store snapshot captured before `clearWorkout()`; only calories arrive
   // via a post-save session refetch.
@@ -445,6 +559,7 @@ export type RootStackParamList = {
     // The rest of the live placeholder inputs, so the prompt can ignore
     // values the ramp or progression filled in. Optional: older snapshots.
     previousSessionSets?: Record<string, ExerciseRecentSessionSet[]>;
+    earlierSessionSets?: Record<string, ExerciseRecentSessionSet[][]>;
     exerciseConfigs?: Record<string, LiveExerciseConfig>;
     weightUnit?: 'kg' | 'lbs';
     workoutFormat?: WorkoutFormat;
@@ -453,10 +568,12 @@ export type RootStackParamList = {
     intervalRepsCompleted?: number;
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
+    /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
+    focusStyle?: boolean;
   };
   ActivityDetail: { session: IndividualSessionResponse };
   FastingDetail: undefined;
-  FastingSettings: undefined;
+  FastingSettings: SettingsTargetParams;
   MindfulnessDetail: { selectedDate?: string } | undefined;
   /** Logs a mindful session for `date`, or edits `session` when one is passed. */
   MindfulnessLog:
@@ -476,8 +593,9 @@ export type RootStackParamList = {
       }
     | undefined;
   SleepDetail: { entryId: string; day: string };
-  Chat: undefined;
-  ChatSettings: undefined;
+  /** `coachId` opens a coach's thread (#2013); omitted is the Sparky chat. */
+  Chat: { coachId?: string | null } | undefined;
+  ChatSettings: SettingsTargetParams;
   Logs: undefined;
   Sync: undefined;
   ImportHistory: undefined;
@@ -494,7 +612,7 @@ export type RootStackParamList = {
   ProgressPhotoCompare: { angle?: PhotoType } | undefined;
   /** Cross-fading time-lapse of every photo for one angle, oldest to newest. */
   ProgressPhotoTimelapse: { angle?: PhotoType } | undefined;
-  CalorieSettings: undefined;
+  CalorieSettings: SettingsTargetParams;
   /**
    * Without params this edits today's goals. `presetId` edits that goal
    * preset; `newPreset` starts a new one from today's goals.
@@ -506,27 +624,48 @@ export type RootStackParamList = {
   Equipment: undefined;
   Shoes: undefined;
   ShoeForm: { shoeId?: string };
+  Bikes: undefined;
+  BikeForm: { bikeId?: string };
+  BikeDetail: { bikeId: string };
+  BikeComponentForm: { bikeId: string; componentId?: string };
   PlateInventory: undefined;
-  FoodSettings: undefined;
+  RepCamera: {
+    exerciseId?: string;
+    exerciseName: string;
+    /** The active workout's exercise to log the set against. */
+    entryId?: string;
+    /** Recording a guide rather than a set. */
+    teach?: boolean;
+  };
+  MovementGuide: { exerciseId: string; exerciseName: string };
+  MovementReview: { exerciseId?: string; exerciseName: string };
+  Machines: undefined;
+  MachineForm: { machineId?: string };
+  FoodSettings: SettingsTargetParams;
   CustomNutrients: undefined;
   CustomNutrientForm: { nutrientId?: string } | undefined;
   NutrientDisplaySettings: undefined;
   AllergenSettings: undefined;
-  DashboardSettings: undefined;
+  DashboardSettings: SettingsTargetParams;
   HealthTrendsSettings: undefined;
-  WatchSettings: undefined;
-  AddMenuSettings: undefined;
-  DiarySettings: undefined;
+  CoachSettings: SettingsTargetParams;
+  WatchSettings: SettingsTargetParams;
+  WatchComplications: undefined;
+  WatchComplicationEdit: { complicationId?: string } | undefined;
+  AddMenuSettings: SettingsTargetParams;
+  DiarySettings: SettingsTargetParams;
+  OfflineSettings: SettingsTargetParams;
   CustomCategories: undefined;
   CustomCategoryEdit: { categoryId?: string } | undefined;
-  WorkoutSettings: undefined;
-  WarmupSettings: undefined;
-  TreadmillSettings: undefined;
-  HeartRateZonesSettings: undefined;
-  ServerSettings: undefined;
+  WorkoutSettings: SettingsTargetParams;
+  WarmupSettings: SettingsTargetParams;
+  TreadmillSettings: { settingId?: string } | undefined;
+  HeartRateZonesSettings: SettingsTargetParams;
+  ServerSettings: SettingsTargetParams;
   PasskeySettings: undefined;
-  AppSettings: undefined;
-  NotificationSettings: undefined;
+  ChangePassword: undefined;
+  AppSettings: SettingsTargetParams;
+  NotificationSettings: SettingsTargetParams;
   About: undefined;
   WhatsNew: undefined;
   MedicationsList: undefined;
@@ -582,22 +721,37 @@ export type RootStackScreenProps<T extends keyof RootStackParamList> =
 export type SaveMode = 'ingredients_and_meal' | 'ingredients_only' | 'one_food';
 
 export type FoodPhotoFlowParamList = {
-  Improve: {
+  Describe: {
     date?: string;
-    photo: { uri: string };
+    mealTypeId?: string;
     initialDescription?: string;
     initialTotalWeight?: string;
     initialWeightUnit?: 'g' | 'oz';
+  };
+  Improve: {
+    date?: string;
+    photo: { uri: string; mimeType?: string };
+    photos?: { uri: string; mimeType?: string }[];
+    initialDescription?: string;
+    initialTotalWeight?: string;
+    initialWeightUnit?: 'g' | 'oz';
+    /** ARKit table-plane scale measured when the photo was captured (#3131). */
+    scaleContext?: FoodPhotoScaleContext;
+    /** Taken with the AR camera, but the table could not be measured. */
+    scaleMissing?: boolean;
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
   };
   EstimateReview: {
     date?: string;
     estimate: FoodPhotoEstimateResponse;
+    /** The photos the estimate was made from, attached to what gets logged. */
+    photoUris?: string[];
     request: {
       description?: string;
       totalWeight?: number;
       weightUnit?: 'g' | 'oz';
+      scaleContext?: FoodPhotoScaleContext;
     };
     /** Preserved when the photo flow was started from a meal detail screen. */
     mealTypeId?: string;
@@ -612,12 +766,16 @@ export type FoodPhotoFlowParamList = {
         date?: string;
         /** Preselected meal type when the flow was started from a meal detail. */
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the diary entry. */
+        photoUris?: string[];
         mode: 'combined';
         saveFoodPayload: SaveFoodPayload;
       }
     | {
         date?: string;
         mealTypeId?: string;
+        /** The photos the estimate was made from, attached to the logged meal. */
+        photoUris?: string[];
         mode: 'grouped';
         /** Meal name for the ad-hoc food_entry_meals parent. */
         mealName: string;

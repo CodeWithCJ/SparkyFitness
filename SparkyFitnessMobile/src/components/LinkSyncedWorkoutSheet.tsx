@@ -17,13 +17,21 @@ import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import {
   CALORIE_LINK_RESOLUTIONS,
+  defaultLinkSuppliesSeenFrom,
+  defaultLinkResolution,
+  isLoggedWorkoutSource,
   type CalorieLinkCandidate,
   type CalorieLinkResolution,
   type EnergyUnit,
 } from '@workspace/shared';
 import Button from './ui/Button';
 import Icon from './Icon';
-import { sheetContainer, useSheetBackdrop } from './ui/sheetChrome';
+import LinkSuppliesPreview, { type LinkSupplies } from './LinkSuppliesPreview';
+import {
+  sheetContainer,
+  useSheetBackdrop,
+  useSheetEdgeInsets,
+} from './ui/sheetChrome';
 import { parseDecimalInput } from '../utils/numericInput';
 import {
   useCalorieLinkSuggestions,
@@ -46,11 +54,14 @@ interface LinkSyncedWorkoutSheetProps {
   /**
    * Called after a link is saved (its resolution, and what each entry of the
    * workout now counts by entry id) or removed (null and no entries, so every
-   * entry counts its own estimate again).
+   * entry counts its own estimate again). `role` is the one stored on this
+   * workout when two synced workouts are linked, which keeps the link
+   * editable from here; null otherwise.
    */
   onLinkChange?: (
     resolution: CalorieLinkResolution | null,
-    applied: Record<string, number | null>
+    applied: Record<string, number | null>,
+    role: 'primary' | null
   ) => void;
 }
 
@@ -70,6 +81,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const { t } = useTranslation();
   const energyUnit = useEnergyUnit();
   const bottomSheetRef = useRef<BottomSheetModal>(null);
+  const { sheetStyle } = useSheetEdgeInsets();
   const [accentPrimary, surfaceBg, textMuted] = useCSSVariable([
     '--color-accent-primary',
     '--color-surface',
@@ -85,6 +97,8 @@ const LinkSyncedWorkoutSheet = forwardRef<
   const [resolution, setResolution] =
     useState<CalorieLinkResolution>('sparkyfitness');
   const [customText, setCustomText] = useState('');
+  // Only what the person changed; the rest follows the defaults.
+  const [chosen, setChosen] = useState<LinkSupplies>({});
   const customInput = useEnergyInputText(customText, setCustomText);
 
   useImperativeHandle(ref, () => ({
@@ -102,10 +116,16 @@ const LinkSyncedWorkoutSheet = forwardRef<
     setSeededFrom(data);
     const best = data.candidates.find((c) => c.match !== null);
     setSelectedId(data.link?.synced_entry_id ?? best?.id ?? '');
+    // A new link counts the watch; between two synced copies, this one.
     setResolution(
       data.link?.resolution ??
-        (data.manual_total_calories === 0 ? 'synced' : 'sparkyfitness')
+        defaultLinkResolution(
+          data.anchor_synced === true,
+          data.manual_total_calories,
+          best?.calories_burned ?? 0
+        )
     );
+    setChosen({});
     setCustomText(
       data.link?.custom_calories === undefined
         ? ''
@@ -127,11 +147,32 @@ const LinkSyncedWorkoutSheet = forwardRef<
     }),
     [manual, synced, energyUnit]
   );
+  const supplies = useMemo((): LinkSupplies => {
+    if (!data?.details || !selected?.details) return {};
+    const defaults = defaultLinkSuppliesSeenFrom(
+      data.details,
+      selected.details,
+      data.anchor_synced === true && isLoggedWorkoutSource(selected.source)
+    );
+    const stored =
+      data.link?.synced_entry_id === selected.id
+        ? data.link.supplies
+        : undefined;
+    return {
+      ...defaults,
+      ...stored,
+      ...chosen,
+    };
+  }, [data, selected, chosen]);
   const customValue = parseDecimalInput(customText);
   const canLink =
     !!selected &&
     (resolution !== 'custom' || (!isNaN(customValue) && customValue >= 0));
   const busy = setLink.isPending || clearLink.isPending;
+  const replacesLink =
+    !!data?.link?.synced_entry_id &&
+    !!selected &&
+    selected.id !== data.link.synced_entry_id;
 
   const handleLink = useCallback(async () => {
     if (!selected) return;
@@ -140,6 +181,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
       result = await setLink.mutateAsync({
         synced_entry_id: selected.id,
         resolution,
+        ...(Object.keys(supplies).length > 0 ? { supplies } : {}),
         ...(resolution === 'custom' ? { custom_calories: customValue } : {}),
       });
     } catch {
@@ -151,14 +193,35 @@ const LinkSyncedWorkoutSheet = forwardRef<
       });
       return;
     }
+    // Picked from the synced side, the link is stored from the logged one.
+    const mirrored =
+      data?.anchor_synced && isLoggedWorkoutSource(selected.source)
+        ? resolution === 'sparkyfitness'
+          ? 'synced'
+          : resolution === 'synced'
+            ? 'sparkyfitness'
+            : resolution
+        : resolution;
     onLinkChange?.(
-      resolution,
+      mirrored,
       Object.fromEntries(
         result.applied.map((row) => [row.entry_id, row.calories_applied])
-      )
+      ),
+      data?.anchor_synced && !isLoggedWorkoutSource(selected.source)
+        ? 'primary'
+        : null
     );
     bottomSheetRef.current?.dismiss();
-  }, [selected, setLink, resolution, customValue, onLinkChange, t]);
+  }, [
+    data,
+    selected,
+    setLink,
+    resolution,
+    supplies,
+    customValue,
+    onLinkChange,
+    t,
+  ]);
 
   const handleUnlink = useCallback(async () => {
     try {
@@ -172,7 +235,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
       });
       return;
     }
-    onLinkChange?.(null, {});
+    onLinkChange?.(null, {}, null);
     bottomSheetRef.current?.dismiss();
   }, [clearLink, onLinkChange, t]);
 
@@ -184,10 +247,15 @@ const LinkSyncedWorkoutSheet = forwardRef<
           value: preview.sparkyfitness,
         });
       case 'synced':
-        return t('calorieLink.synced', {
-          defaultValue: 'The synced workout ({{value}})',
-          value: preview.synced,
-        });
+        return data?.anchor_synced
+          ? t('calorieLink.otherWorkout', {
+              defaultValue: 'The other workout ({{value}})',
+              value: preview.synced,
+            })
+          : t('calorieLink.synced', {
+              defaultValue: 'The synced workout ({{value}})',
+              value: preview.synced,
+            });
       case 'higher':
         return t('calorieLink.higher', {
           defaultValue: 'The higher of the two ({{value}})',
@@ -229,7 +297,19 @@ const LinkSyncedWorkoutSheet = forwardRef<
       <TouchableOpacity
         key={candidate.id}
         className="flex-row items-center py-3 border-b border-border-subtle"
-        onPress={() => setSelectedId(candidate.id)}
+        onPress={() => {
+          setSelectedId(candidate.id);
+          setChosen({});
+          if (data && !data.link) {
+            setResolution(
+              defaultLinkResolution(
+                data.anchor_synced === true,
+                manual,
+                candidate.calories_burned
+              )
+            );
+          }
+        }}
         activeOpacity={0.7}
         accessibilityRole="radio"
         accessibilityState={{ selected: isSelected }}
@@ -273,6 +353,7 @@ const LinkSyncedWorkoutSheet = forwardRef<
   return (
     <BottomSheetModal
       ref={bottomSheetRef}
+      style={sheetStyle}
       snapPoints={['85%']}
       enableDynamicSizing={false}
       keyboardBehavior="interactive"
@@ -286,13 +367,22 @@ const LinkSyncedWorkoutSheet = forwardRef<
     >
       <BottomSheetScrollView contentContainerClassName="px-6 pb-safe-or-8">
         <Text className="text-lg font-semibold text-text-primary text-center mb-2">
-          {t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
+          {data?.anchor_synced
+            ? t('calorieLink.titleSynced', {
+                defaultValue: 'Link the same workout from another source',
+              })
+            : t('calorieLink.title', { defaultValue: 'Link a synced workout' })}
         </Text>
         <Text className="text-sm text-text-muted text-center mb-4">
-          {t('calorieLink.description', {
-            defaultValue:
-              'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
-          })}
+          {data?.anchor_synced
+            ? t('calorieLink.descriptionSynced', {
+                defaultValue:
+                  'If another app or device synced this workout too, link the two so its calories count once. Both estimates are kept.',
+              })
+            : t('calorieLink.description', {
+                defaultValue:
+                  'If a watch or health app recorded this session too, link the two so its calories count once. Both estimates are kept.',
+              })}
         </Text>
 
         {isLoading && (
@@ -311,15 +401,33 @@ const LinkSyncedWorkoutSheet = forwardRef<
         )}
         {data && data.candidates.length === 0 && (
           <Text className="text-sm text-text-muted text-center">
-            {t('calorieLink.none', {
-              defaultValue: 'No synced workouts found for this day.',
-            })}
+            {data.anchor_synced
+              ? t('calorieLink.noneSynced', {
+                  defaultValue:
+                    'No workouts from another source found for this day.',
+                })
+              : t('calorieLink.none', {
+                  defaultValue: 'No synced workouts found for this day.',
+                })}
           </Text>
         )}
 
         {data && data.candidates.length > 0 && (
           <>
             <View className="mb-4">{data.candidates.map(renderCandidate)}</View>
+
+            {data.details && selected?.details && (
+              <LinkSuppliesPreview
+                mine={data.details}
+                other={selected.details}
+                otherName={selected.source}
+                supplies={supplies}
+                overlaps={selected.match !== null}
+                onChange={(group, side) =>
+                  setChosen((current) => ({ ...current, [group]: side }))
+                }
+              />
+            )}
 
             <Text className="text-sm font-semibold text-text-secondary mb-1">
               {t('calorieLink.countHeading', {
@@ -368,6 +476,18 @@ const LinkSyncedWorkoutSheet = forwardRef<
                   testID="link-custom-calories"
                 />
               </View>
+            )}
+
+            {replacesLink && (
+              <Text
+                className="text-sm text-icon-danger mt-3"
+                accessibilityRole="alert"
+              >
+                {t('calorieLink.replaceWarning', {
+                  defaultValue:
+                    'This replaces the current link. The workout linked now is shown and counted on its own again.',
+                })}
+              </Text>
             )}
 
             <View className="mt-4" style={{ gap: 8 }}>

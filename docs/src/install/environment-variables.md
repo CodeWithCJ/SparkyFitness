@@ -86,7 +86,7 @@ Always written by the generator. These have working defaults, but the timezone i
 - **`BETTER_AUTH_URL`**: Overrides the base URL Better Auth builds callback links from. Only needed when it cannot be derived from `SPARKY_FITNESS_FRONTEND_URL`.
 - **`SPARKY_FITNESS_SHUTDOWN_TIMEOUT_SECONDS`**: The maximum time, in seconds, the server takes to stop after `SIGTERM` or `SIGINT`. From `1` to `3600`; unset or blank uses `15`, and any other value logs an error and uses `15`. During that time it stops taking new connections and lets running requests finish; when the time runs out it exits anyway. Whatever stops the container must wait longer than this before killing it: with Docker Compose, raise `SPARKY_FITNESS_STOP_GRACE_PERIOD` along with it; with the Helm chart, set `server.shutdownTimeoutSeconds` instead, which sets both.
 - **`SPARKY_FITNESS_STOP_GRACE_PERIOD`**: How long Docker Compose waits for the server container to stop before killing it (`stop_grace_period` in the bundled compose files), as a Compose duration such as `20s` or `2m`. Defaults to `20s`. Keep it a few seconds longer than `SPARKY_FITNESS_SHUTDOWN_TIMEOUT_SECONDS`, for example `65s` for a timeout of `60`; a shorter value cuts the shutdown off.
-- **`SPARKY_FITNESS_DISABLE_SCHEDULED_JOBS`**: Set to `true` to keep an instance from running scheduled jobs. Several instances do not need it: they share the jobs through the database (see [Scheduled jobs](./multiple-instances.md#scheduled-jobs)). If you use it, set it on that instance's own environment, not in a shared `.env` file, or no instance will run the jobs. Leave it unset on a single-container install.
+- **`SPARKY_FITNESS_DISABLE_SCHEDULED_JOBS`**: Set to `true` to keep an instance from running scheduled jobs. Several instances do not need it: they share the jobs through the database (see [Scheduled jobs](./multiple-instances.md#scheduled-jobs)). If you use it, set it on that instance's own environment, not in a shared `.env` file, or no instance will run the jobs. Leave it unset on a single-container install. It also stops the `sleep-score-backfill` job, which gives nights saved before Sparky's own sleep score existed their score, so those nights stay unscored in reports, Compare and the coaches.
 
 ### Module 3: 🛡️ Admin Email, Public Signups & Access Policy `[Backend]`
 
@@ -123,7 +123,7 @@ Integrate with centralized identity providers such as Authentik, Keycloak, Authe
 - **`SPARKY_FITNESS_OIDC_ISSUER_URL`**: Base URL of your IdP (e.g., `https://auth.example.com/application/o/sparky/`).
 - **`SPARKY_FITNESS_OIDC_CLIENT_ID`**: OAuth2 Client ID created in your IdP.
 - **`SPARKY_FITNESS_OIDC_CLIENT_SECRET`**: OAuth2 Client Secret. (Can also be supplied via **`SPARKY_FITNESS_OIDC_CLIENT_SECRET_FILE`**).
-- **`SPARKY_FITNESS_OIDC_ADMIN_GROUP`**: Group or role claim that automatically elevates the user to Admin (e.g., `Admin`).
+- **`SPARKY_FITNESS_OIDC_ADMIN_GROUP`**: Group or role claim that automatically elevates the user to Admin (e.g., `Admin`). Only this provider's own groups count for it, so pick a group whose members you control in your IdP.
 - **`SPARKY_FITNESS_OIDC_SCOPE`**: Scopes to request (defaults to `openid email profile`).
 
 #### Advanced OIDC (rarely needed)
@@ -188,6 +188,8 @@ Route outgoing backend requests (such as OpenFoodFacts, Strava, or AI providers)
 - **`HTTPS_PROXY`**: Proxy URL for outbound HTTPS requests.
 - **`NO_PROXY`**: Comma-separated list of hostnames to bypass proxy (e.g., `localhost,127.0.0.1,sparkyfitness-garmin`).
 
+Weather and routing providers kept under the public-only network policy connect directly rather than through the proxy, so the server can keep checking which address they reach. Providers that are allowed to use private networks (an admin's own, or with private-network access turned on) still go through the proxy.
+
 ### Module 11: 🧪 Public Demo Mode `[Backend]`
 
 Runs an isolated demo account seeded with sample data that resets every 24 hours at midnight UTC. Leave this off for a normal instance.
@@ -195,6 +197,8 @@ Runs an isolated demo account seeded with sample data that resets every 24 hours
 - **`SPARKY_FITNESS_DEMO_MODE`**: Set to `true` to enable an isolated demo user seeded with rich sample data that automatically resets every 24 hours at midnight UTC.
 - **`SPARKY_FITNESS_DEMO_EMAIL`**: Email for the demo user. Defaults to `demo@sparkyfitness.com`.
 - **`SPARKY_FITNESS_DEMO_PASSWORD`**: Password for the demo user. If unset, a secure temporary password is generated on startup.
+
+The demo account and its family members are never admins, and the first real sign-up on a fresh install becomes the admin even when demo mode created the demo account first. If the demo account was the only admin of an older install, the next demo seed makes it a normal user; set `SPARKY_FITNESS_ADMIN_EMAIL` to the address that should be the admin.
 
 ### Module 12: 🛡️ Admin Policy Toggles `[Backend]`
 
@@ -220,7 +224,7 @@ Configures code signing, bundle identifiers, and shared App Groups when building
 
 ### Module 14: 🤖 Android Mobile App Build `[Mobile Build]`
 
-- **`GOOGLE_MAPS_ANDROID_API_KEY`** (optional): Google Maps key for cardio routes on Android. Without it, Android draws routes over OpenStreetMap vector tiles with MapLibre, which needs no key, billing account or Google Play Services; iOS always uses Apple Maps and needs no key. With it, Android keeps Google Maps instead, and the key's Google Cloud project needs billing enabled. The app only makes plain Maps SDK for Android loads (no map ID), which Google does not charge for. Restrict the key to the app's package name and signing certificates, and pass it to the build (for example as an EAS secret) rather than committing it.
+- **`GOOGLE_MAPS_ANDROID_API_KEY`** (optional): Google Maps key for cardio routes on Android. Without it, Android draws routes over OpenStreetMap vector tiles with MapLibre, which needs no key, billing account or Google Play Services; iOS always uses Apple Maps and needs no key. With it, Android's route editors use Google Maps instead (the still route previews on finished activities stay on OpenStreetMap), and the key's Google Cloud project needs billing enabled. The app only makes plain Maps SDK for Android loads (no map ID), which Google does not charge for. Restrict the key to the app's package name and signing certificates, and pass it to the build (for example as an EAS secret) rather than committing it.
 
 ---
 
@@ -228,7 +232,7 @@ Configures code signing, bundle identifiers, and shared App Groups when building
 
 SparkyFitness natively supports loading sensitive configuration values from files mounted by **Docker Compose secrets**, **Docker Swarm**, or **Kubernetes**.
 
-Any backend environment variable `VAR` can be supplied via a corresponding `VAR_FILE` environment variable pointing to the mounted secret file. When `VAR_FILE` is provided and `VAR` is unset, empty, or contains only whitespace, the server automatically reads and trims the secret from the specified file on startup.
+Any backend environment variable `VAR` that starts with `SPARKY_FITNESS_` or `BETTER_AUTH_`, as well as `HTTP_PROXY`, `HTTPS_PROXY` and `GARMIN_MICROSERVICE_URL`, can be supplied via a corresponding `VAR_FILE` environment variable pointing to the mounted secret file. When `VAR_FILE` is provided and `VAR` is unset, empty, or contains only whitespace, the server automatically reads and trims the secret from the specified file on startup. Other `*_FILE` variables, such as ones set by other tools, are ignored.
 
 | Environment Variable                | File-Based Alternative (`*_FILE`)        | Description                             |
 | :---------------------------------- | :--------------------------------------- | :-------------------------------------- |

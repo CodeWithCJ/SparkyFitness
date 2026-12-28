@@ -1,5 +1,13 @@
 import { sanitizeCustomNutrients } from './foodUtils.js';
-import type { FoodEntrySnapshot } from '../types/nutrition.js';
+import type { FoodEntryInput, FoodEntrySnapshot } from '../types/nutrition.js';
+
+// Deleting a library food can leave its variant ID in the diary. Keep the
+// original row intact for review, but never copy a variant without its food.
+export function copiedVariantId(
+  entry: Pick<FoodEntryInput, 'food_id' | 'variant_id'>
+): string | null {
+  return entry.food_id ? (entry.variant_id ?? null) : null;
+}
 
 /**
  * The denormalized nutrition a `food_entries` row carries alongside its
@@ -38,6 +46,7 @@ export interface VariantNutritionSource {
   caffeine_mg?: number | string | null;
   water_ml?: number | string | null;
   alcohol_g?: number | string | null;
+  added_sugars?: number | string | null;
   glycemic_index?: string | null;
   custom_nutrients?: Record<string, unknown> | null;
 }
@@ -76,6 +85,7 @@ export function buildFoodEntrySnapshot(
     caffeine_mg: variant.caffeine_mg,
     water_ml: variant.water_ml,
     alcohol_g: variant.alcohol_g,
+    added_sugars: variant.added_sugars,
     glycemic_index: variant.glycemic_index,
     custom_nutrients: sanitizeCustomNutrients(variant.custom_nutrients),
   } as FoodEntrySnapshot;

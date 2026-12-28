@@ -12,6 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useCSSVariable } from 'uniwind';
 import FooterActionBar from '../components/FooterActionBar';
+import SegmentedControl from '../components/SegmentedControl';
+import MealPlannerWeekView from '../components/mealPlanner/MealPlannerWeekView';
 import Icon from '../components/Icon';
 import StatusView from '../components/StatusView';
 import ServerGate from '../components/ServerGate';
@@ -23,7 +25,6 @@ import {
   useServerConnection,
 } from '../hooks';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { MealPlanAssignment, MealPlanTemplate } from '../types/mealPlans';
 import type { RootStackScreenProps } from '../types/navigation';
 import { formatDateLabel, toLocalDateString } from '../utils/dateUtils';
@@ -50,9 +51,9 @@ function assignmentLabel(
 const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
-  const usesNativeHeader = useNativeIOSHeadersActive();
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
   const [refreshing, setRefreshing] = useState(false);
+  const [view, setView] = useState<'planner' | 'repeating'>('planner');
   const { isConnected } = useServerConnection();
   const { mealPlans, isLoading, isError, refetch } = useMealPlans({
     enabled: isConnected,
@@ -162,15 +163,18 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   const header = useScreenHeader({
     title: t('mealPlans.title', { defaultValue: 'Meal plans' }),
     left: { kind: 'back' },
-    right: {
-      kind: 'icon',
-      sfSymbol: 'plus',
-      ionicon: 'add',
-      accessibilityLabel: t('mealPlans.create', {
-        defaultValue: 'Create meal plan',
-      }),
-      onPress: () => navigation.navigate('MealPlanForm'),
-    },
+    right:
+      view === 'planner'
+        ? undefined
+        : {
+            kind: 'icon',
+            sfSymbol: 'plus',
+            ionicon: 'add',
+            accessibilityLabel: t('mealPlans.create', {
+              defaultValue: 'Create meal plan',
+            }),
+            onPress: () => navigation.navigate('MealPlanForm'),
+          },
   });
 
   const renderPlan = ({ item }: { item: MealPlanTemplate }) => (
@@ -339,7 +343,7 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
                 })}
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           <StatusView
@@ -366,13 +370,37 @@ const MealPlansScreen: React.FC<MealPlansScreenProps> = ({ navigation }) => {
   };
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <ServerGate>{content()}</ServerGate>
-      {mealPlans.length > 0 && !isLoading && !isError ? (
+      <View className="px-4 pt-3">
+        <SegmentedControl
+          segments={[
+            {
+              key: 'planner',
+              label: t('mealPlanner.tabPlanner', { defaultValue: 'Planner' }),
+            },
+            {
+              key: 'repeating',
+              label: t('mealPlanner.tabRepeating', {
+                defaultValue: 'Repeating',
+              }),
+            },
+          ]}
+          activeKey={view}
+          onSelect={setView}
+        />
+      </View>
+      <ServerGate>
+        {view === 'planner' ? (
+          <MealPlannerWeekView navigation={navigation} />
+        ) : (
+          content()
+        )}
+      </ServerGate>
+      {view === 'repeating' &&
+      mealPlans.length > 0 &&
+      !isLoading &&
+      !isError ? (
         <FooterActionBar>
           <Button onPress={() => navigation.navigate('MealPlanForm')}>
             {t('mealPlans.create', { defaultValue: 'Create meal plan' })}

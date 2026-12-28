@@ -3,6 +3,7 @@ import { isPermanentlyUnavailableError } from '../shared/quotaError';
 import { addLog } from '../LogService';
 import {
   downsampleGpsPoints,
+  downsampleGpsPointsByTime,
   downsampleHrSamples,
   downsampleSeries,
   mergeSeriesIntoGpsPoints,
@@ -387,12 +388,26 @@ export async function collectWorkoutTelemetry(
     }
 
     if (route.length > 0) {
-      const points = downsampleGpsPoints(route);
+      // Running dynamics ride on the trackpoints, so a route that has them
+      // keeps its points spread over time rather than by shape.
+      const hasDynamics = !!(series.gct || series.vo || series.stride);
+      const points = hasDynamics
+        ? downsampleGpsPointsByTime(route)
+        : downsampleGpsPoints(route);
       bundle.gps_points = mergeSeriesIntoGpsPoints(points, {
         hr: series.hr ? downsampleSeries(series.hr) : undefined,
         speed: series.speed ? downsampleSeries(series.speed) : undefined,
         cad: series.cad ? downsampleSeries(series.cad) : undefined,
         power: series.power ? downsampleSeries(series.power) : undefined,
+        gct: series.gct ? downsampleSeries(series.gct) : undefined,
+        // Queried in centimetres and metres, stored per point in millimetres
+        // and centimetres, as the summary values are.
+        vo: series.vo
+          ? downsampleSeries(series.vo).map((p) => ({ ...p, v: p.v * 10 }))
+          : undefined,
+        stride: series.stride
+          ? downsampleSeries(series.stride).map((p) => ({ ...p, v: p.v * 100 }))
+          : undefined,
       });
     }
 

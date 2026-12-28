@@ -1,5 +1,13 @@
+import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
-import measurementRepository from '../models/measurementRepository.js';
+import { dbContextStorage } from '../db/poolManager.js';
+import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
+import measurementRepository, {
+  type CheckInWrite,
+} from '../models/measurementRepository.js';
 import exerciseDb from '../models/exercise.js';
 import exerciseEntryDb, {
   EXERCISE_ENTRY_TELEMETRY_COLUMNS,
@@ -15,19 +23,43 @@ import waterContainerRepository from '../models/waterContainerRepository.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
 import * as mindfulnessRepository from '../models/mindfulnessRepository.js';
 import * as oralCareRepository from '../models/oralCareRepository.js';
+import medicationRepository, {
+  type SyncedMedicationRow,
+} from '../models/medicationRepository.js';
+import medicationEntryRepository from '../models/medicationEntryRepository.js';
 import { resolveActivityMapping } from './workoutActivityMapping.js';
+import {
+  recordSyncedBloodPressure,
+  type SyncedBloodPressureReading,
+} from './bloodPressureSyncService.js';
 import {
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
+  hasCoordinates,
+  MAX_WORKOUT_LAPS,
+  MAX_WORKOUT_TRACK_POINTS,
   observedMaxBpm,
+  FEATURE_CUSTOM_CATEGORIES,
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type ExerciseEntryLapsInitializer,
+  type GpsTrackPoint,
   type HrSample,
   type HrZoneBucket,
+  type WorkoutIncompleteSeriesKey,
 } from '@workspace/shared';
+
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = new Set<string>(
+  FEATURE_CUSTOM_CATEGORIES.cycle ?? []
+);
 import heartRateZoneService from './heartRateZoneService.js';
+import { HEALTH_TYPE_DISPLAY_NAMES } from '../utils/healthCategoryDisplayNames.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
+  LapSampleWorkBudgetError,
+  lapSampleWorkExceedsBudget,
+  MAX_LAP_SAMPLE_WORK,
   type LapWindow,
   type TelemetryGpsPoint,
 } from './workoutTelemetryDerivation.js';
@@ -41,6 +73,7 @@ import {
   BUILT_IN_MOODS,
   instantForDay,
   instantHourMinute,
+  instantHourMinuteInZone,
   instantToDay,
   isDayString,
   isSkinTemperatureSite,
@@ -48,7 +81,9 @@ import {
   type SkinTemperatureSite,
   MIN_MEASURED_BMR_KCAL,
   MAX_MEASURED_BMR_KCAL,
+  resolveRecordZone,
   todayInZone,
+  SYNCED_MEDICATION_SOURCE,
 } from '@workspace/shared';
 
 /**
@@ -101,8 +136,8 @@ const DEFAULT_UNITS_BY_HEALTH_TYPE = {
   oxygen_saturation: '%',
   OxygenSaturation: '%',
   BloodOxygenSaturation: '%',
-  vo2_max: 'ml/min/kg',
-  Vo2Max: 'ml/min/kg',
+  vo2_max: 'ml/kg/min',
+  Vo2Max: 'ml/kg/min',
   height: 'm',
   Height: 'm',
   neck: 'cm',
@@ -245,6 +280,8 @@ const VALID_SLEEP_STAGE_TYPES = new Set([
   'rem',
   'light',
   'deep',
+  // Asleep, stage unspecified (#4126).
+  'asleep',
   'in_bed',
   'unknown',
 ]);
@@ -353,7 +390,8 @@ async function ingestNutritionFoodEntry(
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   actingUserId: any,
-  parsedDate: string
+  parsedDate: string,
+  entryTime: string | null = null
 ) {
   const { providerType, fallbackName } = resolveProvider(dataEntry.source);
   const trimmedName =
@@ -416,6 +454,10 @@ async function ingestNutritionFoodEntry(
       quantity: 1,
       unit: 'serving',
       entry_date: parsedDate,
+      // Local wall-clock time the record was logged at, so time-dependent
+      // views (caffeine kinetics, diary order) use the real instant instead of
+      // falling back to the meal's default time.
+      ...(entryTime ? { entry_time: entryTime } : {}),
       meal_type: dataEntry.meal_type || 'snacks',
       serving_size: 1,
       serving_unit: 'serving',
@@ -514,14 +556,6 @@ export interface HealthTypeHandler {
 
 // ── Category resolution ─────────────────────────────────────────────────────
 
-// Friendly display names for health-derived categories whose `type` key is technical.
-// Surfaced via custom_categories.display_name, which the web renders as
-// `display_name || name` across check-in, reports, and CSV export.
-export const HEALTH_TYPE_DISPLAY_NAMES: Record<string, string> = {
-  HRV: 'HRV (RMSSD)',
-  HRV_SDNN: 'HRV (SDNN)',
-};
-
 /**
  * Request-scoped category resolver: fetches the user's categories once per
  * request and answers subsequent lookups (and remembers creations) from a
@@ -556,6 +590,18 @@ export function createCategoryResolver(): HealthBatchContext['resolveCategory'] 
     dataType = 'numeric',
     measurementType = 'N/A'
   ) => {
+    const effectiveActorId =
+      dbContextStorage.getStore()?.authenticatedUserId || actingUserId;
+    if (
+      effectiveActorId &&
+      userId &&
+      effectiveActorId !== userId &&
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES.has(categoryName)
+    ) {
+      throw new Error(
+        'Forbidden: You do not have permission to access this custom category.'
+      );
+    }
     const byName = await loadCategories(userId);
     const displayName = HEALTH_TYPE_DISPLAY_NAMES[categoryName as string];
     const category = byName.get(categoryName);
@@ -608,29 +654,38 @@ function prepareCheckInMeasurement(
   const canonical = TYPE_ALIASES[entry.type] ?? entry.type;
   switch (canonical) {
     case 'steps': {
-      const stepValue = parseInt(entry.value, 10);
-      if (isNaN(stepValue) || !Number.isInteger(stepValue)) {
+      const raw: unknown = entry.value;
+      const parsed = typeof raw === 'string' && raw.trim() ? Number(raw) : raw;
+      if (typeof parsed !== 'number' || !Number.isFinite(parsed)) {
         return { error: 'Invalid value for step. Must be an integer.' };
+      }
+      // Keep truncating fractional totals from imports, but require the whole
+      // value to be numeric so a string like "12abc" cannot become 12 steps.
+      const stepValue = Math.trunc(parsed);
+      // Reject overflow before taking the daily maximum. Otherwise one bad
+      // count can abort the entire check-in batch at the PostgreSQL integer cast.
+      if (stepValue < -2_147_483_648 || stepValue > 2_147_483_647) {
+        return { error: 'Step count is outside the supported integer range.' };
       }
       return { measurements: { steps: stepValue } };
     }
     case 'weight': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0) {
+      const weight = checkInWeight.safeParse(entry.value);
+      if (!weight.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
       }
-      return { measurements: { weight: numericValue } };
+      return { measurements: { weight: weight.data } };
     }
     case 'body_fat': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0 || numericValue > 100) {
+      const fat = checkInBodyFat.safeParse(entry.value);
+      if (!fat.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be greater than 0 and at most 100.`,
         };
       }
-      return { measurements: { body_fat_percentage: numericValue } };
+      return { measurements: { body_fat_percentage: fat.data } };
     }
     case 'height': {
       const heightCm = normalizeHeightForCheckIn(
@@ -690,116 +745,61 @@ function prepareCheckInMeasurement(
   }
 }
 
+/**
+ * The source a check-in record is credited to. A post without one counts as
+ * typed in, as for every other health type; a source that is not text is an
+ * error for that record alone.
+ */
+function checkInEntrySource(entry: {
+  source?: unknown;
+}): { source: string } | { error: string } {
+  const source = entry?.source;
+  if (source === undefined || source === null) {
+    return { source: 'manual' };
+  }
+  if (typeof source !== 'string') {
+    return { error: 'Invalid source: must be a string.' };
+  }
+  return { source: source.trim() === '' ? 'manual' : source };
+}
+
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. Convert each
-// body_water_mass record with the same day's weight: from this batch first
-// (later record wins, matching the merge below), otherwise from the stored
-// check-in. Without a weight for that day the record is skipped rather than
-// estimated from another day.
-async function resolveBodyWaterPercentages(
-  entries: PreparedHealthEntry[],
-  ctx: HealthBatchContext
-): Promise<
-  Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >
-> {
-  const resolved = new Map<
-    number,
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    | { measurements: Record<string, any> }
-    | { error: string }
-    | { skipped: string }
-  >();
-  const pending: Array<{ index: number; entryDate: string; massKg: number }> =
-    [];
-  const batchWeights = new Map<string, number>();
-  entries.forEach(({ entry, parsedDate }, index) => {
-    const canonical = TYPE_ALIASES[entry?.type] ?? entry?.type;
-    if (canonical === 'weight') {
-      const prepared = prepareCheckInMeasurement(entry);
-      if (!('error' in prepared)) {
-        batchWeights.set(parsedDate, prepared.measurements.weight);
-      }
-    } else if (canonical === 'body_water_mass') {
-      const massKg = parseFloat(entry.value);
-      if (isNaN(massKg) || massKg <= 0) {
-        resolved.set(index, {
-          error: `Invalid value for ${entry.type}. Must be a positive number.`,
-        });
-      } else {
-        pending.push({ index, entryDate: parsedDate, massKg });
-      }
-    }
-  });
-  if (pending.length === 0) {
-    return resolved;
+// while check_in_measurements stores it as body_water_percentage. The bulk
+// write calls this under its lock with the weight the day will keep. Without a
+// weight for that day the record is skipped rather than estimated from another
+// day.
+function bodyWaterFromWeight(
+  type: string,
+  massKg: number,
+  weight: number | undefined
+):
+  | { measurements: { body_water_percentage: number } }
+  | { outcome: HandlerOutcome } {
+  if (weight === undefined) {
+    return {
+      outcome: {
+        status: 'skipped',
+        reason:
+          'Body water mass needs a weight on the same day to be stored as a percentage.',
+      },
+    };
   }
-
-  const datesWithoutBatchWeight = [
-    ...new Set(
-      pending
-        .filter(({ entryDate }) => !batchWeights.has(entryDate))
-        .map(({ entryDate }) => entryDate)
-    ),
-  ].sort();
-  const storedWeights = new Map<string, number>();
-  let lookupError: string | null = null;
-  if (datesWithoutBatchWeight.length > 0) {
-    try {
-      const rows =
-        await measurementRepository.getCheckInMeasurementsByDateRange(
-          ctx.userId,
-          datesWithoutBatchWeight[0],
-          datesWithoutBatchWeight[datesWithoutBatchWeight.length - 1]
-        );
-      for (const row of rows ?? []) {
-        const weight = Number(row.weight);
-        // Number(null) is 0 and Number(undefined) is NaN, so both are excluded.
-        if (weight > 0 && !storedWeights.has(row.entry_date)) {
-          storedWeights.set(row.entry_date, weight);
-        }
-      }
-    } catch (error) {
-      lookupError = error instanceof Error ? error.message : String(error);
-    }
+  const percentage = Math.round((massKg / weight) * 10000) / 100;
+  if (percentage > 100) {
+    return {
+      outcome: {
+        status: 'error',
+        error: `Invalid value for ${type}. Body water mass cannot exceed the weight of the same day.`,
+      },
+    };
   }
-
-  for (const { index, entryDate, massKg } of pending) {
-    const weight = batchWeights.get(entryDate) ?? storedWeights.get(entryDate);
-    if (weight === undefined) {
-      resolved.set(
-        index,
-        lookupError !== null
-          ? { error: `Failed to process entry: ${lookupError}` }
-          : {
-              skipped:
-                'Body water mass needs a weight on the same day to be stored as a percentage.',
-            }
-      );
-      continue;
-    }
-    const percentage = Math.round((massKg / weight) * 10000) / 100;
-    resolved.set(
-      index,
-      percentage > 100
-        ? {
-            error: `Invalid value for ${entries[index].entry.type}. Body water mass cannot exceed the weight of the same day.`,
-          }
-        : { measurements: { body_water_percentage: percentage } }
-    );
-  }
-  return resolved;
+  return { measurements: { body_water_percentage: percentage } };
 }
 
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
 // all valid records go through one bulkUpsertCheckInMeasurements call (one
 // client + one transaction), with same-date records merged server-side
-// (later record wins per column, matching the old sequential upserts).
+// (highest steps, last eligible value for each other column).
 /**
  * Sources whose BMR is a running daily total rather than a rate, so a value read
  * before the day ends is only part of it.
@@ -813,6 +813,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     entryDate: string;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     measurements: Record<string, any>;
+    source: string;
+    fromWeight?: CheckInWrite['fromWeight'];
   }> = [];
   // Garmin reports BMR as a daily *accumulation*, not a rate: `bmrKilocalories`
   // sits in the daily summary beside `totalKilocalories`, so a sync while the day
@@ -830,28 +832,130 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ACCUMULATING_BMR_SOURCES.has(entry.source.toLowerCase());
   const hasGuardedBmrWrite = entries.some(
     (e) =>
-      (e.entry?.type === 'bmr' || e.entry?.type === 'basal_metabolic_rate') &&
+      (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'bmr' &&
       isAccumulatingBmrSource(e.entry)
   );
   const todayForUser = hasGuardedBmrWrite
     ? todayInZone(await loadUserTimezone(ctx.userId))
     : null;
-  const bodyWaterPercentages = await resolveBodyWaterPercentages(entries, ctx);
+
+  // For clinical_import entries, skip weight and height on days that already
+  // have a value in check_in_measurements (or from another entry on that day)
+  // so a multi-year clinical export never silently overwrites a person's own
+  // check-in readings.
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => {
+          if (e.entry?.source !== 'clinical_import' || !e.parsedDate) {
+            return false;
+          }
+          const canonical = TYPE_ALIASES[e.entry?.type] ?? e.entry?.type;
+          return canonical === 'weight' || canonical === 'height';
+        })
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const occupiedWeightDates = new Set<string>();
+  const occupiedHeightDates = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCheckInMeasurementsByDateRange(
+        ctx.userId,
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null
+      )) ?? [];
+    for (const row of existingRows) {
+      const dateKey =
+        row.entry_date instanceof Date
+          ? row.entry_date.toISOString().slice(0, 10)
+          : String(row.entry_date).slice(0, 10);
+      if (Number(row.weight) > 0) {
+        occupiedWeightDates.add(dateKey);
+      }
+      if (Number(row.height) > 0) {
+        occupiedHeightDates.add(dateKey);
+      }
+    }
+    for (const { entry, parsedDate } of entries) {
+      if (!parsedDate || entry?.source === 'clinical_import') continue;
+      // A record the write below refuses must not hold the day.
+      if ('error' in checkInEntrySource(entry)) continue;
+      const preparedNonClinical = prepareCheckInMeasurement(entry);
+      if ('error' in preparedNonClinical) continue;
+      if (preparedNonClinical.measurements.weight !== undefined) {
+        occupiedWeightDates.add(parsedDate);
+      }
+      if (preparedNonClinical.measurements.height !== undefined) {
+        occupiedHeightDates.add(parsedDate);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
-    const prepared =
-      bodyWaterPercentages.get(i) ??
-      prepareCheckInMeasurement(entries[i].entry);
-    if ('skipped' in prepared) {
-      log(
-        'info',
-        `healthDataHandlers: skipping ${entries[i].entry?.type} for ${entries[i].parsedDate} — no weight on that day to convert it to a percentage.`
-      );
-      outcomes[i] = { status: 'skipped', reason: prepared.skipped };
+    const entrySource = checkInEntrySource(entries[i].entry);
+    if ('error' in entrySource) {
+      outcomes[i] = { status: 'error', error: entrySource.error };
       continue;
     }
+    const { entry, parsedDate } = entries[i];
+    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) === 'body_water_mass') {
+      const massKg = parseFloat(entry.value);
+      if (isNaN(massKg) || massKg <= 0) {
+        outcomes[i] = {
+          status: 'error',
+          error: `Invalid value for ${entry.type}. Must be a positive number.`,
+        };
+        continue;
+      }
+      writes.push({
+        index: i,
+        entryDate: parsedDate,
+        measurements: {},
+        source: entrySource.source,
+        fromWeight: (weight) => {
+          const converted = bodyWaterFromWeight(entry.type, massKg, weight);
+          if ('measurements' in converted) return converted.measurements;
+          if (converted.outcome.status === 'skipped') {
+            log(
+              'info',
+              `healthDataHandlers: skipping ${entry.type} for ${parsedDate} — no weight on that day to convert it to a percentage.`
+            );
+          }
+          outcomes[i] = converted.outcome;
+          return null;
+        },
+      });
+      continue;
+    }
+    const prepared = prepareCheckInMeasurement(entry);
     if ('error' in prepared) {
       outcomes[i] = { status: 'error', error: prepared.error };
       continue;
+    }
+    if (entries[i].entry?.source === 'clinical_import') {
+      const dateKey = entries[i].parsedDate;
+      if (prepared.measurements.weight !== undefined) {
+        if (occupiedWeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Weight already exists for this day.',
+          };
+          continue;
+        }
+        occupiedWeightDates.add(dateKey);
+      }
+      if (prepared.measurements.height !== undefined) {
+        if (occupiedHeightDates.has(dateKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason: 'Height already exists for this day.',
+          };
+          continue;
+        }
+        occupiedHeightDates.add(dateKey);
+      }
     }
     if (
       prepared.measurements.bmr !== undefined &&
@@ -877,6 +981,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       index: i,
       entryDate: entries[i].parsedDate,
       measurements: prepared.measurements,
+      source: entrySource.source,
     });
   }
   if (writes.length > 0) {
@@ -884,16 +989,23 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
       const written = await measurementRepository.bulkUpsertCheckInMeasurements(
         ctx.userId,
         ctx.actingUserId,
-        writes.map(({ entryDate, measurements }) => ({
+        writes.map(({ entryDate, measurements, source, fromWeight }) => ({
           entryDate,
           measurements,
+          source,
+          ...(fromWeight && { fromWeight }),
         }))
       );
       writes.forEach((write, position) => {
-        outcomes[write.index] = {
-          status: 'success',
-          data: written?.[position],
-        };
+        // Already answered while converting: nothing was written for it.
+        if (outcomes[write.index]) return;
+        outcomes[write.index] =
+          written?.[position] === null
+            ? {
+                status: 'skipped',
+                reason: 'A higher-ranked source already has this for the day.',
+              }
+            : { status: 'success', data: written?.[position] };
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -973,7 +1085,7 @@ const waterHandler: HealthTypeHandler = {
     const outcomes: HandlerOutcome[] = new Array(entries.length);
     if (entries.length === 0) return outcomes;
 
-    // Group entries by source; each source is upserted independently.
+    // Group additions/updates by source.
     const entriesBySource = new Map<
       string,
       Array<{
@@ -983,9 +1095,45 @@ const waterHandler: HealthTypeHandler = {
         waterMl: number;
       }>
     >();
+
+    // Group deletions by source.
+    const deletionsBySource = new Map<
+      string,
+      Array<{
+        index: number;
+        sourceId: string;
+      }>
+    >();
+
     for (let i = 0; i < entries.length; i++) {
       const item = entries[i];
       const source = (item.entry.source as string) || 'manual';
+
+      if (item.entry.deleted === true || item.entry.action === 'delete') {
+        if (!item.entry.source_id) {
+          outcomes[i] = {
+            status: 'error',
+            error: 'Missing source_id for water deletion',
+          };
+          continue;
+        }
+        if (source === 'manual') {
+          outcomes[i] = {
+            status: 'error',
+            error:
+              'Manual water entries cannot be deleted via health data sync',
+          };
+          continue;
+        }
+        const existingDeletions = deletionsBySource.get(source) || [];
+        existingDeletions.push({
+          index: i,
+          sourceId: String(item.entry.source_id),
+        });
+        deletionsBySource.set(source, existingDeletions);
+        continue;
+      }
+
       if (
         item.entry.value === null ||
         item.entry.value === undefined ||
@@ -1022,13 +1170,106 @@ const waterHandler: HealthTypeHandler = {
       entriesBySource.set(source, existing);
     }
 
+    // Process deletions first
+    for (const [source, deletionGroup] of deletionsBySource) {
+      if (deletionGroup.length === 0) continue;
+      const sourceIds = deletionGroup.map((d) => d.sourceId);
+      try {
+        const affectedDates =
+          await measurementRepository.deleteWaterIntakeSamplesBySourceIds(
+            ctx.userId,
+            ctx.actingUserId,
+            source,
+            sourceIds
+          );
+        // `affectedDates` is group-wide: repeating it on every outcome makes
+        // the response O(entries x distinct dates). Report it once on the first entry, plus a count.
+        deletionGroup.forEach((d, pos) => {
+          outcomes[d.index] = {
+            status: 'success',
+            data: {
+              deleted: true,
+              source_id: d.sourceId,
+              affectedDateCount: affectedDates.length,
+              ...(pos === 0 ? { affectedDates } : {}),
+            },
+          };
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        log(
+          'error',
+          `[waterHandler.handleBatch] deleteWaterIntakeSamplesBySourceIds failed for source '${source}' (${deletionGroup.length} record(s)): ${msg}`,
+          error
+        );
+        deletionGroup.forEach((d) => {
+          outcomes[d.index] = { status: 'error', error: msg };
+        });
+      }
+    }
+
+    // Exclude additions that share (source, source_id) with a tombstone in the same batch
+    // so the deletion is the final state.
+    for (const [source, deletionGroup] of deletionsBySource) {
+      if (deletionGroup.length === 0) continue;
+      const deletedSourceIds = new Set(deletionGroup.map((d) => d.sourceId));
+      const group = entriesBySource.get(source);
+      if (group) {
+        const filteredGroup: typeof group = [];
+        for (const item of group) {
+          const itemSourceId = item.entry.source_id as string | undefined;
+          if (itemSourceId && deletedSourceIds.has(itemSourceId)) {
+            // Tombstone takes precedence over addition with same ID in same batch
+            outcomes[item.index] = {
+              status: 'success',
+              data: {
+                deleted: true,
+                source_id: itemSourceId,
+                supersededByTombstone: true,
+              },
+            };
+          } else {
+            filteredGroup.push(item);
+          }
+        }
+        entriesBySource.set(source, filteredGroup);
+      }
+    }
+
+    // If there are no additions to process, return early without querying primary container
+    const totalAdditions = Array.from(entriesBySource.values()).reduce(
+      (sum, g) => sum + g.length,
+      0
+    );
+    if (totalAdditions === 0) {
+      return outcomes;
+    }
+
     // Synced entries log against the user's default container, same as manual entries.
-    const primaryContainer =
-      await waterContainerRepository.getPrimaryWaterContainerByUserId(
-        ctx.userId
+    let primaryContainerId: number | null = null;
+    let primaryContainerName = 'Default';
+    try {
+      const primaryContainer =
+        await waterContainerRepository.getPrimaryWaterContainerByUserId(
+          ctx.userId
+        );
+      primaryContainerId = primaryContainer?.id ?? null;
+      primaryContainerName = primaryContainer?.name || 'Default';
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      log(
+        'error',
+        `[waterHandler.handleBatch] Failed to fetch primary container: ${msg}`,
+        error
       );
-    const primaryContainerId = primaryContainer?.id ?? null;
-    const primaryContainerName = primaryContainer?.name || 'Default';
+      // Contain container lookup failure to addition outcomes, preserving deletion successes
+      for (const [, group] of entriesBySource) {
+        group.forEach((g) => {
+          outcomes[g.index] = { status: 'error', error: msg };
+        });
+      }
+      return outcomes;
+    }
 
     for (const [source, group] of entriesBySource) {
       if (group.length === 0) continue;
@@ -1093,6 +1334,9 @@ const activeCaloriesHandler: HealthTypeHandler = {
       };
     }
     const exerciseSource = source || 'Health Data';
+    if (typeof exerciseSource !== 'string') {
+      return { status: 'error', error: 'Invalid source: must be a string.' };
+    }
     const exerciseId = await exerciseDb.getOrCreateActiveCaloriesExercise(
       ctx.userId,
       exerciseSource
@@ -1105,6 +1349,13 @@ const activeCaloriesHandler: HealthTypeHandler = {
       ctx.parsedDate,
       exerciseSource
     );
+    // A write stamps its own source, so another one means the ranking kept it.
+    if (result?.source && result.source !== exerciseSource) {
+      return {
+        status: 'skipped',
+        reason: 'A higher-ranked source already has this for the day.',
+      };
+    }
     return { status: 'success', data: result };
   },
 };
@@ -1209,7 +1460,7 @@ const bodyWaterHandler: HealthTypeHandler = {
 };
 
 // Health Connect body water arrives as a mass in kg and is converted to
-// body_water_percentage in checkInHandleBatch (see resolveBodyWaterPercentages).
+// body_water_percentage in checkInHandleBatch (see bodyWaterFromWeight).
 const bodyWaterMassHandler: HealthTypeHandler = {
   handle: handleCheckInEntry,
   handleBatch: checkInHandleBatch,
@@ -1674,39 +1925,91 @@ const finiteOrNull = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
 
 /**
- * Keeps only well-formed trackpoints; a point without a fix is unusable.
+ * Keeps only well-formed trackpoints: either a valid GPS fix (`lat`/`lon` both
+ * finite and within `[-90, 90]` / `[-180, 180]`) or a coordinate-free indoor
+ * trackpoint carrying at least one finite telemetry metric.
  *
  * Every optional sensor reading is narrowed to a finite number or null, because
  * these land in numeric columns and a JSONB round-trip: a string, NaN, or
  * Infinity from the wire would otherwise be stored verbatim.
+ *
+ * Oversized payloads (`> MAX_WORKOUT_TRACK_POINTS`) are rejected up front in
+ * `invalidWorkoutReason` and guarded here as defense in depth before sorting or
+ * telemetry derivation runs.
  */
 function sanitizeGpsPoints(raw: unknown): TelemetryGpsPoint[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .filter(
-      (p): p is TelemetryGpsPoint =>
-        !!p &&
-        typeof p === 'object' &&
-        typeof (p as TelemetryGpsPoint).t === 'string' &&
-        Number.isFinite((p as TelemetryGpsPoint).lat) &&
-        Number.isFinite((p as TelemetryGpsPoint).lon) &&
-        Number.isFinite(Date.parse((p as TelemetryGpsPoint).t))
-    )
-    .map((p) => ({
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
+  const points: TelemetryGpsPoint[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    if (typeof p.t !== 'string' || !Number.isFinite(Date.parse(p.t))) continue;
+
+    const hasLat = p.lat !== undefined && p.lat !== null;
+    const hasLon = p.lon !== undefined && p.lon !== null;
+    let lat: number | null = null;
+    let lon: number | null = null;
+    if (hasLat || hasLon) {
+      if (
+        typeof p.lat !== 'number' ||
+        typeof p.lon !== 'number' ||
+        !Number.isFinite(p.lat) ||
+        !Number.isFinite(p.lon) ||
+        p.lat < -90 ||
+        p.lat > 90 ||
+        p.lon < -180 ||
+        p.lon > 180
+      ) {
+        continue;
+      }
+      lat = p.lat;
+      lon = p.lon;
+    }
+
+    const alt = finiteOrNull(p.alt);
+    const speed = finiteOrNull(p.speed);
+    const hr = finiteOrNull(p.hr);
+    const cad = finiteOrNull(p.cad);
+    const power = finiteOrNull(p.power);
+    const gct = finiteOrNull(p.gct);
+    const vo = finiteOrNull(p.vo);
+    const stride = finiteOrNull(p.stride);
+    const dist = finiteOrNull(p.dist);
+
+    if (
+      lat === null &&
+      hr === null &&
+      speed === null &&
+      cad === null &&
+      power === null &&
+      dist === null &&
+      alt === null &&
+      gct === null &&
+      vo === null &&
+      stride === null
+    ) {
+      continue;
+    }
+
+    points.push({
       t: p.t,
-      lat: p.lat,
-      lon: p.lon,
-      alt: finiteOrNull(p.alt),
-      speed: finiteOrNull(p.speed),
-      hr: finiteOrNull(p.hr),
-      cad: finiteOrNull(p.cad),
-      power: finiteOrNull(p.power),
-      dist: finiteOrNull(p.dist),
+      lat,
+      lon,
+      alt,
+      speed,
+      hr,
+      cad,
+      power,
+      gct,
+      vo,
+      stride,
+      dist,
       hacc: finiteOrNull(p.hacc),
       vacc: finiteOrNull(p.vacc),
       course: finiteOrNull(p.course),
-    }))
-    .sort((a, b) => byInstant(a.t, b.t));
+    });
+  }
+  return points.sort((a, b) => byInstant(a.t, b.t));
 }
 
 /**
@@ -1726,7 +2029,7 @@ function appleDeviceZones(
 
 /** Keeps only well-formed bpm readings. */
 function sanitizeHrSamples(raw: unknown): HrSample[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_TRACK_POINTS) return [];
   return raw
     .filter(
       (s): s is HrSample =>
@@ -1739,9 +2042,397 @@ function sanitizeHrSamples(raw: unknown): HrSample[] {
     .sort((a, b) => byInstant(a.t, b.t));
 }
 
+const VALID_INCOMPLETE_SERIES: ReadonlySet<string> = new Set(
+  WORKOUT_INCOMPLETE_SERIES_KEYS
+);
+
+/**
+ * Narrows `entry.incomplete_series` strictly to the four mergeable per-point
+ * telemetry series keys (`hr`, `speed`, `power`, `cad`).
+ */
+function sanitizeIncompleteSeries(
+  raw: unknown
+): Set<WorkoutIncompleteSeriesKey> {
+  const out = new Set<WorkoutIncompleteSeriesKey>();
+  if (!Array.isArray(raw)) return out;
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_INCOMPLETE_SERIES.has(item)) {
+      out.add(item as WorkoutIncompleteSeriesKey);
+    }
+  }
+  return out;
+}
+
+/** Telemetry point with optional extra stored fields preserved during route merge. */
+interface MergedGpsPoint extends TelemetryGpsPoint {
+  resp?: number | null;
+  temp?: number | null;
+}
+
+const pointHasCoordinates = (p: {
+  lat?: number | null;
+  lon?: number | null;
+}): p is { lat: number; lon: number } =>
+  typeof p.lat === 'number' &&
+  typeof p.lon === 'number' &&
+  hasCoordinates({ lat: p.lat, lon: p.lon });
+
+const hasFiniteField = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * Evenly subsamples a chronologically sorted array to at most `limit` entries,
+ * always keeping the first and last entries when `limit >= 2` so coverage spans
+ * the full workout rather than truncating the tail.
+ */
+function capChronological<T>(items: readonly T[], limit: number): T[] {
+  if (limit <= 0) return [];
+  if (items.length <= limit) return [...items];
+  if (limit === 1) return [items[0]];
+  const out: T[] = [];
+  const lastIndex = items.length - 1;
+  const denom = limit - 1;
+  for (let i = 0; i < limit; i += 1) {
+    out.push(items[Math.floor((i * lastIndex) / denom)]);
+  }
+  return out;
+}
+
+/** Linear-time chronological merge of two already-sorted point lists. */
+function mergeChronological(
+  first: ReadonlyArray<{ ms: number; point: MergedGpsPoint }>,
+  second: ReadonlyArray<{ ms: number; point: MergedGpsPoint }>
+): MergedGpsPoint[] {
+  const combined: MergedGpsPoint[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < first.length && j < second.length) {
+    if (first[i].ms <= second[j].ms) {
+      combined.push(first[i].point);
+      i += 1;
+    } else {
+      combined.push(second[j].point);
+      j += 1;
+    }
+  }
+  while (i < first.length) {
+    combined.push(first[i].point);
+    i += 1;
+  }
+  while (j < second.length) {
+    combined.push(second[j].point);
+    j += 1;
+  }
+  return combined;
+}
+
+function sortTimedPoints<T extends { t: string }>(
+  points: readonly T[]
+): Array<{ ms: number; point: T }> {
+  const timed: Array<{ ms: number; point: T }> = [];
+  let isSorted = true;
+  for (const point of points) {
+    const ms = Date.parse(point.t);
+    if (!Number.isFinite(ms)) continue;
+    if (timed.length > 0 && ms < timed[timed.length - 1].ms) {
+      isSorted = false;
+    }
+    timed.push({ ms, point });
+  }
+  if (!isSorted) timed.sort((a, b) => a.ms - b.ms);
+  return timed;
+}
+
+/**
+ * Losslessly preserves previously stored per-point readings for any series the
+ * client reported as failed (`incomplete_series`) in strict O(n + m) time while
+ * enforcing the stored track point budget:
+ * 1. Absorbs stored failed-channel readings onto incoming points at the exact
+ *    same timestamp (`ms`) using cached per-bucket explicit flags and monotonic
+ *    next-free pointers (explicit finite incoming values always win at that
+ *    instant, with no quadratic rescanning inside duplicate-timestamp buckets).
+ * 2. Retains every non-absorbed stored reading for a failed channel verbatim
+ *    as a standalone coordinate-free point carrying ONLY `t` and the failed
+ *    channel fields.
+ * 3. Returns `null` (early exit) if the lossless merge would exceed
+ *    `Math.max(MAX_WORKOUT_TRACK_POINTS, sortedExisting.length)` so the caller
+ *    leaves the existing stored track untouched rather than discarding stored
+ *    readings or growing a row past the point budget.
+ */
+function mergeIncompleteSeriesIntoPoints(
+  incomingPoints: readonly TelemetryGpsPoint[],
+  existingPoints: readonly GpsTrackPoint[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey>
+): MergedGpsPoint[] | null {
+  const sortedIncoming = sortTimedPoints(incomingPoints);
+  const sortedExisting = sortTimedPoints(existingPoints);
+  const maxPoints = Math.max(MAX_WORKOUT_TRACK_POINTS, sortedExisting.length);
+
+  type FailedField = 'hr' | 'speed' | 'power' | 'cad';
+  type MergedIncomingEntry = {
+    ms: number;
+    point: MergedGpsPoint;
+  };
+  type IncomingBucket = {
+    entries: MergedIncomingEntry[];
+    explicit: Record<FailedField, boolean>;
+    nextFree: Record<FailedField, number>;
+    absorbedValues: Record<FailedField, Set<number>>;
+  };
+
+  const mergedIncoming: MergedIncomingEntry[] = [];
+  const incomingByMs = new Map<number, IncomingBucket>();
+  for (const { ms, point } of sortedIncoming) {
+    const entry: MergedIncomingEntry = { ms, point: { ...point } };
+    mergedIncoming.push(entry);
+    let bucket = incomingByMs.get(ms);
+    if (!bucket) {
+      bucket = {
+        entries: [],
+        explicit: { hr: false, speed: false, power: false, cad: false },
+        nextFree: { hr: 0, speed: 0, power: 0, cad: 0 },
+        absorbedValues: {
+          hr: new Set(),
+          speed: new Set(),
+          power: new Set(),
+          cad: new Set(),
+        },
+      };
+      incomingByMs.set(ms, bucket);
+    }
+    bucket.entries.push(entry);
+    if (hasFiniteField(point.hr)) bucket.explicit.hr = true;
+    if (hasFiniteField(point.speed)) bucket.explicit.speed = true;
+    if (hasFiniteField(point.power)) bucket.explicit.power = true;
+    if (hasFiniteField(point.cad)) bucket.explicit.cad = true;
+  }
+
+  const absorbField = (
+    bucket: IncomingBucket,
+    field: FailedField,
+    storedValue: number | null
+  ): number | null => {
+    if (storedValue === null) return null;
+    if (bucket.explicit[field]) return null;
+    let idx = bucket.nextFree[field];
+    while (
+      idx < bucket.entries.length &&
+      hasFiniteField(bucket.entries[idx].point[field])
+    ) {
+      idx += 1;
+    }
+    if (idx < bucket.entries.length) {
+      bucket.entries[idx].point[field] = storedValue;
+      bucket.absorbedValues[field].add(storedValue);
+      bucket.nextFree[field] = idx + 1;
+      return null;
+    }
+    bucket.nextFree[field] = idx;
+    if (bucket.absorbedValues[field].has(storedValue)) {
+      return null;
+    }
+    return storedValue;
+  };
+
+  const remainingBudget = maxPoints - mergedIncoming.length;
+  const retainedStored: Array<{ ms: number; point: MergedGpsPoint }> = [];
+  for (const { ms, point: ep } of sortedExisting) {
+    let hr = incompleteSeries.has('hr') ? finiteOrNull(ep.hr) : null;
+    let speed = incompleteSeries.has('speed') ? finiteOrNull(ep.speed) : null;
+    let power = incompleteSeries.has('power') ? finiteOrNull(ep.power) : null;
+    let cad = incompleteSeries.has('cad') ? finiteOrNull(ep.cad) : null;
+    if (hr === null && speed === null && power === null && cad === null) {
+      continue;
+    }
+
+    const bucket = incomingByMs.get(ms);
+    if (bucket) {
+      hr = absorbField(bucket, 'hr', hr);
+      speed = absorbField(bucket, 'speed', speed);
+      power = absorbField(bucket, 'power', power);
+      cad = absorbField(bucket, 'cad', cad);
+    }
+
+    if (hr === null && speed === null && power === null && cad === null) {
+      continue;
+    }
+    if (retainedStored.length >= remainingBudget) {
+      // Lossless merge would exceed the point ceiling: abort early so the
+      // caller preserves the existing stored track intact instead of dropping
+      // failed-channel samples or growing the stored row past budget.
+      return null;
+    }
+    retainedStored.push({
+      ms,
+      point: {
+        t: ep.t,
+        lat: null,
+        lon: null,
+        alt: null,
+        speed,
+        hr,
+        cad,
+        power,
+        gct: null,
+        vo: null,
+        stride: null,
+        dist: null,
+        hacc: null,
+        vacc: null,
+        course: null,
+      },
+    });
+  }
+
+  if (retainedStored.length === 0) {
+    return mergedIncoming.map((entry) => entry.point);
+  }
+
+  return mergeChronological(mergedIncoming, retainedStored);
+}
+
+/**
+ * When a re-sync uploads coordinate-free trackpoints (e.g. a background sync
+ * that could not read ExerciseRoute) for an entry that already has a stored
+ * GPS route, keeps the entire stored route geometry intact (never truncating
+ * legacy routes > `MAX_WORKOUT_TRACK_POINTS`), overlays exact-timestamp finite
+ * non-coordinate metrics in O(n + m) time while keeping stored values when
+ * omitted, and retains every non-exact incoming coordinate-free sample
+ * (including dense readings within seconds of stored GPS fixes) in
+ * chronological order within the remaining point budget.
+ */
+function mergeMetricsOntoStoredRoute(
+  existingPoints: readonly GpsTrackPoint[],
+  incomingPoints: readonly TelemetryGpsPoint[]
+): { points: MergedGpsPoint[]; droppedCount: number; limit: number } {
+  const sortedExisting = sortTimedPoints(existingPoints);
+  const sortedIncoming = sortTimedPoints(incomingPoints);
+
+  type RouteEntry = { ms: number; point: MergedGpsPoint };
+  type RouteBucket = {
+    entries: RouteEntry[];
+    nextOverlayIdx: number;
+  };
+
+  const mergedRoute: RouteEntry[] = [];
+  const routeByMs = new Map<number, RouteBucket>();
+  for (const { point: ep, ms } of sortedExisting) {
+    const entry: RouteEntry = {
+      ms,
+      point: {
+        t: ep.t,
+        lat: finiteOrNull(ep.lat),
+        lon: finiteOrNull(ep.lon),
+        alt: finiteOrNull(ep.alt),
+        speed: finiteOrNull(ep.speed),
+        hr: finiteOrNull(ep.hr),
+        resp: finiteOrNull(ep.resp),
+        cad: finiteOrNull(ep.cad),
+        power: finiteOrNull(ep.power),
+        gct: finiteOrNull(ep.gct),
+        vo: finiteOrNull(ep.vo),
+        stride: finiteOrNull(ep.stride),
+        temp: finiteOrNull(ep.temp),
+        dist: finiteOrNull(ep.dist),
+        hacc: finiteOrNull(ep.hacc),
+        vacc: finiteOrNull(ep.vacc),
+        course: finiteOrNull(ep.course),
+      },
+    };
+    mergedRoute.push(entry);
+    let bucket = routeByMs.get(ms);
+    if (!bucket) {
+      bucket = { entries: [], nextOverlayIdx: 0 };
+      routeByMs.set(ms, bucket);
+    }
+    bucket.entries.push(entry);
+  }
+
+  const unmatchedIncoming: RouteEntry[] = [];
+  for (const { ms, point: incoming } of sortedIncoming) {
+    const bucket = routeByMs.get(ms);
+    if (bucket && bucket.nextOverlayIdx < bucket.entries.length) {
+      const target = bucket.entries[bucket.nextOverlayIdx].point;
+      bucket.nextOverlayIdx += 1;
+      if (!hasFiniteField(target.alt) && hasFiniteField(incoming.alt)) {
+        target.alt = incoming.alt;
+      }
+      if (hasFiniteField(incoming.speed)) target.speed = incoming.speed;
+      if (hasFiniteField(incoming.hr)) target.hr = incoming.hr;
+      if (hasFiniteField(incoming.cad)) target.cad = incoming.cad;
+      if (hasFiniteField(incoming.power)) target.power = incoming.power;
+      if (hasFiniteField(incoming.gct)) target.gct = incoming.gct;
+      if (hasFiniteField(incoming.vo)) target.vo = incoming.vo;
+      if (hasFiniteField(incoming.stride)) target.stride = incoming.stride;
+      if (hasFiniteField(incoming.dist)) target.dist = incoming.dist;
+    } else {
+      unmatchedIncoming.push({ ms, point: incoming });
+    }
+  }
+
+  // Never truncate an existing stored route that already exceeds
+  // MAX_WORKOUT_TRACK_POINTS; only bound newly appended unmatched points.
+  const effectiveLimit = Math.max(
+    MAX_WORKOUT_TRACK_POINTS,
+    sortedExisting.length
+  );
+  const remainingBudget = Math.max(0, effectiveLimit - mergedRoute.length);
+  if (unmatchedIncoming.length === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: 0,
+      limit: effectiveLimit,
+    };
+  }
+  if (remainingBudget === 0) {
+    return {
+      points: mergedRoute.map((entry) => entry.point),
+      droppedCount: unmatchedIncoming.length,
+      limit: effectiveLimit,
+    };
+  }
+
+  const keptUnmatched = capChronological(unmatchedIncoming, remainingBudget);
+  return {
+    points: mergeChronological(mergedRoute, keptUnmatched),
+    droppedCount: unmatchedIncoming.length - keptUnmatched.length,
+    limit: effectiveLimit,
+  };
+}
+
+function toFlatGpsPointRows(
+  userId: string,
+  exerciseEntryId: string,
+  entryDate: string,
+  points: readonly MergedGpsPoint[]
+): workoutTelemetryRepo.FlatGpsPointRow[] {
+  return points.map((p) => ({
+    user_id: userId,
+    exercise_entry_id: exerciseEntryId,
+    entry_date: entryDate,
+    timestamp: new Date(p.t),
+    latitude: p.lat ?? null,
+    longitude: p.lon ?? null,
+    altitude_meters: p.alt ?? null,
+    speed_mps: p.speed ?? null,
+    heart_rate_bpm: p.hr ?? null,
+    ...(hasFiniteField(p.resp) ? { respiration_rate_brpm: p.resp } : {}),
+    cadence: p.cad ?? null,
+    power_watts: p.power ?? null,
+    ground_contact_time_ms: p.gct ?? null,
+    vertical_oscillation_mm: p.vo ?? null,
+    stride_length_cm: p.stride ?? null,
+    ...(hasFiniteField(p.temp) ? { temperature_celsius: p.temp } : {}),
+    distance_meters: p.dist ?? null,
+    horizontal_accuracy_meters: p.hacc ?? null,
+    vertical_accuracy_meters: p.vacc ?? null,
+    course_degrees: p.course ?? null,
+  }));
+}
+
 /** Keeps only laps with a usable window, renumbering to a dense 1-based index. */
 function sanitizeLaps(raw: unknown): LapWindow[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_WORKOUT_LAPS) return [];
   return raw
     .filter(
       (l): l is LapWindow =>
@@ -1770,70 +2461,147 @@ async function persistWorkoutTelemetry(
   exerciseEntryId: string,
   source: string,
   gpsPoints: TelemetryGpsPoint[],
-  hrSamples: HrSample[]
+  hrSamples: HrSample[],
+  incompleteSeries: ReadonlySet<WorkoutIncompleteSeriesKey> = new Set()
 ): Promise<void> {
   const entryDate = ctx.parsedDate;
+  const lapWindows = sanitizeLaps(entry.laps);
+  let trackPointsForZones: MergedGpsPoint[] = [];
 
-  if (gpsPoints.length > 0) {
-    await workoutTelemetryRepo.bulkInsertExerciseEntryGpsPoints(
+  if (gpsPoints.length > 0 || lapWindows.length > 0) {
+    const incomingHasCoords = gpsPoints.some(pointHasCoordinates);
+    const readExistingTrack =
+      gpsPoints.length > 0
+        ? incompleteSeries.size > 0 || !incomingHasCoords
+        : true;
+
+    await workoutTelemetryRepo.persistWorkoutTrackAndLapsAtomically(
       ctx.userId,
       ctx.actingUserId,
-      gpsPoints.map((p) => ({
-        user_id: ctx.userId,
-        exercise_entry_id: exerciseEntryId,
-        entry_date: entryDate,
-        timestamp: new Date(p.t),
-        latitude: p.lat,
-        longitude: p.lon,
-        altitude_meters: p.alt ?? null,
-        speed_mps: p.speed ?? null,
-        heart_rate_bpm: p.hr ?? null,
-        cadence: p.cad ?? null,
-        power_watts: p.power ?? null,
-        distance_meters: p.dist ?? null,
-        horizontal_accuracy_meters: p.hacc ?? null,
-        vertical_accuracy_meters: p.vacc ?? null,
-        course_degrees: p.course ?? null,
-      }))
-    );
-  }
+      exerciseEntryId,
+      { readExistingTrack },
+      (existingPoints) => {
+        let effectiveGpsPoints: MergedGpsPoint[] = gpsPoints;
+        let gpsRows: workoutTelemetryRepo.FlatGpsPointRow[] | undefined;
 
-  const laps = deriveLaps(sanitizeLaps(entry.laps), gpsPoints, hrSamples);
-  if (laps.length > 0) {
-    await workoutTelemetryRepo.bulkInsertExerciseEntryLaps(
-      ctx.userId,
-      ctx.actingUserId,
-      laps.map((lap) => ({
-        user_id: ctx.userId,
-        exercise_entry_id: exerciseEntryId,
-        entry_date: entryDate,
-        lap_index: lap.lap_index,
-        start_time: new Date(lap.start_time),
-        end_time: new Date(lap.end_time),
-        duration_seconds: lap.duration_seconds,
-        distance_meters: lap.distance_meters,
-        calories: lap.calories,
-        avg_heart_rate: lap.avg_heart_rate,
-        max_heart_rate: lap.max_heart_rate,
-        avg_speed_mps: lap.avg_speed_mps,
-        max_speed_mps: lap.max_speed_mps,
-        avg_cadence: lap.avg_cadence,
-        avg_power_watts: lap.avg_power_watts,
-        elevation_gain_meters: lap.elevation_gain_meters,
-        elevation_loss_meters: lap.elevation_loss_meters,
-        moving_time_seconds: lap.moving_time_seconds,
-        avg_moving_speed_mps: lap.avg_moving_speed_mps,
-      }))
+        if (gpsPoints.length > 0) {
+          let preserveExistingTrack = false;
+          if (existingPoints.length > 0) {
+            if (
+              !incomingHasCoords &&
+              existingPoints.some(pointHasCoordinates)
+            ) {
+              const mergedRoute = mergeMetricsOntoStoredRoute(
+                existingPoints,
+                gpsPoints
+              );
+              effectiveGpsPoints = mergedRoute.points;
+              if (mergedRoute.droppedCount > 0) {
+                log(
+                  'warn',
+                  `[processHealthData] Dropped ${mergedRoute.droppedCount} coordinate-free sensor reading(s) for workout ${exerciseEntryId} because the stored route reached the track point budget (${mergedRoute.limit}).`
+                );
+              }
+            } else if (incompleteSeries.size > 0) {
+              const merged = mergeIncompleteSeriesIntoPoints(
+                gpsPoints,
+                existingPoints,
+                incompleteSeries
+              );
+              if (merged === null) {
+                preserveExistingTrack = true;
+                effectiveGpsPoints = existingPoints;
+                log(
+                  'warn',
+                  `[processHealthData] Preserving existing track for workout ${exerciseEntryId}: lossless partial-series merge would exceed track point budget.`
+                );
+              } else {
+                effectiveGpsPoints = merged;
+              }
+            }
+          }
+          if (!preserveExistingTrack) {
+            gpsRows = toFlatGpsPointRows(
+              ctx.userId,
+              exerciseEntryId,
+              entryDate,
+              effectiveGpsPoints
+            );
+            trackPointsForZones = effectiveGpsPoints;
+          }
+        } else {
+          // Re-sync sent laps without GPS points (e.g. partial/background sync
+          // where route could not be read): derive laps against the locked
+          // stored track so route-derived distance/speed/elevation stay intact.
+          effectiveGpsPoints = existingPoints;
+        }
+
+        let laps: ExerciseEntryLapsInitializer[] | undefined;
+        if (lapWindows.length > 0) {
+          try {
+            const derivedLaps = deriveLaps(
+              lapWindows,
+              effectiveGpsPoints,
+              hrSamples
+            );
+            if (derivedLaps.length > 0) {
+              laps = derivedLaps.map((lap) => ({
+                user_id: ctx.userId,
+                exercise_entry_id: exerciseEntryId,
+                entry_date: entryDate,
+                lap_index: lap.lap_index,
+                start_time: new Date(lap.start_time),
+                end_time: new Date(lap.end_time),
+                duration_seconds: lap.duration_seconds,
+                distance_meters: lap.distance_meters,
+                calories: lap.calories,
+                avg_heart_rate: lap.avg_heart_rate,
+                max_heart_rate: lap.max_heart_rate,
+                avg_speed_mps: lap.avg_speed_mps,
+                max_speed_mps: lap.max_speed_mps,
+                avg_cadence: lap.avg_cadence,
+                avg_power_watts: lap.avg_power_watts,
+                elevation_gain_meters: lap.elevation_gain_meters,
+                elevation_loss_meters: lap.elevation_loss_meters,
+                moving_time_seconds: lap.moving_time_seconds,
+                avg_moving_speed_mps: lap.avg_moving_speed_mps,
+              }));
+            }
+          } catch (lapError) {
+            if (lapError instanceof LapSampleWorkBudgetError) {
+              // Preserve any previously stored laps rather than failing or
+              // wiping them when merging onto or reading a stored route pushes
+              // lap work over budget; any track write still commits cleanly.
+              log(
+                'warn',
+                `[processHealthData] Skipping lap derivation for workout ${exerciseEntryId}: ${lapError.message}`
+              );
+            } else {
+              throw lapError;
+            }
+          }
+        }
+
+        return { gpsRows, laps };
+      }
     );
   }
 
   // Zones need the whole series, so fall back to the HR carried on the
-  // trackpoints when no dedicated series was sent.
+  // trackpoints when no dedicated series was sent. If the client explicitly
+  // reported that the heart-rate read failed (`incomplete_series` includes
+  // 'hr') and sent no dedicated `hr_samples`, do not overwrite previously
+  // stored time-in-zone rows with estimates from merged trackpoints (clients
+  // compute 5-zone bars on the fly when no stored zones exist yet).
+  const hrSeriesIncomplete =
+    incompleteSeries.has('hr') && hrSamples.length === 0;
   const zoneSamples: HrSample[] = hrSamples.length
     ? hrSamples
-    : gpsPoints
-        .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
-        .map((p) => ({ t: p.t, bpm: p.hr as number }));
+    : hrSeriesIncomplete
+      ? []
+      : trackPointsForZones
+          .filter((p) => typeof p.hr === 'number' && Number.isFinite(p.hr))
+          .map((p) => ({ t: p.t, bpm: p.hr as number }));
 
   // Apple already summed these on the workout. Re-bucketing the series with
   // Sparky's settings would disagree, including by dropping time below zone 1
@@ -1926,15 +2694,52 @@ function localEntryTime(iso: string, tz: string): string | null {
 export function invalidWorkoutReason(
   entry: Record<string, unknown>
 ): string | null {
-  const { sets } = entry;
-  if (sets === undefined || sets === null) return null;
-  if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
   if (
-    sets.some(
-      (set) => typeof set !== 'object' || set === null || Array.isArray(set)
-    )
+    Array.isArray(entry.gps_points) &&
+    entry.gps_points.length > MAX_WORKOUT_TRACK_POINTS
   ) {
-    return 'Invalid workout: every set must be an object.';
+    return `Invalid workout: gps_points cannot exceed ${MAX_WORKOUT_TRACK_POINTS} points.`;
+  }
+  if (
+    Array.isArray(entry.hr_samples) &&
+    entry.hr_samples.length > MAX_WORKOUT_TRACK_POINTS
+  ) {
+    return `Invalid workout: hr_samples cannot exceed ${MAX_WORKOUT_TRACK_POINTS} samples.`;
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > MAX_WORKOUT_LAPS) {
+    return `Invalid workout: laps cannot exceed ${MAX_WORKOUT_LAPS} entries.`;
+  }
+  const { sets } = entry;
+  if (sets !== undefined && sets !== null) {
+    if (!Array.isArray(sets)) return 'Invalid workout: sets must be an array.';
+    if (
+      sets.some(
+        (set) => typeof set !== 'object' || set === null || Array.isArray(set)
+      )
+    ) {
+      return 'Invalid workout: every set must be an object.';
+    }
+  }
+  if (Array.isArray(entry.laps) && entry.laps.length > 0) {
+    const rawGpsCount = Array.isArray(entry.gps_points)
+      ? entry.gps_points.length
+      : 0;
+    const rawHrCount = Array.isArray(entry.hr_samples)
+      ? entry.hr_samples.length
+      : 0;
+    if (entry.laps.length * (rawGpsCount + rawHrCount) > MAX_LAP_SAMPLE_WORK) {
+      const laps = sanitizeLaps(entry.laps);
+      if (
+        laps.length > 0 &&
+        lapSampleWorkExceedsBudget(
+          laps,
+          sanitizeGpsPoints(entry.gps_points),
+          sanitizeHrSamples(entry.hr_samples)
+        )
+      ) {
+        return `Invalid workout: laps exceed the maximum sample derivation budget (${MAX_LAP_SAMPLE_WORK}).`;
+      }
+    }
   }
   return null;
 }
@@ -2069,12 +2874,57 @@ const workoutHandler: HealthTypeHandler = {
       // that sends none of it takes exactly the pre-telemetry path.
       const gpsPoints = sanitizeGpsPoints(entry.gps_points);
       const hrSamples = sanitizeHrSamples(entry.hr_samples);
+      const incompleteSeries = sanitizeIncompleteSeries(
+        entry.incomplete_series
+      );
+      const derivedTelemetry = deriveWorkoutTelemetry(gpsPoints, hrSamples);
+      const explicitTelemetry = sanitizeTelemetry(entry.telemetry);
       const telemetry = {
         // Values the device reported win; the series only backfills what is
         // missing, so a watch's own averages are never overwritten by ours.
-        ...deriveWorkoutTelemetry(gpsPoints, hrSamples),
-        ...sanitizeTelemetry(entry.telemetry),
+        ...derivedTelemetry,
+        ...explicitTelemetry,
       };
+      // When the client reports that its speed series read failed on a re-sync,
+      // GPS-derived speed and moving-time estimates may still populate a first
+      // insert or null columns, but must not overwrite stored device summaries.
+      const preserveExistingTelemetryColumns = incompleteSeries.has('speed')
+        ? (
+            [
+              'avg_speed_mps',
+              'max_speed_mps',
+              'avg_moving_speed_mps',
+              'moving_time_seconds',
+            ] as const
+          ).filter(
+            (column) =>
+              explicitTelemetry[column] === undefined ||
+              explicitTelemetry[column] === null
+          )
+        : [];
+      const entryOptions: {
+        activityDetail?: {
+          provider_name: string;
+          detail_type: string;
+          detail_data: string;
+          created_by_user_id: string;
+          updated_by_user_id: string;
+        };
+        preserveExistingTelemetryColumns?: readonly string[];
+      } = {};
+      if (raw_data) {
+        entryOptions.activityDetail = {
+          provider_name: source,
+          detail_type: `${type}_raw_data`,
+          detail_data: JSON.stringify(raw_data),
+          created_by_user_id: ctx.actingUserId,
+          updated_by_user_id: ctx.actingUserId,
+        };
+      }
+      if (preserveExistingTelemetryColumns.length > 0) {
+        entryOptions.preserveExistingTelemetryColumns =
+          preserveExistingTelemetryColumns;
+      }
       const exerciseEntry = await exerciseEntryDb.createExerciseEntry(
         ctx.userId,
         {
@@ -2088,7 +2938,7 @@ const workoutHandler: HealthTypeHandler = {
             ? { entry_time: entryTime, record_timezone: zone }
             : {}),
           notes: `Source: ${source}, Activity Type: ${activityType}`,
-          distance: distance,
+          ...(distance !== undefined && distance !== null ? { distance } : {}),
           sets, // Pass sets if present for mobile workout sync
           source_id: source_id || null,
           ...(typeof steps === 'number' && Number.isFinite(steps) && steps > 0
@@ -2104,17 +2954,7 @@ const workoutHandler: HealthTypeHandler = {
         // rows, so a detail written against an already committed parent can hit
         // a parent that is gone, which its RLS policy reports as a row-level
         // security violation and the workout loses its raw data.
-        raw_data
-          ? {
-              activityDetail: {
-                provider_name: source,
-                detail_type: `${type}_raw_data`,
-                detail_data: JSON.stringify(raw_data),
-                created_by_user_id: ctx.actingUserId,
-                updated_by_user_id: ctx.actingUserId,
-              },
-            }
-          : {}
+        entryOptions
       );
       if (
         gpsPoints.length > 0 ||
@@ -2129,7 +2969,8 @@ const workoutHandler: HealthTypeHandler = {
             exerciseEntry.id,
             source,
             gpsPoints,
-            hrSamples
+            hrSamples,
+            incompleteSeries
           );
         } catch (telemetryError) {
           // The workout itself is saved; losing the map or the zone chart is a
@@ -2156,6 +2997,53 @@ const workoutHandler: HealthTypeHandler = {
   },
 };
 
+/** The fields of a nutrition record that decide when it was logged. */
+interface NutritionRecordTime {
+  timestamp?: string | number | null;
+  date?: string | null;
+  entry_date?: string | null;
+  record_timezone?: string | null;
+  record_utc_offset_minutes?: number | null;
+}
+
+// True when the record carries a real instant rather than only a day. Mirrors
+// which field resolveHealthEntryDate takes entryTimestamp from: `timestamp`
+// when it parses, else the `date` / `entry_date` basis.
+function hasLoggedInstant(entry: NutritionRecordTime): boolean {
+  const isInstant = (value: unknown) =>
+    (typeof value === 'number' && Number.isFinite(value)) ||
+    (typeof value === 'string' &&
+      !isDayString(value) &&
+      Number.isFinite(Date.parse(value)));
+  const timestamp = entry.timestamp;
+  if (timestamp && Number.isFinite(new Date(timestamp).getTime())) {
+    return isInstant(timestamp);
+  }
+  return isInstant(entry.date || entry.entry_date);
+}
+
+// Local wall-clock time of a nutrition record, resolved with the same zone
+// precedence the entry date uses (record timezone, then record UTC offset,
+// then the user's timezone), so date and time always agree.
+async function nutritionEntryTime(
+  entry: NutritionRecordTime,
+  ctx: HealthEntryContext
+): Promise<string | null> {
+  // A date-only record has no logged time: the resolver's entryTimestamp is
+  // then a synthesized midnight, which must not become 00:00.
+  if (!hasLoggedInstant(entry) || !ctx.entryTimestamp) return null;
+  const zone = resolveRecordZone(
+    entry.record_timezone,
+    entry.record_utc_offset_minutes
+  );
+  if (zone) {
+    const { hour, minute } = instantHourMinuteInZone(ctx.entryTimestamp, zone);
+    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
+  }
+  const { tz } = await ctx.getSleepContext();
+  return localEntryTime(ctx.entryTimestamp, tz);
+}
+
 // Ingest a Health Connect NutritionRecord as a food entry
 // (see ingestNutritionFoodEntry).
 const nutritionHandler: HealthTypeHandler = {
@@ -2175,11 +3063,13 @@ const nutritionHandler: HealthTypeHandler = {
       };
     }
     try {
+      const entryTime = await nutritionEntryTime(entry, ctx);
       const foodEntry = await ingestNutritionFoodEntry(
         entry,
         ctx.userId,
         ctx.actingUserId,
-        ctx.parsedDate
+        ctx.parsedDate,
+        entryTime
       );
       return { status: 'success', data: foodEntry };
     } catch (nutritionError) {
@@ -2228,6 +3118,36 @@ const sleepEntryHandler: HealthTypeHandler = {
 const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
   const writes: CustomMeasurementWrite[] = [];
+
+  // For clinical_import entries, preserve distinct intraday timestamps even when
+  // the category itself uses the shared 'Daily' default, and skip readings that
+  // already exist for the same (category, timestamp, source).
+  const clinicalDates = [
+    ...new Set(
+      entries
+        .filter((e) => e.entry?.source === 'clinical_import' && e.parsedDate)
+        .map((e) => e.parsedDate)
+    ),
+  ].sort();
+  const seenClinicalKeys = new Set<string>();
+  if (clinicalDates.length > 0) {
+    const existingRows =
+      (await measurementRepository.getCustomMeasurementEntriesByDateRange(
+        String(ctx.userId),
+        clinicalDates[0],
+        clinicalDates[clinicalDates.length - 1],
+        ctx.actingUserId ?? null,
+        'clinical_import'
+      )) ?? [];
+    for (const row of existingRows) {
+      if (row.source !== 'clinical_import' || !row.entry_timestamp) continue;
+      const tsMs = new Date(row.entry_timestamp).getTime();
+      if (Number.isFinite(tsMs)) {
+        seenClinicalKeys.add(`${row.category_id}|${tsMs}|${row.source}`);
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const { entry, parsedDate, entryTimestamp, entryHour } = entries[i];
     const { value, type, source = 'manual', dataType } = entry;
@@ -2240,18 +3160,35 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       unitFromPayload.trim()
     ) {
       resolvedMeasurementType = unitFromPayload.trim();
+      // Older mobile clients send the mislabeled "ml/min/kg" for VO2 max;
+      // keep the category on the canonical "ml/kg/min".
+      if (
+        (type === 'vo2_max' || type === 'Vo2Max') &&
+        resolvedMeasurementType.toLowerCase() === 'ml/min/kg'
+      ) {
+        resolvedMeasurementType = 'ml/kg/min';
+      }
     } else {
       resolvedMeasurementType =
         // @ts-expect-error TS(7053): Element implicitly has an 'any' type because expre... Remove this comment to see the full error message
         DEFAULT_UNITS_BY_HEALTH_TYPE[type] || 'N/A';
     }
-    const category = await ctx.resolveCategory(
-      ctx.userId,
-      ctx.actingUserId,
-      type,
-      dataType,
-      resolvedMeasurementType
-    );
+    let category;
+    try {
+      category = await ctx.resolveCategory(
+        ctx.userId,
+        ctx.actingUserId,
+        type,
+        dataType,
+        resolvedMeasurementType
+      );
+    } catch (error) {
+      outcomes[i] = {
+        status: 'error',
+        error: error instanceof Error ? error.message : String(error),
+      };
+      continue;
+    }
     if (!category || !category.id) {
       outcomes[i] = {
         status: 'error',
@@ -2271,6 +3208,22 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
       }
       processedValue = numericValue;
     }
+    const isClinicalImport = source === 'clinical_import';
+    if (isClinicalImport) {
+      const tsMs = Date.parse(entryTimestamp);
+      if (Number.isFinite(tsMs)) {
+        const clinicalKey = `${category.id}|${tsMs}|${source}`;
+        if (seenClinicalKeys.has(clinicalKey)) {
+          outcomes[i] = {
+            status: 'skipped',
+            reason:
+              'Reading already exists for the same category, time, and source.',
+          };
+          continue;
+        }
+        seenClinicalKeys.add(clinicalKey);
+      }
+    }
     // If data_type is 'text', we use the value as is.
     writes.push({
       index: i,
@@ -2281,7 +3234,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         entryHour,
         entryTimestamp,
         notes: entry.notes, // Pass notes if available
-        frequency: category.frequency, // Pass the frequency from the category
+        frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
       },
     });
@@ -2438,11 +3391,10 @@ const restingHeartRateHandler = createDailySummaryReadingHandler(
   { min: 20, max: 250, decimals: 0 }
 );
 
-const vo2MaxHandler = createDailySummaryReadingHandler('vo2_max', {
-  min: 10,
-  max: 100,
-  decimals: 1,
-});
+const vo2MaxHandler = createDailySummaryReadingHandler(
+  'vo2_max',
+  VO2_MAX_BOUNDS
+);
 
 // Apple's sleeping wrist temperature arrives as a plain record, one per night.
 // It is kept as a `skin_temperature` sample, not a custom measurement, so the
@@ -2631,6 +3583,382 @@ const toothbrushingHandler: HealthTypeHandler = {
   },
 };
 
+// ── Blood pressure ──────────────────────────────────────────────────────────
+
+// Health Connect and Apple Health deliver systolic and diastolic as two
+// records of the same instant; a record may also carry `pulse_bpm`, `arm`
+// (left or right), `body_position` (sitting, standing, lying or reclining) and
+// a `note`, which are kept with the reading. Each is still stored as a custom measurement
+// exactly as before; a record that carries its own `timestamp` is also written
+// to `vitals_entries`, the single home of blood pressure. Records of one
+// instant join into one row; a record without an instant (an older app sends
+// only the day) is not written there, since the day alone would pair readings
+// that were not taken together.
+const BLOOD_PRESSURE_PART: Record<string, 'systolic' | 'diastolic'> = {
+  blood_pressure_systolic: 'systolic',
+  blood_pressure_diastolic: 'diastolic',
+};
+
+const bloodPressureHandleBatch: HandleBatchFn = async (entries, ctx) => {
+  const outcomes = await customMeasurementHandleBatch(entries, ctx);
+  const readings: SyncedBloodPressureReading[] = [];
+  entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    if (outcomes[i]?.status !== 'success') return;
+    const part = BLOOD_PRESSURE_PART[String(entry?.type)];
+    // A reading needs a real instant of its own; a missing or unreadable one
+    // falls back to the start of the day, which would merge separate readings.
+    // A bare day ("2026-11-20") parses, but only to midnight UTC, so it is
+    // refused too: readings of one day would then join into one record.
+    const stamp = String(entry.timestamp);
+    if (!part || isDayString(stamp) || !Number.isFinite(Date.parse(stamp))) {
+      return;
+    }
+    const value = Number(entry.value);
+    if (!Number.isFinite(value)) return;
+    // Either record of a pair may carry the optional context; the two halves
+    // are merged by instant and source, and values that are not in the set the
+    // manual routes use are dropped by `recordSyncedBloodPressure`.
+    const rawPulse =
+      entry.pulse_bpm === undefined || entry.pulse_bpm === null
+        ? null
+        : Number(entry.pulse_bpm);
+    readings.push({
+      entryDate: parsedDate,
+      timestamp: entryTimestamp,
+      sourceProvider: normalizeHealthSourceProvider(entry.source),
+      [part]: value,
+      pulse: rawPulse !== null && Number.isFinite(rawPulse) ? rawPulse : null,
+      arm: typeof entry.arm === 'string' ? entry.arm : null,
+      bodyPosition:
+        typeof entry.body_position === 'string' ? entry.body_position : null,
+      note: typeof entry.note === 'string' ? entry.note : null,
+    });
+  });
+  await recordSyncedBloodPressure(
+    String(ctx.userId),
+    String(ctx.actingUserId),
+    readings
+  );
+  return outcomes;
+};
+
+const bloodPressureHandler: HealthTypeHandler = {
+  handle: async (entry, ctx) => {
+    const [outcome] = await bloodPressureHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: bloodPressureHandleBatch,
+};
+
+// ── Health-store medications (#2564, Apple Health iOS 26+) ──────────────────
+
+/** Apple's manufactured form → the `medication_types` id Sparky shows. */
+const SYNCED_MEDICATION_FORMS: Record<string, string> = {
+  capsule: 'capsule',
+  cream: 'cream',
+  device: 'other',
+  drops: 'drops',
+  foam: 'cream',
+  gel: 'cream',
+  inhaler: 'inhaler',
+  injection: 'injection',
+  liquid: 'liquid',
+  lotion: 'cream',
+  ointment: 'cream',
+  patch: 'patch',
+  powder: 'powder',
+  spray: 'nasal_spray',
+  suppository: 'suppository',
+  tablet: 'tablet',
+  topical: 'cream',
+  unknown: 'other',
+};
+
+/** Apple's log status → the status Sparky stores. */
+const SYNCED_DOSE_STATUS: Record<string, 'taken' | 'skipped' | 'snoozed'> = {
+  taken: 'taken',
+  skipped: 'skipped',
+  snoozed: 'snoozed',
+};
+
+function syncedString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+/**
+ * One medication from a health store.
+ *
+ * The goal is a list the person can use without retyping it, not a second
+ * source of truth: the row is created without schedules (Apple shares no
+ * times and already sends its own reminders), and a later sync only follows
+ * the archive state while keeping every Sparky-side field as the person set
+ * it. See `upsertSyncedMedication`.
+ */
+const syncedMedicationHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const sourceId = syncedString(entry.source_id);
+    const name = syncedString(entry.name);
+    if (!sourceId || !name) {
+      return {
+        status: 'error',
+        error: 'Invalid Medication entry: name and source_id are required.',
+      };
+    }
+    const generalForm = syncedString(entry.general_form) ?? 'unknown';
+    try {
+      const medication = await medicationRepository.upsertSyncedMedication(
+        ctx.userId,
+        {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+          name,
+          display_name: syncedString(entry.nickname),
+          // Only used when the row is created; an existing row keeps its form.
+          type_id: SYNCED_MEDICATION_FORMS[generalForm] ?? 'other',
+          rxnorm_rxcui: syncedString(entry.rxnorm_rxcui),
+          // Apple archives a finished medication; the sync follows that.
+          is_active: entry.is_archived !== true,
+          has_schedule: entry.has_schedule === true,
+        }
+      );
+      return { status: 'success', data: medication };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return {
+        status: 'error',
+        error: `Failed to process Medication entry: ${message}`,
+      };
+    }
+  },
+};
+
+/**
+ * Doses logged in a health store, in one batch.
+ *
+ * The medication is resolved first (the app sends medications before doses),
+ * then the dose is written by its provider record id. A dose the person also
+ * logged by hand within {@link SYNCED_DOSE_MERGE_WINDOW_MINUTES} is the same
+ * intake: the repository keeps that manual row and records the Apple sample on
+ * it, so a later time edit cannot import the sample again and a supplement's
+ * nutrients are never counted twice. `not_logged` (Apple's undo) removes the
+ * row the earlier sync wrote.
+ */
+const syncedMedicationDoseHandleBatch: HandleBatchFn = async (
+  preparedEntries,
+  ctx
+) => {
+  const outcomes: HandlerOutcome[] = new Array(preparedEntries.length);
+  const medicationCache = new Map<
+    string,
+    Promise<SyncedMedicationRow | null>
+  >();
+
+  const resolveMedication = (
+    conceptId: string,
+    displayName: string | null
+  ): Promise<SyncedMedicationRow | null> => {
+    let pending = medicationCache.get(conceptId);
+    if (!pending) {
+      pending = (async () => {
+        const found = await medicationRepository.findSyncedMedication(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          conceptId
+        );
+        if (found) return found;
+        // A partial sync can deliver a dose before its medication. The event's
+        // own display name is enough to create the row; a later Medication
+        // record links to it by this same concept id.
+        if (!displayName) return null;
+        return medicationRepository.upsertSyncedMedication(ctx.userId, {
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: conceptId,
+          name: displayName,
+          display_name: null,
+          type_id: null,
+          rxnorm_rxcui: null,
+          is_active: true,
+          has_schedule: false,
+          is_fallback: true,
+        });
+      })();
+      medicationCache.set(conceptId, pending);
+    }
+    return pending;
+  };
+
+  for (let index = 0; index < preparedEntries.length; index++) {
+    const prepared = preparedEntries[index];
+    const entry = prepared.entry;
+    const sourceId = syncedString(entry.source_id);
+    const conceptId = syncedString(entry.medication_source_id);
+    const rawStatus = syncedString(entry.log_status);
+
+    if (!sourceId || !conceptId || !rawStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error:
+          'Invalid MedicationDose entry: medication_source_id, log_status and source_id are required.',
+      };
+      continue;
+    }
+
+    // A reminder the person never answered, or that the system could not
+    // deliver, is not a dose.
+    if (
+      rawStatus === 'not_interacted' ||
+      rawStatus === 'notification_not_sent'
+    ) {
+      outcomes[index] = {
+        status: 'skipped',
+        reason: `Reminder status '${rawStatus}' is not a logged dose.`,
+      };
+      continue;
+    }
+
+    // The person undid the dose in the health store, so the row goes too.
+    if (rawStatus === 'not_logged') {
+      try {
+        await medicationEntryRepository.deleteSyncedEntry(
+          ctx.userId,
+          SYNCED_MEDICATION_SOURCE,
+          sourceId
+        );
+        outcomes[index] = {
+          status: 'success',
+          data: { deleted: true, source_id: sourceId },
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        outcomes[index] = {
+          status: 'error',
+          error: `Failed to remove MedicationDose entry: ${message}`,
+        };
+      }
+      continue;
+    }
+
+    const mappedStatus = SYNCED_DOSE_STATUS[rawStatus];
+    if (!mappedStatus) {
+      outcomes[index] = {
+        status: 'error',
+        error: `Unknown MedicationDose log_status '${rawStatus}'.`,
+      };
+      continue;
+    }
+
+    const takenAtRaw =
+      syncedString(entry.taken_at) ??
+      (prepared.entryTimestamp !== '' ? prepared.entryTimestamp : null);
+    const takenAtMs = takenAtRaw ? Date.parse(takenAtRaw) : Number.NaN;
+    if (!takenAtRaw || !Number.isFinite(takenAtMs)) {
+      outcomes[index] = {
+        status: 'error',
+        error: 'Invalid MedicationDose entry: a valid taken_at is required.',
+      };
+      continue;
+    }
+
+    const scheduledRaw = syncedString(entry.scheduled_for);
+    const scheduledFor =
+      scheduledRaw && Number.isFinite(Date.parse(scheduledRaw))
+        ? scheduledRaw
+        : null;
+    const scheduleType = syncedString(entry.schedule_type) ?? 'scheduled';
+    const status =
+      mappedStatus === 'taken' && scheduleType === 'as_needed'
+        ? 'prn_taken'
+        : mappedStatus;
+
+    try {
+      const medication = await resolveMedication(
+        conceptId,
+        syncedString(entry.medication_name)
+      );
+      if (!medication) {
+        outcomes[index] = {
+          status: 'skipped',
+          reason:
+            'Skipped a dose whose medication is not among the shared Apple Health medications.',
+        };
+        continue;
+      }
+
+      const quantity = Number(entry.dose_quantity);
+      const hasProviderQuantity = Number.isFinite(quantity) && quantity > 0;
+      const providerUnit = syncedString(entry.dose_unit);
+      const doseAmount = hasProviderQuantity
+        ? quantity
+        : (medication.dose_amount ?? null);
+      const result = await medicationEntryRepository.upsertSyncedEntry(
+        ctx.userId,
+        {
+          medication_id: medication.id,
+          status,
+          taken_at: new Date(takenAtMs).toISOString(),
+          scheduled_for: scheduledFor,
+          entry_date: prepared.parsedDate,
+          med_name_snapshot: medication.display_name || medication.name || null,
+          dose_amount_snapshot: doseAmount,
+          dose_amount_from_provider: hasProviderQuantity,
+          dose_unit_snapshot: providerUnit ?? medication.dose_unit ?? null,
+          dose_unit_from_provider: providerUnit !== null,
+          // A supplement's payload is per serving, so its imported doses keep
+          // the day's nutrient total correct.
+          nutrients_snapshot: medication.is_supplement
+            ? (medication.nutrients ?? null)
+            : null,
+          notes: null,
+          source: SYNCED_MEDICATION_SOURCE,
+          source_id: sourceId,
+        }
+      );
+      // A manual dose within ten minutes is kept by the repository, which
+      // also records this Apple sample on it. That row has no source_id.
+      const keptManual = result?.source_id !== sourceId;
+      outcomes[index] = keptManual
+        ? { status: 'skipped', reason: 'Dose already logged in SparkyFitness.' }
+        : { status: 'success', data: result };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      outcomes[index] = {
+        status: 'error',
+        error: `Failed to process MedicationDose entry: ${message}`,
+      };
+    }
+  }
+
+  return outcomes;
+};
+
+const syncedMedicationDoseHandler: HealthTypeHandler = {
+  async handle(entry, ctx) {
+    const [outcome] = await syncedMedicationDoseHandleBatch(
+      [
+        {
+          entry,
+          parsedDate: ctx.parsedDate,
+          entryTimestamp: ctx.entryTimestamp,
+          entryHour: ctx.entryHour,
+        },
+      ],
+      ctx
+    );
+    return outcome;
+  },
+  handleBatch: syncedMedicationDoseHandleBatch,
+};
+
 // ── Registry ────────────────────────────────────────────────────────────────
 
 // Handlers keyed by canonical type name.
@@ -2661,6 +3989,10 @@ export const HEALTH_TYPE_HANDLERS: Record<string, HealthTypeHandler> = {
   resting_heart_rate: restingHeartRateHandler,
   vo2_max: vo2MaxHandler,
   skin_temperature: skinTemperatureHandler,
+  blood_pressure_systolic: bloodPressureHandler,
+  blood_pressure_diastolic: bloodPressureHandler,
+  Medication: syncedMedicationHandler,
+  MedicationDose: syncedMedicationDoseHandler,
 };
 
 // Lookup-only normalization of incoming type spellings to canonical handler

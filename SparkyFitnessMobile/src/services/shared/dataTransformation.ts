@@ -132,7 +132,14 @@ export const createGetDateString =
   (date: unknown): string | null => {
     if (!date) return null;
     try {
-      return toLocalDateString(new Date(date as string | number | Date));
+      const parsed = new Date(date as string | number | Date);
+      // An unparseable input does not throw: it yields an Invalid Date, which
+      // would format as "0NaN-NaN-NaN" and reach the server as a day.
+      if (Number.isNaN(parsed.getTime())) {
+        addLog(`${logTag} Could not convert date: ${date}.`, 'WARNING');
+        return null;
+      }
+      return toLocalDateString(parsed);
     } catch (e) {
       addLog(`${logTag} Could not convert date: ${date}. ${e}`, 'WARNING');
       return null;
@@ -188,6 +195,12 @@ export const createBloodPressureTransformer =
 
     const systolic = rec.systolic as Record<string, number> | undefined;
     const diastolic = rec.diastolic as Record<string, number> | undefined;
+    // The reading's own instant lets the server join the two halves into one
+    // reading; a time that does not parse is left out and the day alone is sent.
+    const takenAt = new Date(rec.time as string);
+    const timestamp = Number.isNaN(takenAt.getTime())
+      ? undefined
+      : takenAt.toISOString();
 
     if (systolic?.inMillimetersOfMercury) {
       output.push({
@@ -196,6 +209,7 @@ export const createBloodPressureTransformer =
         date,
         type: `${type}_systolic`,
         source,
+        ...(timestamp ? { timestamp } : {}),
       });
     }
     if (diastolic?.inMillimetersOfMercury) {
@@ -205,6 +219,7 @@ export const createBloodPressureTransformer =
         date,
         type: `${type}_diastolic`,
         source,
+        ...(timestamp ? { timestamp } : {}),
       });
     }
   };
@@ -272,6 +287,25 @@ export const createTransformHealthRecords =
     records.forEach((record: unknown, index: number) => {
       try {
         const rec = record as Record<string, unknown>;
+
+        // Handle deletion entries (e.g. from HKAnchoredObjectQuery or HC getChanges)
+        if (rec.deleted === true) {
+          const sourceId =
+            (rec.source_id as string) ||
+            (rec.uuid as string) ||
+            (rec.id as string) ||
+            (rec.metadata as { id?: string } | undefined)?.id;
+          if (sourceId) {
+            transformedData.push({
+              type,
+              deleted: true,
+              source_id: sourceId,
+              source,
+            } as TransformOutput);
+            successCount++;
+          }
+          return;
+        }
 
         // Handle pre-aggregated records (from deduplicating aggregation functions)
         // These have value and date at top level — raw platform records never do

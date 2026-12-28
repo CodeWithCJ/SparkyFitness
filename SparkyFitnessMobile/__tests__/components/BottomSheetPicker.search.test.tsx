@@ -60,3 +60,29 @@ describe('BottomSheetPicker search', () => {
     expect(screen.getByText('No matches')).toBeTruthy();
   });
 });
+
+describe('BottomSheetPicker typed option (#4161)', () => {
+  it('adds a last row for typed text the caller accepts', () => {
+    const onSelect = jest.fn();
+    render(
+      <BottomSheetPicker<string>
+        value="walking"
+        sections={sections}
+        onSelect={onSelect}
+        searchPlaceholder="Pick or type"
+        createOption={(query) =>
+          query === 'walking'
+            ? null
+            : { label: `Use "${query}"`, value: `new:${query}` }
+        }
+      />
+    );
+    fireEvent.changeText(screen.getByLabelText('Pick or type'), 'Hop');
+    expect(screen.queryByText('No matches')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Use "Hop"'));
+    expect(onSelect).toHaveBeenCalledWith('new:Hop');
+
+    fireEvent.changeText(screen.getByLabelText('Pick or type'), 'walking');
+    expect(screen.queryByLabelText('Use "walking"')).toBeNull();
+  });
+});

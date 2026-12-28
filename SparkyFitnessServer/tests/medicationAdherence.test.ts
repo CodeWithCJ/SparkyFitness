@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   adherenceBar,
   adherenceTier,
+  assignEntriesToDues,
   computeAdherence,
   computeChecklistProgress,
   dayDoseTotal,
   dayLogStatus,
-  entryMatchesDue,
+  doseSlotKey,
   monthDoseTotal,
   tallyEntriesByDay,
   tallySymptomsByDay,
@@ -36,45 +37,139 @@ const entry = (overrides: Partial<AdherenceEntry> = {}): AdherenceEntry => ({
   ...overrides,
 });
 
-describe('entryMatchesDue', () => {
-  const due = { medication: { id: 'med-123' }, schedule: { id: 'sched-456' } };
-  const base = (o: Partial<AdherenceEntry>): AdherenceEntry => ({
-    medication_id: 'med-123',
-    schedule_id: 'sched-456',
-    status: 'taken',
-    entry_date: '2026-07-28',
-    entry_type: 'entry',
-    ...o,
+describe('assignEntriesToDues', () => {
+  // Issue #4036: one medication, slots at 10:30 and 23:00.
+  const twice = [
+    {
+      medication: { id: 'med-1' },
+      schedule: { id: 'am', time_of_day: '10:30' },
+    },
+    {
+      medication: { id: 'med-1' },
+      schedule: { id: 'pm', time_of_day: '23:00' },
+    },
+  ];
+  const loose = (o: Partial<AdherenceEntry> = {}): AdherenceEntry =>
+    entry({ schedule_id: null, taken_at: '2026-10-14T10:30:00Z', ...o });
+  const slotOf = (assigned: Map<string, AdherenceEntry>, e: AdherenceEntry) =>
+    [...assigned].find(([, v]) => v === e)?.[0];
+
+  it('gives a schedule-less morning dose the morning slot only', () => {
+    const morning = loose();
+    const assigned = assignEntriesToDues(twice, [morning], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'am'))).toBe(morning);
+    expect(assigned.has(doseSlotKey('med-1', 'pm'))).toBe(false);
+    expect(computeChecklistProgress(twice, [morning], TZ)).toEqual({
+      completed: 1,
+      total: 2,
+      pct: 50,
+    });
   });
 
-  it('matches when schedule_id matches the due schedule', () => {
-    expect(entryMatchesDue(base({}), due)).toBe(true);
+  it('gives a schedule-less late dose the nearest slot', () => {
+    const late = loose({ taken_at: '2026-10-14T23:05:00Z' });
+    expect(slotOf(assignEntriesToDues(twice, [late], TZ), late)).toBe(
+      doseSlotKey('med-1', 'pm')
+    );
   });
 
-  it('matches schedule-less entries for the same medication', () => {
-    expect(entryMatchesDue(base({ schedule_id: null }), due)).toBe(true);
-  });
-
-  it('matches injection entries for the same medication', () => {
+  it('reads the time of the dose in the timezone given', () => {
+    // 15:30 UTC is nearer 10:30 in UTC, but 17:30 in Berlin is nearer 23:00.
+    const dose = loose({ taken_at: '2026-07-14T15:30:00Z' });
+    expect(slotOf(assignEntriesToDues(twice, [dose], 'UTC'), dose)).toBe(
+      doseSlotKey('med-1', 'am')
+    );
     expect(
-      entryMatchesDue(base({ schedule_id: null, entry_type: 'injection' }), due)
-    ).toBe(true);
+      slotOf(assignEntriesToDues(twice, [dose], 'Europe/Berlin'), dose)
+    ).toBe(doseSlotKey('med-1', 'pm'));
   });
 
-  it('never matches PRN entries to a scheduled dose', () => {
-    expect(entryMatchesDue(base({ status: 'prn_taken' }), due)).toBe(false);
-    expect(
-      entryMatchesDue(base({ status: 'prn_taken', schedule_id: null }), due)
-    ).toBe(false);
+  it('fills both slots with two schedule-less doses', () => {
+    const doses = [
+      loose({ taken_at: '2026-10-14T22:50:00Z' }),
+      loose({ taken_at: '2026-10-14T10:40:00Z' }),
+    ];
+    expect(computeChecklistProgress(twice, doses, TZ).completed).toBe(2);
   });
 
-  it('does not match another medication', () => {
+  it('lets a slot named by an entry keep it, and moves a schedule-less one on', () => {
+    const named = entry({ schedule_id: 'am' });
+    const extra = loose();
+    const assigned = assignEntriesToDues(twice, [extra, named], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'am'))).toBe(named);
+    expect(assigned.get(doseSlotKey('med-1', 'pm'))).toBe(extra);
+  });
+
+  it('prefers a taken entry over a snooze of the same slot', () => {
+    const snoozed = entry({ schedule_id: 'am', status: 'snoozed' });
+    const taken = entry({ schedule_id: 'am' });
     expect(
-      entryMatchesDue(
-        base({ medication_id: 'med-999', schedule_id: null }),
-        due
+      assignEntriesToDues(twice, [snoozed, taken], TZ).get(
+        doseSlotKey('med-1', 'am')
       )
-    ).toBe(false);
+    ).toBe(taken);
+  });
+
+  it('lets a completed dose with no slot finish a slot a snooze names', () => {
+    // A snoozed GLP-1 dose later taken: the injection row names no slot.
+    const snoozed = entry({ schedule_id: 'pm', status: 'snoozed' });
+    const shot = loose({
+      entry_type: 'injection',
+      taken_at: '2026-10-14T23:10:00Z',
+    });
+    const assigned = assignEntriesToDues(twice, [snoozed, shot], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'pm'))).toBe(shot);
+    expect(computeChecklistProgress(twice, [snoozed, shot], TZ).completed).toBe(
+      1
+    );
+  });
+
+  it('gives a snooze a slot only when no completed dose wants it', () => {
+    const snoozed = entry({ schedule_id: 'am', status: 'snoozed' });
+    const taken = loose({ taken_at: '2026-10-14T23:00:00Z' });
+    const assigned = assignEntriesToDues(twice, [taken, snoozed], TZ);
+    expect(assigned.get(doseSlotKey('med-1', 'am'))).toBe(snoozed);
+    expect(assigned.get(doseSlotKey('med-1', 'pm'))).toBe(taken);
+  });
+
+  it('fills the earliest open slot when the dose has no time', () => {
+    const dose = loose({ taken_at: null });
+    expect(slotOf(assignEntriesToDues(twice, [dose], TZ), dose)).toBe(
+      doseSlotKey('med-1', 'am')
+    );
+  });
+
+  it('gives an injection row one slot', () => {
+    const shot = loose({ entry_type: 'injection' });
+    expect(computeChecklistProgress(twice, [shot], TZ).completed).toBe(1);
+  });
+
+  it('never gives a PRN log a scheduled slot', () => {
+    expect(
+      assignEntriesToDues(twice, [loose({ status: 'prn_taken' })], TZ).size
+    ).toBe(0);
+  });
+
+  it('leaves another medication alone', () => {
+    expect(
+      assignEntriesToDues(twice, [loose({ medication_id: 'med-9' })], TZ).size
+    ).toBe(0);
+  });
+
+  it('counts the day once in adherence (#4036)', () => {
+    const result = computeAdherence({
+      medications: [
+        med('med-1', [
+          { ...daily('am', '10:30') },
+          { ...daily('pm', '23:00') },
+        ]),
+      ],
+      entries: [loose()],
+      endDate: '2026-10-14',
+      timezone: TZ,
+      windowDays: 1,
+    });
+    expect(result.days[0]).toMatchObject({ due: 2, taken: 1, pct: 50 });
   });
 });
 
@@ -86,26 +181,31 @@ describe('computeChecklistProgress', () => {
   ];
 
   it('counts taken and skipped doses as logged', () => {
-    const progress = computeChecklistProgress(dues, [
-      entry(),
-      entry({
-        medication_id: 'med-2',
-        schedule_id: 'med-2-s1',
-        status: 'skipped',
-      }),
-    ]);
+    const progress = computeChecklistProgress(
+      dues,
+      [
+        entry(),
+        entry({
+          medication_id: 'med-2',
+          schedule_id: 'med-2-s1',
+          status: 'skipped',
+        }),
+      ],
+      TZ
+    );
     expect(progress).toEqual({ completed: 2, total: 2, pct: 100 });
     expect(meds).toHaveLength(2);
   });
 
   it('does not count snoozed doses', () => {
     expect(
-      computeChecklistProgress(dues, [entry({ status: 'snoozed' })]).completed
+      computeChecklistProgress(dues, [entry({ status: 'snoozed' })], TZ)
+        .completed
     ).toBe(0);
   });
 
   it('reads as complete when nothing is due', () => {
-    expect(computeChecklistProgress([], [])).toEqual({
+    expect(computeChecklistProgress([], [], TZ)).toEqual({
       completed: 0,
       total: 0,
       pct: 100,
@@ -113,7 +213,7 @@ describe('computeChecklistProgress', () => {
   });
 
   it('rounds partial progress', () => {
-    expect(computeChecklistProgress(dues, [entry()]).pct).toBe(50);
+    expect(computeChecklistProgress(dues, [entry()], TZ).pct).toBe(50);
   });
 });
 

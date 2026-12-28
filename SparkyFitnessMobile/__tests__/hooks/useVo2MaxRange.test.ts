@@ -126,6 +126,34 @@ test('uses the daily metrics too (Garmin), the phone reading winning on a shared
   ]);
 });
 
+test("reads the range endpoint's real row shape and skips a row with no day", async () => {
+  categories.mockResolvedValue([{ id: 'c1', name: 'vo2_max' }] as never);
+  // The endpoint selects `entry_date AS date` and `entry_timestamp AS timestamp`.
+  entries.mockResolvedValue([
+    {
+      category_id: 'c1',
+      date: '2026-10-09',
+      hour: 8,
+      value: '44',
+      timestamp: '2026-10-09T08:00:00.000Z',
+    },
+    {
+      category_id: 'c1',
+      date: '2026-10-09',
+      hour: 18,
+      value: '45',
+      timestamp: '2026-10-09T18:00:00.000Z',
+    },
+    { category_id: 'c1', value: '99' },
+  ] as never);
+  const { result } = run();
+  await waitFor(() => expect(result.current.vo2MaxData).toHaveLength(1));
+  expect(result.current.isError).toBe(false);
+  expect(result.current.vo2MaxData).toEqual([
+    { day: '2026-10-09', vo2max: 45 },
+  ]);
+});
+
 test('still shows the phone reading when the daily metrics fail', async () => {
   categories.mockResolvedValue([{ id: 'c1', name: 'vo2_max' }] as never);
   entries.mockResolvedValue([

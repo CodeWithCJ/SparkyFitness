@@ -64,6 +64,7 @@ export const createOralCareSessionBodySchema = z
   .object({
     ...sessionFields,
     provider: oralCareClientProviderSchema.default('manual'),
+    external_id: z.string().trim().min(1).max(200).nullable().optional(),
   })
   .superRefine(checkLabelAndTimes);
 export type CreateOralCareSessionBody = z.infer<

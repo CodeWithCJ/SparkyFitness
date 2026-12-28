@@ -1,6 +1,7 @@
+import { ownDistanceUnit } from '@workspace/shared';
 import { useCallback, useReducer, useRef } from 'react';
 import type { PresetSessionResponse, WorkoutFormat } from '@workspace/shared';
-import { weightFromKg } from '../utils/unitConversions';
+import { storedWeightInUnit } from '../utils/unitConversions';
 import {
   resolveSnapshotModality,
   setDistanceFromKm,
@@ -89,6 +90,7 @@ export function presetFormReducer(
           exerciseModality: exercise.modality ?? null,
           images: exercise.image_url ? [exercise.image_url] : [],
           exerciseEquipment: exercise.equipment ?? null,
+          ownDistanceUnit: ownDistanceUnit(exercise),
           supersetGroup: exercise.superset_group ?? null,
           // Progression & Equipment Fields
           progressionMode: exercise.progression_mode ?? 'rep_goal',
@@ -97,16 +99,20 @@ export function presetFormReducer(
           incrementValue: exercise.increment_value ?? 5,
           equipmentBrand: exercise.equipment_brand ?? null,
           rampIncrement: exercise.ramp_increment ?? null,
+          failuresAllowed: exercise.failures_allowed ?? null,
+          deloadPercent: exercise.deload_percent ?? null,
+          amrapBonusReps: exercise.amrap_bonus_reps ?? null,
+          amrapBonusMultiplier: exercise.amrap_bonus_multiplier ?? null,
+          repRangeMin: exercise.rep_range_min ?? null,
+          repStep: exercise.rep_step ?? null,
+          machineId: exercise.machine_id ?? null,
+          machine: exercise.machine ?? null,
           sets: exercise.sets.map((set, setIdx) => ({
             clientId: action.clientIds[exerciseIdx].setClientIds[setIdx],
             restTime: set.rest_time,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:
@@ -115,7 +121,7 @@ export function presetFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise) ?? action.distanceUnit,
                         resolveSnapshotModality({
                           modality: exercise.modality,
                           category: exercise.category,
@@ -150,6 +156,7 @@ export function presetFormReducer(
           images: exercise.exercise_snapshot?.images ?? [],
           exerciseEquipment: exercise.exercise_snapshot?.equipment ?? null,
           snapshot: exercise.exercise_snapshot ?? null,
+          ownDistanceUnit: ownDistanceUnit(exercise.exercise_snapshot),
           supersetGroup: exercise.superset_group ?? null,
           sets: exercise.sets.map((set, setIdx) => ({
             clientId: action.clientIds[exerciseIdx].setClientIds[setIdx],
@@ -159,11 +166,7 @@ export function presetFormReducer(
             notes: set.notes,
             weight:
               set.weight != null
-                ? String(
-                    parseFloat(
-                      weightFromKg(set.weight, action.weightUnit).toFixed(1)
-                    )
-                  )
+                ? String(storedWeightInUnit(set.weight, action.weightUnit))
                 : '',
             reps: set.reps != null ? String(set.reps) : '',
             distance:
@@ -172,7 +175,8 @@ export function presetFormReducer(
                     parseFloat(
                       setDistanceFromKm(
                         set.distance,
-                        action.distanceUnit,
+                        ownDistanceUnit(exercise.exercise_snapshot) ??
+                          action.distanceUnit,
                         resolveSnapshotModality(exercise.exercise_snapshot)
                       ).toFixed(2)
                     )
@@ -209,6 +213,7 @@ export function useWorkoutPresetForm() {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,
@@ -301,6 +306,7 @@ export function useWorkoutPresetForm() {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseProgression,

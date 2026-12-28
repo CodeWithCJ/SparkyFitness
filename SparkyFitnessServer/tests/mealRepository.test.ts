@@ -1,10 +1,11 @@
 import { vi, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import mealRepository from '../models/mealRepository.js';
 import { v4 as uuidv4 } from 'uuid';
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 // Mock the poolManager.getClient function
 vi.mock('../db/poolManager', () => ({
   getClient: vi.fn(),
+  getSystemClient: vi.fn(),
 }));
 describe('mealRepository', () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -20,6 +21,20 @@ describe('mealRepository', () => {
   });
   afterEach(() => {
     vi.clearAllMocks();
+  });
+  describe('getMealDeletionImpact', () => {
+    it("counts other accounts' planner lines as use by others", async () => {
+      mockClient.query.mockResolvedValueOnce({ rows: [] });
+      const system = {
+        query: vi.fn().mockResolvedValue({ rows: [{ lines: '2' }] }),
+        release: vi.fn(),
+      };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      vi.mocked(getSystemClient).mockResolvedValue(system as any);
+      const usage = await mealRepository.getMealDeletionImpact('m1', 'u1');
+      expect(usage.usedByOtherUsers).toBe(true);
+      expect(system.release).toHaveBeenCalled();
+    });
   });
   // --- Meal Template CRUD Operations ---
   describe('createMeal', () => {
@@ -83,6 +98,12 @@ describe('mealRepository', () => {
           '[]',
           // notes: absent from the payload stores NULL
           null,
+          // recipe fields: absent from the payload store the empty defaults
+          null,
+          null,
+          null,
+          [],
+          '[]',
         ]
       );
       // pg-format creates a single formatted string, not array parameters
@@ -386,6 +407,16 @@ describe('mealRepository', () => {
           false,
           null,
           mealId,
+          // recipe fields: keys absent, so every CASE flag is false and
+          // COALESCE keeps the stored tags and steps
+          false,
+          null,
+          false,
+          null,
+          false,
+          null,
+          null,
+          null,
         ]
       );
       expect(mockClient.query).toHaveBeenCalledWith(
@@ -406,6 +437,35 @@ describe('mealRepository', () => {
         serving_size: undefined,
         serving_unit: undefined,
       });
+    });
+    it('writes sent recipe fields and clears a time sent as null', async () => {
+      const mealId = uuidv4();
+      const userId = uuidv4();
+      const steps = [{ text: 'Mix', section: null, timer_seconds: 60 }];
+      mockClient.query
+        .mockResolvedValueOnce({}) // BEGIN
+        .mockResolvedValueOnce({ rows: [{ id: mealId }] }) // UPDATE
+        .mockResolvedValueOnce({}); // COMMIT
+      await mealRepository.updateMeal(mealId, userId, {
+        prep_minutes: null,
+        source_url: 'https://example.com/r',
+        tags: ['dinner'],
+        recipe_steps: steps,
+      });
+      const params = mockClient.query.mock.calls.find(
+        (call: unknown[]) =>
+          typeof call[0] === 'string' && call[0].includes('UPDATE meals SET')
+      )[1];
+      expect(params.slice(10)).toEqual([
+        true,
+        null,
+        false,
+        null,
+        true,
+        'https://example.com/r',
+        ['dinner'],
+        JSON.stringify(steps),
+      ]);
     });
     it('should update meal details without changing foods if foods array is not provided', async () => {
       const mealId = uuidv4();
@@ -451,6 +511,16 @@ describe('mealRepository', () => {
           false,
           null,
           mealId,
+          // recipe fields: keys absent, so every CASE flag is false and
+          // COALESCE keeps the stored tags and steps
+          false,
+          null,
+          false,
+          null,
+          false,
+          null,
+          null,
+          null,
         ]
       );
       expect(mockClient.query).not.toHaveBeenCalledWith(

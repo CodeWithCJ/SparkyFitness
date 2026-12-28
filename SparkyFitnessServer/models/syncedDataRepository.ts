@@ -4,6 +4,10 @@ import {
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import {
+  clearCalorieLinksOfEntriesWithClient,
+  lockCalorieLinkParticipantsWithClient,
+} from '../services/exerciseCalorieLinkService.js';
 
 // User-scoped, provider-stamped entry tables that carry a `source` column.
 // Every table here has ON DELETE CASCADE children (e.g. exercise_entry_sets,
@@ -72,10 +76,19 @@ const SYNCED_TABLE_COLUMNS: ReadonlyArray<
 // The list and its check live in @workspace/shared (also used by health
 // write-back); re-exported here for existing imports.
 
+// Synced tables without an updated_at column. created_at is the best we have
+// there, so an in-place edit of such a row does not move lastWrittenAt.
+const TABLES_WITHOUT_UPDATED_AT: ReadonlySet<SyncedSourceTable> = new Set([
+  'food_entries',
+  'water_intake_entries',
+]);
+
 export interface SyncedSourceSummary {
   source: string;
   totalCount: number;
   byTable: Partial<Record<SyncedSourceTable, number>>;
+  /** Latest time a row from this source was written, across all tables. */
+  lastWrittenAt: Date | null;
 }
 
 // Returns one entry per distinct provider `source` the user has synced data
@@ -90,8 +103,12 @@ async function getSyncedSourceSummary(
   try {
     const summary = new Map<string, SyncedSourceSummary>();
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {
+      const writtenAtSql = TABLES_WITHOUT_UPDATED_AT.has(table)
+        ? 'created_at'
+        : 'COALESCE(updated_at, created_at)';
       const result = await client.query(
-        `SELECT ${column} AS source, COUNT(*)::int AS count
+        `SELECT ${column} AS source, COUNT(*)::int AS count,
+                MAX(${writtenAtSql}) AS last_written_at
            FROM ${table}
           WHERE user_id = $1
             AND ${column} IS NOT NULL
@@ -109,9 +126,18 @@ async function getSyncedSourceSummary(
           source,
           totalCount: 0,
           byTable: {},
+          lastWrittenAt: null,
         };
         existing.totalCount += count;
         existing.byTable[table] = (existing.byTable[table] ?? 0) + count;
+        const writtenAt: Date | null = row.last_written_at ?? null;
+        if (
+          writtenAt !== null &&
+          (existing.lastWrittenAt === null ||
+            writtenAt > existing.lastWrittenAt)
+        ) {
+          existing.lastWrittenAt = writtenAt;
+        }
         summary.set(key, existing);
       }
     }
@@ -139,6 +165,43 @@ async function deleteSyncedDataBySource(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // A linked workout among them must hand its calories back to the other
+    // side first. Session children are included: they go by cascade.
+    const removed = `e.user_id = $1
+         AND (LOWER(e.source) = LOWER($2)
+           OR e.exercise_preset_entry_id IN (
+             SELECT id FROM exercise_preset_entries
+             WHERE user_id = $1 AND LOWER(source) = LOWER($2)))`;
+    // Entries a remembered link could join while this runs are locked too, so
+    // a restore cannot link one between the read below and the delete.
+    const participants: { rows: { id: string }[] } = await client.query(
+      `SELECT e.id FROM exercise_entries e
+       WHERE ${removed}
+         AND (e.calorie_link_id IS NOT NULL OR EXISTS (
+           SELECT 1 FROM workout_link_memories m
+           WHERE m.user_id = e.user_id
+             AND (m.surviving_entry_id = e.id
+               OR (m.source = e.source AND e.source_id = ANY(m.source_ids)))))`,
+      [userId, source]
+    );
+    if (participants.rows.length > 0) {
+      await lockCalorieLinkParticipantsWithClient(
+        client,
+        userId,
+        participants.rows.map((row) => row.id)
+      );
+      const linked: { rows: { id: string }[] } = await client.query(
+        `SELECT e.id FROM exercise_entries e
+         WHERE ${removed} AND e.calorie_link_id IS NOT NULL`,
+        [userId, source]
+      );
+      await clearCalorieLinksOfEntriesWithClient(
+        client,
+        userId,
+        linked.rows.map((row) => row.id),
+        { rememberForResync: true }
+      );
+    }
     const byTable: Record<string, number> = {};
     let totalDeleted = 0;
     for (const [table, column] of SYNCED_TABLE_COLUMNS) {

@@ -1,4 +1,6 @@
 import { apiCall } from '@/api/api';
+import type { ZeppBridgeSyncResult } from '@workspace/shared';
+import { postManualSync } from '@/api/manualSyncRequest';
 
 interface IntegrationPayload {
   code: string;
@@ -19,6 +21,24 @@ export const linkOuraAccount = async (
   return apiCall('/integrations/oura/callback', {
     method: 'POST',
     body: data,
+  });
+};
+export const linkHuaweiAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/huawei/callback', {
+    method: 'POST',
+    body: data,
+  });
+};
+export const linkDexcomAccount = async (
+  data: IntegrationPayload
+): Promise<void> => {
+  return apiCall('/integrations/dexcom/callback', {
+    method: 'POST',
+    body: data,
+    // DexcomCallback shows its own error, and none at all for a repeated callback.
+    suppressErrorToast: true,
   });
 };
 export const linkWithingsAccount = async (
@@ -72,9 +92,11 @@ export const syncHevyData = async (
   endDate?: string,
   mock?: { saveMockData?: boolean; dataSource?: string }
 ): Promise<void> => {
-  return apiCall(`/integrations/hevy/sync${fullSync ? '?fullSync=true' : ''}`, {
-    method: 'POST',
-    body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
+  await postManualSync('hevy', providerId, {
+    fullSync,
+    startDate,
+    endDate,
+    mock,
   });
 };
 
@@ -91,13 +113,11 @@ export const syncLiftosaurData = async (
   startDate?: string,
   endDate?: string
 ): Promise<LiftosaurSyncResult> => {
-  return apiCall(
-    `/integrations/liftosaur/sync${fullSync ? '?fullSync=true' : ''}`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ providerId, startDate, endDate }),
-    }
-  );
+  return postManualSync<LiftosaurSyncResult>('liftosaur', providerId, {
+    fullSync,
+    startDate,
+    endDate,
+  });
 };
 export interface IntervalsSyncResult {
   activitiesImported: number;
@@ -112,9 +132,37 @@ export const syncIntervalsData = async (
   endDate?: string,
   mock?: { saveMockData?: boolean; dataSource?: string }
 ): Promise<IntervalsSyncResult> => {
-  return apiCall('/integrations/intervals/sync', {
+  return postManualSync<IntervalsSyncResult>('intervals', providerId, {
+    startDate,
+    endDate,
+    mock,
+  });
+};
+export type { ZeppBridgeSyncResult };
+
+export interface ZeppBridgeTestResult {
+  success: boolean;
+  version: string | null;
+  recordsVersion: string | null;
+}
+
+export const syncZeppBridgeData = async (
+  providerId?: string,
+  startDate?: string,
+  endDate?: string
+): Promise<ZeppBridgeSyncResult> => {
+  return postManualSync<ZeppBridgeSyncResult>('zeppbridge', providerId, {
+    startDate,
+    endDate,
+  });
+};
+
+export const testZeppBridge = async (
+  providerId?: string
+): Promise<ZeppBridgeTestResult> => {
+  return apiCall('/integrations/zeppbridge/test', {
     method: 'POST',
-    body: JSON.stringify({ providerId, startDate, endDate, ...mock }),
+    body: JSON.stringify({ providerId }),
   });
 };
 export interface IntervalsRemoveResult {
@@ -167,3 +215,123 @@ export const loginGarmin = async (
     body: JSON.stringify(payload),
   });
 };
+
+/**
+ * Connects Garmin with a Personal API key (Garmin Connect, Settings, Personal
+ * API Token). The server checks the key with Garmin before saving it, and it
+ * replaces a sign-in connection.
+ */
+export const connectGarminPersonalApi = async (
+  apiKey: string
+): Promise<GarminLoginResponse> => {
+  return apiCall('/integrations/garmin/personal/connect', {
+    method: 'POST',
+    body: JSON.stringify({ api_key: apiKey }),
+  });
+};
+
+export type PushRunWorkoutResult =
+  | { status: 'no_workout' }
+  | {
+      status: 'pushed';
+      workoutId: number | string;
+      date: string;
+      name: string;
+      steps: number;
+    };
+
+/** Sends the run program's next workout to Garmin Connect, scheduled on `date`. */
+export const pushRunWorkoutToGarmin = (
+  date?: string,
+  indoor = false
+): Promise<PushRunWorkoutResult> =>
+  apiCall('/integrations/garmin/push-run-workout', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(date ? { date } : {}),
+      ...(indoor ? { indoor } : {}),
+    }),
+  });
+
+export type PushRunWeekResult =
+  | { status: 'no_workout' }
+  | {
+      status: 'pushed';
+      workouts: {
+        date: string;
+        name: string;
+        workoutId: number | string;
+        replaced: boolean;
+      }[];
+    };
+
+/**
+ * Sends the program's workouts to Garmin Connect: the coming week, or with
+ * `scope: 'program'` every workout the program has left.
+ */
+export const pushRunWeekToGarmin = (
+  indoor = false,
+  scope: 'week' | 'program' = 'week'
+): Promise<PushRunWeekResult> =>
+  apiCall('/integrations/garmin/push-run-week', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(indoor ? { indoor } : {}),
+      ...(scope === 'program' ? { scope } : {}),
+    }),
+  });
+
+export interface PushStrengthWorkoutResult {
+  status: 'pushed';
+  workoutId: number | string;
+  date: string;
+  name: string;
+  exercises: number;
+  /** Exercises Garmin's catalog had no name for; they go up as generic steps. */
+  unmatched: string[];
+}
+
+/** Sends a saved strength workout to Garmin Connect, scheduled on `date`. */
+export const pushStrengthWorkoutToGarmin = (
+  presetId: string | number,
+  date?: string
+): Promise<PushStrengthWorkoutResult> =>
+  apiCall('/integrations/garmin/push-strength-workout', {
+    method: 'POST',
+    body: JSON.stringify({
+      preset_id: String(presetId),
+      ...(date ? { date } : {}),
+    }),
+  });
+
+export type PushStrengthPlanResult =
+  | { status: 'no_workout' }
+  | {
+      status: 'pushed';
+      from: string;
+      to: string;
+      workouts: {
+        name: string;
+        workoutId: number | string;
+        days: number;
+        replaced: boolean;
+        unmatched: string[];
+      }[];
+      skipped: string[];
+    };
+
+/**
+ * Sends a weekly workout plan to Garmin Connect, scheduled on its weekdays for
+ * the next few weeks (the weekly plans active today when no plan is given).
+ */
+export const pushStrengthPlanToGarmin = (
+  planId?: string | number,
+  weeks?: number
+): Promise<PushStrengthPlanResult> =>
+  apiCall('/integrations/garmin/push-strength-plan', {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(planId !== undefined ? { plan_id: String(planId) } : {}),
+      ...(weeks ? { weeks } : {}),
+    }),
+  });

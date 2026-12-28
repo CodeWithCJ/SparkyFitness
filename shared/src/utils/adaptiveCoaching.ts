@@ -1,4 +1,8 @@
 import type { ExerciseCoachingSignal } from '../schemas/api/WorkoutCoaching.api.zod.ts';
+import {
+  reduceOnMachineStackKg,
+  type MachineWeightStack,
+} from './machineWeightStack.ts';
 
 /**
  * Deterministic adaptive prescription (issue #1560). The server reports what
@@ -170,6 +174,26 @@ export function decideAdaptiveAdjustment(
 }
 
 /**
+ * Double progression already measures effort through the reps the lifter
+ * reaches in the range, so the logged-effort rules (RPE/RIR without feedback)
+ * leave its suggestions alone: an easy start of the range is planned, and
+ * sets taken to failure at the top still earn the increase. RPE and RIR stay
+ * saved for the reports; feedback and pain still apply.
+ */
+export function adaptiveAdjustmentForMode(
+  adjustment: AdaptiveAdjustment,
+  progressionMode: string | null | undefined
+): AdaptiveAdjustment {
+  if (
+    progressionMode === 'double_progression' &&
+    (adjustment.reason === 'low_effort' || adjustment.reason === 'high_effort')
+  ) {
+    return NO_ADAPTIVE_ADJUSTMENT;
+  }
+  return adjustment;
+}
+
+/**
  * Whether to suggest swapping this exercise for variety: an accessory
  * (not a compound lift) done in nearly every recent session, with no pain.
  * Compound lifts are left alone on purpose — they are what progression is
@@ -226,14 +250,19 @@ export function adaptiveWeightStepKg(unit: 'kg' | 'lbs'): number {
 /**
  * {@link applyAdaptiveLoadFactor} for a stored kg weight: the rounding
  * happens in the lifter's unit (so a lbs user gets a 5 lb plate step), and
- * the result comes back in kg for storage.
+ * the result comes back in kg for storage. With a machine weight stack
+ * (#3990) it lands on a weight the machine has instead, at least one
+ * position lighter (`reduceOnMachineStackKg`).
  */
 export function applyAdaptiveLoadFactorKg(
   weightKg: number,
   loadFactor: number,
-  unit: 'kg' | 'lbs'
+  unit: 'kg' | 'lbs',
+  machineStack?: MachineWeightStack | null
 ): number {
   if (!(weightKg > 0) || loadFactor >= 1) return weightKg;
+  const onStack = reduceOnMachineStackKg(machineStack, weightKg, loadFactor);
+  if (onStack != null) return onStack;
   if (unit === 'kg') return applyAdaptiveLoadFactor(weightKg, loadFactor, 'kg');
   const pounds = weightKg / KG_PER_LB;
   const adjusted = applyAdaptiveLoadFactor(pounds, loadFactor, 'lbs');

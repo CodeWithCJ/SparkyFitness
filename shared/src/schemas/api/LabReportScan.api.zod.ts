@@ -48,6 +48,33 @@ export const labReportScanResponseSchema = z.object({
   }),
 });
 
+/**
+ * POST /api/v2/lab-reports/scan-jobs answers 202 with this; the scan runs on
+ * the server so a slow model is not cut off by a proxy's request timeout.
+ */
+export const labReportScanJobStartSchema = z.object({
+  job_id: z.string().uuid(),
+});
+
+/** GET /api/v2/lab-reports/scan-jobs/:id */
+export const labReportScanJobStatusSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('running') }),
+  z.object({
+    status: z.literal('done'),
+    report: labReportScanResponseSchema.shape.report,
+  }),
+  z.object({
+    status: z.literal('failed'),
+    /** What the synchronous route would have answered with. */
+    http_status: z.number().int().min(400).max(599),
+    error: z.string(),
+  }),
+]);
+
+export type LabReportScanJobStart = z.infer<typeof labReportScanJobStartSchema>;
+export type LabReportScanJobStatus = z.infer<
+  typeof labReportScanJobStatusSchema
+>;
 export type LabReportResult = z.infer<typeof labReportResultSchema>;
 export type LabReportExtraction = z.infer<typeof labReportExtractionSchema>;
 export type LabReportScanRequest = z.infer<typeof labReportScanRequestSchema>;

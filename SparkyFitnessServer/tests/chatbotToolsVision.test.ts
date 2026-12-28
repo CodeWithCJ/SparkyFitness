@@ -289,6 +289,119 @@ describe('sparky_analyze_food_image', () => {
   });
 });
 
+describe('sparky_estimate_meal_description', () => {
+  it('estimates from text, sets the estimate sink, and returns the card payload', async () => {
+    vi.mocked(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).mockResolvedValue({ success: true, estimate: ESTIMATE });
+    const { createFoodPhotoEstimateSink } =
+      await import('../ai/tools/foodPhotoEstimateSink.js');
+    const sink = createFoodPhotoEstimateSink();
+    const sinkTools = buildVisionTools('user-1', sink);
+
+    const result = await sinkTools.sparky_estimate_meal_description.execute!(
+      {
+        description: '2 eggs scrambled with butter, 1 slice of toast',
+        meal_type: 'lunch',
+        entry_date: '2026-08-27',
+      },
+      opts
+    );
+
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith({
+      userId: 'user-1',
+      description: '2 eggs scrambled with butter, 1 slice of toast',
+      images: [],
+    });
+    expect(sink.get()?.estimate).toEqual(ESTIMATE);
+    expect(result).toMatchObject({
+      estimate: ESTIMATE,
+      meal_type: 'lunch',
+      entry_date: '2026-08-27',
+    });
+    const text = (result as { text: string }).text;
+    expect(text).toContain('🍽️ Meal Description Estimate:');
+    expect(text).toContain(
+      '[Note: The interactive meal card is now displayed to the user. Summarize the estimated meal and finish your response. Do NOT call sparky_estimate_meal_description again in this turn.]'
+    );
+  });
+
+  it('rejects an empty or oversized description before calling the service', async () => {
+    const empty = await tools.sparky_estimate_meal_description.execute!(
+      { description: '   ' },
+      opts
+    );
+    expect(String(empty)).toContain('Error');
+    const tooLong = await tools.sparky_estimate_meal_description.execute!(
+      { description: 'x'.repeat(1001) },
+      opts
+    );
+    expect(String(tooLong)).toContain('Error');
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).not.toHaveBeenCalled();
+  });
+
+  it('explains how to enable AI when none is configured', async () => {
+    vi.mocked(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).mockResolvedValue({
+      success: false,
+      code: 'NO_AI_CONFIGURED',
+      error: 'No AI service configured.',
+    });
+    const result = await tools.sparky_estimate_meal_description.execute!(
+      { description: 'an apple' },
+      opts
+    );
+    // The standard error form, so MCP marks it as an error.
+    expect(result).toMatch(
+      /^Error \[NO_AI_CONFIGURED\]: No AI service is configured/
+    );
+  });
+
+  it("uses the chat's AI service and the signed-in admin's network rights", async () => {
+    vi.mocked(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).mockResolvedValue({ success: true, estimate: ESTIMATE });
+    const adminTools = buildVisionTools('user-1', undefined, {
+      serviceConfigId: 'svc-chat',
+      actorIsAdmin: true,
+    });
+    await adminTools.sparky_estimate_meal_description.execute!(
+      { description: 'an apple' },
+      opts
+    );
+    expect(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        serviceConfigId: 'svc-chat',
+        actorIsAdmin: true,
+      })
+    );
+  });
+
+  it('surfaces estimation failures', async () => {
+    vi.mocked(
+      foodPhotoEstimationService.estimateFoodPhotoNutrition
+    ).mockResolvedValue({
+      success: false,
+      code: 'UPSTREAM_ERROR',
+      error: 'Provider returned HTTP 500',
+    });
+    const result = await tools.sparky_estimate_meal_description.execute!(
+      { description: 'an apple' },
+      opts
+    );
+    expect(result).toBe(
+      'Error [ESTIMATE_FAILED]: Could not estimate the meal: Provider returned HTTP 500'
+    );
+  });
+});
+
 describe('sparky_scan_label', () => {
   it('renders extracted nutrition as JSON inside the scan wrapper', async () => {
     const nutrition = {

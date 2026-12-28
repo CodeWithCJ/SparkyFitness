@@ -2,8 +2,13 @@ import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 
 const CHUNK_RECOVERY_STORAGE_PREFIX = 'sparkyfitness:chunk-recovery';
 const NEVER_RESOLVING_IMPORT = new Promise<never>(() => {});
+// Browsers word stale-chunk import failures differently:
+// Chromium: "Failed to fetch dynamically imported module"
+// Firefox: "error loading dynamically imported module"
+// Safari: "Importing a module script failed"
 const STALE_CHUNK_ERROR_PATTERNS = [
   /Failed to fetch dynamically imported module/i,
+  /error loading dynamically imported module/i,
   /Importing a module script failed/i,
 ];
 

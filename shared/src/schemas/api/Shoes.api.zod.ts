@@ -6,6 +6,13 @@ export type ShoeStatus = z.infer<typeof shoeStatusSchema>;
 /** Default retirement mileage for a new pair, in kilometres. */
 export const DEFAULT_SHOE_RETIREMENT_DISTANCE_KM = 800;
 
+/**
+ * Garmin writes a gear id with dashes in one place and without in another;
+ * stored and compared in one form: lower case, no dashes.
+ */
+export const normalizeGarminGearId = (id: string): string =>
+  id.replace(/-/g, '').toLowerCase();
+
 const shoeDaySchema = z.iso.date();
 
 // Column precision: purchase_price is NUMERIC(10, 2), distances NUMERIC(9, 2).
@@ -26,6 +33,8 @@ export const createShoeBodySchema = z.object({
     .max(MAX_SHOE_DISTANCE_KM)
     .optional(),
   is_default: z.boolean().optional(),
+  /** Garmin gear this pair stands for; runs synced with it are linked here. */
+  garmin_gear_uuid: z.string().trim().min(1).max(64).nullable().optional(),
 });
 export type CreateShoeBody = z.infer<typeof createShoeBodySchema>;
 
@@ -47,6 +56,7 @@ export const shoeResponseSchema = z.object({
   retirement_distance_km: z.number(),
   status: shoeStatusSchema,
   is_default: z.boolean(),
+  garmin_gear_uuid: z.string().nullable(),
   retired_at: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -75,3 +85,17 @@ export const assignShoeResponseSchema = z.object({
   shoe_id: z.string().nullable(),
 });
 export type AssignShoeResponse = z.infer<typeof assignShoeResponseSchema>;
+
+/** One piece of gear on the person's Garmin account. */
+export const garminGearItemSchema = z.object({
+  uuid: z.string(),
+  name: z.string(),
+  type: z.string().nullable(),
+  retired: z.boolean(),
+});
+export type GarminGearItem = z.infer<typeof garminGearItemSchema>;
+
+export const garminGearListResponseSchema = z.array(garminGearItemSchema);
+export type GarminGearListResponse = z.infer<
+  typeof garminGearListResponseSchema
+>;

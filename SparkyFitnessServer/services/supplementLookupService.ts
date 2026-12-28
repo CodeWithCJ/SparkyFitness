@@ -2,6 +2,7 @@ import {
   MICRONUTRIENT_CATALOG,
   convertNutrientAmount,
   normalizeNutrientName,
+  normalizeNutrientUnit,
   type FoodVariantNutrientField,
   type MicronutrientCatalogEntry,
   type SupplementLabelExtraction,
@@ -150,17 +151,20 @@ const CATALOG_BY_NAME = (() => {
 
 /** The label's unit as one the converter understands, or null. */
 function normalizeUnit(unit: string | null | undefined): string | null {
-  if (!unit) return null;
-  const u = unit.trim().toLowerCase();
-  if (u === 'np' || u === 'not present') return null;
-  if (u.startsWith('microgram') || u.startsWith('mcg') || u.startsWith('µg'))
-    return 'µg';
-  if (u.startsWith('milligram') || u === 'mg' || u.startsWith('mg '))
-    return 'mg';
-  if (u.startsWith('gram') || u === 'g') return 'g';
-  if (u.startsWith('calorie') || u === 'kcal' || u === '{calories}')
-    return 'kcal';
-  if (u === 'iu') return 'IU';
+  const u = unit?.trim().toLowerCase();
+  if (!u || u === 'np' || u === 'not present') return null;
+
+  const normalized = normalizeNutrientUnit(u);
+  if (['g', 'mg', 'µg', 'kcal', 'IU'].includes(normalized)) return normalized;
+
+  // DSLD labels also use spelled-out units and qualifiers such as "mcg DFE".
+  if (u.startsWith('microgram')) return 'µg';
+  if (u.startsWith('milligram')) return 'mg';
+  if (u.startsWith('gram')) return 'g';
+  if (u.startsWith('calorie') || u === '{calories}') return 'kcal';
+  const symbol = normalizeNutrientUnit(u.split(/[\s(]/, 1)[0] ?? '');
+  if (symbol === 'µg' || (symbol === 'mg' && u.startsWith('mg ')))
+    return symbol;
   return null;
 }
 
@@ -266,6 +270,62 @@ export type NutrientTotals = Pick<
   'fixed' | 'catalog' | 'unmatched'
 >;
 
+// A line that names a blend of several ingredients.
+const BLEND_NAME =
+  /\b(blend|complex|matrix|formula|mix|mixture|extract|proprietary|concentrate)\b/i;
+
+/**
+ * Names to try for one label line, whole name first. Labels add the source in
+ * brackets ("Vitamin D3 (as cholecalciferol)") or the other name of the
+ * nutrient ("Vitamin B9 (Folate)"), so the name without the brackets, then
+ * the bracketed name, are tried when the whole name matches nothing. A
+ * bracket that says where the nutrient comes from ("as …", "from …"), lists
+ * several things, or belongs to a blend is never a name itself.
+ */
+function candidateNames(name: string): string[] {
+  const names = [name];
+  const outside = name.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').trim();
+  if (outside && outside !== name) names.push(outside);
+  // A blend's brackets list what is in it, and its amount is the whole
+  // blend's: "Proprietary Blend (Vitamin C) 500 mg" is not 500 mg of vitamin C.
+  if (BLEND_NAME.test(outside)) return names;
+  for (const match of name.matchAll(/\(([^)]*)\)|\[([^\]]*)\]/g)) {
+    const inside = (match[1] ?? match[2] ?? '').trim();
+    if (
+      inside &&
+      !/^(as|from|providing|source|supplying)\b/i.test(inside) &&
+      !/[,;&+/]|\band\b/i.test(inside)
+    ) {
+      names.push(inside);
+    }
+  }
+  return names;
+}
+
+// The whole name, then the line's group, decide first, as they always have;
+// the other names are only tried for a line neither matches.
+function findTarget(
+  name: string,
+  group: string | null | undefined
+): { fixed?: FixedTarget; entry?: MicronutrientCatalogEntry } {
+  const [whole, ...others] = candidateNames(name);
+  const normalized = normalizeNutrientName(whole!);
+  const fixed = FIXED_BY_NAME.get(normalized);
+  if (fixed) return { fixed };
+  const entry =
+    CATALOG_BY_NAME.get(normalized) ??
+    (group ? CATALOG_BY_NAME.get(normalizeNutrientName(group)) : undefined);
+  if (entry) return { entry };
+  for (const candidate of others) {
+    const key = normalizeNutrientName(candidate);
+    const otherFixed = FIXED_BY_NAME.get(key);
+    if (otherFixed) return { fixed: otherFixed };
+    const otherEntry = CATALOG_BY_NAME.get(key);
+    if (otherEntry) return { entry: otherEntry };
+  }
+  return {};
+}
+
 /**
  * Matches ingredient lines to nutrient fields and totals them in the app's
  * units. `reportUnreadable` lists a line whose unit is missing or cannot be
@@ -299,13 +359,7 @@ export function totalIngredients(
       continue;
     }
 
-    const normalizedName = normalizeNutrientName(name);
-    const fixedTarget = FIXED_BY_NAME.get(normalizedName);
-    const found =
-      CATALOG_BY_NAME.get(normalizedName) ??
-      (line.group
-        ? CATALOG_BY_NAME.get(normalizeNutrientName(line.group))
-        : undefined);
+    const { fixed: fixedTarget, entry: found } = findTarget(name, line.group);
     // A compound has no amount of its own; its parts are listed on their own.
     const entry = found?.components?.length ? undefined : found;
 

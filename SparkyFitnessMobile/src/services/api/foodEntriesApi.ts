@@ -1,11 +1,19 @@
-import { apiFetch } from './apiClient';
-import type { FoodEntry } from '../../types/foodEntries';
-import type {
-  CopyReviewedFoodEntriesFromUserPayload,
-  CopySelectedFoodEntriesFromUserPayload,
-  CopyReviewedFoodEntriesToUserPayload,
-  CopySelectedFoodEntriesToUserPayload,
+import {
+  supportsMealCopies,
+  type MealCopyRequest,
+  type LastCookedFoodEntry,
+  type DeleteDiaryEntriesBody,
+  type MoveDiaryEntriesBody,
+  type LastCookedFoodEntryResponse,
+  type CopyReviewedFoodEntriesFromUserPayload,
+  type CopySelectedFoodEntriesFromUserPayload,
+  type CopyReviewedFoodEntriesToUserPayload,
+  type CopySelectedFoodEntriesToUserPayload,
 } from '@workspace/shared';
+import { apiFetch } from './apiClient';
+import { ApiError } from './errors';
+import type { FoodEntry } from '../../types/foodEntries';
+import type { ServerConfig } from '../storage';
 
 export interface CreateFoodEntryPayload {
   meal_type_id: string;
@@ -15,6 +23,8 @@ export interface CreateFoodEntryPayload {
   entry_time?: string | null;
   /** Per-occurrence markdown note; never derived from the food's own note. */
   notes?: string | null;
+  /** Cooked weight eaten, in `unit`; `quantity` is then the raw weight. */
+  cooked_quantity?: number | null;
   // Linked food entry
   food_id?: string;
   variant_id?: string;
@@ -28,6 +38,8 @@ export interface CreateFoodEntryPayload {
   carbs?: number;
   fat?: number;
   saturated_fat?: number;
+  polyunsaturated_fat?: number;
+  monounsaturated_fat?: number;
   sodium?: number;
   dietary_fiber?: number;
   sugars?: number;
@@ -38,12 +50,20 @@ export interface CreateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
+  glycemic_index?: string;
   custom_nutrients?: Record<string, string | number> | null;
   // Meal entry
   meal_id?: string;
+  /**
+   * Replay key (uuid). The server answers a repeat of the same key with the
+   * entry it already stored and logs nothing, so a request sent again after a
+   * lost answer cannot log twice.
+   */
+  client_id?: string;
 }
 
 /**
@@ -66,7 +86,9 @@ export const fetchFoodEntriesRange = async (
  * Creates a food entry.
  */
 export const createFoodEntry = async (
-  payload: CreateFoodEntryPayload
+  payload: CreateFoodEntryPayload,
+  /** Send to this server, not whichever is active when the request goes out. */
+  serverConfig?: ServerConfig
 ): Promise<FoodEntry> => {
   return apiFetch<FoodEntry>({
     endpoint: '/api/food-entries/',
@@ -74,6 +96,7 @@ export const createFoodEntry = async (
     operation: 'create food entry',
     method: 'POST',
     body: payload,
+    serverConfig,
   });
 };
 
@@ -86,6 +109,11 @@ export interface UpdateFoodEntryPayload {
   entry_time?: string | null;
   /** Omit to leave the stored note alone; send null to clear it. */
   notes?: string | null;
+  /**
+   * Cooked weight eaten, in `unit`. Send it with every quantity or unit
+   * change: the server clears it when either changes without it.
+   */
+  cooked_quantity?: number | null;
   // Nutrition snapshot overrides (server applies to entry snapshot)
   food_name?: string;
   brand_name?: string;
@@ -106,6 +134,7 @@ export interface UpdateFoodEntryPayload {
   caffeine_mg?: number;
   water_ml?: number;
   alcohol_g?: number;
+  added_sugars?: number | null;
   cholesterol?: number;
   vitamin_a?: number;
   vitamin_c?: number;
@@ -113,11 +142,63 @@ export interface UpdateFoodEntryPayload {
 }
 
 /**
+ * The last entry of a food that was weighed cooked, used to pre-fill the
+ * batch yield (#3534). Null when there is none, and on a server that predates
+ * the endpoint.
+ */
+export const fetchLastCookedFoodEntry = async (
+  foodId: string
+): Promise<LastCookedFoodEntry | null> => {
+  try {
+    const response = await apiFetch<LastCookedFoodEntryResponse>({
+      endpoint: `/api/food-entries/last-cooked?food_id=${encodeURIComponent(
+        foodId
+      )}`,
+      serviceName: 'Food Entries API',
+      operation: 'fetch last cooked food entry',
+    });
+    return response?.entry ?? null;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+};
+
+/** The amount and unit last logged for a food on its own (#3929). */
+export interface LastLoggedPortion {
+  quantity: number;
+  unit: string;
+  variant_id: string | null;
+}
+
+/**
+ * What the person last logged for a food, for the "last used" starting
+ * quantity. Null when the food was never logged on its own, and on a server
+ * that predates the endpoint.
+ */
+export const fetchLastLoggedPortion = async (
+  foodId: string
+): Promise<LastLoggedPortion | null> => {
+  try {
+    const response = await apiFetch<LastLoggedPortion | null>({
+      endpoint: `/api/food-entries/last-portion/${encodeURIComponent(foodId)}`,
+      serviceName: 'Food Entries API',
+      operation: 'fetch last logged portion',
+    });
+    return response ?? null;
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 404) return null;
+    throw error;
+  }
+};
+
+/**
  * Updates a food entry by ID.
  */
 export const updateFoodEntry = async (
   id: string,
-  payload: UpdateFoodEntryPayload
+  payload: UpdateFoodEntryPayload,
+  serverConfig?: ServerConfig
 ): Promise<FoodEntry> => {
   return apiFetch<FoodEntry>({
     endpoint: `/api/food-entries/${id}`,
@@ -125,44 +206,95 @@ export const updateFoodEntry = async (
     operation: 'update food entry',
     method: 'PUT',
     body: payload,
+    serverConfig,
   });
 };
 
 /**
  * Deletes a food entry by ID.
  */
-export const deleteFoodEntry = async (id: string): Promise<void> => {
+export const deleteFoodEntry = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   await apiFetch<void>({
     endpoint: `/api/food-entries/${id}`,
     serviceName: 'Food Entries API',
     operation: 'delete food entry',
     method: 'DELETE',
+    serverConfig,
   });
 };
 
+export async function deleteDiaryEntries(
+  body: DeleteDiaryEntriesBody,
+  serverConfig: ServerConfig
+): Promise<void> {
+  await apiFetch<void>({
+    endpoint: '/api/food-entries/delete-selected',
+    serviceName: 'Food Entries API',
+    operation: 'delete selected diary entries',
+    method: 'POST',
+    body,
+    logResponseBody: false,
+    serverConfig,
+  });
+}
+
+export async function moveDiaryEntries(
+  body: MoveDiaryEntriesBody,
+  serverConfig: ServerConfig
+): Promise<void> {
+  await apiFetch<void>({
+    endpoint: '/api/food-entries/move',
+    serviceName: 'Food Entries API',
+    operation: 'move diary entries',
+    method: 'POST',
+    body,
+    serverConfig,
+  });
+}
+
+export const canCopyMealsAtomically = (
+  serverConfig: ServerConfig,
+  requireEntries = false
+) =>
+  supportsMealCopies(
+    () =>
+      apiFetch<unknown>({
+        endpoint: '/api/v2/meal-copies/capabilities',
+        serviceName: 'Food Entries API',
+        operation: 'check meal copy support',
+        logResponseBody: false,
+        serverConfig,
+      }),
+    (error) =>
+      error instanceof ApiError && error.statusCode === 404
+        ? error.body
+        : undefined,
+    requireEntries
+  );
+export const submitMealCopy = (
+  body: MealCopyRequest,
+  serverConfig: ServerConfig
+) =>
+  apiFetch<unknown>({
+    endpoint: '/api/v2/meal-copies',
+    serviceName: 'Food Entries API',
+    operation: 'copy meals',
+    method: 'POST',
+    body,
+    logResponseBody: false,
+    serverConfig,
+  });
+
 export interface CopyFoodEntriesPayload {
+  useCurrentTime?: boolean;
   sourceDate: string;
   sourceMealType: string;
   targetDate: string;
   targetMealType: string;
 }
-
-/**
- * Copies the food entries from one date/meal type into another date/meal type.
- * Meal types are matched by name (case-insensitive) server-side. The source
- * entries are left untouched.
- */
-export const copyFoodEntries = async (
-  payload: CopyFoodEntriesPayload
-): Promise<void> => {
-  await apiFetch<unknown>({
-    endpoint: '/api/food-entries/copy',
-    serviceName: 'Food Entries API',
-    operation: 'copy food entries',
-    method: 'POST',
-    body: payload,
-  });
-};
 
 /**
  * Copies a complete meal from an explicitly selected family diary user.

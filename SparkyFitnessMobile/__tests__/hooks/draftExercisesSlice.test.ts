@@ -95,6 +95,48 @@ describe('draftExercisesReducer REPLACE_EXERCISE', () => {
   });
 });
 
+describe('draftExercisesReducer volume counting', () => {
+  it.each(['per_hand', 'per_side'] as const)(
+    'keeps %s when an exercise is added',
+    (loadConvention) => {
+      const next = draftExercisesReducer([], {
+        type: 'ADD_EXERCISE',
+        exercise: {
+          id: 'exercise-4',
+          name: 'Dumbbell Press',
+          category: 'strength',
+          load_convention: loadConvention,
+        } as Exercise,
+        exerciseClientId: 'ex-new',
+        setClientId: 'set-new',
+        serverId: 'entry-new',
+      });
+
+      expect(next[0].loadConvention).toBe(loadConvention);
+    }
+  );
+
+  it.each(['per_hand', 'per_side'] as const)(
+    'keeps %s when an exercise is replaced',
+    (loadConvention) => {
+      const next = draftExercisesReducer([buildWeightRepsExercise()], {
+        type: 'REPLACE_EXERCISE',
+        clientId: 'ex-1',
+        exercise: {
+          id: 'exercise-5',
+          name: 'Dumbbell Row',
+          category: 'strength',
+          load_convention: loadConvention,
+        } as Exercise,
+        setClientId: 'new-set',
+        serverId: 'new-entry',
+      });
+
+      expect(next[0].loadConvention).toBe(loadConvention);
+    }
+  );
+});
+
 describe('draftExercisesReducer SET_EXERCISE_PROGRESSION', () => {
   it('lands editor patches on the draft fields the preset payload saves', () => {
     const [exercise] = draftExercisesReducer([buildWeightRepsExercise()], {
@@ -208,5 +250,105 @@ describe('draftExercisesReducer ADD_WARMUP_SETS', () => {
         restSec: 60,
       })
     ).toBe(once);
+  });
+});
+
+describe('draftExercisesReducer REPLACE_EXERCISE machine (#3990)', () => {
+  it('clears the replaced exercise machine', () => {
+    const exercises = [
+      {
+        ...buildWeightRepsExercise(),
+        machineId: 'machine-1',
+        machine: {
+          id: 'machine-1',
+          name: 'Chest press',
+          label: 'R04',
+          brand: null,
+          notes: null,
+        },
+      },
+    ];
+
+    const next = draftExercisesReducer(exercises, {
+      type: 'REPLACE_EXERCISE',
+      clientId: 'ex-1',
+      exercise: {
+        id: 'exercise-2',
+        name: 'Butterfly',
+        category: 'strength',
+      } as Exercise,
+      setClientId: 'new-set',
+      serverId: 'new-entry',
+      preserveSets: true,
+    });
+
+    expect(next[0].machineId).toBeNull();
+    expect(next[0].machine).toBeNull();
+  });
+});
+
+describe('an exercise with its own distance unit (#4307)', () => {
+  const rower = {
+    id: 'rower',
+    name: 'Rowing machine',
+    category: 'cardio',
+    modality: 'duration_distance',
+    distance_unit: 'm',
+  } as Exercise;
+
+  const withRower = (distance: string) =>
+    draftExercisesReducer([], {
+      type: 'ADD_EXERCISE',
+      exercise: rower,
+      exerciseClientId: 'ex-row',
+      setClientId: 'set-row',
+      serverId: 'entry-row',
+    }).map((exercise) => ({
+      ...exercise,
+      sets: exercise.sets.map((set) => ({ ...set, distance })),
+    }));
+
+  it('saves metres as km, whatever the account uses', () => {
+    const [saved] = buildPresetExercisesPayload(
+      withRower('2000'),
+      'kg',
+      'miles'
+    );
+    expect(saved.sets[0].distance).toBe(2);
+  });
+
+  it('is left alone by the workout-wide switch', () => {
+    const run: WorkoutDraftExercise = {
+      ...withRower('5')[0],
+      clientId: 'ex-run',
+      ownDistanceUnit: null,
+    };
+    const [row, switchedRun] = draftExercisesReducer(
+      [...withRower('2000'), run],
+      {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: 'ex-run',
+        kind: 'distance',
+        preferred: { weight: 'kg', distance: 'km' },
+      }
+    );
+    expect(row.sets[0].distance).toBe('2000');
+    expect(
+      buildPresetExercisesPayload([row], 'kg', 'km')[0].sets[0].distance
+    ).toBe(2);
+    expect(switchedRun.sets[0].distance).toBe('3.11');
+  });
+
+  it('clears kept distances when the replacement uses another unit', () => {
+    const [replaced] = draftExercisesReducer(withRower('2000'), {
+      type: 'REPLACE_EXERCISE',
+      clientId: 'ex-row',
+      exercise: { ...rower, id: 'run', distance_unit: null },
+      setClientId: 'new-set',
+      serverId: 'new-entry',
+      preserveSets: true,
+    });
+    expect(replaced.sets[0].clientId).toBe('set-row');
+    expect(replaced.sets[0].distance).toBe('');
   });
 });

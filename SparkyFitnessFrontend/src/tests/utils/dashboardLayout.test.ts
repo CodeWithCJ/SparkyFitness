@@ -8,10 +8,15 @@ import {
   mealWidgetKey,
   MEASURE_WINDOW_MS,
   reconcileLayouts,
+  effectiveHiddenKeys,
   stabilizeGridWidth,
   type DashboardLayouts,
   type MeasureGuard,
   type WidgetLayout,
+  GRID_COLS,
+  customReportWidgetKey,
+  isCustomReportWidgetKey,
+  withCustomReportTiles,
 } from '@/utils/dashboardLayout';
 
 describe('buildWidgetKeys', () => {
@@ -21,10 +26,15 @@ describe('buildWidgetKeys', () => {
       'nutrition',
       'water',
       'healthMetrics',
+      'dailyScores',
+      'weight',
       'meal:a',
       'meal:b',
       'exercise',
+      'challenges',
+      'routines',
       'caffeine',
+      'bloodAlcohol',
     ]);
   });
 });
@@ -258,5 +268,95 @@ describe('evaluateMeasurement', () => {
   it('does not trip when changes are spread across windows', () => {
     const spread = Array.from({ length: 30 }, (_, i) => i + 1);
     expect(run(spread, MEASURE_WINDOW_MS + 1)).toEqual(spread);
+  });
+});
+
+describe('effectiveHiddenKeys', () => {
+  const placed = (keys: string[]) => ({
+    lg: keys.map((i) => ({ i, x: 0, y: 0, w: 1, h: 1 })),
+  });
+
+  it('uses the page default when no row is saved', () => {
+    expect(effectiveHiddenKeys(null, ['weight'], ['weight'], [])).toEqual([
+      'weight',
+    ]);
+  });
+
+  it('hides a by-default key that a saved layout never placed', () => {
+    const saved = { layout: placed(['energy']), hidden: ['water'] };
+    expect(effectiveHiddenKeys(saved, ['weight'], ['weight'], [])).toEqual([
+      'water',
+      'weight',
+    ]);
+  });
+
+  it('leaves it shown once the layout places it and it is not in the hidden list', () => {
+    const saved = { layout: placed(['energy', 'weight']), hidden: [] };
+    expect(effectiveHiddenKeys(saved, ['weight'], ['weight'], [])).toEqual([]);
+  });
+
+  it('survives a malformed saved breakpoint', () => {
+    const bad = [{ lg: {} }, { lg: [null] }, { lg: 'x' }, { lg: [{ i: 5 }] }];
+    for (const layout of bad) {
+      expect(
+        effectiveHiddenKeys(
+          { layout: layout as never, hidden: [] },
+          undefined,
+          ['weight'],
+          []
+        )
+      ).toEqual(['weight']);
+    }
+  });
+
+  it('does not duplicate a key already hidden', () => {
+    const saved = { layout: placed(['energy']), hidden: ['weight'] };
+    expect(effectiveHiddenKeys(saved, undefined, ['weight'], [])).toEqual([
+      'weight',
+    ]);
+  });
+});
+
+describe('custom reports on the Diary', () => {
+  const report = customReportWidgetKey('r1');
+
+  it('get a full-width tile below everything else on every breakpoint', () => {
+    const base = generateDefaultLayouts([mealWidgetKey('a')]);
+    const layouts = withCustomReportTiles(base, [
+      report,
+      customReportWidgetKey('r2'),
+    ]);
+    (['lg', 'md', 'sm', 'xs'] as const).forEach((bp) => {
+      const bottom = Math.max(...base[bp].map((it) => it.y + it.h));
+      const [first, second] = layouts[bp].slice(-2);
+      expect(first).toMatchObject({ i: report, x: 0, y: bottom });
+      expect(first!.w).toBe(GRID_COLS[bp]);
+      expect(second!.y).toBe(first!.y + first!.h);
+      expect(base[bp].some((it) => isCustomReportWidgetKey(it.i))).toBe(false);
+    });
+  });
+
+  it('stay hidden until shown, in a new layout and in one saved before the report', () => {
+    const defaults = generateDefaultLayouts([]);
+    expect(effectiveHiddenKeys(null, [report], ['weight', report], [])).toEqual(
+      [report]
+    );
+    expect(
+      effectiveHiddenKeys(
+        { layout: defaults, hidden: ['water'] },
+        [report],
+        ['weight', report],
+        []
+      )
+    ).toEqual(['water', report]);
+    // Restoring saves the layout with its tile and takes it off the list.
+    expect(
+      effectiveHiddenKeys(
+        { layout: withCustomReportTiles(defaults, [report]), hidden: [] },
+        [report],
+        ['weight', report],
+        []
+      )
+    ).toEqual([]);
   });
 });

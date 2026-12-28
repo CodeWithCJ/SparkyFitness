@@ -1,4 +1,5 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
+import { computeFoodHealthScore } from '@workspace/shared';
 import foodRepository from '../models/foodRepository.js';
 import {
   searchOpenFoodFactsByBarcodeFields,
@@ -25,6 +26,7 @@ function stripProviderNutrients<T>(food: any): T {
     if (!v) return;
     delete v.provider_nutrients;
     delete v.provider_nutrient_units;
+    delete v.provider_nutrient_standard;
   };
   strip(food?.default_variant);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -222,6 +224,7 @@ describe('mapOpenFoodFactsProduct', () => {
     expect(result).toEqual({
       name: 'Nutella',
       brand: 'Ferrero',
+      provider_nutriscore_grade: null,
       barcode: '3017620422003',
       provider_external_id: '3017620422003',
       provider_type: 'openfoodfacts',
@@ -258,6 +261,65 @@ describe('mapOpenFoodFactsProduct', () => {
       },
     });
   });
+  it('maps the added-sugars nutriment per serving, and leaves it unknown when absent', () => {
+    const product = (nutriments: Record<string, number>) => ({
+      product_name: 'Cola',
+      code: '444',
+      serving_quantity: 330,
+      nutriments: { 'energy-kcal_100g': 42, ...nutriments },
+    });
+    expect(
+      mapOpenFoodFactsProduct(product({ 'added-sugars_100g': 10.6 }))
+        .default_variant.added_sugars
+    ).toBeCloseTo(35, 0);
+    expect(
+      mapOpenFoodFactsProduct(product({})).default_variant.added_sugars
+    ).toBeUndefined();
+  });
+  it('derives the Nutri-Score category from the OFF category tags', () => {
+    const category = (categories_tags: string[]) =>
+      mapOpenFoodFactsProduct({
+        product_name: 'X',
+        code: '555',
+        categories_tags,
+        nutriments: { 'energy-kcal_100g': 50 },
+      }).nutri_score_category;
+    expect(category(['en:beverages', 'en:sodas'])).toBe('beverage');
+    expect(category(['en:fats', 'en:vegetable-oils'])).toBe('fat_oil_nut');
+    expect(category(['en:dairies', 'en:cheeses', 'en:goat-cheeses'])).toBe(
+      'cheese'
+    );
+    expect(category(['en:cheeses', 'fr:fromages-blancs'])).toBeUndefined();
+    expect(category(['en:meats', 'en:beef', 'en:beef-steaks'])).toBe(
+      'red_meat'
+    );
+    expect(category(['en:meats', 'en:poultries'])).toBeUndefined();
+    expect(category(['en:snacks'])).toBeUndefined();
+  });
+  it('scores nuts with the fats, oils, nuts and seeds table without a provider grade', () => {
+    const almonds = mapOpenFoodFactsProduct({
+      product_name: 'Almonds',
+      code: '556',
+      categories_tags: ['en:plant-based-foods', 'en:nuts', 'en:almonds'],
+      nutriments: {
+        'energy-kcal_100g': 579,
+        fat_100g: 49.9,
+        'saturated-fat_100g': 3.8,
+        sugars_100g: 4.4,
+        sodium_100g: 0.001,
+        fiber_100g: 12.5,
+        proteins_100g: 21.2,
+      },
+    });
+    expect(almonds.nutri_score_category).toBe('fat_oil_nut');
+    const withCategory = computeFoodHealthScore(almonds).nutri_score;
+    const asGeneral = computeFoodHealthScore({
+      ...almonds,
+      nutri_score_category: 'general',
+    }).nutri_score;
+    expect(withCategory).toMatchObject({ source: 'computed' });
+    expect(withCategory?.score).not.toBe(asGeneral?.score);
+  });
   it('should convert sodium from grams to milligrams', () => {
     const product = {
       product_name: 'Salty Snack',
@@ -282,10 +344,31 @@ describe('mapOpenFoodFactsProduct', () => {
     expect(result.default_variant.protein).toBe(0);
     expect(result.default_variant.carbs).toBe(0);
     expect(result.default_variant.fat).toBe(0);
-    expect(result.default_variant.saturated_fat).toBe(0);
-    expect(result.default_variant.sodium).toBe(0);
     expect(result.default_variant.dietary_fiber).toBe(0);
-    expect(result.default_variant.sugars).toBe(0);
+  });
+  it('leaves missing Nutri-Score inputs unknown and keeps declared zeros', () => {
+    const missing = mapOpenFoodFactsProduct({
+      product_name: 'Bare Minimum',
+      code: '222',
+      nutriments: { 'energy-kcal_100g': 50 },
+    }).default_variant;
+    expect(missing.saturated_fat).toBeUndefined();
+    expect(missing.sodium).toBeUndefined();
+    expect(missing.sugars).toBeUndefined();
+
+    const zeros = mapOpenFoodFactsProduct({
+      product_name: 'Water',
+      code: '223',
+      nutriments: {
+        'energy-kcal_100g': 0,
+        'saturated-fat_100g': 0,
+        sodium_100g: 0,
+        sugars_100g: 0,
+      },
+    }).default_variant;
+    expect(zeros.saturated_fat).toBe(0);
+    expect(zeros.sodium).toBe(0);
+    expect(zeros.sugars).toBe(0);
   });
   it('should handle missing nutriments object entirely', () => {
     const product = {
@@ -404,6 +487,8 @@ describe('mapUsdaBarcodeProduct', () => {
       provider_external_id: '2345678',
       provider_type: 'usda',
       is_custom: false,
+      has_core_nutrition: true,
+      has_calories: true,
       default_variant: {
         serving_size: 37,
         serving_unit: 'g',
@@ -423,6 +508,7 @@ describe('mapUsdaBarcodeProduct', () => {
         caffeine_mg: 0,
         water_ml: 0,
         alcohol_g: 0,
+        added_sugars: null,
         polyunsaturated_fat: 0,
         monounsaturated_fat: 0,
         vitamin_a: 0,
@@ -449,6 +535,7 @@ describe('mapUsdaBarcodeProduct', () => {
           caffeine_mg: 0,
           water_ml: 0,
           alcohol_g: 0,
+          added_sugars: null,
           polyunsaturated_fat: 0,
           monounsaturated_fat: 0,
           vitamin_a: 0,
@@ -474,6 +561,7 @@ describe('mapUsdaBarcodeProduct', () => {
           caffeine_mg: 0,
           water_ml: 0,
           alcohol_g: 0,
+          added_sugars: null,
           polyunsaturated_fat: 0,
           monounsaturated_fat: 0,
           vitamin_a: 0,
@@ -608,7 +696,7 @@ describe('mapUsdaBarcodeProduct', () => {
       is_default: false,
     });
   });
-  it('should default missing nutrients to 0', () => {
+  it('should default missing nutrients to 0, except Nutri-Score inputs which stay unknown', () => {
     const usdaFood = makeUsdaFood({
       foodNutrients: [{ nutrientId: 1008, value: 100 }],
     });
@@ -616,7 +704,9 @@ describe('mapUsdaBarcodeProduct', () => {
     expect(result.default_variant.protein).toBe(0);
     expect(result.default_variant.carbs).toBe(0);
     expect(result.default_variant.fat).toBe(0);
-    expect(result.default_variant.sodium).toBe(0);
+    expect(result.default_variant.sodium).toBeNull();
+    expect(result.default_variant.saturated_fat).toBeNull();
+    expect(result.default_variant.sugars).toBeNull();
     expect(result.default_variant.cholesterol).toBe(0);
     expect(result.default_variant.calcium).toBe(0);
     expect(result.default_variant.iron).toBe(0);
@@ -843,6 +933,33 @@ describe('lookupBarcode', () => {
     expect(result.food.default_variant.calories).toBe(0);
   });
   // --- USDA provider path tests ---
+  it('should look a store label code up locally only and never call a provider', async () => {
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ...
+    foodRepository.findFoodByBarcode.mockResolvedValue(null);
+    // @ts-expect-error TS(2554): Expected 3 arguments, but got 2.
+    const result = await lookupBarcode('X00157JH7R', TEST_USER_ID);
+    expect(result).toEqual({ source: 'not_found', food: null });
+    expect(foodRepository.findFoodByBarcode).toHaveBeenCalledWith(
+      'X00157JH7R',
+      TEST_USER_ID
+    );
+    expect(preferenceService.getUserPreferences).not.toHaveBeenCalled();
+    expect(searchOpenFoodFactsByBarcodeFields).not.toHaveBeenCalled();
+    expect(searchUsdaFoodsByBarcode).not.toHaveBeenCalled();
+  });
+  it('should return a saved food for a store label code', async () => {
+    const saved = {
+      id: 'food-1',
+      name: 'My label food',
+      barcode: 'X00157JH7R',
+    };
+    // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ...
+    foodRepository.findFoodByBarcode.mockResolvedValue(saved);
+    // @ts-expect-error TS(2554): Expected 3 arguments, but got 2.
+    const result = await lookupBarcode('X00157JH7R', TEST_USER_ID);
+    expect(result.source).toBe('local');
+    expect(result.food).toBe(saved);
+  });
   it("should pass the user's language preference to OpenFoodFacts", async () => {
     const barcode = '9876543210123';
     // @ts-expect-error TS(2339): Property 'mockResolvedValue' does not exist on typ... Remove this comment to see the full error message

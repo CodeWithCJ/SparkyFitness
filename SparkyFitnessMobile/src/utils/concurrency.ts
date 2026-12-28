@@ -128,6 +128,52 @@ export async function runTasksInBatches<TInput, TResult>(
 }
 
 /**
+ * Runs async work with at most `concurrency` tasks in flight, starting the next
+ * item as soon as any running task settles (a pool, not fixed batches, so one
+ * slow task does not hold up the rest). If `stopOnError` matches a rejected
+ * task, no further items are started — the same guarantee as
+ * runTasksInBatches: non-cancellable native work that timed out can't leak
+ * past the concurrency cap. Items never started come back as 'skipped'.
+ * Results keep the order of `items`.
+ */
+export async function runTasksWithConcurrency<TInput, TResult>(
+  items: readonly TInput[],
+  concurrency: number,
+  worker: (item: TInput) => Promise<TResult>,
+  options: {
+    stopOnError?: (error: unknown) => boolean;
+  } = {}
+): Promise<BatchedTaskResult<TResult>[]> {
+  const results: BatchedTaskResult<TResult>[] = Array.from(
+    { length: items.length },
+    () => ({ status: 'skipped' })
+  );
+  let nextIndex = 0;
+  let stopped = false;
+
+  const runLane = async (): Promise<void> => {
+    while (!stopped && nextIndex < items.length) {
+      const index = nextIndex++;
+      try {
+        results[index] = {
+          status: 'fulfilled',
+          value: await worker(items[index]),
+        };
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason };
+        if (options.stopOnError?.(reason)) {
+          stopped = true;
+        }
+      }
+    }
+  };
+
+  const lanes = Math.max(1, Math.min(concurrency, items.length));
+  await Promise.all(Array.from({ length: lanes }, runLane));
+  return results;
+}
+
+/**
  * Creates a concurrency-limited task runner.
  * Queues async tasks and ensures no more than `concurrency` run simultaneously.
  */

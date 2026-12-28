@@ -17,9 +17,14 @@ hero:
       link: /install/docker-compose
     - theme: alt
       text: 📖 View Features
-      link: /features/comparison
+      link: /features/
 
 features:
+  - icon: 📊
+    title: Feature Comparison
+    details: See how SparkyFitness compares directly to MyFitnessPal, MacroFactor, Cronometer, and wger.
+    link: /features/comparison
+    linkText: Compare Features →
   - icon: 🍎
     title: Nutrition & Diary
     details: Log meals, create custom foods, scan barcodes, and analyze macro & micro nutrient trends with zero cloud lock-in.
@@ -35,6 +40,11 @@ features:
     details: Multi-provider AI (OpenAI, Anthropic, Google Gemini, local models) with vision logging and intelligent coaching.
     link: /features/ai-assistant
     linkText: Learn About AI Coach →
+  - icon: 🧬
+    title: AI Coaches
+    details: Coaches that watch your food, training and sleep, and send a short message when something is worth saying.
+    link: /features/ai-coaches
+    linkText: Meet the Coaches →
   - icon: 🌸
     title: Cycle Hub
     details: Comprehensive menstrual cycle tracking, fertility, symptoms, and pregnancy mode.
@@ -50,6 +60,16 @@ features:
     details: First-class native MCP tools for Claude Desktop, AI agents, and custom automations.
     link: /features/mcp-server
     linkText: View MCP Tools →
+  - icon: 💊
+    title: Medications, Labs & Vaccines
+    details: Scheduled and as-needed doses with adherence, blood work tracked against its range, and vaccine records with due dates.
+    link: /features/medications
+    linkText: Open Health Records →
+  - icon: 📈
+    title: Reports & Insights
+    details: Charts, tables and exports for every kind of data you log, plus daily scores, goals, challenges and glucose trends.
+    link: /features/reports
+    linkText: See Reports →
   - icon: 📱
     title: Mobile & Web Apps
     details: Cross-platform mobile app (iOS/Android) and React 19 web interface with instant synchronization.
@@ -57,14 +77,9 @@ features:
     linkText: Mobile App Setup →
   - icon: ⚙️
     title: Settings & Integrations
-    details: Connect Garmin, Polar, Health Connect, Liftosaur, Intervals.icu, Oura, Fitbit, COROS, and custom providers.
-    link: /features/settings/preferences
+    details: Four Settings tabs, one per group, and data providers for Garmin, Polar, Health Connect, Liftosaur, Intervals.icu, Oura, Fitbit and COROS.
+    link: /features/settings/external-providers
     linkText: View Integrations →
-  - icon: 📊
-    title: Feature Comparison
-    details: See how SparkyFitness compares directly to MyFitnessPal, MacroFactor, Cronometer, and wger.
-    link: /features/comparison
-    linkText: Compare Features →
 ---
 
 ## Overview
@@ -79,6 +94,6 @@ Welcome to the comprehensive documentation for **SparkyFitness**, a self-hosted 
 
 - **[Installation & Deployment](./install/docker-compose)** - Docker Compose, Coolify, Portainer, Synology NAS, TrueNAS, and Kubernetes guides.
 - **[Interactive .env Generator](./install/env-generator)** - Generate production-ready configuration in seconds with client-side cryptography.
-- **[Features Overview](./features/comparison)** - Complete feature documentation, diary tracking, and comparison matrices.
+- **[Features Overview](./features/)** - Every feature, from the diary and check-in to medications, labs, cycle and AI coaching.
 - **[Mobile Application](./mobile-app/mobile-app)** - iOS & Android mobile setup and network proxy configuration.
 - **[Developer Guide](./developer/getting-started)** - Database schema, security tiers, testing patterns, and API references.

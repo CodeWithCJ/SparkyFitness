@@ -1,7 +1,24 @@
-import { addDays, todayInZone } from '@workspace/shared';
+import {
+  addDays,
+  todayInZone,
+  utcToLocalDateTimeInput,
+} from '@workspace/shared';
+import { ERRORS } from './errors.js';
 
-// Matches an ISO timestamp so "2026-07-10T18:00:00Z" can be trimmed to its day.
-const ISO_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}[T ]/;
+// Matches an ISO timestamp so "2026-07-10T18:00:00Z" (or a lowercase "t")
+// can be trimmed to its day.
+const ISO_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}[Tt ]/;
+
+/** Turns one day keyword or ISO timestamp into the user's YYYY-MM-DD. */
+export function normalizeDayValue(value: unknown, tz: string): unknown {
+  if (typeof value !== 'string') return value;
+  const keyword = value.trim().toLowerCase();
+  if (keyword === 'today' || keyword === 'now') return todayInZone(tz);
+  if (keyword === 'yesterday') return addDays(todayInZone(tz), -1);
+  if (keyword === 'tomorrow') return addDays(todayInZone(tz), 1);
+  if (ISO_TIMESTAMP_PREFIX.test(value)) return value.slice(0, 10);
+  return value;
+}
 
 /**
  * Normalizes forgiving date inputs on a raw tool-arguments object before the
@@ -29,18 +46,8 @@ export function normalizeDayKeywords(rawArgs: unknown, tz: string): unknown {
     ...(rawArgs as Record<string, unknown>),
   };
   for (const [key, value] of Object.entries(out)) {
-    if (typeof value !== 'string' || !key.toLowerCase().includes('date')) {
-      continue;
-    }
-    const keyword = value.trim().toLowerCase();
-    if (keyword === 'today' || keyword === 'now') {
-      out[key] = todayInZone(tz);
-    } else if (keyword === 'yesterday') {
-      out[key] = addDays(todayInZone(tz), -1);
-    } else if (keyword === 'tomorrow') {
-      out[key] = addDays(todayInZone(tz), 1);
-    } else if (ISO_TIMESTAMP_PREFIX.test(value)) {
-      out[key] = value.slice(0, 10);
+    if (key.toLowerCase().includes('date')) {
+      out[key] = normalizeDayValue(value, tz);
     }
   }
   return out;
@@ -86,4 +93,45 @@ export function normalizeActionArgs(
 
   // 3. Normalize day keywords
   return normalizeDayKeywords(out, tz);
+}
+
+/**
+ * Replaces an item's UTC instant `at` with the user's local `date` and `time`.
+ * A model is not told the offset and gets UTC arithmetic in prose wrong, so
+ * every instant a tool returns is shown as the web UI shows it.
+ */
+export function withLocalDateTime<T extends { at: string }>(
+  item: T,
+  tz: string
+): Omit<T, 'at'> & { date: string; time: string } {
+  const { at, ...rest } = item;
+  const [date, time] = utcToLocalDateTimeInput(at, tz).split('T');
+  return { ...rest, date: date ?? '', time: time ?? '' };
+}
+
+/**
+ * Moves a day sent under another name (`date`, or the day of another action)
+ * to entry_date, so the call does not fall back to today. A given entry_date
+ * wins and the other names are dropped. Without one, names that hold different
+ * days return an error, and the call must then not run.
+ */
+export function moveDayToEntryDate(
+  rawArgs: unknown,
+  names: readonly string[]
+): string | null {
+  if (!rawArgs || typeof rawArgs !== 'object') return null;
+  const args = rawArgs as Record<string, unknown>;
+  const isGiven = (name: string) =>
+    typeof args[name] === 'string' && args[name].trim() !== '';
+  const given = names.filter(isGiven);
+  if (!isGiven('entry_date') && given.length > 0) {
+    if (new Set(given.map((name) => args[name])).size > 1) {
+      return ERRORS.VALIDATION(
+        `${given.join(' and ')} hold different days. Send the one day this is for as entry_date.`
+      );
+    }
+    args.entry_date = args[given[0]];
+  }
+  for (const name of names) delete args[name];
+  return null;
 }

@@ -197,6 +197,45 @@ describe('activityFormReducer', () => {
     });
   });
 
+  describe('SWITCH_DISTANCE_UNIT (#4049)', () => {
+    it('converts the typed distance and submits it from the switched unit', () => {
+      const typed = { ...makeEmptyDraft(), exerciseId: 'ex-1', distance: '2' };
+      const miles = activityFormReducer(typed, {
+        type: 'SWITCH_DISTANCE_UNIT',
+        preferred: 'km',
+      });
+      // 2 km shown in miles reads 1.24; the draft remembers the unit.
+      expect(miles.distanceUnit).toBe('miles');
+      expect(miles.distance).toBe('1.24');
+      const typedMiles = { ...miles, distance: '2' };
+      expect(
+        getActivityDraftSubmission(typedMiles, 'km').distanceKm
+      ).toBeCloseTo(3.22, 2);
+    });
+
+    it('drops the unit when switched back to the preference', () => {
+      const typed = { ...makeEmptyDraft(), distance: '2' };
+      const there = activityFormReducer(typed, {
+        type: 'SWITCH_DISTANCE_UNIT',
+        preferred: 'km',
+      });
+      const back = activityFormReducer(there, {
+        type: 'SWITCH_DISTANCE_UNIT',
+        preferred: 'km',
+      });
+      expect(back.distanceUnit).toBeUndefined();
+    });
+
+    it('leaves an empty distance empty', () => {
+      const next = activityFormReducer(makeEmptyDraft(), {
+        type: 'SWITCH_DISTANCE_UNIT',
+        preferred: 'km',
+      });
+      expect(next.distance).toBe('');
+      expect(next.distanceUnit).toBe('miles');
+    });
+  });
+
   describe('SET_DISTANCE', () => {
     it('updates distance value', () => {
       const state = makeEmptyDraft();
@@ -400,6 +439,40 @@ describe('activityFormReducer', () => {
       ...overrides,
     });
 
+    const populated = (overrides: Record<string, unknown>) =>
+      activityFormReducer(makeEmptyDraft(), {
+        type: 'POPULATE',
+        entry: makeEntry(overrides) as never,
+        distanceUnit: 'km',
+      });
+
+    it('shows m:ss but keeps an untouched synced duration exact (#3732)', () => {
+      const state = populated({ duration_minutes: 30.4567 });
+      expect(state.duration).toBe('30:27');
+      expect(getActivityDraftSubmission(state, 'km').durationMinutes).toBe(
+        30.4567
+      );
+      expect(
+        getActivityDraftSubmission({ ...state, duration: '7:30' }, 'km')
+          .durationMinutes
+      ).toBe(7.5);
+    });
+
+    it("uses the exercise's own distance unit (#4307)", () => {
+      const state = populated({
+        distance: 2,
+        exercise_snapshot: {
+          id: 'row',
+          name: 'Rowing',
+          category: 'Cardio',
+          modality: 'duration_distance',
+          distance_unit: 'm',
+        },
+      });
+      expect(state.distance).toBe('2000');
+      expect(getActivityDraftSubmission(state, 'miles').distanceKm).toBe(2);
+    });
+
     it('populates all fields from an entry in km mode', () => {
       const state = makeEmptyDraft();
       const entry = makeEntry({ distance: 10, name: 'Morning Run' });
@@ -414,7 +487,8 @@ describe('activityFormReducer', () => {
       expect(result.exerciseId).toBe('ex-1');
       expect(result.exerciseName).toBe('Running');
       expect(result.exerciseCategory).toBe('Cardio');
-      expect(result.duration).toBe('30');
+      expect(result.duration).toBe('30:00');
+      expect(getActivityDraftSubmission(result, 'km').durationMinutes).toBe(30);
       expect(result.calories).toBe('300');
       expect(result.caloriesManuallySet).toBe(true);
       expect(result.entryDate).toBe('2026-03-10');
@@ -552,7 +626,7 @@ describe('activityFormReducer', () => {
         exerciseName: 'Cycling',
         exerciseCategory: 'Cardio',
         caloriesPerHour: 500,
-        duration: '60',
+        duration: '45:00',
         distance: '20',
         calories: '500',
         caloriesManuallySet: true,
@@ -567,6 +641,15 @@ describe('activityFormReducer', () => {
       });
 
       expect(result).toEqual({ ...restoredDraft, nameManuallySet: true });
+    });
+
+    it('converts a legacy decimal-minutes duration to m:ss', () => {
+      const result = activityFormReducer(makeEmptyDraft(), {
+        type: 'RESTORE_DRAFT',
+        draft: { ...makeEmptyDraft(), duration: '30' },
+      });
+
+      expect(result.duration).toBe('30:00');
     });
 
     it('defaults nameManuallySet to true when not present in draft', () => {

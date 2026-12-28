@@ -64,7 +64,7 @@ index a403db33f5e601c8486f5377312ba0c2b8484886..f2d2dd96599c8e2a58efe5adb067adc0
        )
      }
 diff --git a/android/src/main/java/dev/matinzd/healthconnect/records/ReactExerciseSessionRecord.kt b/android/src/main/java/dev/matinzd/healthconnect/records/ReactExerciseSessionRecord.kt
-index 3dfdee5ef7dd49c6285fa9666ee57ee28d9595eb..e66714c7ed84d4ff9f57c5638f13e64434bed7f7 100644
+index 3dfdee5ef7dd49c6285fa9666ee57ee28d9595eb..5439a35 100644
 --- a/android/src/main/java/dev/matinzd/healthconnect/records/ReactExerciseSessionRecord.kt
 +++ b/android/src/main/java/dev/matinzd/healthconnect/records/ReactExerciseSessionRecord.kt
 @@ -38,21 +38,24 @@ class ReactExerciseSessionRecord : ReactHealthRecordImpl<ExerciseSessionRecord>
@@ -96,6 +96,27 @@ index 3dfdee5ef7dd49c6285fa9666ee57ee28d9595eb..e66714c7ed84d4ff9f57c5638f13e644
            ExerciseSegment(
              startTime = Instant.parse(sample.getString("startTime")),
              endTime = Instant.parse(sample.getString("endTime")),
+@@ -203,9 +206,17 @@ class ReactExerciseSessionRecord : ReactHealthRecordImpl<ExerciseSessionRecord>
+             map.putString("time", it.time.toString())
+             map.putDouble("latitude", it.latitude)
+             map.putDouble("longitude", it.longitude)
+-            map.putMap("horizontalAccuracy", lengthToJsMap(it.horizontalAccuracy))
+-            map.putMap("verticalAccuracy", lengthToJsMap(it.verticalAccuracy))
+-            map.putMap("altitude", lengthToJsMap(it.altitude))
++            // SparkyFitness patch: omit null accuracy/altitude instead of
++            // passing null to lengthToJsMap(null), which emits synthetic 0.0 m.
++            it.horizontalAccuracy?.let { accuracy ->
++              map.putMap("horizontalAccuracy", lengthToJsMap(accuracy))
++            }
++            it.verticalAccuracy?.let { accuracy ->
++              map.putMap("verticalAccuracy", lengthToJsMap(accuracy))
++            }
++            it.altitude?.let { altitude ->
++              map.putMap("altitude", lengthToJsMap(altitude))
++            }
+             this.pushMap(map)
+         }
+       }
 diff --git a/android/src/main/java/dev/matinzd/healthconnect/utils/HealthConnectUtils.kt b/android/src/main/java/dev/matinzd/healthconnect/utils/HealthConnectUtils.kt
 index 0f75b2bff0d4ec9ac8be73cc1aaa23ef92f4fc1b..2ac4f8f89315033f37738a48d2d3dbcb7a8e3d7e 100644
 --- a/android/src/main/java/dev/matinzd/healthconnect/utils/HealthConnectUtils.kt

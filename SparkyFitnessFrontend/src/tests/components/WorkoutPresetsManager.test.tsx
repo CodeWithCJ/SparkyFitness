@@ -5,6 +5,16 @@ import type { WorkoutPreset } from '@/types/workout';
 
 const mockCreatePreset = jest.fn();
 const mockUseWorkoutPresets = jest.fn();
+const mockPushToGarmin = jest.fn();
+let mockGarminLinked = false;
+
+jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => mockGarminLinked,
+  usePushStrengthWorkoutToGarminMutation: () => ({
+    mutate: mockPushToGarmin,
+    isPending: false,
+  }),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -58,6 +68,19 @@ jest.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ user: { id: 'user-1' } }),
 }));
 
+jest.mock('@/hooks/Exercises/useWorkoutPrograms', () => ({
+  useExportWorkoutProgramMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+  useImportWorkoutProgramMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
 jest.mock('@/hooks/Exercises/useExerciseEntries', () => ({
   useLogWorkoutPresetMutation: () => ({ mutateAsync: jest.fn() }),
 }));
@@ -75,6 +98,23 @@ const presetFixture: WorkoutPreset = {
     },
   ],
 } as unknown as WorkoutPreset;
+
+const mockRefetchMachines = jest.fn(() =>
+  Promise.resolve({ isSuccess: true, dataUpdatedAt: 0 })
+);
+const mockCancelMachineListReads = jest.fn(() => Promise.resolve());
+jest.mock('@/hooks/GymMachines/useGymMachines', () => ({
+  useGymMachines: () => ({
+    data: [],
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    isFetching: false,
+    dataUpdatedAt: 0,
+    refetch: mockRefetchMachines,
+  }),
+  useCancelGymMachineListReads: () => mockCancelMachineListReads,
+}));
 
 jest.mock('@/hooks/Exercises/useWorkoutPresets', () => ({
   useWorkoutPresets: (...args: unknown[]) => mockUseWorkoutPresets(...args),
@@ -123,6 +163,8 @@ const mockPaginatedPresets = (total: number) => {
 describe('WorkoutPresetsManager duplicate preset', () => {
   beforeEach(() => {
     mockCreatePreset.mockReset();
+    mockPushToGarmin.mockReset();
+    mockGarminLinked = false;
     mockUseWorkoutPresets.mockReset();
     mockUseWorkoutPresets.mockImplementation(
       (_userId?: string, page = 1, limit = 10) => ({
@@ -163,6 +205,33 @@ describe('WorkoutPresetsManager duplicate preset', () => {
     });
   });
 
+  it('offers Send to Garmin only when Garmin is linked', async () => {
+    mockGarminLinked = false;
+    const { unmount } = render(<WorkoutPresetsManager />);
+    const open = async () => {
+      const trigger = screen.getAllByRole('button', { name: /open menu/i })[0]!;
+      fireEvent.pointerDown(trigger, {
+        button: 0,
+        ctrlKey: false,
+        pointerId: 1,
+      });
+      fireEvent.click(trigger);
+      await screen.findAllByText('Duplicate');
+    };
+    await open();
+    expect(screen.queryByText('Send to Garmin')).not.toBeInTheDocument();
+    unmount();
+
+    mockGarminLinked = true;
+    render(<WorkoutPresetsManager />);
+    await open();
+    fireEvent.click((await screen.findAllByText('Send to Garmin'))[0]!);
+    expect(mockPushToGarmin).toHaveBeenCalledWith({
+      presetId: 'preset-1',
+      date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    });
+  });
+
   it('truncates a max-length preset name so the duplicate stays within 255 characters', async () => {
     const originalName = presetFixture.name;
     presetFixture.name = 'A'.repeat(255);
@@ -190,6 +259,28 @@ describe('WorkoutPresetsManager duplicate preset', () => {
     } finally {
       presetFixture.name = originalName;
     }
+  });
+});
+
+describe('WorkoutPresetsManager import', () => {
+  beforeEach(() => {
+    mockUseWorkoutPresets.mockReset();
+    mockUseWorkoutPresets.mockReturnValue({
+      data: { presets: [presetFixture], total: 1, page: 1, limit: 10 },
+      isLoading: false,
+      isFetching: false,
+    });
+  });
+
+  it('opens the workout file import from the presets header', async () => {
+    render(<WorkoutPresetsManager />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Import from file' }));
+
+    expect(
+      await screen.findByText('Add workouts from a file')
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Workout file')).toBeInTheDocument();
   });
 });
 

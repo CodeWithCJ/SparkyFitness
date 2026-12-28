@@ -6,10 +6,11 @@ import {
   createExerciseEntry,
 } from './api/exerciseApi';
 import { resolveRecordingExercise } from './gpsRecordingSave';
+import { noteWatchRunEntry } from './healthkit/watchRunEntries';
 import { addLog } from './LogService';
 import { measureWatchRunForm, type WatchRunForm } from './stepDistance';
 import { buildActivitySetsPayload } from '../utils/workoutSession';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import {
   computeLaps,
   computeSplits,
@@ -76,7 +77,9 @@ export async function saveWatchRun(
   distanceUnit: 'km' | 'miles',
   existingEntryId: string | undefined,
   onEntryCreated: (entryId: string, form: WatchRunForm | null) => Promise<void>,
-  existingForm: WatchRunForm | null = null
+  existingForm: WatchRunForm | null = null,
+  /** The entry's id, made on the phone: a repeated create finds the first. */
+  clientEntryId?: string
 ): Promise<SavedWatchRun> {
   const points = watchRunPoints(payload);
   const routeMeters =
@@ -108,11 +111,14 @@ export async function saveWatchRun(
     // wearer entered on the wrist.
     form = await measureForm(payload, durationSeconds, distanceKm);
     const created = await createExerciseEntry({
+      ...(clientEntryId ? { id: clientEntryId } : {}),
       exercise_id: exercise.id,
       exercise_name: exercise.name,
       duration_minutes: Math.round((durationSeconds / 60) * 100) / 100,
       entry_date: toLocalDateString(started),
       entry_time: `${pad(started.getHours())}:${pad(started.getMinutes())}`,
+      // The time above is read on this phone, which may not be in the profile's zone.
+      record_timezone: getDeviceTimezone(),
       distance: distanceKm,
       ...(form && {
         avg_cadence: form.avgCadence,
@@ -126,6 +132,8 @@ export async function saveWatchRun(
       }),
     });
     entryId = created.id;
+    // The watch saved this workout to Apple Health itself: write-back leaves it out.
+    await noteWatchRunEntry(entryId);
     await onEntryCreated(entryId, form);
   }
 
@@ -197,7 +205,7 @@ async function attachTelemetry(
     return;
   try {
     await attachExerciseEntryWatchTelemetry(entryId, {
-      ...(hrSamples ? { hrSamples } : {}),
+      ...(hrSamples ? { hrSamples, hrSource: 'watch' as const } : {}),
       ...(activeEnergyKcal !== undefined ? { activeEnergyKcal } : {}),
       ...(payload.appleZones ? { appleZones: payload.appleZones } : {}),
     });

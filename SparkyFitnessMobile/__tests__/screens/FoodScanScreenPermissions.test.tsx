@@ -13,6 +13,9 @@ import {
   type LabelScanResult,
 } from '../../src/services/api/externalFoodSearchApi';
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: () => true,
@@ -75,6 +78,8 @@ describe('FoodScanScreen without camera permission', () => {
     navigate: jest.fn(),
     dispatch: jest.fn(),
     isFocused: jest.fn(() => true),
+    addListener: jest.fn(() => jest.fn()),
+    setOptions: jest.fn(),
   };
 
   const renderScreen = (

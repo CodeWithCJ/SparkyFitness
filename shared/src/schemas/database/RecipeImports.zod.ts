@@ -3,6 +3,7 @@ import { recipeImportSourceSchema } from '../api/RecipeImport.api.zod.ts';
 // Storage-only metadata; the strict public source DTO must never include it.
 export const recipeImportStoredSourceSchema = recipeImportSourceSchema
   .extend({
+    providerType: z.string().optional(),
     syncBaseline: z
       .object({
         version: z.literal(1),

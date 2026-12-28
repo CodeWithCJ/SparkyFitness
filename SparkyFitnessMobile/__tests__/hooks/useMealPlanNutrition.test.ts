@@ -94,6 +94,7 @@ describe('useMealPlanNutrition', () => {
       protein: 5,
       carbs: 27,
       fat: 3,
+      fiber: 0,
     });
   });
 

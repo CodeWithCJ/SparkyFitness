@@ -1,4 +1,4 @@
-import type { GpsTrackPoint } from '@workspace/shared';
+import type { RoutedGpsTrackPoint } from '@workspace/shared';
 import type { WorkoutLapWindow } from '../types/healthRecords';
 
 /**
@@ -561,17 +561,17 @@ export const MAX_UPLOAD_POINTS = 20_000;
 export function toWorkoutGpsPoints(
   points: readonly RecordedPoint[],
   maxPoints: number = MAX_UPLOAD_POINTS
-): GpsTrackPoint[] {
+): RoutedGpsTrackPoint[] {
   const distances = cumulativeDistances(points);
   const stride = points.length > maxPoints ? points.length / maxPoints : 1;
-  const out: GpsTrackPoint[] = [];
+  const out: RoutedGpsTrackPoint[] = [];
   let nextIndex = 0;
   for (let i = 0; i < points.length; i++) {
     const isLast = i === points.length - 1;
     if (i < Math.round(nextIndex) && !isLast) continue;
     nextIndex += stride;
     const p = points[i];
-    const wire: GpsTrackPoint = {
+    const wire: RoutedGpsTrackPoint = {
       t: new Date(p.t).toISOString(),
       lat: p.lat,
       lon: p.lon,

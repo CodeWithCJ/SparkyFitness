@@ -106,9 +106,9 @@ describe('getEpisodeContext', () => {
       anchor(A, '2026-09-29', '2026-09-29T09:00:00Z'),
     ]);
     repo.getFoodNames.mockResolvedValue([
-      { entry_date: '2026-09-28', food_name: 'Porridge' },
-      { entry_date: '2026-09-28', food_name: 'Red wine' },
-      { entry_date: '2026-09-29', food_name: 'Toast' },
+      { entry_date: '2026-09-28', food_name: 'Porridge', alcohol_g: null },
+      { entry_date: '2026-09-28', food_name: 'Red wine', alcohol_g: 14 },
+      { entry_date: '2026-09-29', food_name: 'Toast', alcohol_g: 0 },
     ]);
     water.mockResolvedValue([{ entry_date: '2026-09-28', water_ml: '1200' }]);
     repo.getSteps.mockResolvedValue([
@@ -127,6 +127,7 @@ describe('getEpisodeContext', () => {
         date: '2026-09-28',
         label: 'day_before',
         foods: ['Porridge', 'Red wine'],
+        alcohol_g: 14,
         water_ml: 1200,
         steps: null,
         workouts: ['Run'],
@@ -135,6 +136,7 @@ describe('getEpisodeContext', () => {
         date: '2026-09-29',
         label: 'day_of',
         foods: ['Toast'],
+        alcohol_g: 0,
         water_ml: null,
         steps: 6300,
         workouts: [],

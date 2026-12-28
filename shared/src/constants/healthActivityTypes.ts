@@ -424,7 +424,18 @@ export function guessHealthActivityType(
     if (pattern.test(name)) return pick(name);
   }
   if (category === 'cardio') return 'mixed_cardio';
-  if (category === 'stretching' || category === 'flexibility') {
+  if (
+    category === 'yoga' ||
+    category === 'pilates' ||
+    category === 'cooldown'
+  ) {
+    return category;
+  }
+  if (
+    category === 'mobility' ||
+    category === 'stretching' ||
+    category === 'flexibility'
+  ) {
     return 'stretching';
   }
   return 'other';

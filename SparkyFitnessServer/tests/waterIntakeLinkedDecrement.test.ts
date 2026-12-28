@@ -4,7 +4,10 @@ import measurementRepository from '../models/measurementRepository.js';
 import waterContainerRepository from '../models/waterContainerRepository.js';
 import foodRepository from '../models/foodRepository.js';
 import mealTypeRepository from '../models/mealType.js';
-import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import {
+  loadUserTimezone,
+  loadUserTimezoneWithClient,
+} from '../utils/timezoneLoader.js';
 
 vi.mock('../models/measurementRepository');
 vi.mock('../models/waterContainerRepository');
@@ -15,6 +18,7 @@ vi.mock('../models/preferenceRepository');
 vi.mock('../models/foodMisc');
 vi.mock('../db/poolManager.js', () => ({
   getClient: vi.fn().mockResolvedValue({
+    getTransactionStatus: () => 'I',
     query: vi.fn().mockResolvedValue({ rows: [] }),
     release: vi.fn(),
   }),
@@ -26,6 +30,9 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(mealTypeRepository.getMealTypeById).mockImplementation(
+      async (id) => ({ id })
+    );
   });
 
   // #2115: the diary entry used to be hardcoded to `quantity: 1`, so there was
@@ -100,7 +107,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'manual',
         null,
         'entry-1',
-        1
+        1,
+        undefined,
+        null,
+        null
       );
     });
 
@@ -127,7 +137,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'manual',
         null,
         'entry-1',
-        1
+        1,
+        undefined,
+        null,
+        null
       );
     });
 
@@ -152,7 +165,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'manual',
         null,
         'entry-1',
-        0.5
+        0.5,
+        undefined,
+        null,
+        null
       );
     });
 
@@ -189,7 +205,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'manual',
         null,
         'entry-1',
-        1
+        1,
+        undefined,
+        null,
+        null
       );
     });
 
@@ -221,7 +240,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         'manual',
         null,
         'entry-1',
-        1
+        1,
+        undefined,
+        null,
+        null
       );
     });
 
@@ -461,7 +483,10 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
           'manual',
           null,
           'created-food-entry-99',
-          0.9
+          0.9,
+          undefined,
+          null,
+          null
         );
 
         expect(res).toEqual({
@@ -543,8 +568,9 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         food_entry_id: 'food-entry-linked-1',
         logged_at: '2026-09-05T08:42:00.000Z',
       });
-      // @ts-expect-error TS mock
-      loadUserTimezone.mockResolvedValue('America/New_York');
+      vi.mocked(loadUserTimezoneWithClient).mockResolvedValue(
+        'America/New_York'
+      );
       // @ts-expect-error TS mock
       foodRepository.updateFoodEntryTime.mockResolvedValue({
         id: 'food-entry-linked-1',
@@ -577,8 +603,9 @@ describe('Linked Water Container Increment/Decrement (#2115)', () => {
         food_entry_id: 'food-entry-linked-1',
         logged_at: '2026-09-05T08:42:00.000Z',
       });
-      // @ts-expect-error TS mock
-      loadUserTimezone.mockResolvedValue('America/New_York');
+      vi.mocked(loadUserTimezoneWithClient).mockResolvedValue(
+        'America/New_York'
+      );
       // @ts-expect-error TS mock
       foodRepository.updateFoodEntryTime.mockResolvedValue(null);
 

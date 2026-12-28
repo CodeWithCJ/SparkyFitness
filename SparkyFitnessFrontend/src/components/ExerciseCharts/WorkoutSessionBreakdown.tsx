@@ -8,6 +8,7 @@ import { useGroupedWorkoutSession } from '@/hooks/Exercises/useExercises';
 import {
   svgClassToSchemaName,
   type ExerciseEntryResponse,
+  volumeMultiplier,
 } from '@workspace/shared';
 import { localizeMuscle } from '@/utils/exerciseTaxonomy';
 import './WorkoutSessionBodyMap.css';
@@ -21,6 +22,19 @@ const formatExerciseName = (name: string | undefined | null): string => {
       .join(' ');
   }
   return name;
+};
+
+/**
+ * An entry's exercise details. Diary and session entries nest them in
+ * `exercise_snapshot`; a single entry read by id carries them on the row.
+ */
+const snapshotOf = (
+  entry: ExerciseEntryResponse | Record<string, unknown> | undefined
+): Record<string, unknown> | undefined => {
+  const row = entry as Record<string, unknown> | undefined;
+  const nested = row?.['exercise_snapshot'] as
+    Record<string, unknown> | null | undefined;
+  return nested ?? (row ? { ...row, name: row['exercise_name'] } : undefined);
 };
 
 interface ExerciseSetItem {
@@ -113,8 +127,7 @@ export const WorkoutSessionBreakdown = ({
     const items: ExerciseSetItem[] = [];
 
     for (const entry of sessionExercises) {
-      const snapshot = entry?.exercise_snapshot as
-        Record<string, unknown> | undefined;
+      const snapshot = snapshotOf(entry);
       const exerciseName = formatExerciseName(
         (snapshot?.['name'] as string) || 'Exercise'
       );
@@ -127,6 +140,7 @@ export const WorkoutSessionBreakdown = ({
               duration?: number | null;
               rest_time?: number | null;
               set_type?: string | null;
+              side?: 'left' | 'right' | null;
             }>
           | undefined) ?? [];
 
@@ -140,7 +154,17 @@ export const WorkoutSessionBreakdown = ({
           restSeconds: set?.rest_time || 0,
           reps,
           weightKg,
-          volumeKg: reps * weightKg,
+          // The exercise's load convention counts per-hand weights and
+          // per-side reps in volume (#3157).
+          volumeKg:
+            reps *
+            weightKg *
+            volumeMultiplier(
+              (snapshot?.['load_convention'] ??
+                (entry as { load_convention?: string | null } | undefined)
+                  ?.load_convention) as string | null | undefined,
+              set?.side
+            ),
           setType: set?.set_type || 'Working Set',
         });
         setCounter++;
@@ -183,8 +207,7 @@ export const WorkoutSessionBreakdown = ({
   const musclesByExerciseName = useMemo(() => {
     const map = new Map<string, { primary: string[]; secondary: string[] }>();
     for (const entry of sessionExercises) {
-      const snapshot = entry?.exercise_snapshot as
-        Record<string, unknown> | undefined;
+      const snapshot = snapshotOf(entry);
       const exerciseName = formatExerciseName(
         (snapshot?.['name'] as string) || 'Exercise'
       );

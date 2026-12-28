@@ -9,6 +9,7 @@ import { useEnergyUnit } from '../../hooks/useEnergyUnit';
 import { formatLocalizedNumber, getAppLocale } from '../../localization';
 import { formatEnergyNumber, energyUnitLabel } from '../../utils/energyUnit';
 import Button from '../ui/Button';
+import { useSideInsets } from '../../hooks/useVerticalBar';
 
 export default function RecipeImportSyncConfirmation({
   preview,
@@ -28,6 +29,7 @@ export default function RecipeImportSyncConfirmation({
   onRefresh: () => void;
 }) {
   const { t } = useTranslation();
+  const side = useSideInsets();
   const energyUnit = useEnergyUnit();
   const labels: Record<string, string> = {
     calories: t('recipeImport.syncEnergy', { defaultValue: 'Energy' }),
@@ -56,6 +58,9 @@ export default function RecipeImportSyncConfirmation({
     iron: t('recipeImport.syncIron', { defaultValue: 'Iron' }),
     caffeine_mg: t('recipeImport.syncCaffeine', { defaultValue: 'Caffeine' }),
     alcohol_g: t('recipeImport.syncAlcohol', { defaultValue: 'Alcohol' }),
+    added_sugars: t('recipeImport.syncAddedSugars', {
+      defaultValue: 'Added sugars',
+    }),
     water_ml: t('recipeImport.syncWater', { defaultValue: 'Water' }),
   };
   const rows = preview ? recipeImportSyncComparison(preview) : [];
@@ -67,6 +72,7 @@ export default function RecipeImportSyncConfirmation({
   }
   return (
     <Modal
+      supportedOrientations={['portrait', 'landscape']}
       visible
       transparent
       animationType="fade"
@@ -74,7 +80,13 @@ export default function RecipeImportSyncConfirmation({
         if (!busy) onCancel();
       }}
     >
-      <View className="flex-1 justify-center bg-black/50 p-5">
+      <View
+        className="flex-1 justify-center bg-black/50 p-5"
+        style={{
+          paddingLeft: 20 + side.left,
+          paddingRight: 20 + side.right,
+        }}
+      >
         <View
           accessibilityViewIsModal
           className="bg-background rounded-2xl p-5 gap-4"

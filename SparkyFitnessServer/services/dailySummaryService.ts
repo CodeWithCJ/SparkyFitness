@@ -7,14 +7,19 @@ import foodRepository from '../models/foodMisc.js';
 import userRepository from '../models/userRepository.js';
 import preferenceRepository from '../models/preferenceRepository.js';
 import {
+  calorieBurnDedupModeOnDay,
   loadCalorieRuleTimeline,
   preferencesOnTimelineDay,
 } from './calorieRuleHistoryService.js';
 import * as genericHealthRepository from '../models/genericHealthRepository.js';
+import { getUsualActivityCalories } from './adaptiveActivityService.js';
 import { log } from '../config/logging.js';
 import {
   computeCalorieBalance,
-  extractExerciseStats,
+  adaptiveTdeeForEstimateOf,
+  applyExerciseCalorieBurnDedup,
+  deviceProjectionTotalOf,
+  projectionExtraKcal,
   resolveBmrInputs,
   resolveDeviceProjectionSnapshot,
   sumFoodEntryCalories,
@@ -22,6 +27,8 @@ import {
 import type {
   CalorieCyclingDay,
   ExerciseSessionResponse,
+  LactationEnergy,
+  MacroGrams,
 } from '@workspace/shared';
 import {
   resolveSupplementTotals,
@@ -33,6 +40,25 @@ interface DailySummaryOptions {
   targetUserId: string;
   date: string;
   includeCheckin: boolean;
+}
+
+/**
+ * The day's calorie settings as the caller may see them: the breastfeeding
+ * settings, the baby's birth date among them, are only for the person (#1929).
+ */
+function rulesFor(
+  actorUserId: string,
+  targetUserId: string,
+  dayPreferences: Parameters<typeof withCalorieRuleDefaults>[0]
+) {
+  const rules = withCalorieRuleDefaults(dayPreferences);
+  if (actorUserId === targetUserId) return rules;
+  return {
+    ...rules,
+    breastfeeding_mode: 'off' as const,
+    breastfeeding_baby_birth_date: null,
+    breastfeeding_kcal_override: null,
+  };
 }
 
 export async function getDailySummary({
@@ -135,34 +161,40 @@ export async function getDailySummary({
   // Split once and reuse: the step-calorie query needs `activitySteps` to work out which
   // steps a logged workout already charged for, and the balance needs all three sums.
   // Deriving them twice from the same session tree is how the two drift apart.
-  const exerciseStats = extractExerciseStats(
-    exerciseSessions as ExerciseSessionResponse[]
+  // Overlapping cross-source workouts are deduplicated only when the user opted in
+  // (#2613); the returned sessions carry the per-entry status for the Diary badge.
+  const dedupMode = calorieBurnDedupModeOnDay(
+    userPreferences,
+    calorieRuleTimeline.history,
+    date
   );
+  const exerciseBurn = applyExerciseCalorieBurnDedup(
+    exerciseSessions as ExerciseSessionResponse[],
+    dedupMode
+  );
+  const exerciseStats = exerciseBurn.stats;
 
-  const stepCalories = includeCheckin
-    ? await measurementRepository.getStepCaloriesForDate(
-        targetUserId,
-        date,
-        exerciseStats.activitySteps
-      )
-    : 0;
-
-  const dayDeviceTotal = deviceTotalRows[0];
   const timezone = userPreferences?.timezone || 'UTC';
-  const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
-    date,
-    timezone,
-    deviceTotal: dayDeviceTotal
-      ? {
-          totalCalories: dayDeviceTotal.total_calories,
-          capturedAt: dayDeviceTotal.captured_at,
-        }
-      : null,
-  });
-
   const dayPreferences =
     userPreferences &&
     preferencesOnTimelineDay(userPreferences, calorieRuleTimeline, date);
+  const [stepCalories, usualActivityCalories] = await Promise.all([
+    includeCheckin
+      ? measurementRepository.getStepCaloriesForDate(
+          targetUserId,
+          date,
+          exerciseStats.activitySteps
+        )
+      : 0,
+    getUsualActivityCalories(targetUserId, { date, timezone, includeCheckin }),
+  ]);
+
+  const deviceProjectionSnapshot = resolveDeviceProjectionSnapshot({
+    date,
+    timezone,
+    deviceTotal: deviceProjectionTotalOf(deviceTotalRows[0]),
+  });
+
   const calorieBalance = computeCalorieBalance({
     date,
     eatenCalories:
@@ -175,7 +207,13 @@ export async function getDailySummary({
     userProfile,
     userPreferences: dayPreferences,
     measurements,
+    extraGoalKcal: projectionExtraKcal(adjustedGoals),
+    adaptiveTdeeKcal: adaptiveTdeeForEstimateOf(adjustedGoals),
+    includeExtraGoalKcalInEstimate: actorUserId === targetUserId,
+    includeAdaptiveTdeeInEstimate:
+      actorUserId === targetUserId || includeCheckin,
     ...deviceProjectionSnapshot,
+    usualActivityCalories,
   });
   const bmrInputs = resolveBmrInputs(userProfile, measurements, date);
   const measured = (value: unknown) => {
@@ -221,7 +259,7 @@ export async function getDailySummary({
   return {
     goals,
     foodEntries,
-    exerciseSessions,
+    exerciseSessions: exerciseBurn.sessions,
     waterIntake: parseFloat(String(waterResult?.water_ml)) || 0,
     // Present only when includeCheckin fetched water at all, so a caller that
     // opted out of checkin data doesn't get a misleading all-zero breakdown.
@@ -236,7 +274,7 @@ export async function getDailySummary({
     stepCalories,
     calorieBalance,
     calorieInputs: {
-      rules: withCalorieRuleDefaults(dayPreferences),
+      rules: rulesFor(actorUserId, targetUserId, dayPreferences),
       age: bmrInputs.age,
       gender: bmrInputs.gender,
       weightKg: bmrInputs.weightKg,
@@ -251,6 +289,17 @@ export async function getDailySummary({
     ...(adjustedGoalData?.calorie_cycling
       ? {
           calorieCycling: adjustedGoalData.calorie_cycling as CalorieCyclingDay,
+        }
+      : {}),
+    // Extra calories while breastfeeding (#1929); no birth date in it.
+    ...(adjustedGoalData?.breastfeeding
+      ? { breastfeeding: adjustedGoalData.breastfeeding as LactationEnergy }
+      : {}),
+    // Grams of each macro goal that came from exercise (#1955).
+    ...(adjustedGoalData?.exercise_macro_added
+      ? {
+          exerciseMacroAdded:
+            adjustedGoalData.exercise_macro_added as MacroGrams,
         }
       : {}),
     // Exposed separately as well as folded into `calorieBalance.eaten`, so the Diary can

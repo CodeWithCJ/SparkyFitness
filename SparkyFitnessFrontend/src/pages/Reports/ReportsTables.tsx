@@ -51,9 +51,12 @@ import {
   bodyWeightOnDay,
   entryCaloriesCounted,
   isBodyweightModality,
+  isRawSeriesCategory,
+  measuredRestSeconds,
   resolveExerciseModality,
   setVolumeKg,
 } from '@workspace/shared';
+import { rawSeriesSummary } from '@/utils/rawStressSeries';
 
 /** Timed sets carry no reps, so an entry made only of them has no range. */
 const formatRepRange = (sets: DailyExerciseEntry['sets']) => {
@@ -75,6 +78,22 @@ const formatAvgWeight = (
   );
 };
 
+/** The rest actually taken after one set, or a dash when it was not recorded. */
+const formatMeasuredRest = (
+  entry: DailyExerciseEntry,
+  set: DailyExerciseEntry['sets'][number]
+) => measuredRestSeconds(set, entry.session?.sets ?? entry.sets) ?? '-';
+
+/** The entry's recorded rests added up; sets without one are left out. */
+const formatMeasuredRestTotal = (entry: DailyExerciseEntry) => {
+  const workoutSets = entry.session?.sets ?? entry.sets;
+  const rests = entry.sets
+    .map((s) => measuredRestSeconds(s, workoutSets))
+    .filter((rest): rest is number => rest != null);
+  if (rests.length === 0) return '-';
+  return rests.reduce((acc, rest) => acc + rest, 0);
+};
+
 type BodyWeightReadings = readonly { date: string; weightKg: number }[];
 
 /**
@@ -92,7 +111,9 @@ const entrySetVolume = (
       entry.exercises?.modality,
       entry.exercises?.category
     ),
-    bodyWeightOnDay(readings, entry.entry_date)
+    bodyWeightOnDay(readings, entry.entry_date),
+    entry.exercises?.load_convention,
+    entry.exercises?.bodyweight_percentage
   );
 
 /**
@@ -292,6 +313,9 @@ const ReportsTables = ({
                 (Number(acc.water_ml) || 0) + (Number(entry.water_ml) || 0),
               alcohol_g:
                 (Number(acc.alcohol_g) || 0) + (Number(entry.alcohol_g) || 0),
+              added_sugars:
+                (Number(acc.added_sugars) || 0) +
+                (Number(entry.known_added_sugars ?? entry.added_sugars) || 0),
               glycemic_index: 'None',
               ...customNutrientsSum,
             };
@@ -317,6 +341,7 @@ const ReportsTables = ({
             caffeine_mg: 0,
             water_ml: 0,
             alcohol_g: 0,
+            added_sugars: 0,
             glycemic_index: 'None',
           } as Partial<DailyFoodEntry>
         ); // Use Partial to allow for initial empty state
@@ -348,6 +373,7 @@ const ReportsTables = ({
           caffeine_mg: dailyTotals.caffeine_mg,
           water_ml: dailyTotals.water_ml,
           alcohol_g: dailyTotals.alcohol_g,
+          added_sugars: dailyTotals.added_sugars,
           glycemic_index: 'None',
           serving_size: 100, // Default value, not used for totals
           ...dailyTotals, // Include custom nutrient totals
@@ -487,8 +513,9 @@ const ReportsTables = ({
             </SelectItem>
             {customCategories.map((category) => (
               <SelectItem key={category.id} value={`category:${category.id}`}>
-                {healthMetricLabel(category.name, category.display_name, t)} (
-                {healthMetricUnitLabel(category.measurement_type, t)})
+                {healthMetricLabel(category.name, category.display_name, t)}
+                {!isRawSeriesCategory(category) &&
+                  ` (${healthMetricUnitLabel(category.measurement_type, t)})`}
               </SelectItem>
             ))}
           </SelectContent>
@@ -717,6 +744,9 @@ const ReportsTables = ({
                     <TableHead onClick={() => requestSort('rest_time')}>
                       {t('reportsTables.restS', 'Rest (s)')}
                     </TableHead>
+                    <TableHead>
+                      {t('reportsTables.actualRestS', 'Actual rest (s)')}
+                    </TableHead>
                     <TableHead>{t('reportsTables.notes', 'Notes')}</TableHead>
                     <TableHead onClick={() => requestSort('calories_burned')}>
                       {t(
@@ -785,6 +815,9 @@ const ReportsTables = ({
                               0
                             )}
                           </TableCell>
+                          <TableCell>
+                            {formatMeasuredRestTotal(entry)}
+                          </TableCell>
                           <TableCell>{entry.notes || ''}</TableCell>
                           <TableCell>
                             {Math.round(
@@ -832,6 +865,9 @@ const ReportsTables = ({
                               </TableCell>
                               <TableCell>{set.duration || '-'}</TableCell>
                               <TableCell>{set.rest_time || '-'}</TableCell>
+                              <TableCell>
+                                {formatMeasuredRest(entry, set)}
+                              </TableCell>
                               <TableCell colSpan={2}>
                                 {set.notes || '-'}
                               </TableCell>
@@ -1009,14 +1045,16 @@ const ReportsTables = ({
             new Date(b.entry_timestamp || 0).getTime() -
             new Date(a.entry_timestamp || 0).getTime()
         );
+        const holdsRawSeries = isRawSeriesCategory(category);
 
         return (
           <Card key={category.id}>
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle>
-                  {healthMetricLabel(category.name, category.display_name, t)} (
-                  {healthMetricUnitLabel(category.measurement_type, t)})
+                  {healthMetricLabel(category.name, category.display_name, t)}
+                  {!holdsRawSeries &&
+                    ` (${healthMetricUnitLabel(category.measurement_type, t)})`}
                 </CardTitle>
                 <Button
                   onClick={() => onExportCustomMeasurements(category)}
@@ -1040,20 +1078,22 @@ const ReportsTables = ({
                         )}
                       </TableHead>
                       <TableHead>
-                        {t('reportsTables.value', 'Value ({{value}})', {
-                          value: ['kg', 'lbs', 'st_lbs'].includes(
-                            category.measurement_type.toLowerCase()
-                          )
-                            ? weightUnit
-                            : ['cm', 'inches', 'ft_in'].includes(
-                                  category.measurement_type.toLowerCase()
-                                )
-                              ? measurementUnit
-                              : healthMetricUnitLabel(
-                                  category.measurement_type,
-                                  t
-                                ),
-                        })}
+                        {holdsRawSeries
+                          ? t('reportsTables.rawSeriesValue', 'Value')
+                          : t('reportsTables.value', 'Value ({{value}})', {
+                              value: ['kg', 'lbs', 'st_lbs'].includes(
+                                category.measurement_type.toLowerCase()
+                              )
+                                ? weightUnit
+                                : ['cm', 'inches', 'ft_in'].includes(
+                                      category.measurement_type.toLowerCase()
+                                    )
+                                  ? measurementUnit
+                                  : healthMetricUnitLabel(
+                                      category.measurement_type,
+                                      t
+                                    ),
+                            })}
                       </TableHead>
                       <TableHead>{t('reportsTables.notes', 'Notes')}</TableHead>
                     </TableRow>
@@ -1080,19 +1120,23 @@ const ReportsTables = ({
                         );
 
                         const numericValue = parseFloat(measurement.value);
-
-                        const displayValue = Number.isNaN(numericValue)
-                          ? measurement.value
-                          : isWeight
-                            ? formatWeight(numericValue, weightUnit)
-                            : isHeight
-                              ? formatMeasurement(numericValue, measurementUnit)
-                              : numericValue.toFixed(
-                                  getPrecision(
-                                    'measurement',
-                                    category.measurement_type
+                        const displayValue = holdsRawSeries
+                          ? rawSeriesSummary(t, measurement.value)
+                          : Number.isNaN(numericValue)
+                            ? measurement.value
+                            : isWeight
+                              ? formatWeight(numericValue, weightUnit)
+                              : isHeight
+                                ? formatMeasurement(
+                                    numericValue,
+                                    measurementUnit
                                   )
-                                );
+                                : numericValue.toFixed(
+                                    getPrecision(
+                                      'measurement',
+                                      category.measurement_type
+                                    )
+                                  );
 
                         return (
                           <TableRow key={index}>

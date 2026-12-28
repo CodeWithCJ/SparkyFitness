@@ -60,8 +60,12 @@ export const createSymptomEntry = async (
   });
 };
 
-export const deleteSymptomEntry = async (id: string): Promise<void> => {
+export const deleteSymptomEntry = async (
+  id: string,
+  serverConfig?: ServerConfig
+): Promise<void> => {
   return apiFetch<void>({
+    serverConfig,
     endpoint: `/api/v2/symptoms/entries/${encodeURIComponent(id)}`,
     serviceName: 'Symptoms API',
     operation: 'delete symptom entry',
@@ -74,19 +78,22 @@ const BASE = '/api/v2/symptoms';
 
 // --- Definitions -------------------------------------------------------------
 
-export const fetchSymptomDefinitions = (): Promise<
-  SymptomDefinitionResponse[]
-> =>
+export const fetchSymptomDefinitions = (
+  serverConfig?: ServerConfig
+): Promise<SymptomDefinitionResponse[]> =>
   apiFetch<SymptomDefinitionResponse[]>({
+    serverConfig,
     endpoint: `${BASE}/custom`,
     serviceName: SERVICE,
     operation: 'list symptom definitions',
   });
 
 export const saveSymptomDefinition = (
-  body: CreateSymptomDefinitionBody
+  body: CreateSymptomDefinitionBody,
+  serverConfig?: ServerConfig
 ): Promise<SymptomDefinitionResponse> =>
   apiFetch<SymptomDefinitionResponse>({
+    serverConfig,
     endpoint: `${BASE}/custom`,
     serviceName: SERVICE,
     operation: 'save symptom definition',
@@ -138,11 +145,15 @@ export const fetchSymptomEntriesDetailed = (
     operation: 'list symptom entries with details',
   });
 
-export const fetchOngoingEpisodes = (): Promise<SymptomEntryResponse[]> =>
+/** `serverConfig` pins the read to one saved server; otherwise the active one. */
+export const fetchOngoingEpisodes = (
+  serverConfig?: ServerConfig
+): Promise<SymptomEntryResponse[]> =>
   apiFetch<SymptomEntryResponse[]>({
     endpoint: `${BASE}/entries/ongoing`,
     serviceName: SERVICE,
     operation: 'list ongoing episodes',
+    serverConfig,
   });
 
 export const fetchSymptomEntry = (id: string): Promise<SymptomEntryResponse> =>
@@ -153,9 +164,11 @@ export const fetchSymptomEntry = (id: string): Promise<SymptomEntryResponse> =>
   });
 
 export const logSymptomEntry = (
-  body: CreateSymptomEntryBody
+  body: CreateSymptomEntryBody,
+  serverConfig?: ServerConfig
 ): Promise<SymptomEntryResponse> =>
   apiFetch<SymptomEntryResponse>({
+    serverConfig,
     endpoint: `${BASE}/entries`,
     serviceName: SERVICE,
     operation: 'log symptom entry',
@@ -165,9 +178,11 @@ export const logSymptomEntry = (
 
 export const patchSymptomEntry = (
   id: string,
-  body: UpdateSymptomEntryBody
+  body: UpdateSymptomEntryBody,
+  serverConfig?: ServerConfig
 ): Promise<SymptomEntryResponse> =>
   apiFetch<SymptomEntryResponse>({
+    serverConfig,
     endpoint: `${BASE}/entries/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'update symptom entry',
@@ -218,9 +233,11 @@ export const fetchSymptomFreeDays = (
   });
 
 export const markSymptomFreeDay = (
-  entryDate: string
+  entryDate: string,
+  serverConfig?: ServerConfig
 ): Promise<SymptomFreeDayResponse> =>
   apiFetch<SymptomFreeDayResponse>({
+    serverConfig,
     endpoint: `${BASE}/symptom-free`,
     serviceName: SERVICE,
     operation: 'mark symptom-free day',
@@ -228,8 +245,12 @@ export const markSymptomFreeDay = (
     body: { entry_date: entryDate },
   });
 
-export const unmarkSymptomFreeDay = (entryDate: string): Promise<void> =>
+export const unmarkSymptomFreeDay = (
+  entryDate: string,
+  serverConfig?: ServerConfig
+): Promise<void> =>
   apiFetch<void>({
+    serverConfig,
     endpoint: `${BASE}/symptom-free/${encodeURIComponent(entryDate)}`,
     serviceName: SERVICE,
     operation: 'unmark symptom-free day',

@@ -1,5 +1,7 @@
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import Toast from 'react-native-toast-message';
+import { ApiError } from '../../src/services/api/errors';
 import {
   useCreateMeal,
   useDeleteMeal,
@@ -10,7 +12,7 @@ import {
 } from '../../src/hooks/useMeals';
 import {
   favoritesQueryKey,
-  mealDetailQueryKey,
+  mealDetailQueryKeyRoot,
   mealSearchQueryKeyRoot,
   mealsQueryKey,
   recentMealsQueryKey,
@@ -240,7 +242,7 @@ describe('meal mutations', () => {
       queryKey: mealSearchQueryKeyRoot,
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: mealDetailQueryKey('meal-1'),
+      queryKey: mealDetailQueryKeyRoot,
     });
     // Regression: an edited/deleted favorited meal would otherwise show stale
     // content (or linger) in the separate favorites cache (5-min staleTime).
@@ -271,9 +273,35 @@ describe('meal mutations', () => {
       undefined
     );
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: mealDetailQueryKey('meal-1'),
+      queryKey: mealDetailQueryKeyRoot,
     });
     expect(onSuccess).toHaveBeenCalledWith(mealData);
+  });
+
+  test('update shows the server error message, e.g. a sub-meal cycle', async () => {
+    const toastSpy = jest.spyOn(Toast, 'show').mockImplementation(() => {});
+    mockUpdateMeal.mockRejectedValue(
+      new ApiError(
+        'Bad request',
+        400,
+        '{"error":"Linking meal \\"Pesto\\" would create a cycle."}'
+      )
+    );
+
+    const { result } = renderHook(() => useUpdateMeal({ mealId: 'meal-1' }), {
+      wrapper: createQueryWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.updateMealAsync({ name: 'x' }).catch(() => {});
+    });
+
+    expect(toastSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text2: 'Linking meal "Pesto" would create a cycle.',
+      })
+    );
+    toastSpy.mockRestore();
   });
 
   test('delete checks impact, confirms, and invalidates meal caches', async () => {
@@ -309,7 +337,7 @@ describe('meal mutations', () => {
       expect(mockDeleteMeal).toHaveBeenCalledWith('meal-1');
     });
     expect(invalidateSpy).toHaveBeenCalledWith({
-      queryKey: mealDetailQueryKey('meal-1'),
+      queryKey: mealDetailQueryKeyRoot,
     });
   });
 });

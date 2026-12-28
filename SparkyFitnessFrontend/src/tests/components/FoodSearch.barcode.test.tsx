@@ -135,6 +135,9 @@ jest.mock('@/components/FoodSearch/BarcodeScannerDialog', () => ({
         <button onClick={() => onBarcodeDetected('1234567890123')}>
           Detect barcode
         </button>
+        <button onClick={() => onBarcodeDetected('x00157jh7r')}>
+          Detect label code
+        </button>
         <button
           onClick={() => mutate(undefined, { onSuccess: onLabelScanned })}
         >
@@ -190,6 +193,39 @@ it('clears barcode loading when typed All Providers results replace a pending sc
       'yogurt'
     );
     expect(container.querySelector('svg.animate-spin')).toBeNull();
+  } finally {
+    client.clear();
+  }
+});
+
+it('looks a store label code up uppercased and explains an unlinked one', async () => {
+  jest.mocked(searchBarcodeV2).mockReset();
+  jest
+    .mocked(searchBarcodeV2)
+    .mockResolvedValue({ source: 'not_found', food: null });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <FoodSearch onFoodSelect={jest.fn()} hideMealTab />
+    </QueryClientProvider>
+  );
+  try {
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Scan Barcode or Label' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Detect label code' }));
+
+    await waitFor(() =>
+      expect(searchBarcodeV2).toHaveBeenCalledWith('X00157JH7R', undefined)
+    );
+    expect(
+      await screen.findByText(/This code isn't linked to a food yet/)
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Other sources' })
+    ).not.toBeInTheDocument();
   } finally {
     client.clear();
   }

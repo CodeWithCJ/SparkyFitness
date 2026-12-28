@@ -1,6 +1,8 @@
 import { toast } from '@/hooks/use-toast';
 import * as logging from '@/utils/logging';
 import { getUserLoggingLevel } from '@/utils/userPreferences';
+import { notifyMfaEnrollmentRequired } from '@/utils/mfaRequirement';
+import { MFA_ENROLLMENT_REQUIRED_CODE } from '@workspace/shared';
 
 import i18n from 'i18next';
 interface ApiCallOptions extends RequestInit {
@@ -23,13 +25,36 @@ export class HttpApiError extends Error {
   // never succeed on retry from a transient server error that might.
   readonly status: number;
   readonly code?: string;
+  // The parsed error body, for callers that need more than the message
+  // (such as the duplicate list of a 409 from an import).
+  readonly data?: unknown;
+  // Seconds the server asked the caller to wait before retrying, from the
+  // Retry-After response header when present and valid.
+  readonly retryAfter?: number;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    data?: unknown,
+    retryAfter?: number
+  ) {
     super(message);
     this.name = 'HttpApiError';
     this.status = status;
     this.code = code;
+    this.data = data;
+    this.retryAfter = retryAfter;
   }
+}
+
+function parseRetryAfterHeader(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const retryAt = Date.parse(trimmed);
+  if (!Number.isFinite(retryAt)) return undefined;
+  return Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
 }
 
 export const API_BASE_URL = '/api';
@@ -187,11 +212,9 @@ export async function apiCall<T = any>(
   }
 
   if (options?.body) {
-    logging.debug(
-      userLoggingLevel,
-      `API Call: Request body for ${endpoint}:`,
-      options.body
-    );
+    // Do not log the request body: it can contain health data, passwords, and
+    // integration credentials, which must never reach the browser console even
+    // at the user's DEBUG log level.
     if (!options.isFormData && typeof options.body === 'object') {
       config.body = JSON.stringify(options.body);
     } else {
@@ -202,8 +225,7 @@ export async function apiCall<T = any>(
   try {
     logging.debug(
       userLoggingLevel,
-      `API Call: Sending request to ${url} with config:`,
-      config
+      `API Call: Sending ${config.method ?? 'GET'} request to ${url}`
     );
     const response = await fetch(url, config);
     logging.debug(
@@ -304,8 +326,14 @@ export async function apiCall<T = any>(
         // makes real errors impossible to spot. Only reads are silenced --
         // a write is something the visitor just clicked, and swallowing that
         // leaves them staring at a button that appears to do nothing.
+        // Until the person sets up two-step sign-in every app route answers
+        // this; the setup page replaces the app instead of a toast per call.
+        const isMfaEnrollmentRequired =
+          response.status === 403 && errorCode === MFA_ENROLLMENT_REQUIRED_CODE;
+        if (isMfaEnrollmentRequired) notifyMfaEnrollmentRequired();
         if (
           (!isDemoRestriction || method !== 'GET') &&
+          !isMfaEnrollmentRequired &&
           !options?.suppressErrorToast
         ) {
           toast({
@@ -320,7 +348,13 @@ export async function apiCall<T = any>(
           localStorage.removeItem('token');
           // window.location.reload(); // Removed aggressive reload, causing loops
         }
-        throw new HttpApiError(errorMessage, response.status, errorCode);
+        throw new HttpApiError(
+          errorMessage,
+          response.status,
+          errorCode,
+          errorData,
+          parseRetryAfterHeader(response.headers.get('retry-after'))
+        );
       }
     }
 

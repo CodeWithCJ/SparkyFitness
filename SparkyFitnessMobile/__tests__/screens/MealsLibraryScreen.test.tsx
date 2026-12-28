@@ -1,8 +1,10 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { Platform } from 'react-native';
 import { render, fireEvent } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MealsLibraryScreen from '../../src/screens/MealsLibraryScreen';
+import type { Meal } from '../../src/types/meals';
 import { useMealSearch, useMeals, useServerConnection } from '../../src/hooks';
 import {
   useAppPreferencesStore,
@@ -49,15 +51,17 @@ jest.mock('@react-navigation/native', () => ({
 const insets = { top: 0, bottom: 0, left: 0, right: 0 };
 const frame = { x: 0, y: 0, width: 390, height: 844 };
 
-function createMeal(id: string, name: string, calories: number) {
+function createMeal(id: string, name: string, calories: number): Meal {
   return {
     id,
     user_id: 'user-1',
     name,
     description: null,
+    notes: null,
     is_public: false,
     serving_size: 1,
     serving_unit: 'serving',
+    total_servings: 1,
     created_at: '2026-04-01T00:00:00.000Z',
     updated_at: '2026-04-01T00:00:00.000Z',
     foods: [
@@ -121,7 +125,73 @@ describe('MealsLibraryScreen', () => {
     });
   });
 
-  it('opens the visible Mealie ingredient import entry', () => {
+  it('filters by quick, high protein and tag chips', () => {
+    const quick = {
+      ...createMeal('meal-q', 'Quick Salad', 300),
+      prep_minutes: 5,
+      cook_minutes: 10,
+      tags: ['Lunch'],
+    };
+    const shake = createMeal('meal-s', 'Protein Shake', 200);
+    // 40 g protein is 160 of 200 kcal: high protein.
+    shake.foods[0].protein = 40;
+    const stew = {
+      ...createMeal('meal-t', 'Slow Stew', 600),
+      prep_minutes: 20,
+      cook_minutes: 180,
+      tags: ['dinner'],
+    };
+    mockUseMeals.mockReturnValue({
+      meals: [quick, shake, stew],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen();
+
+    fireEvent.press(screen.getByText('Quick (20 min or less)'));
+    expect(screen.getByText('Quick Salad')).toBeTruthy();
+    expect(screen.queryByText('Slow Stew')).toBeNull();
+
+    fireEvent.press(screen.getByText('High protein'));
+    expect(screen.getByText('Protein Shake')).toBeTruthy();
+    expect(screen.queryByText('Quick Salad')).toBeNull();
+
+    fireEvent.press(screen.getByText('dinner'));
+    expect(screen.getByText('Slow Stew')).toBeTruthy();
+    expect(screen.queryByText('Protein Shake')).toBeNull();
+
+    fireEvent.press(screen.getByText('All'));
+    expect(screen.getByText('Quick Salad')).toBeTruthy();
+    expect(screen.getByText('Slow Stew')).toBeTruthy();
+  });
+
+  it('keeps saved meals and Mealie available without the recipe controls or metadata', () => {
+    mockRecipeBook.enabled = false;
+    const meal = {
+      ...createMeal('meal-1', 'Salad', 200),
+      tags: ['Summer'],
+      prep_minutes: 15,
+    };
+    mockUseMeals.mockReturnValue({
+      meals: [meal],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen();
+    expect(screen.queryByText('Quick (20 min or less)')).toBeNull();
+    expect(screen.queryByText(/Summer|15 min/)).toBeNull();
+    expect(screen.queryByText('Link, text or photo')).toBeNull();
+    expect(screen.getByText('Import Mealie ingredients')).toBeTruthy();
+    fireEvent.press(screen.getByText('Salad'));
+    expect(navigation.navigate).toHaveBeenCalledWith('MealDetail', {
+      mealId: meal.id,
+      initialMeal: meal,
+    });
+  });
+
+  it('opens the visible recipe ingredient import entry', () => {
     const screen = renderScreen();
     fireEvent.press(screen.getByText('Import Mealie ingredients'));
     expect(navigation.navigate).toHaveBeenCalledWith('RecipeImport');
@@ -202,6 +272,39 @@ describe('MealsLibraryScreen', () => {
     );
     expect(screen.getByText('Community Chili')).toBeTruthy();
     expect(screen.queryByText('Overnight Oats')).toBeNull();
+  });
+
+  it('shows the meals kept on the phone while the server cannot be reached', () => {
+    mockUseServerConnection.mockReturnValue({
+      status: 'unreachable',
+      isConnected: false,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    } as any);
+    mockUseMeals.mockReturnValue({
+      meals: [
+        {
+          id: 'meal-1',
+          name: 'Overnight Oats',
+          user_id: 'user-1',
+          is_public: false,
+          foods: [],
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    } as any);
+
+    const screen = renderScreen();
+
+    expect(screen.getByText('Overnight Oats')).toBeTruthy();
+    expect(screen.queryByText("Can't reach your server")).toBeNull();
+    expect(mockUseMeals).toHaveBeenCalledWith({ enabled: true });
+    // The Mealie import needs the server.
+    expect(screen.queryByText('Import Mealie ingredients')).toBeNull();
   });
 
   it('shows the no-server state', () => {

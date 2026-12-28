@@ -12,10 +12,13 @@ jest.mock('react-i18next', () => ({
     t: (
       key: string,
       defaultValueOrOptions?: string | { count?: number },
-      _options?: unknown
+      options?: { fileName?: string }
     ) => {
       if (typeof defaultValueOrOptions === 'string') {
-        return defaultValueOrOptions;
+        return defaultValueOrOptions.replace(
+          '{{fileName}}',
+          options?.fileName ?? '{{fileName}}'
+        );
       }
       if (key === 'admin.backupSettings.backupCount') {
         const count = defaultValueOrOptions?.count ?? 0;
@@ -72,6 +75,8 @@ const backupDec: BackupFileInfo = {
 };
 
 const mockMutate = jest.fn();
+const onRestore = jest.fn();
+const dialogProps = { open: true, onOpenChange: jest.fn(), onRestore };
 
 const monthLabel = (date: string) =>
   new Date(date).toLocaleDateString(undefined, {
@@ -103,7 +108,7 @@ describe('BackupListDialog', () => {
   it('shows an empty state when there are no backups', () => {
     mockUseBackupList({ data: { backups: [] } });
 
-    render(<BackupListDialog open onOpenChange={jest.fn()} />);
+    render(<BackupListDialog {...dialogProps} isRestoring={false} />);
 
     expect(screen.getByText('No backup files found.')).toBeInTheDocument();
   });
@@ -111,7 +116,7 @@ describe('BackupListDialog', () => {
   it('shows an error message when the list fails to load', () => {
     mockUseBackupList({ isError: true });
 
-    render(<BackupListDialog open onOpenChange={jest.fn()} />);
+    render(<BackupListDialog {...dialogProps} isRestoring={false} />);
 
     expect(
       screen.getByText('Failed to fetch backup files.')
@@ -123,9 +128,11 @@ describe('BackupListDialog', () => {
       data: { backups: [backupFeb, backupJan, backupDec] },
     });
 
-    render(<BackupListDialog open onOpenChange={jest.fn()} />);
+    render(<BackupListDialog {...dialogProps} isRestoring={false} />);
 
-    const monthHeadings = screen.getAllByRole('button', { name: /202[56]/ });
+    const monthHeadings = screen
+      .getAllByRole('button')
+      .filter((button) => button.hasAttribute('aria-expanded'));
     expect(monthHeadings).toHaveLength(3);
     expect(monthHeadings[0]).toHaveTextContent(monthLabel(backupFeb.createdAt));
     expect(monthHeadings[1]).toHaveTextContent(monthLabel(backupJan.createdAt));
@@ -141,7 +148,7 @@ describe('BackupListDialog', () => {
   it('expands an older month on click and reveals its backups', async () => {
     mockUseBackupList({ data: { backups: [backupFeb, backupJan] } });
 
-    render(<BackupListDialog open onOpenChange={jest.fn()} />);
+    render(<BackupListDialog {...dialogProps} isRestoring={false} />);
 
     expect(screen.queryByText(backupJan.fileName)).not.toBeInTheDocument();
 
@@ -153,13 +160,63 @@ describe('BackupListDialog', () => {
   it('downloads the specific backup that was clicked, not just the newest', async () => {
     mockUseBackupList({ data: { backups: [backupFeb, backupJan] } });
 
-    render(<BackupListDialog open onOpenChange={jest.fn()} />);
+    render(<BackupListDialog {...dialogProps} isRestoring={false} />);
 
     fireEvent.click(screen.getByText(monthLabel(backupJan.createdAt)));
     const row = (await screen.findByText(backupJan.fileName)).closest('tr');
     expect(row).not.toBeNull();
-    fireEvent.click(within(row as HTMLElement).getByRole('button'));
+    fireEvent.click(
+      within(row as HTMLElement).getByRole('button', {
+        name: `Download ${backupJan.fileName}`,
+      })
+    );
 
     expect(mockMutate.mock.calls[0][0]).toBe(backupJan.fileName);
+  });
+
+  it('confirms the named backup and restores it without downloading', async () => {
+    mockUseBackupList({ data: { backups: [backupFeb, backupJan] } });
+    const confirm = jest
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+
+    try {
+      render(<BackupListDialog {...dialogProps} isRestoring={false} />);
+      fireEvent.click(screen.getByText(monthLabel(backupJan.createdAt)));
+      const restoreButton = await screen.findByRole('button', {
+        name: `Restore ${backupJan.fileName}`,
+      });
+
+      fireEvent.click(restoreButton);
+      expect(onRestore).not.toHaveBeenCalled();
+
+      fireEvent.click(restoreButton);
+      expect(confirm).toHaveBeenLastCalledWith(
+        expect.stringContaining(backupJan.fileName)
+      );
+      expect(onRestore).toHaveBeenCalledTimes(1);
+      expect(onRestore).toHaveBeenCalledWith(backupJan.fileName);
+      expect(mockMutate).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+    }
+  });
+
+  it('disables restores and shows progress while a stored backup restores', () => {
+    mockUseBackupList({ data: { backups: [backupFeb] } });
+
+    render(
+      <BackupListDialog
+        {...dialogProps}
+        isRestoring
+        restoringFileName={backupFeb.fileName}
+      />
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Restoring backup');
+    expect(
+      screen.getByRole('button', { name: `Restore ${backupFeb.fileName}` })
+    ).toBeDisabled();
   });
 });

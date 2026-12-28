@@ -72,6 +72,38 @@ export function canAutoConvertToUnit(
   );
 }
 
+/**
+ * Standard units a food can be converted into from the unit it is shown in
+ * (g to oz, lb or kg; cup to ml), leaving out units it already has. Empty for
+ * an AI-estimated unit, whose size is a guess to convert from.
+ */
+export function compatibleConvertibleUnits(
+  variants: FoodUnitVariant[],
+  shownVariant: FoodUnitVariant | null
+): string[] {
+  if (!shownVariant || shownVariant.source === 'ai_estimate') return [];
+  // "cup" and "cups", "lb" and "lbs" are one unit.
+  const unitKey = (unit: string) => unit.toLowerCase().trim().replace(/s$/, '');
+  const existing = new Set(
+    variants.map((variant) => unitKey(variant.serving_unit))
+  );
+  return ALL_CONVERSION_UNITS.filter(
+    (unit) =>
+      !existing.has(unitKey(unit)) &&
+      getConversionFactor(shownVariant.serving_unit, unit) !== null
+  );
+}
+
+/** The amount in `targetUnit` that equals `quantity` of `shownUnit`. */
+export function convertQuantityToUnit(
+  quantity: number,
+  shownUnit: string,
+  targetUnit: string
+): number | undefined {
+  const factor = getConversionFactor(shownUnit, targetUnit);
+  return factor ? quantity / factor : undefined;
+}
+
 export function useUnitConversion({
   variants,
   selectedVariant,
@@ -129,6 +161,10 @@ export function useUnitConversion({
         caffeine_mg: (baseVariant.caffeine_mg || 0) * ratio,
         water_ml: (baseVariant.water_ml || 0) * ratio,
         alcohol_g: (baseVariant.alcohol_g || 0) * ratio,
+        added_sugars:
+          baseVariant.added_sugars == null
+            ? null
+            : baseVariant.added_sugars * ratio,
         // ABV is a property of the liquid, not a per-serving amount.
         abv_percent: baseVariant.abv_percent,
         glycemic_index: baseVariant.glycemic_index,
@@ -177,6 +213,7 @@ export function useUnitConversion({
         caffeine_mg: baseVariant.caffeine_mg || 0,
         water_ml: baseVariant.water_ml || 0,
         alcohol_g: baseVariant.alcohol_g || 0,
+        added_sugars: baseVariant.added_sugars ?? null,
         abv_percent: baseVariant.abv_percent,
         glycemic_index: baseVariant.glycemic_index,
         custom_nutrients: baseVariant.custom_nutrients

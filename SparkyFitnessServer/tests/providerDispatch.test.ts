@@ -48,8 +48,12 @@ vi.mock('undici', () => {
   const Dispatcher1Wrapper = vi.fn(function (inner: unknown) {
     return inner;
   });
+  const EnvHttpProxyAgent = vi.fn(function () {
+    return { destroy: vi.fn(), proxied: true };
+  });
   return {
-    default: { Agent, buildConnector, Dispatcher1Wrapper },
+    default: { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent },
+    EnvHttpProxyAgent,
     Agent,
     buildConnector,
     Dispatcher1Wrapper,
@@ -127,6 +131,15 @@ function openAiBody(payload: unknown, extra: Record<string, unknown> = {}) {
   return {
     choices: [
       { finish_reason: 'stop', message: { content: payload, ...extra } },
+    ],
+  };
+}
+// GPT-6 models on OpenAI answer through the Responses API.
+function responsesBody(payload: unknown) {
+  return {
+    status: 'completed',
+    output: [
+      { type: 'message', content: [{ type: 'output_text', text: payload }] },
     ],
   };
 }
@@ -1230,6 +1243,53 @@ describe('dispatchAiRequest — extraction & success', () => {
   });
 });
 
+// Mistral reasoning models return `message.content` as chunks: `thinking`
+// chunks first, then the answer in `text` chunks.
+describe('dispatchAiRequest — OpenAI-family content chunks', () => {
+  const mistral = makeProvider({
+    service_type: 'mistral',
+    api_key: 'mistral-key',
+    model_name: 'mistral-large-latest',
+  });
+  const thinking = {
+    type: 'thinking',
+    thinking: [{ type: 'text', text: 'The user wants JSON.' }],
+  };
+
+  it('reads the answer from text chunks past thinking chunks', async () => {
+    mockFetch(
+      openAiBody([thinking, { type: 'text', text: JSON.stringify(SAMPLE) }])
+    );
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result).toMatchObject({ ok: true, json: SAMPLE });
+  });
+
+  it('joins several text chunks', async () => {
+    mockFetch(
+      openAiBody([
+        thinking,
+        { type: 'text', text: 'O' },
+        { type: 'text', text: 'K' },
+      ])
+    );
+    const result = await dispatchAiRequest(
+      baseRequest({
+        provider: mistral,
+        jsonSchema: undefined,
+        schemaName: undefined,
+      })
+    );
+    expect(result).toMatchObject({ ok: true, text: 'OK' });
+  });
+
+  it('maps chunks with no answer text → no_content', async () => {
+    mockFetch(openAiBody([thinking]));
+    const result = await dispatchAiRequest(baseRequest({ provider: mistral }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.category).toBe('no_content');
+  });
+});
+
 describe('dispatchAiRequest — anthropic JSON output extraction', () => {
   const anthropicReq = (body: unknown) => {
     mockFetch(body);
@@ -1563,24 +1623,28 @@ describe('dispatchAiRequest — model defaulting', () => {
   });
 
   it('falls back to the vision default when images are present and model_name is unset', async () => {
-    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    const m = mockFetch(responsesBody(JSON.stringify(SAMPLE)));
     await dispatchAiRequest(
       baseRequest({
         provider: makeProvider({ model_name: undefined }),
         images: [IMG],
       })
     );
-    // openai vision default
-    expect(captured(m).body.model).toBe('gpt-4.1-mini');
+    // openai vision default, a GPT-6 model, so it goes to Responses
+    const { url, body } = captured(m);
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(body.model).toBe('gpt-6-luna');
   });
 
   it('falls back to the text default when no images and model_name is unset', async () => {
-    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    const m = mockFetch(responsesBody(JSON.stringify(SAMPLE)));
     await dispatchAiRequest(
       baseRequest({ provider: makeProvider({ model_name: undefined }) })
     );
-    // openai text default
-    expect(captured(m).body.model).toBe('gpt-4o-mini');
+    // openai text default, a GPT-6 model, so it goes to Responses
+    const { url, body } = captured(m);
+    expect(url).toBe('https://api.openai.com/v1/responses');
+    expect(body.model).toBe('gpt-6-luna');
   });
 
   it('ollama vision falls back to gemma4', async () => {
@@ -1616,6 +1680,33 @@ describe('dispatchAiRequest — model defaulting', () => {
       })
     );
     expect(captured(m).body.model).toBe('llama3.2');
+  });
+
+  it('openrouter text falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
+  });
+
+  it('openrouter vision falls back to google/gemini-3.5-flash-lite', async () => {
+    const m = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openrouter',
+          model_name: undefined,
+        }),
+        images: [IMG],
+      })
+    );
+    expect(captured(m).body.model).toBe('google/gemini-3.5-flash-lite');
   });
 });
 
@@ -2033,6 +2124,274 @@ describe('dispatchAiRequest — 429 rate-limit retry', () => {
       4
     );
   });
+
+  it('retries after a transient 503 service-unavailable response and succeeds', async () => {
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          text: async () =>
+            JSON.stringify({
+              error: {
+                code: 503,
+                message: 'This model is currently experiencing high demand.',
+                status: 'UNAVAILABLE',
+              },
+            }),
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('retries after an Anthropic 529 overloaded response and succeeds', async () => {
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 529,
+          text: async () => '{"type":"overloaded_error"}',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it('honors numeric and HTTP-date Retry-After headers on 503 responses', async () => {
+    let calls = 0;
+    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+    vi.setSystemTime(new Date('2026-12-23T14:00:00.000Z'));
+
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'Retry-After': '5' }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      if (calls === 2) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({
+            'Retry-After': 'Wed, 23 Dec 2026 14:00:12 GMT',
+          }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(3);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 5_000)).toBe(true);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 7_000)).toBe(true);
+  });
+
+  it('returns the 503 error immediately without double-reading when retry delay exceeds timeoutMs', async () => {
+    const textSpy = vi
+      .fn()
+      .mockResolvedValueOnce('High demand — retry later')
+      .mockRejectedValue(new TypeError('Body has already been read'));
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ 'Retry-After': '120' }),
+      text: textSpy,
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest({ timeoutMs: 15_000 }));
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.category).toBe('upstream_error');
+      expect(result.status).toBe(503);
+      expect(result.detail).toContain('High demand');
+    }
+    expect(textSpy).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores negative numeric Retry-After headers instead of treating them as past dates', async () => {
+    let calls = 0;
+    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+
+    global.fetch = vi.fn().mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'Retry-After': '-5' }),
+          text: async () => 'Service Unavailable',
+          json: async () => ({}),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      });
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(baseRequest());
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 2_000)).toBe(true);
+    expect(setTimeoutSpy.mock.calls.some(([, ms]) => ms === 0)).toBe(false);
+  });
+
+  it('aborts a pending 503 retry sleep promptly when the caller signal aborts without double-reading', async () => {
+    const controller = new AbortController();
+    const textSpy = vi
+      .fn()
+      .mockResolvedValueOnce('Overloaded')
+      .mockRejectedValue(new TypeError('Body has already been read'));
+
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      headers: new Headers({ 'Retry-After': '30' }),
+      text: textSpy,
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const promise = dispatchAiRequest(
+      baseRequest({ signal: controller.signal })
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    controller.abort();
+    const result = await promise;
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.category).toBe('upstream_error');
+      expect(result.status).toBe(503);
+      expect(result.detail).toContain('Overloaded');
+    }
+    expect(textSpy).toHaveBeenCalledTimes(1);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a 500 internal server error', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      text: async () => 'Internal server error',
+      json: async () => ({}),
+    }) as typeof global.fetch;
+
+    const result = await dispatchAiRequest(baseRequest());
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe(500);
+    }
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds a temperature-rejection self-heal retry to the remaining dispatch deadline', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    let calls = 0;
+    global.fetch = vi.fn().mockImplementation(async () => {
+      calls++;
+      if (calls === 1) {
+        vi.advanceTimersByTime(4_000);
+        return {
+          ok: false,
+          status: 400,
+          text: async () =>
+            JSON.stringify({
+              error: {
+                message: 'Unsupported value: temperature is not supported',
+              },
+            }),
+          json: async () => ({}),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => '',
+        json: async () => openAiBody(JSON.stringify(SAMPLE)),
+      };
+    }) as typeof global.fetch;
+
+    try {
+      const result = await dispatchAiRequest(
+        baseRequest({
+          provider: makeProvider({
+            service_type: 'openai_compatible',
+            model_name: 'temp-deadline-model',
+            custom_url: 'http://localhost:8080/v1',
+          }),
+          networkPolicy: PRIVATE_NETWORK_POLICY,
+          temperature: 0.4,
+          timeoutMs: 10_000,
+        })
+      );
+
+      expect(result.ok).toBe(true);
+      expect(calls).toBe(2);
+      expect(timeoutSpy).toHaveBeenNthCalledWith(1, 10_000);
+      expect(timeoutSpy).toHaveBeenNthCalledWith(2, 6_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
 });
 
 describe('toStrictJsonSchema', () => {
@@ -2223,6 +2582,145 @@ describe('dispatchAiRequest — default request timeout', () => {
       })
     );
     expect(timeoutSpy).toHaveBeenCalledWith(1_000);
+  });
+
+  it("the service's own request timeout replaces the default", async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(600_000);
+  });
+
+  it('gives a cloud request past 300 s its own dispatcher, and only then', async () => {
+    const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+      })
+    );
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('dispatcher');
+
+    fetchMock.mockClear();
+    await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(fetchMock.mock.calls[0]![1]).not.toHaveProperty('dispatcher');
+  });
+
+  it('uses a proxy-aware dispatcher when the server routes through a proxy', async () => {
+    vi.stubEnv('HTTPS_PROXY', 'http://proxy.example.test:3128');
+    try {
+      const fetchMock = mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+      await dispatchAiRequest(
+        baseRequest({
+          provider: makeProvider({
+            service_type: 'openai',
+            request_timeout_seconds: 600,
+          }),
+        })
+      );
+      expect(fetchMock.mock.calls[0]![1]).toMatchObject({
+        dispatcher: { proxied: true },
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('reports a deadline reached while reading the answer as a timeout', async () => {
+    const aborted = Object.assign(new Error('aborted'), {
+      name: 'TimeoutError',
+    });
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw aborted;
+      },
+    }) as typeof global.fetch;
+
+    const result = await dispatchAiRequest(
+      baseRequest({ provider: makeProvider({ service_type: 'openai' }) })
+    );
+    expect(result).toMatchObject({ ok: false, category: 'timeout' });
+  });
+
+  it('bounds the whole Ollama request, not only its waits', async () => {
+    const fetchMock = mockFetch({ message: { content: '{}' } });
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'ollama',
+          custom_url: 'http://localhost:11434',
+          request_timeout_seconds: 45,
+        }),
+        networkPolicy: PRIVATE_NETWORK_POLICY,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(45_000);
+    expect(fetchMock.mock.calls[0]![1]).toHaveProperty('signal');
+  });
+
+  it('a call-level timeoutMs still wins over the service timeout', async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+        timeoutMs: 2_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(2_000);
+  });
+
+  it('maxTimeoutMs caps a longer service timeout without extending a shorter one or the default', async () => {
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 600,
+        }),
+        maxTimeoutMs: 60_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(60_000);
+
+    timeoutSpy.mockClear();
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+          request_timeout_seconds: 30,
+        }),
+        maxTimeoutMs: 120_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+
+    timeoutSpy.mockClear();
+    mockFetch(openAiBody(JSON.stringify(SAMPLE)));
+    await dispatchAiRequest(
+      baseRequest({
+        provider: makeProvider({
+          service_type: 'openai',
+        }),
+        maxTimeoutMs: 120_000,
+      })
+    );
+    expect(timeoutSpy).toHaveBeenCalledWith(90_000);
   });
 });
 

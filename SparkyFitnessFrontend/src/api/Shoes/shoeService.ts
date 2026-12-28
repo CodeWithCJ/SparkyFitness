@@ -1,6 +1,7 @@
 import { api } from '@/api/api';
 import type {
   AssignShoeResponse,
+  GarminGearListResponse,
   CreateShoeBody,
   ShoeListResponse,
   ShoeResponse,
@@ -38,4 +39,9 @@ export const assignShoeToEntry = async (
   return api.put(`/v2/shoes/assignments/${exerciseEntryId}`, {
     body: { shoe_id: shoeId },
   });
+};
+
+/** The gear on the linked Garmin account, to link a pair to. */
+export const fetchGarminGear = async (): Promise<GarminGearListResponse> => {
+  return api.get('/v2/shoes/garmin-gear');
 };

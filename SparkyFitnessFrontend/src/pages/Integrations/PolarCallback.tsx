@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { CallbackStatus } from './CallbackStatus';
@@ -13,12 +13,18 @@ const PolarCallback = () => {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('Processing Polar authorization...');
   const { mutateAsync: linkPolarAccount } = usePolarFlowMutation();
+  const processed = useRef(false);
 
   useEffect(() => {
+    // The state can be used once, so the callback runs once even if the page
+    // re-renders.
+    if (processed.current) return;
+    processed.current = true;
+
     const processCallback = async () => {
       const params = new URLSearchParams(location.search);
       const code = params.get('code');
-      const state = params.get('state'); // Polar returns the state we sent (userId)
+      const state = params.get('state'); // Polar returns the single-use state the server issued
 
       if (!code) {
         setMessage('Error: Missing Polar authorization code.');

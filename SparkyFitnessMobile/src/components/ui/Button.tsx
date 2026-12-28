@@ -51,7 +51,7 @@ const variantClasses: Record<
   { container: string; text: string; pressed: string }
 > = {
   primary: {
-    container: 'bg-accent-primary rounded-xl',
+    container: 'bg-accent-fill rounded-xl',
     text: 'text-white font-semibold',
     pressed: 'opacity-80',
   },

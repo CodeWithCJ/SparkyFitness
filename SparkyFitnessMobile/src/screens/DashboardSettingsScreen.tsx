@@ -1,12 +1,18 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+  NotSearchable,
+} from '../components/SettingsTarget';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import FeaturesOffNotice from '../components/FeaturesOffNotice';
 import { ReorderSwitchRow } from '../components/ReorderSwitchRow';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import StatusView from '../components/StatusView';
@@ -16,7 +22,9 @@ import {
   resetReorderDragPreview,
   useReorderRowGeometry,
 } from '../components/WorkoutReorderList';
+import { isShownByFeature } from '@workspace/shared';
 import {
+  DASHBOARD_CARD_FEATURES,
   DASHBOARD_CARD_SUBTITLES,
   DASHBOARD_CARD_TITLES,
   type DashboardCardKey,
@@ -28,6 +36,8 @@ import {
 } from '../hooks';
 import { nutrientDisplayPreferencesQueryKey } from '../hooks/queryKeys';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useDiscreetMode } from '../hooks/useDiscreetMode';
+import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import {
   updateNutrientDisplayPreference,
   type NutrientDisplayPreference,
@@ -37,7 +47,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { resolveDashboardCardOrder } from '../utils/dashboardCardPreferences';
 import { toggleNutrientVisibility } from '../utils/nutrientUtils';
-import { moveItem } from '../utils/reorderUtils';
+import { mergeSubsetOrder, moveItem } from '../utils/reorderUtils';
 
 type DashboardSettingsScreenProps = RootStackScreenProps<'DashboardSettings'>;
 
@@ -63,6 +73,8 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
+  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { discreetMode } = useDiscreetMode();
 
   const calorieRingCardVisible = useAppPreferencesStore(
     (s) => s.calorieRingCardVisible
@@ -101,6 +113,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   );
   const setCaffeineCardVisible = useAppPreferencesStore(
     (s) => s.setCaffeineCardVisible
+  );
+  const bloodAlcoholCardVisible = useAppPreferencesStore(
+    (s) => s.bloodAlcoholCardVisible
+  );
+  const setBloodAlcoholCardVisible = useAppPreferencesStore(
+    (s) => s.setBloodAlcoholCardVisible
   );
   const askSparkyVisible = useAppPreferencesStore((s) => s.askSparkyVisible);
   const setAskSparkyVisible = useAppPreferencesStore(
@@ -146,17 +164,35 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const setOralCareCardVisible = useAppPreferencesStore(
     (s) => s.setOralCareCardVisible
   );
+  const routinesCardVisible = useAppPreferencesStore(
+    (s) => s.routinesCardVisible
+  );
+  const setRoutinesCardVisible = useAppPreferencesStore(
+    (s) => s.setRoutinesCardVisible
+  );
   const labResultsCardVisible = useAppPreferencesStore(
     (s) => s.labResultsCardVisible
   );
   const setLabResultsCardVisible = useAppPreferencesStore(
     (s) => s.setLabResultsCardVisible
   );
+  const challengesCardVisible = useAppPreferencesStore(
+    (s) => s.challengesCardVisible
+  );
+  const setChallengesCardVisible = useAppPreferencesStore(
+    (s) => s.setChallengesCardVisible
+  );
   const trainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.trainingLoadCardVisible
   );
   const setTrainingLoadCardVisible = useAppPreferencesStore(
     (s) => s.setTrainingLoadCardVisible
+  );
+  const dailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.dailyScoresCardVisible
+  );
+  const setDailyScoresCardVisible = useAppPreferencesStore(
+    (s) => s.setDailyScoresCardVisible
   );
 
   const dashboardCardOrder = useAppPreferencesStore(
@@ -170,6 +206,16 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     () => resolveDashboardCardOrder(dashboardCardOrder),
     [dashboardCardOrder]
   );
+  // The cards of features turned off in Settings → Features are left out, as
+  // the Dashboard leaves them out; their place and switch are kept for when
+  // the feature comes back.
+  const visibleCards = useMemo(
+    () =>
+      orderedCards.filter((key) =>
+        isShownByFeature(DASHBOARD_CARD_FEATURES[key], isFeatureOn)
+      ),
+    [orderedCards, isFeatureOn]
+  );
 
   const cardVisibilityMap: Record<DashboardCardKey, boolean> = {
     calorieRing: calorieRingCardVisible,
@@ -178,6 +224,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     exercise: exerciseCardVisible,
     hydration: hydrationCardVisible,
     caffeine: caffeineCardVisible,
+    bloodAlcohol: bloodAlcoholCardVisible,
     fasting: fastingCardVisible,
     cycle: cycleCardVisible,
     medications: medicationsCardVisible,
@@ -187,8 +234,11 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     healthTrends: healthTrendsCardVisible,
     mindfulness: mindfulnessCardVisible,
     oralCare: oralCareCardVisible,
+    routines: routinesCardVisible,
     labResults: labResultsCardVisible,
+    challenges: challengesCardVisible,
     trainingLoad: trainingLoadCardVisible,
+    dailyScores: dailyScoresCardVisible,
   };
 
   const setCardVisibility = useCallback(
@@ -211,6 +261,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           break;
         case 'caffeine':
           setCaffeineCardVisible(isVisible);
+          break;
+        case 'bloodAlcohol':
+          setBloodAlcoholCardVisible(isVisible);
           break;
         case 'fasting':
           setFastingCardVisible(isVisible);
@@ -239,11 +292,20 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         case 'oralCare':
           setOralCareCardVisible(isVisible);
           break;
+        case 'routines':
+          setRoutinesCardVisible(isVisible);
+          break;
         case 'labResults':
           setLabResultsCardVisible(isVisible);
           break;
+        case 'challenges':
+          setChallengesCardVisible(isVisible);
+          break;
         case 'trainingLoad':
           setTrainingLoadCardVisible(isVisible);
+          break;
+        case 'dailyScores':
+          setDailyScoresCardVisible(isVisible);
           break;
       }
     },
@@ -254,6 +316,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setExerciseCardVisible,
       setHydrationCardVisible,
       setCaffeineCardVisible,
+      setBloodAlcoholCardVisible,
       setFastingCardVisible,
       setCycleCardVisible,
       setMedicationsCardVisible,
@@ -263,13 +326,16 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setHealthTrendsCardVisible,
       setMindfulnessCardVisible,
       setOralCareCardVisible,
+      setRoutinesCardVisible,
       setLabResultsCardVisible,
+      setChallengesCardVisible,
       setTrainingLoadCardVisible,
+      setDailyScoresCardVisible,
     ]
   );
 
   const { strides, offsets } = useReorderRowGeometry(
-    orderedCards.length,
+    visibleCards.length,
     DASHBOARD_CARD_ROW_HEIGHT
   );
 
@@ -292,11 +358,14 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const handleMove = useCallback(
     (fromIndex: number, toIndex: number) => {
       if (fromIndex === toIndex) return;
-      const newOrder = moveItem(orderedCards, fromIndex, toIndex);
+      const newOrder = mergeSubsetOrder(
+        orderedCards,
+        moveItem(visibleCards, fromIndex, toIndex)
+      );
       pendingDragResetRef.current = true;
       setDashboardCardOrder(newOrder);
     },
-    [orderedCards, setDashboardCardOrder]
+    [orderedCards, visibleCards, setDashboardCardOrder]
   );
 
   // Release the floating transform only once the reordered rows have rendered, so
@@ -305,7 +374,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     if (!pendingDragResetRef.current) return;
     pendingDragResetRef.current = false;
     resetReorderDragPreview(activeDragIndex, panY, committingTranslate);
-  }, [orderedCards, committingTranslate, activeDragIndex, panY]);
+  }, [visibleCards, committingTranslate, activeDragIndex, panY]);
 
   const queryClient = useQueryClient();
   const { isConnected } = useServerConnection();
@@ -419,22 +488,24 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     }
 
     return (
-      <SettingsRowGroup>
-        {customNutrients.map((cn) => (
-          <SettingsRow
-            key={cn.id}
-            title={cn.name}
-            subtitle={cn.unit}
-            rightAccessory={
-              <Switch
-                accessibilityLabel={cn.name}
-                value={base.includes(cn.name)}
-                onValueChange={(value) => handleToggle(cn.name, value)}
-              />
-            }
-          />
-        ))}
-      </SettingsRowGroup>
+      <NotSearchable reason="your own nutrients">
+        <SettingsRowGroup>
+          {customNutrients.map((cn) => (
+            <SettingsRow
+              key={cn.id}
+              title={cn.name}
+              subtitle={cn.unit}
+              rightAccessory={
+                <Switch
+                  accessibilityLabel={cn.name}
+                  value={base.includes(cn.name)}
+                  onValueChange={(value) => handleToggle(cn.name, value)}
+                />
+              }
+            />
+          ))}
+        </SettingsRowGroup>
+      </NotSearchable>
     );
   };
 
@@ -444,12 +515,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -466,59 +534,80 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           })}
         </Text>
 
-        <View className="bg-surface rounded-xl overflow-hidden shadow-sm mb-6">
-          {orderedCards.map((cardKey, index) => {
-            const title = DASHBOARD_CARD_TITLES[cardKey](t);
-            const subtitle = DASHBOARD_CARD_SUBTITLES[cardKey](t);
-            return (
-              <ReorderSwitchRow
-                key={cardKey}
-                testID={`dashboard-card-row-${cardKey}`}
-                dragHandleTestID={`dashboard-card-drag-handle-${cardKey}`}
-                switchTestID={`dashboard-card-switch-${cardKey}`}
-                index={index}
-                lastIndex={orderedCards.length - 1}
-                title={title}
-                subtitle={subtitle}
-                isEnabled={cardVisibilityMap[cardKey]}
-                onToggle={(enabled) => setCardVisibility(cardKey, enabled)}
-                onMove={handleMove}
-                onConfigure={
-                  cardKey === 'healthTrends'
-                    ? () => navigation.navigate('HealthTrendsSettings')
-                    : undefined
-                }
-                configureTestID={`dashboard-card-configure-${cardKey}`}
-                configureA11yLabel={t('dashboardSettings.configureCard', {
-                  defaultValue: 'Configure {{name}}',
-                  name: title,
-                })}
-                rowHeight={DASHBOARD_CARD_ROW_HEIGHT}
-                reorderA11yLabel={t('dashboardSettings.reorder', {
-                  defaultValue: 'Reorder {{name}}',
-                  name: title,
-                })}
-                reorderA11yHint={t('dashboardSettings.reorderHint', {
-                  defaultValue: 'Reorder this card on your Dashboard',
-                })}
-                activeDragIndex={activeDragIndex}
-                panY={panY}
-                committingTranslate={committingTranslate}
-                targetIndex={targetIndex}
-                strides={strides}
-              />
-            );
-          })}
-        </View>
+        <NotSearchable reason="the cards of the dashboard layout">
+          <View className="bg-surface rounded-xl overflow-hidden shadow-sm mb-6">
+            {visibleCards.map((cardKey, index) => {
+              // Discreet mode (assumed until the cycle settings load) never
+              // names cycle.
+              const title =
+                cardKey === 'cycle' && discreetMode
+                  ? t('dashboardSettings.wellness', {
+                      defaultValue: 'Wellness',
+                    })
+                  : DASHBOARD_CARD_TITLES[cardKey](t);
+              const subtitle = DASHBOARD_CARD_SUBTITLES[cardKey](t);
+              return (
+                <ReorderSwitchRow
+                  key={cardKey}
+                  testID={`dashboard-card-row-${cardKey}`}
+                  dragHandleTestID={`dashboard-card-drag-handle-${cardKey}`}
+                  switchTestID={`dashboard-card-switch-${cardKey}`}
+                  index={index}
+                  lastIndex={visibleCards.length - 1}
+                  title={title}
+                  subtitle={subtitle}
+                  isEnabled={cardVisibilityMap[cardKey]}
+                  onToggle={(enabled) => setCardVisibility(cardKey, enabled)}
+                  onMove={handleMove}
+                  onConfigure={
+                    cardKey === 'healthTrends'
+                      ? () => navigation.navigate('HealthTrendsSettings')
+                      : undefined
+                  }
+                  configureTestID={`dashboard-card-configure-${cardKey}`}
+                  configureA11yLabel={t('dashboardSettings.configureCard', {
+                    defaultValue: 'Configure {{name}}',
+                    name: title,
+                  })}
+                  rowHeight={DASHBOARD_CARD_ROW_HEIGHT}
+                  reorderA11yLabel={t('dashboardSettings.reorder', {
+                    defaultValue: 'Reorder {{name}}',
+                    name: title,
+                  })}
+                  reorderA11yHint={t('dashboardSettings.reorderHint', {
+                    defaultValue: 'Reorder this card on your Dashboard',
+                  })}
+                  activeDragIndex={activeDragIndex}
+                  panY={panY}
+                  committingTranslate={committingTranslate}
+                  targetIndex={targetIndex}
+                  strides={strides}
+                />
+              );
+            })}
+          </View>
+        </NotSearchable>
+        {visibleCards.length < orderedCards.length && (
+          <FeaturesOffNotice
+            className="-mt-3 mb-6"
+            onManage={
+              isConnected
+                ? () => navigation.navigate('FeatureSettings')
+                : undefined
+            }
+          />
+        )}
 
-        <Text className="text-base font-semibold text-text-primary mb-4">
-          {t('dashboardSettings.customNutrientDisplay', {
-            defaultValue: 'Custom Nutrient Display',
-          })}
-        </Text>
+        <SettingsTarget id="dashboardNutrients" spaced>
+          <Text className="text-base font-semibold text-text-primary mb-4">
+            {t('dashboardSettings.customNutrientDisplay', {
+              defaultValue: 'Custom Nutrient Display',
+            })}
+          </Text>
+        </SettingsTarget>
 
         {renderContent()}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

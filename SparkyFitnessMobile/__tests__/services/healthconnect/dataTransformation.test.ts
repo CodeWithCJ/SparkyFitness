@@ -277,9 +277,40 @@ describe('transformHealthRecords', () => {
       }) as TransformedRecord[];
 
       expect(result).toHaveLength(1);
+      expect(result[0].timestamp).toBe(records[0].time);
       expect(result[0].value).toBe(75.5);
       expect(result[0].date).toBe('2024-01-15');
       expect(result[0].type).toBe('weight');
+    });
+
+    test('skips records body write-back wrote, keeps other records from this app', () => {
+      setOwnPackageName('com.sparky');
+      const records = [
+        {
+          time: atLocalTime('2024-01-15', '12:00'),
+          weight: { inKilograms: 80 },
+          metadata: {
+            dataOrigin: 'com.sparky',
+            clientRecordId: 'sparky-body-weight-2024-01-15-1',
+          },
+        },
+        // The dev seed tool writes from this app too; still imported.
+        {
+          time: atLocalTime('2024-01-15', '08:00'),
+          weight: { inKilograms: 75.5 },
+          metadata: { dataOrigin: 'com.sparky', clientRecordId: 'seed-1' },
+        },
+      ];
+      try {
+        const result = transformHealthRecords(records, {
+          recordType: 'Weight',
+          unit: 'kg',
+          type: 'weight',
+        }) as TransformedRecord[];
+        expect(result.map((r) => r.value)).toEqual([75.5]);
+      } finally {
+        setOwnPackageName(null);
+      }
     });
 
     test('skips record when weight data is missing', () => {
@@ -720,7 +751,7 @@ describe('transformHealthRecords', () => {
           duration_in_seconds: 3600,
         },
         {
-          stage_type: 'light',
+          stage_type: 'asleep',
           start_time: '2024-01-15T23:00:00.000Z',
           end_time: '2024-01-16T00:00:00.000Z',
           duration_in_seconds: 3600,
@@ -732,12 +763,13 @@ describe('transformHealthRecords', () => {
           duration_in_seconds: 3600,
         },
       ]);
-      expect(result[0].light_sleep_seconds).toBe(3600); // SLEEPING → light
+      // SLEEPING is asleep, stage unspecified (#4126): time asleep, not light.
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(7200); // AWAKE + OUT_OF_BED
       expect(result[0].time_asleep_in_seconds).toBe(3600);
     });
 
-    test('falls back to full duration as light sleep when no stages present', () => {
+    test('counts the full duration as time asleep, not light, when no stages present', () => {
       const records = [
         {
           startTime: '2024-01-15T22:00:00Z',
@@ -751,7 +783,7 @@ describe('transformHealthRecords', () => {
       }) as AggregatedSleepSession[];
 
       expect(result[0].stage_events).toHaveLength(0);
-      expect(result[0].light_sleep_seconds).toBe(28800);
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].deep_sleep_seconds).toBe(0);
       expect(result[0].rem_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(0);
@@ -812,7 +844,7 @@ describe('transformHealthRecords', () => {
       }) as AggregatedSleepSession[];
 
       expect(result[0].stage_events).toHaveLength(0);
-      expect(result[0].light_sleep_seconds).toBe(28800);
+      expect(result[0].light_sleep_seconds).toBe(0);
       expect(result[0].deep_sleep_seconds).toBe(0);
       expect(result[0].rem_sleep_seconds).toBe(0);
       expect(result[0].awake_sleep_seconds).toBe(0);
@@ -1208,7 +1240,7 @@ describe('transformHealthRecords', () => {
       expect(result[0].distance).toBe(5);
     });
 
-    test('defaults distance to 0 when distance is missing', () => {
+    test('omits distance when distance is missing', () => {
       const records = [
         {
           startTime: '2024-01-15T08:00:00Z',
@@ -1223,10 +1255,11 @@ describe('transformHealthRecords', () => {
       }) as TransformedExerciseSession[];
 
       expect(result).toHaveLength(1);
-      expect(result[0].distance).toBe(0);
+      expect(result[0].distance).toBeUndefined();
+      expect('distance' in result[0]).toBe(false);
     });
 
-    test('defaults distance to 0 when distance.inMeters is null', () => {
+    test('omits distance when distance.inMeters is null', () => {
       const records = [
         {
           startTime: '2024-01-15T08:00:00Z',
@@ -1242,10 +1275,11 @@ describe('transformHealthRecords', () => {
       }) as TransformedExerciseSession[];
 
       expect(result).toHaveLength(1);
-      expect(result[0].distance).toBe(0);
+      expect(result[0].distance).toBeUndefined();
+      expect('distance' in result[0]).toBe(false);
     });
 
-    test('defaults distance to 0 when distance.inMeters is NaN', () => {
+    test('omits distance when distance.inMeters is NaN', () => {
       const records = [
         {
           startTime: '2024-01-15T08:00:00Z',
@@ -1261,7 +1295,8 @@ describe('transformHealthRecords', () => {
       }) as TransformedExerciseSession[];
 
       expect(result).toHaveLength(1);
-      expect(result[0].distance).toBe(0);
+      expect(result[0].distance).toBeUndefined();
+      expect('distance' in result[0]).toBe(false);
     });
 
     test('rounds caloriesBurned and distance to 2 decimal places', () => {
@@ -1394,6 +1429,38 @@ describe('transformHealthRecords', () => {
       expect(result[0].sets).toEqual([
         { set_number: 1, set_type: 'Working Set', duration_seconds: 91 },
       ]);
+    });
+
+    test('forwards incomplete_series onto the exercise payload and strips it from raw_data', () => {
+      const records = [
+        {
+          startTime: '2024-01-15T08:00:00Z',
+          endTime: '2024-01-15T09:00:00Z',
+          exerciseType: 8,
+          gps_points: [{ t: '2024-01-15T08:00:00Z', lat: 37.7, lon: -122.4 }],
+          hr_samples: [{ t: '2024-01-15T08:00:00Z', bpm: 138 }],
+          laps: [
+            {
+              lap_index: 1,
+              start_time: '2024-01-15T08:00:00Z',
+              end_time: '2024-01-15T09:00:00Z',
+            },
+          ],
+          incomplete_series: ['power', 'speed'],
+        },
+      ];
+      const result = transformHealthRecords(records, {
+        recordType: 'ExerciseSession',
+        unit: '',
+        type: 'exercise',
+      }) as TransformedExerciseSession[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].incomplete_series).toEqual(['speed', 'power']);
+      expect(result[0].gps_points).toHaveLength(1);
+      expect(result[0].hr_samples).toHaveLength(1);
+      expect(result[0].laps).toHaveLength(1);
+      expect(result[0].raw_data).not.toHaveProperty('incomplete_series');
     });
   });
 
@@ -1602,7 +1669,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2Max: 45.5 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1614,7 +1681,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2: 42.0 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1626,7 +1693,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', value: 40.0 }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1640,7 +1707,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1657,7 +1724,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1669,7 +1736,7 @@ describe('transformHealthRecords', () => {
       const records = [{ time: '2024-01-15T08:00:00Z', vo2Max: '45.5' }];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       }) as TransformedRecord[];
 
@@ -1684,7 +1751,7 @@ describe('transformHealthRecords', () => {
       ];
       const result = transformHealthRecords(records, {
         recordType: 'Vo2Max',
-        unit: 'ml/min/kg',
+        unit: 'ml/kg/min',
         type: 'vo2max',
       });
 
@@ -2290,6 +2357,47 @@ describe('transformHealthRecords', () => {
   });
 
   describe('timezone metadata', () => {
+    test.each([
+      ['Weight', { weight: { inKilograms: 80 } }],
+      ['Height', { height: { inMeters: 1.7 } }],
+      ['BodyFat', { percentage: 20 }],
+      ['BodyWaterMass', { mass: { inKilograms: 40 } }],
+      ['BoneMass', { mass: { inKilograms: 3 } }],
+      ['LeanBodyMass', { mass: { inKilograms: 60 } }],
+      ['BasalMetabolicRate', { basalMetabolicRate: 1600 }],
+    ] as const)(
+      'keeps the instant and original day of %s across midnight',
+      (recordType, fields) => {
+        const time = '2026-12-26T23:59:59.123Z';
+        const [record] = transformHealthRecords(
+          [{ ...fields, time, zoneOffset: { totalSeconds: 20700 } }],
+          { recordType, unit: 'test', type: recordType }
+        );
+        expect(record).toMatchObject({
+          timestamp: time,
+          date: '2026-12-27',
+          record_utc_offset_minutes: 345,
+        });
+      }
+    );
+
+    test('keeps each weight offset across a daylight saving transition, including zero', () => {
+      const records = [
+        { time: '2026-11-01T06:59:59Z', zoneOffset: { totalSeconds: -25200 } },
+        { time: '2026-11-01T10:00:00Z', zoneOffset: { totalSeconds: -28800 } },
+        { time: '2026-11-02T00:01:00Z', zoneOffset: { totalSeconds: 0 } },
+      ];
+      const result = transformHealthRecords(
+        records.map((record) => ({ ...record, weight: { inKilograms: 80 } })),
+        { recordType: 'Weight', unit: 'kg', type: 'weight' }
+      ) as TransformedRecord[];
+      expect(result.map((r) => [r.date, r.record_utc_offset_minutes])).toEqual([
+        ['2026-10-31', -420],
+        ['2026-11-01', -480],
+        ['2026-11-02', 0],
+      ]);
+    });
+
     test('value transformer includes record_utc_offset_minutes when startZoneOffset present', () => {
       const records = [
         {
@@ -2639,5 +2747,134 @@ describe('own-app exclusion (writeback feedback-loop guard)', () => {
       type: 'nutrition',
     }) as TransformedNutritionEntry[];
     expect(result).toHaveLength(1);
+  });
+});
+
+describe('Speed and Power standalone records', () => {
+  test('transforms native multi-sample Speed records with per-sample day bucketing and timezone offset', () => {
+    const records = [
+      {
+        startTime: '2024-01-15T23:55:00',
+        endTime: '2024-01-16T00:10:00',
+        startZoneOffset: { totalSeconds: 3600 },
+        samples: [
+          {
+            time: '2024-01-15T23:58:00',
+            speed: { inMetersPerSecond: 3.456 },
+          },
+          {
+            time: '2024-01-16T00:02:00',
+            speed: { inMetersPerSecond: 0 },
+          },
+          {
+            time: '2024-01-16T00:05:00',
+            speed: { inMetersPerSecond: Number.NaN },
+          },
+        ],
+      },
+    ];
+
+    const result = transformHealthRecords(records, {
+      recordType: 'Speed',
+      unit: 'm/s',
+      type: 'speed',
+    }) as TransformedRecord[];
+
+    expect(result).toEqual([
+      {
+        value: 3.46,
+        type: 'speed',
+        date: '2024-01-15',
+        unit: 'm/s',
+        source: 'Health Connect',
+        timestamp: '2024-01-15T23:58:00',
+        record_utc_offset_minutes: 60,
+      },
+      {
+        value: 0,
+        type: 'speed',
+        date: '2024-01-16',
+        unit: 'm/s',
+        source: 'Health Connect',
+        timestamp: '2024-01-16T00:02:00',
+        record_utc_offset_minutes: 60,
+      },
+    ]);
+  });
+
+  test('transforms native multi-sample Power records and skips empty samples arrays', () => {
+    const t1 = atLocalTime('2024-01-15', '10:00');
+    const t2 = atLocalTime('2024-01-15', '10:01');
+    const records = [
+      {
+        startTime: t1,
+        endTime: t2,
+        samples: [
+          { time: t1, power: { inWatts: 215.789 } },
+          { time: t2, power: { inWatts: 240 } },
+        ],
+      },
+      {
+        startTime: t1,
+        endTime: t2,
+        samples: [],
+      },
+    ];
+
+    const result = transformHealthRecords(records, {
+      recordType: 'Power',
+      unit: 'watts',
+      type: 'power',
+    }) as TransformedRecord[];
+
+    expect(result).toEqual([
+      {
+        value: 215.79,
+        type: 'power',
+        date: '2024-01-15',
+        unit: 'watts',
+        source: 'Health Connect',
+        timestamp: t1,
+      },
+      {
+        value: 240,
+        type: 'power',
+        date: '2024-01-15',
+        unit: 'watts',
+        source: 'Health Connect',
+        timestamp: t2,
+      },
+    ]);
+  });
+
+  test('preserves backward compatibility for flat Speed and Power fixtures', () => {
+    const startTime = atLocalTime('2024-01-15', '08:00');
+    const speedResult = transformHealthRecords(
+      [{ startTime, speed: { inMetersPerSecond: 4.125 } }],
+      { recordType: 'Speed', unit: 'm/s', type: 'speed' }
+    ) as TransformedRecord[];
+    const powerResult = transformHealthRecords(
+      [{ startTime, power: { inWatts: 185.4 } }],
+      { recordType: 'Power', unit: 'watts', type: 'power' }
+    ) as TransformedRecord[];
+
+    expect(speedResult).toEqual([
+      {
+        value: 4.13,
+        type: 'speed',
+        date: '2024-01-15',
+        unit: 'm/s',
+        source: 'Health Connect',
+      },
+    ]);
+    expect(powerResult).toEqual([
+      {
+        value: 185.4,
+        type: 'power',
+        date: '2024-01-15',
+        unit: 'watts',
+        source: 'Health Connect',
+      },
+    ]);
   });
 });

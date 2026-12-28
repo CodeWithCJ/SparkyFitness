@@ -1,27 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { TFunction } from 'i18next';
 import {
   Pressable,
   ScrollView,
   Text,
-  TextInput,
   View,
-  type NativeSyntheticEvent,
-  type TextInputSelectionChangeEventData,
+  type TextInputSelectionChangeEvent,
+  type TextInputInstance,
 } from 'react-native';
 import {
   NOTES_MAX_LENGTH,
-  NOTE_TOOLBAR_ACTIONS,
   applyToolbarAction,
   noteImageName,
   noteImageSnippet,
-  type NoteToolbarActionId,
   type ToolbarAction,
 } from '@workspace/shared';
 
 import FormInput from './FormInput';
 import Icon from './Icon';
+import MarkdownToolbar from './MarkdownToolbar';
 import SafeImage from './SafeImage';
 import { NoteMarkdown } from './NoteMarkdown';
 import { useFoodImageSourceContext } from './FoodImageSourceProvider';
@@ -40,117 +37,6 @@ interface MarkdownNotesFieldProps {
    */
   images?: readonly string[];
 }
-
-/**
- * Toolbar buttons, in display order.
- *
- * Labelled with text glyphs rather than icons: the shared `Icon` map has no
- * bold/italic/heading entries, and inventing SF Symbol names without verifying
- * them on-device risks silent blanks. `B`/`I`/`H2` read unambiguously in a
- * markdown toolbar anyway.
- */
-const BUTTONS: {
-  id: NoteToolbarActionId;
-  glyph: string;
-  /**
-   * Takes `t` and calls it with a literal key: the i18n audit requires every
-   * key to be statically analyzable, so `t(button.labelKey)` is rejected.
-   */
-  label: (t: TFunction) => string;
-  style?: 'bold' | 'italic' | 'strike';
-}[] = [
-  {
-    id: 'bold',
-    glyph: 'B',
-    label: (t) =>
-      t('notes.toolbar.bold', {
-        defaultValue: 'Bold',
-      }),
-    style: 'bold',
-  },
-  {
-    id: 'italic',
-    glyph: 'I',
-    label: (t) =>
-      t('notes.toolbar.italic', {
-        defaultValue: 'Italic',
-      }),
-    style: 'italic',
-  },
-  {
-    id: 'strikethrough',
-    glyph: 'S',
-    label: (t) =>
-      t('notes.toolbar.strikethrough', {
-        defaultValue: 'Strikethrough',
-      }),
-    style: 'strike',
-  },
-  {
-    id: 'heading',
-    glyph: 'H',
-    label: (t) =>
-      t('notes.toolbar.heading', {
-        defaultValue: 'Heading',
-      }),
-  },
-  {
-    id: 'bulletList',
-    glyph: '•',
-    label: (t) =>
-      t('notes.toolbar.bulletList', {
-        defaultValue: 'Bulleted list',
-      }),
-  },
-  {
-    id: 'numberedList',
-    glyph: '1.',
-    label: (t) =>
-      t('notes.toolbar.numberedList', {
-        defaultValue: 'Numbered list',
-      }),
-  },
-  {
-    id: 'taskList',
-    glyph: '☐',
-    label: (t) =>
-      t('notes.toolbar.taskList', {
-        defaultValue: 'Checklist (display only)',
-      }),
-  },
-  {
-    id: 'quote',
-    glyph: '❝',
-    label: (t) =>
-      t('notes.toolbar.quote', {
-        defaultValue: 'Quote',
-      }),
-  },
-  {
-    id: 'code',
-    glyph: '</>',
-    label: (t) =>
-      t('notes.toolbar.code', {
-        defaultValue: 'Code',
-      }),
-  },
-  {
-    id: 'link',
-    glyph: '🔗',
-    label: (t) =>
-      t('notes.toolbar.link', {
-        defaultValue: 'Link',
-      }),
-  },
-  {
-    id: 'table',
-    glyph: '▦',
-    label: (t) =>
-      t('notes.toolbar.table', {
-        defaultValue: 'Table',
-      }),
-  },
-];
 
 /**
  * A labeled markdown notes field with a formatting toolbar and Write/Preview
@@ -196,7 +82,7 @@ function MarkdownNotesField({
     setDraft(seeded);
   }
 
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const selectionRef = useRef({ start: seeded.length, end: seeded.length });
   // Applied for one render after a toolbar insert, then released. Holding a
   // controlled `selection` permanently fights the platform on Android and makes
@@ -237,9 +123,7 @@ function MarkdownNotesField({
     setPreview((current) => !current);
   };
 
-  const onSelectionChange = (
-    event: NativeSyntheticEvent<TextInputSelectionChangeEventData>
-  ) => {
+  const onSelectionChange = (event: TextInputSelectionChangeEvent) => {
     selectionRef.current = event.nativeEvent.selection;
     // The platform has caught up with a programmatic move; stop forcing it.
     if (pendingSelection) setPendingSelection(null);
@@ -312,35 +196,7 @@ function MarkdownNotesField({
         </View>
       ) : (
         <>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="always"
-            className="mb-1.5"
-            contentContainerStyle={{ gap: 4, paddingVertical: 2 }}
-          >
-            {BUTTONS.map((button) => (
-              <Pressable
-                key={button.id}
-                onPress={() => runAction(NOTE_TOOLBAR_ACTIONS[button.id])}
-                accessibilityRole="button"
-                accessibilityLabel={button.label(t)}
-                className="min-w-[36px] h-9 px-2 rounded-lg bg-raised border border-border-subtle items-center justify-center"
-              >
-                <Text
-                  className="text-sm text-text-primary"
-                  style={{
-                    fontWeight: button.style === 'bold' ? '700' : '500',
-                    fontStyle: button.style === 'italic' ? 'italic' : 'normal',
-                    textDecorationLine:
-                      button.style === 'strike' ? 'line-through' : 'none',
-                  }}
-                >
-                  {button.glyph}
-                </Text>
-              </Pressable>
-            ))}
-
+          <MarkdownToolbar onAction={runAction}>
             {photos.length > 0 ? (
               <Pressable
                 onPress={() => setShowImages((current) => !current)}
@@ -353,7 +209,7 @@ function MarkdownNotesField({
                 <Icon name="photo-library" size={16} />
               </Pressable>
             ) : null}
-          </ScrollView>
+          </MarkdownToolbar>
 
           {showImages && photos.length > 0 ? (
             <ScrollView

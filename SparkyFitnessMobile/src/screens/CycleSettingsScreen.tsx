@@ -1,6 +1,11 @@
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+  NotSearchable,
+} from '../components/SettingsTarget';
 import React, { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, ScrollView, Alert } from 'react-native';
+import { View, Alert, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import * as Sharing from 'expo-sharing';
@@ -10,6 +15,7 @@ import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import StatusView from '../components/StatusView';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useCycleSettings } from '../hooks/useCycleSettings';
+import { useCycleSwitch } from '../hooks/useMobileFeatures';
 import { useDiscreetMode } from '../hooks/useDiscreetMode';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { addLog } from '../services/LogService';
@@ -18,6 +24,7 @@ import type { RootStackScreenProps } from '../types/navigation';
 import BottomSheetPicker from '../components/BottomSheetPicker';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import Switch from '../components/ui/Switch';
+import Button from '../components/ui/Button';
 import { CYCLE_SETTING_LIMITS } from '../utils/cycleDisplayUtils';
 
 import {
@@ -38,7 +45,14 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const usesNativeHeader = useNativeIOSHeadersActive();
 
-  const { settings, isLoading, updateSettings } = useCycleSettings();
+  const { settings, updateSettings } = useCycleSettings();
+  // Cycle is turned on or off only in Settings → Features; this screen shows
+  // its state and, once it is on and set up, its details.
+  const cycle = useCycleSwitch();
+  // The details, Export and Reset only once cycle is on and set up: none of
+  // them may create a settings row (a write without `enabled` turns cycle on).
+  const showDetails =
+    cycle.state === 'ready' && cycle.on && !!settings?.onboarded_at;
 
   const modeOptions = [
     {
@@ -148,16 +162,6 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
     },
   ];
 
-  const handleToggleEnabled = useCallback(
-    (value: boolean) => {
-      updateSettings({
-        enabled: value,
-        mark_onboarded: value ? true : undefined,
-      });
-    },
-    [updateSettings]
-  );
-
   const handleModeChange = useCallback(
     (value: string) => {
       updateSettings({ mode: value as CycleMode });
@@ -228,13 +232,18 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
           text: t('cycleSettings.reset.action', { defaultValue: 'Reset' }),
           style: 'destructive',
           onPress: () => {
-            updateSettings({ reset_onboarding: true });
-            Toast.show({
-              type: 'success',
-              text1: t('cycleSettings.reset.success', {
-                defaultValue: 'Onboarding reset completed.',
-              }),
-            });
+            updateSettings(
+              { reset_onboarding: true },
+              {
+                onSuccess: () =>
+                  Toast.show({
+                    type: 'success',
+                    text1: t('cycleSettings.reset.success', {
+                      defaultValue: 'Onboarding reset completed.',
+                    }),
+                  }),
+              }
+            );
           },
         },
       ]
@@ -319,17 +328,10 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  if (isLoading || !settings) {
-    return <StatusView loading className="bg-background" />;
-  }
-
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingTop: 16,
@@ -339,62 +341,102 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
           usesNativeHeader ? 'automatic' : 'never'
         }
       >
-        <SettingsRowGroup>
-          <SettingsRow
-            title={t('cycleSettings.enable.title', {
-              defaultValue: 'Enable Cycle & Pregnancy Tracking',
-            })}
-            subtitle={t('cycleSettings.enable.subtitle', {
-              defaultValue: 'Turn on logging, predictions, and history',
-            })}
-            rightAccessory={
-              <Switch
-                value={settings.enabled}
-                onValueChange={handleToggleEnabled}
+        {cycle.state === 'loading' && <StatusView inline loading />}
+        {cycle.state === 'loadFailed' && (
+          <View className="gap-4">
+            <Text className="text-text-secondary">
+              {t('cycleSettings.loadFailed', {
+                defaultValue: 'Could not load these settings.',
+              })}
+            </Text>
+            <Button variant="secondary" onPress={cycle.reload}>
+              {t('common.retry', { defaultValue: 'Retry' })}
+            </Button>
+          </View>
+        )}
+        {cycle.state === 'ready' && (
+          <SettingsRowGroup>
+            <NotSearchable reason="turning the feature on is listed under Features">
+              <SettingsRow
+                title={
+                  cycle.on
+                    ? t('cycleSettings.feature.on', {
+                        defaultValue: 'Turned on',
+                      })
+                    : t('cycleSettings.feature.off', {
+                        defaultValue: 'Turned off',
+                      })
+                }
+                subtitle={t('cycleSettings.feature.hint', {
+                  defaultValue: 'Turn it on or off in Settings → Features.',
+                })}
+                subtitleNumberOfLines={0}
+                onPress={() => navigation.navigate('FeatureSettings')}
+                testID="cycle-settings-open-features"
               />
-            }
-          />
-        </SettingsRowGroup>
+            </NotSearchable>
+            {cycle.needsSetup && (
+              <NotSearchable reason="turning the feature on is listed under Features">
+                <SettingsRow
+                  title={t('cycleSettings.setup.action', {
+                    defaultValue: 'Set up',
+                  })}
+                  subtitle={t('cycleSettings.setup.hint', {
+                    defaultValue:
+                      'Answer a few questions to finish setting it up.',
+                  })}
+                  subtitleNumberOfLines={0}
+                  onPress={cycle.openSetup}
+                  testID="cycle-settings-setup"
+                />
+              </NotSearchable>
+            )}
+          </SettingsRowGroup>
+        )}
 
-        {settings.enabled && (
+        {showDetails && settings && (
           <>
             <SettingsRowGroup
               title={t('cycleSettings.groups.features', {
                 defaultValue: 'Feature Configuration',
               })}
             >
-              <SettingsRow
-                title={t('cycleSettings.fields.trackingMode', {
-                  defaultValue: 'Tracking Mode',
-                })}
-                rightAccessory={
-                  <BottomSheetPicker
-                    value={settings.mode}
-                    options={modeOptions}
-                    onSelect={handleModeChange}
-                    title={t('cycleSettings.pickers.mode', {
-                      defaultValue: 'Select Mode',
-                    })}
-                    containerStyle={{ flex: 1, maxWidth: 200 }}
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.birthControl', {
-                  defaultValue: 'Birth Control Method',
-                })}
-                rightAccessory={
-                  <BottomSheetPicker
-                    value={settings.birth_control_method}
-                    options={bcOptions}
-                    onSelect={handleBcChange}
-                    title={t('cycleSettings.pickers.method', {
-                      defaultValue: 'Select Method',
-                    })}
-                    containerStyle={{ flex: 1, maxWidth: 200 }}
-                  />
-                }
-              />
+              <SettingsTarget id="trackingMode">
+                <SettingsRow
+                  title={t('cycleSettings.fields.trackingMode', {
+                    defaultValue: 'Tracking Mode',
+                  })}
+                  rightAccessory={
+                    <BottomSheetPicker
+                      value={settings.mode}
+                      options={modeOptions}
+                      onSelect={handleModeChange}
+                      title={t('cycleSettings.pickers.mode', {
+                        defaultValue: 'Select Mode',
+                      })}
+                      containerStyle={{ flex: 1, maxWidth: 200 }}
+                    />
+                  }
+                />
+              </SettingsTarget>
+              <SettingsTarget id="birthControl">
+                <SettingsRow
+                  title={t('cycleSettings.fields.birthControl', {
+                    defaultValue: 'Birth Control Method',
+                  })}
+                  rightAccessory={
+                    <BottomSheetPicker
+                      value={settings.birth_control_method}
+                      options={bcOptions}
+                      onSelect={handleBcChange}
+                      title={t('cycleSettings.pickers.method', {
+                        defaultValue: 'Select Method',
+                      })}
+                      containerStyle={{ flex: 1, maxWidth: 200 }}
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
 
             <SettingsRowGroup
@@ -402,136 +444,153 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
                 defaultValue: 'Cycle Calculations Overrides',
               })}
             >
-              <SettingsRow
-                title={t('cycleSettings.fields.averageCycleLength', {
-                  defaultValue: 'Average Cycle Length',
-                })}
-                subtitle={
-                  settings.avg_cycle_length_override
-                    ? t('cycleSettings.values.custom', {
-                        defaultValue: 'Custom override',
-                      })
-                    : t('cycleSettings.values.defaultHistory', {
-                        defaultValue: 'Default/History',
-                      })
-                }
-                rightAccessory={
-                  <StepperInput
-                    {...cycleLengthProps}
-                    keyboardType="number-pad"
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.averagePeriodLength', {
-                  defaultValue: 'Average Period Length',
-                })}
-                subtitle={
-                  settings.avg_period_length_override
-                    ? t('cycleSettings.values.custom', {
-                        defaultValue: 'Custom override',
-                      })
-                    : t('cycleSettings.values.defaultHistory', {
-                        defaultValue: 'Default/History',
-                      })
-                }
-                rightAccessory={
-                  <StepperInput
-                    {...periodLengthProps}
-                    keyboardType="number-pad"
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.lutealLength', {
-                  defaultValue: 'Luteal Phase Length',
-                })}
-                subtitle={t('cycleSettings.values.lutealSubtitle', {
-                  defaultValue: 'Days post-ovulation (default 14)',
-                })}
-                rightAccessory={
-                  <StepperInput
-                    {...lutealLengthProps}
-                    keyboardType="number-pad"
-                  />
-                }
-              />
-            </SettingsRowGroup>
-
-            <SettingsRowGroup
-              title={t('cycleSettings.groups.conditions', {
-                defaultValue: 'Conditions',
-              })}
-              subtitle={t('cycleSettings.groups.conditionsSubtitle', {
-                defaultValue:
-                  'Select applicable conditions to personalize your tracking.',
-              })}
-            >
-              {CYCLE_CONDITIONS.map((cond) => (
+              <SettingsTarget id="cycleLength">
                 <SettingsRow
-                  key={cond.value}
-                  title={getConditionLabel(cond.value, cond.displayName)}
+                  title={t('cycleSettings.fields.averageCycleLength', {
+                    defaultValue: 'Average Cycle Length',
+                  })}
+                  subtitle={
+                    settings.avg_cycle_length_override
+                      ? t('cycleSettings.values.custom', {
+                          defaultValue: 'Custom override',
+                        })
+                      : t('cycleSettings.values.defaultHistory', {
+                          defaultValue: 'Default/History',
+                        })
+                  }
                   rightAccessory={
-                    <Switch
-                      value={settings.conditions?.includes(cond.value) || false}
-                      onValueChange={(val) =>
-                        handleToggleCondition(cond.value, val)
-                      }
+                    <StepperInput
+                      {...cycleLengthProps}
+                      keyboardType="number-pad"
                     />
                   }
                 />
-              ))}
+              </SettingsTarget>
+              <SettingsTarget id="periodLength">
+                <SettingsRow
+                  title={t('cycleSettings.fields.averagePeriodLength', {
+                    defaultValue: 'Average Period Length',
+                  })}
+                  subtitle={
+                    settings.avg_period_length_override
+                      ? t('cycleSettings.values.custom', {
+                          defaultValue: 'Custom override',
+                        })
+                      : t('cycleSettings.values.defaultHistory', {
+                          defaultValue: 'Default/History',
+                        })
+                  }
+                  rightAccessory={
+                    <StepperInput
+                      {...periodLengthProps}
+                      keyboardType="number-pad"
+                    />
+                  }
+                />
+              </SettingsTarget>
+              <SettingsTarget id="lutealLength">
+                <SettingsRow
+                  title={t('cycleSettings.fields.lutealLength', {
+                    defaultValue: 'Luteal Phase Length',
+                  })}
+                  subtitle={t('cycleSettings.values.lutealSubtitle', {
+                    defaultValue: 'Days post-ovulation (default 14)',
+                  })}
+                  rightAccessory={
+                    <StepperInput
+                      {...lutealLengthProps}
+                      keyboardType="number-pad"
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
+
+            <SettingsTarget id="cycleConditions">
+              <SettingsRowGroup
+                title={t('cycleSettings.groups.conditions', {
+                  defaultValue: 'Conditions',
+                })}
+                subtitle={t('cycleSettings.groups.conditionsSubtitle', {
+                  defaultValue:
+                    'Select applicable conditions to personalize your tracking.',
+                })}
+              >
+                {CYCLE_CONDITIONS.map((cond) => (
+                  <SettingsRow
+                    key={cond.value}
+                    title={getConditionLabel(cond.value, cond.displayName)}
+                    rightAccessory={
+                      <Switch
+                        value={
+                          settings.conditions?.includes(cond.value) || false
+                        }
+                        onValueChange={(val) =>
+                          handleToggleCondition(cond.value, val)
+                        }
+                      />
+                    }
+                  />
+                ))}
+              </SettingsRowGroup>
+            </SettingsTarget>
 
             <SettingsRowGroup
               title={t('cycleSettings.groups.display', {
                 defaultValue: 'Display Options',
               })}
             >
-              <SettingsRow
-                title={t('cycleSettings.fields.showFertileWindow', {
-                  defaultValue: 'Show Fertile Window',
-                })}
-                subtitle={t('cycleSettings.values.fertileSubtitle', {
-                  defaultValue: 'Highlight fertile days on calendar',
-                })}
-                rightAccessory={
-                  <Switch
-                    value={settings.show_fertile_window}
-                    onValueChange={handleToggleFertileWindow}
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.discreetMode', {
-                  defaultValue: 'Discreet Mode',
-                })}
-                subtitle={t('cycleSettings.values.discreetSubtitle', {
-                  defaultValue: 'Hides \"Cycle\" or \"Pregnancy\" labels in UI',
-                })}
-                rightAccessory={
-                  <Switch
-                    value={settings.discreet_mode}
-                    onValueChange={handleToggleDiscreetMode}
-                  />
-                }
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.terminology', {
-                  defaultValue: 'Terminology',
-                })}
-                rightAccessory={
-                  <BottomSheetPicker
-                    value={settings.terminology}
-                    options={terminologyOptions}
-                    onSelect={handleTerminologyChange}
-                    title={t('cycleSettings.pickers.terminology', {
-                      defaultValue: 'Select Terminology',
-                    })}
-                    containerStyle={{ flex: 1, maxWidth: 200 }}
-                  />
-                }
-              />
+              <SettingsTarget id="fertileWindow">
+                <SettingsRow
+                  title={t('cycleSettings.fields.showFertileWindow', {
+                    defaultValue: 'Show Fertile Window',
+                  })}
+                  subtitle={t('cycleSettings.values.fertileSubtitle', {
+                    defaultValue: 'Highlight fertile days on calendar',
+                  })}
+                  rightAccessory={
+                    <Switch
+                      value={settings.show_fertile_window}
+                      onValueChange={handleToggleFertileWindow}
+                    />
+                  }
+                />
+              </SettingsTarget>
+              <SettingsTarget id="discreetMode">
+                <SettingsRow
+                  title={t('cycleSettings.fields.discreetMode', {
+                    defaultValue: 'Discreet Mode',
+                  })}
+                  subtitle={t('cycleSettings.values.discreetSubtitle', {
+                    defaultValue:
+                      'Hides \"Cycle\" or \"Pregnancy\" labels in UI',
+                  })}
+                  rightAccessory={
+                    <Switch
+                      value={settings.discreet_mode}
+                      onValueChange={handleToggleDiscreetMode}
+                    />
+                  }
+                />
+              </SettingsTarget>
+              <SettingsTarget id="cycleTerminology">
+                <SettingsRow
+                  title={t('cycleSettings.fields.terminology', {
+                    defaultValue: 'Terminology',
+                  })}
+                  rightAccessory={
+                    <BottomSheetPicker
+                      value={settings.terminology}
+                      options={terminologyOptions}
+                      onSelect={handleTerminologyChange}
+                      title={t('cycleSettings.pickers.terminology', {
+                        defaultValue: 'Select Terminology',
+                      })}
+                      containerStyle={{ flex: 1, maxWidth: 200 }}
+                    />
+                  }
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
 
             <SettingsRowGroup
@@ -539,28 +598,32 @@ const CycleSettingsScreen: React.FC<CycleSettingsScreenProps> = ({
                 defaultValue: 'Actions',
               })}
             >
-              <SettingsRow
-                title={t('cycleSettings.fields.export', {
-                  defaultValue: 'Export Cycle & Pregnancy Data',
-                })}
-                subtitle={t('cycleSettings.values.exportSubtitle', {
-                  defaultValue: 'Download JSON data export',
-                })}
-                onPress={handleExportData}
-              />
-              <SettingsRow
-                title={t('cycleSettings.fields.reset', {
-                  defaultValue: 'Reset Onboarding Wizard',
-                })}
-                subtitle={t('cycleSettings.values.resetSubtitle', {
-                  defaultValue: 'Restart setup walkthrough',
-                })}
-                onPress={handleResetOnboarding}
-              />
+              <SettingsTarget id="cycleExport">
+                <SettingsRow
+                  title={t('cycleSettings.fields.export', {
+                    defaultValue: 'Export Cycle & Pregnancy Data',
+                  })}
+                  subtitle={t('cycleSettings.values.exportSubtitle', {
+                    defaultValue: 'Download JSON data export',
+                  })}
+                  onPress={handleExportData}
+                />
+              </SettingsTarget>
+              <SettingsTarget id="cycleReset">
+                <SettingsRow
+                  title={t('cycleSettings.fields.reset', {
+                    defaultValue: 'Reset Onboarding Wizard',
+                  })}
+                  subtitle={t('cycleSettings.values.resetSubtitle', {
+                    defaultValue: 'Restart setup walkthrough',
+                  })}
+                  onPress={handleResetOnboarding}
+                />
+              </SettingsTarget>
             </SettingsRowGroup>
           </>
         )}
-      </ScrollView>
+      </SettingsTargetScrollView>
     </View>
   );
 };

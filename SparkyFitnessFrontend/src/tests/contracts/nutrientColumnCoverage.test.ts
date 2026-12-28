@@ -31,7 +31,12 @@ import path from 'path';
  */
 
 const SRC_ROOT = path.join(process.cwd(), 'src');
-const TRACKED_COLUMNS = ['caffeine_mg', 'water_ml', 'alcohol_g'] as const;
+const TRACKED_COLUMNS = [
+  'caffeine_mg',
+  'water_ml',
+  'alcohol_g',
+  'added_sugars',
+] as const;
 const ANCHOR = 'iron';
 
 interface Omission {
@@ -42,6 +47,12 @@ interface Omission {
 }
 
 const DELIBERATE_OMISSIONS: Omission[] = [
+  {
+    file: /^pages\/Reports\/CustomReports\/customReportLabels\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'The custom report picker lists a curated set of food nutrients as metrics; caffeine and alcohol are Compare metrics and water has its own entry.',
+  },
   {
     file: /^api\/Foods\/nutrionix\.ts$/,
     columns: TRACKED_COLUMNS,
@@ -58,6 +69,24 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     columns: ['water_ml'],
     reason:
       'user_goals has no water_ml column — water_goal_ml is the one water goal (NON_GOAL_NUTRIENT_KEYS).',
+  },
+  {
+    file: /^constants\/goals\.ts$/,
+    columns: ['added_sugars'],
+    reason:
+      'DEFAULT_GOALS deliberately has no added-sugars target: there is no one-size default, so the goal stays unset until the person picks one.',
+  },
+  {
+    file: /^utils\/foodForm\.ts$/,
+    columns: ['added_sugars'],
+    reason:
+      'The anchor over-counts the `=== 0 ? undefined` pattern the other nutrients use; added_sugars is NULL-able (blank = unknown) and a typed 0 is a real value, so it is never normalised away.',
+  },
+  {
+    file: /^utils\/nutritionLabelScan\.ts$/,
+    columns: ['added_sugars'],
+    reason:
+      'The label-scan response contract (NutritionLabelScan.api.zod.ts) does not carry added sugars, so there is nothing to map.',
   },
   {
     file: /^components\/Onboarding\/NutrientGoals\.tsx$/,
@@ -105,6 +134,12 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     columns: TRACKED_COLUMNS,
     reason:
       'CSV import column contract — widening it changes the file format users already have, so it is a deliberate, separate change.',
+  },
+  {
+    file: /^components\/CsvImport\/csvFieldDescriptions\.ts$/,
+    columns: TRACKED_COLUMNS,
+    reason:
+      'Describes the CSV import columns, which deliberately exclude these (same contract as the CSV importers above).',
   },
   {
     file: /^constants\/standardNutrientAliases\.ts$/,

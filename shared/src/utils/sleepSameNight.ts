@@ -44,16 +44,14 @@ function compareDetail(a: SleepDetail, b: SleepDetail): number {
 }
 
 /**
- * The records to count: of each day's records that are one sleep (also
- * through a chain), the most detailed one that covers most of it, ties going
- * to the earlier start and then to the earlier record. Sleeps that only touch
- * stay separate. Records keep their order.
+ * Each day's records grouped into sleeps: records that are one sleep, also
+ * through a chain, share a group. Sleeps that only touch stay separate.
  */
-export function keepMostDetailedSleep<T>(
+function groupSameSleep<T>(
   items: readonly T[],
   place: (item: T) => SleepPlacement
-): T[] {
-  const placed = items.map((item, index) => ({ index, ...place(item) }));
+) {
+  const placed = items.map((item, index) => ({ item, index, ...place(item) }));
   const byDay = new Map<string, typeof placed>();
   for (const p of placed) {
     const day = byDay.get(p.day);
@@ -61,7 +59,7 @@ export function keepMostDetailedSleep<T>(
     else byDay.set(p.day, [p]);
   }
 
-  const kept = new Set<number>();
+  const groups: (typeof placed)[] = [];
   for (const day of byDay.values()) {
     day.sort((a, b) => a.start - b.start || a.index - b.index);
     let sleep: typeof placed = [];
@@ -78,14 +76,29 @@ export function keepMostDetailedSleep<T>(
         sleep.push(p);
         sleepEnd = Math.max(sleepEnd, p.end);
       } else {
-        if (sleep.length > 0) kept.add(mostDetailed(sleep).index);
+        if (sleep.length > 0) groups.push(sleep);
         sleep = [p];
         sleepStart = p.start;
         sleepEnd = p.end;
       }
     }
-    if (sleep.length > 0) kept.add(mostDetailed(sleep).index);
+    if (sleep.length > 0) groups.push(sleep);
   }
+  return groups;
+}
+
+/**
+ * The records to count: of each day's records that are one sleep, the most
+ * detailed one that covers most of it, ties going to the earlier start and
+ * then to the earlier record. Records keep their order.
+ */
+export function keepMostDetailedSleep<T>(
+  items: readonly T[],
+  place: (item: T) => SleepPlacement
+): T[] {
+  const kept = new Set(
+    groupSameSleep(items, place).map((sleep) => mostDetailed(sleep).index)
+  );
   return items.filter((_, index) => kept.has(index));
 }
 
@@ -104,7 +117,27 @@ function mostDetailed<P extends SleepPlacement>(sleep: P[]): P {
   );
 }
 
+// `asleep` (asleep, stage unspecified, #4126) is left out on purpose: a night
+// a source did not stage is never more detailed than one it staged.
 const STAGE_KINDS = ['deep', 'light', 'rem', 'awake'] as const;
+
+/**
+ * Whether a night's summary columns hold measured stages. A night a source did
+ * not stage (`asleep`, #4126) has 0 deep, light and REM: those mean "not
+ * measured", not "none", so averages and charts leave them out.
+ */
+export function hasMeasuredSleepStages(night: {
+  deep_sleep_seconds?: number | string | null;
+  light_sleep_seconds?: number | string | null;
+  rem_sleep_seconds?: number | string | null;
+}): boolean {
+  return (
+    Number(night.deep_sleep_seconds ?? 0) +
+      Number(night.light_sleep_seconds ?? 0) +
+      Number(night.rem_sleep_seconds ?? 0) >
+    0
+  );
+}
 
 /** The fields of a `sleep_entries` row the rule reads, as the server and the web app hold it. */
 export interface SameNightSleepEntry {
@@ -161,12 +194,35 @@ export function sleepEntryDetail(entry: SameNightSleepEntry): SleepDetail {
 export function keepMostDetailedSleepEntries<
   A extends readonly SameNightSleepEntry[],
 >(entries: A): A[number][] {
-  return keepMostDetailedSleep(entries, (entry) => ({
+  return keepMostDetailedSleep(entries, placeSleepEntry);
+}
+
+/** Where a stored record sits and what it tells. */
+function placeSleepEntry(entry: SameNightSleepEntry): SleepPlacement {
+  return {
     day: entry.entry_date.slice(0, 10),
     start: new Date(entry.bedtime).getTime(),
     end: new Date(entry.wake_time).getTime(),
     detail: sleepEntryDetail(entry),
-  }));
+  };
+}
+
+/**
+ * One day's sleeps, each counted once, the main sleep first. The main sleep is
+ * the one holding the day's longest record, shown by its most detailed record,
+ * which may be shorter than another sleep of the day. This is the order the
+ * server's `MAIN_SLEEP_ORDER_SQL` picks by.
+ */
+export function rankDaySleepEntries<T extends SameNightSleepEntry>(
+  entries: readonly T[]
+): T[] {
+  return groupSameSleep(entries, placeSleepEntry)
+    .map((sleep) => ({
+      longest: mainSleepEntry(sleep.map((p) => p.item))!,
+      shown: mostDetailed(sleep).item,
+    }))
+    .sort((a, b) => compareMainSleep(a.longest, b.longest))
+    .map((sleep) => sleep.shown);
 }
 
 /** The fields `mainSleepEntry` ranks a day's sleep records by. */
@@ -190,8 +246,10 @@ function compareMainSleep(a: MainSleepCandidate, b: MainSleepCandidate) {
 
 /**
  * A day's main sleep among its records (a night and its naps): the longest,
- * the earlier bedtime on a tie, then the first. The same rule as the
- * server's `MAIN_SLEEP_ORDER_SQL`, so a nap never stands in for the night.
+ * the earlier bedtime on a tie, then the first, so a nap never stands in for
+ * the night. To rank records that may hold one night twice, use
+ * `rankDaySleepEntries`, which follows the server's `MAIN_SLEEP_ORDER_SQL`
+ * (#4126).
  */
 export function mainSleepEntry<T extends MainSleepCandidate>(
   entries: readonly T[]
@@ -201,4 +259,35 @@ export function mainSleepEntry<T extends MainSleepCandidate>(
       main === undefined || compareMainSleep(entry, main) < 0 ? entry : main,
     undefined
   );
+}
+
+/**
+ * Seconds of a night that were asleep without a stage (#4126), or null when it
+ * has none. No summary column holds them, so they are read from the stage
+ * events. The summary columns cover only the night's main block, while the
+ * events also hold a separate nap, so the sum is held to the time asleep that
+ * deep, light and REM leave.
+ */
+export function unstagedSleepSeconds(night: {
+  time_asleep_in_seconds?: number | string | null;
+  deep_sleep_seconds?: number | string | null;
+  light_sleep_seconds?: number | string | null;
+  rem_sleep_seconds?: number | string | null;
+  stage_events?: ReadonlyArray<{
+    stage_type: string;
+    duration_in_seconds?: number | string | null;
+  }> | null;
+}): number | null {
+  let seconds = (night.stage_events ?? [])
+    .filter((stage) => stage.stage_type.toLowerCase() === 'asleep')
+    .reduce((sum, stage) => sum + (Number(stage.duration_in_seconds) || 0), 0);
+  const asleep = Number(night.time_asleep_in_seconds ?? 0);
+  if (asleep > 0) {
+    const staged =
+      Number(night.deep_sleep_seconds ?? 0) +
+      Number(night.light_sleep_seconds ?? 0) +
+      Number(night.rem_sleep_seconds ?? 0);
+    seconds = Math.min(seconds, Math.max(0, asleep - staged));
+  }
+  return seconds > 0 ? seconds : null;
 }

@@ -1,5 +1,6 @@
 import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import { isPermissionDenied } from '../ai/tools/errors.js';
 import { log } from '../config/logging.js';
 import { resolveTemplateStartDay } from '../utils/timezoneLoader.js';
 
@@ -112,16 +113,10 @@ async function updateMealPlanTemplate(
       userId,
       planData.currentClientDate
     );
-    // When a plan is updated, remove the old food entries that were created from it.
-    // The new entries will be generated on-the-fly when the diary is viewed.
-    log(
-      'info',
-      `updateMealPlanTemplate service - Deleting old food entries for template ${planId}`
-    );
-    await foodRepository.deleteFoodEntriesByTemplateId(planId, userId, today);
     const updatedPlan = await mealPlanTemplateRepository.updateMealPlanTemplate(
       planId,
-      { ...planData, user_id: userId }
+      { ...planData, user_id: userId },
+      today
     );
     log('info', 'updateMealPlanTemplate service - updatedPlan:', updatedPlan);
     if (updatedPlan.is_active) {
@@ -148,6 +143,7 @@ async function updateMealPlanTemplate(
       `Error updating meal plan template ${planId} for user ${userId}: ${err.message}`,
       error
     );
+    if (isPermissionDenied(error)) throw error;
     throw new Error('Failed to update meal plan template.', { cause: error });
   }
 }
@@ -159,14 +155,10 @@ async function deleteMealPlanTemplate(
 ) {
   try {
     const today = await resolveTemplateStartDay(userId, currentClientDate);
-    log(
-      'info',
-      `deleteMealPlanTemplate service - Deleting food entries for template ${planId} starting from ${today}`
-    );
-    await foodRepository.deleteFoodEntriesByTemplateId(planId, userId, today);
     return await mealPlanTemplateRepository.deleteMealPlanTemplate(
       planId,
-      userId
+      userId,
+      today
     );
   } catch (error) {
     const err = error as Error;
@@ -175,6 +167,7 @@ async function deleteMealPlanTemplate(
       `Error deleting meal plan template ${planId} for user ${userId}: ${err.message}`,
       error
     );
+    if (isPermissionDenied(error)) throw error;
     throw new Error('Failed to delete meal plan template.', { cause: error });
   }
 }

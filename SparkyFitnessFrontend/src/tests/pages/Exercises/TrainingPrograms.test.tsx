@@ -31,6 +31,14 @@ jest.mock('@/hooks/Exercises/useRunProgram', () => ({
   useCompleteRunProgramWorkoutMutation: jest.fn(),
 }));
 
+jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
+  useGarminLinked: () => false,
+  usePushRunWeekToGarminMutation: () => ({
+    mutate: jest.fn(),
+    isPending: false,
+  }),
+}));
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),

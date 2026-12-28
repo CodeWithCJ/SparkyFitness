@@ -34,6 +34,114 @@ While a live, interactive OpenAPI documentation (like Swagger UI) might be avail
 
 ## Detailed API Endpoints
 
+### Delete selected diary entries
+
+Send one `POST /api/food-entries/delete-selected` with diary write access. Use the calendar date shown in the diary and at least one ID. Put standalone diary entries in `foodEntryIds` and whole logged meals in `loggedMealIds`. Use the logged meal ID once for all its ingredients. Omitted arrays default to empty and duplicate IDs count once.
+
+```json
+{
+  "sourceDate": "2026-12-23",
+  "foodEntryIds": ["dbb049df-2ed5-4328-bf99-1af6a787b11e"],
+  "loggedMealIds": ["a1cc1ac8-deb4-4954-81a9-f11b028ddae0"]
+}
+```
+
+A `204` means the whole selection, including meal ingredients and linked drinks, was deleted and affected water totals were rebuilt. The food and recipe libraries stay unchanged. A missing entry, a date mismatch or a meal ingredient submitted on its own returns `409` and deletes nothing. An empty or malformed selection returns `400`.
+
+After a timeout, reload the diary before retrying. A repeated request for entries that were already deleted returns `409`. Older servers may return `404` for this route. Avoid falling back to a series of individual deletes, which can leave only part of the selection deleted.
+
+### Copy meals within one diary
+
+**Breaking change.** The four older POST routes below have been removed. Update older mobile apps before upgrading the server. Integrations should send `POST /api/v2/meal-copies` with diary write access. Family copies between two diaries have separate routes and are unchanged.
+
+| Removed route under `/api/food-entries` | Replacement |
+| --- | --- |
+| `/copy`, `/copy-yesterday` | Use `kind: "meal"`, meal type UUIDs and one to 31 distinct `targetDates`. |
+| `/copy-all`, `/copy-all-yesterday` | Use `kind: "day"` and one `targetDate`. Omit `mealTypeIds` to copy all populated meals or supply the selected IDs. |
+
+For a yesterday copy, set `sourceDate` to the calendar day before the destination in the diary's time zone. Use the diary owner's UUID for `expectedOwnerId`, even when acting for someone else. Generate a new `client_id` for each intentional copy.
+
+#### Copy one meal
+
+```json
+{
+  "client_id": "cd018430-cd22-4fa1-a810-f8eaef920dd7",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "meal",
+  "sourceDate": "2026-10-01",
+  "sourceMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "targetMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "targetDates": ["2026-10-02"]
+}
+```
+
+To use the current time, set `useCurrentTime` to `true` with a single destination. Optionally provide an IANA time zone in `copyTimezone`.
+
+#### Copy selected diary rows
+
+Check that `GET /api/v2/meal-copies/capabilities` returns `entries: true` before offering individual rows. Select at least one standalone food entry or logged meal from the source date. A logged meal is copied with all its ingredients and counts as one row. An unavailable row or a meal ingredient submitted on its own returns `409` and nothing is copied.
+
+```json
+{
+  "client_id": "e4097390-1198-4df2-b186-e84eb4eab67e",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "entries",
+  "sourceDate": "2026-10-01",
+  "foodEntryIds": ["8bc8ed0f-ba33-403b-9c93-a129ce9a3643"],
+  "loggedMealIds": ["74a615dc-28c8-4a95-892d-dfe7bb88b01c"],
+  "targetDate": "2026-10-02",
+  "targetMealTypeId": "729469d2-37ee-484f-81a7-459591d32fd5",
+  "useCurrentTime": true
+}
+```
+
+#### Copy a day
+
+```json
+{
+  "client_id": "733859b5-c10b-44ba-9abc-87d13fbb9fd3",
+  "expectedOwnerId": "a75f8943-0c63-4da6-8b3e-753890dbb4d8",
+  "kind": "day",
+  "sourceDate": "2026-10-01",
+  "targetDate": "2026-10-03"
+}
+```
+
+The server commits the whole selection together. A new copy returns `201` with counts of selected rows for `entries` or destination meals for `meal` and `day`, for example `{"copied":1,"skippedEmpty":0,"replayed":false}`. If the response is lost, resend the same request including its original IDs. A committed retry returns `200` with the original counts and `replayed: true`. A changed selection under the same ID or a different active diary returns `409`. Check the diary before starting a new copy.
+
+### Goals API migration
+
+The `/api/user-goals` alias has been removed. Otherwise authorized requests to the retired prefix return `404` without a redirect. Switch to `/api/goals` before upgrading the server. This prefix also works on the previous release.
+
+| Previous request | Current request |
+| --- | --- |
+| `GET /api/user-goals/by-date/{date}` | `GET /api/goals/by-date/{date}` |
+| `GET /api/user-goals/for-date?date={date}` | `GET /api/goals/for-date?date={date}` |
+| `POST /api/user-goals/manage-timeline` | `POST /api/goals/manage-timeline` |
+
+Keep the same credentials, query parameters (including `end_date` and `adjust`) and JSON body. Response formats are unchanged.
+
+### Exercise diary migration
+
+Before upgrading, replace `GET /api/exercise-entries/by-date` with `GET /api/v2/exercise-entries/by-date?selectedDate=2026-12-25`. The old path returns `404` without a redirect. Keep the same credentials, the required `selectedDate` (`YYYY-MM-DD`) and the optional `userId` (a UUID for a diary you can access).
+
+Both versions return a JSON array of sessions. For `type: "individual"`, read the entry directly. For `type: "preset"`, read the workout summary and iterate its `exercises` array. An empty day returns `[]`.
+
+- Read each child's name from `exercise_snapshot.name`. If the saved name is missing, `exercise_snapshot` is null and the entry still includes its sets. Snapshot lists such as `primary_muscles` are parsed arrays or null. Use the entry's `source` instead of `exercise_snapshot.source`.
+- Use `exerciseSessionResponseSchema` in `shared/src/schemas/api/ExerciseEntries.api.zod.ts` for the v2 fields. Extra database columns such as `user_id` and `sort_order` are omitted. When calorie deduplication is active, entries may include `calorie_counted` and `deduplicated_by`.
+- Sessions with a time come first, using the earliest child time for a workout. Creation time breaks ties and orders untimed sessions.
+
+### Food and exercise deletion migration
+
+For `DELETE /api/foods/{id}` and `DELETE /api/exercises/{id}`, replace `forceDelete` with `mode` before upgrading. Any request that includes `forceDelete` now returns `400` without changing the library or diary, even if it also includes a valid `mode`.
+
+| Previous query | Current query | Effect |
+| --- | --- | --- |
+| `forceDelete=false` or no flag | `mode=delete` (default) | Remove the library item and keep past diary entries. |
+| `forceDelete=true` | `mode=delete_with_history` | Also remove the caller's own diary entries for that item. |
+
+Use `mode=hide` to remove an item from search while keeping it in existing meals, plans and workouts. If another user still references the item, deletion falls back to hiding it. Check the response's `status` for the operation performed.
+
 ### Food Assistant State
 
 These additive routes are authenticated and owner-only, using the signed-in actor rather than a selected family diary. The shared `FoodAssistant.api.zod.ts` and `FoodAssistant.zod.ts` contracts define their bodies and responses.
@@ -51,8 +159,37 @@ Task changes require `operation_id` and `expected_version`. Repeating an identic
 
 ### Authentication
 
-*   **API Key**: Used for specific endpoints like `/api/health-data`. The API Key should be sent in the `Authorization` header as `Bearer <API_KEY>` or in the `X-API-Key` header. The API Key must have the necessary permissions (e.g., `health_data_write`).
-*   **JWT Token**: Used for most authenticated endpoints. The JWT token should be sent in the `Authorization` header as `Bearer <JWT_TOKEN>`.
+Send an API key in either `X-API-Key` or `Authorization: Bearer <API_KEY>`. Signed-in clients can use a session cookie or a Bearer session token.
+
+#### Inspect the current credential
+
+Use `GET /api/identity/current-credential` to check which account and scope an integration is using. If your integration previously called `GET /api/identity/user-api-keys` to look up its own scope, switch to this endpoint. Listing, creating and deleting keys require an interactive session. Both read-only and full-access keys receive `403 Forbidden` on those routes.
+
+Send no query parameters, request body or `X-On-Behalf-Of-User-Id` header. If a reverse proxy uses HTTP Basic authentication, send the SparkyFitness key in `X-API-Key` or use a session cookie. This endpoint ignores a single forwarded Basic header.
+
+A successful response returns `200 OK` with `Cache-Control: no-store`. For example, a permanent read-only key returns the following JSON.
+
+```json
+{
+  "authenticatedUserId": "alice",
+  "activeUserId": "alice",
+  "credentialType": "apiKey",
+  "scope": "read",
+  "expiresAt": null
+}
+```
+
+`authenticatedUserId` identifies the signed-in account. `activeUserId` identifies the selected profile, which can differ under family sharing. The credential type is `apiKey` or `session`. Scope is `read` or `full`, with `full` for sessions and legacy keys without an explicit scope. Each operation still checks permissions for the active profile. `expiresAt` is an ISO 8601 timestamp or `null` for a permanent key.
+
+The server revalidates the key on each inspection. Check it when configuring an integration and avoid polling, since verification counts toward the key's usage limits.
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Unexpected parameters, malformed or duplicate credential headers, or a Bearer token combined with `X-API-Key`. |
+| `401` | Missing, invalid, revoked or expired credential. Basic authentication alone is insufficient. |
+| `403` | Disabled key or restricted account. |
+| `429` | Rate or usage limit reached. |
+| `503` | Authentication temporarily unavailable. Retry according to `Retry-After`. |
 
 ### Error Handling
 
@@ -78,7 +215,7 @@ Example Error Response:
 *   **Path**: `/api/health-data`
 *   **Method**: `POST`
 *   **Description**: Submits various health data points (e.g., weight, steps, active calories, custom measurements) to the system. This endpoint is crucial for integrating SparkyFitness with external health tracking services like iOS Shortcuts and Android mobile apps, allowing seamless data submission.
-*   **Authentication**: API Key (sent via `Authorization` header as `Bearer <API_KEY>` or `X-API-Key` header). The API Key must have `health_data_write` permission.
+*   **Authentication**: Session or API key with `full` scope. Writing for another profile also requires `diary` permission.
 *   **Request Body**: An array of health data objects, or a single health data object.
     *   **Structure**:
         ```json
@@ -246,19 +383,13 @@ Example Error Response:
     *   `401 Unauthorized`:
         ```json
         {
-          "error": "Unauthorized: Missing API Key"
-        }
-        ```
-        or
-        ```json
-        {
-          "error": "Unauthorized: Invalid or inactive API Key"
+          "error": "Authentication required."
         }
         ```
     *   `403 Forbidden`:
         ```json
         {
-          "error": "Forbidden: API Key does not have health_data_write permission"
+          "error": "This API key is read-only."
         }
         ```
 
@@ -269,12 +400,12 @@ Example Error Response:
 *   **Description**: Stores passive readings (all-day heart rate, stress, SpO2, HRV, respiration, body battery, skin temperature, blood glucose) from a source that has no server-side integration, in the same table `GET /api/generic-health/samples` reads. Each sample lands on the user's calendar day of its timestamp. A write only touches rows of the posted `source`, so readings from Garmin, Polar or a watch on the same day stay as they are.
 *   **Authentication**: Session or API key with write access; requires the `checkin` permission when acting for another user.
 *   **Request Body**:
-    *   `metric` (required): one of `heart_rate`, `hrv`, `respiration`, `spo2`, `stress`, `body_battery`, `skin_temperature`, `blood_glucose`.
+    *   `metric` (required): one of `heart_rate`, `hrv`, `respiration`, `spo2`, `stress`, `body_battery`, `skin_temperature`, `blood_glucose`, `steps`.
     *   `source` (required, string, 1–64 characters): stored as the provider name. The names the server writes samples under (`manual`, `garmin`, `polar`, `intervals`, `intervals.icu`, `SparkyFitness Watch`, `HealthKit`, `apple_health`, `Health Connect`) are refused, compared without case, spaces, dots, dashes and underscores. A passive write replaces the stored samples of its `source` (inside `window` for `merge`, the whole day for `replace`), except samples linked to a workout or sleep session (`ex`, `sl`), such as the heart rate a workout sent to `/health-data` stored under the same source. Those are kept in both modes.
     *   `device_name` (optional, string).
     *   `mode` (optional): `merge` (default) replaces only this source's stored samples inside `window`, on every day the window touches, and keeps the rest of those days, so sending the same window again replaces instead of duplicating; `replace` overwrites every day the samples touch.
     *   `window` (required for `merge`): `{ "start": ISO 8601, "end": ISO 8601 }`, at most 31 days. Every sample must lie inside it.
-    *   `samples` (required, up to 50000; empty only in `merge` mode, which then clears this source's samples inside `window`, for a window with no readings left): `{ "t": ISO 8601 with offset, ... }` with the field of the metric: `bpm` (heart_rate), `percentage` (spo2), `level` (stress, body_battery), `brpm` (respiration), `rmssd_ms`/`sdnn_ms` (hrv), `celsius` (skin_temperature), `mmol_l` (blood_glucose). For `blood_glucose`, both `t` and `mmol_l` are required; `mmol_l` is a number greater than 0 and at most 100, always in mmol/L. `source_bundle_id` is optional. Convert mg/dL to mmol/L before uploading; account display units do not affect storage. Links to workouts or sleep (`ex`, `sl`) are not accepted.
+    *   `samples` (required, up to 50000; empty only in `merge` mode, which then clears this source's samples inside `window`, for a window with no readings left): `{ "t": ISO 8601 with offset, ... }` with the field of the metric: `bpm` (heart_rate), `percentage` (spo2), `level` (stress, body_battery), `brpm` (respiration), `rmssd_ms`/`sdnn_ms` (hrv), `celsius` (skin_temperature), `mmol_l` (blood_glucose), `steps` and `seconds` (steps: the steps counted in the interval that starts at `t` and lasts `seconds`). For `blood_glucose`, both `t` and `mmol_l` are required; `mmol_l` is a number greater than 0 and at most 100, always in mmol/L. `source_bundle_id` is optional. Convert mg/dL to mmol/L before uploading; account display units do not affect storage. Links to workouts or sleep (`ex`, `sl`) are not accepted.
 *   **Example Request Body**:
     ```json
     {

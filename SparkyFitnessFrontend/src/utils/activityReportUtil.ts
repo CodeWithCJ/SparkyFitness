@@ -9,6 +9,9 @@ import {
   ExerciseEntries,
   ExerciseEntryResponse,
   GpsTrackPoint,
+  HrSample,
+  deriveGpsTrackMetrics,
+  sourceDisplayName,
 } from '@workspace/shared';
 import { ChartDataPoint } from '@/types/reports';
 
@@ -98,7 +101,8 @@ export const getActivityIcon = (
     textToSearch.includes('dumbbell')
   )
     return '🏋️';
-  if (textToSearch.includes('yoga')) return '🧘';
+  if (textToSearch.includes('yoga') || textToSearch.includes('stretch'))
+    return '🧘';
   if (textToSearch.includes('rowing') || textToSearch.includes('row'))
     return '🚣';
   if (
@@ -147,46 +151,13 @@ export const getEventTypeLabel = (eventType: unknown): string | null => {
 };
 
 /**
- * Providers whose raw `exercise_entries.source` string cannot just be
- * capitalized into a display name — either the source itself is a brand
- * mismatch (`healthkit` is Apple's API name, not what it calls the app;
- * `Apple Health`), or it's an internal alias that must collapse onto another
- * provider's label (`garmin_fit`, the FIT-file import path, is still Garmin
- * to the user, not its own brand). Every other provider — garmin, strava,
- * "Health Connect", a future Fitbit/Oura/Polar/Withings/Hevy integration —
- * needs no entry here: capitalizeWords already turns their raw source string
- * into the correct display name (verified: this app hardcodes "Garmin" as
- * plain text in several other places too, e.g. externalProviderService.ts —
- * there's no canonical provider-display-name table to defer to instead).
- *
- * `key` is present only where the label is worth resolving through
- * useTranslation() — i.e. a real product name (Apple Health), not an
- * internal alias like garmin_fit, which just needs the same plain string
- * "garmin" itself resolves to.
- *
- * Keys of this map are lowercased `exercise_entries.source` values; this is a
- * plain util, not a component, so it cannot call useTranslation() itself —
- * resolve with t(key, fallback) at the render boundary.
+ * Sources whose name is worth translating, keyed by lowercased source tag.
+ * Every other name comes from the shared `sourceDisplayName`, so a new
+ * provider needs no entry here.
  */
-const PROVIDER_LABEL_EXCEPTIONS: Record<
-  string,
-  { key?: string; fallback: string }
-> = {
-  garmin_fit: { fallback: 'Garmin' },
-  coros_mcp: { fallback: 'COROS' },
-  healthkit: {
-    key: 'reports.activityReport.provider.appleHealth',
-    fallback: 'Apple Health',
-  },
+const TRANSLATED_PROVIDER_KEYS: Record<string, string> = {
+  healthkit: 'reports.activityReport.provider.appleHealth',
 };
-
-/** "health connect" / "garmin_fit" -> "Health Connect" / "Garmin Fit". */
-const capitalizeWords = (value: string): string =>
-  value
-    .split(/[\s_-]+/)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
 
 export interface ProviderLabel {
   /** Pass to t() when isTranslationKey is true; render as-is otherwise. */
@@ -198,10 +169,9 @@ export interface ProviderLabel {
 }
 
 /**
- * Resolves a provider_name to either a translation key (the small set of
- * providers in PROVIDER_LABEL_EXCEPTIONS) or a capitalized version of the raw
- * provider name (everything else) — never a hardcoded display string, so the
- * caller must resolve it with t() before rendering.
+ * Resolves a provider_name to either a translation key (the sources in
+ * TRANSLATED_PROVIDER_KEYS) or the shared display name, so the caller must
+ * resolve it with t() before rendering when isTranslationKey is true.
  *
  * Never pass provider_name (or this result) back into a query: it's matched
  * against `exercise_entry_activity_details.provider_name` in the database, so
@@ -210,19 +180,12 @@ export interface ProviderLabel {
 export const providerLabel = (
   providerName?: string | null
 ): ProviderLabel | null => {
-  if (!providerName) return null;
-  const entry = PROVIDER_LABEL_EXCEPTIONS[providerName.toLowerCase()];
-  if (entry) {
-    return entry.key
-      ? { label: entry.key, isTranslationKey: true, fallback: entry.fallback }
-      : {
-          label: entry.fallback,
-          isTranslationKey: false,
-          fallback: entry.fallback,
-        };
-  }
-  const capitalized = capitalizeWords(providerName);
-  return { label: capitalized, isTranslationKey: false, fallback: capitalized };
+  if (!providerName?.trim()) return null;
+  const name = sourceDisplayName(providerName);
+  const key = TRANSLATED_PROVIDER_KEYS[providerName.trim().toLowerCase()];
+  return key
+    ? { label: key, isTranslationKey: true, fallback: name }
+    : { label: name, isTranslationKey: false, fallback: name };
 };
 
 export const processChartData = (
@@ -432,6 +395,134 @@ export const processChartData = (
   }));
 };
 
+export interface HeartRateSummary {
+  min: number;
+  avg: number;
+  max: number;
+}
+
+interface HeartRateMetricIndices {
+  timestampIndex: number;
+  heartRateIndex: number;
+  distanceIndex: number | undefined;
+}
+
+interface RawHeartRateSample {
+  timestamp: number;
+  bpm: number;
+}
+
+const resolveHeartRateMetricIndices = (
+  activityData: ActivityDetailsResponse | undefined | null
+): HeartRateMetricIndices | null => {
+  const rawMetricDescriptors =
+    activityData?.activity?.details?.metricDescriptors;
+  if (!Array.isArray(rawMetricDescriptors)) return null;
+
+  const metricDescriptors = rawMetricDescriptors as MetricDescriptor[];
+  const tsPos = metricDescriptors.findIndex((d) => d.key === 'directTimestamp');
+  const hrPos = metricDescriptors.findIndex((d) => d.key === 'directHeartRate');
+  if (tsPos === -1 || hrPos === -1) return null;
+
+  const timestampIndex = metricDescriptors[tsPos]?.metricsIndex ?? tsPos;
+  const heartRateIndex = metricDescriptors[hrPos]?.metricsIndex ?? hrPos;
+  const distPos = metricDescriptors.findIndex((d) => d.key === 'sumDistance');
+  const distanceIndex =
+    distPos !== -1
+      ? (metricDescriptors[distPos]?.metricsIndex ?? distPos)
+      : undefined;
+
+  return { timestampIndex, heartRateIndex, distanceIndex };
+};
+
+const extractRawHeartRateSamples = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): RawHeartRateSample[] => {
+  if (!metrics || metrics.length === 0) return [];
+  const indices = resolveHeartRateMetricIndices(activityData);
+  if (!indices) return [];
+
+  const { timestampIndex, heartRateIndex, distanceIndex } = indices;
+  const samples: RawHeartRateSample[] = [];
+
+  for (const metric of metrics) {
+    const rawTs = metric.metrics[timestampIndex];
+    if (rawTs == null) continue;
+    const ts = parseFloat(rawTs);
+    if (!Number.isFinite(ts)) continue;
+    if (distanceIndex !== undefined) {
+      const dist = parseFloat(metric.metrics[distanceIndex] ?? '0');
+      if (Number.isNaN(dist)) continue;
+    }
+    const rawHr = metric.metrics[heartRateIndex];
+    if (rawHr == null) continue;
+    const hr = Number(rawHr);
+    if (!Number.isFinite(hr) || hr <= 0) continue;
+    samples.push({ timestamp: ts, bpm: hr });
+  }
+
+  return samples;
+};
+
+/**
+ * Extracts the full unsampled heart-rate series from provider
+ * `activityDetailMetrics` before `processChartData` downsamples to ~50 points,
+ * matching `processChartData`'s timestamp and heart-rate validity filtering so
+ * client-side time-in-zone calculations see every sample interval.
+ */
+export const extractUnsampledHeartRateSamples = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): HrSample[] => {
+  const rawSamples = extractRawHeartRateSamples(metrics, activityData);
+  if (rawSamples.length === 0) return [];
+
+  rawSamples.sort((a, b) => a.timestamp - b.timestamp);
+
+  const samples: HrSample[] = [];
+  for (const sample of rawSamples) {
+    const date = new Date(sample.timestamp);
+    if (Number.isNaN(date.getTime())) continue;
+    samples.push({ t: date.toISOString(), bpm: sample.bpm });
+  }
+  return samples;
+};
+
+/**
+ * Computes Min / Avg / Max heart rate from the full unsampled provider
+ * `activityDetailMetrics` before `processChartData` downsamples to 50 points,
+ * so short peaks between sampled indices are preserved in the chart summary.
+ */
+export const extractUnsampledHeartRateSummary = (
+  metrics: ActivityDetailMetric[] | undefined,
+  activityData: ActivityDetailsResponse | undefined | null
+): HeartRateSummary | null => {
+  const rawSamples = extractRawHeartRateSamples(metrics, activityData);
+  if (rawSamples.length === 0) return null;
+
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+
+  for (const { bpm } of rawSamples) {
+    if (bpm < min) min = bpm;
+    if (bpm > max) max = bpm;
+    sum += bpm;
+  }
+
+  return {
+    min: Math.round(min),
+    avg: Math.round(sum / rawSamples.length),
+    max: Math.round(max),
+  };
+};
+
+const isFiniteNonNegative = (
+  value: number | null | undefined
+): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
 export const processGpsPointsToChartData = (
   // The workout's trackpoint array (ExerciseEntryGpsPoints.points), not the
   // wrapping row -- callers pass gpsData?.points.
@@ -444,16 +535,50 @@ export const processGpsPointsToChartData = (
   distanceUnit: DistanceUnit
 ): ChartDataPoint[] => {
   if (!points || points.length === 0) return [];
-  const firstPt = points[0];
+  const needsDerivation = points.some(
+    (pt) => !isFiniteNonNegative(pt.speed) || !isFiniteNonNegative(pt.dist)
+  );
+  const enrichedPoints = needsDerivation
+    ? deriveGpsTrackMetrics(points)
+    : points;
+  const firstPt = enrichedPoints[0];
   if (!firstPt) return [];
   const startTs = new Date(firstPt.t).getTime();
-  const initialDist = firstPt.dist ?? 0;
+  // The first reading that has a distance is the baseline, so a track that
+  // opens without one does not count the distance from before it. When raw
+  // points already carry device distance, anchor on the earliest device
+  // reading so a leading point without dist does not jump from a derived 0.
+  let firstDeviceDist: number | undefined;
+  let firstDeviceDistTs = Infinity;
+  for (const pt of points) {
+    if (!isFiniteNonNegative(pt.dist)) continue;
+    const ts = Date.parse(pt.t);
+    if (Number.isFinite(ts)) {
+      if (ts < firstDeviceDistTs) {
+        firstDeviceDistTs = ts;
+        firstDeviceDist = pt.dist;
+      }
+    } else if (firstDeviceDist === undefined) {
+      firstDeviceDist = pt.dist;
+    }
+  }
+  const initialDist =
+    firstDeviceDist ??
+    enrichedPoints.find((pt) => isFiniteNonNegative(pt.dist))?.dist ??
+    0;
+  // A point with no distance reading keeps the last measured one, so a gap
+  // never reads as a negative distance.
+  let lastRelDistance = 0;
 
-  return points.map((pt) => {
+  return enrichedPoints.map((pt) => {
     const currentTs = new Date(pt.t).getTime();
-    const speed = pt.speed ?? 0;
+    const speed = isFiniteNonNegative(pt.speed) ? pt.speed : 0;
     const paceMinutesPerKm = speed > 0 ? 1000 / (speed * 60) : 0;
-    const relDistance = (pt.dist ?? 0) - initialDist;
+    const rawRelDistance = isFiniteNonNegative(pt.dist)
+      ? pt.dist - initialDist
+      : lastRelDistance;
+    const relDistance = rawRelDistance >= 0 ? rawRelDistance : lastRelDistance;
+    lastRelDistance = relDistance;
 
     return {
       timestamp: currentTs,
@@ -464,6 +589,10 @@ export const processGpsPointsToChartData = (
       heartRate: pt.hr ?? null,
       runCadence: pt.cad ?? 0,
       elevation: pt.alt ?? null,
+      power: pt.power ?? undefined,
+      groundContactTime: pt.gct ?? 0,
+      verticalOscillation: pt.vo ?? 0,
+      strideLength: pt.stride ?? 0,
     };
   });
 };
@@ -494,6 +623,8 @@ export interface ActivityStats {
   workTimeSeconds: number | null;
   restingCalories: number | null;
   activeCalories: number | null;
+  /** m/s */
+  avgSpeedMps: number | null;
   /** m/s */
   avgMovingSpeedMps: number | null;
   /** metres */
@@ -550,6 +681,7 @@ export function readActivityStatsFromRelational(
       workTimeSeconds: null,
       restingCalories: null,
       activeCalories: null,
+      avgSpeedMps: null,
       avgMovingSpeedMps: null,
       minElevation: null,
       maxElevation: null,
@@ -625,6 +757,7 @@ export function readActivityStatsFromRelational(
     workTimeSeconds: pos(e['work_time_seconds']),
     restingCalories: pos(e['resting_calories']),
     activeCalories: pos(e['active_calories']),
+    avgSpeedMps: avgSpeedMs,
     avgMovingSpeedMps: pos(e['avg_moving_speed_mps']),
     minElevation: num(e['min_elevation_meters']),
     maxElevation: num(e['max_elevation_meters']),
@@ -662,6 +795,7 @@ export function readActivityStats(
       workTimeSeconds: null,
       restingCalories: null,
       activeCalories: null,
+      avgSpeedMps: null,
       avgMovingSpeedMps: null,
       minElevation: null,
       maxElevation: null,
@@ -771,13 +905,15 @@ export function readActivityStats(
     waterEstimated,
     activityName,
     activityTypeKey,
-    // Only populated from the relational path (readActivityStatsFromRelational above) —
-    // no equivalent field exists in the raw provider blob parsed below.
+    // Populated from the relational path above, except Strava's raw `elapsed_time`
+    // (seconds) which is preserved here so elapsed-time Avg Speed stays accurate
+    // when `duration` came from `moving_time`.
     movingTimeSeconds: null,
-    elapsedTimeSeconds: null,
+    elapsedTimeSeconds: pos(rawElapsed),
     workTimeSeconds: null,
     restingCalories: null,
     activeCalories: null,
+    avgSpeedMps: avgSpeedMs,
     avgMovingSpeedMps: null,
     minElevation: null,
     maxElevation: null,
@@ -856,4 +992,95 @@ export function formatPace(
   }
   const unitStr = unit === 'km' ? 'min/km' : 'min/mi';
   return `${minutes}:${String(seconds).padStart(2, '0')} ${unitStr}`;
+}
+
+/**
+ * Format speed (metres per second) into km/h or mph to one decimal place.
+ * e.g. 5 m/s -> "18.0 km/h" or "11.2 mph"
+ */
+export function formatSpeed(
+  speedMps: number | null | undefined,
+  unit: DistanceUnit = 'km'
+): string | null {
+  if (speedMps == null || !Number.isFinite(speedMps) || speedMps <= 0) {
+    return null;
+  }
+  const value = unit === 'miles' ? speedMps * 2.2369362920544 : speedMps * 3.6;
+  const unitStr = unit === 'miles' ? 'mph' : 'km/h';
+  return `${value.toFixed(1)} ${unitStr}`;
+}
+
+/**
+ * Elapsed-time average speed (m/s) fallback when stored `avg_speed_mps` is
+ * absent: prefers `distance / elapsedSeconds` (using chart timestamp span when
+ * summary duration is missing), else computes a forward-interval time-weighted
+ * average across `chartData` including zero-speed stopped intervals.
+ */
+export function computeElapsedAverageSpeedMps(
+  chartData: readonly ChartDataPoint[],
+  distanceKm: number | null,
+  totalSeconds: number | null
+): number | null {
+  let minTs = Infinity;
+  let maxTs = -Infinity;
+  for (const dp of chartData) {
+    if (!Number.isFinite(dp.timestamp)) continue;
+    if (dp.timestamp < minTs) minTs = dp.timestamp;
+    if (dp.timestamp > maxTs) maxTs = dp.timestamp;
+  }
+  const chartElapsedSeconds =
+    Number.isFinite(minTs) && Number.isFinite(maxTs) && maxTs > minTs
+      ? (maxTs - minTs) / 1000
+      : null;
+
+  const effectiveSeconds =
+    totalSeconds != null && Number.isFinite(totalSeconds) && totalSeconds > 0
+      ? totalSeconds
+      : chartElapsedSeconds;
+
+  if (
+    distanceKm != null &&
+    Number.isFinite(distanceKm) &&
+    distanceKm > 0 &&
+    effectiveSeconds != null &&
+    effectiveSeconds > 0
+  ) {
+    return (distanceKm * 1000) / effectiveSeconds;
+  }
+
+  const timedSpeedPoints = chartData
+    .filter(
+      (dp) =>
+        Number.isFinite(dp.timestamp) &&
+        Number.isFinite(dp.speed) &&
+        dp.speed >= 0
+    )
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  if (timedSpeedPoints.length >= 2) {
+    let weightedSpeedSum = 0;
+    let weightedSeconds = 0;
+    for (let i = 0; i < timedSpeedPoints.length - 1; i++) {
+      const curr = timedSpeedPoints[i]!;
+      const next = timedSpeedPoints[i + 1]!;
+      const dtSeconds = (next.timestamp - curr.timestamp) / 1000;
+      if (dtSeconds > 0) {
+        weightedSpeedSum += curr.speed * dtSeconds;
+        weightedSeconds += dtSeconds;
+      }
+    }
+    if (weightedSeconds > 0) {
+      return weightedSpeedSum > 0 ? weightedSpeedSum / weightedSeconds : null;
+    }
+  }
+
+  if (timedSpeedPoints.length > 0) {
+    let totalSpeed = 0;
+    for (const dp of timedSpeedPoints) {
+      totalSpeed += dp.speed;
+    }
+    return totalSpeed > 0 ? totalSpeed / timedSpeedPoints.length : null;
+  }
+
+  return null;
 }

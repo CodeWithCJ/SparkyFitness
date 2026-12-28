@@ -102,6 +102,160 @@ describe('workoutFormReducer', () => {
     });
   });
 
+  describe('SWITCH_EXERCISE_UNIT (#4049)', () => {
+    const preferred = { weight: 'kg' as const, distance: 'km' as const };
+    const draftWith = (
+      exercise: Partial<WorkoutDraftExercise>
+    ): WorkoutDraft => ({
+      ...makeEmptyDraft(),
+      exercises: [
+        {
+          clientId: 'c1',
+          exerciseId: 'ex-1',
+          exerciseName: 'Bench Press',
+          exerciseCategory: 'Strength',
+          images: [],
+          sets: [{ clientId: 's1', weight: '60', reps: '5' }],
+          ...exercise,
+        },
+        {
+          clientId: 'c2',
+          exerciseId: 'ex-2',
+          exerciseName: 'Squat',
+          exerciseCategory: 'Strength',
+          images: [],
+          sets: [{ clientId: 's2', weight: '100', reps: '5' }],
+        },
+      ],
+    });
+    const switchWeight = (state: WorkoutDraft, clientId = 'c1') =>
+      workoutFormReducer(state, {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId,
+        kind: 'weight',
+        preferred,
+      });
+
+    it('converts every exercise of the workout from one tap', () => {
+      const next = switchWeight(draftWith({}));
+      expect(next.exercises[0].weightUnit).toBe('lbs');
+      expect(next.exercises[0].sets[0].weight).toBe('132.3');
+      expect(next.exercises[1].weightUnit).toBe('lbs');
+      expect(next.exercises[1].sets[0].weight).toBe('220.5');
+    });
+
+    it('a tap on a later exercise switches the first one too', () => {
+      const next = switchWeight(draftWith({}), 'c2');
+      expect(next.exercises.map((e) => e.weightUnit)).toEqual(['lbs', 'lbs']);
+    });
+
+    it('an exercise added after the switch starts in the workout unit', () => {
+      const switched = switchWeight(draftWith({}));
+      const added = workoutFormReducer(switched, {
+        type: 'ADD_EXERCISE',
+        exercise: makeExercise({ id: 'ex-7', name: 'Row' }),
+        exerciseClientId: 'c3',
+        setClientId: 's3',
+        serverId: 'srv-3',
+      });
+      expect(added.exercises[2].weightUnit).toBe('lbs');
+      // Switching back returns all three to the preference.
+      const back = switchWeight(added, 'c3');
+      expect(back.exercises.map((e) => e.weightUnit)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    });
+
+    it('restores the exact original text when switched back untouched', () => {
+      const back = switchWeight(switchWeight(draftWith({})), 'c2');
+      expect(back.exercises[0].weightUnit).toBeUndefined();
+      expect(back.exercises[0].sets[0].weight).toBe('60');
+      expect(back.exercises[1].sets[0].weight).toBe('100');
+      expect(back.exercises[0].sets[0].unitOrigin).toBeUndefined();
+    });
+
+    it('converts from the edited text once a value was typed after a switch', () => {
+      const switched = switchWeight(draftWith({}));
+      const edited = workoutFormReducer(switched, {
+        type: 'UPDATE_SET_FIELD',
+        exerciseClientId: 'c1',
+        setClientId: 's1',
+        field: 'weight',
+        value: '135',
+      });
+      expect(edited.exercises[0].sets[0].unitOrigin).toBeUndefined();
+      const back = switchWeight(edited);
+      expect(back.exercises[0].sets[0].weight).toBe('61.23');
+    });
+
+    it('saves a switched workout from its own unit', () => {
+      const next = switchWeight(draftWith({}));
+      const payload = buildExercisesPayload(next.exercises, 'kg', 'km');
+      expect(payload[0].sets[0].weight).toBeCloseTo(60, 1);
+      expect(payload[1].sets[0].weight).toBeCloseTo(100, 1);
+    });
+
+    it('keeps the unit through a draft restore', () => {
+      const switched = switchWeight(draftWith({}));
+      const restored = workoutFormReducer(makeEmptyDraft(), {
+        type: 'RESTORE_DRAFT',
+        draft: JSON.parse(JSON.stringify(switched)),
+      });
+      expect(restored.exercises[0].weightUnit).toBe('lbs');
+      expect(restored.exercises[0].sets[0].weight).toBe('132.3');
+    });
+
+    it('keeps the switch when the exercise is replaced', () => {
+      const switched = switchWeight(draftWith({}));
+      const replaced = workoutFormReducer(switched, {
+        type: 'REPLACE_EXERCISE',
+        clientId: 'c1',
+        exercise: makeExercise({ id: 'ex-9', name: 'Overhead Press' }),
+        setClientId: 'new-set',
+        serverId: 'srv',
+        preserveSets: true,
+      });
+      expect(replaced.exercises[0].weightUnit).toBe('lbs');
+    });
+
+    it('converts distance km to mi and back without drift', () => {
+      const run = draftWith({
+        exerciseModality: 'duration_distance',
+        sets: [{ clientId: 's1', weight: '', reps: '', distance: '5' }],
+      });
+      const mi = workoutFormReducer(run, {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: 'c1',
+        kind: 'distance',
+        preferred,
+      });
+      expect(mi.exercises[0].distanceUnit).toBe('miles');
+      expect(mi.exercises[0].sets[0].distance).toBe('3.11');
+      const km = workoutFormReducer(mi, {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: 'c1',
+        kind: 'distance',
+        preferred,
+      });
+      expect(km.exercises[0].distanceUnit).toBeUndefined();
+      expect(km.exercises[0].sets[0].distance).toBe('5');
+    });
+
+    it('switches a carry weight and distance together', () => {
+      const carry = draftWith({
+        exerciseModality: 'weight_distance',
+        sets: [{ clientId: 's1', weight: '32', reps: '', distance: '50' }],
+      });
+      const next = switchWeight(carry);
+      expect(next.exercises[0].weightUnit).toBe('lbs');
+      expect(next.exercises[0].distanceUnit).toBe('miles');
+      // 50 m is 54.68 yd.
+      expect(next.exercises[0].sets[0].distance).toBe('54.68');
+    });
+  });
+
   describe('SET_NAME', () => {
     it('updates the workout name and marks as manually set', () => {
       const state = makeEmptyDraft();
@@ -895,6 +1049,25 @@ describe('workoutFormReducer', () => {
         } as any,
       ],
       ...overrides,
+    });
+
+    it('keeps two decimals of a kg weight so a later lb switch reads 135 (#4049)', () => {
+      const session = makeSession();
+      session.exercises[0].sets[0].weight = 61.23;
+      const result = workoutFormReducer(makeEmptyDraft(), {
+        type: 'POPULATE',
+        session,
+        weightUnit: 'kg',
+        distanceUnit: 'km',
+      });
+      expect(result.exercises[0].sets[0].weight).toBe('61.23');
+      const switched = workoutFormReducer(result, {
+        type: 'SWITCH_EXERCISE_UNIT',
+        clientId: result.exercises[0].clientId,
+        kind: 'weight',
+        preferred: { weight: 'kg', distance: 'km' },
+      });
+      expect(switched.exercises[0].sets[0].weight).toBe('135');
     });
 
     it('populates from a preset session in kg', () => {
@@ -2011,6 +2184,7 @@ describe('workoutFormReducer', () => {
               notes: null,
               rpe: null,
               rir: null,
+              side: null,
               completed_at: null,
               is_pr: false,
             },

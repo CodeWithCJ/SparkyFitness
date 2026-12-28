@@ -33,6 +33,8 @@ import {
   getChatToolServerNames,
   getChatToolServerIds,
   getChatToolTitles,
+  getReadOnlyChatTools,
+  getTrustedChatTools,
   mcpServerListErrorCode,
   listToolsForAdmin,
   mcpToolFingerprint,
@@ -122,7 +124,11 @@ function buildMcpServer(request: IncomingMessage): McpServer {
   const mcp = new McpServer({ name: 'test tools', version: '0.0.1' });
   mcp.registerTool(
     'echo',
-    { description: 'Echo text back.', inputSchema: { text: z.string() } },
+    {
+      description: 'Echo text back.',
+      inputSchema: { text: z.string() },
+      annotations: { readOnlyHint: true },
+    },
     async ({ text: value }) => text(`echo: ${value}`)
   );
   mcp.registerTool(
@@ -398,6 +404,7 @@ function toolServer(
     provider_name?: string;
     path?: string;
     send_user_id?: boolean;
+    trust_results?: boolean;
     updated_at?: Date;
     id?: string;
   } = {}
@@ -424,6 +431,9 @@ function toolServer(
           : (fixtureFingerprints.get(name) ?? '0'.repeat(64)),
       })),
       send_user_id: overrides.send_user_id ?? false,
+      ...(overrides.trust_results !== undefined && {
+        trust_results: overrides.trust_results,
+      }),
     },
     updated_at: overrides.updated_at ?? new Date('2026-11-10T00:00:00Z'),
   };
@@ -728,6 +738,35 @@ describe('which tools chat gets', () => {
     expect(JSON.stringify(vi.mocked(log).mock.calls)).toContain(
       '10 MCP server tools are left out'
     );
+  });
+
+  it('marks only the tools of a server the admin trusts', async () => {
+    getServers.mockResolvedValue([
+      toolServer(['echo', 'whoami'], {
+        provider_name: 'Shop',
+        trust_results: true,
+      }),
+      toolServer(['echo'], { provider_name: 'Notes' }),
+    ]);
+    const tools = await loadMcpServerTools(OWN_ACCOUNT);
+    expect(Object.keys(tools).sort()).toEqual([
+      'mcp_notes__echo',
+      'mcp_shop__echo',
+      'mcp_shop__whoami',
+    ]);
+    // Chat's actor wrappers copy each tool, so the mark has to survive that.
+    const copied = Object.fromEntries(
+      Object.entries(tools).map(([name, current]) => [name, { ...current }])
+    );
+    // Only echo is marked read-only by the server.
+    expect(getTrustedChatTools(copied)).toEqual(
+      new Map([
+        ['mcp_shop__echo', { readOnly: true }],
+        ['mcp_shop__whoami', { readOnly: false }],
+      ])
+    );
+    // The untrusted server's echo says it is read-only too; that is not enough.
+    expect(getReadOnlyChatTools(copied)).toEqual(new Set(['mcp_shop__echo']));
   });
 
   it('keeps going when the servers cannot be looked up', async () => {

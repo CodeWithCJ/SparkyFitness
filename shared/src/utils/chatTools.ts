@@ -1,4 +1,10 @@
-type Translate = (key: string, options?: Record<string, unknown>) => string;
+// Two overloads rather than one optional `options`, so i18next's own `t`
+// (whose overloads need options to be present when passed) fits it on both
+// i18next 26 and 27.
+type Translate = {
+  (key: string): string;
+  (key: string, options: Record<string, string | number>): string;
+};
 
 export function humanizeChatKey(value: string): string {
   const words = value.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
@@ -28,6 +34,16 @@ const TOOL_DISPLAY: Record<string, ToolDisplay> = {
     icon: 'food',
   },
   sparky_manage_exercise: {
+    labelKey: 'chat.tools.exercise',
+    defaultLabel: '',
+    icon: 'exercise',
+  },
+  sparky_search_foods: {
+    labelKey: 'chat.tools.food',
+    defaultLabel: '',
+    icon: 'food',
+  },
+  sparky_search_exercises: {
     labelKey: 'chat.tools.exercise',
     defaultLabel: '',
     icon: 'exercise',
@@ -169,6 +185,7 @@ export function chatArgsPreview(
     .filter(
       ([key, value]) =>
         key !== 'action' &&
+        key !== 'family_member_id' &&
         value !== undefined &&
         (typeof value !== 'object' || value === null)
     )

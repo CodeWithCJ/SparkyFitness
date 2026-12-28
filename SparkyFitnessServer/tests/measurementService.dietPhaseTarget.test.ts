@@ -44,16 +44,14 @@ describe('diet phase target check after a weight is saved', () => {
 
   it('runs after an edit that changes the weight', async () => {
     vi.mocked(
-      measurementRepository.getCheckInMeasurementsByDate
-    ).mockResolvedValue({ id: 'c1' });
-    vi.mocked(
       measurementRepository.updateCheckInMeasurements
     ).mockResolvedValue({ id: 'c1' });
     await measurementService.updateCheckInMeasurements(
       'owner',
       'owner',
       '2026-11-16',
-      { weight: 79 }
+      { weight: 79 },
+      'c1'
     );
     expect(checkDietPhaseTargetsAfterWeight).toHaveBeenCalledWith(
       'owner',

@@ -24,6 +24,18 @@ export function trendRangeBounds(
   };
 }
 
+/** The shortest preset window ending today that contains `day`, or null when none does. */
+export function trendRangeForDay(
+  day: string,
+  today: string = getTodayDate()
+): TrendRange | null {
+  if (day > today) return null;
+  for (const range of ['7d', '30d', '90d'] as const) {
+    if (day >= trendRangeBounds(range, today).startDate) return range;
+  }
+  return null;
+}
+
 export const trendRangeSegments = (t: TFunction): Segment<TrendRange>[] => [
   { key: '7d', label: t('ranges.7d', { defaultValue: '7d' }) },
   { key: '30d', label: t('ranges.30d', { defaultValue: '30d' }) },

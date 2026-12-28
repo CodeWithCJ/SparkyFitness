@@ -15,7 +15,10 @@ import {
   User,
   Database,
   Heart,
+  History,
 } from 'lucide-react';
+import { AccountHistoryCard } from '@/components/Account/AccountHistoryCard';
+import { PendingRequestsCard } from '@/components/Account/PendingRequestsCard';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import FamilyAccessManager from './FamilyAccessManager';
 import AIServiceSettings from './AIServiceSettings';
@@ -37,17 +40,27 @@ import AllergenSettings from '@/pages/Settings/AllergenSettings';
 import { DeveloperResources } from './DevloperResources';
 import { AccountSecurity } from './AccountSecurity';
 import { ApiSettings } from './ApiSettings';
+import { WebhooksSettings } from './WebhooksSettings';
 import { OAuthClientSettings } from './OAuthClientSettings';
 import { WaterTrackingSettings } from './WaterTrackingSettings';
 import { FastingSettings } from './FastingSettings';
 import { GuidedWorkoutSettings } from './GuidedWorkoutSettings';
+import { CoachSettings } from './CoachSettings';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import CycleSettings from './CycleSettings';
 import { PreferenceSettings } from './PreferenceSettings';
 import { WebTabsSettings } from './WebTabsSettings';
+import { FeatureSettings } from './FeatureSettings';
 import { HeartRateZoneSettings } from './HeartRateZoneSettings';
 import { ProfileInformation } from './ProfileInformation';
 import { DataManagementSettings } from './DataManagementSettings';
 import { DataImportSettings } from './DataImportSettings';
+import {
+  settingsSectionElementId,
+  useOpenSettingsSections,
+} from '@/hooks/Settings/useOpenSettingsSections';
+import { useSettingsJump } from '@/hooks/Settings/useSettingsJump';
+import { SettingsSearch } from './SettingsSearch';
 
 export interface PasswordFormState {
   current_password: string;
@@ -57,9 +70,11 @@ export interface PasswordFormState {
 const SECTION_TO_TAB_MAP: Record<string, string> = {
   'profile-information': 'profile-account',
   'user-preferences': 'profile-account',
+  features: 'profile-account',
   'web-tabs': 'profile-account',
   'account-security': 'profile-account',
   'family-access': 'profile-account',
+  'account-history': 'profile-account',
   'data-management': 'profile-account',
   'allergen-preferences': 'nutrition-diet',
   'custom-nutrients': 'nutrition-diet',
@@ -71,32 +86,40 @@ const SECTION_TO_TAB_MAP: Record<string, string> = {
   'fasting-settings': 'nutrition-diet',
   'cycle-settings': 'wellness',
   'guided-workouts': 'wellness',
+  coaches: 'wellness',
   'custom-categories': 'wellness',
   'food-and-exercise-data-providers': 'developer-integrations',
   'ai-service': 'developer-integrations',
-  'api-settings': 'developer-integrations',
+  'heart-rate-zones': 'profile-account',
+  'api-key-management': 'developer-integrations',
+  webhooks: 'developer-integrations',
   'oauth-clients': 'developer-integrations',
   'developer-resources': 'developer-integrations',
   integrations: 'developer-integrations',
 };
 
+/** Older links that name a section by another word. */
+const SECTION_ALIASES: Record<string, string> = {
+  integrations: 'food-and-exercise-data-providers',
+  'api-settings': 'api-key-management',
+};
+
 const Settings = () => {
   const { t } = useTranslation();
+  const { isActingOnBehalf } = useActiveUser();
   const navigate = useNavigate();
 
   const location = useLocation();
   const queryParams = new URLSearchParams(location.search);
-  const section = queryParams.get('section');
+  const requested = queryParams.get('section');
+  const section = requested ? (SECTION_ALIASES[requested] ?? requested) : null;
   const tab = queryParams.get('tab');
-  const defaultExpanded: string[] = [];
 
-  if (section) {
-    if (section === 'integrations') {
-      defaultExpanded.push('food-and-exercise-data-providers');
-    } else {
-      defaultExpanded.push(section);
-    }
-  }
+  // Every tab's accordion is controlled, so a link or a search result can open
+  // a section on the page it is already on.
+  const { openSections, setOpenSections, openSection } =
+    useOpenSettingsSections(section, location.key);
+  useSettingsJump(section, location.state, location.key);
 
   const activeTab = (() => {
     if (section && SECTION_TO_TAB_MAP[section]) {
@@ -115,6 +138,9 @@ const Settings = () => {
   return (
     <div className="space-y-6 w-full">
       <Tabs value={activeTab} className="w-full">
+        <PendingRequestsCard />
+
+        <SettingsSearch />
         {/* Navigation Pills */}
         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 mb-6">
           {[
@@ -167,32 +193,50 @@ const Settings = () => {
           <Accordion
             type="multiple"
             className="w-full"
-            defaultValue={defaultExpanded}
+            value={openSections}
+            onValueChange={setOpenSections}
           >
             <AccordionItem
               value="profile-information"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('profile-information')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <ProfileInformation />
             </AccordionItem>
             <AccordionItem
               value="user-preferences"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('user-preferences')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <PreferenceSettings />
             </AccordionItem>
-            <AccordionItem value="web-tabs" className="border rounded-lg mb-4">
-              <WebTabsSettings />
+            <AccordionItem
+              value="features"
+              id={settingsSectionElementId('features')}
+              className="border rounded-lg mb-4 scroll-mt-4"
+            >
+              <FeatureSettings />
+            </AccordionItem>
+            <AccordionItem
+              value="web-tabs"
+              id={settingsSectionElementId('web-tabs')}
+              className="border rounded-lg mb-4 scroll-mt-4"
+            >
+              <WebTabsSettings
+                onManageFeatures={() => openSection('features')}
+              />
             </AccordionItem>
             <AccordionItem
               value="heart-rate-zones"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('heart-rate-zones')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <HeartRateZoneSettings />
             </AccordionItem>
             <AccordionItem
               value="family-access"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('family-access')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -209,8 +253,28 @@ const Settings = () => {
               </AccordionContent>
             </AccordionItem>
             <AccordionItem
+              value="account-history"
+              id={settingsSectionElementId('account-history')}
+              className="border rounded-lg mb-4 scroll-mt-4"
+            >
+              <AccordionTrigger
+                className="flex items-center gap-2 p-4 hover:no-underline"
+                description={t(
+                  'account.history.description',
+                  'Who did what to your account'
+                )}
+              >
+                <History className="h-5 w-5" />
+                {t('account.history.title', 'Account History')}
+              </AccordionTrigger>
+              <AccordionContent className="p-4 pt-0">
+                <AccountHistoryCard />
+              </AccordionContent>
+            </AccordionItem>
+            <AccordionItem
               value="data-management"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('data-management')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -235,11 +299,13 @@ const Settings = () => {
           <Accordion
             type="multiple"
             className="w-full"
-            defaultValue={defaultExpanded}
+            value={openSections}
+            onValueChange={setOpenSections}
           >
             <AccordionItem
               value="allergen-preferences"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('allergen-preferences')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -260,7 +326,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="custom-nutrients"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('custom-nutrients')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -278,7 +345,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="nutrient-display"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('nutrient-display')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -296,7 +364,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="nutrient-goal-direction"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('nutrient-goal-direction')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -317,7 +386,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="custom-meals"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('custom-meals')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -335,7 +405,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="calculation-settings"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('calculation-settings')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -356,13 +427,15 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="water-tracking"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('water-tracking')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <WaterTrackingSettings />
             </AccordionItem>
             <AccordionItem
               value="fasting-settings"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('fasting-settings')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <FastingSettings />
             </AccordionItem>
@@ -373,23 +446,36 @@ const Settings = () => {
           <Accordion
             type="multiple"
             className="w-full"
-            defaultValue={defaultExpanded}
+            value={openSections}
+            onValueChange={setOpenSections}
           >
             <AccordionItem
               value="cycle-settings"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('cycle-settings')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <CycleSettings />
             </AccordionItem>
             <AccordionItem
               value="guided-workouts"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('guided-workouts')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <GuidedWorkoutSettings />
             </AccordionItem>
+            {!isActingOnBehalf && (
+              <AccordionItem
+                value="coaches"
+                id={settingsSectionElementId('coaches')}
+                className="border rounded-lg mb-4 scroll-mt-4"
+              >
+                <CoachSettings />
+              </AccordionItem>
+            )}
             <AccordionItem
               value="custom-categories"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('custom-categories')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -412,11 +498,13 @@ const Settings = () => {
           <Accordion
             type="multiple"
             className="w-full"
-            defaultValue={defaultExpanded}
+            value={openSections}
+            onValueChange={setOpenSections}
           >
             <AccordionItem
               value="food-and-exercise-data-providers"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('food-and-exercise-data-providers')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -444,7 +532,8 @@ const Settings = () => {
             </AccordionItem>
             <AccordionItem
               value="ai-service"
-              className="border rounded-lg mb-4"
+              id={settingsSectionElementId('ai-service')}
+              className="border rounded-lg mb-4 scroll-mt-4"
             >
               <AccordionTrigger
                 className="flex items-center gap-2 p-4 hover:no-underline"
@@ -467,6 +556,7 @@ const Settings = () => {
               </AccordionContent>
             </AccordionItem>
             <ApiSettings />
+            <WebhooksSettings />
             <OAuthClientSettings />
             <DeveloperResources />
           </Accordion>

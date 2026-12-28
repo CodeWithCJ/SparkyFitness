@@ -5,6 +5,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   calculateAge,
   entryCaloriesCounted,
+  countedActivitySteps,
   isUsableMeasuredBmr,
   todayInZone,
 } from '@workspace/shared';
@@ -53,25 +54,26 @@ export const useDailyExerciseStats = (date: string) => {
     select: (data) => {
       let activeCalories = 0;
       let otherCalories = 0;
-      let activitySteps = 0;
 
       data.forEach((groupedEntry) => {
         if (groupedEntry.type === 'preset' && groupedEntry.exercises) {
           groupedEntry.exercises.forEach((entry) => {
-            if (entry.exercise_snapshot?.name === 'Active Calories') {
-              activeCalories += Number(entryCaloriesCounted(entry));
-            } else {
-              otherCalories += Number(entryCaloriesCounted(entry));
+            if (entry.calorie_counted !== false) {
+              if (entry.exercise_snapshot?.name === 'Active Calories') {
+                activeCalories += Number(entryCaloriesCounted(entry));
+              } else {
+                otherCalories += Number(entryCaloriesCounted(entry));
+              }
             }
-            activitySteps += Number(entry.steps || 0);
           });
         } else if (groupedEntry.type === 'individual') {
-          if (groupedEntry.exercise_snapshot?.name === 'Active Calories') {
-            activeCalories += Number(entryCaloriesCounted(groupedEntry));
-          } else {
-            otherCalories += Number(entryCaloriesCounted(groupedEntry));
+          if (groupedEntry.calorie_counted !== false) {
+            if (groupedEntry.exercise_snapshot?.name === 'Active Calories') {
+              activeCalories += Number(entryCaloriesCounted(groupedEntry));
+            } else {
+              otherCalories += Number(entryCaloriesCounted(groupedEntry));
+            }
           }
-          activitySteps += Number(groupedEntry.steps || 0);
         }
       });
 
@@ -79,7 +81,7 @@ export const useDailyExerciseStats = (date: string) => {
         entries: data,
         activeCalories,
         otherCalories,
-        activitySteps,
+        activitySteps: countedActivitySteps(data),
       };
     },
     meta: {

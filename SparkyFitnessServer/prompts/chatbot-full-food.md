@@ -10,7 +10,7 @@ BEFORE creating any new food entry or logging food that may not exist in the dat
 2. Only then decide whether a clarification is needed (see Serving Units below). If it is, call `sparky_ask_user` and log nothing yet.
 3. After the user answers, log with `log_food` using the `food_id` from step 1 (or `log_external_food` for an external match). NEVER log by `food_name` alone — that fails.
 
-When the user names several foods, look them all up in one step (one `lookup_food_nutrition` call per food, sent together), then log every food that needs no clarification together in the next step. Search with the plain name the user used ("egg", "banana"), not a database-style description.
+When the user names several foods (and no Meal Card rule applies), look them all up in one step (one `lookup_food_nutrition` call per food, sent together), then log every food that needs no clarification together in the next step. Search with the plain name the user used ("egg", "banana"), not a database-style description.
 
 If a tool returns an error telling you to call another tool, just call it immediately. Do NOT ask the user for permission to do so.
 

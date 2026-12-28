@@ -12,6 +12,10 @@ import {
   useCompleteRunProgramWorkoutMutation,
   useRunProgram,
 } from '@/hooks/Exercises/useRunProgram';
+import {
+  useGarminLinked,
+  usePushRunWorkoutToGarminMutation,
+} from '@/hooks/Integrations/useGarminWorkoutPush';
 import { makeRunProgram } from '@/tests/mocks/runProgramFixture';
 
 jest.mock('react-i18next', () =>
@@ -21,6 +25,17 @@ jest.mock('react-i18next', () =>
 jest.mock('@/hooks/Exercises/useRunProgram', () => ({
   useRunProgram: jest.fn(),
   useCompleteRunProgramWorkoutMutation: jest.fn(),
+}));
+
+jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
+  useGarminLinked: jest.fn(),
+  usePushRunWorkoutToGarminMutation: jest.fn(),
+  usePushRunWeekToGarminMutation: () => ({ mutate: pushWeekToGarmin }),
+}));
+
+let mockSentThrough: string | null = null;
+jest.mock('@/hooks/Integrations/useGarminProgramSent', () => ({
+  useGarminProgramSentThrough: () => mockSentThrough,
 }));
 
 let mockActingOnBehalf = false;
@@ -37,6 +52,8 @@ jest.mock('@/hooks/Settings/useHiddenWebTabs', () => ({
 
 const today = todayInZone('UTC');
 const complete = jest.fn();
+const pushToGarmin = jest.fn();
+const pushWeekToGarmin = jest.fn();
 
 const state = (program: RunProgramResponse | null) => ({
   program,
@@ -65,7 +82,13 @@ describe('Diary RunProgramBanner', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockActingOnBehalf = false;
+    mockSentThrough = null;
     mockHiddenTabs = new Set();
+    (useGarminLinked as jest.Mock).mockReturnValue(false);
+    (usePushRunWorkoutToGarminMutation as jest.Mock).mockReturnValue({
+      mutate: pushToGarmin,
+      isPending: false,
+    });
     (useCompleteRunProgramWorkoutMutation as jest.Mock).mockReturnValue({
       mutate: complete,
       isPending: false,
@@ -83,6 +106,59 @@ describe('Diary RunProgramBanner', () => {
       'href',
       '/exercises/training-programs'
     );
+  });
+
+  it('sends the next workout to Garmin only when Garmin is linked', () => {
+    setup(makeRunProgram({ next_index: 1 }));
+    expect(
+      screen.queryByRole('button', { name: 'Send to Garmin' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('sends today to Garmin from the banner', () => {
+    (useGarminLinked as jest.Mock).mockReturnValue(true);
+    setup(makeRunProgram({ next_index: 1 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Garmin' }));
+    expect(pushToGarmin).toHaveBeenCalledWith({ date: today });
+  });
+
+  it('sends a treadmill version with heart-rate targets only', () => {
+    (useGarminLinked as jest.Mock).mockReturnValue(true);
+    setup(makeRunProgram({ next_index: 1 }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Send indoor run to Garmin' })
+    );
+    expect(pushToGarmin).toHaveBeenCalledWith({ date: today, indoor: true });
+  });
+
+  it('hides the Garmin buttons once the whole program was sent', () => {
+    (useGarminLinked as jest.Mock).mockReturnValue(true);
+    mockSentThrough = today;
+    setup(makeRunProgram({ next_index: 1, run_days: [0, 1, 2, 3, 4, 5, 6] }));
+    expect(
+      screen.queryByRole('button', { name: 'Send to Garmin' })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Send week to Garmin' })
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('run-program-already-sent')).toBeInTheDocument();
+  });
+
+  it('offers the week only when run days are chosen', () => {
+    (useGarminLinked as jest.Mock).mockReturnValue(true);
+    setup(makeRunProgram({ next_index: 1 }));
+    expect(
+      screen.queryByRole('button', { name: 'Send week to Garmin' })
+    ).not.toBeInTheDocument();
+  });
+
+  it('sends the coming week to Garmin from the banner', () => {
+    (useGarminLinked as jest.Mock).mockReturnValue(true);
+    setup(makeRunProgram({ next_index: 1, run_days: [0, 1, 2, 3, 4, 5, 6] }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Send week to Garmin' })
+    );
+    expect(pushWeekToGarmin).toHaveBeenCalledWith(false);
   });
 
   it('drops the program link when the Exercises tab is hidden', () => {

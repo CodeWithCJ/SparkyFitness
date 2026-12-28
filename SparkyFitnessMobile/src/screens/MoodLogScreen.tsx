@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { toastIfKeptOnPhone } from '../offline/savedOnPhoneToast';
+import { queuedCount } from '../offline/wellnessQueue';
 import {
   ActivityIndicator,
   Alert,
@@ -10,7 +12,6 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   buildCheckinCreateBody,
@@ -206,7 +207,6 @@ function MoodLogFrame({
   children,
 }: MoodLogFrameProps) {
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const saveLabel = guidedCheckIn
     ? t('guidedCheckIn.saveAndContinue', { defaultValue: 'Save & continue' })
@@ -237,10 +237,7 @@ function MoodLogFrame({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {guidedCheckIn && (
         <GuidedCheckInStepIndicator
@@ -685,6 +682,7 @@ function CheckinComposer({
       return;
     }
     let created: MoodEntry | undefined;
+    const queuedBefore = queuedCount();
     try {
       if (editing) {
         await updateCheckin.mutateAsync({
@@ -712,6 +710,7 @@ function CheckinComposer({
     // The single success point after a save. Only a new check-in prompts;
     // an edit never does.
     leaveAfterMoodSave(navigation, t, guidedCheckIn, !editing, created);
+    toastIfKeptOnPhone(queuedBefore, t);
   };
 
   // Set at once rather than on the next render, so a second confirm sent

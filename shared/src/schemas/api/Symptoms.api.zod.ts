@@ -10,11 +10,13 @@ import {
   TREATMENT_EFFECTIVENESS,
   TREATMENT_KINDS,
 } from '../../symptoms/constants.ts';
+import { clientRequestIdSchema } from './ClientRequestId.api.zod.ts';
 
 const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'must be YYYY-MM-DD');
 const uuid = z.string().uuid();
 const optionalNullableString = z.string().nullable().optional();
 const stringList = z.array(z.string().min(1).max(120)).max(60);
+export const SYMPTOM_TREATMENTS_MAX = 20;
 
 // --- Definitions -------------------------------------------------------------
 
@@ -162,16 +164,26 @@ const entryFields = {
   bristol_type: z.number().int().min(1).max(7).nullable().optional(),
   source: z.string().max(50).optional(),
   custom_fields: customFieldValues.nullable().optional(),
-  treatments: z.array(symptomTreatmentInputSchema).max(20).optional(),
+  treatments: z
+    .array(symptomTreatmentInputSchema)
+    .max(SYMPTOM_TREATMENTS_MAX)
+    .optional(),
 };
 
-export const createSymptomEntryBodySchema = z.object(entryFields);
+export const createSymptomEntryBodySchema = z.object({
+  ...entryFields,
+  // Replay key from the mobile offline queue; a repeat answers the first row.
+  client_id: clientRequestIdSchema.optional(),
+});
 
 export const updateSymptomEntryBodySchema = z.object(entryFields).partial();
 
 export const endSymptomEpisodeBodySchema = z.object({
   ended_at: optionalNullableString,
-  treatments: z.array(symptomTreatmentInputSchema).max(20).optional(),
+  treatments: z
+    .array(symptomTreatmentInputSchema)
+    .max(SYMPTOM_TREATMENTS_MAX)
+    .optional(),
 });
 
 export const addSymptomSeverityBodySchema = z.object({
@@ -230,6 +242,8 @@ export const symptomEntryResponseSchema = z.object({
   bristol_type: z.number().nullable(),
   source: z.string(),
   custom_fields: customFieldValues,
+  // Optional so clients keep parsing responses from servers without it.
+  client_id: z.string().nullable().optional(),
   treatments: z.array(symptomTreatmentResponseSchema),
   photo_ids: z.array(uuid),
   created_at: z.string(),
@@ -284,6 +298,8 @@ export const symptomContextDaySchema = z.object({
   label: z.enum(['day_before', 'day_of']),
   /** Names only: what was eaten, in the order it was logged. */
   foods: z.array(z.string()),
+  /** Total alcohol grams from logged foods and drinks on this day. */
+  alcohol_g: z.number().optional(),
   water_ml: z.number().nullable(),
   steps: z.number().nullable(),
   workouts: z.array(z.string()),

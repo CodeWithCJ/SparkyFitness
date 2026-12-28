@@ -5,21 +5,36 @@ import WorkoutFormExerciseList, {
   type WorkoutFormExerciseListHandle,
 } from '../../src/components/WorkoutFormExerciseList';
 import { __resetAppPreferencesStoreForTests } from '../../src/stores/appPreferencesStore';
+import {
+  getWorkoutReorderSource,
+  setWorkoutReorderSource,
+} from '../../src/services/workoutReorderSource';
 import type { WorkoutDraftExercise } from '../../src/types/drafts';
 
-// Drive the reorder overlay through pressable stubs (established pattern).
-jest.mock('../../src/components/WorkoutReorderList', () => {
-  const React = require('react');
-  const { View, Pressable } = require('react-native');
+// The reorder modal is a root-stack route; the list hands it its exercises
+// through the source bridge and navigates by the shared navigation ref.
+const mockNavigate = jest.fn();
+let mockNavReady = true;
+jest.mock('../../src/components/ActiveWorkoutBar', () => ({
+  __esModule: true,
+  navigationRef: {
+    isReady: () => mockNavReady,
+    navigate: (...args: unknown[]) => mockNavigate(...args),
+  },
+}));
+
+// The list reads the bar weight for warm-ups; the standard set stands in for
+// the server's plate inventory.
+jest.mock('../../src/hooks/usePlateInventory', () => {
+  const { presetInventory } = jest.requireActual('@workspace/shared');
   return {
-    __esModule: true,
-    default: ({ visible, onMoveItem, onDone }: any) =>
-      visible ? (
-        <View testID="reorder-list">
-          <Pressable testID="reorder-move" onPress={() => onMoveItem(0, 1)} />
-          <Pressable testID="reorder-done" onPress={onDone} />
-        </View>
-      ) : null,
+    usePlateInventory: (unit: 'kg' | 'lbs') => ({
+      inventory: presetInventory(unit),
+      hasSaved: false,
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    }),
   };
 });
 
@@ -67,6 +82,10 @@ jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
               hasLongPressSet: !!props.onLongPressSet,
               hasCommitExerciseNote: !!props.onCommitExerciseNote,
               hasRegisterAccessoryHandle: !!props.onRegisterAccessoryHandle,
+              weightUnit: props.weightUnit,
+              distanceUnit: props.distanceUnit,
+              unitSwitched: props.unitSwitched ?? null,
+              canSwitchUnit: !!props.onSwitchUnit,
             })}
           </Text>
           <Pressable
@@ -126,6 +145,10 @@ jest.mock('../../src/components/ActiveWorkoutExerciseCard', () => {
             onPress={() =>
               props.onEditFieldChange?.(firstSetId, 'weight', '105.5')
             }
+          />
+          <Pressable
+            testID={`card-${id}-switch-weight`}
+            onPress={() => props.onSwitchUnit?.('weight')}
           />
           <Pressable
             testID={`card-${id}-delete-set`}
@@ -480,6 +503,30 @@ describe('WorkoutFormExerciseList', () => {
       expect(without.queryByTestId('menu-item-warmups')).toBeNull();
     });
 
+    it('starts a light barbell ramp at the empty bar', () => {
+      const addWarmupSets = jest.fn();
+      const utils = renderList(
+        [
+          makeExercise('a', {
+            exerciseEquipment: ['Barbell'],
+            sets: [{ clientId: 'a-s1', weight: '35', reps: '5', restTime: 90 }],
+          }),
+        ],
+        { addWarmupSets }
+      );
+      fireEvent.press(utils.getByTestId('card-a-overflow'));
+      fireEvent.press(utils.getByTestId('menu-item-warmups'));
+      // 35 kg would ramp 15, 20, 27.5; the 20 kg bar replaces the 15 and the 20.
+      expect(addWarmupSets).toHaveBeenCalledWith(
+        'a',
+        [
+          { weight: '20.0', reps: '5' },
+          { weight: '27.5', reps: '3' },
+        ],
+        60
+      );
+    });
+
     it('hides Add warm-ups with no weight on the first working set, or once one is logged', () => {
       const addWarmupSets = jest.fn();
       const noWeight = renderList(
@@ -769,8 +816,8 @@ describe('WorkoutFormExerciseList', () => {
     });
   });
 
-  describe('reorder overlay', () => {
-    it('opens via the imperative handle (dismissing the active set + keyboard) and commits a move', () => {
+  describe('reorder screen', () => {
+    it('opens via the imperative handle (dismissing the active set + keyboard) and hands over its exercises', () => {
       const dismissSpy = jest
         .spyOn(Keyboard, 'dismiss')
         .mockImplementation(() => {});
@@ -780,20 +827,30 @@ describe('WorkoutFormExerciseList', () => {
         undefined,
         ref
       );
-      expect(utils.queryByTestId('reorder-list')).toBeNull();
 
       act(() => ref.current?.openReorder());
 
       expect(utils.callbacks.onDeactivateSet).toHaveBeenCalled();
       expect(dismissSpy).toHaveBeenCalled();
-      expect(utils.getByTestId('reorder-list')).toBeTruthy();
+      expect(mockNavigate).toHaveBeenCalledWith('WorkoutReorder');
 
-      fireEvent.press(utils.getByTestId('reorder-move'));
+      const source = getWorkoutReorderSource();
+      expect(source?.exercises.map((e) => e.id)).toEqual(['a', 'b']);
+      source?.onMove(0, 1);
       expect(utils.callbacks.onReorderExercises).toHaveBeenCalledWith(0, 1);
-
-      fireEvent.press(utils.getByTestId('reorder-done'));
-      expect(utils.queryByTestId('reorder-list')).toBeNull();
       dismissSpy.mockRestore();
+    });
+
+    it('does nothing when the navigator is not ready', () => {
+      mockNavReady = false;
+      setWorkoutReorderSource(null);
+      mockNavigate.mockClear();
+      const ref = React.createRef<WorkoutFormExerciseListHandle>();
+      renderList([makeExercise('a'), makeExercise('b')], undefined, ref);
+      act(() => ref.current?.openReorder());
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(getWorkoutReorderSource()).toBeNull();
+      mockNavReady = true;
     });
   });
 
@@ -916,6 +973,75 @@ describe('WorkoutFormExerciseList', () => {
     // When superset member rest is applied, use setExerciseRest regardless of matching sets
     mockRestSheet.onApply?.([{ setId: 'b-s1', seconds: 120 }]);
     expect(utils.callbacks.setExerciseRest).toHaveBeenCalledWith('b', 120);
+  });
+
+  describe('workout-wide unit switch (#4049)', () => {
+    const info = (utils: ReturnType<typeof renderList>, id: string) =>
+      JSON.parse(utils.getByTestId(`card-${id}-info`).props.children as string);
+
+    it('shows each exercise in the unit its draft carries', () => {
+      const utils = renderList(
+        [makeExercise('a', { weightUnit: 'lbs' }), makeExercise('b')],
+        { switchExerciseUnit: jest.fn() }
+      );
+      expect(info(utils, 'a')).toMatchObject({
+        weightUnit: 'lbs',
+        unitSwitched: { weight: true, distance: false },
+      });
+      expect(info(utils, 'b')).toMatchObject({
+        weightUnit: 'kg',
+        unitSwitched: { weight: false, distance: false },
+      });
+    });
+
+    it('asks to switch one exercise with the account preference', () => {
+      const switchExerciseUnit = jest.fn();
+      const utils = renderList([makeExercise('a'), makeExercise('b')], {
+        switchExerciseUnit,
+        distanceUnit: 'miles',
+      });
+      fireEvent.press(utils.getByTestId('card-b-switch-weight'));
+      expect(switchExerciseUnit).toHaveBeenCalledWith('b', 'weight', {
+        weight: 'kg',
+        distance: 'miles',
+      });
+    });
+
+    it('offers no switch without a handler', () => {
+      const utils = renderList([makeExercise('a')]);
+      expect(info(utils, 'a').canSwitchUnit).toBe(false);
+    });
+
+    it('writes a prefill commit in the switched unit, not the preference', () => {
+      const utils = renderList(
+        [makeExercise('a', { weightUnit: 'lbs' }), makeExercise('b')],
+        { switchExerciseUnit: jest.fn() }
+      );
+      fireEvent.press(utils.getByTestId('card-a-commit-prefill'));
+      fireEvent.press(utils.getByTestId('card-b-commit-prefill'));
+      expect(utils.callbacks.updateSetField).toHaveBeenCalledWith(
+        'a',
+        'a-s1',
+        'weight',
+        '220.5'
+      );
+      expect(utils.callbacks.updateSetField).toHaveBeenCalledWith(
+        'b',
+        'b-s1',
+        'weight',
+        '100'
+      );
+    });
+
+    it('saves a switched exercise as kg from its lb text', () => {
+      const utils = renderList([
+        makeExercise('a', {
+          weightUnit: 'lbs',
+          sets: [{ clientId: 'a-s1', weight: '135', reps: '5' }],
+        }),
+      ]);
+      expect(info(utils, 'a').weightKg0).toBeCloseTo(61.23, 2);
+    });
   });
 
   describe('commit-field conversion', () => {

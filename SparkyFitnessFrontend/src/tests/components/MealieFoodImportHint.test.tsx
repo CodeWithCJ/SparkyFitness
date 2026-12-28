@@ -38,7 +38,7 @@ it.each([false, true])(
       );
       expect(
         screen.getByText(
-          'This Mealie recipe has no declared nutrition. Calculate it from matched ingredients.'
+          'This recipe has no declared nutrition. Calculate it from matched ingredients.'
         )
       ).toBeInTheDocument();
     }

@@ -132,6 +132,19 @@ export interface LiftosaurMeasurementItem {
   date?: string; // ISO string
 }
 
+/** One entry of GET /api/v1/measurements (keys the user has values for). */
+export interface LiftosaurMeasurementIndexEntry {
+  key: string;
+  category?: string;
+  count?: number;
+  latest?: LiftosaurMeasurementItem;
+}
+
+/** The `data` envelope of GET /api/v1/measurements. */
+export interface LiftosaurMeasurementIndexData {
+  measurements: LiftosaurMeasurementIndexEntry[];
+}
+
 export interface LiftosaurMeasurementResponseData {
   key: string;
   category: string;
@@ -201,6 +214,8 @@ export interface LiftosaurSyncResult {
   parsedCount: number;
   skippedCount: number;
   workoutsImported: number;
+  /** Workouts skipped because they could not be saved. */
+  workoutsFailed: number;
   measurementsImported: number;
   source: 'live_api';
 }

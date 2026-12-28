@@ -55,6 +55,7 @@ describe('useServerConnection', () => {
       });
 
       expect(result.current.isConnected).toBe(false);
+      expect(result.current.connectedServer).toBeUndefined();
     });
 
     test('returns true when server is connected', async () => {
@@ -69,6 +70,9 @@ describe('useServerConnection', () => {
       });
 
       expect(result.current.isConnected).toBe(true);
+      expect(result.current.connectedServer).toBe(
+        mockServerConfigs.activeConfig
+      );
     });
 
     test('calls checkServerConnection on mount', async () => {

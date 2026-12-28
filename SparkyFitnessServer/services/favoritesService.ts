@@ -1,17 +1,20 @@
 import foodCoreService from './foodCoreService.js';
 import foodRepository from '../models/foodRepository.js';
 import mealRepository from '../models/mealRepository.js';
+import { withFoodHealthScore } from '@workspace/shared';
 
 // Unified favorites across foods and meals. Foods and meals are returned as two
 // arrays (each item carries a `favorited_at`) so the client can render them with
 // their existing row components and interleave them into one recency-ordered list.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function getFavorites(authenticatedUserId: any) {
+async function getFavorites(authenticatedUserId: string) {
   const [favoriteFoods, favoriteMeals] = await Promise.all([
     foodRepository.getFavoriteFoods(authenticatedUserId),
     mealRepository.getFavoriteMeals(authenticatedUserId),
   ]);
-  return { favoriteFoods, favoriteMeals };
+  return {
+    favoriteFoods: favoriteFoods.map(withFoodHealthScore),
+    favoriteMeals,
+  };
 }
 
 async function addFavorite(

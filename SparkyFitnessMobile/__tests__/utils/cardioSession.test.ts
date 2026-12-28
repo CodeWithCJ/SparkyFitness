@@ -1,10 +1,13 @@
-import type {
-  ExerciseEntryHrZones,
-  GpsTrackPoint,
-  IndividualSessionResponse,
+import {
+  buildActivityStreams,
+  type ExerciseEntryHrZones,
+  type GpsTrackPoint,
+  type IndividualSessionResponse,
 } from '@workspace/shared';
 import {
+  averageStreamSpeedMps,
   cardioSessionFromDiaryEntry,
+  fallbackHeartRateZoneRows,
   gpsHeartRateSeries,
   combinedHeartRateZoneRows,
   heartRateZoneRows,
@@ -281,6 +284,59 @@ describe('combinedHeartRateZoneRows', () => {
   });
 });
 
+describe('fallbackHeartRateZoneRows', () => {
+  const floors = [95, 114, 133, 152, 171];
+  const t0 = Date.UTC(2026, 9, 1, 7, 0, 0);
+
+  it('derives time-in-zone rows from heart-rate samples using the resolved floors', () => {
+    const rows = fallbackHeartRateZoneRows(
+      [
+        { timestamp: t0, bpm: 120, elapsedMinutes: 0 },
+        { timestamp: t0 + 60_000, bpm: 140, elapsedMinutes: 1 },
+        { timestamp: t0 + 120_000, bpm: 145, elapsedMinutes: 2 },
+        { timestamp: t0 + 180_000, bpm: 155, elapsedMinutes: 3 },
+      ],
+      floors
+    );
+    expect(rows).toEqual([
+      {
+        zone: 2,
+        lowerBpm: 114,
+        upperBpm: 132,
+        seconds: 60,
+        share: 1 / 3,
+        method: null,
+      },
+      {
+        zone: 3,
+        lowerBpm: 133,
+        upperBpm: 151,
+        seconds: 120,
+        share: 2 / 3,
+        method: null,
+      },
+    ]);
+  });
+
+  it('returns empty for fewer than two valid samples or samples below zone 1', () => {
+    expect(
+      fallbackHeartRateZoneRows(
+        [{ timestamp: t0, bpm: 130, elapsedMinutes: 0 }],
+        floors
+      )
+    ).toEqual([]);
+    expect(
+      fallbackHeartRateZoneRows(
+        [
+          { timestamp: t0, bpm: 70, elapsedMinutes: 0 },
+          { timestamp: t0 + 60_000, bpm: 80, elapsedMinutes: 1 },
+        ],
+        floors
+      )
+    ).toEqual([]);
+  });
+});
+
 describe('cardioSessionFromDiaryEntry', () => {
   const entry = (
     overrides: Partial<IndividualSessionResponse> = {}
@@ -444,6 +500,198 @@ describe('cardioSessionFromDiaryEntry', () => {
     );
     expect(item!.modality).toBe('duration');
   });
+
+  it('computes avgPaceSecondsPerKm and formattedPace in metric and imperial', () => {
+    const metric = cardioSessionFromDiaryEntry(
+      entry({ distance: 5, duration_minutes: 25 }),
+      'km'
+    );
+    expect(metric?.avgPaceSecondsPerKm).toBe(300);
+    expect(metric?.formattedPace).toBe('5:00 /km');
+
+    const imperial = cardioSessionFromDiaryEntry(
+      entry({ distance: 5, duration_minutes: 25 }),
+      'miles'
+    );
+    expect(imperial?.avgPaceSecondsPerKm).toBe(300);
+    // 300 * 1.609344 = 482.8032 -> 8:02 /mi (matching server exerciseStatsService).
+    expect(imperial?.formattedPace).toBe('8:02 /mi');
+  });
+
+  it('leaves pace null when distance or duration is missing or zero', () => {
+    for (const overrides of [
+      { distance: null, duration_minutes: 30 },
+      { distance: 0, duration_minutes: 30 },
+      { distance: 5, duration_minutes: 0 },
+    ]) {
+      const item = cardioSessionFromDiaryEntry(entry(overrides), 'km');
+      expect(item?.avgPaceSecondsPerKm).toBeNull();
+      expect(item?.formattedPace).toBeNull();
+    }
+  });
+
+  it('forwards telemetry fields from the diary entry, including numeric strings', () => {
+    const item = cardioSessionFromDiaryEntry(
+      entry({
+        moving_time_seconds: '1080' as unknown as number,
+        avg_cadence: '172' as unknown as number,
+        stride_length_cm: '104.3' as unknown as number,
+        workout_effort: '7' as unknown as number,
+        avg_speed_mps: '4.39' as unknown as number,
+        max_speed_mps: '9.2' as unknown as number,
+      }),
+      'km'
+    );
+    expect(item).toMatchObject({
+      movingDurationMinutes: 18,
+      avgCadence: 172,
+      strideLengthCm: 104.3,
+      workoutEffort: 7,
+      avgSpeedMps: 4.39,
+      maxSpeedMps: 9.2,
+    });
+  });
+
+  it('leaves invalid or zero forwarded telemetry fields null', () => {
+    const item = cardioSessionFromDiaryEntry(
+      entry({
+        moving_time_seconds: 0,
+        avg_cadence: 0,
+        stride_length_cm: null,
+        workout_effort: 11,
+        avg_speed_mps: 0,
+        max_speed_mps: -2,
+      }),
+      'km'
+    );
+    expect(item).toMatchObject({
+      movingDurationMinutes: null,
+      avgCadence: null,
+      strideLengthCm: null,
+      workoutEffort: null,
+      avgSpeedMps: null,
+      maxSpeedMps: null,
+    });
+  });
+});
+
+describe('averageStreamSpeedMps', () => {
+  const t0 = Date.UTC(2026, 8, 26, 7, 0, 0);
+  const at = (seconds: number, extra: Partial<GpsTrackPoint>) =>
+    ({
+      t: new Date(t0 + seconds * 1000).toISOString(),
+      ...extra,
+    }) as GpsTrackPoint;
+
+  it('uses total distance over elapsed span when stream points carry distance', () => {
+    // 10 min moving (3600 m) + 20 min stopped (still 3600 m) => 2.0 m/s.
+    const track = [
+      at(0, { dist: 0, speed: 6 }),
+      at(300, { dist: 1800, speed: 6 }),
+      at(600, { dist: 3600, speed: 0 }),
+      at(1800, { dist: 3600, speed: 0 }),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.0, 5);
+  });
+
+  it('weights speed-only tracks by elapsed time and includes 0-speed intervals', () => {
+    // 10 min @ 6 m/s (every 10s: 0..590s) + 20 min @ 0 m/s (600..1800s) => 2.0 m/s.
+    const track = Array.from({ length: 181 }, (_, i) =>
+      at(i * 10, { speed: i < 60 ? 6 : 0 })
+    );
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.0, 5);
+  });
+
+  it('counts pause gaps between speed runs as stopped time', () => {
+    // 60 s @ 6 m/s (360 m), then 180 s pause (no samples), then 60 s @ 6 m/s (360 m) => 720 m / 300 s = 2.4 m/s.
+    const track = [
+      ...Array.from({ length: 7 }, (_, i) => at(i * 10, { speed: 6 })),
+      ...Array.from({ length: 7 }, (_, i) => at(240 + i * 10, { speed: 6 })),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(averageStreamSpeedMps(streams)).toBeCloseTo(2.4, 5);
+  });
+
+  it('weights uneven sample intervals accurately and returns null for all-zero or empty streams', () => {
+    // 20 s @ 6 m/s (120 m) + 30 s @ 0 m/s (0 m) => 120 / 50 = 2.4 m/s.
+    const uneven = buildActivityStreams([
+      at(0, { speed: 6 }),
+      at(10, { speed: 6 }),
+      at(20, { speed: 0 }),
+      at(50, { speed: 0 }),
+    ]);
+    expect(averageStreamSpeedMps(uneven)).toBeCloseTo(2.4, 5);
+
+    const stopped = buildActivityStreams([
+      at(0, { speed: 0 }),
+      at(60, { speed: 0 }),
+    ]);
+    expect(averageStreamSpeedMps(stopped)).toBeNull();
+    expect(
+      averageStreamSpeedMps({ points: [], durationSeconds: 0 })
+    ).toBeNull();
+  });
+
+  it('uses rawDistanceSpan so bucketed 600-point tracks preserve exact pre-downsampling average speed', () => {
+    // 2 samples in run 1 ((0s, 0m), (60s, 360m)), 120s pause, then 1 Hz from
+    // (180s, 360m) through (780s, 3960m) => 603 samples downsampled to 600 buckets.
+    // Bucket 0 stores last.meters (360 m), so falling back to bucketed points
+    // would under-report 3600 / 780 (~16.6 km/h) instead of 3960 / 780 (~18.3 km/h).
+    const track: GpsTrackPoint[] = [
+      at(0, { dist: 0 }),
+      at(60, { dist: 360 }),
+      ...Array.from({ length: 601 }, (_, i) =>
+        at(180 + i, { dist: 360 + i * 6 })
+      ),
+    ];
+    const streams = buildActivityStreams(track);
+    expect(streams.points.length).toBeLessThanOrEqual(600);
+    expect(streams.rawDistanceSpan).toEqual({
+      startElapsedSeconds: 0,
+      endElapsedSeconds: 780,
+      startMeters: 0,
+      endMeters: 3960,
+    });
+    const avgSpeedMps = averageStreamSpeedMps(streams);
+    expect(avgSpeedMps).toBeCloseTo(3960 / 780, 6);
+    expect((avgSpeedMps! * 3.6).toFixed(1)).toBe('18.3');
+  });
+
+  it('falls back to point distance span when synthetic streams omit rawDistanceSpan', () => {
+    expect(
+      averageStreamSpeedMps({
+        durationSeconds: 100,
+        points: [
+          {
+            elapsedSeconds: 0,
+            distanceMeters: 0,
+            speed: null,
+            gradeAdjustedSpeed: null,
+            heartRate: null,
+            elevation: null,
+            cadence: null,
+            power: null,
+            lat: null,
+            lon: null,
+          },
+          {
+            elapsedSeconds: 100,
+            distanceMeters: 500,
+            speed: null,
+            gradeAdjustedSpeed: null,
+            heartRate: null,
+            elevation: null,
+            cadence: null,
+            power: null,
+            lat: null,
+            lon: null,
+          },
+        ],
+      })
+    ).toBeCloseTo(5, 6);
+  });
 });
 
 describe('paceSeriesFromTrack', () => {
@@ -529,16 +777,420 @@ describe('paceSeriesFromTrack', () => {
 
     expect(best).toBeLessThan(100);
   });
+
+  it('bridges GPS legs across interleaved coordinate-free sensor points on mixed tracks', () => {
+    const sensorOnly = (seconds: number, hr: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      hr,
+    });
+    // 4 m/s (250 s/km) outdoor run with leading and interleaved HR-only points
+    // and no per-point `dist`.
+    const gpsOnly = Array.from({ length: 13 }, (_, i) => at(i * 10, i * 40));
+    const mixed: GpsTrackPoint[] = [sensorOnly(-5, 130)];
+    for (let i = 0; i < gpsOnly.length; i++) {
+      mixed.push(gpsOnly[i]);
+      if (i < gpsOnly.length - 1) {
+        mixed.push(sensorOnly(i * 10 + 5, 150 + i));
+      }
+    }
+
+    const expected = paceSeriesFromTrack(gpsOnly, KM);
+    const actual = paceSeriesFromTrack(mixed, KM);
+
+    expect(actual).toEqual(expected);
+    expect(actual.length).toBeGreaterThan(0);
+    for (const p of actual) expect(p.paceSeconds).toBeCloseTo(250, 0);
+    expect(actual[actual.length - 1].distance).toBeCloseTo(0.48, 2);
+
+    // A track made only of coordinate-free sensor points without `dist` emits no pace points.
+    expect(
+      paceSeriesFromTrack([sensorOnly(0, 140), sensorOnly(60, 150)], KM)
+    ).toEqual([]);
+  });
+
+  it('does not double-count distance when GPS fixes resume after a coordinate-free dist sample', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+    const hrOnly = (seconds: number, hr: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      hr,
+    });
+
+    // GPS at 0 s / 0 m, distance-only at 30 s / 120 m, then GPS at 60 s ~120 m
+    // away without `dist` must retain ~0.12 km instead of double-counting to 0.24 km.
+    const reconciled = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), distOnly(30, 120), at(60, 120)],
+      KM
+    );
+    expect(reconciled).toHaveLength(1);
+    expect(reconciled[0].distance).toBeCloseTo(0.12, 2);
+    expect(reconciled[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // Continuing GPS another 120 m at 90 s (with an interleaved HR-only sample)
+    // advances cleanly from ~0.12 km to ~0.24 km at 250 s/km.
+    const continued = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(30, 120),
+        at(60, 120),
+        hrOnly(75, 155),
+        at(90, 240),
+      ],
+      KM
+    );
+    expect(continued).toHaveLength(2);
+    expect(continued[0].distance).toBeCloseTo(0.12, 2);
+    expect(continued[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(continued[1].distance).toBeCloseTo(0.24, 2);
+    expect(continued[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // Continuous 4 m/s run where GPS resumes 240 m from the 0 s anchor after a
+    // 30 s distance-only sample at 120 m reconciles against the anchor (~0.24 km,
+    // not 0.36 km).
+    const continuous = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), distOnly(30, 120), at(60, 240), at(90, 360)],
+      KM
+    );
+    expect(continuous).toHaveLength(3);
+    expect(continuous[0].distance).toBeCloseTo(0.12, 2);
+    expect(continuous[1].distance).toBeCloseTo(0.24, 2);
+    expect(continuous[2].distance).toBeCloseTo(0.36, 2);
+    for (const p of continuous) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
+
+  it('rejects isolated GPS teleport outliers without inflating distance or emitting bogus pace', () => {
+    // Exact outlier case: A (0 s, 0 m) -> B (10 s, ~5 km away) -> C (40 s, ~10 m from A),
+    // all without `dist`. Without the speed cap, B inflates distance to ~10 km and
+    // emits a bogus ~4 s/km pace point.
+    expect(
+      paceSeriesFromTrack([at(0, 0), at(10, 5000), at(40, 10)], KM)
+    ).toEqual([]);
+
+    // Continuing at 4 m/s from C confirms cumulative distance stayed ~10 m at C
+    // (0.13 km at 70 s, 0.25 km at 100 s — not ~10.13 km).
+    const continued = paceSeriesFromTrack(
+      [at(0, 0), at(10, 5000), at(40, 10), at(70, 130), at(100, 250)],
+      KM
+    );
+    expect(continued).toHaveLength(2);
+    expect(continued[0].distance).toBeCloseTo(0.13, 2);
+    expect(continued[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(continued[1].distance).toBeCloseTo(0.25, 2);
+    expect(continued[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // Running 4 m/s across an isolated 5 km spike measures C directly from A.
+    const steadyAcrossSpike = paceSeriesFromTrack(
+      [at(0, 0), at(10, 5000), at(40, 160)],
+      KM
+    );
+    expect(steadyAcrossSpike).toHaveLength(1);
+    expect(steadyAcrossSpike[0].distance).toBeCloseTo(0.16, 2);
+    expect(steadyAcrossSpike[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A trailing teleport spike at the end of a track is also ignored.
+    expect(
+      paceSeriesFromTrack([at(0, 0), at(20, 80), at(35, 5000)], KM)
+    ).toEqual([]);
+  });
+
+  it('resets the GPS baseline and pace window across a pause gap (> 60 s) without dist', () => {
+    // 40 s at 4 m/s (160 m), 120 s pause displaced 500 m north, then 30 s at 4 m/s (120 m).
+    const track = [
+      at(0, 0),
+      at(10, 40),
+      at(20, 80),
+      at(30, 120),
+      at(40, 160),
+      at(160, 660),
+      at(170, 700),
+      at(180, 740),
+      at(190, 780),
+    ];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(2);
+    expect(series[0].distance).toBeCloseTo(0.12, 2);
+    expect(series[0].paceSeconds).toBeCloseTo(250, 0);
+    // 160 m before pause + 120 m after pause = 280 m (500 m pause displacement excluded,
+    // and no slow pace point averaged across the pause gap).
+    expect(series[1].distance).toBeCloseTo(0.28, 2);
+    expect(series[1].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('recovers cleanly from a cold-start GPS glitch without inflating distance', () => {
+    const track = [at(0, 5000), at(10, 0), at(20, 40), at(30, 80), at(40, 120)];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(1);
+    expect(series[0].distance).toBeCloseTo(0.12, 2);
+    expect(series[0].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('preserves pace when a GPS-only fix arrives after > 60 s of coordinate-free dist samples', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+    // Continuous 4 m/s run: GPS+dist at 0 s, distance-only every 10 s through
+    // 70 s, GPS-only at 80 s (> 60 s since last GPS fix), then distance-only
+    // through 120 s. Must not stamp the 70 s distance onto 80 s and inflate
+    // the next pace window to ~187.5 s/km.
+    const track: GpsTrackPoint[] = [
+      at(0, 0, { dist: 0 }),
+      distOnly(10, 40),
+      distOnly(20, 80),
+      distOnly(30, 120),
+      distOnly(40, 160),
+      distOnly(50, 200),
+      distOnly(60, 240),
+      distOnly(70, 280),
+      at(80, 320),
+      distOnly(90, 360),
+      distOnly(100, 400),
+      distOnly(110, 440),
+      distOnly(120, 480),
+    ];
+
+    const series = paceSeriesFromTrack(track, KM);
+    expect(series).toHaveLength(4);
+    expect(series.map((p) => Number(p.distance.toFixed(2)))).toEqual([
+      0.12, 0.24, 0.36, 0.48,
+    ]);
+    for (const p of series) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
+
+  it('keeps the pace window across > 60 s gaps carrying measured dist movement while resetting stationary gaps', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+
+    // Coordinate-free `dist` readings spaced 120 s apart with real movement
+    // must emit pace points instead of resetting the window on every point.
+    const sparse = paceSeriesFromTrack(
+      [distOnly(0, 0), distOnly(120, 480), distOnly(240, 960)],
+      KM
+    );
+    expect(sparse).toHaveLength(2);
+    expect(sparse[0].distance).toBeCloseTo(0.48, 2);
+    expect(sparse[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(sparse[1].distance).toBeCloseTo(0.96, 2);
+    expect(sparse[1].paceSeconds).toBeCloseTo(250, 0);
+
+    // A > 60 s gap with no measured movement (`dist === running`) still resets
+    // the pace window so standing-still time is excluded from the next stretch.
+    const stationaryGap = paceSeriesFromTrack(
+      [
+        distOnly(0, 0),
+        distOnly(30, 120),
+        distOnly(150, 120),
+        distOnly(180, 240),
+      ],
+      KM
+    );
+    expect(stationaryGap).toHaveLength(2);
+    expect(stationaryGap[0].distance).toBeCloseTo(0.12, 2);
+    expect(stationaryGap[0].paceSeconds).toBeCloseTo(250, 0);
+    expect(stationaryGap[1].distance).toBeCloseTo(0.24, 2);
+    expect(stationaryGap[1].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('validates GPS coordinates before a dist-carrying point overwrites the GPS anchor', () => {
+    const metersEastLon = (metersEast: number) =>
+      -0.1 + metersEast / (111_194.9 * Math.cos((51.5 * Math.PI) / 180));
+
+    // Positioned point with valid `dist: 120` jumps 100 m east in 1 s (100 m/s
+    // > 45 m/s), followed 10 s later by a `dist`-free fix 10 m ahead of the
+    // prior valid fix. Rejecting the off-route coordinate keeps distance ~130 m
+    // rather than inflating it to ~220 m.
+    const offRoute100m = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        at(20, 120, { dist: 120 }),
+        { ...at(21, 120, { dist: 120 }), lon: metersEastLon(100) },
+        at(31, 130),
+      ],
+      KM
+    );
+    expect(offRoute100m).toHaveLength(1);
+    expect(offRoute100m[0].distance).toBeCloseTo(0.13, 2);
+    expect(offRoute100m[0].paceSeconds).toBeCloseTo(31 / 0.13, 0);
+
+    // An isolated 5 km teleport carrying valid `dist` preserves authoritative
+    // `dist` without corrupting the anchor for the next `dist`-free fix.
+    const isolatedSpikeWithDist = paceSeriesFromTrack(
+      [at(0, 0, { dist: 0 }), at(10, 5000, { dist: 40 }), at(40, 160)],
+      KM
+    );
+    expect(isolatedSpikeWithDist).toHaveLength(1);
+    expect(isolatedSpikeWithDist[0].distance).toBeCloseTo(0.16, 2);
+    expect(isolatedSpikeWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A confirmed cold-start GPS recovery carrying `dist` still updates the
+    // anchor cleanly for subsequent `dist`-free fixes.
+    const coldStartWithDist = paceSeriesFromTrack(
+      [
+        at(0, 5000, { dist: 0 }),
+        at(10, 0, { dist: 40 }),
+        at(20, 40),
+        at(40, 120),
+      ],
+      KM
+    );
+    expect(coldStartWithDist).toHaveLength(1);
+    expect(coldStartWithDist[0].distance).toBeCloseTo(0.16, 2);
+    expect(coldStartWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+
+    // A trailing speed-cap outlier carrying valid `dist` keeps the measured
+    // distance without throwing or perturbing earlier windows.
+    const trailingWithDist = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        at(30, 120, { dist: 120 }),
+        at(31, 5000, { dist: 124 }),
+      ],
+      KM
+    );
+    expect(trailingWithDist).toHaveLength(1);
+    expect(trailingWithDist[0].distance).toBeCloseTo(0.12, 2);
+    expect(trailingWithDist[0].paceSeconds).toBeCloseTo(250, 0);
+  });
+
+  it('resets pace windows cleanly across detached GPS-derived and measured dist provenance transitions', () => {
+    const distOnly = (seconds: number, dist: number): GpsTrackPoint => ({
+      t: new Date(T0 + seconds * 1000).toISOString(),
+      dist,
+    });
+
+    // Exact provenance-transition case: GPS+dist at 0 s/0 m, dist-only every
+    // 10 s through 70 s/280 m, GPS-only at 80 s/320 m and 90 s/360 m, then
+    // dist-only through 120 s/480 m. Must not emit bogus 375 s/km or 187.5 s/km
+    // spikes across either provenance transition.
+    const shortDerivedStretch = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        at(90, 360),
+        distOnly(100, 400),
+        distOnly(110, 440),
+        distOnly(120, 480),
+      ],
+      KM
+    );
+    expect(shortDerivedStretch).toHaveLength(2);
+    expect(
+      shortDerivedStretch.map((p) => Number(p.distance.toFixed(2)))
+    ).toEqual([0.12, 0.24]);
+    for (const p of shortDerivedStretch) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // Longer detached GPS-only stretch (80..110 s) followed by resumed dist-only
+    // stretch (120..150 s) emits steady 250 s/km points in both regimes without
+    // cross-provenance distortion.
+    const extendedMixed = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        at(90, 360),
+        at(100, 400),
+        at(110, 440),
+        distOnly(120, 480),
+        distOnly(130, 520),
+        distOnly(140, 560),
+        distOnly(150, 600),
+      ],
+      KM
+    );
+    expect(extendedMixed).toHaveLength(4);
+    for (const p of extendedMixed) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // Interleaved dist-only at 90 s right after a blackout GPS anchor at 80 s
+    // still keeps the GPS baseline detached when GPS-only fixes resume at 100 s.
+    const interleavedAfterBlackout = paceSeriesFromTrack(
+      [
+        at(0, 0, { dist: 0 }),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        distOnly(40, 160),
+        distOnly(50, 200),
+        distOnly(60, 240),
+        distOnly(70, 280),
+        at(80, 320),
+        distOnly(90, 360),
+        at(100, 400),
+        at(110, 440),
+        at(120, 480),
+        at(130, 520),
+        distOnly(140, 560),
+        distOnly(150, 600),
+        distOnly(160, 640),
+        distOnly(170, 680),
+      ],
+      KM
+    );
+    expect(interleavedAfterBlackout).toHaveLength(5);
+    for (const p of interleavedAfterBlackout) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+
+    // First GPS fixes arriving mid-track after initial coordinate-free dist
+    // samples also reset cleanly at both transitions.
+    const lateFirstGps = paceSeriesFromTrack(
+      [
+        distOnly(0, 0),
+        distOnly(10, 40),
+        distOnly(20, 80),
+        distOnly(30, 120),
+        at(40, 160),
+        at(50, 200),
+        at(60, 240),
+        at(70, 280),
+        distOnly(80, 320),
+        distOnly(90, 360),
+        distOnly(100, 400),
+        distOnly(110, 440),
+      ],
+      KM
+    );
+    expect(lateFirstGps).toHaveLength(3);
+    for (const p of lateFirstGps) {
+      expect(p.paceSeconds).toBeCloseTo(250, 0);
+    }
+  });
 });
 
 describe('paceSeriesFromDistance', () => {
   test('turns distance against active time into pace per unit', () => {
     // 3 m/s = 5:33 per km.
-    const rows = [0, 10, 20, 30, 40, 50, 60].map((s) => [s, s * 3]);
+    const rows = Array.from({ length: 25 }, (_, i) => [i * 10, i * 10 * 3]);
     const series = paceSeriesFromDistance(rows, 1000);
     expect(series.length).toBeGreaterThan(0);
     expect(series[0].paceSeconds).toBeCloseTo(1000 / 3, 0);
-    expect(series[series.length - 1].distance).toBeCloseTo(0.18, 2);
+    expect(series[series.length - 1].distance).toBeCloseTo(0.72, 2);
   });
 
   test('needs two readings and leaves out standing still', () => {
@@ -547,11 +1199,49 @@ describe('paceSeriesFromDistance', () => {
       paceSeriesFromDistance(
         [
           [0, 100],
-          [60, 100],
+          [180, 100],
         ],
         1000
       )
     ).toEqual([]);
+  });
+
+  test('does not read a pace from less than two minutes of an estimated distance', () => {
+    const rows = Array.from({ length: 12 }, (_, i) => [i * 10, i * 10 * 3]);
+    expect(paceSeriesFromDistance(rows, 1000)).toEqual([]);
+  });
+
+  test('keeps late-arriving rows from reading as a fast stretch', () => {
+    // A steady 12:00 per mile (2.2352 m/s). The pedometer delivers in batches,
+    // so three rows in four are stamped on arrival but hold the distance as of
+    // 6 s earlier. In 30 s windows that reads about 10:00 per mile; in
+    // two-minute windows it stays at 12:00.
+    const mps = 1609.344 / 720;
+    const rows = Array.from({ length: 181 }, (_, i) => {
+      const at = i * 10;
+      const lag = i % 4 === 0 ? 0 : 6;
+      return [at, Math.max(0, at - lag) * mps];
+    });
+    const best = Math.min(
+      ...paceSeriesFromDistance(rows, 1609.344).map((p) => p.paceSeconds)
+    );
+    expect(best).toBeGreaterThan(720 * 0.97);
+    expect(best).toBeLessThan(720 * 1.03);
+  });
+
+  test('still shows a genuinely faster stretch', () => {
+    // 10 minutes at 12:00 per mile then 10 minutes at 9:00 per mile.
+    const slow = 1609.344 / 720;
+    const fast = 1609.344 / 540;
+    const rows = Array.from({ length: 121 }, (_, i) => {
+      const at = i * 10;
+      const meters = at <= 600 ? at * slow : 600 * slow + (at - 600) * fast;
+      return [at, meters];
+    });
+    const best = Math.min(
+      ...paceSeriesFromDistance(rows, 1609.344).map((p) => p.paceSeconds)
+    );
+    expect(best).toBeCloseTo(540, 0);
   });
 });
 

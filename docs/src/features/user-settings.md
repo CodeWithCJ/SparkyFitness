@@ -1,50 +1,91 @@
-# User Settings
+# Settings
 
-The Settings page is organized into four tabs. Each tab contains collapsible sections: expand the ones you need.
+Every setting in the app. Settings has four tabs, and each tab holds sections you open as you need them. The account owner also gets a separate **Admin** tab, which is not part of Settings.
+
+![The Settings page: the four tabs and the sections of Profile & Account](/screenshots/settings/settings-tabs.png)
+
+Open **Settings** from the side bar. It starts on **Profile & Account**.
+
+1. Pick a tab: **Profile & Account**, **Nutrition & Diet**, **Wellness** or **Developer & Integrations**.
+2. Open the section you need. Each one is a box that folds out.
+3. Change your settings, then press the section's own save button.
+4. The tab you picked shows in the address bar, so a bookmark you save opens the same tab.
+
+## Search
+
+| Control | What it does |
+| --- | --- |
+| **Search settings** box | Lists the sections and settings that match what you type, with the tab and section each one is in |
+| A result | Opens that tab and section, scrolls to the setting and highlights it. **Enter** opens the first one |
+| **×** | Clears the search |
+| **No settings found** | Nothing matches. Settings of a feature you turned off are not listed |
+
+## If it does not work
+
+If a section you expect is missing, the feature behind it is off in **Settings → Profile & Account → Features**.
+
+| Tab | What it holds |
+| --- | --- |
+| Profile & Account | Who you are, how the app looks and logs, the feature switches, family access, your data |
+| Nutrition & Diet | Allergens, nutrients, meals, the calorie target, water and fasting |
+| Wellness | Cycle and pregnancy, guided workouts, coaches, measurement categories |
+| Developer & Integrations | Data providers, the AI service, API keys and developer links |
 
 ## Profile & Account
 
-- **Profile Information**: profile photo, full name, phone number, date of birth, gender, height, and bio
-- **Preferences**: units (weight, measurement, distance, energy in kcal or kJ), date and time formats, chart scale mode, target bedtime, timezone, and the minimum logging level. See [Preferences](/features/settings/preferences)
-- **Tabs**: choose which main tabs show on the website (Check-In, Medications, Lab results, Reports, Foods, Exercises, Goals). A hidden tab also leaves the + menu and the Diary links that only lead to it. Nothing is deleted, and opening the page by its address still works. Diary and Settings always show, Cycle keeps its own switch in its Wellness settings, and the mobile app has its own dashboard, quick action and watch page settings
-- **Family Access**: manage family and friend invitations and their permissions ([Family & Friends Sharing](/features/family-friends-sharing))
-- **Data Import**: bring in a food database or food diary from CSV
-- **Data Export**: download all of your data as CSV (comma or semicolon separator) ([Sharing](/features/sharing))
-- **Account Security**: update your email, change your password, manage passkeys, and set up multi-factor authentication. See [Login Management](/features/settings/login-management)
-
+| Section | Page |
+| --- | --- |
+| Profile Information | [Photo, full name, phone number, date of birth, gender, height and bio](/features/settings/profile-information) |
+| Preferences | [Units, formats, chart scale, target bedtime, time zone, logging level and the blood alcohol settings](/features/settings/preferences) |
+| Features | [The switch for each whole feature](/features/settings/features-and-tabs) |
+| Tabs | [Which tabs show in the top bar and the + menu](/features/settings/features-and-tabs) |
+| Heart Rate Zones | [Max, resting rate and the five zone floors](/features/exercises/heart-rate-zones) |
+| Family Access | [Invitations and what each person may do](/features/settings/family-access) |
+| Account History | [Who did what to your account](/features/account-recovery#account-history) |
+| Data Management | [Import a food list or diary, export, delete synced data](/features/settings/data-management) |
+| Account Security | [Email, password, passkeys, two-factor login](/features/settings/login-management) |
 
 ## Nutrition & Diet
 
-- **Allergen Preferences**: mark allergens so they're flagged in your foods
-- **Custom Nutrients**: define your own nutrients (for example: *alcohol units*, *creatine*) that you can track on foods and set goals for
-- **Nutrient Display**: choose which nutrients appear in each part of the app, and in what order. See [Nutrient Display](/features/settings/nutrient-display-settings)
-- **Nutrient Goal Direction**: for each nutrient, whether your goal is a target, a maximum, or a minimum
-- **Custom Meals**: manage your meal types (e.g., Breakfast, Lunch) used across the diary and meal plans
-- **Calculation Settings**: goal mode, TDEE calculation method, and adaptive goal settings. See [Calculation Settings](/features/settings/calculation-settings)
-- **Water Tracking**: water display unit (ml, oz, liters), whether exercise water counts toward your goal and food water counts toward your intake, plus the **Manage Water Containers** and quick-add drink presets. See [Water Intake](/features/diary/water-intake)
-- **Intermittent Fasting**: your default fasting protocol (or custom hours), target fasting and eating hours, the calorie threshold that can end a fast, the pre-goal warning, and fasting alerts
-
+| Section | Page |
+| --- | --- |
+| Allergen Preferences | [Allergens flagged in your foods](/features/settings/allergen-preferences) |
+| Custom Nutrients | [Nutrients of your own, such as alcohol units](/features/settings/custom-nutrients) |
+| Nutrient Display | [Which nutrients show, and in which order](/features/settings/nutrient-display-settings) |
+| Nutrient Goal Direction | [Minimum, maximum or range, per nutrient](/features/settings/nutrient-goal-direction) |
+| Custom Meals | [Your meal names and their order](/features/settings/custom-meals) |
+| Calculation Settings | [BMR formula, body fat, activity, goal mode and the floor](/features/settings/calculation-settings) |
+| Water Tracking | [The water unit, containers and quick-add drinks](/features/settings/water-tracking) |
+| Fasting | [Protocol, eating window and fasting alerts](/features/settings/fasting) |
 
 ## Wellness
 
-- **Cycle & Pregnancy**: cycle tracking and pregnancy-mode configuration; the full feature lives in the [Cycle Hub](/features/cycle-hub/)
-- **Guided Workouts**: enable guided mode and pick the voice for coached workout playback ([Guided Workouts](/features/exercises/guided-workouts))
-- **Custom Categories**: create the extra measurement categories (numeric or text, with their own units) that appear on the [Measurements](/features/measurements) tab of Check-In
-
+| Section | Page |
+| --- | --- |
+| Cycle & Pregnancy | [Mode, cycle length, birth control and discreet mode](/features/settings/cycle-pregnancy) |
+| Guided Workouts | [Guided mode and the coach voice](/features/exercises/guided-workouts) |
+| Coaches | [Your AI coaches, their check-ins and their rules](/features/settings/coaches) |
+| Custom Categories | [Measurement types of your own](/features/settings/custom-categories) |
 
 ## Developer & Integrations
 
-- **Food & Exercise Data Providers**: connect food databases (Open Food Facts, USDA, FatSecret, Mealie, Tandoor, YAZIO, Norish, Swiss Food Database, [Canadian Nutrient File](/features/settings/canadian-nutrient-file)), exercise providers, and wearable platforms. See [External Providers](/features/settings/external-providers)
-- **AI Service**: choose which AI service powers the app's AI features, including photo-based food recognition
-- **API Key Management**: create and manage API keys with expiry and full or read-only access ([Sharing](/features/sharing))
-- **Developer Resources**: links for developers, including the API and [MCP Server](/features/mcp-server)
+| Section | Page |
+| --- | --- |
+| Food & Exercise Data Providers | [Food databases, fitness platforms and sync ranges](/features/settings/external-providers) |
+| AI Service | [Which AI provider the AI features use](/features/settings/ai-service) |
+| API Key Management | [Keys for other apps, with an expiry and read-only or full access](/features/settings/api-keys) |
+| OAuth Clients | [Apps you signed in through OAuth](/features/settings/oauth-clients) |
+| Developer Resources | [Links to the API and the MCP server](/features/settings/developer-resources) |
 
+## Admin
+
+The owner sees a separate **Admin** tab. It holds login settings, single sign-on, the global AI key, the global data providers, challenge settings, backup and user management. See [Admin Settings](/features/settings/admin).
 
 ## Related pages
 
-- [Preferences](/features/settings/preferences)
-- [Calculation Settings](/features/settings/calculation-settings)
-- [External Providers](/features/settings/external-providers)
-- [Nutrient Display](/features/settings/nutrient-display-settings)
-- [Login Management](/features/settings/login-management)
-- [Sharing](/features/sharing)
+- [Features and Tabs](/features/settings/features-and-tabs) for the switch that hides a whole feature
+- [Account Security](/features/settings/login-management) for the password, passkeys and two-factor login
+- [Data Management](/features/settings/data-management) for imports, export and deleting synced data
+- [Admin Settings](/features/settings/admin) for the owner-only tab
+
+Next step: [Profile Information](/features/settings/profile-information) to start at the first section.

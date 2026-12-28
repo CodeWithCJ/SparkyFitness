@@ -1,15 +1,21 @@
+import { withTransaction, type TransactionClient } from '../db/clientScope.js';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import nutrientGoalPreferenceRepository from '../models/nutrientGoalPreferenceRepository.js';
 import nutrientDisplayPreferenceRepository from '../models/nutrientDisplayPreferenceRepository.js';
 import { v4 as uuidv4 } from 'uuid';
-import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import {
+  loadUserTimezone,
+  loadUserTimezoneWithClient,
+} from '../utils/timezoneLoader.js';
 import {
   todayInZone,
   getMicronutrientById,
   normalizeNutrientName,
   SUPPLEMENT_NUTRIENT_VIEW_GROUPS,
 } from '@workspace/shared';
+import type { CustomNutrientDef } from '../utils/foodUtils.js';
 
 interface CreateCustomNutrientPayload {
   name: string;
@@ -173,6 +179,41 @@ class CustomNutrientService {
       return result.rows;
     } finally {
       client.release();
+    }
+  }
+  /**
+   * The user's custom-nutrient definitions, shaped for provider matching.
+   * Pass `client` inside an existing transaction to read under its locks
+   * (bulk source sync locks these rows FOR SHARE before the food rows).
+   */
+  static async getCustomNutrientDefinitions(
+    userId: string,
+    client?: PoolClient
+  ): Promise<CustomNutrientDef[]> {
+    const executor = client ?? (await getClient(userId));
+    try {
+      const result = await executor.query(
+        `SELECT name, unit, aliases
+           FROM user_custom_nutrients
+          WHERE user_id = $1`,
+        [userId]
+      );
+      return (result.rows as Array<Record<string, unknown>>).flatMap((row) => {
+        if (typeof row.name !== 'string' || !row.name) return [];
+        return [
+          {
+            name: row.name,
+            unit: typeof row.unit === 'string' ? row.unit : null,
+            aliases: Array.isArray(row.aliases)
+              ? row.aliases.filter(
+                  (alias): alias is string => typeof alias === 'string'
+                )
+              : null,
+          },
+        ];
+      });
+    } finally {
+      if (!client) executor.release();
     }
   }
   /**
@@ -367,7 +408,8 @@ class CustomNutrientService {
                     THEN custom_nutrients - $1::text
                   ELSE (custom_nutrients - $1::text)
                     || jsonb_build_object($2::text, custom_nutrients -> $1::text)
-                END
+                END,
+                updated_at = now()
               WHERE custom_nutrients ? $1::text
                 AND food_id IN (SELECT id FROM foods WHERE user_id = $3)`,
             [previousName, name, userId]
@@ -419,70 +461,53 @@ class CustomNutrientService {
     id: string,
     deleteAllHistory = false
   ) {
-    const client = await getClient(userId);
-    try {
-      // 1. Get the nutrient name first so we know what to clean up from JSONB
-      const nutrientRes = await client.query(
-        'SELECT name FROM user_custom_nutrients WHERE id = $1 AND user_id = $2',
+    const remove = async (client: TransactionClient) => {
+      // Use the name of the row actually deleted, even after a concurrent rename.
+      const { rows } = await client.query<{ name: string }>(
+        'DELETE FROM user_custom_nutrients WHERE id = $1 AND user_id = $2 RETURNING name',
         [id, userId]
       );
-      if (nutrientRes.rows.length === 0) {
-        return false;
-      }
-      const nutrientName = nutrientRes.rows[0].name;
-      log(
-        'info',
-        `Deleting custom nutrient "${nutrientName}" for user ${userId}. Delete history: ${deleteAllHistory}`
-      );
-      // Start transaction for atomic cleanup
-      await client.query('BEGIN');
-      // 2. Remove the definition
-      await client.query(
-        'DELETE FROM user_custom_nutrients WHERE id = $1 AND user_id = $2',
-        [id, userId]
-      );
+      if (!rows.length) return false;
+      const nutrientName = rows[0].name;
       // Remove from nutrient goal direction preferences (Always)
       await client.query(
         'DELETE FROM user_nutrient_goal_preferences WHERE user_id = $1 AND nutrient_key = $2',
         [userId, nutrientName]
       );
-      // 3. Remove from UI Display Preferences (Always)
-      const prefServicePath = './nutrientDisplayPreferenceService.js';
-      const { default: nutrientDisplayPreferenceService } = await import(
-        prefServicePath
-      );
-      await nutrientDisplayPreferenceService.removeNutrientFromAllViews(
+      await nutrientDisplayPreferenceRepository.removeNutrientFromAllViewsWithClient(
+        client,
         userId,
         nutrientName
       );
-      // 4. Remove from Goal Presets (Always)
+      // Remove from Goal Presets (Always)
       await client.query(
-        'UPDATE goal_presets SET custom_nutrients = custom_nutrients - $1 WHERE user_id = $2',
+        'UPDATE goal_presets SET custom_nutrients = custom_nutrients - $1::text WHERE user_id = $2',
         [nutrientName, userId]
       );
-      // 5. Remove from Food Database (Always - standardizes the library)
+      // Remove from Food Database (Always - standardizes the library)
       await client.query(
-        `UPDATE food_variants SET custom_nutrients = custom_nutrients - $1
-         WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
+        `UPDATE food_variants
+            SET custom_nutrients = custom_nutrients - $1::text, updated_at = now()
+          WHERE food_id IN (SELECT id FROM foods WHERE user_id = $2)`,
         [nutrientName, userId]
       );
-      // 5b. Remove from supplement per-dose payloads (Always) - the medication-definition
+      // Remove from supplement per-dose payloads (Always) - the medication-definition
       // library tier, mirroring food_variants. The custom value lives under the nested
       // `custom_nutrients` object of medications.nutrients.
       await client.query(
         `UPDATE medications
-            SET nutrients = jsonb_set(nutrients, '{custom_nutrients}', (nutrients->'custom_nutrients') - $1)
+            SET nutrients = jsonb_set(nutrients, '{custom_nutrients}', (nutrients->'custom_nutrients') - $1::text)
           WHERE user_id = $2 AND nutrients->'custom_nutrients' ? $1`,
         [nutrientName, userId]
       );
-      // 6. Remove from Future Goals (Always - date >= today)
-      const tz = await loadUserTimezone(userId);
+      // Remove from Future Goals (Always - date >= today)
+      const tz = await loadUserTimezoneWithClient(client, userId);
       const today = todayInZone(tz);
       await client.query(
-        'UPDATE user_goals SET custom_nutrients = custom_nutrients - $1 WHERE user_id = $2 AND (goal_date >= $3 OR goal_date IS NULL)',
+        'UPDATE user_goals SET custom_nutrients = custom_nutrients - $1::text WHERE user_id = $2 AND (goal_date >= $3 OR goal_date IS NULL)',
         [nutrientName, userId, today]
       );
-      // 7. Optional: Remove from History (Diary Entries and Past Goals)
+      // Optional: Remove from History (Diary Entries and Past Goals)
       if (deleteAllHistory) {
         log(
           'info',
@@ -490,38 +515,36 @@ class CustomNutrientService {
         );
         // Remove from all Diary Entries
         await client.query(
-          'UPDATE food_entries SET custom_nutrients = custom_nutrients - $1 WHERE user_id = $2',
+          'UPDATE food_entries SET custom_nutrients = custom_nutrients - $1::text WHERE user_id = $2',
           [nutrientName, userId]
         );
         // Remove from supplement log snapshots too (immutable history) — only when the
         // caller opts into purging history, mirroring food_entries above.
         await client.query(
           `UPDATE medication_entries
-              SET nutrients_snapshot = jsonb_set(nutrients_snapshot, '{custom_nutrients}', (nutrients_snapshot->'custom_nutrients') - $1)
+              SET nutrients_snapshot = jsonb_set(nutrients_snapshot, '{custom_nutrients}', (nutrients_snapshot->'custom_nutrients') - $1::text)
             WHERE user_id = $2 AND nutrients_snapshot->'custom_nutrients' ? $1`,
           [nutrientName, userId]
         );
         // Remove from all Past Goals
         await client.query(
-          'UPDATE user_goals SET custom_nutrients = custom_nutrients - $1 WHERE user_id = $2 AND goal_date < $3',
+          'UPDATE user_goals SET custom_nutrients = custom_nutrients - $1::text WHERE user_id = $2 AND goal_date < $3',
           [nutrientName, userId, today]
         );
       }
-      await client.query('COMMIT');
-      log(
-        'info',
-        `Successfully deleted custom nutrient "${nutrientName}" and performed cascading cleanup for user ${userId}`
-      );
       return true;
+    };
+    try {
+      const deleted = await withTransaction({ targetUserId: userId }, remove);
+      if (deleted)
+        log('info', `Deleted custom nutrient ${id} for user ${userId}`);
+      return deleted;
     } catch (error) {
-      await client.query('ROLLBACK');
       log(
         'error',
         `Failed to delete custom nutrient ${id} for user ${userId}: ${error instanceof Error ? error.message : String(error)}`
       );
       throw error;
-    } finally {
-      client.release();
     }
   }
 }

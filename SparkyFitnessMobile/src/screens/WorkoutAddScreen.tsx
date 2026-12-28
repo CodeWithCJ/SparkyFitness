@@ -1,4 +1,10 @@
 import React, { useRef, useCallback, useEffect, useState } from 'react';
+import { isServerKnownUnreachable } from '../offline/connection';
+import {
+  queueWorkoutCreate,
+  queueWorkoutUpdate,
+} from '../offline/workoutHandOver';
+import { queueAfterConnectionFailure } from '../offline/queueAfterFailure';
 import { useTranslation } from 'react-i18next';
 import {
   View,
@@ -11,7 +17,6 @@ import {
 import FadeView from '../components/FadeView';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import Toast from 'react-native-toast-message';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Icon from '../components/Icon';
 import FormInput from '../components/FormInput';
@@ -37,9 +42,13 @@ import { useExerciseSetEditing } from '../hooks/useExerciseSetEditing';
 import { addDays, getTodayDate } from '../utils/dateUtils';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import {
+  useAddLoggedWorkout,
   useCreateWorkout,
   useUpdateWorkout,
 } from '../hooks/useExerciseMutations';
+import BottomSheetPicker from '../components/BottomSheetPicker';
+import { useWorkoutPresets } from '../hooks/useWorkoutPresets';
+import { newUuid } from '../utils/ids';
 import { usePreferences } from '../hooks/usePreferences';
 import { useExerciseImageSource } from '../hooks/useExerciseImageSource';
 import {
@@ -48,7 +57,10 @@ import {
   SAVING_LABEL,
   type HeaderItem,
 } from '../hooks/useScreenHeader';
-import { canReorderDraftExercises } from '../utils/workoutSession';
+import {
+  canReorderDraftExercises,
+  normalizeWeightUnit,
+} from '../utils/workoutSession';
 import { addLog } from '../services/LogService';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -68,12 +80,14 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     route.params?.date ?? useDiaryDateStore.getState().selectedDate;
   const popCount = route.params?.popCount ?? 1;
   const isEditMode = !!session;
+  // Exercises for a synced workout: saved as a new logged workout linked to it.
+  const addToSynced = route.params?.addToSynced;
   const skipDraftLoad =
+    !!addToSynced ||
     !!preset ||
     !!route.params?.skipDraftLoad ||
     (!!route.params?.selectedExercise && !isEditMode);
 
-  const insets = useSafeAreaInsets();
   const calendarSheetRef = useRef<CalendarSheetRef>(null);
   const exerciseListRef = useRef<WorkoutFormExerciseListHandle>(null);
 
@@ -92,6 +106,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     addWarmupSets,
     removeSet,
     updateSetField,
+    switchExerciseUnit,
     updateSetMeta,
     setExerciseRest,
     setExerciseNotes,
@@ -105,7 +120,17 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     hasDraftData,
     discardDraft,
     exercisesModifiedRef,
-  } = useWorkoutForm({ isEditMode, skipDraftLoad, initialDate });
+  } = useWorkoutForm({
+    // Never touches the saved workout draft when adding to a synced workout.
+    isEditMode: isEditMode || !!addToSynced,
+    skipDraftLoad,
+    initialDate,
+  });
+  // One id for this screen, so a retried save is not logged twice.
+  // One id per content, so a retry replays and an edited retry is not taken
+  // for the workout already saved.
+  const loggedWorkoutRequest = useRef<{ content: string; id: string }>(null);
+  const [templateId, setTemplateId] = useState<number | null>(null);
   // Logging always targets the Dashboard/Diary date; changing it here should
   // carry back so the other views stay on the same day, not just inherit it.
   const setDate = useCallback(
@@ -178,38 +203,33 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     createSession,
     isPending: isCreating,
     invalidateCache: invalidateCreateCache,
-  } = useCreateWorkout();
+  } = useCreateWorkout({ quietWhenServerAway: true });
   const {
     updateSession,
     isPending: isUpdating,
     invalidateCache: invalidateUpdateCache,
-  } = useUpdateWorkout();
-  const isPending = isCreating || isUpdating;
+  } = useUpdateWorkout({ quietWhenServerAway: true });
+  const { addLogged, isPending: isAddingLogged } = useAddLoggedWorkout();
+  const isPending = isCreating || isUpdating || isAddingLogged;
+  const { presets } = useWorkoutPresets({ enabled: !!addToSynced });
   const { preferences, isLoading: isPreferencesLoading } = usePreferences();
-  const weightUnit = preferences?.default_weight_unit ?? 'kg';
+  const weightUnit = normalizeWeightUnit(preferences?.default_weight_unit);
   const distanceUnit =
     (preferences?.default_distance_unit as 'km' | 'miles') ?? 'km';
   const { getImageSource } = useExerciseImageSource();
-  const submission = getWorkoutDraftSubmission(
-    state,
-    weightUnit as 'kg' | 'lbs',
-    distanceUnit
-  );
+  const submission = getWorkoutDraftSubmission(state, weightUnit, distanceUnit);
 
   // Populate the edit form once after the preferences query settles so
   // the initial unit conversion is correct without overwriting later edits.
-  // Tracked in state (not a ref) so the loading gate below re-renders
-  // deterministically once population completes.
-  const [hasPopulatedEdit, setHasPopulatedEdit] = useState(false);
+  // The reducer marks the draft as populated, so the loading gate below
+  // re-renders from state without a second state update in the effect.
+  const hasPopulatedEdit = state.populatedFromSession === true;
   useEffect(() => {
     if (!isEditMode || !session || hasPopulatedEdit || isPreferencesLoading) {
       return;
     }
 
-    // One-time initialization from the async-loaded session; setting state
-    // synchronously here is intentional and mirrors the populate() side effect.
-    setHasPopulatedEdit(true);
-    populate(session, weightUnit as 'kg' | 'lbs', distanceUnit);
+    populate(session, weightUnit, distanceUnit);
   }, [
     isEditMode,
     session,
@@ -233,7 +253,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     hasPopulatedPresetRef.current = true;
     const populatedIds = populateFromPreset(
       preset,
-      weightUnit as 'kg' | 'lbs',
+      weightUnit,
       distanceUnit,
       initialDate
     );
@@ -253,6 +273,36 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     distanceUnit,
     initialDate,
   ]);
+
+  const syncedName = addToSynced?.name;
+  useEffect(() => {
+    if (syncedName) setName(syncedName);
+  }, [syncedName, setName]);
+
+  const handleSelectTemplate = useCallback(
+    (presetId: string) => {
+      const template = presets.find((item) => String(item.id) === presetId);
+      if (!template) return;
+      const populatedIds = populateFromPreset(
+        template,
+        weightUnit,
+        distanceUnit,
+        initialDate
+      );
+      setTemplateId(Number(template.id));
+      if (syncedName) setName(syncedName);
+      setEligibleIds((prev) => new Set([...prev, ...populatedIds]));
+    },
+    [
+      presets,
+      populateFromPreset,
+      weightUnit,
+      distanceUnit,
+      initialDate,
+      syncedName,
+      setName,
+    ]
+  );
 
   const isInitializingEditForm = isEditMode && !hasPopulatedEdit;
 
@@ -290,6 +340,19 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const canReorder = canReorderDraftExercises(state.exercises);
 
+  // No server (#1983): the workout is kept on this phone and uploads later.
+  const showSavedOnPhone = useCallback(() => {
+    Toast.show({
+      type: 'info',
+      text1: t('workoutAdd.savedOfflineTitle', {
+        defaultValue: 'Saved on this phone',
+      }),
+      text2: t('workoutAdd.savedOfflineMessage', {
+        defaultValue: 'It uploads when your server can be reached.',
+      }),
+    });
+  }, [t]);
+
   const handleFinish = useCallback(() => {
     if (!submission.canSave) {
       Toast.show({
@@ -316,7 +379,24 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
         text: t('workoutAdd.save', { defaultValue: 'Save' }),
         onPress: async () => {
           try {
-            if (isEditMode && session) {
+            if (addToSynced) {
+              const body = {
+                name: submission.name,
+                workout_preset_id: templateId,
+                exercises: submission.payloadExercises,
+              };
+              const content = JSON.stringify(body);
+              if (loggedWorkoutRequest.current?.content !== content) {
+                loggedWorkoutRequest.current = { content, id: newUuid() };
+              }
+              await addLogged({
+                entryId: addToSynced.entryId,
+                payload: { id: loggedWorkoutRequest.current.id, ...body },
+              });
+              invalidateCreateCache(submission.entryDate);
+              // Back past the synced workout's screen, which is now stale.
+              navigation.pop(2);
+            } else if (isEditMode && session) {
               const payload: UpdatePresetSessionRequest = {
                 name: submission.name,
                 entry_date: submission.entryDate,
@@ -324,7 +404,30 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   ? { exercises: submission.payloadExercises }
                   : {}),
               };
-              await updateSession({ id: session.id, payload });
+              const revision =
+                session.revision != null ? Number(session.revision) : null;
+              const queueEdit = () =>
+                queueWorkoutUpdate(
+                  session.id,
+                  payload,
+                  revision,
+                  submission.entryDate
+                );
+              let savedOffline = false;
+              if (isServerKnownUnreachable()) {
+                savedOffline = await queueEdit();
+              }
+              if (!savedOffline) {
+                try {
+                  await updateSession({ id: session.id, payload });
+                } catch (error) {
+                  if (!(await queueAfterConnectionFailure(error, queueEdit))) {
+                    throw error;
+                  }
+                  savedOffline = true;
+                }
+              }
+              if (savedOffline) showSavedOnPhone();
               invalidateUpdateCache(submission.entryDate);
               navigation.pop(2);
             } else {
@@ -337,7 +440,24 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 finished_at: new Date().toISOString(),
                 exercises: submission.payloadExercises,
               };
-              await createSession(payload);
+              const queueCreate = () => queueWorkoutCreate(payload);
+              let savedOffline = false;
+              if (isServerKnownUnreachable()) {
+                savedOffline = await queueCreate();
+              }
+              if (!savedOffline) {
+                try {
+                  await createSession(payload);
+                } catch (error) {
+                  if (
+                    !(await queueAfterConnectionFailure(error, queueCreate))
+                  ) {
+                    throw error;
+                  }
+                  savedOffline = true;
+                }
+              }
+              if (savedOffline) showSavedOnPhone();
               await discardDraft();
               invalidateCreateCache(submission.entryDate);
               navigation.pop(popCount);
@@ -361,6 +481,10 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
     submission,
     isEditMode,
     session,
+    addToSynced,
+    addLogged,
+    templateId,
+    showSavedOnPhone,
     exercisesModifiedRef,
     createSession,
     updateSession,
@@ -408,10 +532,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {isInitializingEditForm ? (
         <StatusView loading />
@@ -470,37 +591,61 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 )}
               </View>
 
-              {/* Date row */}
-              <View className="flex-row items-center mb-4">
-                <DateSelectRow
-                  date={state.entryDate}
-                  onPress={() => calendarSheetRef.current?.present()}
-                />
+              {addToSynced && presets.length > 0 && (
+                <View className="mb-4">
+                  <BottomSheetPicker
+                    value=""
+                    options={presets.map((item) => ({
+                      label: item.name,
+                      value: String(item.id),
+                    }))}
+                    onSelect={handleSelectTemplate}
+                    searchable
+                    title={t('workoutAdd.fromTemplate', {
+                      defaultValue: 'Start from a template',
+                    })}
+                    placeholder={t('workoutAdd.fromTemplate', {
+                      defaultValue: 'Start from a template',
+                    })}
+                  />
+                </View>
+              )}
 
-                {state.entryDate === getTodayDate() ? (
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    className="flex-row items-center mx-4"
-                    onPress={() => setDate(addDays(getTodayDate(), -1))}
-                  >
-                    <Text className="text-text-link text-sm font-medium mx-1.5">
-                      {t('workoutAdd.useYesterday', {
-                        defaultValue: 'Use Yesterday',
-                      })}
-                    </Text>
-                  </TouchableOpacity>
-                ) : (
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    className="flex-row items-center mx-4"
-                    onPress={() => setDate(getTodayDate())}
-                  >
-                    <Text className="text-text-link text-sm font-medium mx-1.5">
-                      {t('workoutAdd.useToday', { defaultValue: 'Use Today' })}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+              {/* Date row; a synced workout's day is fixed */}
+              {!addToSynced && (
+                <View className="flex-row items-center mb-4">
+                  <DateSelectRow
+                    date={state.entryDate}
+                    onPress={() => calendarSheetRef.current?.present()}
+                  />
+
+                  {state.entryDate === getTodayDate() ? (
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      className="flex-row items-center mx-4"
+                      onPress={() => setDate(addDays(getTodayDate(), -1))}
+                    >
+                      <Text className="text-text-link text-sm font-medium mx-1.5">
+                        {t('workoutAdd.useYesterday', {
+                          defaultValue: 'Use Yesterday',
+                        })}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      className="flex-row items-center mx-4"
+                      onPress={() => setDate(getTodayDate())}
+                    >
+                      <Text className="text-text-link text-sm font-medium mx-1.5">
+                        {t('workoutAdd.useToday', {
+                          defaultValue: 'Use Today',
+                        })}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
 
               {/* Pull back part of the scroll container's px-4 so the cards
                     sit at the same 12px inset as the active workout screen
@@ -509,7 +654,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                 <WorkoutFormExerciseList
                   ref={exerciseListRef}
                   exercises={state.exercises}
-                  weightUnit={weightUnit as 'kg' | 'lbs'}
+                  weightUnit={weightUnit}
                   distanceUnit={distanceUnit}
                   getImageSource={getImageSource}
                   excludePresetEntryId={session?.id}
@@ -519,6 +664,7 @@ const WorkoutAddScreen: React.FC<Props> = ({ navigation, route }) => {
                   onDeactivateSet={deactivateSet}
                   onRegisterAccessoryHandle={onRegisterAccessoryHandle}
                   updateSetField={updateSetField}
+                  switchExerciseUnit={switchExerciseUnit}
                   updateSetMeta={updateSetMeta}
                   removeSet={removeSet}
                   onAddSet={handleAddSet}

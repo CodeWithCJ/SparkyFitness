@@ -5,6 +5,7 @@ import {
   saveFood,
   deleteFood,
   updateFoodEntriesSnapshot,
+  applyExplicitSharing,
 } from '../../src/services/api/foodsApi';
 import type { SaveFoodPayload } from '../../src/services/api/foodsApi';
 import {
@@ -566,6 +567,52 @@ describe('foodsApi', () => {
         (mockFetch.mock.calls[0][1] as { body: string }).body
       );
       expect(body).toEqual({ foodId: 'food-abc', syncImages: false });
+    });
+  });
+
+  describe('applyExplicitSharing (#2435)', () => {
+    const testConfig: ServerConfig = {
+      id: 'test-id',
+      url: 'https://example.com',
+      apiKey: 'test-api-key-12345',
+    };
+    const food = (shared: unknown) =>
+      ({
+        id: 'food-1',
+        name: 'Oats',
+        shared_with_public: shared,
+        default_variant: { id: 'variant-1' },
+      }) as any;
+
+    it('applies a share choice to a food the server matched and kept as it was', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({ id: 'food-1', shared_with_public: false }),
+      });
+
+      const result = await applyExplicitSharing(food(true), false);
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://example.com/api/foods/food-1',
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({ shared_with_public: false }),
+        })
+      );
+      expect(result.shared_with_public).toBe(false);
+      expect(result.default_variant).toEqual({ id: 'variant-1' });
+    });
+
+    it.each([
+      ['no explicit choice', food(true), undefined],
+      ['a food that already has the choice', food(false), false],
+      ['a food whose sharing is not known', food(undefined), true],
+    ])('leaves %s alone', async (_name, saved, choice) => {
+      const result = await applyExplicitSharing(saved, choice);
+      expect(result).toBe(saved);
+      expect(mockFetch).not.toHaveBeenCalled();
     });
   });
 });

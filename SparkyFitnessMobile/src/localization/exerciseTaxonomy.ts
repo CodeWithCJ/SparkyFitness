@@ -94,6 +94,8 @@ export function localizeExerciseTaxonomyValue(
       return t('workout.categoryStrength', { defaultValue: 'Strength' });
     case 'category:cardio':
       return t('workout.categoryCardio', { defaultValue: 'Cardio' });
+    case 'category:mobility':
+      return t('workout.categoryMobility', { defaultValue: 'Mobility' });
     case 'category:yoga':
       return t('workout.categoryYoga', { defaultValue: 'Yoga' });
     case 'category:powerlifting':

@@ -5,7 +5,9 @@ import {
   DEFAULT_DROP_SET_COUNT,
   DEFAULT_DROP_SET_PERCENT,
   findDropSetBaseIndex,
+  gymMachineTitle,
   usesBarbell,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -18,6 +20,7 @@ import {
 import WorkoutPlaybackSetRow from './WorkoutPlaybackSetRow';
 import AdaptiveSuggestionNotice from './AdaptiveSuggestionNotice';
 import ImageLightbox from '@/components/ImageLightbox';
+import { resolveFoodImageSrc } from '@/utils/foodImages';
 import { PlateCalculatorDialog } from '@/components/PlateCalculator/PlateCalculatorDialog';
 import {
   filterValidExerciseImages,
@@ -44,7 +47,11 @@ interface WorkoutPlaybackExercisesListProps {
   onReplaceExercise?: (exerciseIndex: number) => void;
   /** "Use my usual" / "Use the adjusted suggestion" (#1560). */
   onAdaptiveDeclined?: (exerciseIndex: number, declined: boolean) => void;
+  /** False hides a stored "try a variation?" prompt (the setting was turned off). */
+  variationSuggestionsOn?: boolean;
   weightUnit: WeightUnit;
+  /** The account's distance unit, for cardio with no unit of its own. */
+  distanceUnit: 'km' | 'miles';
 }
 
 const WorkoutPlaybackExercisesList = ({
@@ -61,7 +68,9 @@ const WorkoutPlaybackExercisesList = ({
   onAddDropSets,
   onReplaceExercise,
   onAdaptiveDeclined,
+  variationSuggestionsOn = true,
   weightUnit,
+  distanceUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
   const [expandedCompletedExercises, setExpandedCompletedExercises] = useState<
@@ -71,6 +80,8 @@ const WorkoutPlaybackExercisesList = ({
   const [imageViewer, setImageViewer] = useState<{
     images: string[];
     title: string;
+    /** What the photo shows, when "Food image 1" would be wrong (a machine). */
+    alt?: string;
   } | null>(null);
   // The set the plate calculator is open for.
   const [plateTarget, setPlateTarget] = useState<WorkoutSetPointer | null>(
@@ -88,6 +99,11 @@ const WorkoutPlaybackExercisesList = ({
           : exercise.sets.some(
               (set) => set.duration != null && set.reps == null
             );
+        // Only cardio logs a distance next to its time.
+        const cardioDistanceUnit =
+          exercise.modality === 'duration_distance'
+            ? (ownDistanceUnit(exercise) ?? distanceUnit)
+            : null;
         const completedSets = exercise.sets.filter(
           (set) => set.completed
         ).length;
@@ -99,6 +115,8 @@ const WorkoutPlaybackExercisesList = ({
         const exerciseImages = filterValidExerciseImages(
           exercise.images ?? (exercise.image_url ? [exercise.image_url] : [])
         ).map((image) => resolveExerciseImageSrc(image));
+        const machine = exercise.machine ?? null;
+        const machinePhoto = resolveFoodImageSrc(machine?.image_url);
         const toggleLabel = isExpanded
           ? t('common.collapse', 'Collapse')
           : t('common.expand', 'Expand');
@@ -138,6 +156,46 @@ const WorkoutPlaybackExercisesList = ({
                   <h3 className="truncate text-sm font-medium">
                     {exercise.exercise_name}
                   </h3>
+                  {machine && (
+                    <div className="flex items-center gap-2">
+                      {machinePhoto && (
+                        <button
+                          type="button"
+                          className="shrink-0 overflow-hidden rounded"
+                          data-testid="playback-exercise-machine-photo"
+                          aria-label={t(
+                            'machines.photoOf',
+                            'Photo of {{name}}',
+                            { name: machine.name }
+                          )}
+                          onClick={() =>
+                            setImageViewer({
+                              images: [machinePhoto],
+                              title: gymMachineTitle(machine),
+                              alt: t('machines.photoOf', 'Photo of {{name}}', {
+                                name: machine.name,
+                              }),
+                            })
+                          }
+                        >
+                          <img
+                            src={machinePhoto}
+                            alt=""
+                            className="h-8 w-8 object-cover"
+                            loading="lazy"
+                          />
+                        </button>
+                      )}
+                      <p
+                        className="truncate text-xs text-muted-foreground"
+                        data-testid="playback-exercise-machine"
+                        title={machine.notes ?? undefined}
+                      >
+                        {gymMachineTitle(machine)}
+                        {machine.notes ? ` · ${machine.notes}` : ''}
+                      </p>
+                    </div>
+                  )}
                   <p className="text-[11px] text-muted-foreground">
                     {t(
                       'exercise.workoutPlaybackPage.sets',
@@ -192,11 +250,15 @@ const WorkoutPlaybackExercisesList = ({
                 </button>
               </div>
             </CardHeader>
-            {(exercise.adaptive || exercise.suggest_variation) && (
+            {(exercise.adaptive ||
+              (exercise.suggest_variation && variationSuggestionsOn)) && (
               <div className="px-3 pb-2">
                 <AdaptiveSuggestionNotice
                   adaptive={exercise.adaptive ?? null}
-                  suggestVariation={exercise.suggest_variation === true}
+                  suggestVariation={
+                    exercise.suggest_variation === true &&
+                    variationSuggestionsOn
+                  }
                   onDeclinedChange={
                     onAdaptiveDeclined
                       ? (declined) =>
@@ -226,7 +288,12 @@ const WorkoutPlaybackExercisesList = ({
                       </div>
                       {isTimedExercise ? (
                         <div className="flex justify-center px-3 sm:col-span-2">
-                          {t('workout.durationSec', 'Duration (s)')}
+                          {cardioDistanceUnit
+                            ? t(
+                                'exercise.workoutPlaybackPage.columnTimeDistance',
+                                'Time and distance'
+                              )
+                            : t('workout.durationSec', 'Duration (s)')}
                         </div>
                       ) : (
                         <>
@@ -267,6 +334,8 @@ const WorkoutPlaybackExercisesList = ({
                         reps={set.reps}
                         weight={set.weight}
                         duration={set.duration}
+                        distanceKm={set.distance}
+                        distanceUnit={cardioDistanceUnit}
                         timerStartedAtMs={set.timer_started_at_ms ?? null}
                         restTime={set.rest_time}
                         notes={set.notes}
@@ -349,6 +418,7 @@ const WorkoutPlaybackExercisesList = ({
           if (!open) setImageViewer(null);
         }}
         title={imageViewer?.title}
+        alt={imageViewer?.alt}
       />
     </div>
   );

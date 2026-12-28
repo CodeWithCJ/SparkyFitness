@@ -1,5 +1,6 @@
 import React from 'react';
-import { Animated } from 'react-native';
+import { Animated, Platform } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import type {
@@ -16,12 +17,16 @@ import {
   scanNutritionLabel,
   type LabelScanResult,
 } from '../../src/services/api/externalFoodSearchApi';
+import { scanLabelOnDevice } from '../../src/services/onDeviceLabelScan';
 
 const mockTakePicture = jest.fn<
   Promise<CameraCapturedPicture | undefined>,
   [CameraPictureOptions?]
 >();
 
+jest.mock('../../src/hooks/usePreferences', () => ({
+  usePreferences: () => ({ preferences: undefined }),
+}));
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual('@react-navigation/native'),
   useIsFocused: () => true,
@@ -66,6 +71,8 @@ const navigation = {
   dispatch: jest.fn(),
   goBack: jest.fn(),
   isFocused: jest.fn(() => true),
+  addListener: jest.fn(() => jest.fn()),
+  setOptions: jest.fn(),
 };
 const photo: CameraCapturedPicture = {
   uri: 'file:///camera-label.jpg',
@@ -135,6 +142,21 @@ describe('in-app nutrition label camera', () => {
     jest.mocked(scanNutritionLabel).mockResolvedValue(labelResult);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('turns off swipe-to-close while the label is being cropped', async () => {
+    const screen = renderScreen();
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({
+      gestureEnabled: true,
+    });
+    await takePhoto(screen);
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({
+      gestureEnabled: false,
+    });
+    fireEvent.press(screen.getByLabelText('Retake photo'));
+    expect(navigation.setOptions).toHaveBeenLastCalledWith({
+      gestureEnabled: true,
+    });
+  });
 
   it('captures the existing preview and reviews the photo without opening a second camera', async () => {
     const screen = renderScreen();
@@ -247,5 +269,25 @@ describe('in-app nutrition label camera', () => {
     expect(navigation.goBack).not.toHaveBeenCalled();
     await takePhoto(screen);
     await waitFor(() => expect(screen.getByText('Use Photo')).toBeTruthy());
+  });
+
+  it('shows device-neutral toast copy on Android when on-device label scan succeeds', async () => {
+    const originalPlatformOS = Platform.OS;
+    Platform.OS = 'android';
+    jest.mocked(scanLabelOnDevice).mockResolvedValueOnce(labelResult);
+    try {
+      const screen = renderScreen();
+      await takePhoto(screen);
+      await act(async () => fireEvent.press(screen.getByText('Use Photo')));
+      expect(Toast.show).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'info',
+          text1: 'Label read on this device',
+        })
+      );
+      expect(scanNutritionLabel).not.toHaveBeenCalled();
+    } finally {
+      Platform.OS = originalPlatformOS;
+    }
   });
 });

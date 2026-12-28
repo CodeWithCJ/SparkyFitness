@@ -1,7 +1,7 @@
 import { vi, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { v4 as uuidv4 } from 'uuid';
 import exerciseDb from '../models/exercise.js';
-import { getSystemClient } from '../db/poolManager.js';
+import { getClient } from '../db/poolManager.js';
 import { resolveExerciseIdToUuid } from '../utils/uuidUtils.js';
 import exerciseRepository from '../models/exerciseRepository.js';
 
@@ -27,7 +27,7 @@ describe('exercise source/source_id scoping', () => {
   beforeEach(() => {
     mockClient = { query: vi.fn(), release: vi.fn() };
     // @ts-expect-error mock typing
-    getSystemClient.mockResolvedValue(mockClient);
+    getClient.mockResolvedValue(mockClient);
   });
 
   afterEach(() => {

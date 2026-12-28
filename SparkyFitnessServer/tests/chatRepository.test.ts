@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import type { Mock } from 'vitest';
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 import chatRepository from '../models/chatRepository.js';
-import { getClient } from '../db/poolManager.js';
+import { getClient, getSystemClient } from '../db/poolManager.js';
 import { decrypt } from '../security/encryption.js';
 
 vi.mock('../db/poolManager', () => ({
@@ -128,6 +128,7 @@ describe('chatRepository.getDecryptedAiServiceSettingById', () => {
       model_name: 'gpt-4o',
       is_public: false,
       reasoning_effort: 'medium',
+      request_timeout_seconds: null,
     });
   });
 
@@ -192,8 +193,10 @@ describe('chatRepository.getChatHistoryByUserId', () => {
     const result = await chatRepository.getChatHistoryByUserId('user-1');
 
     expect(mockClient.query).toHaveBeenCalledWith(
-      "SELECT id, content, message_type, created_at, metadata, parts FROM (SELECT id, content, message_type, created_at, metadata, parts FROM sparky_chat_history WHERE user_id = $1 AND COALESCE(metadata->>'account_user_id', user_id::text) = $2 ORDER BY created_at DESC LIMIT 50) sub ORDER BY created_at ASC",
-      ['user-1', 'user-1']
+      expect.stringContaining(
+        "COALESCE(metadata->>'account_user_id', user_id::text) = $2"
+      ),
+      ['user-1', 'user-1', '']
     );
     expect(result).toEqual(mockRows);
   });
@@ -291,6 +294,34 @@ describe('chatRepository.getActiveVisionAiServiceSetting', () => {
     mockClient.query.mock.calls.some(([sql]: [string]) =>
       sql.includes('default_vision_ai_service_id FROM global_settings')
     );
+
+  it('never holds one pooled client while it takes another', async () => {
+    let held = 0;
+    let mostHeld = 0;
+    vi.mocked(getClient).mockImplementation(async () => {
+      held += 1;
+      mostHeld = Math.max(mostHeld, held);
+      return mockClient;
+    });
+    mockClient.release.mockImplementation(() => {
+      held -= 1;
+    });
+    // No pointers set, and every service lookup finds the global service.
+    mockClient.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM user_preferences')) {
+        return { rows: [{ active_ai_service_id: null }] };
+      }
+      if (sql.includes('FROM global_settings')) {
+        return { rows: [{ default_vision_ai_service_id: null }] };
+      }
+      return { rows: [globalTextRow()] };
+    });
+
+    await chatRepository.getActiveVisionAiServiceSetting('user-1');
+
+    expect(mostHeld).toBe(1);
+    expect(held).toBe(0);
+  });
 
   it('returns the per-user vision override when its service is active', async () => {
     mockClient.query
@@ -457,5 +488,64 @@ describe('chatRepository.getActiveVisionAiServiceSetting', () => {
       await chatRepository.getActiveVisionAiServiceSetting('user-1');
 
     expect(result).toBeNull();
+  });
+});
+
+// A statement and its parameter list must agree: a placeholder past the end, or
+// a value no placeholder reads, makes Postgres refuse every save.
+const placeholderCount = (sql: string) =>
+  Math.max(...[...sql.matchAll(/\$(\d+)/g)].map((m) => Number(m[1])));
+
+describe('chatRepository ai service writes keep their placeholders and values in step', () => {
+  let mockClient: {
+    query: Mock<
+      (sql: string, params: unknown[]) => Promise<{ rows: { id: string }[] }>
+    >;
+    release: Mock<() => void>;
+  };
+
+  beforeEach(() => {
+    mockClient = { query: vi.fn(), release: vi.fn() };
+    vi.clearAllMocks();
+    const client = mockClient as unknown as PoolClient;
+    vi.mocked(getClient).mockResolvedValue(client);
+    vi.mocked(getSystemClient).mockResolvedValue(client);
+    mockClient.query.mockResolvedValue({ rows: [{ id: 'service-1' }] });
+  });
+
+  const cases = [
+    [
+      'user update',
+      () => chatRepository.upsertAiServiceSetting({ id: 's', user_id: 'u' }),
+    ],
+    [
+      'user insert',
+      () => chatRepository.upsertAiServiceSetting({ user_id: 'u' }),
+    ],
+    [
+      'global update',
+      () => chatRepository.upsertGlobalAiServiceSetting({ id: 's' }),
+    ],
+    ['global insert', () => chatRepository.upsertGlobalAiServiceSetting({})],
+  ] as const;
+
+  it.each(cases)('%s', async (_name, run) => {
+    await run();
+    const [sql, params] = mockClient.query.mock.calls[0]!;
+    expect(params).toHaveLength(placeholderCount(sql));
+  });
+
+  it('writes an explicit timeout, and leaves it when omitted, on a global update', async () => {
+    await chatRepository.upsertGlobalAiServiceSetting({
+      id: 's',
+      request_timeout_seconds: 600,
+    });
+    let [, params] = mockClient.query.mock.calls[0]!;
+    expect(params.slice(12, 14)).toEqual([true, 600]);
+
+    mockClient.query.mockClear();
+    await chatRepository.upsertGlobalAiServiceSetting({ id: 's' });
+    [, params] = mockClient.query.mock.calls[0]!;
+    expect(params.slice(12, 14)).toEqual([false, null]);
   });
 });

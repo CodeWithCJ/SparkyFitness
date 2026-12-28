@@ -1,19 +1,32 @@
-import { getClient } from '../db/poolManager.js';
+import { getClient, signedInUserIdOr } from '../db/poolManager.js';
 import { lockCustomMeasurementDaysWithClient } from './measurementRepository.js';
+import {
+  FEATURE_CUSTOM_CATEGORIES,
+  isRoutineDueOn,
+  routineStreak,
+  type RoutineItem,
+} from '@workspace/shared';
+
+const OWNER_ONLY_CUSTOM_CATEGORY_NAMES = [
+  ...(FEATURE_CUSTOM_CATEGORIES.cycle ?? []),
+];
 
 // Habits are custom_categories rows with data_type = 'boolean'; completions
 // are custom_measurements rows with value 'true'/'false'. Used by the chatbot
-// habit tools (ai/tools/habitTools.ts).
+// habit tools (ai/tools/habitTools.ts) and the routine tracker (#3463).
 
 async function listHabits(userId: string) {
   const client = await getClient(userId);
   try {
     const result = await client.query(
-      `SELECT id, name, display_name, measurement_type, frequency, data_type
+      `SELECT id, name, display_name, measurement_type, frequency, data_type,
+              is_routine, routine_group
        FROM custom_categories
-       WHERE user_id = $1 AND data_type = 'boolean'
+       WHERE user_id = $1
+         AND data_type = 'boolean'
+         AND name <> ALL($2::text[])
        ORDER BY name ASC`,
-      [userId]
+      [userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
     );
     return result.rows;
   } finally {
@@ -25,11 +38,39 @@ async function upsertHabitLog(
   userId: string,
   habitId: string,
   entryDate: string,
-  value: string
+  value: string,
+  options: { requireRoutine?: boolean } = {}
 ) {
+  const actingUserId = signedInUserIdOr(userId);
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // Only a yes/no category is a habit, and the routine tick needs it to
+    // still be a routine. FOR SHARE keeps a concurrent category edit (retype
+    // or untick routine) from landing between this check and the write.
+    const habitCheck = await client.query(
+      `SELECT id FROM custom_categories
+       WHERE id = $1
+         AND user_id = $2
+         AND data_type = 'boolean'
+         AND name <> ALL($3::text[])
+         AND ($4::boolean = false OR is_routine = true)
+       LIMIT 1
+       FOR SHARE`,
+      [
+        habitId,
+        userId,
+        OWNER_ONLY_CUSTOM_CATEGORY_NAMES,
+        options.requireRoutine === true,
+      ]
+    );
+    if (habitCheck.rows.length === 0) {
+      throw new Error(
+        options.requireRoutine
+          ? 'Routine not found.'
+          : 'Habit category not found or not authorized.'
+      );
+    }
     // Same lock as the other custom measurement writers, so a concurrent log
     // for this day finds the row this one inserts instead of adding another.
     await lockCustomMeasurementDaysWithClient(
@@ -38,23 +79,20 @@ async function upsertHabitLog(
       [habitId],
       [entryDate]
     );
-    // Check if an entry exists first to avoid ON CONFLICT errors if the
-    // unique constraint is missing
-    const existing = await client.query(
-      'SELECT id FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date = $3 LIMIT 1',
-      [userId, habitId, entryDate]
+    // A category whose frequency allows several entries a day can hold more
+    // than one row for the date; the day's answer applies to all of them, or
+    // a leftover 'true' row would keep an unticked routine ticked.
+    const updated = await client.query(
+      `UPDATE custom_measurements SET value = $1, updated_at = NOW(), updated_by_user_id = $5
+       WHERE user_id = $2 AND category_id = $3 AND entry_date = $4`,
+      [value, userId, habitId, entryDate, actingUserId]
     );
 
-    if (existing.rows.length > 0) {
+    if ((updated.rowCount ?? 0) === 0) {
       await client.query(
-        'UPDATE custom_measurements SET value = $1, updated_at = NOW() WHERE id = $2',
-        [value, existing.rows[0].id]
-      );
-    } else {
-      await client.query(
-        `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, NOW(), NOW())`,
-        [userId, habitId, value, entryDate]
+        `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, created_at, updated_at, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, $3, $4, NOW(), NOW(), $5, $5)`,
+        [userId, habitId, value, entryDate, actingUserId]
       );
     }
     await client.query('COMMIT');
@@ -75,25 +113,33 @@ async function getHabitHistory(
   const client = await getClient(userId);
   try {
     let query = `
-      SELECT id, value, entry_date, created_at
-      FROM custom_measurements
-      WHERE user_id = $1 AND category_id = $2
+      SELECT cm.id, cm.value, cm.entry_date, cm.created_at
+      FROM custom_measurements cm
+      JOIN custom_categories cc ON cc.id = cm.category_id
+      WHERE cm.user_id = $1
+        AND cm.category_id = $2
+        AND cc.user_id = $1
+        AND cc.name <> ALL($3::text[])
     `;
-    const queryParams: unknown[] = [userId, habitId];
-    let paramIdx = 3;
+    const queryParams: unknown[] = [
+      userId,
+      habitId,
+      OWNER_ONLY_CUSTOM_CATEGORY_NAMES,
+    ];
+    let paramIdx = 4;
 
     if (startDate) {
-      query += ` AND entry_date >= $${paramIdx}`;
+      query += ` AND cm.entry_date >= $${paramIdx}`;
       queryParams.push(startDate);
       paramIdx++;
     }
     if (endDate) {
-      query += ` AND entry_date <= $${paramIdx}`;
+      query += ` AND cm.entry_date <= $${paramIdx}`;
       queryParams.push(endDate);
       paramIdx++;
     }
 
-    query += ' ORDER BY entry_date ASC';
+    query += ' ORDER BY cm.entry_date ASC';
 
     const result = await client.query(query, queryParams);
     return result.rows;
@@ -102,5 +148,162 @@ async function getHabitHistory(
   }
 }
 
-export { listHabits, upsertHabitLog, getHabitHistory };
-export default { listHabits, upsertHabitLog, getHabitHistory };
+interface RoutineCategoryRow {
+  id: string;
+  name: string;
+  display_name: string | null;
+  is_routine: boolean;
+  routine_group: string | null;
+  notes: string | null;
+  schedule_type: string | null;
+  schedule_days_of_week: number[] | null;
+  schedule_interval_days: number | null;
+  schedule_start_date: string | null;
+  reminder_times: string[] | null;
+}
+
+interface RoutineMeasurementRow {
+  category_id: string;
+  entry_date: string;
+  value: string | boolean | null;
+}
+
+/**
+ * Every routine of the user with its due state, that day's tick and its
+ * current streak (from every true tick up to that day).
+ */
+async function getRoutinesForDay(
+  userId: string,
+  date: string
+): Promise<RoutineItem[]> {
+  const client = await getClient(userId);
+  try {
+    const categoriesResult = await client.query(
+      `SELECT id, name, display_name, is_routine, routine_group, notes,
+              schedule_type, schedule_days_of_week, schedule_interval_days,
+              schedule_start_date::TEXT AS schedule_start_date, reminder_times
+       FROM custom_categories
+       WHERE user_id = $1
+         AND is_routine = true
+         AND data_type = 'boolean'
+         AND name <> ALL($2::text[])
+       ORDER BY COALESCE(NULLIF(TRIM(routine_group), ''), '') ASC, name ASC`,
+      [userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
+    );
+    const categories = categoriesResult.rows as RoutineCategoryRow[];
+    if (categories.length === 0) return [];
+
+    const categoryIds = categories.map((category) => category.id);
+    // No lower bound: a streak must not be capped at a year. Boolean habits
+    // store at most one row per category and day, so true rows are cheap.
+    const measurementsResult = await client.query(
+      `SELECT category_id, entry_date::TEXT AS entry_date, value
+       FROM custom_measurements
+       WHERE user_id = $1
+         AND category_id = ANY($2::uuid[])
+         AND value::text = 'true'
+         AND entry_date <= $3`,
+      [userId, categoryIds, date]
+    );
+    const doneDatesByCategory = new Map<string, Set<string>>();
+    for (const row of measurementsResult.rows as RoutineMeasurementRow[]) {
+      const isDone = row.value === true || String(row.value) === 'true';
+      if (!isDone) continue;
+      let dates = doneDatesByCategory.get(row.category_id);
+      if (!dates) {
+        dates = new Set<string>();
+        doneDatesByCategory.set(row.category_id, dates);
+      }
+      dates.add(row.entry_date);
+    }
+
+    return categories.map((category) =>
+      routineItemFrom(
+        category,
+        doneDatesByCategory.get(category.id) ?? new Set<string>(),
+        date
+      )
+    );
+  } finally {
+    client.release();
+  }
+}
+
+function routineItemFrom(
+  category: RoutineCategoryRow,
+  doneDates: ReadonlySet<string>,
+  date: string
+): RoutineItem {
+  return {
+    id: category.id,
+    name: category.name,
+    display_name: category.display_name,
+    routine_group: category.routine_group,
+    notes: category.notes,
+    schedule_type: category.schedule_type,
+    schedule_days_of_week: category.schedule_days_of_week,
+    schedule_interval_days: category.schedule_interval_days,
+    schedule_start_date: category.schedule_start_date,
+    reminder_times: category.reminder_times,
+    due: isRoutineDueOn(category, date),
+    done: doneDates.has(date) ? true : null,
+    streak: routineStreak(doneDates, category, date),
+  };
+}
+
+/** One routine with its due, done and streak state for a calendar day. */
+async function getRoutineForDay(
+  userId: string,
+  routineId: string,
+  date: string
+): Promise<RoutineItem | null> {
+  const client = await getClient(userId);
+  try {
+    const categoryResult = await client.query(
+      `SELECT id, name, display_name, is_routine, routine_group, notes,
+              schedule_type, schedule_days_of_week, schedule_interval_days,
+              schedule_start_date::TEXT AS schedule_start_date, reminder_times
+       FROM custom_categories
+       WHERE id = $1
+         AND user_id = $2
+         AND is_routine = true
+         AND data_type = 'boolean'
+         AND name <> ALL($3::text[])`,
+      [routineId, userId, OWNER_ONLY_CUSTOM_CATEGORY_NAMES]
+    );
+    const category = categoryResult.rows[0] as RoutineCategoryRow | undefined;
+    if (!category) return null;
+    const measurementsResult = await client.query(
+      `SELECT entry_date::TEXT AS entry_date
+       FROM custom_measurements
+       WHERE user_id = $1
+         AND category_id = $2
+         AND value::text = 'true'
+         AND entry_date <= $3`,
+      [userId, routineId, date]
+    );
+    const doneDates = new Set<string>(
+      (measurementsResult.rows as Array<{ entry_date: string }>).map(
+        (row) => row.entry_date
+      )
+    );
+    return routineItemFrom(category, doneDates, date);
+  } finally {
+    client.release();
+  }
+}
+
+export {
+  listHabits,
+  upsertHabitLog,
+  getHabitHistory,
+  getRoutinesForDay,
+  getRoutineForDay,
+};
+export default {
+  listHabits,
+  upsertHabitLog,
+  getHabitHistory,
+  getRoutinesForDay,
+  getRoutineForDay,
+};

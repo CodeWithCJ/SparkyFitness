@@ -1,5 +1,10 @@
 import { readRecords, requestExerciseRoute } from 'react-native-health-connect';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  computeRouteDistanceMeters,
+  WORKOUT_INCOMPLETE_SERIES_KEYS,
+  type WorkoutIncompleteSeriesKey,
+} from '@workspace/shared';
 import { addLog } from '../LogService';
 import {
   downsampleGpsPoints,
@@ -115,9 +120,9 @@ interface HcLocation {
   time: string;
   latitude: number;
   longitude: number;
-  altitude?: { inMeters?: number } | number;
-  horizontalAccuracy?: { inMeters?: number } | number;
-  verticalAccuracy?: { inMeters?: number } | number;
+  altitude?: { inMeters?: number } | number | null;
+  horizontalAccuracy?: { inMeters?: number } | number | null;
+  verticalAccuracy?: { inMeters?: number } | number | null;
 }
 
 /**
@@ -141,6 +146,20 @@ export function routeNeedsConsent(route: HcExerciseRoute | undefined): boolean {
 /** Whether the route already carries usable points. */
 function routeHasData(route: HcExerciseRoute | undefined): boolean {
   return Array.isArray(route?.route) && route.route.length > 0;
+}
+
+/**
+ * Outlier-filtered cumulative Haversine distance (metres) computed purely in
+ * memory from an embedded `exerciseRoute` (`type: 'DATA'`), with zero native
+ * bridge calls. Used by `enrichExerciseSessions` so cached or budget-skipped
+ * sessions with embedded routes keep their fallback distance on re-sync.
+ */
+export function embeddedRouteDistanceMeters(
+  session: Record<string, unknown>
+): number | null {
+  const route = session.exerciseRoute as HcExerciseRoute | undefined;
+  if (!routeHasData(route)) return null;
+  return computeRouteDistanceMeters(toGpsPoints(route?.route ?? []));
 }
 
 /**
@@ -204,21 +223,44 @@ function toGpsPoints(locations: readonly HcLocation[]): WorkoutGpsPoint[] {
 const prefetchedRoutes = new Map<string, WorkoutGpsPoint[]>();
 
 /**
+ * Record ids whose `requestExerciseRoute` call threw during the current run's
+ * `prefetchSessionRoutes`.
+ *
+ * `prefetchSessionRoutes` persists `'denied'` so a real refusal does not
+ * re-prompt, but `requestExerciseRoute` throws identically for a real refusal
+ * and a transient failure (and persisting `'denied'` to AsyncStorage can
+ * itself fail best-effort). Tracking in-run denials guarantees
+ * `collectSessionRoute` skips re-prompting and flags `onPossiblySpuriousDenial`
+ * even if the storage write failed.
+ */
+const prefetchedRouteDenials = new Set<string>();
+
+/**
  * Telemetry-collection cache key for one Health Connect session.
  *
  * lastModifiedTime moves whenever the source rewrites the record, so a session
  * still being filled in by the watch is re-collected rather than frozen at its
  * first reading. endTime is the fallback for sources that omit it.
+ *
+ * A session whose route Health Connect now hands over gets its own key (#3616).
+ * Granting route access ("Always allow") does not touch the record, so without
+ * this a session cached while its route still needed consent, or after a
+ * remembered refusal, kept its key and its route was never read. Sessions
+ * without route data keep the key they had, so nothing already cached is
+ * re-collected or prompted for again.
  */
 export const sessionCacheKey = (record: unknown): string | null => {
   const metadata = (
     record as { metadata?: { id?: string; lastModifiedTime?: string } }
   ).metadata;
   const endTime = (record as { endTime?: string }).endTime;
-  return sessionTelemetryKey(
+  const key = sessionTelemetryKey(
     metadata?.id,
     metadata?.lastModifiedTime ?? endTime
   );
+  if (!key) return null;
+  const route = (record as { exerciseRoute?: HcExerciseRoute }).exerciseRoute;
+  return routeHasData(route) ? `${key}:route` : key;
 };
 
 /**
@@ -241,6 +283,7 @@ export async function prefetchSessionRoutes(
   force = false
 ): Promise<void> {
   prefetchedRoutes.clear();
+  prefetchedRouteDenials.clear();
   if (limit <= 0) return;
 
   let sessions: Record<string, unknown>[];
@@ -328,12 +371,13 @@ export async function prefetchSessionRoutes(
       await setRouteConsent(recordId, 'granted');
     } catch {
       await setRouteConsent(recordId, 'denied');
+      prefetchedRouteDenials.add(recordId);
     }
   }
 }
 
 const metersOf = (
-  value: { inMeters?: number } | number | undefined
+  value: { inMeters?: number } | number | null | undefined
 ): number | null => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   const meters = value?.inMeters;
@@ -352,9 +396,12 @@ export async function collectSessionRoute(
   session: Record<string, unknown>,
   interactive: boolean,
   /**
-   * Called when a consent request threw, which `requestExerciseRoute` does
-   * identically for a real refusal and for a transient failure. The caller uses
-   * it to leave the session out of the permanent reuse cache for one more sync.
+   * Called when a consent request threw or an unexpired `'denied'` cooldown is
+   * still active. `requestExerciseRoute` throws identically for a real refusal
+   * and a transient failure, so the caller keeps the session out of the
+   * permanent reuse cache while the 24h cooldown is active — letting
+   * `DENIAL_EXPIRY_MS` actually expire on a later sync without re-prompting
+   * inside 24h.
    */
   onPossiblySpuriousDenial?: () => void
 ): Promise<WorkoutGpsPoint[]> {
@@ -367,21 +414,30 @@ export async function collectSessionRoute(
   if (prefetched) return prefetched;
 
   if (routeNeedsConsent(route) && interactive && recordId) {
+    // A throw during this run's prefetch already wrote 'denied' to storage;
+    // consume the marker once so the caller skips permanent caching for this
+    // sync, matching an inline requestExerciseRoute throw below.
+    if (prefetchedRouteDenials.delete(recordId)) {
+      onPossiblySpuriousDenial?.();
+      return [];
+    }
     const remembered = await getRouteConsent(recordId);
-    if (remembered === 'denied') return [];
+    if (remembered === 'denied') {
+      // Unexpired cooldown: skip re-prompting inside DENIAL_EXPIRY_MS (24h),
+      // while keeping the session out of the permanent reuse cache so the next
+      // sync after expiry can re-prompt and heal a transient failure.
+      onPossiblySpuriousDenial?.();
+      return [];
+    }
     try {
       const result = await requestExerciseRouteSerialized(recordId);
       await setRouteConsent(recordId, 'granted');
       return toGpsPoints(locationsOf(result));
     } catch {
-      // The user declined, or the record has no route. Remember either way so
-      // the 6h overlap re-sync does not prompt for the same session again.
-      //
-      // This is also the moment a transient failure becomes a persistent
-      // 'denied', which DENIAL_EXPIRY_MS exists to heal. The permanent session
-      // cache would beat that expiry, so the caller is told to skip caching
-      // this session once. A real refusal settles on the next sync, where the
-      // remembered 'denied' short-circuits above without throwing.
+      // The user declined, or the record has no route, or a transient failure
+      // occurred. Remember 'denied' so the 6h overlap re-sync does not prompt
+      // again within 24h, and signal the caller to keep the session uncached
+      // until DENIAL_EXPIRY_MS expires and a later sync can retry.
       await setRouteConsent(recordId, 'denied');
       onPossiblySpuriousDenial?.();
       return [];
@@ -613,12 +669,25 @@ export interface SessionTelemetryBundle {
   laps?: WorkoutLapWindow[];
   telemetry?: WorkoutTelemetry;
   /**
+   * Outlier-filtered cumulative Haversine distance (metres) computed from the
+   * full pre-downsample GPS route. Used by `enrichExerciseSessions` ONLY as a
+   * fallback when Health Connect `Distance` is absent or implausible.
+   */
+  routeDistanceMeters?: number;
+  /**
    * Set when a read failed in a way that is worth retrying, as opposed to the
    * session genuinely having nothing beyond its summary. Callers must not cache
    * such a session as collected: the cache has no expiry, so a transient
    * failure recorded there is permanent.
    */
   incomplete?: boolean;
+  /**
+   * Optional telemetry series whose native read rejected transiently in this
+   * run (`'hr' | 'speed' | 'power' | 'cad'`). Forwarded to the server as
+   * `incomplete_series` so partial syncs preserve previously stored summaries
+   * and per-point series values instead of overwriting them.
+   */
+  incompleteSeries?: WorkoutIncompleteSeriesKey[];
 }
 
 /**
@@ -678,19 +747,57 @@ export async function collectSessionTelemetry(
       : Promise.resolve([]);
 
   let routeRetryable = false;
+  let anySeriesFailed = false;
+  const failedSeries = new Set<WorkoutIncompleteSeriesKey>();
 
   try {
-    const [route, hr, speed, power, stepsCadence, cyclingCadence] =
-      await Promise.all([
-        collectSessionRoute(session, options.interactive, () => {
-          routeRetryable = true;
-        }),
-        readSeries('HeartRate'),
-        readSeries('Speed'),
-        readSeries('Power'),
-        readSeries('StepsCadence'),
-        readSeries('CyclingPedalingCadence'),
-      ]);
+    const [
+      routeResult,
+      hrResult,
+      speedResult,
+      powerResult,
+      stepsCadenceResult,
+      cyclingCadenceResult,
+    ] = await Promise.allSettled([
+      collectSessionRoute(session, options.interactive, () => {
+        routeRetryable = true;
+      }),
+      readSeries('HeartRate'),
+      readSeries('Speed'),
+      readSeries('Power'),
+      readSeries('StepsCadence'),
+      readSeries('CyclingPedalingCadence'),
+    ]);
+
+    const unwrap = <T>(
+      result: PromiseSettledResult<T[]>,
+      label: string,
+      seriesKey?: WorkoutIncompleteSeriesKey
+    ): T[] => {
+      if (result.status === 'fulfilled') return result.value;
+      anySeriesFailed = true;
+      if (seriesKey) failedSeries.add(seriesKey);
+      addLog(
+        `[HealthConnectService] Failed to collect session ${label} telemetry: ${
+          result.reason instanceof Error
+            ? result.reason.message
+            : String(result.reason)
+        }`,
+        'WARNING'
+      );
+      return [];
+    };
+
+    const route = unwrap(routeResult, 'ExerciseRoute');
+    const hr = unwrap(hrResult, 'HeartRate', 'hr');
+    const speed = unwrap(speedResult, 'Speed', 'speed');
+    const power = unwrap(powerResult, 'Power', 'power');
+    const stepsCadence = unwrap(stepsCadenceResult, 'StepsCadence', 'cad');
+    const cyclingCadence = unwrap(
+      cyclingCadenceResult,
+      'CyclingPedalingCadence',
+      'cad'
+    );
 
     // Whichever cadence the activity produced; a session yields one or neither.
     const cadence = stepsCadence.length > 0 ? stepsCadence : cyclingCadence;
@@ -732,6 +839,12 @@ export async function collectSessionTelemetry(
     }
 
     if (route.length > 0) {
+      // Compute full-resolution route length before downsampling so corner
+      // thinning does not shorten curved tracks.
+      const routeDistanceMeters = computeRouteDistanceMeters(route);
+      if (routeDistanceMeters !== null) {
+        bundle.routeDistanceMeters = routeDistanceMeters;
+      }
       bundle.gps_points = mergeSeriesIntoGpsPoints(downsampleGpsPoints(route), {
         hr: hr.length ? downsampleSeries(hr) : undefined,
         speed: speed.length ? downsampleSeries(speed) : undefined,
@@ -743,7 +856,13 @@ export async function collectSessionTelemetry(
     const laps = collectSessionLaps(session);
     if (laps.length > 0) bundle.laps = laps;
 
-    if (routeRetryable) bundle.incomplete = true;
+    if (failedSeries.size > 0) {
+      bundle.incompleteSeries = WORKOUT_INCOMPLETE_SERIES_KEYS.filter((key) =>
+        failedSeries.has(key)
+      );
+    }
+
+    if (routeRetryable || anySeriesFailed) bundle.incomplete = true;
 
     return bundle;
   } catch (error) {

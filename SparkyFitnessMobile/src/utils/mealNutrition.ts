@@ -1,3 +1,4 @@
+import { mealTypeLabels } from '@workspace/shared';
 import { getLocalizedMealLabel } from '../constants/meals';
 import type { TFunction } from 'i18next';
 import type { FoodEntry } from '../types/foodEntries';
@@ -19,6 +20,8 @@ export interface MealGroup {
   sortOrder: number;
   entries: FoodEntry[];
   isSystem: boolean;
+  /** The meal type's default time ('HH:MM' or 'HH:MM:SS'), when it has one. */
+  defaultTime?: string | null;
 }
 
 export interface EntryNutrition {
@@ -91,9 +94,47 @@ export function getFoodEntryMealTypeLabel(
   return getHistoricalMealTypeLabel(entry.meal_type, t);
 }
 
+export function getMealTypeLabels(types: MealType[], t: TFunction) {
+  return mealTypeLabels(
+    types,
+    (type) => getMealTypeDisplayLabel(type, t),
+    (name, type) =>
+      type.user_id == null
+        ? t('mealTypes.defaultLabel', {
+            name,
+            defaultValue: '{{name}} (Default)',
+          })
+        : t('mealTypes.customLabel', {
+            name,
+            defaultValue: '{{name}} (Custom)',
+          })
+  );
+}
+
+// Hidden categories still own diary entries. Only resolve a legacy name
+// when exactly one category matches it, including hidden categories.
+export function entryMealTypeId(
+  entry: Pick<FoodEntry, 'meal_type' | 'meal_type_id'>,
+  allMealTypes: MealType[]
+) {
+  if (entry.meal_type_id) return entry.meal_type_id;
+  const key = entry.meal_type?.trim().toLowerCase();
+  if (!key) return null;
+  const matches = allMealTypes.filter(
+    (type) => type.name.trim().toLowerCase() === key
+  );
+  return matches.length === 1 ? matches[0]!.id : null;
+}
+
+function historicalName(name: string | null | undefined) {
+  return name?.trim() || 'Other';
+}
+
 export function groupFoodEntriesByMealType(
   entries: FoodEntry[],
-  mealTypes: MealType[]
+  mealTypes: MealType[],
+  includeEmpty = false,
+  allMealTypes = mealTypes
 ): MealGroup[] {
   const typeMap = new Map<string, MealType>();
   for (const mt of mealTypes) {
@@ -114,20 +155,8 @@ export function groupFoodEntriesByMealType(
   >();
 
   for (const entry of entries) {
-    let matched: MealType | null = null;
-    if (entry.meal_type_id) {
-      // The id is canonical: resolve by id only. When it exists but does not
-      // resolve (deleted/hidden custom type), the entry falls through to the
-      // id-based historical fallback below — it is NEVER rematched to an
-      // active type that merely shares the name (a deleted custom "breakfast"
-      // must not merge into the system Breakfast group).
-      matched = typeMap.get(entry.meal_type_id) ?? null;
-    } else {
-      // Name-based matching is allowed only for entries without an id (legacy
-      // servers / pre-id records).
-      const name = ((entry.meal_type || 'other') as string).toLowerCase();
-      matched = mealTypes.find((m) => m.name.toLowerCase() === name) ?? null;
-    }
+    const id = entryMealTypeId(entry, allMealTypes);
+    const matched = id ? typeMap.get(id) : undefined;
     if (matched) {
       const key = matched.id;
       if (!groupMap.has(key)) {
@@ -135,18 +164,12 @@ export function groupFoodEntriesByMealType(
       }
       groupMap.get(key)!.entries.push(entry);
     } else {
-      // Blank names normalize to the synthetic "Other" group (display name
-      // capitalized, key normalized to lowercase) so the detail screen's
-      // `filterFoodEntriesByMealTypeId(..., 'other', ...)` matches.
-      const fallbackName =
-        entry.meal_type && entry.meal_type.trim() ? entry.meal_type : 'Other';
-      const key = entry.meal_type_id
-        ? `id:${entry.meal_type_id}`
-        : `name:${fallbackName.toLowerCase()}`;
+      const fallbackName = historicalName(entry.meal_type);
+      const key = id ? `id:${id}` : `name:${fallbackName.toLowerCase()}`;
       if (!fallbackGroups.has(key)) {
         fallbackGroups.set(key, {
           entries: [],
-          mealTypeId: entry.meal_type_id ?? null,
+          mealTypeId: id,
           name: fallbackName,
         });
       }
@@ -157,13 +180,14 @@ export function groupFoodEntriesByMealType(
   const result: MealGroup[] = [];
   for (const mt of mealTypes) {
     const group = groupMap.get(mt.id);
-    if (group) {
+    if (group || (includeEmpty && mt.is_visible)) {
       result.push({
         mealTypeId: mt.id,
         name: mt.name,
         sortOrder: mt.sort_order ?? 999,
-        entries: group.entries,
+        entries: group?.entries ?? [],
         isSystem: mt.user_id === null,
+        defaultTime: mt.default_time ?? null,
       });
     }
   }
@@ -211,32 +235,26 @@ export function filterFoodEntriesByMealTypeId(
   entries: FoodEntry[],
   mealTypeId: string | null | undefined,
   mealTypeName: string,
-  mealTypes: MealType[]
+  allMealTypes: MealType[]
 ): FoodEntry[] {
-  const nameLower = mealTypeName.toLowerCase();
-  return entries.filter((entry) => {
-    if (entry.meal_type_id) {
-      if (mealTypeId) return entry.meal_type_id === mealTypeId;
-      return (
-        (
-          (entry.meal_type && entry.meal_type.trim()
-            ? entry.meal_type
-            : 'other') as string
-        ).toLowerCase() === nameLower
-      );
-    }
-    // Entry has no id: resolve its type by name against the active list first.
-    const entryName = (
-      (entry.meal_type && entry.meal_type.trim()
-        ? entry.meal_type
-        : 'other') as string
-    ).toLowerCase();
-    if (mealTypeId) {
-      const mt = mealTypes.find((m) => m.name.toLowerCase() === entryName);
-      return mt ? mt.id === mealTypeId : false;
-    }
-    return entryName === nameLower;
-  });
+  if (mealTypeId) {
+    return entries.filter(
+      (entry) => entryMealTypeId(entry, allMealTypes) === mealTypeId
+    );
+  }
+
+  const key = historicalName(mealTypeName).toLowerCase();
+  const matches = entries.filter(
+    (entry) => historicalName(entry.meal_type).toLowerCase() === key
+  );
+  // A name-only route can still identify a single deleted category.
+  // When groups share a display name (including the synthetic Other),
+  // the name-only section owns just the unresolved entries.
+  const ids = new Set(
+    matches.map((entry) => entryMealTypeId(entry, allMealTypes))
+  );
+  if (ids.size <= 1) return matches;
+  return matches.filter((entry) => !entryMealTypeId(entry, allMealTypes));
 }
 
 export function calculateEntryValue(
@@ -270,7 +288,8 @@ function optionalSum(
   field: keyof FoodEntry
 ): number | undefined {
   const hasValue = entries.some((entry) => typeof entry[field] === 'number');
-  return hasValue ? Math.round(sumField(entries, field)) : undefined;
+  // Unrounded: the nutrient list shows one decimal (#2728).
+  return hasValue ? sumField(entries, field) : undefined;
 }
 
 /** Result type for calculateMealNutrition — standard display values plus custom nutrient aggregates. */
@@ -286,9 +305,10 @@ export function calculateMealNutrition(entries: FoodEntry[]): MealNutrition {
       servingSize: 1,
       servingUnit: 'meal',
       calories: Math.round(sumField(entries, 'calories')),
-      protein: Math.round(sumField(entries, 'protein')),
-      carbs: Math.round(sumField(entries, 'carbs')),
-      fat: Math.round(sumField(entries, 'fat')),
+      // Grams stay unrounded; the meal page shows one decimal like the web (#2728).
+      protein: sumField(entries, 'protein'),
+      carbs: sumField(entries, 'carbs'),
+      fat: sumField(entries, 'fat'),
       fiber: optionalSum(entries, 'dietary_fiber'),
       saturatedFat: optionalSum(entries, 'saturated_fat'),
       sodium: optionalSum(entries, 'sodium'),
@@ -306,6 +326,7 @@ export function calculateMealNutrition(entries: FoodEntry[]): MealNutrition {
       // comes from its own arm rather than from here.
       waterMl: optionalSum(entries, 'water_ml'),
       alcoholG: optionalSum(entries, 'alcohol_g'),
+      addedSugars: optionalSum(entries, 'added_sugars'),
     },
     customNutrients: calculateCustomNutrientTotals(entries),
   };
@@ -400,6 +421,7 @@ export type MealFoodNumericField = keyof Pick<
   | 'caffeine_mg'
   | 'water_ml'
   | 'alcohol_g'
+  | 'added_sugars'
   | 'cholesterol'
   | 'vitamin_a'
   | 'vitamin_c'
@@ -423,6 +445,12 @@ export const hasMealFoodField = (
   foods: MealFood[],
   field: MealFoodNumericField
 ): boolean => foods.some((food) => food[field] != null);
+
+/** A Nutri-Score input: one unknown ingredient leaves the meal's total unknown. */
+const hasMealFoodFieldForAll = (
+  foods: MealFood[],
+  field: MealFoodNumericField
+): boolean => foods.length > 0 && foods.every((food) => food[field] != null);
 
 const divide = (
   value: number | undefined,
@@ -467,6 +495,9 @@ export function buildMealDisplayValuesFromFoods(
     caffeineMg: optionalField('caffeine_mg'),
     waterMl: optionalField('water_ml'),
     alcoholG: optionalField('alcohol_g'),
+    addedSugars: hasMealFoodFieldForAll(foods, 'added_sugars')
+      ? divide(sumMealFoodField(foods, 'added_sugars'), safeDivisor)
+      : undefined,
     cholesterol: optionalField('cholesterol'),
     vitaminA: optionalField('vitamin_a'),
     vitaminC: optionalField('vitamin_c'),
@@ -502,6 +533,7 @@ export function mealFoodsToPayload(foods: MealFood[]): MealFoodPayload[] {
     caffeine_mg: food.caffeine_mg,
     water_ml: food.water_ml,
     alcohol_g: food.alcohol_g,
+    added_sugars: food.added_sugars,
     glycemic_index: food.glycemic_index ?? undefined,
     custom_nutrients: food.custom_nutrients,
     serving_size: food.serving_size,
@@ -548,6 +580,7 @@ export function draftToMealFood(
     caffeine_mg: draft.caffeine_mg,
     water_ml: draft.water_ml,
     alcohol_g: draft.alcohol_g,
+    added_sugars: draft.added_sugars,
     glycemic_index: draft.glycemic_index ?? undefined,
     custom_nutrients: draft.custom_nutrients,
   };

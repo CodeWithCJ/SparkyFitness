@@ -6,6 +6,9 @@ import {
 } from '@/utils/foodImages';
 import type { FoodEntry } from '@/types/food';
 
+const PROXY_PATH =
+  '/api/v2/food-provider-images/0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d?src=%2Fmedia%2Frecipes%2Fx.jpg&sig=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
 describe('resolveFoodImageSrc', () => {
   it('passes through absolute provider URLs so they hotlink', () => {
     expect(resolveFoodImageSrc('https://cdn.example.com/a.png')).toBe(
@@ -16,6 +19,22 @@ describe('resolveFoodImageSrc', () => {
   it('passes through server-relative upload paths unchanged', () => {
     expect(resolveFoodImageSrc('/uploads/foods/abc/1.png')).toBe(
       '/uploads/foods/abc/1.png'
+    );
+  });
+
+  it('passes through a provider image proxy path unchanged', () => {
+    const path = PROXY_PATH;
+    expect(resolveFoodImageSrc(path)).toBe(path);
+    expect(usableFoodImages([path, '1.png'])).toEqual([
+      path,
+      '/uploads/foods/1.png',
+    ]);
+    expect(primaryImageOf({ images: [path] })).toBe(path);
+  });
+
+  it('does not treat a lookalike path as the proxy route', () => {
+    expect(resolveFoodImageSrc('/api/v2/food-provider-images/x')).toBe(
+      '/uploads/foods//api/v2/food-provider-images/x'
     );
   });
 

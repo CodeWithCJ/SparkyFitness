@@ -18,6 +18,7 @@ export const sleepEntriesSchema = z.object({
   duration_in_seconds: z.number(),
   time_asleep_in_seconds: z.number().nullable(),
   sleep_score: z.number().nullable(),
+  sparky_sleep_score: z.number().nullable(),
   source: z.string(),
   created_at: z.date().nullable(),
   updated_at: z.date().nullable(),
@@ -41,6 +42,8 @@ export const sleepEntriesSchema = z.object({
   updated_by_user_id: userIdSchema.nullable(),
   record_timezone: z.string().nullable(),
   record_utc_offset_minutes: z.number().nullable(),
+  device_details: z.unknown().nullable(),
+  overnight_series: z.unknown().nullable(),
 });
 
 export const sleepEntriesInitializerSchema = z.object({
@@ -52,6 +55,7 @@ export const sleepEntriesInitializerSchema = z.object({
   duration_in_seconds: z.number(),
   time_asleep_in_seconds: z.number().optional().nullable(),
   sleep_score: z.number().optional().nullable(),
+  sparky_sleep_score: z.number().optional().nullable(),
   source: z.string(),
   created_at: z.date().optional().nullable(),
   updated_at: z.date().optional().nullable(),
@@ -75,6 +79,8 @@ export const sleepEntriesInitializerSchema = z.object({
   updated_by_user_id: userIdSchema.optional().nullable(),
   record_timezone: z.string().optional().nullable(),
   record_utc_offset_minutes: z.number().optional().nullable(),
+  device_details: z.unknown().optional().nullable(),
+  overnight_series: z.unknown().optional().nullable(),
 });
 
 export const sleepEntriesMutatorSchema = z.object({
@@ -86,6 +92,7 @@ export const sleepEntriesMutatorSchema = z.object({
   duration_in_seconds: z.number().optional(),
   time_asleep_in_seconds: z.number().optional().nullable(),
   sleep_score: z.number().optional().nullable(),
+  sparky_sleep_score: z.number().optional().nullable(),
   source: z.string().optional(),
   created_at: z.date().optional().nullable(),
   updated_at: z.date().optional().nullable(),
@@ -109,6 +116,8 @@ export const sleepEntriesMutatorSchema = z.object({
   updated_by_user_id: userIdSchema.optional().nullable(),
   record_timezone: z.string().optional().nullable(),
   record_utc_offset_minutes: z.number().optional().nullable(),
+  device_details: z.unknown().optional().nullable(),
+  overnight_series: z.unknown().optional().nullable(),
 });
 
 export type SleepEntries = z.infer<typeof sleepEntriesSchema>;

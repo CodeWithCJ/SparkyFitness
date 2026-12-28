@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   loadUserTimezone: vi.fn(),
   log: vi.fn(),
   findTemplateIdsWithMuscles: vi.fn(),
+  attachHeartRateToImportedWorkouts: vi.fn(),
 }));
 
 vi.mock('axios', () => ({ default: { get: mocks.get } }));
@@ -47,6 +48,9 @@ vi.mock('../integrations/hevy/hevyExerciseRepository.js', () => ({
 }));
 vi.mock('../integrations/hevy/hevyWorkoutRepository.js', () => ({
   reconcileHevyWorkouts: mocks.reconcileHevyWorkouts,
+}));
+vi.mock('../services/importedWorkoutHeartRate.js', () => ({
+  attachHeartRateToImportedWorkouts: mocks.attachHeartRateToImportedWorkouts,
 }));
 
 import { syncHevyData } from '../integrations/hevy/hevyService.js';
@@ -508,6 +512,15 @@ describe('syncHevyData required API reads', () => {
       [template]
     );
     expect(result.processedCount).toBe(2);
+    // Heart rate is filled in for the synced days once the workouts are saved.
+    expect(mocks.attachHeartRateToImportedWorkouts).toHaveBeenCalledWith(
+      USER_ID,
+      '2026-10-01',
+      '2026-10-01'
+    );
+    expect(
+      mocks.attachHeartRateToImportedWorkouts.mock.invocationCallOrder[0]
+    ).toBeGreaterThan(mocks.processHevyWorkouts.mock.invocationCallOrder[0]!);
   });
 });
 

@@ -10,7 +10,19 @@ import {
   type ProgramStatus,
 } from '@workspace/shared';
 import { formatDayLabel } from '../../utils/dayLabel';
+import {
+  workoutFocus,
+  workoutFocusLabel,
+} from '../../utils/programWorkoutFocus';
 import Button from '../ui/Button';
+import Icon from '../Icon';
+import { workoutTitle } from './RunProgramCard';
+import { useCSSVariable } from 'uniwind';
+import {
+  useGarminLinked,
+  useSendRunWeekToGarmin,
+} from '../../hooks/useGarminWorkoutPush';
+import { useGarminProgramSentThrough } from '../../hooks/useGarminProgramSent';
 
 /** Runs listed before "Show all". */
 const PREVIEW_RUNS = 4;
@@ -34,11 +46,17 @@ const RunProgramCalendar: React.FC<{
   doneDay: string | null;
   /** Today, YYYY-MM-DD. */
   today: string;
+  /** False while the program is switched off: the server sends nothing then. */
+  enabled?: boolean;
   /** Moves the place in the program to this workout (a catch-up). */
   onCatchUp?: (next: number) => void;
-}> = ({ status, schedule, doneDay, today, onCatchUp }) => {
+}> = ({ status, schedule, doneDay, today, enabled = true, onCatchUp }) => {
   const { t } = useTranslation();
+  const accent = useCSSVariable('--color-accent-primary') as string;
   const [showAll, setShowAll] = useState(false);
+  const garminLinked = useGarminLinked();
+  const sendProgram = useSendRunWeekToGarmin('program');
+  const sentThrough = useGarminProgramSentThrough();
   if (status.finished) return null;
 
   const base = {
@@ -57,8 +75,29 @@ const RunProgramCalendar: React.FC<{
   const left = status.total - status.done;
 
   let fit: string | null = null;
+  let badge: { text: string; late: boolean } | null = null;
   if (finish && schedule.endDay) {
     const gap = daysBetween(finish, schedule.endDay);
+    badge =
+      gap >= 0
+        ? {
+            late: false,
+            text: t('runPrograms.calendar.onTrackBadge', {
+              count: gap,
+              defaultValue: 'On track (+{{count}} days)',
+              defaultValue_one: 'On track (+{{count}} day)',
+              defaultValue_other: 'On track (+{{count}} days)',
+            }),
+          }
+        : {
+            late: true,
+            text: t('runPrograms.calendar.lateBadge', {
+              count: -gap,
+              defaultValue: '{{count}} days late',
+              defaultValue_one: '{{count}} day late',
+              defaultValue_other: '{{count}} days late',
+            }),
+          };
     fit =
       gap >= 0
         ? t('runPrograms.calendar.fitsBefore', {
@@ -88,12 +127,34 @@ const RunProgramCalendar: React.FC<{
   const shown = showAll ? runs : runs.slice(0, PREVIEW_RUNS);
   return (
     <View
-      className="bg-surface rounded-xl p-4 mt-4"
+      className="bg-surface rounded-2xl p-4 mt-4 border border-border-subtle"
       testID="run-program-calendar"
     >
-      <Text className="text-text-primary text-base font-semibold">
-        {t('runPrograms.calendar.title', { defaultValue: 'Schedule' })}
-      </Text>
+      <View className="flex-row items-center justify-between">
+        <Text className="text-text-primary text-base font-bold">
+          {t('runPrograms.calendar.timelineTitle', {
+            defaultValue: 'Workout timeline',
+          })}
+        </Text>
+        {badge ? (
+          <View
+            testID="run-program-fit-badge"
+            className={`px-2 py-0.5 rounded border ${
+              badge.late
+                ? 'bg-icon-danger/10 border-icon-danger/20'
+                : 'bg-exercise/10 border-exercise/20'
+            }`}
+          >
+            <Text
+              className={`text-xs font-semibold ${
+                badge.late ? 'text-icon-danger' : 'text-exercise'
+              }`}
+            >
+              {badge.text}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       {schedule.days.length === 0 ? (
         <Text className="text-text-secondary text-sm mt-2">
           {t('runPrograms.calendar.noDays', {
@@ -116,7 +177,7 @@ const RunProgramCalendar: React.FC<{
               })}
             </Text>
           ) : null}
-          {fit ? (
+          {fit && badge?.late ? (
             <Text className="text-text-secondary text-sm mt-1">{fit}</Text>
           ) : null}
           {catchUp.state === 'skip' && onCatchUp ? (
@@ -171,37 +232,120 @@ const RunProgramCalendar: React.FC<{
                 'A workout you miss is not skipped: the dates after it move along.',
             })}
           </Text>
-          <View className="mt-3">
-            {shown.map((run) => {
+          {garminLinked && enabled && schedule.days.length > 0 ? (
+            <View className="mt-3">
+              {sentThrough ? (
+                <Text
+                  className="text-text-muted text-xs mb-2"
+                  testID="run-program-sent-through"
+                >
+                  {t('garminPush.sentThrough', {
+                    date: dayText(sentThrough, 'short'),
+                    defaultValue:
+                      'Sent to Garmin through {{date}}. Sending again replaces them.',
+                  })}
+                </Text>
+              ) : null}
+              <Button
+                variant="outline"
+                onPress={() => sendProgram.mutate(false)}
+                disabled={sendProgram.isPending}
+                testID="run-program-send-all-to-garmin"
+              >
+                {sendProgram.isPending
+                  ? t('garminPush.sending', { defaultValue: 'Sending…' })
+                  : t('garminPush.sendAll', {
+                      defaultValue: 'Send all to Garmin',
+                    })}
+              </Button>
+              <Button
+                variant="outline"
+                className="mt-2"
+                onPress={() => sendProgram.mutate(true)}
+                disabled={sendProgram.isPending}
+                testID="run-program-send-all-to-garmin-treadmill"
+              >
+                {t('garminPush.sendAllTreadmill', {
+                  defaultValue: 'Send all indoor runs to Garmin',
+                })}
+              </Button>
+            </View>
+          ) : null}
+          <View className="mt-3.5 pl-5" testID="run-program-timeline">
+            <View
+              className="absolute bg-border-subtle"
+              style={{ left: 7, top: 8, bottom: 8, width: 2 }}
+            />
+            {shown.map((run, position) => {
               const workout = status.program.workouts[run.index];
               if (!workout) return null;
+              const minutes = planMinutes(workout.plan);
+              const title = workoutTitle(t, status.program, workout);
+              const focus = workoutFocusLabel(
+                t,
+                workoutFocus(workout.plan).focus
+              );
+              const date =
+                run.day === today
+                  ? t('runPrograms.calendar.todayDate', {
+                      date: dayText(run.day, 'short'),
+                      defaultValue: 'Today · {{date}}',
+                    })
+                  : dayText(run.day, 'short');
+              const minutesText = t('runPrograms.hero.minutes', {
+                minutes,
+                defaultValue: '{{minutes}} min',
+              });
+              if (position === 0) {
+                return (
+                  <View
+                    key={run.index}
+                    className="mb-3.5 pl-3"
+                    testID={`run-program-timeline-${run.index}`}
+                  >
+                    <View
+                      className="absolute rounded-full bg-accent-primary"
+                      style={{ left: -18, top: 6, width: 12, height: 12 }}
+                    />
+                    <View className="p-3 bg-raised rounded-xl border border-accent-primary/30">
+                      <View className="flex-row items-center justify-between">
+                        <Text className="text-accent-primary text-xs font-bold uppercase tracking-wider">
+                          {date}
+                        </Text>
+                        <Text className="text-text-primary text-xs font-semibold">
+                          {minutesText}
+                        </Text>
+                      </View>
+                      <Text className="text-text-primary text-sm font-semibold mt-1">
+                        {title}
+                      </Text>
+                      <Text className="text-text-secondary text-xs mt-0.5">
+                        {focus}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              }
               return (
                 <View
                   key={run.index}
-                  className="flex-row justify-between py-1.5 border-b border-border-subtle"
+                  className="mb-3.5 pl-3 flex-row items-center justify-between"
+                  testID={`run-program-timeline-${run.index}`}
                 >
-                  <Text className="text-text-primary text-sm">
-                    {dayText(run.day, 'short')}
-                    {run.day === today
-                      ? ` · ${t('date.today', { defaultValue: 'Today' })}`
-                      : ''}
-                  </Text>
-                  <Text className="text-text-secondary text-sm">
-                    {status.program.activity === 'walk'
-                      ? t('runPrograms.calendar.rowWalk', {
-                          week: workout.week + 1,
-                          walk: workout.day + 1,
-                          minutes: planMinutes(workout.plan),
-                          defaultValue:
-                            'Week {{week}}, walk {{walk}} · {{minutes}} min',
-                        })
-                      : t('runPrograms.calendar.row', {
-                          week: workout.week + 1,
-                          run: workout.day + 1,
-                          minutes: planMinutes(workout.plan),
-                          defaultValue:
-                            'Week {{week}}, run {{run}} · {{minutes}} min',
-                        })}
+                  <View
+                    className="absolute rounded-full bg-text-muted"
+                    style={{ left: -16, top: 6, width: 8, height: 8 }}
+                  />
+                  <View className="flex-1 mr-3">
+                    <Text className="text-text-primary text-xs font-semibold">
+                      {date}
+                    </Text>
+                    <Text className="text-text-secondary text-xs mt-0.5">
+                      {title} · {focus}
+                    </Text>
+                  </View>
+                  <Text className="text-text-muted text-xs font-medium">
+                    {minutesText}
                   </Text>
                 </View>
               );
@@ -211,9 +355,9 @@ const RunProgramCalendar: React.FC<{
             <Pressable
               accessibilityRole="button"
               onPress={() => setShowAll((value) => !value)}
-              className="mt-2"
+              className="mt-1 py-2 bg-raised rounded-lg border border-border-subtle flex-row items-center justify-center"
             >
-              <Text className="text-accent-primary text-sm font-semibold">
+              <Text className="text-accent-primary text-xs font-semibold mr-1">
                 {showAll
                   ? t('runPrograms.calendar.showLess', {
                       defaultValue: 'Show fewer',
@@ -225,6 +369,11 @@ const RunProgramCalendar: React.FC<{
                       defaultValue_other: 'Show all {{count}}',
                     })}
               </Text>
+              <Icon
+                name={showAll ? 'chevron-up' : 'chevron-down'}
+                size={14}
+                color={accent}
+              />
             </Pressable>
           ) : null}
           {runs.length < left ? (

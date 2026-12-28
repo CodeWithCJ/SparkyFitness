@@ -2,6 +2,7 @@ import express, { RequestHandler } from 'express';
 import {
   CreateMedicationBodySchema,
   UpdateMedicationBodySchema,
+  UpdateMedicationStockBodySchema,
   CreateScheduleBodySchema,
   UpdateScheduleBodySchema,
   CreatePenBodySchema,
@@ -22,6 +23,10 @@ import {
 import { UuidParamSchema } from '../../schemas/measurementSchemas.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
 import { canAccessUserData } from '../../utils/permissionUtils.js';
+import {
+  isBareSlotDecision,
+  stripNutritionWritesWithoutDiaryAccess,
+} from '../../utils/supplementNutritionAccess.js';
 import { getClient } from '../../db/poolManager.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import medicationRepository from '../../models/medicationRepository.js';
@@ -30,6 +35,11 @@ import injectionRepository from '../../models/injectionRepository.js';
 import titrationRepository from '../../models/titrationRepository.js';
 import glp1Service from '../../services/glp1Service.js';
 import medicationEntryRepository from '../../models/medicationEntryRepository.js';
+import {
+  MedicationEntryConflictError,
+  MedicationEntryDiaryAccessError,
+  MedicationEntryReferenceError,
+} from '../../utils/medicationEntryErrors.js';
 import medicationDisplayPreferenceRepository from '../../models/medicationDisplayPreferenceRepository.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
 import {
@@ -83,31 +93,21 @@ const stripNutrientFieldsWithoutDiaryAccess = ({
   keepSupplementFlag: boolean;
 }): RequestHandler => {
   return async (req, res, next) => {
-    // dose_amount belongs in this set: the entry snapshot multiplies the nutrient
-    // payload by it, so changing a supplement's dose changes future nutrition just
-    // as editing the payload does.
-    const touchesNutrition =
-      req.body?.nutrients !== undefined ||
-      req.body?.is_supplement !== undefined ||
-      req.body?.dose_amount !== undefined;
-    if (!touchesNutrition) return next();
-
     const authUserId =
       req.originalUserId || req.authenticatedUserId || req.userId;
     try {
-      const allowed = await canAccessUserData(req.userId, 'diary', authUserId);
-      if (!allowed) {
-        // On update the body alone does not say whether the target is a supplement,
-        // so resolve it: a bare dose_amount patch carries no is_supplement flag.
-        const targetIsSupplement =
-          req.body?.is_supplement === true ||
-          (await resolveIsSupplement(req.userId, {
+      await stripNutritionWritesWithoutDiaryAccess(req.body ?? {}, {
+        accountId: req.userId,
+        actorId: authUserId,
+        keepSupplementFlag,
+        // On update the body alone does not say whether the target is a
+        // supplement, so resolve it: a bare dose_amount patch carries no
+        // is_supplement flag.
+        targetIsSupplement: () =>
+          resolveIsSupplement(req.userId, {
             medicationId: asUuid(oneParam(req.params.id)),
-          }));
-        delete req.body.nutrients;
-        if (!keepSupplementFlag) delete req.body.is_supplement;
-        if (targetIsSupplement) delete req.body.dose_amount;
-      }
+          }),
+      });
       return next();
     } catch (error) {
       return next(error);
@@ -143,8 +143,47 @@ const resolveIsSupplement = async (
     medicationId,
     entryId,
     scheduleId,
-  }: { medicationId?: string; entryId?: string; scheduleId?: string }
+    slot,
+  }: {
+    medicationId?: string;
+    entryId?: string;
+    scheduleId?: string;
+    slot?: { medicationId: string; scheduleId: string; entryDate?: string };
+  }
 ): Promise<boolean> => {
+  if (slot) {
+    // A bare slot decision can complete the slot's snoozed row (the
+    // repository replay), and that row keeps feeding the report through
+    // its historical nutrients_snapshot even after the medication
+    // loses its supplement classification. Inspect exactly the row the
+    // write would transition - the repository helper mirrors the
+    // replay's selection (newest non-synced row for the slot and day) -
+    // and require diary access only when it is a snooze still carrying
+    // nutrition (flag OR snapshot, the entry-id test). A terminal row
+    // is returned untouched by the governing-decision check, so it
+    // cannot feed the report.
+    const guarded = await medicationEntryRepository.slotDecisionRowForGuard(
+      userId,
+      slot.medicationId,
+      slot.scheduleId,
+      slot.entryDate ?? null
+    );
+    if (guarded && guarded.status === 'snoozed') {
+      // A PRN schedule never replays or completes a stored row: the
+      // repository would insert a fresh entry carrying only the
+      // medication's CURRENT supplement flag, so demanding diary access
+      // on the historical test here would deny a write that touches no
+      // nutrition history. A real snooze transition keeps the historical
+      // test (flag OR stored snapshot).
+      const feedsReport =
+        guarded.schedule_type === 'prn'
+          ? guarded.is_supplement_current === true
+          : guarded.is_supplement;
+      if (feedsReport) return true;
+    }
+    // Nothing the write would transition feeds the report: fall through
+    // to the medication's current flag.
+  }
   const client = await getClient(userId);
   try {
     if (scheduleId) {
@@ -195,6 +234,11 @@ const requireDiaryForSupplementDose = (
     medicationId?: string;
     entryId?: string;
     scheduleId?: string;
+    slot?: {
+      medicationId: string;
+      scheduleId: string;
+      entryDate?: string;
+    };
   }
 ): RequestHandler => {
   return async (req, res, next) => {
@@ -564,6 +608,17 @@ const createMedication: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.getMedicationById(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const med = await medicationRepository.createMedication(
       req.userId,
       body.data
@@ -613,6 +668,30 @@ const updateMedication: RequestHandler = async (req, res, next) => {
   }
 };
 
+const updateMedicationStock: RequestHandler = async (req, res, next) => {
+  try {
+    const params = UuidParamSchema.safeParse(req.params);
+    if (!params.success) return badRequest(res, params.error);
+    const body = UpdateMedicationStockBodySchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const found = await medicationRepository.updateStock(
+      req.userId,
+      params.data.id,
+      body.data
+    );
+    const med = found
+      ? await medicationRepository.getMedicationById(req.userId, params.data.id)
+      : null;
+    if (!med) {
+      res.status(404).json({ error: 'Medication not found' });
+      return;
+    }
+    res.json(med);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteMedication: RequestHandler = async (req, res, next) => {
   try {
     const params = UuidParamSchema.safeParse(req.params);
@@ -651,10 +730,63 @@ const listEntries: RequestHandler = async (req, res, next) => {
   }
 };
 
+// An entry that names a medication or schedule the caller does not own is a
+// client error, not a server one: 404 for the medication, 400 for the schedule.
+const respondEntryReferenceError = (
+  res: Parameters<RequestHandler>[1],
+  error: unknown
+): boolean => {
+  if (!(error instanceof MedicationEntryReferenceError)) return false;
+  res
+    .status(error.reason === 'medication_not_found' ? 404 : 400)
+    .json({ error: error.message });
+  return true;
+};
+
+/**
+ * Resolve the entry's effective day BEFORE the diary gate runs, so the
+ * gate's historical-row check and the repository's slot write act on the
+ * SAME day: a missing or empty entry_date means the owner's timezone-aware
+ * today (the handler's own default - it treats "" as falsy too), never the
+ * database server's day. A non-empty value the client did send is left
+ * untouched - the gate passes it through the same ::date cast the
+ * repository uses, so both see the same day whatever the loose schema
+ * accepts. Resolution failure leaves the body as-is; the handler resolves
+ * (or fails) exactly as before.
+ */
+const resolveEntryDate: RequestHandler = async (req, _res, next) => {
+  try {
+    const body = req.body as Record<string, unknown> | null | undefined;
+    if (
+      body &&
+      (body.entry_date === undefined ||
+        body.entry_date === null ||
+        body.entry_date === '')
+    ) {
+      const tz = await loadUserTimezone(req.userId);
+      req.body = { ...body, entry_date: todayInZone(tz) };
+    }
+  } catch {
+    // Leave the body untouched - the handler's own resolution (or
+    // failure) still takes over, exactly as before.
+  }
+  next();
+};
+
 const createEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateMedicationEntryBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await medicationEntryRepository.findEntryByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -669,6 +801,22 @@ const createEntry: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
+    // Backstop: the route middleware normally refuses a supplement dose
+    // without diary access before the handler runs, but the shared write's
+    // own guard can still fire on a race - answer 403 like the middleware.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof MedicationEntryConflictError) {
+      // The transition race lost to another writer's decision: 409 lets
+      // the caller keep the action instead of resolving with a decision
+      // the day does not have - the same answer the PUT handler gives a
+      // stale precondition.
+      res.status(409).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
@@ -690,6 +838,23 @@ const updateEntry: RequestHandler = async (req, res, next) => {
     }
     res.json(entry);
   } catch (error) {
+    if (respondEntryReferenceError(res, error)) return;
+    // Backstop: the route middleware normally refuses a supplement dose
+    // without diary access before the handler runs, but the shared write's
+    // own guard can still fire on a race - answer 403 like the sibling
+    // handlers.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    if (error instanceof MedicationEntryConflictError) {
+      // The row's status changed between the caller's read and this write:
+      // the expected_status precondition rejected it. 409 lets the client
+      // treat the slot as unchanged instead of overwriting the newer
+      // decision with a stale one.
+      res.status(409).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
@@ -708,6 +873,14 @@ const deleteEntry: RequestHandler = async (req, res, next) => {
     }
     res.status(204).send();
   } catch (error) {
+    // The shared write's own diary boundary can fire on delete: taking a
+    // counted supplement dose out of the owner's totals needs diary
+    // access, and the chat delete tool reaches the repository without
+    // the REST gate.
+    if (error instanceof MedicationEntryDiaryAccessError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
     next(error);
   }
 };
@@ -836,9 +1009,40 @@ router.post(
 router.get('/entries', listEntries);
 router.post(
   '/entries',
-  requireDiaryForSupplementDose((req) => ({
-    medicationId: asUuid(req.body?.medication_id as string | undefined),
-  })),
+  resolveEntryDate,
+  requireDiaryForSupplementDose((req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const medicationId = asUuid(body.medication_id as string | undefined);
+    const scheduleId = asUuid(body.schedule_id as string | undefined);
+    // A bare slot decision (batch mark, reminder POST) can complete the
+    // slot's snoozed row through the repository replay. When that row
+    // still carries a nutrient snapshot from before the medication lost
+    // its supplement classification, the current flag no longer says so -
+    // check the row the write would transition, the way the entry-id gate
+    // checks history. Only a terminal request (taken/skipped, or the
+    // taken default) can transition, so anything else passes through to
+    // the flag check. Invalid ids/dates are left out and fail validation
+    // in the handler.
+    const canTransition =
+      body.status === undefined ||
+      body.status === 'taken' ||
+      body.status === 'skipped';
+    // The day the write will use: the client's value passed through the
+    // same ::date cast the repository applies (the schema is deliberately
+    // loose - never re-interpret it here), or the owner-local today that
+    // resolveEntryDate resolved above for a missing value.
+    const entryDate =
+      typeof body.entry_date === 'string' ? body.entry_date : undefined;
+    return {
+      medicationId,
+      ...(medicationId !== undefined &&
+      scheduleId !== undefined &&
+      canTransition &&
+      isBareSlotDecision(body)
+        ? { slot: { medicationId, scheduleId, entryDate } }
+        : {}),
+    };
+  }),
   createEntry
 );
 router.put(
@@ -928,6 +1132,31 @@ router.put(
 );
 router.delete('/:id', deleteMedication);
 
+/**
+ * @swagger
+ * /v2/medications/{id}/stock:
+ *   put:
+ *     summary: Set, refill or stop tracking a medication's stock
+ *     tags: [Medications]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               quantity: { type: number, nullable: true }
+ *               add: { type: number }
+ *               units_per_dose: { type: number, nullable: true }
+ *               low_stock_threshold: { type: number, nullable: true }
+ *               low_stock_days: { type: integer, nullable: true }
+ *     responses:
+ *       200: { description: The medication with its stock_remaining }
+ *       404: { description: Medication not found }
+ */
+router.put('/:id/stock', updateMedicationStock);
+
 // --- Schedules ------------------------------------------------------------
 
 const addSchedule: RequestHandler = async (req, res, next) => {
@@ -936,6 +1165,17 @@ const addSchedule: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateScheduleBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationRepository.findSchedule(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const schedule = await medicationRepository.addSchedule(
       req.userId,
       params.data.medicationId,
@@ -1033,6 +1273,17 @@ const createPen: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreatePenBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await medicationPenRepository.findPen(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const pen = await medicationPenRepository.createPen(
       req.userId,
       params.data.medicationId,
@@ -1107,6 +1358,16 @@ const createInjection: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateInjectionBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    if (body.data.client_id) {
+      const stored = await injectionRepository.findInjectionByClientId(
+        req.userId,
+        body.data.client_id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     // Resolve timezone-aware defaults so we don't fall back to UTC CURRENT_DATE
     if (!body.data.entry_date) {
       const tz = await loadUserTimezone(req.userId);
@@ -1123,6 +1384,11 @@ const createInjection: RequestHandler = async (req, res, next) => {
     );
     res.status(201).json(injection);
   } catch (error) {
+    // The medication or pen was deleted: retrying cannot help, so say so.
+    if ((error as { code?: string }).code === '23503') {
+      res.status(400).json({ error: 'Medication or pen not found' });
+      return;
+    }
     next(error);
   }
 };
@@ -1197,6 +1463,17 @@ const createStep: RequestHandler = async (req, res, next) => {
     if (!params.success) return badRequest(res, params.error);
     const body = CreateTitrationStepBodySchema.safeParse(req.body);
     if (!body.success) return badRequest(res, body.error);
+    // The app repeating a create whose reply was lost.
+    if (body.data.id) {
+      const stored = await titrationRepository.findStep(
+        req.userId,
+        body.data.id
+      );
+      if (stored) {
+        res.status(200).json(stored);
+        return;
+      }
+    }
     const step = await titrationRepository.createStep(
       req.userId,
       params.data.medicationId,

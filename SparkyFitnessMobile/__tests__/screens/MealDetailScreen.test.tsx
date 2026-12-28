@@ -1,9 +1,11 @@
+import { mockRecipeBook } from './helpers/recipeBookFeatures';
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import MealDetailScreen from '../../src/screens/MealDetailScreen';
 import i18n, { initializeI18n } from '../../src/localization/i18n';
+import { catalogText } from '../helpers/catalogText';
 import {
   useDeleteMeal,
   useFavorites,
@@ -319,6 +321,43 @@ describe('MealDetailScreen', () => {
     }
   );
 
+  it('keeps the meal and hides the recipe and cooking action', () => {
+    mockRecipeBook.enabled = false;
+    mockUseMeal.mockReturnValue({
+      meal: buildMeal({
+        recipe_steps: [{ text: 'Chop', section: null, timer_seconds: null }],
+      }),
+      isLoading: false,
+      isError: false,
+      refetch: jest.fn(),
+    });
+    const screen = renderScreen();
+    expect(screen.getByText('Lunch Bowl')).toBeTruthy();
+    expect(screen.queryByText('Start cooking')).toBeNull();
+    expect(screen.queryByText('Chop')).toBeNull();
+  });
+
+  it('shows the meal from the phone while the server cannot be reached, without delete', () => {
+    mockUseServerConnection.mockReturnValue({
+      status: 'unreachable',
+      isConnected: false,
+      isLoading: false,
+      isError: false,
+      error: null,
+      refetch: jest.fn(),
+    } as any);
+
+    const screen = renderScreen();
+
+    expect(screen.getByText('Lunch Bowl')).toBeTruthy();
+    expect(screen.queryByText("Can't reach your server")).toBeNull();
+    expect(mockUseMeal).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ enabled: true })
+    );
+    expect(screen.queryByText('Delete Meal')).toBeNull();
+  });
+
   it('shows owner edit and delete actions', () => {
     const screen = renderScreen();
 
@@ -524,7 +563,7 @@ describe('MealDetailScreen', () => {
     await act(async () => {
       await i18n.changeLanguage('pl');
     });
-    expect(screen.getByText('Produkt', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/^Produkt/)).toBeTruthy();
     expect(screen.queryByText('Food')).toBeNull();
     expect(screen.getByText('Dragon Brand', { exact: false })).toBeTruthy();
 
@@ -628,52 +667,64 @@ describe('MealDetailScreen', () => {
       screen.unmount();
     });
 
+    const expectMakesPl = (
+      screen: Awaited<ReturnType<typeof renderWithMakes>>,
+      count: number,
+      form: 'one' | 'few' | 'many'
+    ) => {
+      expect(
+        screen.getByText(
+          `${count} ${catalogText('pl', `mealDetail.servingsLabel_${form}`)}`,
+          { exact: false }
+        )
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          `${count} ${catalogText('pl', `mealDetail.ingredientsLabel_${form}`)}`,
+          { exact: false }
+        )
+      ).toBeTruthy();
+    };
+
     it('PL: 1 porcja / 1 składnik (one)', async () => {
       const screen = await renderWithMakes('pl', 1, 1);
-      expect(screen.getByText('1 porcja', { exact: false })).toBeTruthy();
-      expect(screen.getByText('1 składnik', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 1, 'one');
       screen.unmount();
     });
 
     it('PL: 2 porcje / 2 składniki (few)', async () => {
       const screen = await renderWithMakes('pl', 2, 2);
-      expect(screen.getByText('2 porcje', { exact: false })).toBeTruthy();
-      expect(screen.getByText('2 składniki', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 2, 'few');
       screen.unmount();
     });
 
     it('PL: 3 porcje / 3 składniki (few)', async () => {
       const screen = await renderWithMakes('pl', 3, 3);
-      expect(screen.getByText('3 porcje', { exact: false })).toBeTruthy();
-      expect(screen.getByText('3 składniki', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 3, 'few');
       screen.unmount();
     });
 
     it('PL: 5 porcji / 5 składników (many)', async () => {
       const screen = await renderWithMakes('pl', 5, 5);
-      expect(screen.getByText('5 porcji', { exact: false })).toBeTruthy();
-      expect(screen.getByText('5 składników', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 5, 'many');
       screen.unmount();
     });
 
     it('PL: 12 porcji / 12 składników (many)', async () => {
       const screen = await renderWithMakes('pl', 12, 12);
-      expect(screen.getByText('12 porcji', { exact: false })).toBeTruthy();
-      expect(screen.getByText('12 składników', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 12, 'many');
       screen.unmount();
     });
 
     it('PL: 22 porcje / 22 składniki (few)', async () => {
       const screen = await renderWithMakes('pl', 22, 22);
-      expect(screen.getByText('22 porcje', { exact: false })).toBeTruthy();
-      expect(screen.getByText('22 składniki', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 22, 'few');
       screen.unmount();
     });
 
     it('PL: 25 porcji / 25 składników (many)', async () => {
       const screen = await renderWithMakes('pl', 25, 25);
-      expect(screen.getByText('25 porcji', { exact: false })).toBeTruthy();
-      expect(screen.getByText('25 składników', { exact: false })).toBeTruthy();
+      expectMakesPl(screen, 25, 'many');
       screen.unmount();
       await act(async () => {
         await i18n.changeLanguage('en');

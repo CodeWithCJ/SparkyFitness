@@ -7,16 +7,24 @@ import { log } from '../config/logging.js';
 import userRepository from '../models/userRepository.js';
 import { auth } from '../auth.js';
 import { canActForUser } from '../utils/actForUser.js';
+import { noteAccountAccess } from '../services/accountEventService.js';
 import { resolveIsAdmin } from '../utils/adminCheck.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { isConnectionError } from '../db/connectRetry.js';
 import {
+  forgetCachedSession,
   getCachedSession,
   setCachedSession,
 } from '../utils/apiKeySessionCache.js';
 import { bridgeBearerAuthHeader } from '../utils/bearerAuthBridge.js';
+import { isAccountBanned } from '../utils/accountBan.js';
 import {
-  isApiKeyReadOnly,
+  MFA_ENROLLMENT_REQUIRED,
+  getMfaState,
+  mustEnrollMfaFirst,
+} from '../utils/mfaRequirement.js';
+import {
+  resolveApiKeyAccess,
   isRequestAllowedForReadOnlyKey,
 } from '../utils/apiKeyScope.js';
 import {
@@ -43,8 +51,38 @@ async function finishAuthentication<P extends ParamsDictionary>(
   res: Response,
   next: NextFunction,
   user: AuthenticatedUser,
-  apiKeyReadOnly: boolean
+  apiKeyReadOnly: boolean,
+  impersonatedBy?: string | null
 ) {
+  if (isAccountBanned(user)) {
+    log('warn', `Authentication: Refused deactivated account ${user.id}`);
+    return res.status(403).json({ error: 'Account is deactivated.' });
+  }
+  let impersonator: Awaited<
+    ReturnType<typeof userRepository.findAuthIdentityById>
+  > = null;
+  if (impersonatedBy) {
+    try {
+      impersonator = await userRepository.findAuthIdentityById(impersonatedBy);
+      if (!impersonator) {
+        log(
+          'warn',
+          `Authentication: Refused impersonation session started by deactivated account ${impersonatedBy}`
+        );
+        return res.status(403).json({ error: 'Account is deactivated.' });
+      }
+    } catch (error) {
+      log(
+        'error',
+        `Authentication: Failed to verify impersonator ${impersonatedBy}:`,
+        error
+      );
+      res.set('Retry-After', String(authUnavailableRetryAfterSeconds));
+      return res
+        .status(503)
+        .json({ error: 'Authentication is temporarily unavailable.' });
+    }
+  }
   if (
     apiKeyReadOnly &&
     !isRequestAllowedForReadOnlyKey(req.method, req.originalUrl ?? req.path)
@@ -54,6 +92,27 @@ async function finishAuthentication<P extends ParamsDictionary>(
       `Authentication: Read-only API key refused for ${req.method} ${req.path}`
     );
     return res.status(403).json({ error: 'This API key is read-only.' });
+  }
+  try {
+    const mfaState = await getMfaState(user, impersonator);
+    req.mfaState = mfaState;
+    if (mustEnrollMfaFirst(mfaState, req.method, req.originalUrl ?? req.path)) {
+      return res.status(403).json({
+        error:
+          'Two-step sign-in is required on this server. Set it up to continue.',
+        code: MFA_ENROLLMENT_REQUIRED,
+      });
+    }
+  } catch (error) {
+    log(
+      'error',
+      `Authentication: Could not check the MFA requirement for ${user.id}:`,
+      error
+    );
+    res.set('Retry-After', String(authUnavailableRetryAfterSeconds));
+    return res
+      .status(503)
+      .json({ error: 'Authentication is temporarily unavailable.' });
   }
 
   req.apiKeyReadOnly = apiKeyReadOnly;
@@ -83,6 +142,7 @@ async function finishAuthentication<P extends ParamsDictionary>(
   if (activeUserId && activeUserId !== user.id) {
     if (await canActForUser(activeUserId, user.id)) {
       req.activeUserId = activeUserId;
+      noteAccountAccess(activeUserId, user.id);
       log(
         'info',
         `Authentication: Context switched. User ${user.id} acting as ${activeUserId}`
@@ -98,6 +158,9 @@ async function finishAuthentication<P extends ParamsDictionary>(
     req.activeUserId = user.id;
   }
   req.userId = req.activeUserId;
+  if (impersonatedBy) {
+    noteAccountAccess(user.id, impersonatedBy, 'admin_signed_in');
+  }
 
   try {
     await userRepository.ensureUserInitialization(
@@ -120,9 +183,9 @@ const authUnavailableRetryAfterSeconds = 5;
 const authenticate = async <P extends ParamsDictionary>(
   req: AuthRequest<P>,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
+  { inspectCredential = false } = {}
 ) => {
-  //log("debug", `authenticate middleware: req.path = ${req.path}, req.headers.cookie = ${req.headers.cookie}`);
   // 1. Better Auth Session & API Key Check (Unified Identity)
   // Tracks the raw API key when this request is API-key-authed, so we can
   // short-circuit Better Auth's per-request verify (which ticks the per-key
@@ -151,6 +214,9 @@ const authenticate = async <P extends ParamsDictionary>(
     // permissions lookup per cache window rather than one per request.
     let apiKeyReadOnly = false;
     if (apiKeyToken) {
+      // An explicit scope check must revalidate even within the normal TTL.
+      // Evict first so a failed check cannot leave a cached grant behind.
+      if (inspectCredential) forgetCachedSession(apiKeyToken);
       const cached = getCachedSession(apiKeyToken) as {
         session: typeof session;
         readOnly: boolean;
@@ -161,24 +227,43 @@ const authenticate = async <P extends ParamsDictionary>(
       }
     }
     if (!session) {
-      session = await auth.api.getSession({
-        headers: fromNodeHeaders(req.headers),
-      });
-      if (session && session.user && apiKeyToken) {
-        apiKeyReadOnly = await isApiKeyReadOnly(
+      const headers = fromNodeHeaders(req.headers);
+      // Never fall back to a browser session when inspecting an explicit key.
+      if (inspectCredential && apiKeyToken) headers.delete('cookie');
+      session = await auth.api.getSession({ headers });
+      if (session?.user && apiKeyToken) {
+        const access = await resolveApiKeyAccess(
           session.user.id,
           session.session?.id
         );
+        if (inspectCredential && !access) {
+          return res.status(401).json({ error: 'API key unavailable.' });
+        }
+        apiKeyReadOnly = access?.readOnly ?? true;
+        req.credentialExpiresAt = access?.expiresAt;
         setCachedSession(apiKeyToken, { session, readOnly: apiKeyReadOnly });
+      } else if (session?.user && inspectCredential) {
+        req.credentialExpiresAt = session.session.expiresAt;
       }
     }
+    req.viaApiKey = !!apiKeyToken;
     if (session && session.user) {
+      const impersonatedByRaw = (
+        session.session as { impersonatedBy?: unknown } | undefined
+      )?.impersonatedBy;
+      const impersonatedBy =
+        typeof impersonatedByRaw === 'string' && impersonatedByRaw.length > 0
+          ? impersonatedByRaw
+          : undefined;
+      const createdAt = session.session?.createdAt;
+      req.sessionCreatedAt = createdAt ? new Date(createdAt) : undefined;
       return finishAuthentication(
         req,
         res,
         next,
         session.user as AuthenticatedUser,
-        apiKeyReadOnly
+        apiKeyReadOnly,
+        impersonatedBy
       );
     }
   } catch (error) {
@@ -294,6 +379,7 @@ const authenticateMcp = async <P extends ParamsDictionary>(
       ) {
         const user = await userRepository.findAuthIdentityById(subject);
         if (user) {
+          req.mcpOAuth = true;
           return finishAuthentication(
             req,
             res,
@@ -334,9 +420,27 @@ const isAdmin = async <P extends ParamsDictionary>(
   log('warn', `Admin Check: Access denied for User ${req.userId}`);
   return res.status(403).json({ error: 'Admin access required.' });
 };
+const isAdminSessionRequest = async (req: Request): Promise<boolean> => {
+  try {
+    const session = await auth.api.getSession({
+      headers: fromNodeHeaders(req.headers),
+    });
+    if (!session?.user) {
+      return false;
+    }
+    return await resolveIsAdmin(
+      session.user as { email?: unknown; role?: unknown },
+      session.user.id
+    );
+  } catch {
+    return false;
+  }
+};
+
 export { authenticate };
 export { authenticateMcp };
 export { isAdmin };
+export { isAdminSessionRequest };
 export default {
   authenticate,
   authenticateMcp,

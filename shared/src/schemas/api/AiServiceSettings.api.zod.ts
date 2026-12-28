@@ -27,6 +27,7 @@ export const createAiServiceSettingsRequestSchema =
     .pick({
       chat_tool_profile: true,
       reasoning_effort: true,
+      request_timeout_seconds: true,
       custom_url: true,
       is_active: true,
       model_name: true,
@@ -44,6 +45,7 @@ export const updateAiServiceSettingsRequestSchema =
     .pick({
       chat_tool_profile: true,
       reasoning_effort: true,
+      request_timeout_seconds: true,
       custom_url: true,
       id: true,
       is_active: true,

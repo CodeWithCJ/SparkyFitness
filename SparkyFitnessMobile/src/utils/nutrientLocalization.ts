@@ -1,4 +1,36 @@
 import type { TFunction } from 'i18next';
+import { formatLocalizedNumber } from '../localization';
+
+export function formatNutrientGoalProgress(
+  t: TFunction,
+  consumed: number,
+  goal: number,
+  unit: string
+): string {
+  const diff = goal - consumed;
+  const amount = {
+    value: formatLocalizedNumber(Math.round(Math.abs(diff))),
+    unit,
+  };
+  const remaining =
+    diff > 0
+      ? t('dailyNutritionDetails.left', {
+          ...amount,
+          defaultValue: '{{value}}{{unit}} left',
+        })
+      : diff < 0
+        ? t('dailyNutritionDetails.over', {
+            ...amount,
+            defaultValue: '{{value}}{{unit}} over',
+          })
+        : t('dailyNutritionDetails.met', { defaultValue: 'met' });
+
+  return t('dailyNutritionDetails.percentRemaining', {
+    defaultValue: '{{percent}}% · {{remaining}}',
+    percent: formatLocalizedNumber(Math.round((consumed / goal) * 100)),
+    remaining,
+  });
+}
 
 /** Translate application-owned nutrient identifiers; custom nutrient names remain literal. */
 export function localizeNutrientKey(t: TFunction, key: string): string {
@@ -47,6 +79,8 @@ export function localizeNutrientKey(t: TFunction, key: string): string {
       return t('nutrients.waterContent', { defaultValue: 'Water Content' });
     case 'alcoholG':
       return t('nutrients.alcohol', { defaultValue: 'Alcohol' });
+    case 'addedSugars':
+      return t('nutrients.addedSugars', { defaultValue: 'Added Sugars' });
     case 'glycemicIndex':
       return t('nutrients.glycemicIndex', { defaultValue: 'Glycemic Index' });
     case 'totalCarbs':

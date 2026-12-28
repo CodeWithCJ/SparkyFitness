@@ -278,10 +278,9 @@ router.get('/mfa-factors', mfaFactorsRateLimit, async (req, res) => {
   } catch (error) {
     // @ts-expect-error TS(2571): Object is of type 'unknown'.
     log('error', `[AUTH CORE] MFA Factors Error: ${error.message}`);
-    res.json({
-      mfa_totp_enabled: true,
-      mfa_email_enabled: false,
-    });
+    // An explicit server error triggers the frontend fallback (which defaults
+    // to TOTP) rather than falsely asserting that MFA is disabled.
+    res.status(500).json({ error: 'Failed to look up MFA factors' });
   }
 });
 
@@ -351,7 +350,14 @@ router.post(
 
       const { auth } = authModule;
       // Convert the Bearer session token into the cookie getSession expects.
-      await bridgeBearerAuthHeader(req);
+      // A ticket stands for a login session, so an API key cannot mint one,
+      // whether it comes as the Bearer token or in its own header.
+      const { apiKeyToken } = await bridgeBearerAuthHeader(req);
+      if (apiKeyToken || req.headers['x-api-key']) {
+        return res.status(403).json({
+          message: 'Sign in to add a passkey; API keys cannot do this.',
+        });
+      }
       const session = await auth.api.getSession({
         headers: fromNodeHeaders(req.headers),
       });

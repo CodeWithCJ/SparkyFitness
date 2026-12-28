@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,8 +22,8 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type TextInputProps,
+  type TextInputInstance,
 } from 'react-native';
-import { fetch as expoFetch } from 'expo/fetch';
 import { getLocales } from 'expo-localization';
 import {
   ExpoSpeechRecognitionModule,
@@ -49,22 +50,34 @@ import {
   type Attachment,
   type MessageRole,
 } from '@assistant-ui/react-native';
-import {
-  useChatRuntime,
-  AssistantChatTransport,
-} from '@assistant-ui/react-ai-sdk';
+import { useChatRuntime } from '@assistant-ui/react-ai-sdk';
+import { chatFetch, NativeChatTransport } from '../services/api/chatTransport';
 import {
   chatApprovalResponsesReady,
   ASK_USER_TOOL_NAME,
+  readChatCoachMessage,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
+import {
+  CoachMessageFooter,
+  CoachMessageHeader,
+} from '../components/chat/CoachMessageExtras';
+import CoachThreadChips from '../components/chat/CoachThreadChips';
+import {
+  useCoachesAvailable,
+  useMarkCoachThreadRead,
+} from '../hooks/useCoaches';
+import { useCoachTemplateText } from '../hooks/useCoachTemplateText';
 import Icon from '../components/Icon';
 import ActionSheet, { type ActionSheetRef } from '../components/ActionSheet';
 import SafeImage from '../components/SafeImage';
 import ImageLightbox from '../components/ImageLightbox';
 import AskUserToolCard from '../components/chat/AskUserToolCard';
 import ToolCallCard from '../components/chat/ToolCallCard';
+import MealEstimateCard, {
+  readMealEstimateToolResult,
+} from '../components/chat/MealEstimateCard';
 import TypingIndicator from '../components/chat/TypingIndicator';
 import MarkdownMessage from '../components/chat/MarkdownMessage';
 import VoiceWaveform from '../components/chat/VoiceWaveform';
@@ -79,6 +92,7 @@ import { CHAT_SUGGESTIONS } from '../constants/chat';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
+  type ServerConfig,
 } from '../services/storage';
 import { getAuthHeaders } from '../services/api/authService';
 import { normalizeUrl } from '../services/api/apiClient';
@@ -99,8 +113,13 @@ import {
   usePreferences,
   chatHistoryQueryKey,
 } from '../hooks';
+import {
+  sameChatAccount,
+  useChatTurnRecovery,
+} from '../hooks/useChatTurnRecovery';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
+import type { TranslateFn } from '../localization/translateFn';
 
 /** Seed (initial) messages accepted by `useChatRuntime`. */
 type InitialMessages = NonNullable<
@@ -165,53 +184,26 @@ function ChatKeyboardAvoidingView(
 
 /** Builds the assistant-ui runtime bound to our streaming endpoint. */
 function useSparkyChatRuntime({
-  baseUrl,
+  serverConfig,
+  onRecovered,
+  settledTurnId,
   serviceConfigId,
   conversationId,
+  coachId,
   initialMessages,
 }: {
-  baseUrl: string;
+  serverConfig: ServerConfig;
+  onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
+  settledTurnId?: string;
   serviceConfigId: string;
   conversationId: string;
+  /** The coach whose thread this is; null is the main Sparky chat. */
+  coachId: string | null;
   initialMessages: InitialMessages;
 }) {
   const { t } = useTranslation();
-  const transport = useMemo(
-    () =>
-      new AssistantChatTransport({
-        api: `${baseUrl}/api/chat/stream`,
-        // expo/fetch exposes a real ReadableStream body; RN's global fetch does not.
-        fetch: expoFetch as unknown as typeof globalThis.fetch,
-        // Resolved per request so auth/proxy headers stay current.
-        headers: async () => {
-          const config = await getActiveServerConfig();
-          return config
-            ? {
-                ...proxyHeadersToRecord(config.proxyHeaders),
-                ...getAuthHeaders(config),
-              }
-            : {};
-        },
-        // Merged into the request body alongside `messages`; the server reads it.
-        body: {
-          service_config_id: serviceConfigId,
-          conversationId,
-          approvals: true,
-        },
-      }),
-    [baseUrl, serviceConfigId, conversationId]
-  );
-
-  // Thread-level safety net: a per-message error box can't render if the stream
-  // fails before any assistant message exists, so surface a toast too. The server's
-  // stream onError mapper passes provider error messages through, so this shows them.
-  return useChatRuntime({
-    joinStrategy: 'none',
-    sendAutomaticallyWhen: chatApprovalResponsesReady,
-    transport,
-    // Seed prior history (the runtime ignores changes after mount — see ChatThread's key).
-    messages: initialMessages,
-    onError: (error: Error) => {
+  const reportError = useCallback(
+    (error: Error) => {
       addLog('Chat stream error', 'ERROR', [error?.message ?? String(error)]);
       Toast.show({
         type: 'error',
@@ -223,7 +215,83 @@ function useSparkyChatRuntime({
           }),
       });
     },
+    [t]
+  );
+  const { begin, finish, handleError, stop } = useChatTurnRecovery(
+    serverConfig,
+    initialMessages ?? [],
+    settledTurnId,
+    onRecovered,
+    reportError
+  );
+  const transport = useMemo(
+    () =>
+      new NativeChatTransport({
+        api: `${normalizeUrl(serverConfig.url)}/api/chat/stream`,
+        // expo/fetch exposes a real ReadableStream body; RN's global fetch does not.
+        fetch: chatFetch,
+        // Resolved per request so auth/proxy headers stay current.
+        headers: async () => {
+          const config = await getActiveServerConfig();
+          if (!sameChatAccount(config, serverConfig))
+            throw Error(t('chat.error', { defaultValue: 'Chat error' }));
+          return {
+            ...proxyHeadersToRecord(config.proxyHeaders),
+            ...getAuthHeaders(config),
+          };
+        },
+        prepareSendMessagesRequest: ({
+          body,
+          id,
+          messages,
+          trigger,
+          messageId,
+          requestMetadata,
+        }) => {
+          const turnId = begin(
+            messages.at(-1)?.role === 'user' ||
+              chatApprovalResponsesReady({ messages })
+          );
+          return {
+            body: {
+              ...body,
+              id,
+              messages,
+              trigger,
+              messageId,
+              metadata: requestMetadata,
+              ...(turnId && { turnId }),
+            },
+          };
+        },
+        // Merged into the request body alongside `messages`; the server reads it.
+        body: {
+          service_config_id: serviceConfigId,
+          conversationId: coachId
+            ? `${conversationId}:${coachId}`
+            : conversationId,
+          approvals: true,
+          // A coach's thread talks to that coach; the server limits its tools.
+          ...(coachId ? { coachId } : {}),
+        },
+      }),
+    [serverConfig, serviceConfigId, conversationId, coachId, begin, t]
+  );
+
+  // Thread-level safety net: a per-message error box can't render if the stream
+  // fails before any assistant message exists, so surface a toast too. The server's
+  // stream onError mapper passes provider error messages through, so this shows them.
+  const runtime = useChatRuntime({
+    joinStrategy: 'none',
+    sendAutomaticallyWhen: chatApprovalResponsesReady,
+    transport,
+    // Seed prior history (the runtime ignores changes after mount — see ChatThread's key).
+    messages: initialMessages,
+    onError: handleError,
+    onFinish: ({ isAbort, isDisconnect, isError }) =>
+      finish(isAbort, isDisconnect, isError),
   });
+  return { runtime, stop };
 }
 
 /** A single chat bubble. Rendered inside the message context. */
@@ -274,6 +342,12 @@ function MessageBubble({
       (part) => part.type === 'text' && part.text.trim().length > 0
     )
   );
+  const templateText = useCoachTemplateText();
+  const isCoachMessage = useAuiState(
+    (s) =>
+      s.message.role === 'assistant' &&
+      readChatCoachMessage(s.message.metadata) !== null
+  );
 
   const messageImageUris = useMemo(() => {
     if (!isUser || !messageAttachments) return [];
@@ -322,6 +396,8 @@ function MessageBubble({
         </View>
       )}
 
+      {!isUser && <CoachMessageHeader />}
+
       {showBubble && (
         <View
           testID={isUser ? 'user-message-bubble' : 'assistant-message-bubble'}
@@ -329,6 +405,8 @@ function MessageBubble({
         >
           {isThinking ? (
             <TypingIndicator />
+          ) : templateText ? (
+            <MarkdownMessage text={templateText} streaming={false} />
           ) : (
             <MessagePrimitive.Content
               // User text is plain (white on the accent bubble); assistant text
@@ -340,15 +418,18 @@ function MessageBubble({
                   <MarkdownMessage text={part.text} streaming={isStreaming} />
                 )
               }
-              renderToolCall={({ part }) =>
-                part.approval ? (
-                  <ApprovalCard part={part} />
-                ) : part.toolName === ASK_USER_TOOL_NAME ? (
-                  <AskUserToolCard part={part} />
+              renderToolCall={({ part }) => {
+                if (part.approval) return <ApprovalCard part={part} />;
+                if (part.toolName === ASK_USER_TOOL_NAME) {
+                  return <AskUserToolCard part={part} />;
+                }
+                const mealEstimate = readMealEstimateToolResult(part);
+                return mealEstimate ? (
+                  <MealEstimateCard result={mealEstimate} />
                 ) : (
                   <ToolCallCard part={part} />
-                )
-              }
+                );
+              }}
             />
           )}
         </View>
@@ -357,6 +438,7 @@ function MessageBubble({
       {/* Error box + actions sit below the bubble and only apply to assistant
           messages. ErrorPrimitive.Root self-gates (renders null with no error). */}
       <MessagePrimitive.If assistant>
+        <CoachMessageFooter />
         <OutsideSourceLine onClearChat={onClearChat} />
         <ErrorPrimitive.Root
           style={{
@@ -377,21 +459,27 @@ function MessageBubble({
         </ErrorPrimitive.Root>
 
         {/* Actions appear under every settled (non-running) assistant message:
-            Copy on all of them, Retry only on the latest reply. */}
+            Copy on all of them, Retry only on the latest non-coach reply (a
+            coach message answers a check-in, so asking the model to redo it
+            makes no sense). */}
         <MessagePrimitive.If running={false}>
           <View className="flex-row gap-4 mt-1.5 ml-1">
-            <MessagePrimitive.If last>
-              <ActionBarPrimitive.Reload>
-                <View className="flex-row items-center gap-1">
-                  <Icon name="sync" size={15} color={muted} />
-                  <Text className="text-text-secondary text-xs">
-                    {t('chat.retry', { defaultValue: 'Retry' })}
-                  </Text>
-                </View>
-              </ActionBarPrimitive.Reload>
-            </MessagePrimitive.If>
+            {!isCoachMessage && (
+              <MessagePrimitive.If last>
+                <ActionBarPrimitive.Reload>
+                  <View className="flex-row items-center gap-1">
+                    <Icon name="sync" size={15} color={muted} />
+                    <Text className="text-text-secondary text-xs">
+                      {t('chat.retry', { defaultValue: 'Retry' })}
+                    </Text>
+                  </View>
+                </ActionBarPrimitive.Reload>
+              </MessagePrimitive.If>
+            )}
             <ActionBarPrimitive.Copy
-              copyToClipboard={(text) => Clipboard.setString(text)}
+              copyToClipboard={(text) =>
+                Clipboard.setString(templateText ?? text)
+              }
             >
               {({ isCopied }) => (
                 <View className="flex-row items-center gap-1">
@@ -455,7 +543,7 @@ function LocalComposerInput({
   ...props
 }: LocalComposerInputProps) {
   const aui = useAui();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
   const composerText = useAuiState((s) => s.composer.text);
   const [localText, setLocalText] = useState(composerText);
   const localTextRef = useRef(composerText);
@@ -489,7 +577,6 @@ function LocalComposerInput({
     }
 
     if (composerText !== localTextRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       applyLocalText(composerText);
     }
   }, [applyLocalText, composerText]);
@@ -901,6 +988,10 @@ function ComposerPhotoPickerButton({
                 type: 'image',
                 image: photo.dataUrl,
                 filename: photo.name,
+                // The one custom field the runtime keeps on a sent photo.
+                ...(photo.takenAt && {
+                  providerMetadata: { sparky: { takenAt: photo.takenAt } },
+                }),
               },
             ],
           });
@@ -1032,19 +1123,31 @@ function ComposerPhotoPickerButton({
   );
 }
 
+type ChatComposer = ReturnType<ReturnType<typeof useAui>['composer']>;
+type ConnectComposer = (composer: ChatComposer) => () => void;
+
 /** The bottom input row. Send/Cancel stay on assistant-ui actions. */
 function Composer({
+  connectComposer,
+  onStop,
   autoFocusReady,
   voiceServiceConfigId,
   voiceInputEnabled,
   onOpenLightbox,
 }: {
+  connectComposer: ConnectComposer;
+  onStop: () => void;
   autoFocusReady: boolean;
   voiceServiceConfigId?: string | null;
   voiceInputEnabled: boolean;
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
+  const aui = useAui();
+  useLayoutEffect(
+    () => connectComposer(aui.composer()),
+    [aui, connectComposer]
+  );
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [pickerBusy, setPickerBusy] = useState(false);
@@ -1181,16 +1284,19 @@ function Composer({
           <ComposerPrimitive.Send
             disabled={recording || voiceBusy || pickerBusy ? true : undefined}
           >
-            <View className="bg-accent-primary rounded-full w-10 h-10 items-center justify-center">
+            <View className="bg-accent-fill rounded-full w-10 h-10 items-center justify-center">
               <Icon name="arrow-up" size={20} color="#ffffff" />
             </View>
           </ComposerPrimitive.Send>
         </ThreadPrimitive.If>
         <ThreadPrimitive.If running>
-          <ComposerPrimitive.Cancel>
-            <View className="bg-accent-primary rounded-full w-10 h-10 items-center justify-center">
+          <ComposerPrimitive.Cancel asChild>
+            <Pressable
+              onPress={onStop}
+              className="bg-accent-fill rounded-full w-10 h-10 items-center justify-center"
+            >
               <Icon name="stop" size={18} color="#ffffff" />
-            </View>
+            </Pressable>
           </ComposerPrimitive.Cancel>
         </ThreadPrimitive.If>
       </View>
@@ -1217,7 +1323,7 @@ function RunningReporter({
 
 /** The live thread. Only mounted once baseUrl + serviceConfigId are known. */
 function getLocalizedSuggestionLabel(
-  t: (key: string, options?: Record<string, unknown>) => string,
+  t: TranslateFn,
   labelKey: string,
   defaultLabel: string
 ): string {
@@ -1244,18 +1350,26 @@ function getLocalizedSuggestionLabel(
 }
 
 function ChatThread({
-  baseUrl,
+  connectComposer,
+  serverConfig,
+  onRecovered,
+  settledTurnId,
   serviceConfigId,
   voiceServiceConfigId,
   voiceInputEnabled,
   conversationId,
+  coachId,
   initialMessages,
   onRunningChange,
   autoFocusReady,
   onClearChat,
 }: {
+  coachId: string | null;
+  connectComposer: ConnectComposer;
   onClearChat: () => void;
-  baseUrl: string;
+  serverConfig: ServerConfig;
+  onRecovered: (history: NonNullable<InitialMessages>, turnId: string) => void;
+  settledTurnId?: string;
   serviceConfigId: string;
   voiceServiceConfigId?: string | null;
   voiceInputEnabled: boolean;
@@ -1266,10 +1380,13 @@ function ChatThread({
 }) {
   const { t } = useTranslation();
   const { lightboxProps, openLightbox } = useImageLightbox();
-  const runtime = useSparkyChatRuntime({
-    baseUrl,
+  const { runtime, stop } = useSparkyChatRuntime({
+    serverConfig,
+    onRecovered,
+    settledTurnId,
     serviceConfigId,
     conversationId,
+    coachId,
     initialMessages,
   });
 
@@ -1400,6 +1517,8 @@ function ChatThread({
         </View>
 
         <Composer
+          connectComposer={connectComposer}
+          onStop={stop}
           key={`${voiceInputEnabled}:${voiceServiceConfigId ?? 'system'}`}
           autoFocusReady={autoFocusReady}
           voiceServiceConfigId={voiceServiceConfigId}
@@ -1426,6 +1545,7 @@ function Centered({ text }: { text: string }) {
 
 export default function ChatScreen({
   navigation,
+  route,
 }: RootStackScreenProps<'Chat'>) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
@@ -1443,12 +1563,55 @@ export default function ChatScreen({
     ? insets.top + IOS_SMALL_NATIVE_HEADER_HEIGHT + CHAT_KEYBOARD_EXTRA_SPACING
     : CHAT_KEYBOARD_EXTRA_SPACING;
 
-  const [baseUrl, setBaseUrl] = useState<string | null>(null);
+  const [serverConfig, setServerConfig] = useState<ServerConfig | null>(null);
+  const baseUrl = serverConfig ? normalizeUrl(serverConfig.url) : null;
+  const coachesAvailable = useCoachesAvailable();
+  const coachId = coachesAvailable ? (route.params?.coachId ?? null) : null;
+  const [restoredHistory, setRestoredHistory] = useState<{
+    messages: NonNullable<InitialMessages>;
+    turnId: string;
+    /** The thread it was recovered in; another thread starts afresh. */
+    coachId: string | null;
+  }>();
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [running, setRunning] = useState(false);
   // Remounting ChatThread by key resets the in-memory runtime (it ignores
   // `messages` changes after mount), so bump this to clear the thread.
   const [threadKey, setThreadKey] = useState(0);
+  const activeComposer = useRef<ChatComposer | undefined>(undefined);
+  const recoveryDraft = useRef<
+    | Pick<ReturnType<ChatComposer['getState']>, 'text' | 'attachments'>
+    | undefined
+  >(undefined);
+  const connectComposer = useCallback<ConnectComposer>((composer) => {
+    activeComposer.current = composer;
+    const draft = recoveryDraft.current;
+    recoveryDraft.current = undefined;
+    if (draft) {
+      if (draft.text) composer.setText(draft.text);
+      for (const attachment of draft.attachments) {
+        if (attachment.content)
+          void composer
+            .addAttachment({ ...attachment, content: attachment.content })
+            .catch((error: unknown) => {
+              addLog('Could not restore chat attachment', 'ERROR', [
+                String(error),
+              ]);
+            });
+      }
+    }
+    return () => {
+      activeComposer.current = undefined;
+    };
+  }, []);
+  const onRecovered = useCallback(
+    (messages: NonNullable<InitialMessages>, turnId: string) => {
+      recoveryDraft.current = activeComposer.current?.getState();
+      setRestoredHistory({ messages, turnId, coachId });
+      setThreadKey((k) => k + 1);
+    },
+    [coachId]
+  );
   // Kept across reopening the chat so session-affine providers keep their
   // session; rotated when the history is cleared or the provider changes.
   const chatConversationId = useAppPreferencesStore(
@@ -1486,7 +1649,7 @@ export default function ChatScreen({
       try {
         const config = await getActiveServerConfig();
         if (cancelled) return;
-        setBaseUrl(config ? normalizeUrl(config.url) : null);
+        setServerConfig(config);
       } catch (error) {
         // getActiveServerConfig re-throws on storage failure; without this the
         // spinner would hang forever. Fall through to the "no server" branch.
@@ -1502,10 +1665,21 @@ export default function ChatScreen({
   }, []);
 
   // Clearing needs only an authenticated server, not an active AI provider.
+  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const { data: historyData, isLoading: loadingHistory } = useChatHistory({
     enabled: !!baseUrl,
+    coachId,
   });
-  const initialMessages = historyData ?? [];
+
+  // A coach's thread is read once it is opened, and a thread switch starts
+  // from that thread's own history, not a turn recovered in another one.
+  useEffect(() => {
+    if (coachId) markCoachRead(coachId);
+  }, [coachId, markCoachRead]);
+  // A turn recovered in another thread is not this one's history.
+  const restoredHere =
+    restoredHistory?.coachId === coachId ? restoredHistory : undefined;
+  const initialMessages = restoredHere?.messages ?? historyData ?? [];
 
   const serviceConfigId = setting?.id ?? null;
 
@@ -1516,7 +1690,10 @@ export default function ChatScreen({
       void (async () => {
         // The history is global, not per provider; refetch so the new thread seeds from the latest messages.
         await queryClient.refetchQueries({ queryKey: chatHistoryQueryKey });
-        if (!cancelled) startChatConversation(serviceConfigId);
+        if (!cancelled) {
+          setRestoredHistory(undefined);
+          startChatConversation(serviceConfigId);
+        }
       })();
       return () => {
         cancelled = true;
@@ -1552,6 +1729,8 @@ export default function ChatScreen({
               await clearAllChatHistory();
               // Reset the raw (pre-select) cache so a remount seeds an empty thread.
               queryClient.setQueryData(chatHistoryQueryKey, []);
+              recoveryDraft.current = undefined;
+              setRestoredHistory(undefined);
               startChatConversation(serviceConfigId);
               setThreadKey((k) => k + 1);
             } catch (error) {
@@ -1599,11 +1778,17 @@ export default function ChatScreen({
     <View
       className="flex-1 bg-background"
       style={{
-        paddingTop: usesNativeHeader ? undefined : insets.top,
         paddingBottom: insets.bottom,
       }}
     >
       {header}
+
+      {coachesAvailable && (
+        <CoachThreadChips
+          activeCoachId={coachId}
+          onSelect={(next) => navigation.setParams({ coachId: next })}
+        />
+      )}
 
       {/* Padding shrinks the message list by the keyboard height so the composer
           stays pinned just above the keyboard. On iOS, RN core's
@@ -1620,7 +1805,7 @@ export default function ChatScreen({
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
           </View>
-        ) : !baseUrl ? (
+        ) : !serverConfig ? (
           <Centered
             text={t('chat.noServer', {
               defaultValue:
@@ -1641,8 +1826,12 @@ export default function ChatScreen({
           </View>
         ) : (
           <ChatThread
-            key={threadKey}
-            baseUrl={baseUrl}
+            connectComposer={connectComposer}
+            key={`${threadKey}:${coachId ?? ''}`}
+            coachId={coachId}
+            serverConfig={serverConfig}
+            onRecovered={onRecovered}
+            settledTurnId={restoredHere?.turnId}
             serviceConfigId={serviceConfigId}
             voiceServiceConfigId={preferences?.active_voice_ai_service_id}
             voiceInputEnabled={

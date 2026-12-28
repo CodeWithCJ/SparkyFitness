@@ -10,6 +10,8 @@ export interface FastingPreferencesRecord {
   calorie_threshold: number;
   pre_end_alert_minutes: number;
   eating_window_alert: boolean;
+  /** Minutes after a meal before an automatic fast starts (#4046). */
+  meal_duration_minutes: number;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -25,6 +27,7 @@ export const DEFAULT_FASTING_PREFERENCES: Omit<
   calorie_threshold: 10,
   pre_end_alert_minutes: 30,
   eating_window_alert: false,
+  meal_duration_minutes: 0,
 };
 
 async function getFastingPreferences(
@@ -55,6 +58,7 @@ async function getFastingPreferences(
       calorie_threshold: Number(row.calorie_threshold ?? 10),
       pre_end_alert_minutes: Number(row.pre_end_alert_minutes ?? 30),
       eating_window_alert: Boolean(row.eating_window_alert),
+      meal_duration_minutes: Number(row.meal_duration_minutes ?? 0),
       created_at: row.created_at,
       updated_at: row.updated_at,
     };
@@ -79,6 +83,7 @@ async function upsertFastingPreferences(
         calorie_threshold,
         pre_end_alert_minutes,
         eating_window_alert,
+        meal_duration_minutes,
         updated_at
       )
       VALUES (
@@ -90,6 +95,7 @@ async function upsertFastingPreferences(
         COALESCE($6, ${DEFAULT_FASTING_PREFERENCES.calorie_threshold}),
         COALESCE($7, ${DEFAULT_FASTING_PREFERENCES.pre_end_alert_minutes}),
         COALESCE($8, ${DEFAULT_FASTING_PREFERENCES.eating_window_alert}),
+        COALESCE($9, ${DEFAULT_FASTING_PREFERENCES.meal_duration_minutes}),
         NOW()
       )
       ON CONFLICT (user_id) DO UPDATE SET
@@ -100,6 +106,7 @@ async function upsertFastingPreferences(
         calorie_threshold = COALESCE($6, user_fasting_preferences.calorie_threshold),
         pre_end_alert_minutes = COALESCE($7, user_fasting_preferences.pre_end_alert_minutes),
         eating_window_alert = COALESCE($8, user_fasting_preferences.eating_window_alert),
+        meal_duration_minutes = COALESCE($9, user_fasting_preferences.meal_duration_minutes),
         updated_at = NOW()
       RETURNING *;
     `;
@@ -123,6 +130,9 @@ async function upsertFastingPreferences(
       updates.eating_window_alert !== undefined
         ? updates.eating_window_alert
         : null,
+      updates.meal_duration_minutes !== undefined
+        ? updates.meal_duration_minutes
+        : null,
     ];
 
     const result = await client.query(query, values);
@@ -137,6 +147,7 @@ async function upsertFastingPreferences(
       calorie_threshold: Number(row.calorie_threshold),
       pre_end_alert_minutes: Number(row.pre_end_alert_minutes),
       eating_window_alert: Boolean(row.eating_window_alert),
+      meal_duration_minutes: Number(row.meal_duration_minutes ?? 0),
       created_at: row.created_at,
       updated_at: row.updated_at,
     };

@@ -51,6 +51,10 @@ describe('alcoholUnits calculations', () => {
   // the number as millilitres, the save path refused to convert at all, so the
   // same beer came back as 3.945 g when imported and 0 g when saved by hand.
   describe('alcoholGramsForServing', () => {
+    it('derives nothing for a unit someone typed (#4161)', () => {
+      expect(alcoholGramsForServing(1, 'My bottle', 5)).toBe(0);
+    });
+
     it('converts a volume serving exactly', () => {
       // 330 ml of 5% beer.
       expect(alcoholGramsForServing(330, 'ml', 5)).toBeCloseTo(13.019, 3);

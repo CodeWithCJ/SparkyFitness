@@ -124,3 +124,30 @@ describe('manual sync while another sync holds the account', () => {
     }
   );
 });
+
+describe('manual sync date range', () => {
+  it.each([
+    { path: '/fitbit/sync', key: 'message' },
+    { path: '/strava/sync', key: 'error' },
+    { path: '/withings/sync', key: 'message' },
+  ])(
+    '$path refuses a range over 365 days before claiming the account',
+    async ({ path, key }) => {
+      const res = await request(app)
+        .post(path)
+        .send({ startDate: '2020-01-01', endDate: '2024-01-01' });
+
+      expect(res.statusCode).toBe(400);
+      expect(res.body[key]).toMatch(/cannot exceed 365 days/);
+      expect(startProviderSync).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['/fitbit/sync', '/strava/sync', '/withings/sync'])(
+    '%s still starts a sync with no dates',
+    async (path) => {
+      await request(app).post(path).send({});
+      expect(startProviderSync).toHaveBeenCalledTimes(1);
+    }
+  );
+});

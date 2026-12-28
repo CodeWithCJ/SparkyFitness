@@ -30,7 +30,11 @@ vi.mock('../middleware/uploadMiddleware.js', () => ({
   })),
 }));
 vi.mock('../services/exerciseService.js', () => ({
-  default: { createExerciseEntry: vi.fn(), updateExerciseEntry: vi.fn() },
+  default: {
+    createExerciseEntry: vi.fn(),
+    createOrReplayExerciseEntry: vi.fn(),
+    updateExerciseEntry: vi.fn(),
+  },
 }));
 vi.mock('../services/exerciseEntryService.js', () => ({ default: {} }));
 vi.mock('../services/fitImportService.js', () => ({ default: {} }));
@@ -59,7 +63,7 @@ describe('exercise entry routes with an unknown exercise_id', () => {
   // the entry model's create and update snapshot lookups, answered by the
   // shared error handler.
   it('POST returns 404 for an unknown exercise', async () => {
-    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+    vi.mocked(exerciseService.createOrReplayExerciseEntry).mockRejectedValue(
       unknownExercise('Exercise not found.')
     );
 
@@ -94,6 +98,27 @@ describe('exercise entry routes with an unknown exercise_id', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.error).toBe('Exercise not found.');
+  });
+
+  it('POST /from-plan rejects sessions over the aggregate set budget', async () => {
+    const sets = Array.from({ length: 200 }, (_, index) => ({
+      set_number: index + 1,
+    }));
+    const res = await request(app)
+      .post('/exercise-entries/from-plan')
+      .send({
+        entry_date: '2026-10-15',
+        exercises: Array.from({ length: 11 }, () => ({
+          exercise_id: unknownExerciseId,
+          duration_minutes: 30,
+          calories_burned: 200,
+          sets,
+        })),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('at most 2000 sets');
+    expect(exerciseService.createExerciseEntry).not.toHaveBeenCalled();
   });
 
   it('PUT returns 404 when the new exercise_id has no exercise', async () => {
@@ -134,7 +159,7 @@ describe('exercise entry routes with an unknown exercise_id', () => {
   });
 
   it('leaves other failures to the error handler', async () => {
-    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+    vi.mocked(exerciseService.createOrReplayExerciseEntry).mockRejectedValue(
       new Error('Unexpected failure')
     );
 
@@ -149,7 +174,7 @@ describe('exercise entry routes with an unknown exercise_id', () => {
   });
 
   it('does not match on the message alone', async () => {
-    vi.mocked(exerciseService.createExerciseEntry).mockRejectedValue(
+    vi.mocked(exerciseService.createOrReplayExerciseEntry).mockRejectedValue(
       new Error('Exercise not found.')
     );
 

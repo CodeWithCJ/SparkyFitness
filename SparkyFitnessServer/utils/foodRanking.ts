@@ -29,6 +29,7 @@ export interface ProviderFoodVariant {
   caffeine_mg?: number | string | null;
   water_ml?: number | string | null;
   alcohol_g?: number | string | null;
+  added_sugars?: number | string | null;
   abv_percent?: number | string | null;
   glycemic_index?: string | null;
   is_default?: boolean | null;
@@ -43,8 +44,17 @@ export interface ProviderFoodVariant {
  */
 export const PARTIAL_SERVING_DATA: unique symbol = Symbol('partialServingData');
 
+/**
+ * Other names of the same food, such as a catalog item's names in its other
+ * languages. Ranking scores a food by its best-matching name, so a German
+ * profile searching "oat" still ranks "Hafer Flocken" (English: "Oat flakes")
+ * first. A symbol, so it never reaches an API response.
+ */
+export const RANKING_NAMES: unique symbol = Symbol('rankingNames');
+
 export interface ProviderFoodItem {
   [PARTIAL_SERVING_DATA]?: true;
+  [RANKING_NAMES]?: string[];
   id?: string;
   name: string;
   brand?: string | null;
@@ -138,9 +148,8 @@ export function rankProviderMatches<T extends ProviderFoodItem>(
   const q = query.trim().toLowerCase();
   const qStem = q.replace(/s$/, '');
   const queryWords = [...new Set(searchWords(query))];
-  const score = (f: T): number => {
-    const name = String(f?.name ?? '').toLowerCase();
-    const brand = f?.brand ? String(f.brand).trim() : '';
+  const scoreName = (rawName: unknown, brand: string): number => {
+    const name = String(rawName ?? '').toLowerCase();
     const firstSegment = name.split(',')[0].trim();
     // Whole foods first, but only ones about the search.
     let s = !brand && nameMentionsQuery(queryWords, name) ? 100 : 0;
@@ -156,6 +165,14 @@ export function rankProviderMatches<T extends ProviderFoodItem>(
     else if (name.includes(q)) s += 5;
     return s;
   };
+  const score = (f: T): number => {
+    const brand = f?.brand ? String(f.brand).trim() : '';
+    const otherNames = f?.[RANKING_NAMES] ?? [];
+    return Math.max(
+      scoreName(f?.name, brand),
+      ...otherNames.map((name) => scoreName(name, brand))
+    );
+  };
   return foods
     .map((f, i) => ({ f, i, s: score(f) }))
     .sort((a, b) => b.s - a.s || a.i - b.i)
@@ -164,4 +181,5 @@ export function rankProviderMatches<T extends ProviderFoodItem>(
 
 export default {
   rankProviderMatches,
+  RANKING_NAMES,
 };

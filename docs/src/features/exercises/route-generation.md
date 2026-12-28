@@ -1,5 +1,7 @@
 # Route Generation
 
+![The exercise card on the Diary](/screenshots/diary/cards/exercise.png)
+
 SparkyFitness can generate a run, walk, ride or hike route for you: a loop or out-and-back of a distance you choose, or a route through points you pick. The result is a preview with turn-by-turn cues; saving it adds it to your saved routes.
 
 Route generation is **optional and off until a routing provider is added**. Route options and route style are part of the same feature and come with the Valhalla provider. SparkyFitness doesn't ship a routing engine and the server needs no extra container or environment variable: you add a Valhalla routing service as an external provider, the same way you add Mealie or Hevy. Until one is added, the app reports the feature as unavailable.
@@ -18,7 +20,7 @@ The server talks to engines through a small `RoutingProvider` interface, so anot
 
 ### Add a routing provider
 
-1. In the web app, open **Settings → External Providers → Add**.
+1. In the web app, open **Settings → Developer & Integrations → Food & Exercise Data Providers → Add**.
 2. Choose the type **Valhalla routing** and give it a name.
 3. Enter the **Valhalla server URL** of a server you run or have the right to use (see below). There is no default server: the box starts empty.
 4. Enter an **API key** only if the service needs one (hosted services such as [Stadia Maps](https://stadiamaps.com) do). It is sent as the `api_key` query parameter, stored encrypted like the keys of other providers, never shown to anyone else and never logged.
@@ -140,7 +142,7 @@ The response is `{ "route": {...}, "options": [{ "route": {...}, "label": "flatt
 | `422`  | The engine found no route (for example a start point off the map extract)     |
 | `429`  | More than 10 generate requests in 10 minutes for this user; see `Retry-After` |
 | `502`  | The engine was unreachable, failed, or refused the server's credentials       |
-| `503`  | You have no routing provider (add one in Settings → External Providers)       |
+| `503`  | You have no routing provider (add one in Settings → Developer & Integrations → Food & Exercise Data Providers)       |
 | `504`  | The engine took longer than 20 seconds                                        |
 
 The per-user limit is deliberately low because one request can cost several engine calls. It is counted in memory per server process.
@@ -151,12 +153,14 @@ The per-user limit is deliberately low because one request can cost several engi
 
 A loop request with `alternatives` above 1 returns up to that many **distinct** loops (never more than the provider's `maxAlternatives`). The server heads out in different directions, compares the results by measured overlap along their length and drops one that mostly repeats an earlier one, then tries another heading to make up the number. If some headings fail but at least one works, you get what worked.
 
-Each option is labelled **Flatter**, **More trail** or **Shorter** only when its numbers back it up: Flatter needs the flattest option to climb at least 20% and 15 m less than the steepest; More trail needs at least 20% of its length on paths or unpaved ways and 15 percentage points more than any other; Shorter needs to be at least 5% and 200 m shorter than the longest. A label goes to one option, and an option gets one label. The share on paths comes from the routing engine's own surface data when it can be read; without it there is simply no More trail label.
+Each option is labelled **Flatter**, **More trail** or **Shorter** only when its numbers back it up: Flatter needs the flattest option to climb at least 20% and 15 m less than the steepest; More trail needs at least 20% of its length on paths or unpaved ways and 15 percentage points more than any other; Shorter needs to be at least 5% and 200 m shorter than the longest. A label goes to one option, and an option gets one label. The share on paths comes from the routing engine's own surface data when it can be read; without it there is no **More trail** label.
 
-Asking for three options costs up to three times as many engine calls (the first headings run in parallel). If fewer than three distinct loops come back, up to five headings are tried in all; the extra ones run one after another, each with its own resize requests, and stop early if the engine is failing rather than just finding no route.
+Asking for three options costs up to three times as many engine calls (the first headings run in parallel). If fewer than three distinct loops come back, up to five headings are tried in all; the extra ones run one after another, each with its own resize requests, and stop early if the engine is failing rather than only finding no route.
 
 ## Route style
 
 `style` is `{ surface: "any" | "trails" | "roads", hilliness: "any" | "flat" | "hilly", avoidSteps: boolean, avoidBusyRoads: boolean }`. The server keeps only what the provider supports (all of them, for Valhalla) and sends the rest as Valhalla `costing_options`; preferences change which route the engine picks, they don't guarantee one. Steps are never on a cycling route, so `avoidSteps` does nothing for a ride. A request without a style is sent to the engine exactly as before.
 
 ---
+
+Next step: [Route on a Watch](/features/exercises/route-following-on-watch) to carry on from here.

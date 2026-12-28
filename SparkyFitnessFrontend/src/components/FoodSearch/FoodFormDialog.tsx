@@ -8,6 +8,7 @@ import {
 import type { Food } from '@/types/food';
 import CustomFoodForm from './CustomFoodForm';
 import { useTranslation } from 'react-i18next';
+import { isRecipeImportProviderType } from '@workspace/shared';
 import { Link } from 'react-router-dom';
 
 interface FoodFormDialogProps {
@@ -70,13 +71,13 @@ export const FoodFormDialog = ({
                 )}
           </DialogDescription>
         </DialogHeader>
-        {foodData?.provider_type === 'mealie' &&
-          foodData.recipe_has_nutrition === false && (
+        {isRecipeImportProviderType(foodData?.provider_type) &&
+          foodData?.recipe_has_nutrition === false && (
             <div className="rounded-md border p-3 space-y-2">
               <p>
                 {t(
                   'recipeImport.missingNutritionHint',
-                  'This Mealie recipe has no declared nutrition. Calculate it from matched ingredients.'
+                  'This recipe has no declared nutrition. Calculate it from matched ingredients.'
                 )}
               </p>
               {recipeImportProviderId && foodData.provider_external_id && (

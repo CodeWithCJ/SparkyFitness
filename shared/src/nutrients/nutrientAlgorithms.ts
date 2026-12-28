@@ -11,12 +11,16 @@ export enum MineralCalculationAlgorithm {
   RDA_STANDARD = 'RDA_STANDARD', // USDA Recommended Dietary Allowance (age/sex-based)
   ATHLETIC_PERFORMANCE = 'ATHLETIC_PERFORMANCE', // Higher targets for athletes
   HEART_HEALTH = 'HEART_HEALTH', // Lower sodium, higher potassium
+  DACH_REFERENCE = 'DACH_REFERENCE', // DGE/ÖGE reference values (age/sex-based)
+  EFSA_DRV = 'EFSA_DRV', // EFSA Dietary Reference Values (age/sex-based)
 }
 
 export enum VitaminCalculationAlgorithm {
   RDA_STANDARD = 'RDA_STANDARD', // USDA RDA
   IMMUNE_SUPPORT = 'IMMUNE_SUPPORT', // Higher Vitamin C and A for immune function
   ANTIOXIDANT_FOCUS = 'ANTIOXIDANT_FOCUS', // Emphasis on antioxidant vitamins
+  DACH_REFERENCE = 'DACH_REFERENCE', // DGE/ÖGE reference values (age/sex-based)
+  EFSA_DRV = 'EFSA_DRV', // EFSA Dietary Reference Values (age/sex-based)
 }
 
 export enum SugarCalculationAlgorithm {
@@ -50,6 +54,9 @@ export const MineralCalculationAlgorithmLabels: Record<
   [MineralCalculationAlgorithm.RDA_STANDARD]: 'RDA Standard (Age/Sex-Based)',
   [MineralCalculationAlgorithm.ATHLETIC_PERFORMANCE]: 'Athletic Performance',
   [MineralCalculationAlgorithm.HEART_HEALTH]: 'Heart Health (Low Sodium)',
+  [MineralCalculationAlgorithm.DACH_REFERENCE]:
+    'D-A-CH Reference Values (DGE/ÖGE)',
+  [MineralCalculationAlgorithm.EFSA_DRV]: 'EFSA Dietary Reference Values',
 };
 
 export const VitaminCalculationAlgorithmLabels: Record<
@@ -59,6 +66,10 @@ export const VitaminCalculationAlgorithmLabels: Record<
   [VitaminCalculationAlgorithm.RDA_STANDARD]: 'RDA Standard',
   [VitaminCalculationAlgorithm.IMMUNE_SUPPORT]: 'Immune Support',
   [VitaminCalculationAlgorithm.ANTIOXIDANT_FOCUS]: 'Antioxidant Focus',
+  [VitaminCalculationAlgorithm.DACH_REFERENCE]:
+    'D-A-CH Reference Values (DGE/ÖGE)',
+  [VitaminCalculationAlgorithm.EFSA_DRV]:
+    'EFSA Dietary Reference Values (vitamin A as RE)',
 };
 
 export const SugarCalculationAlgorithmLabels: Record<

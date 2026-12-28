@@ -2,7 +2,7 @@ import { tool } from 'ai';
 import { log } from '../../config/logging.js';
 import syncedDataService from '../../services/syncedDataService.js';
 import { ERRORS, formatZodError } from './errors.js';
-import { formatList } from './formatting.js';
+import { formatList, localDateTime } from './formatting.js';
 import {
   syncedDataSchema,
   syncedDataInput,
@@ -18,9 +18,10 @@ interface SyncedSourceView {
   source: string;
   totalCount: number;
   byTable?: Record<string, number>;
+  lastWrittenAt?: Date | string | null;
 }
 
-function formatSource(row: SyncedSourceView): string {
+function formatSource(row: SyncedSourceView, tz: string): string {
   const tables =
     row.byTable !== undefined && row.byTable !== null
       ? Object.entries(row.byTable)
@@ -28,7 +29,9 @@ function formatSource(row: SyncedSourceView): string {
           .join(', ')
       : '';
   const breakdown = tables !== '' ? `\n  ${tables}` : '';
-  return `**${row.source}** — ${row.totalCount} synced row(s)${breakdown}`;
+  const lastWritten = localDateTime(row.lastWrittenAt, tz);
+  const written = lastWritten !== null ? `, last written ${lastWritten}` : '';
+  return `**${row.source}** — ${row.totalCount} synced row(s)${written}${breakdown}`;
 }
 
 export function buildSyncedDataTools(userId: string, tz: string) {
@@ -44,7 +47,7 @@ export function buildSyncedDataTools(userId: string, tz: string) {
 This tool takes a FLAT object with an "action" field. Do NOT nest fields under the action name.
 
 Actions:
-- action: 'list_synced_sources' — lists every provider source the user has synced data for, with per-table row counts. Hand-entered ("manual") data is never included.
+- action: 'list_synced_sources' — lists every provider source the user has synced data for, with per-table row counts and the local time of its latest written or edited row (food entries and single water entries count from when they were created, and in-place rewrites that don't mark a row updated don't move it). Data the user created (manual, logged through Sparky, from a workout preset or plan) is never included.
 
 Deleting synced data is not available here. If the user wants to remove a provider's synced data, direct them to the app's synced-data settings.`,
       inputSchema: syncedDataInput,
@@ -66,7 +69,9 @@ Deleting synced data is not available here. If the user wants to remove a provid
               const rows = (await syncedDataService.getSyncedSources(
                 userId
               )) as unknown as SyncedSourceView[];
-              return formatList(rows, 'Synced Provider Sources', formatSource);
+              return formatList(rows, 'Synced Provider Sources', (row) =>
+                formatSource(row, tz)
+              );
             }
 
             default:

@@ -14,6 +14,24 @@ import { CompareSentence } from '@/pages/Reports/Compare/CompareSentence';
 import { CompareSpanControl } from '@/pages/Reports/Compare/CompareSpanControl';
 import { clampCustomRange } from '@/pages/Reports/Compare/compareCustomRange';
 import { CompareStartState } from '@/pages/Reports/Compare/CompareStartState';
+import { setWebFeatureChoices } from '@/tests/mocks/webFeatures';
+
+// The real useWebFeatures, fed the choices each test sets.
+jest.mock(
+  '@/hooks/Settings/useFeatureChoices',
+  () => jest.requireActual('@/tests/mocks/webFeatures').featureChoicesModule
+);
+jest.mock(
+  '@/hooks/useCycle',
+  () => jest.requireActual('@/tests/mocks/webFeatures').cycleModule
+);
+jest.mock('@/contexts/ActiveUserContext', () => ({
+  useActiveUser: () => ({ isActingOnBehalf: false }),
+}));
+
+beforeEach(() => {
+  setWebFeatureChoices({});
+});
 
 // Every key the controls ask for, so the last test can check en/translation.json
 // says the same English.
@@ -73,7 +91,7 @@ describe('CompareSentence', () => {
     expect(screen.getByText('?')).toBeInTheDocument();
   });
 
-  test('the timing picker lists six choices, the last "Before vs. since"', () => {
+  test('the timing picker lists the choices, with "Before vs. since" and the medication one last', () => {
     const onChange = jest.fn();
     render(
       <CompareSentence
@@ -90,6 +108,7 @@ describe('CompareSentence', () => {
       'The same week',
       'The next week',
       'Before vs. since',
+      'Started, changed or stopped',
     ]);
     expect(screen.getByText('Since a habit started')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'Before vs. since' }));
@@ -262,6 +281,101 @@ describe('CompareStartState', () => {
     render(<CompareStartState recent={recent} onPick={jest.fn()} />);
     expect(screen.getByText('Your recent questions')).toBeInTheDocument();
     expect(screen.getAllByTestId(/^compare-recent-/)).toHaveLength(5);
+  });
+});
+
+describe('Compare with mindfulness turned off on the website (#3487)', () => {
+  const meditationQuestion: CompareQuestion = {
+    a: 'meditated',
+    b: 'mood',
+    choice: 'sameDay',
+  };
+
+  test('the metric picker lists the meditation metrics only while mindfulness is on', () => {
+    const { unmount } = render(
+      <CompareSentence question={{ choice: 'sameDay' }} onChange={jest.fn()} />
+    );
+    open(screen.getByRole('combobox', { name: /First thing/ }));
+    expect(screen.getByText('Meditation')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Meditated' })).toBeTruthy();
+    unmount();
+
+    setWebFeatureChoices({ mindfulness: false });
+    render(
+      <CompareSentence question={{ choice: 'sameDay' }} onChange={jest.fn()} />
+    );
+    open(screen.getByRole('combobox', { name: /First thing/ }));
+    expect(screen.queryByText('Meditation')).toBeNull();
+    for (const name of [
+      'Meditated',
+      'Meditation minutes',
+      'Meditation sessions (7 days)',
+    ]) {
+      expect(screen.queryByRole('option', { name })).toBeNull();
+    }
+    expect(screen.getByRole('option', { name: 'Mood' })).toBeTruthy();
+  });
+
+  test('lists them while the choices are still loading', () => {
+    setWebFeatureChoices(undefined);
+    render(
+      <CompareSentence question={{ choice: 'sameDay' }} onChange={jest.fn()} />
+    );
+    open(screen.getByRole('combobox', { name: /First thing/ }));
+    expect(screen.getByText('Meditation')).toBeInTheDocument();
+  });
+
+  test('a question already picked keeps its words', () => {
+    setWebFeatureChoices({ mindfulness: false });
+    render(
+      <CompareSentence question={meditationQuestion} onChange={jest.fn()} />
+    );
+    expect(
+      screen.getByRole('combobox', { name: /First thing: / })
+    ).toHaveTextContent(/meditat/i);
+  });
+
+  test('the start state leaves out suggested and recent questions on meditation', () => {
+    setWebFeatureChoices({ mindfulness: false });
+    render(
+      <CompareStartState
+        recent={[
+          { a: 'meditated', b: 'mood', choice: 'sinceHabit' },
+          { a: 'timeAsleep', b: 'energy', choice: 'sameDay' },
+        ]}
+        onPick={jest.fn()}
+      />
+    );
+    expect(screen.getAllByTestId(/^compare-suggestion-/)).toHaveLength(
+      SUGGESTED_QUESTIONS.length - 1
+    );
+    expect(
+      screen.queryByTestId('compare-suggestion-meditated-mood-sameDay')
+    ).toBeNull();
+    expect(screen.getAllByTestId(/^compare-recent-/)).toHaveLength(1);
+    expect(
+      screen.queryByTestId('compare-recent-meditated-mood-sinceHabit')
+    ).toBeNull();
+  });
+
+  test('hides the recent list when every recent question is on meditation', () => {
+    setWebFeatureChoices({ mindfulness: false });
+    render(
+      <CompareStartState recent={[meditationQuestion]} onPick={jest.fn()} />
+    );
+    expect(screen.queryByText('Your recent questions')).toBeNull();
+  });
+
+  test('shows them while mindfulness is on', () => {
+    render(
+      <CompareStartState recent={[meditationQuestion]} onPick={jest.fn()} />
+    );
+    expect(screen.getAllByTestId(/^compare-suggestion-/)).toHaveLength(
+      SUGGESTED_QUESTIONS.length
+    );
+    expect(
+      screen.getByTestId('compare-recent-meditated-mood-sameDay')
+    ).toBeInTheDocument();
   });
 });
 

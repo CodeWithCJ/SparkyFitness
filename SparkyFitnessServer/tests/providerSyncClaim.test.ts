@@ -9,6 +9,7 @@ import {
   releaseRunningProviderSyncs,
   runningProviderSyncCount,
   startProviderSync,
+  startProviderSyncAfterCooldown,
   waitForProviderSyncs,
 } from '../services/providerSyncClaim.js';
 import { noteWorkActivity, throwIfWorkAborted } from '../utils/abortScope.js';
@@ -38,6 +39,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 1,
       claimedIds: ['p1'],
+      running: 0,
     });
 
     const started = await startProviderSync(target, async () => 'synced');
@@ -58,6 +60,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 1,
       claimedIds: ['p1'],
+      running: 0,
     });
     let finish = (_value: string) => {};
     const sync = () =>
@@ -84,11 +87,65 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 1,
       claimedIds: [],
+      running: 1,
     });
     const sync = vi.fn();
 
     expect(await startProviderSync(target, sync)).toBeNull();
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('passes no cooldown for a scheduled or manual sync', async () => {
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockResolvedValue({ matched: 1, claimedIds: ['p1'], running: 0 });
+
+    await (
+      await startProviderSync(target, async () => 'synced')
+    )?.running;
+
+    expect(
+      vi.mocked(externalProviderRepository.claimProviderSyncRows).mock
+        .calls[0][3]
+    ).toBeUndefined();
+  });
+
+  it.each([
+    [1, 'already_running'],
+    [0, 'recently_tried'],
+  ])(
+    'with a cooldown, says why a claim was refused (%i running)',
+    async (running, reason) => {
+      vi.mocked(
+        externalProviderRepository.claimProviderSyncRows
+      ).mockResolvedValue({ matched: 1, claimedIds: [], running });
+      const sync = vi.fn();
+
+      expect(await startProviderSyncAfterCooldown(target, 5, sync)).toBe(
+        reason
+      );
+      expect(sync).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(externalProviderRepository.claimProviderSyncRows).mock
+          .calls[0][3]
+      ).toBe(5);
+    }
+  );
+
+  it('with a cooldown, runs the sync once claimed', async () => {
+    vi.mocked(
+      externalProviderRepository.claimProviderSyncRows
+    ).mockResolvedValue({ matched: 1, claimedIds: ['p1'], running: 0 });
+
+    const started = await startProviderSyncAfterCooldown(
+      target,
+      5,
+      async () => 'synced'
+    );
+
+    expect(typeof started === 'string' ? started : await started.running).toBe(
+      'synced'
+    );
   });
 
   it('gives back a partial claim and skips', async () => {
@@ -97,6 +154,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 2,
       claimedIds: ['p1'],
+      running: 0,
     });
     const sync = vi.fn();
 
@@ -114,6 +172,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 1,
       claimedIds: ['p1'],
+      running: 0,
     });
 
     const started = await startProviderSync(target, async () => {
@@ -132,6 +191,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 0,
       claimedIds: [],
+      running: 0,
     });
 
     const started = await startProviderSync(target, async () => 'ran');
@@ -145,6 +205,7 @@ describe('startProviderSync', () => {
     ).mockResolvedValue({
       matched: 1,
       claimedIds: ['p1'],
+      running: 0,
     });
     vi.mocked(
       externalProviderRepository.releaseProviderSyncRows
@@ -172,7 +233,7 @@ describe('startProviderSync', () => {
       vi.useFakeTimers();
       vi.mocked(
         externalProviderRepository.claimProviderSyncRows
-      ).mockResolvedValue({ matched: 1, claimedIds: ['p1'] });
+      ).mockResolvedValue({ matched: 1, claimedIds: ['p1'], running: 0 });
       vi.mocked(
         externalProviderRepository.renewProviderSyncRows
       ).mockResolvedValue(['p1']);
@@ -392,7 +453,7 @@ describe('shutdown', () => {
     ).mockResolvedValue();
     vi.mocked(
       externalProviderRepository.claimProviderSyncRows
-    ).mockResolvedValue({ matched: 1, claimedIds: ['p1'] });
+    ).mockResolvedValue({ matched: 1, claimedIds: ['p1'], running: 0 });
   });
 
   it('waits for running syncs to finish and release', async () => {

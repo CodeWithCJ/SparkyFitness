@@ -1,5 +1,5 @@
-import exerciseEntryRepository from '../models/exerciseEntry.js';
 import measurementRepository from '../models/measurementRepository.js';
+import { getDedupedDailyExerciseCalorieSplits } from './exerciseCalorieSplitService.js';
 import { log } from '../config/logging.js';
 import {
   resolveBackgroundStepCalories,
@@ -52,11 +52,7 @@ export async function getResolvedExerciseCaloriesRange(
   endDate: string
 ): Promise<Map<string, ResolvedExerciseCalorieDay>> {
   const [splits, checkInRows, latestWeightHeight] = await Promise.all([
-    exerciseEntryRepository.getDailyExerciseCalorieSplitRange(
-      userId,
-      startDate,
-      endDate
-    ),
+    getDedupedDailyExerciseCalorieSplits(userId, startDate, endDate),
     measurementRepository
       .getCheckInMeasurementsByDateRange(userId, startDate, endDate)
       .catch((error: unknown) => {

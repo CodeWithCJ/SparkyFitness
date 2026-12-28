@@ -46,6 +46,26 @@ const points: PointsArray = [
 ];
 
 describe('buildGoalLinePoints', () => {
+  it('steps between bars, where the changed day begins, when asked to', () => {
+    const result = buildGoalLinePoints(
+      points,
+      [1800, null, 2000, 2000],
+      yScale,
+      chartBounds,
+      { stepAtDayStart: true }
+    );
+
+    // The first day starts at the plot edge point; each later day halfway from the bar
+    // before it. The day with no goal is skipped, so 1800 holds until 80.
+    expect(result!.map((point) => [point.x, point.yValue])).toEqual([
+      [10, 1800],
+      [20, 1800],
+      [80, 2000],
+      [120, 2000],
+      [210, 2000],
+    ]);
+  });
+
   it('returns null when every goal is null, undefined, zero, or negative', () => {
     expect(
       buildGoalLinePoints(points, [null, undefined, 0, -5], yScale, chartBounds)

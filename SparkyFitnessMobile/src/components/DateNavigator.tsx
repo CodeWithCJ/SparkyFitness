@@ -13,7 +13,7 @@ import {
 import { withAlpha } from '../utils/colors';
 
 interface DateNavigatorProps {
-  title: string;
+  title?: string;
   selectedDate: string;
   onPreviousDay: () => void;
   onNextDay: () => void;
@@ -123,28 +123,35 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
     : formatDateLabel(selectedDate, t, locale);
 
   const paddingTop = compact ? 0 : skipTopInset ? 16 : insets.top + 16;
+  const hasHeader = Boolean(title) || Boolean(action);
 
   return (
     <View
       style={{ paddingTop, paddingHorizontal: skipHorizontalPadding ? 0 : 16 }}
-      className={`flex-row justify-between items-center ${
-        compact ? 'pb-0' : 'pb-5'
-      }`}
+      className={`flex-row items-center ${
+        hasHeader ? 'justify-between' : 'justify-end'
+      } ${compact ? 'pb-0' : 'pb-5'}`}
     >
-      <View className="flex-row items-center">
-        <Text className="text-2xl font-bold text-text-primary">{title}</Text>
-        {action ? (
-          <TouchableOpacity
-            onPress={action.onPress}
-            accessibilityRole="button"
-            accessibilityLabel={action.accessibilityLabel}
-            className="ml-2 items-center justify-center"
-            style={{ width: 44, height: 44 }}
-          >
-            <Icon name={action.icon} size={22} color={primaryTextColor} />
-          </TouchableOpacity>
-        ) : null}
-      </View>
+      {hasHeader ? (
+        <View className="flex-row items-center">
+          {title ? (
+            <Text className="text-2xl font-bold text-text-primary">
+              {title}
+            </Text>
+          ) : null}
+          {action ? (
+            <TouchableOpacity
+              onPress={action.onPress}
+              accessibilityRole="button"
+              accessibilityLabel={action.accessibilityLabel}
+              className="ml-2 items-center justify-center"
+              style={{ width: 44, height: 44 }}
+            >
+              <Icon name={action.icon} size={22} color={primaryTextColor} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : null}
       <View className="flex-row items-center">
         {!hideChevrons && (
           <TouchableOpacity

@@ -41,13 +41,14 @@ describe('extractActivitySummary', () => {
   });
 
   test('uses the supplied translator for Polish labels and interpolation', () => {
+    // A stand-in translator: fixed test values, not the catalog.
     const polish: Record<string, string> = {
-      'activitySummary.avgHeartRate': 'Śr. tętno',
-      'activitySummary.maxHeartRate': 'Maks. tętno',
-      'activitySummary.elevationGain': 'Przewyższenie',
-      'activitySummary.avgCadence': 'Śr. kadencja',
-      'activitySummary.zone': 'Strefa {{zone}}',
-      'activitySummary.heartRateZone': 'Strefa tętna {{zone}}',
+      'activitySummary.avgHeartRate': 'T:avgHR',
+      'activitySummary.maxHeartRate': 'T:maxHR',
+      'activitySummary.elevationGain': 'T:elevation',
+      'activitySummary.avgCadence': 'T:cadence',
+      'activitySummary.zone': 'T:zone {{zone}}',
+      'activitySummary.heartRateZone': 'T:hrZone {{zone}}',
     };
     const t = (
       key: string,
@@ -71,8 +72,8 @@ describe('extractActivitySummary', () => {
         t as never
       )
     ).toEqual([
-      { label: 'Śr. tętno', value: '145 bpm' },
-      { label: 'Strefa 3', value: '2m 5s' },
+      { label: 'T:avgHR', value: '145 bpm' },
+      { label: 'T:zone 3', value: '2m 5s' },
     ]);
   });
 
@@ -222,12 +223,13 @@ describe('extractActivitySummary', () => {
   });
 
   test('renders production Withings semantic zone names in Polish', () => {
+    // A stand-in translator: fixed test values, not the catalog.
     const polish: Record<string, string> = {
-      'activitySummary.heartRateZone': 'Strefa tętna: {{zone}}',
-      'activitySummary.heartRateZoneLight': 'Lekka',
-      'activitySummary.heartRateZoneModerate': 'Umiarkowana',
-      'activitySummary.heartRateZoneIntense': 'Intensywna',
-      'activitySummary.heartRateZonePeak': 'Szczytowa',
+      'activitySummary.heartRateZone': 'T:hrZone: {{zone}}',
+      'activitySummary.heartRateZoneLight': 'T:light',
+      'activitySummary.heartRateZoneModerate': 'T:moderate',
+      'activitySummary.heartRateZoneIntense': 'T:intense',
+      'activitySummary.heartRateZonePeak': 'T:peak',
     };
     const t = (
       key: string,
@@ -249,8 +251,8 @@ describe('extractActivitySummary', () => {
         t as never
       )
     ).toEqual([
-      { label: 'Strefa tętna: Lekka', value: '1m 0s' },
-      { label: 'Strefa tętna: Szczytowa', value: '2m 0s' },
+      { label: 'T:hrZone: T:light', value: '1m 0s' },
+      { label: 'T:hrZone: T:peak', value: '2m 0s' },
     ]);
   });
 

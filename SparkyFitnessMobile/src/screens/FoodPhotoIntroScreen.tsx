@@ -1,13 +1,22 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View, Text, TouchableOpacity } from 'react-native';
+import {
+  Platform,
+  View,
+  Text,
+  TouchableOpacity,
+  ScrollView,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCSSVariable } from 'uniwind';
 import Button from '../components/ui/Button';
+import { withAlpha } from '../utils/colors';
+import ArScaleGuide from '../components/ArScaleGuide';
 import Icon, { IconName } from '../components/Icon';
 import type { RootStackScreenProps } from '../types/navigation';
 import { markFoodPhotoIntroSeen } from '../services/foodPhotoIntro';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
+import { isArScaleSupported } from '../../modules/ar-food-camera';
 
 type Props = RootStackScreenProps<'FoodPhotoIntro'>;
 
@@ -79,7 +88,8 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
         </View>
       )}
 
-      <View className="flex-1 px-6">
+      {/* Scrolls in a short landscape window; the buttons stay below it. */}
+      <ScrollView className="flex-1" contentContainerClassName="px-6 pb-2">
         <Text className="text-text-primary text-2xl font-semibold">
           {t('foodPhotoIntro.title', {
             defaultValue: 'Estimate nutrition from a photo',
@@ -92,6 +102,24 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
           })}
         </Text>
 
+        {isArScaleSupported() ? (
+          <>
+            <Bullet
+              icon="scale"
+              iconColor={accentPrimary}
+              iconBackground={withAlpha(accentPrimary, 0.12)}
+              title={t('foodPhotoIntro.tableScale', {
+                defaultValue: 'Table scale',
+              })}
+            >
+              {t('foodPhotoIntro.tableScaleHelp', {
+                defaultValue:
+                  'Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 35 to 50 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.',
+              })}
+            </Bullet>
+            <ArScaleGuide />
+          </>
+        ) : null}
         <Bullet
           icon="scale"
           iconColor={accentPrimary}
@@ -131,7 +159,7 @@ const FoodPhotoIntroScreen: React.FC<Props> = ({ navigation, route }) => {
               "Photo estimates are a starting point. You'll be able to edit everything before it's logged.",
           })}
         </Bullet>
-      </View>
+      </ScrollView>
 
       <View
         className="px-6 gap-3"

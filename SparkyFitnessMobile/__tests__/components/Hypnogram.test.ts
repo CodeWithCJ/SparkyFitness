@@ -1,7 +1,9 @@
 import {
   buildHypnogramSegments,
+  buildRestlessSegments,
   getHypnogramWindow,
   hypnogramLanesToShow,
+  restlessSecondsInStages,
 } from '../../src/components/Hypnogram';
 import { buildStageEvent } from '../helpers/sleepFixtures';
 
@@ -222,5 +224,78 @@ describe('buildHypnogramSegments', () => {
     expect(buildHypnogramSegments(withZulu, BOUNDS)).toEqual(
       buildHypnogramSegments(withOffset, BOUNDS)
     );
+  });
+
+  describe('asleep, stage unspecified (#4126)', () => {
+    const asleepNight = () => [
+      buildStageEvent({
+        id: 'a1',
+        stage_type: 'asleep',
+        start_time: '2026-08-22T23:00:00+00:00',
+        end_time: '2026-08-23T03:00:00+00:00',
+      }),
+      buildStageEvent({
+        id: 'a2',
+        stage_type: 'awake',
+        start_time: '2026-08-23T03:00:00+00:00',
+        end_time: '2026-08-23T03:20:00+00:00',
+      }),
+    ];
+
+    test('gets its own lane, under Awake, only on nights that have it', () => {
+      expect(hypnogramLanesToShow(asleepNight())).toEqual([
+        'awake',
+        'asleep',
+        'rem',
+        'light',
+        'deep',
+      ]);
+      expect(hypnogramLanesToShow(contiguousStages())).not.toContain('asleep');
+    });
+
+    test('is drawn in its own lane, not as light sleep', () => {
+      const segments = buildHypnogramSegments(asleepNight(), BOUNDS);
+      expect(segments.map((segment) => segment.lane)).toEqual([
+        'asleep',
+        'awake',
+      ]);
+    });
+  });
+});
+
+describe('restlessSecondsInStages', () => {
+  test('counts only the part inside the stages, 0 when none is', () => {
+    const before = { t: '2026-08-22T22:00:00Z', end: '2026-08-22T22:02:00Z' };
+    const across = { t: '2026-08-22T22:59:00Z', end: '2026-08-22T23:01:00Z' };
+    expect(restlessSecondsInStages([before], contiguousStages())).toBe(0);
+    expect(restlessSecondsInStages([before, across], contiguousStages())).toBe(
+      60
+    );
+  });
+});
+
+describe('buildRestlessSegments', () => {
+  test('places spans on the stage timeline and drops those outside it', () => {
+    const segments = buildRestlessSegments(
+      [
+        { t: '2026-08-22T23:30:00Z', end: '2026-08-22T23:32:00Z' },
+        { t: '2026-08-23T03:00:00Z', end: '2026-08-23T03:01:00Z' },
+        { t: 'not a date', end: '2026-08-23T00:01:00Z' },
+      ],
+      contiguousStages(),
+      BOUNDS
+    );
+    // 23:00 to 01:00 over 300 px: 2.5 px a minute.
+    expect(segments).toEqual([{ x: 75, width: 5 }]);
+  });
+
+  test('draws nothing without stages', () => {
+    expect(
+      buildRestlessSegments(
+        [{ t: '2026-08-22T23:30:00Z', end: '2026-08-22T23:32:00Z' }],
+        [],
+        BOUNDS
+      )
+    ).toEqual([]);
   });
 });

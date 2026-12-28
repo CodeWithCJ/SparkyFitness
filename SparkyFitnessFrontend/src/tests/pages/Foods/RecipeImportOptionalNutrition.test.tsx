@@ -74,6 +74,9 @@ const saved: RecipeImportSaveResponse = {
   totalServings: 4,
 };
 
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'owner', activeUserId: 'owner' } }),
+}));
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ activeUserId: 'owner', isActingOnBehalf: false }),
 }));

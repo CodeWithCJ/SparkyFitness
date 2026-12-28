@@ -1,8 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
+import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import {
   DEFAULT_SHOE_RETIREMENT_DISTANCE_KM,
+  normalizeGarminGearId,
   type CreateShoeBody,
+  type GarminGearListResponse,
   type ShoeResponse,
 } from '@workspace/shared';
 import {
@@ -17,6 +20,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { usePreferences } from '@/contexts/PreferencesContext';
 
 interface ShoeFormDialogProps {
@@ -26,7 +36,13 @@ interface ShoeFormDialogProps {
   shoe?: ShoeResponse | null;
   onSubmit: (data: CreateShoeBody) => Promise<unknown>;
   isSaving: boolean;
+  /** Gear on the linked Garmin account; the picker shows only when there is some. */
+  garminGear?: GarminGearListResponse;
+  /** False while someone acts on the owner's behalf: the Garmin link is the owner's alone. */
+  canLinkGarmin?: boolean;
 }
+
+const NO_GEAR = 'none';
 
 const optionalText = (value: string): string | null => {
   const trimmed = value.trim();
@@ -42,6 +58,8 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
   shoe,
   onSubmit,
   isSaving,
+  garminGear,
+  canLinkGarmin = true,
 }) => {
   const { t } = useTranslation();
   const { distanceUnit, convertDistance } = usePreferences();
@@ -59,8 +77,12 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
   const [startingDistance, setStartingDistance] = useState('0');
   const [retirementDistance, setRetirementDistance] = useState('');
   const [isDefault, setIsDefault] = useState(false);
+  const [gearId, setGearId] = useState(NO_GEAR);
+  const showGearPicker =
+    canLinkGarmin &&
+    ((garminGear && garminGear.length > 0) || gearId !== NO_GEAR);
 
-  useEffect(() => {
+  useOnChange([open, shoe], () => {
     if (!open) return;
     setName(shoe?.name ?? '');
     setBrand(shoe?.brand ?? '');
@@ -77,8 +99,8 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
       )
     );
     setIsDefault(shoe?.is_default ?? false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, shoe]);
+    setGearId(shoe?.garmin_gear_uuid ?? NO_GEAR);
+  });
 
   const retirementValue = Number(retirementDistance);
   const startingValue = Number(startingDistance || 0);
@@ -108,6 +130,7 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
             ? shoe.retirement_distance_km
             : convertDistance(retirementValue, distanceUnit, 'km'),
         is_default: isDefault,
+        garmin_gear_uuid: gearId === NO_GEAR ? null : gearId,
       });
       onOpenChange(false);
     } catch {
@@ -232,6 +255,45 @@ export const ShoeFormDialog: React.FC<ShoeFormDialogProps> = ({
               />
             </div>
           </div>
+          {showGearPicker && (
+            <div className="space-y-2">
+              <Label htmlFor="shoe-garmin-gear">
+                {t('shoes.garminGear', 'Garmin gear')}
+              </Label>
+              <Select value={gearId} onValueChange={setGearId}>
+                <SelectTrigger id="shoe-garmin-gear">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_GEAR}>
+                    {t('shoes.garminGearNone', 'Not linked')}
+                  </SelectItem>
+                  {gearId !== NO_GEAR &&
+                    !garminGear?.some(
+                      (gear) => normalizeGarminGearId(gear.uuid) === gearId
+                    ) && (
+                      <SelectItem value={gearId}>
+                        {t('shoes.garminGearLinked', 'Linked Garmin gear')}
+                      </SelectItem>
+                    )}
+                  {(garminGear ?? []).map((gear) => (
+                    <SelectItem
+                      key={gear.uuid}
+                      value={normalizeGarminGearId(gear.uuid)}
+                    >
+                      {gear.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'shoes.garminGearHint',
+                  'Garmin runs that used this gear are linked to this pair.'
+                )}
+              </p>
+            </div>
+          )}
           <div className="flex items-center justify-between rounded-md border p-3">
             <Label htmlFor="shoe-default" className="cursor-pointer">
               {t('shoes.useAsDefault', 'Use as my default pair')}

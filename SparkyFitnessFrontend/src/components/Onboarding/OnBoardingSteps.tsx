@@ -16,10 +16,12 @@ import {
 } from '@/components/ui/select';
 import { OptionButton } from './OptionButton';
 import { FoodSourcesStep } from './FoodSourcesStep';
+import { TrackingStep } from './TrackingStep';
 import { useTranslation } from 'react-i18next';
 import { OnboardingData } from '@/types/onboarding';
 import { UnitInput } from '@/components/ui/UnitInput';
 import { getDateLocale } from '@/utils/languageUtils';
+import { useCycleSettings } from '@/hooks/useCycle';
 
 interface OnboardingStepsProps {
   step: number;
@@ -48,6 +50,14 @@ export const OnboardingSteps = ({
 }: OnboardingStepsProps) => {
   const { t, i18n } = useTranslation();
   const dateLocale = getDateLocale(i18n.resolvedLanguage ?? i18n.language);
+  // Finishing as Female turns cycle tracking on (on the server) only for an
+  // account with no cycle settings yet (#3487 step 7). So the sex step says so
+  // only once the settings have loaded with no row: nobody who already turned
+  // cycle on or off is told something that will not happen, and discreet mode,
+  // which needs a row, never sees cycle named here. This asks whether a row
+  // exists, not whether cycle is on, so it is not a feature gate.
+  const { data: cycleSettings } = useCycleSettings();
+  const showCycleHint = cycleSettings === null;
 
   const handleSelect = (
     field: keyof OnboardingData,
@@ -89,6 +99,14 @@ export const OnboardingSteps = ({
             isSelected={formData.sex === 'female'}
             onClick={() => handleSelect('sex', 'female')}
           />
+          {showCycleHint && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {t(
+                'onboarding.sexCycleHint',
+                'Finishing with Female also turns on cycle tracking. You can turn it off in Settings → Features.'
+              )}
+            </p>
+          )}
         </>
       );
     case 2:
@@ -509,8 +527,10 @@ export const OnboardingSteps = ({
         </>
       );
     case 11:
-      return <FoodSourcesStep onContinue={nextStep} />;
+      return <TrackingStep onContinue={nextStep} />;
     case 12:
+      return <FoodSourcesStep onContinue={nextStep} />;
+    case 13:
       return (
         <div className="flex flex-col items-center justify-center h-full animate-in fade-in duration-700">
           <div className="relative flex h-32 w-32 mb-8">

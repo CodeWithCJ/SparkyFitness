@@ -42,6 +42,12 @@ describe('medication database schemas parse real rows', () => {
       nutrients: { custom_nutrients: { 'Vitamin D': 25 } },
       notes: null,
       source: 'manual',
+      source_id: null,
+      stock_quantity: null,
+      stock_counted_at: null,
+      stock_units_per_dose: null,
+      low_stock_threshold: null,
+      low_stock_days: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);
@@ -60,9 +66,13 @@ describe('medication database schemas parse real rows', () => {
       med_name_snapshot: 'Vitamin D',
       dose_amount_snapshot: 1,
       dose_unit_snapshot: 'dose',
+      strength_value_snapshot: 25,
+      strength_unit_snapshot: 'mcg',
       nutrients_snapshot: { custom_nutrients: { 'Vitamin D': 25 } },
       notes: null,
       source: 'manual',
+      source_id: null,
+      client_id: null,
       custom_fields: {},
     });
     expect(result.success).toBe(true);

@@ -4,19 +4,44 @@ import {
   assertNoFatSecretApiError,
   foodNutrientCache,
   CACHE_DURATION_MS,
+  FOOD_CACHE_MAX_ENTRIES,
   FATSECRET_API_BASE_URL,
 } from '../integrations/fatsecret/fatsecretService.js';
 import MealieService from '../integrations/mealie/mealieService.js';
 import TandoorService from '../integrations/tandoor/tandoorService.js';
 import NorishService from '../integrations/norish/norishService.js';
-import { resolveIsAdminByUserId } from '../utils/adminCheck.js';
-import { resolveFoodProviderNetworkPolicy } from '../utils/outboundUrlPolicy.js';
+import { foodProviderPolicyFor } from '../utils/foodProviderPolicy.js';
+import { toProviderImagePath } from '../utils/foodProviderImagePath.js';
 
-// Non-admins get a guarded outbound fetch (blocks redirect-to-internal and
-// private-resolving hostnames); admins keep the plain fetch. Resolved per call
-// from the acting user so it reflects their current role.
-async function foodProviderPolicyFor(userId: string) {
-  return resolveFoodProviderNetworkPolicy(await resolveIsAdminByUserId(userId));
+/**
+ * Points a recipe's pictures at the server route (#4031) when they sit on the
+ * provider's own origin, so a device that cannot reach the provider (away from
+ * home, behind a login, http on an https page) still shows them. Pictures on
+ * another host stay plain URLs.
+ */
+function withProviderImagePaths<
+  T extends { image_url?: string | null; image_source_url?: string | null },
+>(
+  food: T,
+  providerId: string | null | undefined,
+  baseUrl: string | null | undefined
+): T {
+  const rewritten = { ...food };
+  if (food.image_url !== undefined) {
+    rewritten.image_url = toProviderImagePath(
+      food.image_url,
+      providerId,
+      baseUrl
+    );
+  }
+  if (food.image_source_url !== undefined) {
+    rewritten.image_source_url = toProviderImagePath(
+      food.image_source_url,
+      providerId,
+      baseUrl
+    );
+  }
+  return rewritten;
 }
 
 async function searchFatSecretFoods(
@@ -82,6 +107,7 @@ async function searchFatSecretFoods(
 // Re-checked hourly so an account that upgrades picks images up on its own.
 const premierUnavailableUntil = new Map<string, number>();
 const PREMIER_RECHECK_MS = 60 * 60 * 1000;
+const FATSECRET_DETAIL_TIMEOUT_MS = 10_000;
 
 /**
  * True only for failures that mean "this account cannot use premier", i.e. the
@@ -115,17 +141,18 @@ function isPremierEntitlementError(error: unknown): boolean {
  * `assertNoFatSecretApiError` only covers the first, so re-run it over a parsed
  * non-OK body to keep `fatSecretErrorCode` available for classification.
  */
-function throwFatSecretHttpError(errorText: string): never {
+function throwFatSecretHttpError(errorText: string, status: number): never {
+  let error: unknown = new Error(`FatSecret API error: ${errorText}`);
   try {
     assertNoFatSecretApiError(JSON.parse(errorText));
   } catch (parsedError) {
-    if (parsedError instanceof SyntaxError) {
-      // Not JSON; fall through to the generic error below.
-    } else {
-      throw parsedError;
-    }
+    // A body that is not JSON keeps the generic error.
+    if (!(parsedError instanceof SyntaxError)) error = parsedError;
   }
-  throw new Error(`FatSecret API error: ${errorText}`);
+  // Only the rate limit is passed on, so search enrichment stops asking. Other
+  // upstream statuses (a 401, say) must not become this server's response.
+  if (status === 429) Object.assign(error as Error, { status });
+  throw error;
 }
 
 async function getFatSecretNutrients(
@@ -185,6 +212,8 @@ async function getFatSecretNutrients(
       log('info', `FatSecret Nutrients URL: ${nutrientsUrl}`);
       const response = await fetch(nutrientsUrl, {
         method: 'GET',
+        // Search waits for every row, so a stalled lookup must give up.
+        signal: AbortSignal.timeout(FATSECRET_DETAIL_TIMEOUT_MS),
         headers: {
           Authorization: `Bearer ${accessToken}`,
           'Content-Type': 'application/json',
@@ -194,7 +223,7 @@ async function getFatSecretNutrients(
       if (!response.ok) {
         const errorText = await response.text();
         log('error', 'FatSecret Food Get API error:', errorText);
-        throwFatSecretHttpError(errorText);
+        throwFatSecretHttpError(errorText, response.status);
       }
       const body = await response.json();
       assertNoFatSecretApiError(body);
@@ -236,14 +265,20 @@ async function getFatSecretNutrients(
         // starts no cooldown (transient) would miss the cache forever: reads
         // keep using the premier key while writes land on the basic one.
         const cachedBasic = readCache(false);
-        data =
-          cachedBasic !== undefined
-            ? cachedBasic
-            : await requestNutrients(false);
+        // Returned without re-storing, which would extend its 24 hour life.
+        if (cachedBasic !== undefined) return cachedBasic;
+        data = await requestNutrients(false);
       }
     }
-    // Store in cache
-    foodNutrientCache.set(cacheKeyFor(servedPremier), {
+    // Store in cache, dropping the oldest entry to make room for a new one
+    const cacheKey = cacheKeyFor(servedPremier);
+    if (
+      !foodNutrientCache.has(cacheKey) &&
+      foodNutrientCache.size >= FOOD_CACHE_MAX_ENTRIES
+    ) {
+      foodNutrientCache.delete(foodNutrientCache.keys().next().value);
+    }
+    foodNutrientCache.set(cacheKey, {
       data: data,
       expiry: Date.now() + CACHE_DURATION_MS,
     });
@@ -288,7 +323,7 @@ async function searchMealieFoods(
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
@@ -305,7 +340,8 @@ async function getMealieFoodDetails(
   baseUrl: string | undefined,
   apiKey: string | undefined,
   userId: string,
-  providerId: string | undefined
+  providerId: string | undefined,
+  signal?: AbortSignal
 ) {
   if (!baseUrl || !apiKey)
     throw new Error('Mealie server URL and API key are required.');
@@ -316,11 +352,20 @@ async function getMealieFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const mealieService = new MealieService(baseUrl, apiKey, networkPolicy);
-    const mealieRecipe = await mealieService.getRecipeDetails(slug);
+    const mealieRecipe = await mealieService.getRecipeDetails(slug, {
+      signal,
+    });
     if (!mealieRecipe) {
       return null;
     }
-    return mealieService.mapMealieRecipeToSparkyFood(mealieRecipe, userId);
+    const mapped = mealieService.mapMealieRecipeToSparkyFood(
+      mealieRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',
@@ -341,16 +386,18 @@ async function searchTandoorFoods(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  page = 1
 ) {
   log(
     'debug',
-    `searchTandoorFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}`
+    `searchTandoorFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}, page: ${page}`
   );
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const searchResults = await tandoorService.searchRecipes(query);
+    const { items: searchResults, pagination } =
+      await tandoorService.searchRecipesPaginated(query, page);
     const detailedRecipes = await Promise.all(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       searchResults.map((recipe: any) =>
@@ -358,17 +405,18 @@ async function searchTandoorFoods(
       ) // Tandoor uses 'id' for details
     );
     const validRecipes = detailedRecipes.filter((recipe) => recipe !== null);
-    return validRecipes.map((recipe) => {
+    const foods = validRecipes.map((recipe) => {
       const { food, variant } = tandoorService.mapTandoorRecipeToSparkyFood(
         recipe,
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
     });
+    return { items: foods, pagination };
   } catch (error) {
     log('error', `Error searching Tandoor foods for user ${userId}:`, error);
     throw error;
@@ -385,7 +433,8 @@ async function getTandoorFoodDetails(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   userId: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  providerId: any
+  providerId: any,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -394,11 +443,20 @@ async function getTandoorFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const tandoorService = new TandoorService(baseUrl, apiKey, networkPolicy);
-    const tandoorRecipe = await tandoorService.getRecipeDetails(id);
+    const tandoorRecipe = await tandoorService.getRecipeDetails(id, {
+      signal,
+    });
     if (!tandoorRecipe) {
       return null;
     }
-    return tandoorService.mapTandoorRecipeToSparkyFood(tandoorRecipe, userId);
+    const mapped = tandoorService.mapTandoorRecipeToSparkyFood(
+      tandoorRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',
@@ -414,31 +472,34 @@ async function searchNorishFoods(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  page = 1
 ) {
   log(
     'debug',
-    `searchNorishFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}`
+    `searchNorishFoods: query: ${query}, baseUrl: ${baseUrl}, apiKey: ${apiKey ? '***' : 'none'}, userId: ${userId}, providerId: ${providerId}, page: ${page}`
   );
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const searchResults = await norishService.searchRecipes(query);
+    const { items: searchResults, pagination } =
+      await norishService.searchRecipesPaginated(query, page);
     const detailedRecipes = await Promise.all(
       searchResults.map((recipe) => norishService.getRecipeDetails(recipe.id))
     );
     const validRecipes = detailedRecipes.filter((recipe) => recipe !== null);
-    return validRecipes.map((recipe) => {
+    const items = validRecipes.map((recipe) => {
       const { food, variant } = norishService.mapNorishRecipeToSparkyFood(
         recipe!,
         userId
       );
       return {
-        ...food,
+        ...withProviderImagePaths(food, providerId, baseUrl),
         default_variant: variant,
         variants: [variant],
       };
     });
+    return { items, pagination };
   } catch (error) {
     log('error', `Error searching Norish foods for user ${userId}:`, error);
     throw error;
@@ -450,7 +511,8 @@ async function getNorishFoodDetails(
   baseUrl: string | null | undefined,
   apiKey: string | null | undefined,
   userId: string,
-  providerId: string | null | undefined
+  providerId: string | null | undefined,
+  signal?: AbortSignal
 ) {
   log(
     'debug',
@@ -459,11 +521,20 @@ async function getNorishFoodDetails(
   try {
     const networkPolicy = await foodProviderPolicyFor(userId);
     const norishService = new NorishService(baseUrl, apiKey, networkPolicy);
-    const norishRecipe = await norishService.getRecipeDetails(id);
+    const norishRecipe = await norishService.getRecipeDetails(id, {
+      signal,
+    });
     if (!norishRecipe) {
       return null;
     }
-    return norishService.mapNorishRecipeToSparkyFood(norishRecipe, userId);
+    const mapped = norishService.mapNorishRecipeToSparkyFood(
+      norishRecipe,
+      userId
+    );
+    return {
+      ...mapped,
+      food: withProviderImagePaths(mapped.food, providerId, baseUrl),
+    };
   } catch (error) {
     log(
       'error',

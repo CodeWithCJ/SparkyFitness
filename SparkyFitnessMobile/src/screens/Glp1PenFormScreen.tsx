@@ -154,7 +154,7 @@ const Glp1PenFormScreen: React.FC<Glp1PenFormScreenProps> = ({
       );
     if (penId) {
       updatePen.mutate(
-        { id: penId, body },
+        { id: penId, medicationId, body },
         { onSuccess: () => navigation.goBack(), onError }
       );
     } else {
@@ -192,13 +192,14 @@ const Glp1PenFormScreen: React.FC<Glp1PenFormScreenProps> = ({
           text: t('common.delete', { defaultValue: 'Delete' }),
           style: 'destructive',
           onPress: () =>
-            deletePen.mutate(penId, {
-              onSuccess: () => navigation.goBack(),
-            }),
+            deletePen.mutate(
+              { id: penId, medicationId },
+              { onSuccess: () => navigation.goBack() }
+            ),
         },
       ]
     );
-  }, [penId, deletePen, navigation, t]);
+  }, [medicationId, penId, deletePen, navigation, t]);
 
   const title = isEditing
     ? t('medications.glp1.form.editPen', { defaultValue: 'Edit pen or vial' })
@@ -231,10 +232,7 @@ const Glp1PenFormScreen: React.FC<Glp1PenFormScreenProps> = ({
   );
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       <KeyboardAwareScrollView
         contentContainerStyle={{

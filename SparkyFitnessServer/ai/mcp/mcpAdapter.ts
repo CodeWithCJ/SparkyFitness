@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolExecutionOptions } from 'ai';
 import { buildChatbotTools } from '../tools/index.js';
@@ -8,14 +9,6 @@ import {
   isToolAvailableReadOnly,
   isToolCallAllowedReadOnly,
 } from './toolAccess.js';
-
-// Registry handlers read only rawArgs (no abortSignal/messages/context), so a
-// stub satisfies the execute() signature.
-const EXEC_STUB: ToolExecutionOptions<Record<string, unknown>> = {
-  toolCallId: 'mcp',
-  messages: [],
-  context: {},
-};
 
 // The slice of an AI-SDK tool() this adapter uses; inputSchema is the bare
 // zod-4 object and execute returns a plain string by the registry contract.
@@ -33,6 +26,14 @@ interface RegistryTool {
 export interface RegisterToolsOptions {
   /** The caller is a read-only API key: skip or refuse tools that write. */
   readOnly?: boolean;
+}
+
+export interface RegisterRegistryToolsOptions extends RegisterToolsOptions {
+  /**
+   * The signed-in person, when `userId` is a family member's account. The tools
+   * then act as them in the database, so their Family Access grant applies.
+   */
+  actorUserId?: string;
 }
 
 // Registers a name->tool map onto an McpServer, reusing each tool's zod-4 schema
@@ -76,7 +77,12 @@ function registerToolMap(
             isError: true,
           };
         }
-        const out = await t.execute!(args, EXEC_STUB);
+        // Identifies this execution only. A retry gets a new ID.
+        const out = await t.execute!(args, {
+          toolCallId: randomUUID(),
+          messages: [],
+          context: {},
+        });
         // Registry handlers return plain strings; guard anyway.
         const text = typeof out === 'string' ? out : JSON.stringify(out);
         // Registry failures come back as ERRORS.* strings by contract; flag
@@ -99,7 +105,7 @@ export function registerRegistryTools(
   userId: string,
   tz: string,
   profile: 'full' | 'core' = 'full',
-  options: RegisterToolsOptions = {}
+  { actorUserId, ...options }: RegisterRegistryToolsOptions = {}
 ): void {
   // providerTuning=false: MCP publishes schemas over JSON-RPC, so the
   // chat-only provider settings (strict flag, Anthropic cache breakpoint)
@@ -108,7 +114,10 @@ export function registerRegistryTools(
     userId,
     tz,
     profile,
-    false
+    false,
+    undefined,
+    false,
+    actorUserId ? { actorUserId } : undefined
   ) as unknown as Record<string, RegistryTool>;
   registerToolMap(mcpServer, tools, options);
 }

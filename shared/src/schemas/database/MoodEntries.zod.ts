@@ -26,6 +26,7 @@ export const moodEntriesSchema = z.object({
   source: moodEntriesSourceSchema,
   created_at: z.date(),
   updated_at: z.date(),
+  client_id: z.string().nullable(),
   created_by_user_id: userIdSchema.nullable(),
   updated_by_user_id: userIdSchema.nullable(),
 });
@@ -43,6 +44,7 @@ export const moodEntriesInitializerSchema = z.object({
   source: moodEntriesSourceSchema.optional(),
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
+  client_id: z.string().optional().nullable(),
   created_by_user_id: userIdSchema.optional().nullable(),
   updated_by_user_id: userIdSchema.optional().nullable(),
 });
@@ -60,6 +62,7 @@ export const moodEntriesMutatorSchema = z.object({
   source: moodEntriesSourceSchema.optional(),
   created_at: z.date().optional(),
   updated_at: z.date().optional(),
+  client_id: z.string().optional().nullable(),
   created_by_user_id: userIdSchema.optional().nullable(),
   updated_by_user_id: userIdSchema.optional().nullable(),
 });

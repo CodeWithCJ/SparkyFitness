@@ -1,4 +1,9 @@
 import { ExpandedGoals } from '@/types/goals';
+export {
+  finalizeMacrosForSave,
+  isMacroDistributionValid,
+  type MacroEditableGoal,
+} from '@workspace/shared';
 
 export const getMealPercentage = (
   mealName: string,

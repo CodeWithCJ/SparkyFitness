@@ -1,10 +1,17 @@
+import {
+  confirmLeavingServer,
+  forgetServerOfflineData,
+} from '../offline/leaveServerGuard';
 import { clearBackgroundWater } from '../services/backgroundWater';
+import {
+  SettingsTarget,
+  SettingsTargetScrollView,
+} from '../components/SettingsTarget';
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   View,
   Text,
-  ScrollView,
   TouchableOpacity,
   Pressable,
   Alert,
@@ -97,6 +104,14 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
         return;
       }
     }
+    // Uploads waiting for the server being left stay on this phone.
+    if (
+      activeConfig?.id != null &&
+      activeConfig.id !== configId &&
+      !(await confirmLeavingServer(activeConfig.id, 'switch', t))
+    ) {
+      return;
+    }
     try {
       await setActiveServerConfig(configId);
       await notifyIdentityChanged();
@@ -128,9 +143,11 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
   };
 
   const handleDeleteConfig = async (configId: string): Promise<void> => {
+    if (!(await confirmLeavingServer(configId, 'delete', t))) return;
     try {
       const wasActive = configId === activeConfig?.id;
       await deleteServerConfig(configId);
+      await forgetServerOfflineData(configId);
       // The shortcut's copy of the login belongs to the server just removed.
       if (wasActive) await clearBackgroundWater();
       const remaining = await getAllServerConfigs();
@@ -337,12 +354,9 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
   });
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
-      <ScrollView
+      <SettingsTargetScrollView
         contentContainerStyle={{
           padding: 16,
           paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
@@ -427,12 +441,30 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
         )}
 
         {isConnected && activeConfig?.authType === 'session' && (
-          <SettingsRow
-            icon="fingerprint"
-            title={t('screens.passkeys', { defaultValue: 'Passkeys' })}
-            onPress={() => navigation.navigate('PasskeySettings')}
-            iconColor={accentPrimary}
-          />
+          <SettingsTarget id="passkeys" spaced>
+            <SettingsRow
+              icon="fingerprint"
+              title={t('screens.passkeys', { defaultValue: 'Passkeys' })}
+              onPress={() => navigation.navigate('PasskeySettings')}
+              iconColor={accentPrimary}
+            />
+          </SettingsTarget>
+        )}
+
+        {/* Shown whether or not email & password login is enabled: the server
+            accepts a password change from a session either way, but refuses
+            account-level actions from API keys. */}
+        {isConnected && activeConfig?.authType === 'session' && (
+          <SettingsTarget id="changePassword" spaced>
+            <SettingsRow
+              icon="lock-closed"
+              title={t('changePassword.title', {
+                defaultValue: 'Change password',
+              })}
+              onPress={() => navigation.navigate('ChangePassword')}
+              iconColor={accentPrimary}
+            />
+          </SettingsTarget>
         )}
 
         {otherConfigs.length > 0 && (
@@ -484,23 +516,25 @@ const ServerSettingsScreen: React.FC<ServerSettingsScreenProps> = ({
           </View>
         )}
 
-        <Button
-          variant="ghost"
-          onPress={handleAddNewConfig}
-          accessibilityLabel={t('auth.addServer', {
-            defaultValue: 'Add Server',
-          })}
-          className="self-center flex-row mt-2 py-1 px-0"
-        >
-          <Icon name="add" size={24} color={textLink} />
-          <Text
-            className="ml-2 text-base font-medium"
-            style={{ color: textLink }}
+        <SettingsTarget id="addServer">
+          <Button
+            variant="ghost"
+            onPress={handleAddNewConfig}
+            accessibilityLabel={t('auth.addServer', {
+              defaultValue: 'Add Server',
+            })}
+            className="self-center flex-row mt-2 py-1 px-0"
           >
-            {t('auth.addServer', { defaultValue: 'Add Server' })}
-          </Text>
-        </Button>
-      </ScrollView>
+            <Icon name="add" size={24} color={textLink} />
+            <Text
+              className="ml-2 text-base font-medium"
+              style={{ color: textLink }}
+            >
+              {t('auth.addServer', { defaultValue: 'Add Server' })}
+            </Text>
+          </Button>
+        </SettingsTarget>
+      </SettingsTargetScrollView>
 
       <ServerConfigModal
         visible={unifiedModalVisible}

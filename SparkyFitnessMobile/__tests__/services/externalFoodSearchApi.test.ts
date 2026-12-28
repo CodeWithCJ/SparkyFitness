@@ -25,6 +25,8 @@ import {
   getActiveServerConfig,
   ServerConfig,
 } from '../../src/services/storage';
+import { externalFoodItemToFoodInfo } from '../../src/types/foodInfo';
+import type { FoodHealthScore } from '@workspace/shared';
 
 jest.mock('../../src/services/storage', () => ({
   getActiveServerConfig: jest.fn(),
@@ -1562,6 +1564,40 @@ describe('externalFoodSearchApi', () => {
         );
       });
 
+      test('carries the Nutri-Score and category the server attached', () => {
+        const healthScore: FoodHealthScore = {
+          nutri_score: { grade: 'b', score: null, source: 'provider' },
+          warnings: { brazil: [], chile: [], mexico: [] },
+        };
+        const item = transformNormalizedFood(
+          {
+            id: 'internal-2',
+            name: 'Juice',
+            brand: null,
+            is_custom: false,
+            provider_external_id: 'ext-456',
+            provider_type: 'openfoodfacts',
+            nutri_score_category: 'beverage',
+            health_score: healthScore,
+            default_variant: {
+              serving_size: 100,
+              serving_unit: 'ml',
+              calories: 45,
+              protein: 0,
+              carbs: 11,
+              fat: 0,
+              is_default: true,
+            },
+          },
+          'openfoodfacts'
+        );
+
+        expect(externalFoodItemToFoodInfo(item)).toMatchObject({
+          healthScore,
+          nutriScoreCategory: 'beverage',
+        });
+      });
+
       test('flattens default_variant to top-level fields', () => {
         const food = {
           id: 'internal-1',
@@ -2599,6 +2635,53 @@ describe('externalFoodSearchApi', () => {
       );
     });
 
+    test('sends a text-only description without an images key', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        description: '  two eggs and toast  ',
+        totalWeight: 250,
+        weightUnit: 'g',
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            description: 'two eggs and toast',
+            total_weight: 250,
+            weight_unit: 'g',
+          }),
+        })
+      );
+    });
+
+    test('rejects a request with neither images nor a description', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+
+      await expect(estimateFoodPhoto({})).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+      });
+      await expect(
+        estimateFoodPhoto({ description: '   ' })
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    test('rejects a text-only description over the shared character limit', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+
+      await expect(
+        estimateFoodPhoto({ description: 'a'.repeat(1001) })
+      ).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     test('omits optional snake_case fields when absent', async () => {
       mockGetActiveServerConfig.mockResolvedValue(testConfig);
       mockFetch.mockResolvedValue({
@@ -2614,6 +2697,64 @@ describe('externalFoodSearchApi', () => {
         expect.objectContaining({
           body: JSON.stringify({
             images: [{ image: 'AAAA', mime_type: 'image/jpeg' }],
+          }),
+        })
+      );
+    });
+
+    test('sends scaleContext when AR table scale is provided', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        base64Image: 'AAAA',
+        mimeType: 'image/jpeg',
+        scaleContext: {
+          frameWidthCm: 42,
+          frameHeightCm: 31.5,
+          cameraDistanceCm: 60,
+        },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            images: [{ image: 'AAAA', mime_type: 'image/jpeg' }],
+            scaleContext: {
+              frameWidthCm: 42,
+              frameHeightCm: 31.5,
+              cameraDistanceCm: 60,
+            },
+          }),
+        })
+      );
+    });
+
+    test('omits cameraDistanceCm from scaleContext when it is absent', async () => {
+      mockGetActiveServerConfig.mockResolvedValue(testConfig);
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(happyResponse),
+      });
+
+      await estimateFoodPhoto({
+        base64Image: 'AAAA',
+        mimeType: 'image/jpeg',
+        scaleContext: { frameWidthCm: 42, frameHeightCm: 31.5 },
+      });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          body: JSON.stringify({
+            images: [{ image: 'AAAA', mime_type: 'image/jpeg' }],
+            scaleContext: { frameWidthCm: 42, frameHeightCm: 31.5 },
           }),
         })
       );

@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { NotSearchable } from '../components/SettingsTarget';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,14 +32,19 @@ type NutrientDisplaySettingsScreenProps =
 const MOBILE_PLATFORM = 'mobile';
 
 /**
- * View groups shared with web that this app reads: `food_database` drives the
+ * View groups shared with web that this app reads: `quick_info` drives the
+ * nutrient list on a diary food entry (`FoodEntryViewScreen`), `food_database` drives the
  * nutrient list on food, meal and entry detail screens (`FoodNutrientBreakdown`)
  * and `report_tabular` drives Nutrition Details. `summary` (Dashboard) and
- * `diary` have their own screens. `quick_info`, `goal` and `report_chart` have
+ * `diary` have their own screens. `goal` and `report_chart` have
  * no mobile surface yet, so they are not offered; add one here only together
  * with the screen that reads it.
  */
-const VIEW_GROUP_IDS = ['food_database', 'report_tabular'] as const;
+const VIEW_GROUP_IDS = [
+  'food_database',
+  'quick_info',
+  'report_tabular',
+] as const;
 
 /** Built-in nutrients offerable in a view group, in default order. Mirrors web. */
 const BASE_NUTRIENTS = [
@@ -63,6 +69,7 @@ const BASE_NUTRIENTS = [
   'caffeine_mg',
   'water_ml',
   'alcohol_g',
+  'added_sugars',
 ];
 
 /** Visible nutrients first, in saved order, then the hidden ones. */
@@ -89,6 +96,9 @@ const NutrientDisplaySettingsScreen: React.FC<
   const [viewGroup, setViewGroup] = useState<string>(VIEW_GROUP_IDS[0]);
 
   const groupLabels: Record<(typeof VIEW_GROUP_IDS)[number], string> = {
+    quick_info: t('nutrientDisplay.groups.quickInfo', {
+      defaultValue: 'Quick Info',
+    }),
     food_database: t('nutrientDisplay.groups.foodDatabase', {
       defaultValue: 'Food Database',
     }),
@@ -280,79 +290,88 @@ const NutrientDisplaySettingsScreen: React.FC<
               'Choose which nutrients this app shows in each place, and their order. Dashboard and Diary have their own settings.',
           })}
         </Text>
-        <BottomSheetPicker
-          value={viewGroup}
-          options={groupOptions}
-          onSelect={setViewGroup}
-          title={t('nutrientDisplay.groupPicker', { defaultValue: 'Show in' })}
-          containerStyle={{ marginBottom: 12 }}
-        />
-        <View className="bg-surface rounded-xl shadow-sm mb-4">
-          {ordered.map((nutrient, i) => {
-            const isVisible = visibleSet.has(nutrient);
-            const visibleIndex = visible.indexOf(nutrient);
-            return (
-              <View
-                key={nutrient}
-                testID={`nutrient-row-${nutrient}`}
-                className={`flex-row items-center px-3 py-2 ${
-                  i < ordered.length - 1 ? 'border-b border-border-subtle' : ''
-                }`}
-              >
-                <Text
-                  className="flex-1 text-base text-text-primary"
-                  numberOfLines={1}
+        <NotSearchable reason="the page itself is the search entry">
+          <BottomSheetPicker
+            value={viewGroup}
+            options={groupOptions}
+            onSelect={setViewGroup}
+            title={t('nutrientDisplay.groupPicker', {
+              defaultValue: 'Show in',
+            })}
+            containerStyle={{ marginBottom: 12 }}
+          />
+        </NotSearchable>
+        <NotSearchable reason="the page itself is the search entry">
+          <View className="bg-surface rounded-xl shadow-sm mb-4">
+            {ordered.map((nutrient, i) => {
+              const isVisible = visibleSet.has(nutrient);
+              const visibleIndex = visible.indexOf(nutrient);
+              return (
+                <View
+                  key={nutrient}
+                  testID={`nutrient-row-${nutrient}`}
+                  className={`flex-row items-center px-3 py-2 ${
+                    i < ordered.length - 1
+                      ? 'border-b border-border-subtle'
+                      : ''
+                  }`}
                 >
-                  {labelFor(nutrient)}
-                </Text>
-                {isVisible ? (
-                  <>
-                    <Pressable
-                      testID={`move-up-${nutrient}`}
-                      hitSlop={8}
-                      disabled={visibleIndex === 0}
-                      onPress={() => move(nutrient, -1)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('nutrientDisplay.moveUp', {
-                        defaultValue: 'Move {{name}} up',
-                        name: labelFor(nutrient),
-                      })}
-                      className="px-2 py-2"
-                      style={{ opacity: visibleIndex === 0 ? 0.3 : 1 }}
-                    >
-                      <Icon name="chevron-up" size={18} color={accent} />
-                    </Pressable>
-                    <Pressable
-                      testID={`move-down-${nutrient}`}
-                      hitSlop={8}
-                      disabled={visibleIndex === visible.length - 1}
-                      onPress={() => move(nutrient, 1)}
-                      accessibilityRole="button"
-                      accessibilityLabel={t('nutrientDisplay.moveDown', {
-                        defaultValue: 'Move {{name}} down',
-                        name: labelFor(nutrient),
-                      })}
-                      className="px-2 py-2 mr-1"
-                      style={{
-                        opacity: visibleIndex === visible.length - 1 ? 0.3 : 1,
-                      }}
-                    >
-                      <Icon name="chevron-down" size={18} color={accent} />
-                    </Pressable>
-                  </>
-                ) : null}
-                <Switch
-                  value={isVisible}
-                  onValueChange={(on) => toggle(nutrient, on)}
-                  accessibilityLabel={t('nutrientDisplay.show', {
-                    defaultValue: 'Show {{name}}',
-                    name: labelFor(nutrient),
-                  })}
-                />
-              </View>
-            );
-          })}
-        </View>
+                  <Text
+                    className="flex-1 text-base text-text-primary"
+                    numberOfLines={1}
+                  >
+                    {labelFor(nutrient)}
+                  </Text>
+                  {isVisible ? (
+                    <>
+                      <Pressable
+                        testID={`move-up-${nutrient}`}
+                        hitSlop={8}
+                        disabled={visibleIndex === 0}
+                        onPress={() => move(nutrient, -1)}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('nutrientDisplay.moveUp', {
+                          defaultValue: 'Move {{name}} up',
+                          name: labelFor(nutrient),
+                        })}
+                        className="px-2 py-2"
+                        style={{ opacity: visibleIndex === 0 ? 0.3 : 1 }}
+                      >
+                        <Icon name="chevron-up" size={18} color={accent} />
+                      </Pressable>
+                      <Pressable
+                        testID={`move-down-${nutrient}`}
+                        hitSlop={8}
+                        disabled={visibleIndex === visible.length - 1}
+                        onPress={() => move(nutrient, 1)}
+                        accessibilityRole="button"
+                        accessibilityLabel={t('nutrientDisplay.moveDown', {
+                          defaultValue: 'Move {{name}} down',
+                          name: labelFor(nutrient),
+                        })}
+                        className="px-2 py-2 mr-1"
+                        style={{
+                          opacity:
+                            visibleIndex === visible.length - 1 ? 0.3 : 1,
+                        }}
+                      >
+                        <Icon name="chevron-down" size={18} color={accent} />
+                      </Pressable>
+                    </>
+                  ) : null}
+                  <Switch
+                    value={isVisible}
+                    onValueChange={(on) => toggle(nutrient, on)}
+                    accessibilityLabel={t('nutrientDisplay.show', {
+                      defaultValue: 'Show {{name}}',
+                      name: labelFor(nutrient),
+                    })}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </NotSearchable>
         <Pressable
           testID="reset-nutrient-display"
           accessibilityRole="button"
@@ -371,10 +390,7 @@ const NutrientDisplaySettingsScreen: React.FC<
   }
 
   return (
-    <View
-      className="flex-1 bg-background"
-      style={usesNativeHeader ? undefined : { paddingTop: insets.top }}
-    >
+    <View className="flex-1 bg-background">
       {header}
       {body}
     </View>

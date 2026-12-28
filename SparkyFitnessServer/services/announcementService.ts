@@ -5,6 +5,7 @@ import https from 'https';
 import { fileURLToPath } from 'url';
 import NodeCache from 'node-cache';
 import { log } from '../config/logging.js';
+import { isVersionCheckEnabled } from '../models/globalSettingsRepository.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -151,6 +152,14 @@ function getLocalFallbackAnnouncement(): AnnouncementResponse {
 async function getLatestAnnouncement(
   bypassCache = false
 ): Promise<AnnouncementResponse> {
+  // The admin's "Check for New Releases" switch (global_settings.enable_version_check)
+  // also covers announcements: both are fetched from GitHub, so turning it off
+  // means this server makes no request to GitHub at all. Read before the cache
+  // so turning it off takes effect at once.
+  if (!(await isVersionCheckEnabled())) {
+    return { id: 'none', active: false, title: '', message: '' };
+  }
+
   const isDev = process.env.NODE_ENV === 'development' || !process.env.NODE_ENV;
 
   if (!bypassCache && !isDev) {
@@ -195,7 +204,11 @@ async function getLatestAnnouncement(
       'info',
       '[ANNOUNCEMENT] GitHub fetch skipped/failed, using local announcement.md fallback'
     );
-    return getLocalFallbackAnnouncement();
+    // Remember the failure for the cache window, so a server that cannot
+    // reach GitHub does not retry (up to 13 s of timeouts) on every request.
+    const fallback = getLocalFallbackAnnouncement();
+    announcementCache.set(CACHE_KEY, fallback);
+    return fallback;
   }
 
   try {

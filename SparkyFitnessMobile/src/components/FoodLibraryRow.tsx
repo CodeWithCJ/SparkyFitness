@@ -17,6 +17,8 @@ import { primaryImageOf, usableFoodImages } from '../utils/foodImages';
 import { useOpenLightbox } from './LightboxProvider';
 import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
+import { useFoodRowUnits } from '../hooks/useFoodRowUnits';
+import FoodUnitsLine from './FoodUnitsLine';
 
 interface FoodLibraryRowProps {
   food: FoodItem;
@@ -44,6 +46,8 @@ const FoodLibraryRow: React.FC<FoodLibraryRowProps> = ({
   // Gold, not accent: a passive indicator, not a tap target. See MealLibraryRow.
   const [goldColor] = useCSSVariable(['--color-cat-amber']) as [string];
   const getImageSource = useFoodImageSourceContext();
+  // The other units the food offers, loaded once the row has settled.
+  const units = useFoodRowUnits({ foodId: food.id });
   const images = usableFoodImages(food.images);
   const openLightbox = useOpenLightbox();
   const openImages =
@@ -111,6 +115,12 @@ const FoodLibraryRow: React.FC<FoodLibraryRowProps> = ({
             <AllergenBadges
               allergens={food.default_variant.allergens}
               traces={food.default_variant.traces}
+            />
+            {/* In this column, not the nutrient one: only here can a long
+                units line wrap instead of running off the screen edge. */}
+            <FoodUnitsLine
+              units={units}
+              defaultVariant={food.default_variant}
             />
           </View>
           <View className="items-end">

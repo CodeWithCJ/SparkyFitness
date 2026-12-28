@@ -5,6 +5,7 @@ import Icon from './Icon';
 import MacroCompositionRing from './MacroCompositionRing';
 import ProgressRing from './ProgressRing';
 import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { formatMacroForDisplay } from '../utils/foodDetails';
 import { localizeNutrientKey } from '../utils/nutrientLocalization';
 import { formatLocalizedNumber } from '../localization';
 import { energyFromKcal } from '@workspace/shared';
@@ -237,7 +238,7 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                     </Text>
                     <View className="flex-row items-center gap-1">
                       <Text className="text-text-primary text-sm font-medium">
-                        {formatLocalizedNumber(Math.round(macro.value))}g
+                        {formatMacroForDisplay(macro.value)}g
                         {macro.goal && macro.goal > 0
                           ? ` / ${formatLocalizedNumber(Math.round(macro.goal))}g`
                           : ''}
@@ -264,19 +265,20 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                   </View>
                   {goalPct != null
                     ? (() => {
-                        const diff = macro.goal ? macro.goal - macro.value : 0;
+                        // One decimal, like the amounts above it (#2728).
+                        const diff = macro.goal
+                          ? Math.round((macro.goal - macro.value) * 10) / 10
+                          : 0;
                         const remainingText =
                           diff > 0
                             ? t('nutrition.remaining', {
                                 defaultValue: '{{value}}g left',
-                                value: formatLocalizedNumber(Math.round(diff)),
+                                value: formatMacroForDisplay(diff),
                               })
                             : diff < 0
                               ? t('nutrition.over', {
                                   defaultValue: '{{value}}g over',
-                                  value: formatLocalizedNumber(
-                                    Math.round(Math.abs(diff))
-                                  ),
+                                  value: formatMacroForDisplay(Math.abs(diff)),
                                 })
                               : t('nutrition.met', { defaultValue: 'met' });
                         return (
@@ -353,7 +355,7 @@ const NutritionMacroCard: React.FC<NutritionMacroCardProps> = ({
                   {macro.label}
                 </Text>
                 <Text className="text-text-primary text-sm font-medium">
-                  {formatLocalizedNumber(Math.round(macro.value))}g
+                  {formatMacroForDisplay(macro.value)}g
                 </Text>
               </View>
             ))}

@@ -4,6 +4,11 @@ import freeExerciseDBService from '../integrations/freeexercisedb/FreeExerciseDB
 import wgerService from '../integrations/wger/wgerService.js';
 import calorieCalculationService from '../services/CalorieCalculationService.js';
 import exerciseService from '../services/exerciseService.js';
+import {
+  isExerciseAdopted,
+  markExerciseRollbackOwned,
+  releaseExerciseRollbackOwnership,
+} from '../utils/exerciseImportOwnership.js';
 import { downloadImage } from '../utils/imageDownloader.js';
 
 vi.mock('../db/poolManager', () => ({
@@ -89,6 +94,31 @@ describe('external exercise import dedup', () => {
       expect(exerciseDb.createExercise).not.toHaveBeenCalled();
     });
 
+    it('tells a running built-in import that this request now counts on the row', async () => {
+      const existing = {
+        id: 'adopted-uuid',
+        source: 'free-exercise-db',
+        source_id: 'Dumbbell_Squat',
+        user_id: userId,
+      };
+      // A built-in program import inserted this exercise a moment ago and can
+      // still delete it if its own import fails.
+      markExerciseRollbackOwned(existing.id);
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.getExerciseBySourceAndSourceId.mockResolvedValueOnce(existing);
+
+      const result =
+        await exerciseService.addFreeExerciseDBExerciseToUserExercises(
+          userId,
+          'Dumbbell_Squat'
+        );
+
+      expect(result).toBe(existing);
+      expect(isExerciseAdopted(existing.id)).toBe(true);
+      releaseExerciseRollbackOwnership(existing.id);
+      expect(isExerciseAdopted(existing.id)).toBe(false);
+    });
+
     it('imports the exercise when the user has no copy yet', async () => {
       // @ts-expect-error TS(2339): mock method not on typed function.
       exerciseDb.getExerciseBySourceAndSourceId.mockResolvedValueOnce(
@@ -139,6 +169,103 @@ describe('external exercise import dedup', () => {
           secondary_muscles: ['triceps'],
           instructions: ['Lie on the bench.'],
         })
+      );
+    });
+
+    it('returns the copy that won when a concurrent import loses the unique index', async () => {
+      const won = {
+        id: 'winner-uuid',
+        source: 'free-exercise-db',
+        source_id: 'Barbell_Bench_Press',
+        user_id: userId,
+      };
+      // The winner is a built-in import that could still roll this row back.
+      markExerciseRollbackOwned(won.id);
+      // Both concurrent imports miss the lookup, then one insert loses the
+      // race for (user_id, source, source_id).
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.getExerciseBySourceAndSourceId.mockResolvedValueOnce(
+        undefined
+      );
+      // The row the winner wrote, read back after the insert lost.
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.getExerciseBySourceAndSourceId.mockResolvedValueOnce(won);
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      freeExerciseDBService.getExerciseById.mockResolvedValueOnce({
+        id: 'Barbell_Bench_Press',
+        name: 'Barbell Bench Press',
+        force: 'push',
+        level: 'intermediate',
+        mechanic: 'compound',
+        equipment: 'barbell',
+        primaryMuscles: ['chest'],
+        secondaryMuscles: ['triceps'],
+        instructions: ['Lie on the bench.'],
+        category: 'strength',
+        images: [],
+      });
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      calorieCalculationService.estimateCaloriesBurnedPerHour.mockResolvedValueOnce(
+        300
+      );
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.createExercise.mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key value'), {
+          code: '23505',
+          constraint: 'idx_exercises_user_source_source_id_unique',
+        })
+      );
+
+      const result =
+        await exerciseService.addFreeExerciseDBExerciseToUserExercises(
+          userId,
+          'Barbell_Bench_Press'
+        );
+
+      expect(result).toBe(won);
+      // The row is read back once before the insert and once after it lost.
+      expect(exerciseDb.getExerciseBySourceAndSourceId).toHaveBeenCalledTimes(
+        2
+      );
+      expect(exerciseDb.createExercise).toHaveBeenCalledTimes(1);
+      // This request reports the exercise as saved, so the import that owns it
+      // must not take it back.
+      expect(isExerciseAdopted(won.id)).toBe(true);
+      releaseExerciseRollbackOwnership(won.id);
+    });
+
+    it('still fails on a unique violation from another index', async () => {
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.getExerciseBySourceAndSourceId.mockResolvedValueOnce(
+        undefined
+      );
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      freeExerciseDBService.getExerciseById.mockResolvedValueOnce({
+        id: 'Barbell_Bench_Press',
+        name: 'Barbell Bench Press',
+        category: 'strength',
+        images: [],
+      });
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      calorieCalculationService.estimateCaloriesBurnedPerHour.mockResolvedValueOnce(
+        300
+      );
+      // @ts-expect-error TS(2339): mock method not on typed function.
+      exerciseDb.createExercise.mockRejectedValueOnce(
+        Object.assign(new Error('duplicate key value'), {
+          code: '23505',
+          constraint: 'exercises_pkey',
+        })
+      );
+
+      await expect(
+        exerciseService.addFreeExerciseDBExerciseToUserExercises(
+          userId,
+          'Barbell_Bench_Press'
+        )
+      ).rejects.toThrow('duplicate key value');
+      expect(exerciseDb.getExerciseBySourceAndSourceId).toHaveBeenCalledTimes(
+        1
       );
     });
 
@@ -394,5 +521,41 @@ describe('external exercise import dedup', () => {
         })
       );
     });
+  });
+});
+
+describe('exercise import image limits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const rowWithImages = (name: string, count: number) => ({
+    name,
+    primary_muscles: 'chest',
+    images: Array.from(
+      { length: count },
+      (_, i) => `https://example.com/${name}-${i}.png`
+    ).join(','),
+  });
+
+  it('refuses an exercise that lists more than 10 images, before saving or downloading', async () => {
+    await expect(
+      exerciseService.importExercisesFromJson('user-1', [
+        rowWithImages('a', 11),
+      ])
+    ).rejects.toThrow(/maximum 10 per exercise/);
+    expect(downloadImage).not.toHaveBeenCalled();
+    expect(exerciseDb.createExercise).not.toHaveBeenCalled();
+  });
+
+  it('refuses an import that lists more than 200 images in all', async () => {
+    const rows = Array.from({ length: 21 }, (_, i) =>
+      rowWithImages(`e${i}`, 10)
+    );
+    await expect(
+      exerciseService.importExercisesFromJson('user-1', rows)
+    ).rejects.toThrow(/maximum 200 per import/);
+    expect(downloadImage).not.toHaveBeenCalled();
+    expect(exerciseDb.createExercise).not.toHaveBeenCalled();
   });
 });

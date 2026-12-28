@@ -12,8 +12,11 @@ import {
   markRecordingSaved,
   peekAppleWorkoutZones,
   clearAppleWorkoutZones,
+  type RecordedHeartRate,
   type RecordingSession,
 } from './gpsRecordingService';
+import { serverMayBeDown } from '../utils/serverErrors';
+import { ApiError } from './api/errors';
 import { addLog } from './LogService';
 import {
   learnFromIndoorEntry,
@@ -24,9 +27,14 @@ import {
 import { computeFormMetrics, type FormMetrics } from '../utils/stride';
 import { assignShoeToExerciseEntry, fetchShoes } from './api/shoesApi';
 import { findShoeThatReachedLimit } from './shoeWear';
-import type { ShoeResponse } from '@workspace/shared';
+import type { AppleWorkoutZoneDuration, ShoeResponse } from '@workspace/shared';
+import {
+  EXERCISE_NAMES,
+  FALLBACK_CALORIES_PER_HOUR,
+  INDOOR_ENTRY_NAMES,
+} from '../utils/recordingEntry';
 import { buildActivitySetsPayload } from '../utils/workoutSession';
-import { toLocalDateString } from '../utils/dateUtils';
+import { getDeviceTimezone, toLocalDateString } from '../utils/dateUtils';
 import {
   computeLaps,
   computeSplits,
@@ -36,34 +44,16 @@ import {
   summarizeRecording,
   toWorkoutGpsPoints,
   type RecordedPoint,
-  type RecordingActivity,
   type DiaryActivity,
 } from '../utils/gpsRecording';
 
-/** Library names the three activities are logged under. */
-const EXERCISE_NAMES: Record<DiaryActivity, string> = {
-  walk: 'Walking',
-  run: 'Running',
-  ride: 'Cycling',
-  jumpRope: 'Jump Rope',
-};
+/** The fewest points the server takes as a route (`points` is `.min(2)`). */
+const MIN_ROUTE_POINTS = 2;
 
-// Only used when the library has no exercise of that name, so the entry still
-// gets a calorie estimate. Rough figures for an average adult.
-const FALLBACK_CALORIES_PER_HOUR: Record<DiaryActivity, number> = {
-  walk: 250,
-  run: 600,
-  ride: 450,
-  jumpRope: 700,
-};
-
-/**
- * Finds the library exercise a recording is logged against, creating a cardio
- * one when the library has none of that name.
- */
-export async function resolveRecordingExercise(
+/** The library exercise a recording of `activity` is logged against, if there is one. */
+async function findRecordingExercise(
   activity: DiaryActivity
-): Promise<Exercise> {
+): Promise<Exercise | undefined> {
   const name = EXERCISE_NAMES[activity];
   // Jump rope covers no distance - it is duration-only.
   const modality = activity === 'jumpRope' ? 'duration' : 'duration_distance';
@@ -73,29 +63,48 @@ export async function resolveRecordingExercise(
   // A jump rope must be duration-only. Falling back to any other "Jump Rope"
   // would snapshot its modality onto the entry, and a duration_distance one
   // gives a distance-less workout a route card and distance fields.
-  const best =
+  return (
     matches.find((exercise) => exercise.modality === modality) ??
-    (activity === 'jumpRope' ? undefined : matches[0]);
+    (activity === 'jumpRope' ? undefined : matches[0])
+  );
+}
+
+/**
+ * Finds the library exercise a recording is logged against, creating a cardio
+ * one when the library has none of that name.
+ */
+export async function resolveRecordingExercise(
+  activity: DiaryActivity
+): Promise<Exercise> {
+  const best = await findRecordingExercise(activity);
   if (best) return best;
   return createExercise({
-    name,
+    name: EXERCISE_NAMES[activity],
     category: 'cardio',
-    modality,
+    modality: activity === 'jumpRope' ? 'duration' : 'duration_distance',
     calories_per_hour: FALLBACK_CALORIES_PER_HOUR[activity],
     description: null,
   });
 }
 
 /**
- * Names an indoor entry is logged under. They avoid "Treadmill Walk": sport
- * detection reads "treadmill" as running, so a walk would match two sports and
- * fall back to "other". "Indoor" is a modifier, not a sport.
+ * Calories per hour the server will apply to a recording of `activity`: a
+ * saved entry with no calories of its own is worth the logged exercise's
+ * `calories_per_hour` times its minutes for a cardio exercise with a rate.
+ * Older servers do not trim the category before applying that rate, so omit
+ * the estimate for padded categories as well as non-cardio exercises.
+ * With no exercise yet, the one created at save carries the fallback rate.
  */
-const INDOOR_ENTRY_NAMES: Record<RecordingActivity, string> = {
-  walk: 'Indoor Walking',
-  run: 'Indoor Running',
-  ride: 'Indoor Cycling',
-};
+export async function recordingCaloriesPerHour(
+  activity: DiaryActivity
+): Promise<number | null> {
+  const exercise = await findRecordingExercise(activity);
+  if (!exercise) return FALLBACK_CALORIES_PER_HOUR[activity];
+  const cardio = exercise.category?.toLowerCase() === 'cardio';
+  return cardio && exercise.calories_per_hour > 0
+    ? exercise.calories_per_hour
+    : null;
+}
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -142,6 +151,39 @@ async function measureForm(
   }
 }
 
+/** What a queued upload has already done, so the next attempt skips it. */
+export interface RecordingSaveProgress {
+  /** The entry exists on the server (the create was answered). */
+  entryId?: string;
+  /** Cadence and stride put on that entry. */
+  form?: FormMetrics | null;
+  shoeDone?: boolean;
+  trackDone?: boolean;
+}
+
+/**
+ * How a recording that was saved on the phone is uploaded later (the Upload
+ * queue). Without these `saveRecordedActivity` saves from the live recording
+ * as before.
+ */
+export interface QueuedRecordingSave {
+  /** The entry's id, made on the phone: the create is safe to repeat. */
+  clientEntryId: string;
+  /** Heart rate held with the recording; the live recording is gone by now. */
+  heartRate: readonly RecordedHeartRate[];
+  appleZones: AppleWorkoutZoneDuration[] | null;
+  /**
+   * The local day, time and zone the run was queued with, so a zone change
+   * before the upload does not move it to another day. Runs queued by an
+   * older build have none and take them from the session.
+   */
+  recordedAt?: { entryDate: string; entryTime: string; timezone: string };
+  /** Where an earlier attempt got to. */
+  resume: RecordingSaveProgress;
+  /** Called after each step so the progress is kept before the next one. */
+  onProgress: (progress: RecordingSaveProgress) => Promise<void>;
+}
+
 export interface SavedRecording {
   entryId: string;
   entryDate: string;
@@ -157,6 +199,11 @@ export interface SavedRecording {
  * session, so retrying only re-sends the track (the server replaces it) and
  * never logs the activity twice.
  *
+ * An outdoor session stopped before the phone had a GPS fix has fewer than the
+ * two points a route needs: it is saved with its time and no distance or route
+ * rather than sending a track the server rejects, which used to leave the
+ * entry behind and every retry failing the same way (#3470).
+ *
  * An indoor session has no route: its distance is whatever the person read off
  * the machine (`indoorDistanceKm`, null to leave it out), and there is no
  * track to send. `indoorEstimate` is the step-based distance it was prefilled
@@ -171,22 +218,46 @@ export async function saveRecordedActivity(
   distanceUnit: 'km' | 'miles',
   indoorDistanceKm: number | null = null,
   indoorEstimate: IndoorDistanceEstimate | null = null,
-  acceptedIndoorEstimate = false
+  acceptedIndoorEstimate = false,
+  queued?: QueuedRecordingSave
 ): Promise<SavedRecording> {
+  // The id the entry is created under: the same one on every attempt, so a
+  // create whose answer was lost is recognised by the server.
+  const clientEntryId = queued?.clientEntryId ?? session.entryClientId;
   const indoor = session.indoor === true;
   const started = new Date(session.startedAt);
-  const entryDate = toLocalDateString(started);
+  // Date, time and zone are read together, before any await: a zone change
+  // during the save must not pair one zone's day with another's time.
+  const entryDate = queued?.recordedAt?.entryDate ?? toLocalDateString(started);
+  const entryTime =
+    queued?.recordedAt?.entryTime ??
+    `${pad(started.getHours())}:${pad(started.getMinutes())}`;
+  const recordTimezone = queued?.recordedAt?.timezone ?? getDeviceTimezone();
   const durationSeconds = Math.max(1, Math.round(elapsedSeconds(session)));
+  const trackPoints = indoor ? [] : toWorkoutGpsPoints(points);
+  const hasRoute = trackPoints.length >= MIN_ROUTE_POINTS;
   const distanceKm: number | null = indoor
     ? indoorDistanceKm != null && indoorDistanceKm > 0
       ? Math.round(indoorDistanceKm * 1000) / 1000
       : null
-    : Math.round(summarizeRecording(points).distanceMeters) / METERS_PER_KM;
+    : hasRoute
+      ? Math.round(summarizeRecording(points).distanceMeters) / METERS_PER_KM
+      : null;
 
-  let entryId = session.savedEntryId;
+  // A queued upload keeps its own progress: the live recording may already be
+  // gone, or be a different one, so it is never read or marked here.
+  const resume = queued?.resume ?? {};
+  let entryId = queued ? resume.entryId : session.savedEntryId;
   let wornOutShoe: ShoeResponse | null = null;
   // A retry reuses what the first save put on the entry.
-  let form: FormMetrics | null = entryId ? (session.savedForm ?? null) : null;
+  let form: FormMetrics | null = entryId
+    ? ((queued ? resume.form : session.savedForm) ?? null)
+    : null;
+  const progress: RecordingSaveProgress = { ...resume };
+  const remember = async (step: Partial<RecordingSaveProgress>) => {
+    Object.assign(progress, step);
+    await queued?.onProgress({ ...progress });
+  };
   if (!entryId) {
     const exercise = await resolveRecordingExercise(session.activity);
     form = await measureForm(
@@ -197,13 +268,16 @@ export async function saveRecordedActivity(
       indoorEstimate
     );
     const created = await createExerciseEntry({
+      ...(clientEntryId ? { id: clientEntryId } : {}),
       exercise_id: exercise.id,
       exercise_name: indoor
         ? INDOOR_ENTRY_NAMES[session.activity]
         : exercise.name,
       duration_minutes: Math.round((durationSeconds / 60) * 100) / 100,
       entry_date: entryDate,
-      entry_time: `${pad(started.getHours())}:${pad(started.getMinutes())}`,
+      entry_time: entryTime,
+      // The time above is read on this phone, which may not be in the profile's zone.
+      record_timezone: recordTimezone,
       distance: distanceKm,
       ...(form && {
         avg_cadence: form.avgCadence,
@@ -217,7 +291,11 @@ export async function saveRecordedActivity(
       }),
     });
     entryId = created.id;
-    await markRecordingSaved(entryId, form);
+    if (queued) {
+      await remember({ entryId, form });
+    } else {
+      await markRecordingSaved(session.id, entryId, form);
+    }
     // Once, with the entry: a retry of a failed track upload must not teach
     // the same session twice. Best effort, never part of the save failing.
     try {
@@ -229,7 +307,8 @@ export async function saveRecordedActivity(
             ? indoorEstimate.distanceKm
             : indoorDistanceKm
         );
-      } else if (session.finishedAt != null) {
+      } else if (hasRoute && session.finishedAt != null) {
+        // No route means no distance to learn a stride from.
         await learnFromOutdoorRecording(
           {
             activity: session.activity,
@@ -248,16 +327,22 @@ export async function saveRecordedActivity(
       const message = error instanceof Error ? error.message : String(error);
       addLog(`[GPS Recording] Could not learn stride: ${message}`, 'WARNING');
     }
-    if (session.activity === 'run') {
+    if (session.activity === 'run' && !queued) {
       wornOutShoe = await assignDefaultShoe(entryId);
     }
   }
+  // A queued upload assigns the shoe as a step of its own, so a connection
+  // lost right after the create still gets it on the next attempt.
+  if (queued && session.activity === 'run' && !progress.shoeDone) {
+    await assignDefaultShoe(entryId, true);
+    await remember({ shoeDone: true });
+  }
 
-  if (!indoor) {
+  if (hasRoute && !(queued && progress.trackDone)) {
     const unitMeters =
       distanceUnit === 'miles' ? METERS_PER_MILE : METERS_PER_KM;
     await attachExerciseEntryGpsTrack(entryId, {
-      points: toWorkoutGpsPoints(points),
+      points: trackPoints,
       // Laps the person marked replace the automatic splits: they are the
       // intervals they meant to compare.
       laps: splitsToLapWindows(
@@ -266,8 +351,9 @@ export async function saveRecordedActivity(
           : computeSplits(points, unitMeters)
       ),
     });
+    if (queued) await remember({ trackDone: true });
   }
-  await attachWatchHeartRate(entryId, session.id);
+  await attachWatchHeartRate(entryId, session.id, queued);
   return { entryId, entryDate, form, ...(wornOutShoe && { wornOutShoe }) };
 }
 
@@ -278,7 +364,9 @@ export async function saveRecordedActivity(
  * route upload does not undo a shoe the person changed in between.
  */
 async function assignDefaultShoe(
-  entryId: string
+  entryId: string,
+  /** A queued upload: a lost connection fails the step so it is tried again. */
+  retryWhenUnreachable = false
 ): Promise<ShoeResponse | null> {
   try {
     const shoes = await fetchShoes('active');
@@ -292,6 +380,7 @@ async function assignDefaultShoe(
       defaultShoe.is_worn_out
     ).catch(() => null);
   } catch (error) {
+    if (retryWhenUnreachable && serverMayBeDown(error)) throw error;
     const message = error instanceof Error ? error.message : String(error);
     addLog(
       `[GPS Recording] Could not assign default shoe: ${message}`,
@@ -308,11 +397,16 @@ async function assignDefaultShoe(
  */
 async function attachWatchHeartRate(
   entryId: string,
-  sessionId: string
+  sessionId: string,
+  queued?: QueuedRecordingSave
 ): Promise<void> {
   try {
-    const samples = await getHeartRateSamples();
-    const appleZones = peekAppleWorkoutZones(sessionId);
+    // A queued upload carries the readings it was saved with; the live
+    // recording they came from is gone.
+    const samples = queued ? queued.heartRate : await getHeartRateSamples();
+    const appleZones = queued
+      ? queued.appleZones
+      : peekAppleWorkoutZones(sessionId);
     // The server needs two readings to measure any time in a zone, unless
     // Apple already summed the zones.
     if (samples.length < 2 && !appleZones) return;
@@ -323,12 +417,19 @@ async function attachWatchHeartRate(
               t: new Date(sample.t).toISOString(),
               bpm: sample.bpm,
             })),
+            hrSource: 'watch' as const,
           }
         : {}),
       ...(appleZones ? { appleZones } : {}),
     });
-    if (appleZones) clearAppleWorkoutZones(sessionId);
+    if (appleZones && !queued) clearAppleWorkoutZones(sessionId);
   } catch (error) {
+    // The run is on the server but its heart rate is not: a queued upload is
+    // tried again rather than finishing without it.
+    // A refused sign-in too: the upload waits for it instead of finishing
+    // without the zones.
+    const signedOut = error instanceof ApiError && error.statusCode === 401;
+    if (queued && (serverMayBeDown(error) || signedOut)) throw error;
     const message = error instanceof Error ? error.message : String(error);
     addLog(
       `[GPS Recording] Could not attach watch heart rate: ${message}`,

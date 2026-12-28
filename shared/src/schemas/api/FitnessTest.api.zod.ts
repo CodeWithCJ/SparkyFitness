@@ -102,3 +102,55 @@ export const fitnessTestListResponseSchema = z.object({
 export type FitnessTestListResponse = z.infer<
   typeof fitnessTestListResponseSchema
 >;
+
+/**
+ * A run that was recorded as an ordinary run (a synced Garmin run) counted as
+ * a test. The server reads the measurement off the run's stored track itself,
+ * so the body names only the run and the test.
+ */
+export const createFitnessTestFromActivityBodySchema = z.object({
+  exercise_entry_id: z.string().uuid(),
+  test_type: fitnessTestTypeSchema,
+  /** Treadmill incline, percent; only for a run with no GPS route. */
+  incline_percent: z
+    .number()
+    .min(0)
+    .max(MAX_INCLINE_PERCENT)
+    .nullable()
+    .optional(),
+});
+export type CreateFitnessTestFromActivityBody = z.input<
+  typeof createFitnessTestFromActivityBodySchema
+>;
+
+/** One test a run can count as, and what it would give. */
+export const fitnessTestActivityCandidateSchema = z.object({
+  test_type: fitnessTestTypeSchema,
+  distance_meters: z.number(),
+  duration_seconds: z.number().int(),
+  split_distance_meters: z.number().nullable(),
+  /** Where the test sits inside the run, in seconds from its start. */
+  start_seconds: z.number(),
+  end_seconds: z.number(),
+  /** As `fitnessTestResponseSchema.result_value`, before any incline correction. */
+  result_value: z.number(),
+  threshold_pace_seconds_per_km: z.number().int(),
+  equivalent_5k_seconds: z.number().int(),
+});
+export type FitnessTestActivityCandidate = z.infer<
+  typeof fitnessTestActivityCandidateSchema
+>;
+
+export const fitnessTestActivityCandidatesResponseSchema = z.object({
+  exercise_entry_id: z.string(),
+  test_date: dayString,
+  /** Outdoor when the run has a GPS route, indoor otherwise. */
+  surface: fitnessTestSurfaceSchema,
+  /** Empty when the run holds no stretch that makes a believable test. */
+  candidates: z.array(fitnessTestActivityCandidateSchema),
+  /** The test already saved for this run, if any. */
+  existing_test_id: z.string().nullable(),
+});
+export type FitnessTestActivityCandidatesResponse = z.infer<
+  typeof fitnessTestActivityCandidatesResponseSchema
+>;

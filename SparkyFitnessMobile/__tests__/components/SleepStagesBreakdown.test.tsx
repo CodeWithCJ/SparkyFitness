@@ -3,7 +3,7 @@ import { render } from '@testing-library/react-native';
 
 import SleepStagesBreakdown from '../../src/components/SleepStagesBreakdown';
 import { initializeI18n } from '../../src/localization/i18n';
-import { buildSleepEntry } from '../helpers/sleepFixtures';
+import { buildSleepEntry, buildStageEvent } from '../helpers/sleepFixtures';
 
 jest.mock('uniwind', () => ({
   useCSSVariable: (keys: string | string[]) =>
@@ -107,5 +107,108 @@ describe('SleepStagesBreakdown', () => {
     expect(queryByText('NaN')).toBeNull();
     expect(queryByText(/NaN/)).toBeNull();
     expect(renderedPercents(queryAllByText)).toEqual([0, 0, 0, 0]);
+  });
+
+  describe('asleep, stage unspecified (#4126)', () => {
+    const unstaged = (seconds: number) =>
+      buildStageEvent({
+        id: `asleep-${seconds}`,
+        stage_type: 'asleep',
+        start_time: '2026-08-22T23:00:00+00:00',
+        end_time: new Date(
+          Date.parse('2026-08-22T23:00:00+00:00') + seconds * 1000
+        ).toISOString(),
+        duration_in_seconds: seconds,
+      });
+
+    test('a night a source never staged shows only its unstaged sleep and time awake', () => {
+      const entry = buildSleepEntry({
+        deep_sleep_seconds: 0,
+        light_sleep_seconds: 0,
+        rem_sleep_seconds: 0,
+        awake_sleep_seconds: 1200,
+        stage_events: [unstaged(28800)],
+      });
+
+      const { getByTestId, queryByTestId, getByText, queryAllByText } = render(
+        <SleepStagesBreakdown entry={entry} />
+      );
+
+      expect(getByTestId('sleep-stage-asleep')).toBeTruthy();
+      expect(getByText('Asleep (unspecified)')).toBeTruthy();
+      expect(getByTestId('sleep-stage-awake')).toBeTruthy();
+      expect(queryByTestId('sleep-stage-deep')).toBeNull();
+      expect(queryByTestId('sleep-stage-light')).toBeNull();
+      expect(queryByTestId('sleep-stage-rem')).toBeNull();
+      expect(renderedPercents(queryAllByText)).toEqual([96, 4]);
+    });
+
+    test('a staged night with some unstaged sleep lists it as its own share', () => {
+      const entry = buildSleepEntry({
+        deep_sleep_seconds: 3600,
+        light_sleep_seconds: 3600,
+        rem_sleep_seconds: 3600,
+        awake_sleep_seconds: 0,
+        stage_events: [unstaged(3600)],
+      });
+
+      const { getByTestId, queryAllByText } = render(
+        <SleepStagesBreakdown entry={entry} />
+      );
+
+      expect(getByTestId('sleep-stage-deep')).toBeTruthy();
+      expect(getByTestId('sleep-stage-asleep')).toBeTruthy();
+      expect(renderedPercents(queryAllByText)).toEqual([25, 25, 25, 25, 0]);
+    });
+
+    test('a staged night without unstaged sleep has no Asleep row', () => {
+      const entry = buildSleepEntry({
+        deep_sleep_seconds: 3600,
+        light_sleep_seconds: 3600,
+        rem_sleep_seconds: 3600,
+        awake_sleep_seconds: 600,
+      });
+      const { queryByTestId } = render(<SleepStagesBreakdown entry={entry} />);
+      expect(queryByTestId('sleep-stage-asleep')).toBeNull();
+    });
+  });
+
+  test('restlessness is listed with its time and no share of the night', () => {
+    const { getByTestId, getByText, queryAllByText } = render(
+      <SleepStagesBreakdown
+        entry={buildSleepEntry({
+          deep_sleep_seconds: 3600,
+          light_sleep_seconds: 3600,
+          rem_sleep_seconds: 3600,
+          awake_sleep_seconds: 3600,
+          stage_events: [
+            buildStageEvent({
+              start_time: '2026-08-22T23:00:00+00:00',
+              end_time: '2026-08-23T06:00:00+00:00',
+            }),
+          ],
+          restless_segments: [
+            // Before the stages, as after editing the night: not counted.
+            { t: '2026-08-22T22:00:00Z', end: '2026-08-22T22:05:00Z' },
+            { t: '2026-08-23T01:00:00Z', end: '2026-08-23T01:02:00Z' },
+            { t: '2026-08-23T02:00:00Z', end: '2026-08-23T02:01:00Z' },
+          ],
+        })}
+      />
+    );
+
+    expect(getByTestId('sleep-stage-restless')).toBeTruthy();
+    expect(getByText('Restlessness')).toBeTruthy();
+    expect(getByText('3m')).toBeTruthy();
+    expect(renderedPercents(queryAllByText)).toEqual([25, 25, 25, 25]);
+  });
+
+  test('a night without restless spans has no Restlessness row', () => {
+    const { queryByTestId } = render(
+      <SleepStagesBreakdown
+        entry={buildSleepEntry({ restless_segments: [] })}
+      />
+    );
+    expect(queryByTestId('sleep-stage-restless')).toBeNull();
   });
 });

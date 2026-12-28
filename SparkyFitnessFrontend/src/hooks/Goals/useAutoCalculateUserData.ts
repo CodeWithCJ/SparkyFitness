@@ -2,7 +2,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
 import { useMostRecentWeightQuery } from '@/hooks/Diary/useDailyProgress';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { calculateAge } from '@workspace/shared';
+import { calculateAge, isMenstruationStatus } from '@workspace/shared';
 import type { UserNutrientData } from '@workspace/shared';
 
 // PreferencesContext's ActivityLevel includes 'none', which UserNutrientData
@@ -62,5 +62,8 @@ export function useAutoCalculateUserData(
     calories,
     totalFatGrams,
     activityLevel: toUserNutrientActivityLevel(activityLevel),
+    menstruationStatus: isMenstruationStatus(userProfile?.menstruation_status)
+      ? userProfile.menstruation_status
+      : null,
   };
 }

@@ -12,13 +12,13 @@ The coaching tools are designed to provide high-level insights into a user's hea
 ## Tools within Coach
 
 ### `sparky_get_health_summary`
-- **Description:** Get a summary of the user's health status (Nutrition, Fitness, Vitals) for a specific date range.
+- **Description:** Get a summary of the user's health status (Nutrition, Fitness, Vitals, Hydration) for a specific date range. Vitals include the latest weight, average resting heart rate and overnight HRV (from each day's main sleep, resting heart rate falling back to check-ins) and average workout heart rate; each is `null` when nothing was recorded.
 - **Parameters:**
     - `start_date` (string, YYYY-MM-DD): Start date for the summary.
     - `end_date` (string, YYYY-MM-DD, optional): End date for the summary. Defaults to `start_date` if not provided.
 
 ### `sparky_analyze_trends`
-- **Description:** Analyze weight trends vs. calorie intake to identify plateaus or progress. (Feature coming in full Phase 3 implementation!)
+- **Description:** Weight trend and average daily calories over the last `days` days.
 - **Parameters:**
     - `days` (number, optional): Number of days to analyze. Defaults to 7.
 
@@ -28,6 +28,6 @@ The coaching tools are designed to provide high-level insights into a user's hea
     - `desired_kg_per_week` (number, -1 to 1, optional): Weekly change the user wants; negative to lose.
 
 ### `sparky_get_30_day_trends`
-- **Description:** Get comprehensive trends for the last 30 days including food, exercise, mood, sleep, and biometrics. This tool gathers aggregated data across these domains to provide a holistic view of the user's progress and patterns.
+- **Description:** Trends for the 30 days ending on `end_date`: food, goal adherence, exercise, mood, sleep, symptoms and weights. `adherence` compares each day with food logged (the per-day rows `sparky_get_nutrition_summary` uses; today, later days, supplement-only and calorie-free days left out) with that day's goals as `sparky_get_goal_snapshot` shows them: calories within 10% over or under, protein at or above the goal, each with its own `days_compared`. `sync` is as of now, whatever `end_date` is: it lists sources that write their own rows (activity, sleep, food, water and similar) with the local time of the latest written or edited row (`updated_at`; food entries and single water entries only have `created_at`, so editing them does not count, and in-place rewrites that don't set `updated_at` don't move it either). Weight readings go into check-ins, which keep no source, so they are not listed: an empty list or an old time does not mean the scale didn't sync. Either is `null` only if it could not be read. For weight and calories over another number of days, use `sparky_analyze_trends` (`days`); the other trends here cover 30 days only.
 - **Parameters:**
     - `end_date` (string, YYYY-MM-DD, optional): End date for the 30-day period. Defaults to today.

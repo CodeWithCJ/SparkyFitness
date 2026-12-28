@@ -1,7 +1,25 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { authenticate } from '../middleware/authMiddleware.js';
 import mealPlanTemplateService from '../services/mealPlanTemplateService.js';
+import { MealPlanTemplateBodySchema } from '../schemas/mealPlanTemplateSchemas.js';
+import { ValidationError } from '../utils/errors.js';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+const mealPlanRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 120,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(mealPlanRateLimiter);
+
+function assertPlanDates(body: unknown) {
+  const parsed = MealPlanTemplateBodySchema.safeParse(body);
+  if (!parsed.success)
+    throw new ValidationError(parsed.error.issues[0].message);
+}
 // --- Meal Plan Template Routes ---
 /**
  * @swagger
@@ -28,6 +46,7 @@ const router = express.Router();
  */
 router.post('/', authenticate, async (req, res, next) => {
   try {
+    assertPlanDates(req.body);
     const newPlan = await mealPlanTemplateService.createMealPlanTemplate(
       req.userId,
       req.body
@@ -101,9 +120,9 @@ router.get('/', authenticate, async (req, res, next) => {
  */
 router.put('/:id', authenticate, async (req, res, next) => {
   try {
+    assertPlanDates(req.body);
     const updatedPlan = await mealPlanTemplateService.updateMealPlanTemplate(
       req.params.id,
-
       req.userId,
       req.body
     );

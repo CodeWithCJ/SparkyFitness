@@ -49,7 +49,7 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     runHook preCheck
-    python -m compileall -q main.py routes.py schemas.py service.py
+    python -m compileall -q main.py routes.py schemas.py service.py course_push.py
     runHook postCheck
   '';
 
@@ -57,7 +57,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
 
     appDir="$out/libexec/sparkyfitness-garmin"
-    install -Dm644 -t "$appDir" main.py routes.py schemas.py service.py
+    install -Dm644 -t "$appDir" main.py routes.py schemas.py service.py course_push.py
 
     makeWrapper ${pythonEnv.interpreter} "$out/bin/sparkyfitness-garmin" \
       --add-flags "-m uvicorn" \

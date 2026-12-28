@@ -26,6 +26,12 @@ jest.mock('../../src/hooks/useSleepBiometricTrend', () => ({
   })),
 }));
 
+// Covered by its own test; it fetches the night separately.
+jest.mock('../../src/components/SleepNightSection', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
 }));

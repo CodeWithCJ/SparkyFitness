@@ -28,6 +28,12 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 jest.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+let mockNutriScoreShown = true;
+jest.mock('@/hooks/Settings/useWebFeatures', () => ({
+  useWebFeatures: () => ({
+    isShown: (key: string) => key !== 'nutriScore' || mockNutriScoreShown,
+  }),
+}));
 jest.mock('@/hooks/Foods/useCustomNutrients', () => ({
   useCustomNutrients: () => ({ data: [] }),
   useUpdateCustomNutrientMutation: () => ({ mutateAsync: jest.fn() }),
@@ -86,6 +92,7 @@ describe('custom food manual contribution entry', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockActiveUserId = 'user-1';
+    mockNutriScoreShown = true;
     jest.mocked(apiCall).mockResolvedValue({
       serverEnabled: true,
       userEnabled: false,
@@ -166,6 +173,22 @@ describe('custom food manual contribution entry', () => {
       expect(
         screen.queryByRole('button', { name: 'Save and preview contribution' })
       ).not.toBeInTheDocument();
+    }
+  );
+});
+
+describe('custom food Nutri-Score inputs', () => {
+  beforeEach(() => {
+    jest.mocked(apiCall).mockResolvedValue({ serverEnabled: false });
+  });
+
+  it.each([true, false])(
+    'shows the category picker only while Nutri-Score is on (on=%s)',
+    async (shown) => {
+      mockNutriScoreShown = shown;
+      renderWithClient(<CustomFoodForm onSave={jest.fn()} />);
+      await screen.findByRole('button', { name: 'Add Food' });
+      expect(Boolean(screen.queryByText('Nutri-Score category'))).toBe(shown);
     }
   );
 });

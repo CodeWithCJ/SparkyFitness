@@ -21,20 +21,27 @@ const TAB_ICONS: Record<string, IconName> = {
   Settings: 'settings',
 };
 
-const CustomTabBar: React.FC<BottomTabBarProps> = ({
+type CustomTabBarProps = BottomTabBarProps & {
+  /** Icons that replace the usual ones by route name (the Library route shows
+   * the Recipes tab while that feature is on). */
+  iconOverrides?: Partial<Record<string, IconName>>;
+};
+
+const CustomTabBar: React.FC<CustomTabBarProps> = ({
   state,
   descriptors,
   navigation,
+  iconOverrides,
 }) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const [chrome, chromeBorder, tabActive, tabInactive, accentPrimary] =
+  const [chrome, chromeBorder, tabActive, tabInactive, accentFill] =
     useCSSVariable([
       '--color-chrome',
       '--color-chrome-border',
       '--color-tab-active',
       '--color-tab-inactive',
-      '--color-accent-primary',
+      '--color-accent-fill',
     ]) as [string, string, string, string, string];
 
   return (
@@ -92,7 +99,7 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({
                 activeOpacity={0.8}
                 className="w-14 h-14 rounded-full items-center justify-center -mt-5"
                 style={{
-                  backgroundColor: accentPrimary,
+                  backgroundColor: accentFill,
                   ...Platform.select({
                     ios: {
                       shadowColor: '#000',
@@ -116,7 +123,7 @@ const CustomTabBar: React.FC<BottomTabBarProps> = ({
           typeof options.tabBarLabel === 'string'
             ? options.tabBarLabel
             : (options.title ?? route.name);
-        const iconName = TAB_ICONS[route.name];
+        const iconName = iconOverrides?.[route.name] ?? TAB_ICONS[route.name];
         const tintColor = isFocused ? tabActive : tabInactive;
 
         return (

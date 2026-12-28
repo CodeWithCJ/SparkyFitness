@@ -48,6 +48,8 @@ vi.mock('@better-auth/mcp', () => ({
 
 vi.mock('../models/globalSettingsRepository.js', () => ({
   isMcpOAuthEnabled: mockIsMcpOAuthEnabled,
+  isMfaMandatory: vi.fn().mockResolvedValue(false),
+  getMfaMandatorySetting: vi.fn().mockResolvedValue(false),
 }));
 
 vi.mock('../models/oauthClientRepository.js', () => ({
@@ -225,6 +227,7 @@ describe('authenticate middleware: API-key session cache (issue #1302)', () => {
     expect(mockFindAuthIdentityById).toHaveBeenCalledWith('oauth-user');
     expect(mockGetSession).not.toHaveBeenCalled();
     expect(req.authenticatedUserId).toBe('oauth-user');
+    expect(req.mcpOAuth).toBe(true);
     expect(next).toHaveBeenCalledOnce();
   });
 
@@ -240,6 +243,7 @@ describe('authenticate middleware: API-key session cache (issue #1302)', () => {
     await authenticateMcp(req, makeRes(), next);
 
     expect(mockRequireMcpAuth).not.toHaveBeenCalled();
+    expect(req.mcpOAuth).toBeUndefined();
     expect(mockGetSession).toHaveBeenCalledOnce();
     expect(next).toHaveBeenCalledOnce();
   });

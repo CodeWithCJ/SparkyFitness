@@ -1,3 +1,4 @@
+import type { MedicationEntry } from '@workspace/shared';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import {
   useCreateMedicationEntry,
@@ -84,7 +85,12 @@ describe('medication entry mutations invalidate the daily summary', () => {
       wrapper: createQueryWrapper(queryClient),
     });
 
-    result.current.mutate('e1');
+    result.current.mutate({
+      id: 'e1',
+      entry_date: '2026-08-12',
+      schedule_id: null,
+      status: 'taken',
+    } as MedicationEntry);
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(invalidatedDailySummary()).toBe(true);

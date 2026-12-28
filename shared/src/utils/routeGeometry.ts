@@ -430,3 +430,94 @@ export function filterGpsTrackOutliers<T extends { lat: number; lon: number }>(
     (p) => haversineMeters(medianPoint, p) <= maxRadiusMeters
   );
 }
+
+/** A point that may or may not carry a GPS fix. */
+export interface MaybeLatLon {
+  lat?: number;
+  lon?: number;
+}
+
+/** Whether a point has a usable GPS fix (finite, in range, not Null Island). */
+export function hasCoordinates<T extends MaybeLatLon>(
+  point: T
+): point is T & LatLon {
+  const { lat, lon } = point;
+  return (
+    typeof lat === 'number' &&
+    typeof lon === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lon) &&
+    !(lat === 0 && lon === 0) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+/** The points of a track that carry a GPS fix, for maps and GPS distance. */
+export function pointsWithCoordinates<T extends MaybeLatLon>(
+  points: readonly T[]
+): (T & LatLon)[] {
+  return points.filter(hasCoordinates);
+}
+
+function hasCoordinateField(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
+function hasSensorReading<T extends MaybeLatLon>(point: T): boolean {
+  return Object.entries(point).some(
+    ([key, value]) =>
+      key !== 't' &&
+      key !== 'lat' &&
+      key !== 'lon' &&
+      typeof value === 'number' &&
+      Number.isFinite(value)
+  );
+}
+
+function stripCoordinates<T extends MaybeLatLon>(point: T): T {
+  const { lat: _lat, lon: _lon, ...rest } = point;
+  return rest as T;
+}
+
+/**
+ * The points of a stored workout track worth keeping.
+ *
+ * A track with no GPS fix at all is an indoor workout (treadmill, trainer,
+ * pool): it keeps every point carrying a finite non-coordinate sensor reading,
+ * with `lat`/`lon` stripped so maps and GPS distance see no route.
+ *
+ * A track with one or more real GPS fixes keeps its valid, non-outlier GPS
+ * fixes (`filterGpsTrackOutliers`) AND preserves genuinely coordinate-free
+ * points (`lat` and `lon` both absent/null) that carry at least one finite
+ * sensor reading (e.g. merged heart-rate, power, or cadence samples between
+ * sparse GPS fixes), while still dropping Null Island `(0, 0)`, invalid or
+ * half coordinates, spatial outliers, and empty points.
+ */
+export function keepTrackPoints<T extends MaybeLatLon>(
+  points: readonly T[],
+  maxRadiusMeters?: number
+): T[] {
+  const fixed = pointsWithCoordinates(points);
+  if (fixed.length === 0) {
+    return points.flatMap((point) =>
+      hasSensorReading(point) ? [stripCoordinates(point)] : []
+    );
+  }
+  const keptFixed = new Set<T>(filterGpsTrackOutliers(fixed, maxRadiusMeters));
+  const kept: T[] = [];
+  for (const point of points) {
+    if (keptFixed.has(point)) {
+      kept.push(point);
+    } else if (
+      !hasCoordinateField(point.lat) &&
+      !hasCoordinateField(point.lon) &&
+      hasSensorReading(point)
+    ) {
+      kept.push(stripCoordinates(point));
+    }
+  }
+  return kept;
+}

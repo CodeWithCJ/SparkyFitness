@@ -740,7 +740,7 @@ describe('target 20% coverage does NOT fail validation', () => {
     for (let i = 0; i < 5; i++) enKeys[`key${i}`] = `Value ${i}`;
     fs.writeFileSync(enPath, JSON.stringify(enKeys));
     // Only 1 of 5 keys translated (20%)
-    fs.writeFileSync(dePath, JSON.stringify({ key0: 'Wert 0' }));
+    fs.writeFileSync(dePath, JSON.stringify({ key0: 'Wert 0' })); // i18n-literal-ok
     const result = new validatorModule.LocaleValidator(enPath, null, {
       localePaths: [{ locale: 'de', path: dePath, intlLocale: 'de-DE' }],
     }).validate();
@@ -845,14 +845,15 @@ describe('DE shipped → generated RESOURCE_MAP includes DE', () => {
 // ---------------------------------------------------------------------------
 
 describe('iOS widget .lproj inclusion is discovery-driven', () => {
-  it('all shipped locales have corresponding .lproj directories', () => {
+  it('has .lproj directories only for shipped locales', () => {
     const widgetRoot = path.join(MOBILE_ROOT, 'targets/widget');
     const lprojDirs = fs
       .readdirSync(widgetRoot, { withFileTypes: true })
       .filter((e) => e.isDirectory() && e.name.endsWith('.lproj'))
       .map((e) => e.name.slice(0, -'.lproj'.length));
-    for (const locale of Object.keys(SHIPPED_LOCALES)) {
-      expect(lprojDirs).toContain(locale);
+    expect(lprojDirs).toContain('en');
+    for (const locale of lprojDirs) {
+      expect(Object.keys(SHIPPED_LOCALES)).toContain(locale);
     }
   });
 

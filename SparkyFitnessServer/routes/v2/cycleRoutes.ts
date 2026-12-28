@@ -14,9 +14,11 @@ import {
   ListTestEntriesQuerySchema,
 } from '../../schemas/cycleSchemas.js';
 import cycleRepository from '../../models/cycleRepository.js';
+import cycleImportRepository from '../../models/cycleImportRepository.js';
 import cycleService from '../../services/cycleService.js';
 import { loadUserTimezone } from '../../utils/timezoneLoader.js';
-import { todayInZone } from '@workspace/shared';
+import { cycleImportRequestSchema, todayInZone } from '@workspace/shared';
+import { z } from 'zod/v4';
 
 const router = express.Router();
 
@@ -27,13 +29,17 @@ const UUID_RE =
 // (mounted globally) supplies req.userId; RLS enforces owner-only access.
 
 function badRequest(res: express.Response, error: unknown): void {
+  if (!(error instanceof z.ZodError)) {
+    res.status(400).json({ error: 'Invalid request' });
+    return;
+  }
+  const { formErrors, fieldErrors } = z.flattenError(error);
+  // Errors about the body as a whole (such as the bulk size limit) are form
+  // errors, not field errors, so send them too.
   res.status(400).json({
     error: 'Invalid request',
-    details:
-      error && typeof error === 'object' && 'flatten' in error
-        ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          (error as any).flatten().fieldErrors
-        : undefined,
+    details: fieldErrors,
+    ...(formErrors.length > 0 ? { formErrors } : {}),
   });
 }
 
@@ -289,6 +295,64 @@ const getInsightsHandler: RequestHandler = async (req, res, next) => {
   }
 };
 
+/**
+ * @swagger
+ * /v2/cycle/import:
+ *   post:
+ *     summary: Import period history from another app's export
+ *     description: >
+ *       Owner only. Saves days read from a Flo export or a CSV without
+ *       overwriting anything already logged, then recomputes cycles.
+ *     tags: [Cycle]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [format, keepUnmatchedAsNotes, days]
+ *             properties:
+ *               format:
+ *                 type: string
+ *                 enum: [flo, csv]
+ *               keepUnmatchedAsNotes:
+ *                 type: boolean
+ *               days:
+ *                 type: array
+ *                 description: One object per day, as in cycleImportDaySchema.
+ *                 items:
+ *                   type: object
+ *     responses:
+ *       200:
+ *         description: Counts of what was added and what was kept as it was.
+ *       400:
+ *         description: The request does not match the schema.
+ */
+/**
+ * Imports period history read from another app's export (#1819). The file is
+ * read in the browser; this saves the days it found without overwriting
+ * anything already logged, then works the cycles out again.
+ */
+const postImport: RequestHandler = async (req, res, next) => {
+  try {
+    const body = cycleImportRequestSchema.safeParse(req.body);
+    if (!body.success) return badRequest(res, body.error);
+    const timezone = await loadUserTimezone(req.userId);
+    const counts = await cycleImportRepository.importCycleDays(
+      req.userId,
+      timezone,
+      body.data
+    );
+    await cycleService.recomputeCycles(
+      req.userId,
+      await birthControlMethod(req.userId)
+    );
+    res.json(counts);
+  } catch (error) {
+    next(error);
+  }
+};
+
 const postTestEntry: RequestHandler = async (req, res, next) => {
   try {
     const body = CreateTestEntryBodySchema.safeParse(req.body);
@@ -439,5 +503,6 @@ router.delete('/tests/:id', deleteTestEntry);
 router.get('/fertility', getFertility);
 router.get('/correlations', getCorrelationsHandler);
 router.get('/export', getExportHandler);
+router.post('/import', postImport);
 
 export default router;

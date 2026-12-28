@@ -1,5 +1,7 @@
+import type { DatabaseClient, TransactionClient } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { holdImageSnapshotSource } from './diaryImageSnapshotLock.js';
 import { toImageArray } from '../utils/imageLocalizer.js';
 import { log } from '../config/logging.js';
 import { sanitizeNotes } from '@workspace/shared';
@@ -25,6 +27,22 @@ interface FoodEntryMealInput {
   unit?: string | null;
   legacy_serving_unit_math?: boolean;
   entry_total_servings?: number | null;
+  /** Replay key from the mobile offline queue; see `client_id` on the table. */
+  client_id?: string | null;
+}
+
+/** The logged meal an earlier request with this key already stored, if any. */
+async function findFoodEntryMealByClientId(userId: string, clientId: string) {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      'SELECT * FROM food_entry_meals WHERE user_id = $1 AND client_id = $2',
+      [userId, clientId]
+    );
+    return result.rows[0] ?? null;
+  } finally {
+    client.release();
+  }
 }
 
 /** The subset of fields an update may change. */
@@ -37,7 +55,7 @@ type FoodEntryMealUpdate = Partial<FoodEntryMealInput>;
  * whether to create anything, and so the resolution rule lives in one place.
  */
 async function resolveMealTypeIdWithClient(
-  client: PoolClient,
+  client: DatabaseClient,
   mealTypeId: string | null | undefined,
   mealTypeName: string | null | undefined
 ): Promise<string | null | undefined> {
@@ -74,38 +92,78 @@ async function resolveMealTypeIdWithClient(
  * owns BEGIN/COMMIT/ROLLBACK and the client's lifetime.
  */
 async function createFoodEntryMealWithClient(
-  client: PoolClient,
+  client: TransactionClient,
   foodEntryMealData: FoodEntryMealInput,
-  createdByUserId: string
+  createdByUserId: string,
+  previousOccurrenceId: string | null = null
 ) {
   const mealTypeId = await resolveMealTypeIdWithClient(
     client,
     foodEntryMealData.meal_type_id,
     foodEntryMealData.meal_type
   );
+  return insertResolvedMealWithClient(
+    client,
+    { ...foodEntryMealData, meal_type_id: mealTypeId },
+    createdByUserId,
+    previousOccurrenceId
+  );
+}
+
+// The batch has already checked every destination ID against this diary's
+// meal types on this transaction. Avoid looking up the same ID per group per day.
+async function insertResolvedMealWithClient(
+  client: TransactionClient,
+  foodEntryMealData: FoodEntryMealInput & {
+    meal_type_id: string | null | undefined;
+  },
+  createdByUserId: string,
+  previousOccurrenceId: string | null
+) {
   // Snapshot the template's photo onto the logged meal, mirroring how the
   // nutrition of its components is snapshotted: editing the template later
   // must not rewrite what past entries show. Ad-hoc logged meals have no
-  // template and simply keep an empty array.
+  // template and simply keep an empty array. Held until the caller commits, so
+  // a picture the server is saving for the template either lands before the
+  // read below or moves this row once it commits (diaryImageSnapshotLock.ts).
+  if (foodEntryMealData.meal_template_id) {
+    if (client.getTransactionStatus() !== 'T') {
+      throw new Error('Meal image snapshots require an active transaction');
+    }
+    await holdImageSnapshotSource(
+      client,
+      'meal',
+      foodEntryMealData.meal_template_id
+    );
+  }
+  // CURRENT_TIMESTAMP is fixed at BEGIN. Keep groups in insertion order by
+  // advancing each subsequent group by a microsecond within the same batch.
   const result = await client.query(
-    `INSERT INTO food_entry_meals (
+    `WITH stamp AS (
+       SELECT GREATEST(CURRENT_TIMESTAMP, (
+         SELECT created_at + INTERVAL '1 microsecond'
+         FROM food_entry_meals WHERE id = $16 AND user_id = $1
+       )) AS ts
+     )
+     INSERT INTO food_entry_meals (
                 user_id, meal_template_id, meal_type_id, entry_date, entry_time, name, description, notes,
                 quantity, unit, legacy_serving_unit_math,
                 created_by_user_id, updated_by_user_id, images,
-                entry_total_servings
+                entry_total_servings, client_id, created_at, updated_at
             ) VALUES (
               $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
               COALESCE(
                 (SELECT m.images FROM meals m WHERE m.id = $2),
                 '[]'::jsonb
               ),
-              $14
+              $14, $15,
+              (SELECT ts FROM stamp), (SELECT ts FROM stamp)
             )
             RETURNING *`,
     [
       foodEntryMealData.user_id,
       foodEntryMealData.meal_template_id,
-      mealTypeId,
+      foodEntryMealData.meal_type_id,
       foodEntryMealData.entry_date,
       foodEntryMealData.entry_time ?? null,
       foodEntryMealData.name,
@@ -117,6 +175,8 @@ async function createFoodEntryMealWithClient(
       createdByUserId,
       createdByUserId,
       foodEntryMealData.entry_total_servings ?? null,
+      foodEntryMealData.client_id ?? null,
+      previousOccurrenceId,
     ]
   );
   return result.rows[0];
@@ -132,12 +192,18 @@ async function createFoodEntryMeal(
   );
   const client = await getClient(foodEntryMealData.user_id, createdByUserId);
   try {
-    return await createFoodEntryMealWithClient(
+    // One transaction, so the picture lock taken inside is held until the row
+    // is committed.
+    await client.query('BEGIN');
+    const created = await createFoodEntryMealWithClient(
       client,
       foodEntryMealData,
       createdByUserId
     );
+    await client.query('COMMIT');
+    return created;
   } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
     log('error', 'Error creating food entry meal in repository:', error);
     throw error;
   } finally {
@@ -147,6 +213,7 @@ async function createFoodEntryMeal(
 async function updateFoodEntryMeal(
   foodEntryMealId: string,
   foodEntryMealData: FoodEntryMealUpdate,
+  userId: string,
   updatedByUserId: string,
   providedClient?: PoolClient
 ) {
@@ -154,7 +221,7 @@ async function updateFoodEntryMeal(
     'info',
     `updateFoodEntryMeal in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, foodEntryMealData: ${JSON.stringify(foodEntryMealData)}, updatedByUserId: ${updatedByUserId}`
   );
-  const client = providedClient ?? (await getClient(updatedByUserId));
+  const client = providedClient ?? (await getClient(userId, updatedByUserId));
   log(
     'info',
     `[DEBUG] Repo update params: quantity=${foodEntryMealData.quantity}, unit=${foodEntryMealData.unit}`
@@ -191,7 +258,7 @@ async function updateFoodEntryMeal(
                 entry_total_servings = CASE WHEN $14::boolean THEN $15::numeric ELSE entry_total_servings END,
                 updated_at = CURRENT_TIMESTAMP,
                 updated_by_user_id = $8
-            WHERE id = $9
+            WHERE id = $9 AND user_id = $17
             RETURNING *`,
       [
         foodEntryMealData.meal_template_id ?? null,
@@ -210,6 +277,7 @@ async function updateFoodEntryMeal(
         foodEntryMealData.entry_total_servings !== undefined,
         foodEntryMealData.entry_total_servings ?? null,
         foodEntryMealData.meal_template_id !== undefined,
+        userId,
       ]
     );
     if (result.rows.length === 0) {
@@ -227,12 +295,16 @@ async function updateFoodEntryMeal(
     if (!providedClient) client.release();
   }
 }
-async function getFoodEntryMealById(foodEntryMealId: string, userId: string) {
+async function getFoodEntryMealById(
+  foodEntryMealId: string,
+  userId: string,
+  providedClient?: PoolClient
+) {
   log(
     'info',
     `getFoodEntryMealById in foodEntryMealRepository: foodEntryMealId: ${foodEntryMealId}, userId: ${userId}`
   );
-  const client = await getClient(userId);
+  const client = providedClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT
@@ -276,15 +348,19 @@ async function getFoodEntryMealById(foodEntryMealId: string, userId: string) {
     );
     throw error;
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
-async function getFoodEntryMealsByDate(userId: string, selectedDate: string) {
+async function getFoodEntryMealsByDate(
+  userId: string,
+  selectedDate: string,
+  providedClient?: PoolClient
+) {
   log(
     'debug',
     `getFoodEntryMealsByDate in foodEntryMealRepository: userId: ${userId}, selectedDate: ${selectedDate}`
   );
-  const client = await getClient(userId);
+  const client = providedClient ?? (await getClient(userId));
   try {
     const result = await client.query(
       `SELECT
@@ -329,7 +405,7 @@ async function getFoodEntryMealsByDate(userId: string, selectedDate: string) {
     );
     throw error;
   } finally {
-    client.release();
+    if (!providedClient) client.release();
   }
 }
 // Flat meal-container rows for a date range. Backs the chatbot
@@ -436,6 +512,109 @@ async function moveFoodEntryMealToMealType(
   }
 }
 /**
+ * Sets the time of day of a logged meal and of its component entries in one
+ * transaction. Metadata only: components are not rebuilt, so their nutrition
+ * snapshots stay as they were logged.
+ */
+async function setFoodEntryMealTime(
+  foodEntryMealId: string,
+  entryTime: string,
+  userId: string,
+  updatedByUserId: string
+): Promise<MealEntryMoveResult> {
+  const client = await getClient(userId, updatedByUserId);
+  try {
+    await client.query('BEGIN');
+    const parent = await client.query(
+      `UPDATE food_entry_meals
+       SET entry_time = $1::time,
+           updated_by_user_id = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3 AND user_id = $4
+       RETURNING id, meal_type_id`,
+      [entryTime, updatedByUserId, foodEntryMealId, userId]
+    );
+    if (parent.rows.length === 0) {
+      throw new Error('Food entry meal not found or not authorized to update.');
+    }
+    await client.query(
+      `UPDATE food_entries
+       SET entry_time = $1::time,
+           updated_by_user_id = $2
+       WHERE food_entry_meal_id = $3 AND user_id = $4`,
+      [entryTime, updatedByUserId, foodEntryMealId, userId]
+    );
+    await client.query('COMMIT');
+    return parent.rows[0] as MealEntryMoveResult;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    log(
+      'error',
+      `Error setting entry time for food entry meal ${foodEntryMealId} in repository:`,
+      error
+    );
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+/**
+ * Changes a logged meal's meal type and/or time of day, on the parent and its
+ * components, in one transaction, so a failure leaves neither changed.
+ * Metadata only: components are not rebuilt.
+ */
+async function updateFoodEntryMealMetadata(
+  foodEntryMealId: string,
+  changes: { mealTypeId?: string; entryTime?: string },
+  userId: string,
+  updatedByUserId: string
+): Promise<MealEntryMoveResult> {
+  const client = await getClient(userId, updatedByUserId);
+  try {
+    await client.query('BEGIN');
+    const values = [
+      changes.mealTypeId ?? null,
+      changes.entryTime ?? null,
+      updatedByUserId,
+      foodEntryMealId,
+      userId,
+    ];
+    const parent = await client.query(
+      `UPDATE food_entry_meals
+       SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+           entry_time = COALESCE($2::time, entry_time),
+           updated_by_user_id = $3,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4 AND user_id = $5
+       RETURNING id, meal_type_id`,
+      values
+    );
+    if (parent.rows.length === 0) {
+      throw new Error('Food entry meal not found or not authorized to update.');
+    }
+    await client.query(
+      `UPDATE food_entries
+       SET meal_type_id = COALESCE($1::uuid, meal_type_id),
+           entry_time = COALESCE($2::time, entry_time),
+           updated_by_user_id = $3
+       WHERE food_entry_meal_id = $4 AND user_id = $5`,
+      values
+    );
+    await client.query('COMMIT');
+    return parent.rows[0] as MealEntryMoveResult;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    log(
+      'error',
+      `Error updating metadata of food entry meal ${foodEntryMealId} in repository:`,
+      error
+    );
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+/**
  * Replaces a logged meal's per-entry override photos.
  *
  * Scoped by user_id so a caller cannot retarget another user's entry. Passing
@@ -464,21 +643,31 @@ async function setFoodEntryMealImages(
 
 export { setFoodEntryMealImages };
 export { createFoodEntryMeal };
+export { findFoodEntryMealByClientId };
 export { updateFoodEntryMeal };
 export { getFoodEntryMealById };
 export { getFoodEntryMealsByDate };
 export { getFoodEntryMealsByDateRange };
 export { deleteFoodEntryMeal };
-export { moveFoodEntryMealToMealType };
+export {
+  moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
+  updateFoodEntryMealMetadata,
+};
 export default {
   setFoodEntryMealImages,
   createFoodEntryMeal,
+  createFoodEntryMealWithClient,
+  insertResolvedMealWithClient,
+  findFoodEntryMealByClientId,
   updateFoodEntryMeal,
   getFoodEntryMealById,
   getFoodEntryMealsByDate,
   getFoodEntryMealsByDateRange,
   deleteFoodEntryMeal,
   moveFoodEntryMealToMealType,
+  setFoodEntryMealTime,
+  updateFoodEntryMealMetadata,
 };
 
 export { createFoodEntryMealWithClient, resolveMealTypeIdWithClient };

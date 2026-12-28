@@ -1,4 +1,5 @@
 import React from 'react';
+import { restlessSpansInWindow } from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { type SleepChartData, SLEEP_STAGE_COLORS } from '@/types';
@@ -6,6 +7,7 @@ import { usePreferences } from '@/contexts/PreferencesContext';
 import { formatTimeInZone, sleepEntryZone } from '@/utils/timeFormatters';
 import ZoomableChart from '@/components/ZoomableChart';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useIsMounted } from '@/hooks/useIsMounted';
 
 interface SleepStageChartProps {
   sleepChartData: SleepChartData;
@@ -13,35 +15,57 @@ interface SleepStageChartProps {
 
 const CHART_HEIGHT = 200;
 const CHART_PADDING_VERTICAL = 20;
-const STAGE_HEIGHT = (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / 4;
-const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
-const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
 const LINE_WIDTH = 2; // Width of connecting lines
+const MIN_LABEL_GUTTER = 60; // Room left of the chart for the row names
 
-const stageYPositions: { [key: string]: number } = {
-  awake: CHART_PADDING_VERTICAL,
-  rem: CHART_PADDING_VERTICAL + STAGE_HEIGHT,
-  light: CHART_PADDING_VERTICAL + 2 * STAGE_HEIGHT,
-  deep: CHART_PADDING_VERTICAL + 3 * STAGE_HEIGHT,
+/**
+ * Approximate width of a 12px row name in SVG units, counting CJK and other
+ * full-width characters as wider, so a long name stays inside the card.
+ */
+const estimateLabelWidth = (label: string) =>
+  Array.from(label).reduce(
+    (width, char) => width + (char.charCodeAt(0) > 0x2e7f ? 12 : 6.5),
+    0
+  );
+
+/**
+ * Rows from top to bottom. `asleep` (asleep, stage unspecified, #4126) gets a
+ * row only on nights that have it, so a staged night keeps its four rows. So
+ * does `restless`, which is not a stage: its spans overlap the stages.
+ */
+const STAGE_ROWS = [
+  'awake',
+  'restless',
+  'asleep',
+  'rem',
+  'light',
+  'deep',
+] as const;
+
+const ROW_COLORS: { [key: string]: string } = {
+  ...SLEEP_STAGE_COLORS,
+  restless: '#FBBF24', // amber-400
 };
 
 const stageLabels: { [key: string]: string } = {
   awake: 'Awake',
+  restless: 'Restlessness',
+  asleep: 'Asleep (unspecified)',
   rem: 'REM',
   light: 'Core', // Using 'Core' as per iPhone chart
   deep: 'Deep',
 };
+
+/** Translation key of a stage's name; light is shown as Core, as on the iPhone. */
+const stageLabelKey = (stageType: string) =>
+  `sleepAnalyticsCharts.${stageType === 'light' ? 'core' : stageType}`;
 
 const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, dateFormat, timeFormat, timezone } =
     usePreferences();
   const { resolvedTheme } = useTheme();
-  const [isMounted, setIsMounted] = React.useState(false);
-
-  React.useEffect(() => {
-    setIsMounted(true);
-  }, []);
+  const isMounted = useIsMounted();
 
   if (
     !sleepChartData ||
@@ -91,7 +115,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
   }
 
   const sortedSegments = sleepChartData.segments
-    .filter((segment) => stageYPositions[segment.stage_type] !== undefined) // Filter out unknown stages
+    .filter((segment) => STAGE_ROWS.includes(segment.stage_type)) // Filter out unknown stages
     .sort(
       (a, b) =>
         new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
@@ -105,6 +129,37 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
   );
   const totalDurationMs = maxTime - minTime;
 
+  const restlessSegments = restlessSpansInWindow(
+    sleepChartData.restless,
+    minTime,
+    maxTime
+  ).map(({ startMs, endMs }) => ({
+    id: `restless-${startMs}`,
+    stage_type: 'restless',
+    start_time: new Date(startMs).toISOString(),
+    end_time: new Date(endMs).toISOString(),
+  }));
+  const rows = STAGE_ROWS.filter((stage) => {
+    if (stage === 'restless') return restlessSegments.length > 0;
+    return (
+      stage !== 'asleep' ||
+      sleepChartData.segments.some((segment) => segment.stage_type === stage)
+    );
+  });
+  const STAGE_HEIGHT =
+    (CHART_HEIGHT - 2 * CHART_PADDING_VERTICAL) / rows.length;
+  const BAR_HEIGHT = STAGE_HEIGHT * 0.6; // Height of the actual colored bar
+  const BAR_VERTICAL_OFFSET = (STAGE_HEIGHT - BAR_HEIGHT) / 2; // Offset to center the bar within its stage row
+  const stageYPositions: { [key: string]: number } = Object.fromEntries(
+    rows.map((stage, index) => [
+      stage,
+      CHART_PADDING_VERTICAL + index * STAGE_HEIGHT,
+    ])
+  );
+
+  // Everything drawn as a bar; the axis and connecting lines use stages only.
+  const barSegments = [...sortedSegments, ...restlessSegments];
+
   // Use a fixed width for the SVG to allow for zooming, similar to the Recharts approach
   const SVG_BASE_WIDTH = 800; // Base width for calculations, will be scaled by ResponsiveContainer
 
@@ -113,8 +168,19 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
     return ((timeMs - minTime) / totalDurationMs) * SVG_BASE_WIDTH;
   };
 
+  const labelGutter = Math.max(
+    MIN_LABEL_GUTTER,
+    Math.ceil(
+      Math.max(
+        ...rows.map((stage) =>
+          estimateLabelWidth(t(stageLabelKey(stage), stageLabels[stage] ?? ''))
+        )
+      )
+    ) + 15
+  );
+
   const renderSegments = () => {
-    return sortedSegments.map((segment, index) => {
+    return barSegments.map((segment, index) => {
       const startX = getX(new Date(segment.start_time).getTime());
       const endX = getX(new Date(segment.end_time).getTime());
       const width = endX - startX;
@@ -123,7 +189,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
       if (segmentStageType) {
         y = segmentStageType + BAR_VERTICAL_OFFSET;
       }
-      const color = SLEEP_STAGE_COLORS[segment.stage_type];
+      const color = ROW_COLORS[segment.stage_type];
 
       return (
         <rect
@@ -225,11 +291,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
           fill={resolvedTheme === 'dark' ? 'white' : 'black'}
           fontSize="12"
         >
-          {stageTypeLabel &&
-            t(
-              `sleepAnalyticsCharts.${stageType === 'light' ? 'core' : stageType}`,
-              stageTypeLabel
-            )}
+          {stageTypeLabel && t(stageLabelKey(stageType), stageTypeLabel)}
         </text>
       );
     });
@@ -295,7 +357,7 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
           >
             <div className="mb-4 flex flex-wrap justify-center gap-x-4 gap-y-2">
               {Object.entries(stageLabels).map(([stageKey, stageLabel]) => {
-                const totalDurationSeconds = sortedSegments
+                const totalDurationSeconds = barSegments
                   .filter((s) => s.stage_type === stageKey)
                   .reduce(
                     (acc, s) =>
@@ -317,18 +379,12 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
                     <span
                       className="mr-2 h-3 w-3 rounded-full"
                       style={{
-                        backgroundColor:
-                          SLEEP_STAGE_COLORS[
-                            stageKey as keyof typeof SLEEP_STAGE_COLORS
-                          ],
+                        backgroundColor: ROW_COLORS[stageKey],
                       }}
                     ></span>
                     <span>
-                      {t(
-                        `sleepAnalyticsCharts.${stageKey === 'light' ? 'core' : stageKey}`,
-                        stageLabel
-                      )}
-                      : <strong>{durationString}</strong>
+                      {t(stageLabelKey(stageKey), stageLabel)}:{' '}
+                      <strong>{durationString}</strong>
                     </span>
                   </div>
                 );
@@ -340,14 +396,14 @@ const SleepStageChart = ({ sleepChartData }: SleepStageChartProps) => {
               <svg
                 width="100%"
                 height="100%"
-                viewBox={`-60 0 ${SVG_BASE_WIDTH + 80} ${CHART_HEIGHT + 40}`}
+                viewBox={`${-labelGutter} 0 ${SVG_BASE_WIDTH + labelGutter + 20} ${CHART_HEIGHT + 40}`}
                 preserveAspectRatio="xMidYMid meet"
                 style={{ overflow: 'visible' }}
               >
                 <rect
-                  x="-60"
+                  x={-labelGutter}
                   y="0"
-                  width={SVG_BASE_WIDTH + 80}
+                  width={SVG_BASE_WIDTH + labelGutter + 20}
                   height={CHART_HEIGHT + 40}
                   fill={resolvedTheme === 'dark' ? 'black' : 'white'}
                 />

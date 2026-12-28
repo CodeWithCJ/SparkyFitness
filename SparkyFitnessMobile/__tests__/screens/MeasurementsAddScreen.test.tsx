@@ -10,6 +10,10 @@ import {
   pressAction,
   skipDuplicatePressWindow,
 } from './helpers/nativeHeaderTestUtils';
+import {
+  GLP1_CHECKIN_CATEGORY_NAMES,
+  hiddenFeatureCustomCategories,
+} from '@workspace/shared';
 import MeasurementsAddScreen from '../../src/screens/MeasurementsAddScreen';
 import {
   useLatestMeasurementsOnOrBefore,
@@ -61,6 +65,12 @@ jest.mock('../../src/hooks/useCustomMeasurements', () => ({
   useLatestManualCustomEntriesOnOrBefore: jest.fn(),
   useSaveCustomMeasurement: jest.fn(),
   useDeleteCustomMeasurement: jest.fn(),
+}));
+
+// Categories of features turned off on purpose (Settings → Features).
+let mockHiddenCategories: ReadonlySet<string> = new Set();
+jest.mock('../../src/hooks/useMobileFeatures', () => ({
+  useMobileFeatures: () => ({ hiddenCustomCategories: mockHiddenCategories }),
 }));
 
 jest.mock('../../src/components/Icon', () => {
@@ -443,21 +453,84 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
     expect(payload).toEqual({ entryDate: ENTRY_DATE, weight: null });
   });
 
-  test('untouched prefilled fields are re-sent as values, not omitted', async () => {
+  test('saving untouched prefilled fields sends nothing', async () => {
     setMeasurements({ weight: 80, steps: 7000 });
     const screen = renderScreen();
 
     await pressSave(screen);
 
     expect(Alert.alert).not.toHaveBeenCalled();
-    expect(savedPayload()).toEqual({
-      entryDate: ENTRY_DATE,
-      weight: 80,
-      steps: 7000,
-    });
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
-  test('clear, keep, and add in one save produce null, value, and value', async () => {
+  test('a waist edit never writes rounded composition or stale weight back', async () => {
+    setMeasurements({
+      weight: 80.04,
+      body_water_percentage: 55.85,
+      body_fat_percentage: 21.17,
+      muscle_mass_kg: 32.16,
+      bone_mass_kg: 3.12,
+      bmr: 1601.4,
+    });
+    const screen = renderScreen();
+    expect(screen.getByDisplayValue('55.9')).toBeTruthy();
+    fireEvent.changeText(getInput(screen, 'waist'), '86');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 86 });
+  });
+
+  test('a matching refresh releases weight for subsequent scale readings', async () => {
+    setMeasurements({ weight: 80 });
+    const screen = renderScreen();
+    fireEvent.changeText(getInput(screen, 'weight'), '82');
+
+    setMeasurements({ weight: 82 });
+    rerenderScreen(screen);
+    setMeasurements({ weight: 83 });
+    rerenderScreen(screen);
+
+    expect(getInput(screen, 'weight').props.value).toBe('83');
+    fireEvent.changeText(getInput(screen, 'waist'), '85');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, waist: 85 });
+  });
+
+  test.each(['kg', 'st_lbs'] as const)(
+    'reverted %s edits follow refreshed scale readings',
+    async (unit) => {
+      setPreferences({
+        default_weight_unit: unit,
+        default_measurement_unit: 'cm',
+      });
+      setMeasurements({ weight: 80 });
+      const screen = renderScreen();
+      const input =
+        unit === 'kg'
+          ? getInput(screen, 'weight')
+          : screen.getByPlaceholderText('lb');
+      const original = input.props.value;
+      fireEvent.changeText(input, '9');
+      fireEvent.changeText(input, original);
+      setMeasurements({ weight: 82, steps: 1300 });
+      rerenderScreen(screen);
+      expect(input.props.value).not.toBe(original);
+      fireEvent.changeText(screen.getByDisplayValue('1300'), '1350');
+      await pressSave(screen);
+      expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, steps: 1350 });
+    }
+  );
+
+  test('restoring the displayed value leaves the underlying precision intact', async () => {
+    setMeasurements({ body_fat_percentage: 21.17 });
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByDisplayValue('21.2'), '20');
+    fireEvent.changeText(screen.getByDisplayValue('20'), '21.2');
+    fireEvent.changeText(getInput(screen, 'neck'), '40');
+    await pressSave(screen);
+    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, neck: 40 });
+  });
+
+  test('clear, keep, and add in one save produce null, omission, and value', async () => {
     setMeasurements({ weight: 80, waist: 76.2 });
     const screen = renderScreen();
 
@@ -468,7 +541,6 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
 
     expect(savedPayload()).toEqual({
       entryDate: ENTRY_DATE,
-      weight: 80,
       waist: null,
       neck: 40,
     });
@@ -573,6 +645,14 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
       });
     });
 
+    test('leaves a prefilled compound weight alone when another field changes', async () => {
+      setMeasurements({ weight: 80.04, steps: 1300 });
+      const screen = renderScreen();
+      fireEvent.changeText(screen.getByDisplayValue('1300'), '1350');
+      await pressSave(screen);
+      expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, steps: 1350 });
+    });
+
     test('stones and lbs combine into a single kg value', async () => {
       const screen = renderScreen();
 
@@ -635,6 +715,7 @@ describe('MeasurementsAddScreen — omitted vs null save semantics', () => {
 describe('MeasurementsAddScreen — custom measurements', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHiddenCategories = new Set();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     setMeasurements({});
     setPreferences({
@@ -719,6 +800,99 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     expect(labelText(labels[1])).toBe('Energy Level');
   });
 
+  test('leaves out the categories of a feature turned off on purpose', () => {
+    setCustomCategories([
+      customCategory({ id: 'c1', name: 'Energy', measurement_type: '' }),
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    const screen = renderScreen();
+
+    expect(screen.getByText('Energy')).toBeTruthy();
+    expect(screen.queryByText('Menstrual flow')).toBeNull();
+  });
+
+  test('leaves out the GLP-1 check-in categories only while Medications is turned off on purpose', () => {
+    setCustomCategories([
+      customCategory({ id: 'c1', name: 'Energy', measurement_type: '' }),
+      customCategory({
+        id: 'c2',
+        name: GLP1_CHECKIN_CATEGORY_NAMES.hunger,
+        measurement_type: '',
+      }),
+    ]);
+    // Never chosen: the categories stay.
+    mockHiddenCategories = hiddenFeatureCustomCategories('mobile', {
+      choices: undefined,
+      cycleEnabled: null,
+    });
+    const screen = renderScreen();
+    expect(screen.getByText('GLP Hunger')).toBeTruthy();
+
+    // Turned off in this app.
+    mockHiddenCategories = hiddenFeatureCustomCategories('mobile', {
+      choices: { mobile: { medications: false } },
+      cycleEnabled: null,
+    });
+    rerenderScreen(screen);
+    expect(screen.getByText('Energy')).toBeTruthy();
+    expect(screen.queryByText('GLP Hunger')).toBeNull();
+  });
+
+  test('keeps a value typed before its feature turned out to be off', () => {
+    setCustomCategories([
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c2'), '2');
+
+    // Cycle's settings arrive: it was turned off on purpose.
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    rerenderScreen(screen);
+    expect(screen.queryByTestId('custom-input-c2')).toBeNull();
+
+    // Turned back on while the form is still open: the value is still there.
+    mockHiddenCategories = new Set();
+    rerenderScreen(screen);
+    expect(screen.getByTestId('custom-input-c2').props.value).toBe('2');
+  });
+
+  test('saves the shown fields when a hidden category holds an unfinished value', async () => {
+    setCustomCategories([
+      customCategory({
+        id: 'c2',
+        name: 'menstruation_flow',
+        display_name: 'Menstrual flow',
+        measurement_type: '',
+      }),
+    ]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c2'), '-');
+
+    // Cycle's settings arrive: it was turned off on purpose.
+    mockHiddenCategories = new Set(['menstruation_flow']);
+    rerenderScreen(screen);
+    fireEvent.changeText(getInput(screen, 'weight'), '80');
+    await pressSave(screen);
+
+    expect(
+      mockUseUpsertCheckIn.mock.results.at(-1)?.value.mutateAsync
+    ).toHaveBeenCalledWith(expect.objectContaining({ weight: 80 }));
+    const saveMock = mockUseSaveCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(saveMock.mutateAsync).not.toHaveBeenCalled();
+  });
+
   test('renders no custom section when there are no categories', () => {
     setCustomCategories([]);
     const screen = renderScreen();
@@ -759,6 +933,21 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     expect(no0?.props.accessibilityState?.selected).toBe(false);
     expect(yes1?.props.accessibilityState?.selected).toBe(false);
     expect(no1?.props.accessibilityState?.selected).toBe(true);
+  });
+
+  test('a custom-only save leaves populated standard fields alone', async () => {
+    setMeasurements({ weight: 80, body_water_percentage: 55.85 });
+    setCustomCategories([customCategory({ id: 'c1' })]);
+    const screen = renderScreen();
+    fireEvent.changeText(screen.getByTestId('custom-input-c1'), '82.5');
+    await pressSave(screen);
+    expect(savedCustomPayload()).toMatchObject({
+      category_id: 'c1',
+      value: 82.5,
+    });
+    expect(
+      mockUseUpsertCheckIn.mock.results.at(-1)?.value.mutateAsync
+    ).not.toHaveBeenCalled();
   });
 
   test('saves a new numeric custom value together with a standard field', async () => {
@@ -1168,7 +1357,8 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     fireEvent.press(moreButton);
     expect(screen.getByTestId('custom-input-sync-1')).toBeTruthy();
     expect(screen.getByTestId('custom-input-sync-2')).toBeTruthy();
-    expect(screen.getByTestId('custom-input-sync-3')).toBeTruthy();
+    // Garmin's raw stress series is chart data, never a field (#3848).
+    expect(screen.queryByTestId('custom-input-sync-3')).toBeNull();
     expect(
       screen.getByLabelText('Hide categories ▴').props.accessibilityState
         ?.expanded
@@ -1179,6 +1369,48 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     expect(screen.queryByTestId('custom-input-unl-1')).toBeNull();
     expect(screen.queryByTestId('add-custom-hourly-1')).toBeNull();
     expect(screen.queryByTestId('add-custom-all-1')).toBeNull();
+  });
+
+  // #3848: a sync writes a whole day of stress readings into "Raw Stress
+  // Data" for the chart. A value saved here would be a second series for the
+  // day, so the category is never a field, even on a day that already holds a
+  // manual copy from an older app.
+  test('raw data series never become fields, even with a manual entry that day', async () => {
+    setCustomCategories([
+      customCategory({ id: 'manual-1', name: 'My Daily', frequency: 'Daily' }),
+      customCategory({
+        id: 'stress-raw',
+        name: 'Raw Stress Data',
+        frequency: 'Daily',
+        data_type: 'text',
+        measurement_type: 'JSON',
+      }),
+    ]);
+    setCustomEntries([
+      customEntry({
+        id: 'e-raw',
+        category_id: 'stress-raw',
+        value:
+          '{"{\\"time\\":\\"2024-06-15T08:00:00+00:00\\",\\"stress_level\\":30}"}',
+        source: 'manual',
+      }),
+    ]);
+    const screen = renderScreen();
+
+    expect(screen.queryByTestId('custom-input-stress-raw')).toBeNull();
+    expect(screen.queryByLabelText('More categories ▾')).toBeNull();
+
+    fireEvent.changeText(screen.getByTestId('custom-input-manual-1'), '42');
+    await pressSave(screen);
+    const saveMock = mockUseSaveCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(saveMock.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(savedCustomPayload()).toEqual(
+      expect.objectContaining({ category_id: 'manual-1' })
+    );
+    const deleteMock = mockUseDeleteCustomMeasurement.mock.results.at(-1)
+      ?.value as { mutateAsync: jest.Mock };
+    expect(deleteMock.mutateAsync).not.toHaveBeenCalled();
   });
 
   test('a renamed former sync category becomes visible again', () => {
@@ -1755,8 +1987,7 @@ describe('MeasurementsAddScreen — previous-value hints', () => {
     expect(getField(screen, 'weight').props.placeholder).not.toBe('80');
 
     await pressSave(screen);
-    // The day's own value is re-sent unchanged.
-    expect(savedPayload()).toEqual({ entryDate: ENTRY_DATE, weight: 81 });
+    expect(mutateAsync).not.toHaveBeenCalled();
   });
 
   test('a value recorded on the selected date is not replaced by a suggestion when cleared', async () => {
@@ -2159,6 +2390,25 @@ describe('MeasurementsAddScreen — body fat calculator', () => {
     expect(getField(screen, 'bodyFatPercentage').props.value).toBe('18.5');
     // The calculation used history without adopting it into the form.
     expect(getField(screen, 'waist').props.value).toBe('');
+  });
+
+  test('a typed value wins over the last recorded one', async () => {
+    setProfile({ gender: 'male', date_of_birth: '1990-01-01' });
+    setPreferences({
+      default_weight_unit: 'kg',
+      default_measurement_unit: 'cm',
+      body_fat_algorithm: 'U.S. Navy',
+    });
+    setLatestMeasurements({ height: 175, waist: 84, neck: 38 });
+    const screen = renderScreen();
+    fireEvent.changeText(getField(screen, 'waist'), '80');
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('calculate-body-fat'));
+    });
+
+    // 12.8 for the typed waist of 80; the recorded 84 would give 16.2.
+    expect(getField(screen, 'bodyFatPercentage').props.value).toBe('12.8');
   });
 
   test('Use recent off requires the form values to be filled in', async () => {

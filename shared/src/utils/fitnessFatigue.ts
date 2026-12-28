@@ -3,6 +3,7 @@ import { FALLBACK_MAX_HR, percentMaxFloors } from './heartRateZones.ts';
 import {
   MIN_HISTORY_DAYS,
   sessionLoad,
+  type DayLoad,
   type LoadSession,
 } from './trainingLoad.ts';
 
@@ -20,7 +21,7 @@ export const WARMUP_DAYS = 2 * FITNESS_TIME_CONSTANT;
 export interface FitnessFatiguePoint {
   /** The person's local day, YYYY-MM-DD. */
   day: string;
-  /** Load points logged that day. */
+  /** Load points that day: logged sessions plus walking outside them. */
   load: number;
   /** Long-term average of load (42-day), what training has built up. */
   fitness: number;
@@ -54,13 +55,16 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
  * the days are local YYYY-MM-DD. `zoneFloors` are the person's resolved heart
  * rate zone floors, the same ones the training load uses. The curve is built
  * over `days + WARMUP_DAYS` and only the last `days` points are returned. Days
- * with no session count as zero load.
+ * with no session count as zero load. `walking` is the walking load of each
+ * day outside workouts (`dayWalkingLoad`), added to that day, as the training
+ * load does.
  */
 export function computeFitnessFatigue(
   sessions: readonly LoadSession[],
   today: string,
   zoneFloors: readonly number[] = percentMaxFloors(FALLBACK_MAX_HR),
-  days: number = CURVE_DAYS
+  days: number = CURVE_DAYS,
+  walking: readonly DayLoad[] = []
 ): FitnessFatigue {
   const total = days + WARMUP_DAYS;
   const first = addDays(today, -(total - 1));
@@ -71,6 +75,13 @@ export function computeFitnessFatigue(
     const index = daysBetween(first, session.day);
     daily[index] = (daily[index] ?? 0) + sessionLoad(session, zoneFloors);
     if (earliest === null || session.day < earliest) earliest = session.day;
+  }
+  for (const walk of walking) {
+    if (walk.day < first || walk.day > today) continue;
+    if (!Number.isFinite(walk.load) || walk.load <= 0) continue;
+    const index = daysBetween(first, walk.day);
+    daily[index] = (daily[index] ?? 0) + walk.load;
+    if (earliest === null || walk.day < earliest) earliest = walk.day;
   }
   if (earliest === null) return { points: [], today: null, status: 'noData' };
 

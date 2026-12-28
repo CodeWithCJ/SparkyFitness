@@ -16,6 +16,7 @@ import {
   notifyNoConfigs,
 } from '../../src/services/api/authService';
 import { useServerConfigs, useServerConnection } from '../../src/hooks';
+import { catalogText } from '../helpers/catalogText';
 
 const mockGoBack = jest.fn();
 const mockNavigation = {
@@ -269,6 +270,42 @@ describe('ServerSettingsScreen', () => {
     expect(mockNotifyNoConfigs).toHaveBeenCalled();
   });
 
+  test('shows Change password for a session sign-in and opens its screen', () => {
+    const active: ServerConfig = {
+      ...buildConfig('a', 'https://a.example.com'),
+      authType: 'session',
+      sessionToken: 'session-a',
+    };
+    mockUseServerConfigs.mockReturnValue({
+      allConfigs: [active],
+      activeConfig: active,
+      refetch: jest.fn(),
+      isLoading: false,
+    });
+
+    const { getByText } = renderScreen();
+
+    fireEvent.press(getByText('Change password'));
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ChangePassword');
+  });
+
+  test('hides Change password for an API key connection, which the server refuses', () => {
+    const active: ServerConfig = {
+      ...buildConfig('a', 'https://a.example.com'),
+      authType: 'apiKey',
+    };
+    mockUseServerConfigs.mockReturnValue({
+      allConfigs: [active],
+      activeConfig: active,
+      refetch: jest.fn(),
+      isLoading: false,
+    });
+
+    const { queryByText } = renderScreen();
+
+    expect(queryByText('Change password')).toBeNull();
+  });
+
   test('Test Connection toasts success on connected refetch', async () => {
     const active = buildConfig('a', 'https://a.example.com');
     mockUseServerConfigs.mockReturnValue({
@@ -318,18 +355,26 @@ describe('ServerSettingsScreen', () => {
     await initializeI18n('en');
     await i18n.changeLanguage('pl');
 
-    expect(i18n.t('serverSettingsUi.activeServer')).toBe('Aktywny serwer');
-    expect(i18n.t('serverSettingsUi.openWeb')).toBe('Otwórz WWW');
-    expect(i18n.t('serverSettingsUi.testConnection')).toBe(
-      'Sprawdź połączenie'
+    expect(i18n.t('serverSettingsUi.activeServer')).toBe(
+      catalogText('pl', 'serverSettingsUi.activeServer')
     );
-    expect(i18n.t('auth.addServer')).toBe('Dodaj serwer');
+    expect(i18n.t('serverSettingsUi.openWeb')).toBe(
+      catalogText('pl', 'serverSettingsUi.openWeb')
+    );
+    expect(i18n.t('serverSettingsUi.testConnection')).toBe(
+      catalogText('pl', 'serverSettingsUi.testConnection')
+    );
+    expect(i18n.t('auth.addServer')).toBe(catalogText('pl', 'auth.addServer'));
     expect(
       i18n.t('serverSettingsUi.setActiveFailed', {
         error: 'timeout',
         defaultValue: 'Failed to set active server configuration: {{error}}',
       })
-    ).toBe('Nie udało się ustawić aktywnej konfiguracji serwera: timeout');
+    ).toBe(
+      catalogText('pl', 'serverSettingsUi.setActiveFailed', {
+        error: 'timeout',
+      })
+    );
 
     await i18n.changeLanguage('en');
   });

@@ -28,10 +28,13 @@ import { HealthActivityTypeSelect } from '@/components/HealthActivityTypeSelect'
 import { healthActivityTypeSelectValue } from '@/utils/healthActivityType';
 import {
   EXERCISE_CATEGORIES,
+  exerciseCategorySelectValue,
   EXERCISE_MODALITY_OPTIONS,
 } from '@/constants/exercises';
 import {
+  isExerciseLoadConvention,
   isExerciseModality,
+  loadConventionForModality,
   resolveExerciseModality,
   CANONICAL_MUSCLES,
   CANONICAL_EQUIPMENT,
@@ -41,6 +44,9 @@ import {
   resolveCanonicalOrCustomEquipment,
 } from '@workspace/shared';
 import { resolveExerciseImageSrc } from '@/utils/exercises';
+import ExerciseDistanceUnitField from '@/pages/Exercises/ExerciseDistanceUnitField';
+import ExerciseLoadConventionField from '@/pages/Exercises/ExerciseLoadConventionField';
+import BodyweightPercentageField from '@/pages/Exercises/BodyweightPercentageField';
 import { TagInput } from '@/components/ui/TagInput';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
@@ -87,6 +93,9 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
       health_activity_type: healthActivityTypeSelectValue(
         exerciseToEdit.health_activity_type
       ),
+      load_convention: exerciseToEdit.load_convention ?? 'total',
+      distance_unit: exerciseToEdit.distance_unit ?? null,
+      bodyweight_percentage: exerciseToEdit.bodyweight_percentage ?? 100,
       calories_per_hour: exerciseToEdit.calories_per_hour || 0,
       description: exerciseToEdit.description || '',
       level: exerciseToEdit.level?.toLowerCase() || '',
@@ -116,7 +125,23 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
     try {
       const data = new FormData();
 
-      data.append('exerciseData', JSON.stringify(formData));
+      // The volume counting the picker shows: per hand is not offered to a
+      // bodyweight exercise, so a choice made before the tracking type changed
+      // is not saved.
+      const savedConvention = isExerciseLoadConvention(formData.load_convention)
+        ? loadConventionForModality(
+            formData.load_convention,
+            resolveExerciseModality(formData.modality, formData.category)
+          )
+        : formData.load_convention;
+      data.append(
+        'exerciseData',
+        JSON.stringify({
+          ...formData,
+          category: exerciseCategorySelectValue(formData.category),
+          load_convention: savedConvention,
+        })
+      );
       imageFiles.forEach((file) => data.append('images', file));
 
       await updateExercise({ id: exerciseToEdit.id, payload: data });
@@ -162,7 +187,7 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               {t('exerciseCard.category', 'Category')}
             </Label>
             <Select
-              value={formData.category || undefined}
+              value={exerciseCategorySelectValue(formData.category)}
               onValueChange={(val) => handleFieldChange('category', val)}
             >
               <SelectTrigger className="col-span-3">
@@ -248,6 +273,34 @@ const EditExerciseDatabaseDialog: React.FC<EditExerciseDatabaseDialogProps> = ({
               </p>
             </div>
           </div>
+          <ExerciseLoadConventionField
+            id="diary-load-convention"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={formData.load_convention ?? 'total'}
+            onChange={(val) => handleFieldChange('load_convention', val)}
+          />
+          <ExerciseDistanceUnitField
+            id="diary-distance-unit"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={formData.distance_unit ?? null}
+            onChange={(val) => handleFieldChange('distance_unit', val)}
+          />
+          <BodyweightPercentageField
+            id="diary-bodyweight-percentage"
+            modality={resolveExerciseModality(
+              formData.modality,
+              formData.category
+            )}
+            value={Number(formData.bodyweight_percentage ?? 100)}
+            onChange={(val) => handleFieldChange('bodyweight_percentage', val)}
+            layout="row"
+          />
 
           {/* Calories */}
           <div className="grid grid-cols-4 items-center gap-4">

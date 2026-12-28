@@ -36,7 +36,7 @@ export const AdjustmentModeNote = ({
           {' '}
           {t(
             'diary.calculateExplanation.deviceProjectionCaveat',
-            'In this mode your Diary target comes from your device’s total calories projected to midnight, which is not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.'
+            'In this mode your Diary target comes from your device’s figures for today, which are not known here. The figures below are the stored-goal derivation and will differ from what the Diary shows.'
           )}
         </span>
       )}

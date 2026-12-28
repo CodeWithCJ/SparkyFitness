@@ -69,7 +69,7 @@ describe('TrainingLoadDashboardCard', () => {
     render(<TrainingLoadDashboardCard navigation={navigation} />);
 
     expect(screen.getByText('Training Load')).toBeTruthy();
-    expect(screen.getByText('A big jump: ease off')).toBeTruthy();
+    expect(screen.getByText('Well above your usual')).toBeTruthy();
     expect(
       screen.getByText('Take a rest day or an easy session.')
     ).toBeTruthy();

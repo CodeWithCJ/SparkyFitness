@@ -3,9 +3,12 @@ import { authenticate } from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
 import measurementService from '../services/measurementService.js';
 import sleepAnalyticsService from '../services/sleepAnalyticsService.js';
+import { getSleepNight } from '../services/sleepNightService.js';
 import { log } from '../config/logging.js';
 import permissionUtils from '../utils/permissionUtils.js';
 const router = express.Router();
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * @swagger
  * /sleep/analytics:
@@ -307,6 +310,55 @@ router.get(
       res.status(200).json(sleepEntries);
     } catch (error) {
       log('error', 'Error fetching sleep entries details:', error);
+      next(error);
+    }
+  }
+);
+/**
+ * @swagger
+ * /sleep/{id}/night:
+ *   get:
+ *     summary: One night's device details and overnight series
+ *     tags: [Wellness & Metrics]
+ *     description: The device's score breakdown, sleep need, naps, breathing and skin temperature, and heart rate, HRV, stress, Body Battery, breathing rate, SpO2 and movement between bedtime and wake time.
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: The night (SleepNightResponse in shared/src/schemas/api/SleepNight.api.zod.ts).
+ *       400:
+ *         description: Not a valid id.
+ *       404:
+ *         description: No such night for this person.
+ */
+router.get(
+  '/:id/night',
+  authenticate,
+  checkPermissionMiddleware('checkin'),
+  async (req, res, next) => {
+    try {
+      const id = String(req.params.id ?? '');
+      if (!UUID_PATTERN.test(id)) {
+        return res.status(400).json({ error: 'Invalid sleep entry id.' });
+      }
+      const night = await getSleepNight(
+        req.userId,
+        req.originalUserId || req.userId,
+        id
+      );
+      if (!night) {
+        return res.status(404).json({ error: 'Sleep entry not found.' });
+      }
+      res.status(200).json(night);
+    } catch (error) {
+      log('error', 'Error fetching sleep night:', error);
       next(error);
     }
   }

@@ -33,4 +33,16 @@ describe('EquipmentScreen', () => {
 
     expect(navigate).toHaveBeenCalledWith('Shoes');
   });
+
+  it('opens the machine list from the Machines row', () => {
+    const navigate = jest.fn();
+    const props = {
+      navigation: { navigate },
+    } as unknown as RootStackScreenProps<'Equipment'>;
+    render(<EquipmentScreen {...props} />);
+
+    fireEvent.press(screen.getByTestId('equipment-machines'));
+
+    expect(navigate).toHaveBeenCalledWith('Machines');
+  });
 });

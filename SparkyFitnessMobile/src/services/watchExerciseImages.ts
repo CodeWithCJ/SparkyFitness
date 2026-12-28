@@ -1,6 +1,7 @@
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import WatchConnectivity from '../../modules/watch-connectivity';
+import { isWatchPairedForSend } from '../utils/watchPayload';
 import { addLog } from './LogService';
 import { getActiveServerConfig } from './storage';
 import { resolveExerciseImageSource } from '../utils/exerciseImageSource';
@@ -51,6 +52,9 @@ export async function sendWatchExerciseImages(
       'Watch exercise images skipped: native sendExerciseImage unavailable',
       'WARNING'
     );
+    return;
+  }
+  if (!isWatchPairedForSend()) {
     return;
   }
   let config: Awaited<ReturnType<typeof getActiveServerConfig>>;

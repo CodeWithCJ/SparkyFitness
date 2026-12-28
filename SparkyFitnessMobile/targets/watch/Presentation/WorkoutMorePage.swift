@@ -35,27 +35,25 @@ struct WorkoutMoreUpNextPage: View {
     private func card(_ next: WorkoutStep?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if let next {
-                HStack(spacing: WatchStyle.m(4)) {
-                    Text(String(localized: "watch.workout.nextLabel", defaultValue: "Next: "))
-                        .font(.system(size: WatchStyle.m(20), weight: .medium))
-                        .foregroundStyle(WatchStyle.lightGrey)
-                        .fixedSize()
-                    FitName(text: next.exerciseName, size: 20, color: next.supersetRun.map(SetSupersetPalette.color(for:)) ?? Color.white, height: WatchStyle.m(25))
-                }
-                .frame(height: WatchStyle.m(25))
+                // "Next:" small on its own line so the name can be big and scroll.
+                Text(String(localized: "watch.workout.nextLabel", defaultValue: "Next: "))
+                    .font(.system(size: WatchStyle.m(16), weight: .medium))
+                    .foregroundStyle(WatchStyle.lightGrey)
+                    .frame(height: WatchStyle.m(20))
+                FitName(text: next.exerciseName, size: 26, weight: .bold, color: next.supersetRun.map(SetSupersetPalette.color(for:)) ?? Color.white, height: WatchStyle.m(32))
                 if let target = SetValueText.target(for: next, store: store, unit: checkIn.context.effectiveWeightUnit, carry: checkIn.context.effectiveCarryUnit, spaced: true) {
                     Text(target)
-                        .font(.system(size: WatchStyle.m(24), weight: .semibold, design: .rounded))
+                        .font(.system(size: WatchStyle.m(32), weight: .bold, design: .rounded))
                         .foregroundStyle(tint.light)
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                        .frame(height: WatchStyle.m(28))
+                        .frame(height: WatchStyle.m(38))
                 }
                 Text(String(localized: "watch.workout.upNextSets", defaultValue: "\(next.setCount) sets"))
-                    .font(.system(size: WatchStyle.m(17)))
+                    .font(.system(size: WatchStyle.m(19)))
                     .foregroundStyle(WatchStyle.lightGrey)
-                    .frame(height: WatchStyle.m(21))
+                    .frame(height: WatchStyle.m(23))
             } else {
                 Text(String(localized: "watch.workout.lastExercise", defaultValue: "This is the last exercise"))
                     .font(.system(size: WatchStyle.m(17), weight: .semibold))
@@ -67,7 +65,7 @@ struct WorkoutMoreUpNextPage: View {
                 if next != nil, checkIn.context.exerciseDoNow == true, let anchor = store.currentStep?.exerciseEntryId, let next {
                     cardButton(String(localized: "watch.workout.doFirst", defaultValue: "Do first")) {
                         session.sendWorkoutEdit(.doExerciseNow(exerciseEntryId: next.exerciseEntryId, anchorEntryId: anchor))
-                        store.jumpToExercise(next.exerciseEntryId)
+                        store.doExerciseNow(next.exerciseEntryId)
                     }
                 }
                 cardButton(String(localized: "watch.workout.moreList", defaultValue: "List"), action: onOpenList)
@@ -106,6 +104,7 @@ struct WorkoutMoreExercisePage: View {
     @EnvironmentObject private var checkIn: CheckInStore
 
     @State private var choosingType = false
+    @State private var choosingSide = false
     @State private var confirmingDelete = false
     @State private var swapping = false
     @State private var confirmingDeleteExercise = false
@@ -114,6 +113,7 @@ struct WorkoutMoreExercisePage: View {
     var body: some View {
         let upcoming = store.upcomingExercises
         let plates = platesTile
+        let perSide = store.isPerSide(step)
         VStack(spacing: WatchStyle.m(6)) {
             MoreSection(String(localized: "watch.workout.moreThisSet", defaultValue: "This set"))
             MoreRow {
@@ -127,9 +127,17 @@ struct WorkoutMoreExercisePage: View {
                     addSetTile
                 }
             }
+            // A one-sided exercise also gets Side (Left, Right, Both, Add
+            // Other Side), which takes the next free slot.
             if plates != nil {
                 MoreRow {
                     addSetTile
+                    if perSide { sideTile } else { deleteSetTile }
+                }
+                if perSide { MoreRow(lone: true) { deleteSetTile } }
+            } else if perSide {
+                MoreRow {
+                    sideTile
                     deleteSetTile
                 }
             } else {
@@ -158,6 +166,17 @@ struct WorkoutMoreExercisePage: View {
             SetTypeSheet(current: step.plannedSet.setType) { type in
                 session.sendWorkoutEdit(.setSetType(setId: step.plannedSet.setId, type: type))
             }
+        }
+        .sheet(isPresented: $choosingSide) {
+            SetSideSheet(
+                current: step.plannedSet.side,
+                onPick: { side in
+                    session.sendWorkoutEdit(.setSetSide(setId: step.plannedSet.setId, side: side))
+                },
+                onAddOtherSide: {
+                    session.sendWorkoutEdit(.addOtherSide(setId: step.plannedSet.setId))
+                }
+            )
         }
         .sheet(isPresented: $swapping) { SwapExerciseSheet() }
         #if DEBUG
@@ -211,6 +230,13 @@ struct WorkoutMoreExercisePage: View {
         }
     }
 
+    private var sideTile: some View {
+        MoreTile(
+            String(localized: "watch.workout.moreSide", defaultValue: "Side"),
+            subtitle: Self.sideName(step.plannedSet.side)
+        ) { choosingSide = true }
+    }
+
     private var deleteSetTile: some View {
         MoreTile(String(localized: "watch.workout.moreDeleteSet", defaultValue: "Delete Set"), destructive: true) { confirmingDelete = true }
     }
@@ -229,6 +255,14 @@ struct WorkoutMoreExercisePage: View {
             summary = String(localized: "watch.workout.platesNotExact", defaultValue: "Not exact")
         }
         return (config, weightKg, summary)
+    }
+
+    private static func sideName(_ side: String?) -> String {
+        switch side?.lowercased() {
+        case "left": return String(localized: "watch.workout.sideLeft", defaultValue: "Left")
+        case "right": return String(localized: "watch.workout.sideRight", defaultValue: "Right")
+        default: return String(localized: "watch.workout.moreSideBoth", defaultValue: "Both")
+        }
     }
 
     private static func typeName(_ type: String?) -> String {

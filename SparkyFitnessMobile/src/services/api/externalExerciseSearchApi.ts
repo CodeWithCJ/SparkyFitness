@@ -1,8 +1,18 @@
 import { apiFetch } from './apiClient';
 import { getAppLanguageCode } from '../../localization/i18n';
+import { useAppPreferencesStore } from '../../stores/appPreferencesStore';
+import { resolveExerciseSearchLanguageCode } from '../../utils/exerciseSearchLanguage';
 import { transformExerciseRow } from './exerciseApi';
 import type { Exercise } from '../../types/exercise';
 import type { PaginatedExternalExerciseSearchResult } from '../../types/externalExercises';
+
+// Read when the request goes out, so no call site can send another language.
+function getExerciseSearchLanguageCode(): string {
+  return resolveExerciseSearchLanguageCode(
+    useAppPreferencesStore.getState().exerciseSearchLanguage,
+    getAppLanguageCode()
+  );
+}
 
 export async function searchExternalExercises(
   query: string,
@@ -20,7 +30,7 @@ export async function searchExternalExercises(
     providerId,
     page: String(page),
     pageSize: String(pageSize),
-    language: getAppLanguageCode(),
+    language: getExerciseSearchLanguageCode(),
   });
 
   return apiFetch<PaginatedExternalExerciseSearchResult>({
@@ -56,7 +66,7 @@ export async function importExercise(
         // result was found in another language (`language || 'en'` server-side).
         body: {
           wgerExerciseId: Number(externalId),
-          language: getAppLanguageCode(),
+          language: getExerciseSearchLanguageCode(),
         },
       });
       return transformExerciseRow(row);

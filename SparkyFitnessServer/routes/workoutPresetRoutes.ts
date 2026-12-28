@@ -3,15 +3,51 @@ import {
   workoutPresetCreateRequestSchema,
   workoutPresetUpdateRequestSchema,
 } from '@workspace/shared';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { authenticate } from '../middleware/authMiddleware.js';
 import workoutPresetService from '../services/workoutPresetService.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
+import { getClientIp } from '../utils/clientIp.js';
 const router = express.Router();
+// Per-IP cap ahead of authentication so static analysis sees the limiter
+// before authorization; authenticated callers also get a per-user write cap.
+const presetIpRateLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+});
+router.use(presetIpRateLimiter);
+const presetWriteRateLimiter = createUserRateLimiter(60, 60_000);
+const enforcePresetWriteRateLimit: express.RequestHandler = (
+  req,
+  res,
+  next
+) => {
+  const retryAfter = presetWriteRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many workout preset changes. Please try again shortly.',
+    });
+    return;
+  }
+  next();
+};
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sendValidationError(res: any, message: any, error: any) {
   return res.status(400).json({
     error: message,
     details: error.flatten(),
   });
+}
+/** Route params must be a canonical positive integer serial ID. */
+function parseWorkoutPresetId(raw: unknown): string | null {
+  const value = typeof raw === 'string' ? raw : String(raw ?? '');
+  return /^[1-9]\d*$/.test(value) ? value : null;
 }
 /**
  * @swagger
@@ -40,25 +76,30 @@ function sendValidationError(res: any, message: any, error: any) {
  *       500:
  *         description: Internal server error.
  */
-router.post('/', authenticate, async (req, res, next) => {
-  try {
-    const parsedBody = workoutPresetCreateRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid workout preset payload.',
-        parsedBody.error
+router.post(
+  '/',
+  authenticate,
+  enforcePresetWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedBody = workoutPresetCreateRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid workout preset payload.',
+          parsedBody.error
+        );
+      }
+      const newPreset = await workoutPresetService.createWorkoutPreset(
+        req.userId,
+        parsedBody.data
       );
+      res.status(201).json(newPreset);
+    } catch (error) {
+      next(error);
     }
-    const newPreset = await workoutPresetService.createWorkoutPreset(
-      req.userId,
-      parsedBody.data
-    );
-    res.status(201).json(newPreset);
-  } catch (error) {
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /workout-presets:
@@ -206,9 +247,13 @@ router.get('/search', authenticate, async (req, res, next) => {
  */
 router.get('/:id', authenticate, async (req, res, next) => {
   try {
+    const presetId = parseWorkoutPresetId(req.params.id);
+    if (!presetId) {
+      return res.status(400).json({ error: 'Invalid workout preset ID.' });
+    }
     const preset = await workoutPresetService.getWorkoutPresetById(
       req.userId,
-      req.params.id
+      presetId
     );
     res.status(200).json(preset);
   } catch (error) {
@@ -264,36 +309,44 @@ router.get('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Internal server error.
  */
-router.put('/:id', authenticate, async (req, res, next) => {
-  try {
-    const parsedBody = workoutPresetUpdateRequestSchema.safeParse(req.body);
-    if (!parsedBody.success) {
-      return sendValidationError(
-        res,
-        'Invalid workout preset payload.',
-        parsedBody.error
+router.put(
+  '/:id',
+  authenticate,
+  enforcePresetWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const parsedBody = workoutPresetUpdateRequestSchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return sendValidationError(
+          res,
+          'Invalid workout preset payload.',
+          parsedBody.error
+        );
+      }
+      const presetId = parseWorkoutPresetId(req.params.id);
+      if (!presetId) {
+        return res.status(400).json({ error: 'Invalid workout preset ID.' });
+      }
+      const updatedPreset = await workoutPresetService.updateWorkoutPreset(
+        req.userId,
+        presetId,
+        parsedBody.data
       );
+      res.status(200).json(updatedPreset);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      if (
+        error instanceof Error &&
+        error.message === 'Workout preset not found or could not be updated.'
+      ) {
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
     }
-    const updatedPreset = await workoutPresetService.updateWorkoutPreset(
-      req.userId,
-      req.params.id,
-      parsedBody.data
-    );
-    res.status(200).json(updatedPreset);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message === 'Workout preset not found or could not be updated.') {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
   }
-});
+);
 /**
  * @swagger
  * /workout-presets/{id}:
@@ -323,25 +376,33 @@ router.put('/:id', authenticate, async (req, res, next) => {
  *       500:
  *         description: Internal server error.
  */
-router.delete('/:id', authenticate, async (req, res, next) => {
-  try {
-    const result = await workoutPresetService.deleteWorkoutPreset(
-      req.userId,
-      req.params.id
-    );
-    res.status(200).json(result);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
+router.delete(
+  '/:id',
+  authenticate,
+  enforcePresetWriteRateLimit,
+  async (req, res, next) => {
+    try {
+      const presetId = parseWorkoutPresetId(req.params.id);
+      if (!presetId) {
+        return res.status(400).json({ error: 'Invalid workout preset ID.' });
+      }
+      const result = await workoutPresetService.deleteWorkoutPreset(
+        req.userId,
+        presetId
+      );
+      res.status(200).json(result);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('Forbidden')) {
+        return res.status(403).json({ error: error.message });
+      }
+      if (
+        error instanceof Error &&
+        error.message === 'Workout preset not found or could not be deleted.'
+      ) {
+        return res.status(404).json({ error: error.message });
+      }
+      next(error);
     }
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message === 'Workout preset not found or could not be deleted.') {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(404).json({ error: error.message });
-    }
-    next(error);
   }
-});
+);
 export default router;

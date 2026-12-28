@@ -1,11 +1,46 @@
 import { getClient } from '../db/poolManager.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 import type {
   CreateInjectionBody,
   UpdateInjectionBody,
 } from '../schemas/medicationSchemas.js';
 
 const INJECTION_COLS = `id, medication_id, user_id, pen_id, injected_at, entry_date,
-  site, dose_mg, notes, source, custom_fields, created_at, updated_at`;
+  site, dose_mg, notes, source, custom_fields, created_at, updated_at, client_id`;
+
+const CLIENT_ID_INDEX = 'idx_injection_entries_user_client_id';
+
+/**
+ * The injection an earlier request with the same client id already created,
+ * with its pen as a create answers it. A replay must not take a second dose
+ * from the pen.
+ */
+async function findInjectionByClientId(
+  userId: string,
+  clientId: string,
+  held?: Awaited<ReturnType<typeof getClient>>
+) {
+  const client = held ?? (await getClient(userId));
+  try {
+    const injection = await client.query(
+      `SELECT ${INJECTION_COLS} FROM injection_entries
+        WHERE user_id = $1 AND client_id = $2`,
+      [userId, clientId]
+    );
+    const row = injection.rows[0];
+    if (!row) return null;
+    const pen = row.pen_id
+      ? await client.query(
+          `SELECT id, doses_total, doses_used, status, reorder_flag
+             FROM medication_pens WHERE id = $1 AND user_id = $2`,
+          [row.pen_id, userId]
+        )
+      : null;
+    return { ...row, pen: pen?.rows[0] ?? null };
+  } finally {
+    if (!held) client.release();
+  }
+}
 
 /**
  * Create an injection entry. When `deduct_pen` is true, the pen's doses_used is incremented
@@ -61,9 +96,9 @@ async function createInjection(userId: string, data: CreateInjectionBody) {
     const injection = await client.query(
       `INSERT INTO injection_entries (
          medication_id, user_id, pen_id, injected_at, entry_date, site, dose_mg, notes,
-         source, custom_fields)
+         source, custom_fields, client_id)
        VALUES ($1,$2,$3, COALESCE($4, NOW()), COALESCE($5, CURRENT_DATE),$6,$7,$8,
-         COALESCE($9,'manual'), COALESCE($10,'{}'::jsonb))
+         COALESCE($9,'manual'), COALESCE($10,'{}'::jsonb), $11)
        RETURNING ${INJECTION_COLS}`,
       [
         data.medication_id,
@@ -76,6 +111,7 @@ async function createInjection(userId: string, data: CreateInjectionBody) {
         data.notes ?? null,
         data.source ?? null,
         data.custom_fields ? JSON.stringify(data.custom_fields) : null,
+        data.client_id ?? null,
       ]
     );
 
@@ -106,6 +142,15 @@ async function createInjection(userId: string, data: CreateInjectionBody) {
     return { ...injection.rows[0], pen };
   } catch (error) {
     await client.query('ROLLBACK');
+    // Two copies of one replayed request raced: the other committed first.
+    if (data.client_id && isUniqueViolationOn(error, CLIENT_ID_INDEX)) {
+      const winner = await findInjectionByClientId(
+        userId,
+        data.client_id,
+        client
+      );
+      if (winner) return winner;
+    }
     throw error;
   } finally {
     client.release();
@@ -256,6 +301,7 @@ async function deleteInjection(userId: string, id: string) {
 
 export { createInjection, listInjections, updateInjection, deleteInjection };
 export default {
+  findInjectionByClientId,
   createInjection,
   listInjections,
   updateInjection,

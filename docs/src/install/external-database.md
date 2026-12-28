@@ -73,6 +73,8 @@ SPARKY_FITNESS_APP_DB_PASSWORD=another_secure_password
 
 > [!NOTE]
 > With Option B, `sparky_admin` still needs database ownership to run migrations (create tables, schemas, functions, indexes). The only privilege that is no longer required is `CREATEROLE`.
+>
+> Without `CREATEDB`, the in-app restore replaces the data in place, after backing it up, instead of loading the backup into a new database beside it. See [Manual Backup and Restore](/administration/manual_backup_restore) for how each way works.
 
 ## 2. PostgreSQL Extensions
 
@@ -126,7 +128,7 @@ SPARKY_FITNESS_DB_HOST=/var/run/postgresql
 SPARKY_FITNESS_DB_PORT=5432
 ```
 
-The driver appends `.s.PGSQL.<port>` to that directory, so `SPARKY_FITNESS_DB_PORT` still matters — it selects the socket filename rather than a TCP port. This works for the application connection pools and for the built-in backup/restore, which shell out to `pg_dump`, `psql`, `dropdb`, and `createdb`.
+The driver appends `.s.PGSQL.<port>` to that directory, so `SPARKY_FITNESS_DB_PORT` still matters — it selects the socket filename rather than a TCP port. This works for the application connection pools and for the built-in backup/restore, which shell out to `pg_dump` and `psql`.
 
 > [!IMPORTANT]
 > `SPARKY_FITNESS_DB_PASSWORD` and `SPARKY_FITNESS_APP_DB_PASSWORD` remain **mandatory** — the server refuses to start without them, even when your `pg_hba.conf` uses `peer` or `trust` for local connections and no password is actually sent. Either set placeholder values, or use `scram-sha-256` on the `local` line and set real passwords.
