@@ -191,7 +191,10 @@ router.post('/complete', async (req, res, next) => {
         entryId: parsed.data.entry_id,
       }
     );
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = visibleTo(
+      await getRunProgram(req.userId, req.authenticatedUserId),
+      req.query
+    );
     res.json({ program });
   } catch (error) {
     next(error);

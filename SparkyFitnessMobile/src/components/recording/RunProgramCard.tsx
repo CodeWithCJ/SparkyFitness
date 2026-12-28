@@ -581,7 +581,7 @@ const RunProgramCard: React.FC<Props> = ({
                       weekOne: outline.firstWeek.join(', '),
                       peak: outline.peakRunMinutes,
                       defaultValue:
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of riding.',
+                        'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
                     })
                   : program.activity === 'walk'
                     ? t('recordActivity.program.outlineWalk', {

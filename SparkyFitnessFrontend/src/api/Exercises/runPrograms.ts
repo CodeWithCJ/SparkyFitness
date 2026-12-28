@@ -20,7 +20,7 @@ export const saveRunProgram = (
 export const completeRunProgramWorkout = (
   body: CompleteRunProgramWorkoutBody
 ): Promise<GetRunProgramResponse> =>
-  apiCall('/v2/run-program/complete', { method: 'POST', body });
+  apiCall('/v2/run-program/complete?rides=1', { method: 'POST', body });
 
 /** The person's own programs, newest first. */
 export const getCustomRunPrograms =

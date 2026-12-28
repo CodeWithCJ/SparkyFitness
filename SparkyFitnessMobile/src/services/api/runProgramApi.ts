@@ -109,7 +109,7 @@ export const markRunProgramWorkoutDone = (
   body: CompleteRunProgramWorkoutBody
 ): Promise<GetRunProgramResponse> =>
   apiFetch<GetRunProgramResponse>({
-    endpoint: '/api/v2/run-program/complete',
+    endpoint: '/api/v2/run-program/complete?rides=1',
     serviceName: SERVICE,
     operation: 'complete run program workout',
     method: 'POST',

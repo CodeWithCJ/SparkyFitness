@@ -118,7 +118,7 @@ const TrainingProgramPicker = ({
                   {program.activity === 'ride'
                     ? t(
                         'trainingPrograms.picker.outlineRide',
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of riding.',
+                        'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
                         {
                           weekOne: outline.firstWeek.join(', '),
                           peak: outline.peakRunMinutes,

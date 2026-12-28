@@ -12276,7 +12276,7 @@
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
       "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
-      "outlineRide": "Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of riding.",
+      "outlineRide": "Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.",
       "workoutRide": "Ride {{number}} · {{total}} min, {{effort}} min of riding"
     },
     "programs": {

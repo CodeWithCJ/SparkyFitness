@@ -37,7 +37,8 @@ const RideCard: React.FC<
   const { preferences } = usePreferences();
   const setWatts = preferences?.cycling_ftp_watts ?? null;
   // An older server has no such setting, and would drop a save without a word.
-  const canSave = !preferences || 'cycling_ftp_watts' in preferences;
+  // Until the preferences have loaded, support is unknown: offer no save.
+  const canSave = !!preferences && 'cycling_ftp_watts' in preferences;
   const { data: powerBests } = usePowerCurve();
   const { latestMeasurements } = useLatestMeasurementsOnOrBefore({
     date: entryDate,
