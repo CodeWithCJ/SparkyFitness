@@ -580,6 +580,28 @@ $$;
 
 
 --
+-- Name: delete_morning_for_removed_sleep_entry(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.delete_morning_for_removed_sleep_entry() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'pg_catalog'
+    AS $$
+BEGIN
+    IF TG_RELID <> 'public.sleep_entries'::regclass
+       OR TG_OP <> 'DELETE'
+       OR current_setting('sparky.explicit_sleep_deletion', true) IS DISTINCT FROM 'on' THEN
+        RETURN OLD;
+    END IF;
+    DELETE FROM public.recovery_v4_morning_snapshots AS morning
+    WHERE morning.user_id = OLD.user_id
+      AND OLD.id = ANY(morning.sleep_entry_ids);
+    RETURN OLD;
+END;
+$$;
+
+
+--
 -- Name: eligible_openfoodfacts_foods(uuid[], uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6112,6 +6134,24 @@ CREATE TABLE public.recipe_imports (
 
 
 --
+-- Name: recovery_v4_morning_snapshots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.recovery_v4_morning_snapshots (
+    user_id uuid NOT NULL,
+    wake_date date NOT NULL,
+    snapshot jsonb NOT NULL,
+    finalized_at timestamp with time zone DEFAULT now() NOT NULL,
+    sleep_entry_ids uuid[] DEFAULT ARRAY[]::uuid[] NOT NULL,
+    CONSTRAINT recovery_v4_morning_snapshot_valid CHECK ((
+CASE
+    WHEN (jsonb_typeof((snapshot -> 'score'::text)) = 'number'::text) THEN ((jsonb_typeof(snapshot) = 'object'::text) AND ((snapshot ->> 'date'::text) = to_char((wake_date)::timestamp with time zone, 'YYYY-MM-DD'::text)) AND ((snapshot ->> 'status'::text) = 'ok'::text) AND ((((snapshot ->> 'score'::text))::numeric >= (0)::numeric) AND (((snapshot ->> 'score'::text))::numeric <= (100)::numeric)) AND (NOT (snapshot ? 'appleHealthNight'::text)))
+    ELSE false
+END IS TRUE))
+);
+
+
+--
 -- Name: routes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9949,6 +9989,14 @@ ALTER TABLE ONLY public.recipe_imports
 
 
 --
+-- Name: recovery_v4_morning_snapshots recovery_v4_morning_snapshots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.recovery_v4_morning_snapshots
+    ADD CONSTRAINT recovery_v4_morning_snapshots_pkey PRIMARY KEY (user_id, wake_date);
+
+
+--
 -- Name: routes routes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12663,6 +12711,13 @@ CREATE TRIGGER cleanup_openfoodfacts_queue_on_preference_delete AFTER DELETE ON 
 
 
 --
+-- Name: sleep_entries delete_morning_for_removed_sleep_entry; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER delete_morning_for_removed_sleep_entry AFTER DELETE ON public.sleep_entries FOR EACH ROW WHEN ((current_setting('sparky.explicit_sleep_deletion'::text, true) = 'on'::text)) EXECUTE FUNCTION public.delete_morning_for_removed_sleep_entry();
+
+
+--
 -- Name: user ensure_first_user_is_admin; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -15194,6 +15249,14 @@ ALTER TABLE ONLY public.recipe_imports
 
 ALTER TABLE ONLY public.recipe_imports
     ADD CONSTRAINT recipe_imports_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: recovery_v4_morning_snapshots recovery_v4_morning_snapshots_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.recovery_v4_morning_snapshots
+    ADD CONSTRAINT recovery_v4_morning_snapshots_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17773,6 +17836,20 @@ ALTER TABLE public.openfoodfacts_sync_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.oral_care_sessions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: recovery_v4_morning_snapshots owner_delete_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_delete_policy ON public.recovery_v4_morning_snapshots FOR DELETE USING (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
+-- Name: recovery_v4_morning_snapshots owner_insert_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_insert_policy ON public.recovery_v4_morning_snapshots FOR INSERT WITH CHECK (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
 -- Name: action_tags owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -18157,6 +18234,13 @@ CREATE POLICY owner_policy ON public.workout_plan_template_assignments USING ((E
 
 
 --
+-- Name: recovery_v4_morning_snapshots owner_select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_select_policy ON public.recovery_v4_morning_snapshots FOR SELECT USING (((user_id = public.authenticated_user_id()) AND (user_id = public.current_user_id())));
+
+
+--
 -- Name: passkey_registration_tickets; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -18221,6 +18305,12 @@ ALTER TABLE public.recipe_food_mappings ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.recipe_imports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: recovery_v4_morning_snapshots; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.recovery_v4_morning_snapshots ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: routes; Type: ROW SECURITY; Schema: public; Owner: -
@@ -19576,6 +19666,14 @@ GRANT ALL ON FUNCTION public.create_user_preferences() TO sparky_app;
 --
 
 GRANT ALL ON FUNCTION public.current_user_id() TO sparky_app;
+
+
+--
+-- Name: FUNCTION delete_morning_for_removed_sleep_entry(); Type: ACL; Schema: public; Owner: -
+--
+
+REVOKE ALL ON FUNCTION public.delete_morning_for_removed_sleep_entry() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.delete_morning_for_removed_sleep_entry() TO sparky_app;
 
 
 --
@@ -20990,6 +21088,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recipe_food_mappings TO sparky
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recipe_imports TO sparky_app;
+
+
+--
+-- Name: TABLE recovery_v4_morning_snapshots; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.recovery_v4_morning_snapshots TO sparky_app;
 
 
 --
