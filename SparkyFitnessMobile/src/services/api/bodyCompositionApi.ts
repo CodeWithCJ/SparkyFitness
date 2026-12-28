@@ -4,6 +4,7 @@ import type {
   ImportBodyCompositionResponse,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
+import type { ServerConfig } from '../storage';
 import { AI_TIMEOUT_MS } from '../../utils/concurrency';
 
 const SERVICE = 'Body composition API';
@@ -29,7 +30,8 @@ export const scanBodyComposition = (
 
 /** Saves the reviewed values, all or none. POST /api/v2/body-composition/import */
 export const importBodyComposition = (
-  body: ImportBodyCompositionBody
+  body: ImportBodyCompositionBody,
+  serverConfig: ServerConfig
 ): Promise<ImportBodyCompositionResponse> =>
   apiFetch<ImportBodyCompositionResponse>({
     endpoint: '/api/v2/body-composition/import',
@@ -37,4 +39,5 @@ export const importBodyComposition = (
     operation: 'import result sheet',
     method: 'POST',
     body,
+    serverConfig,
   });

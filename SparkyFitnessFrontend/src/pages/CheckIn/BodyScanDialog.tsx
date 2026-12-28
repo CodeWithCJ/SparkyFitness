@@ -15,6 +15,7 @@ import {
   type BodyScanMassUnit,
   type BodyScanRow,
   type CustomCategoriesResponse,
+  type EnergyUnit,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -58,6 +59,7 @@ interface Review {
   response: BodyCompositionScanResponse;
   /** The picture to compare with: the photo, or a scanned PDF's first page. */
   preview: string | null;
+  energyUnit: EnergyUnit;
 }
 
 const BodyScanDialog = ({
@@ -66,7 +68,8 @@ const BodyScanDialog = ({
   selectedDate,
 }: BodyScanDialogProps) => {
   const { t, i18n } = useTranslation();
-  const { timezone, weightUnit, energyUnit, formatDate } = usePreferences();
+  const preferences = usePreferences();
+  const { timezone, weightUnit, formatDate } = preferences;
   const scan = useScanBodyComposition();
   const save = useImportBodyComposition();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -77,12 +80,17 @@ const BodyScanDialog = ({
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
+    const picks = selection;
     return () => {
       mounted.current = false;
+      // A file still being read is never sent once the dialog is gone.
+      picks.current += 1;
     };
   }, []);
 
   const [review, setReview] = useState<Review | null>(null);
+  // What BMR was typed in, so a preference change cannot reread the number.
+  const energyUnit = review?.energyUnit ?? preferences.energyUnit;
   const [fileError, setFileError] = useState<string | null>(null);
   const [date, setDate] = useState(selectedDate);
   const [dateConfirmed, setDateConfirmed] = useState(true);
@@ -186,6 +194,7 @@ const BodyScanDialog = ({
       const page = response.page_image;
       setReview({
         response,
+        energyUnit: preferences.energyUnit,
         preview: isPhoto
           ? `data:${mimeType};base64,${document}`
           : page

@@ -5,6 +5,7 @@ import {
   scanBodyComposition,
 } from '../services/api/bodyCompositionApi';
 import { ApiError } from '../services/api/errors';
+import type { ServerConfig } from '../services/storage';
 import { addLog } from '../services/LogService';
 import {
   customCategoriesQueryKey,
@@ -36,8 +37,13 @@ export function useScanBodyComposition() {
 export function useImportBodyComposition() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: ImportBodyCompositionBody) =>
-      importBodyComposition(body),
+    mutationFn: ({
+      body,
+      serverConfig,
+    }: {
+      body: ImportBodyCompositionBody;
+      serverConfig: ServerConfig;
+    }) => importBodyComposition(body, serverConfig),
     // A request with no answer may still have been saved, so refetch either way.
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: customCategoriesQueryKey });

@@ -50,6 +50,13 @@ jest.mock('../../src/services/nativeTabBarPreference', () => ({
   useNativeIOSHeadersActive: () => mockNativeHeader,
   useNativeIOSTabsActive: () => mockNativeHeader,
 }));
+jest.mock('../../src/hooks/serverOnScreen', () => ({
+  serverOnScreen: () => ({ id: 'server-a' }),
+}));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => ({}),
+}));
 jest.mock('../../src/offline/wellnessQueue', () => ({
   CHECK_IN_UPSERT: 'check_in',
   CUSTOM_MEASUREMENT_SET: 'custom',
@@ -124,8 +131,11 @@ describe('BodyCompositionScanScreen', () => {
     fireEvent.press(screen.getByText('Save 1 measurement'));
     await waitFor(() =>
       expect(mockSave).toHaveBeenCalledWith({
-        entry_date: '2025-05-02',
-        items: [{ field: 'weight', value: 80, replace: false }],
+        body: {
+          entry_date: '2025-05-02',
+          items: [{ field: 'weight', value: 80, replace: false }],
+        },
+        serverConfig: { id: 'server-a' },
       })
     );
     expect(mockNavigation.goBack).toHaveBeenCalled();

@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import Toast from 'react-native-toast-message';
 import {
   bodyFatFromMasses,
@@ -24,6 +25,7 @@ import {
   type BodyScanField,
   type BodyScanMassUnit,
   type BodyScanRow,
+  type EnergyUnit,
 } from '@workspace/shared';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -51,6 +53,7 @@ import {
   pickLabReportPdf,
   type PickedLabReport,
 } from '../services/labReportPicker';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import { subscribeAccountChanged } from '../offline/events';
 import { drainOutbox } from '../offline/syncEngine';
 import {
@@ -74,6 +77,8 @@ interface Review {
   /** False until the person picks a reading of an ambiguous date. */
   dateConfirmed: boolean;
   massUnit: BodyScanMassUnit;
+  /** What BMR was typed in, so a preference change cannot reread the number. */
+  energyUnit: EnergyUnit;
 }
 
 const ButtonLabel: React.FC<{
@@ -96,7 +101,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const scan = useScanBodyComposition();
   const save = useImportBodyComposition();
-  const energyUnit = normalizeEnergyUnit(preferences?.energy_unit);
+  const queryClient = useQueryClient();
   // Set while a save runs, and cleared screens must not be popped twice.
   const saving = useRef(false);
   const mounted = useRef(true);
@@ -128,6 +133,8 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
   >({});
   const [zoomed, setZoomed] = useState(false);
 
+  const energyUnit =
+    review?.energyUnit ?? normalizeEnergyUnit(preferences?.energy_unit);
   const date = review?.date ?? route.params.date;
   const day = useMeasurements({ date });
   const custom = useCustomMeasurementsByDate(date);
@@ -325,6 +332,8 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
       case 'ok':
         break;
     }
+    // The screen may have closed while the picker was open.
+    if (!mounted.current) return;
     setPickMessage(null);
     try {
       const response = await scan.mutateAsync({
@@ -342,6 +351,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
             : null,
         date: found ?? route.params.date,
         dateConfirmed: response.scan.alternative_date === null,
+        energyUnit: normalizeEnergyUnit(preferences?.energy_unit),
         massUnit:
           response.scan.mass_unit ??
           ((preferences?.default_weight_unit ?? 'kg') === 'kg' ? 'kg' : 'lb'),
@@ -376,6 +386,17 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
     );
 
   const saveReview = async (current: Review) => {
+    // Taken before any wait, so an account switch cannot redirect the save.
+    const serverConfig = serverOnScreen(queryClient);
+    if (!serverConfig) {
+      Toast.show({
+        type: 'error',
+        text1: t('measurements.bodyScan.saveFailed', {
+          defaultValue: 'Could not save these measurements.',
+        }),
+      });
+      return;
+    }
     if (await hasWaitingUpload(current.date)) {
       await drainOutbox('manual');
       if (await hasWaitingUpload(current.date)) {
@@ -391,9 +412,10 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
     }
     let kept = 0;
     try {
-      const result = await save.mutateAsync(
-        bodyScanImportBody(chosen, current.date)
-      );
+      const result = await save.mutateAsync({
+        body: bodyScanImportBody(chosen, current.date),
+        serverConfig,
+      });
       kept = result.kept.length;
     } catch {
       Toast.show({
