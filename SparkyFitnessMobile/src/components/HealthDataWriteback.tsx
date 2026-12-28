@@ -117,11 +117,16 @@ const HealthDataWriteback: React.FC<HealthDataWritebackProps> = ({
         })}
       </Text>
       <Text className="text-sm text-text-muted mb-3">
-        {t('healthSync.writeSummary', {
-          defaultValue:
-            'Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
-          store: storeName,
-        })}
+        {Platform.OS === 'android'
+          ? t('healthSync.writeSummaryAndroid', {
+              defaultValue:
+                'Sends data you log in SparkyFitness to Health Connect. Some duplicate checks need the app to be open unless you allow background reads. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
+            })
+          : t('healthSync.writeSummary', {
+              defaultValue:
+                'Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.',
+              store: storeName,
+            })}
       </Text>
       {WRITEBACK_CATEGORY_ORDER.map((category) => {
         const metricsInCategory = grouped[category];

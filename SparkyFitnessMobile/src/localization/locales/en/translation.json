@@ -1463,6 +1463,9 @@
     "batteryNote": "Enabling many health metrics may increase battery usage. Each enabled metric allows the app to wake in the background when new data is available.",
     "serverUpdateRequired": "Update your server",
     "writeTitle": "Write to {{store}}",
+    "writeSummaryAndroid": "Sends data you log in SparkyFitness to Health Connect. Some duplicate checks need the app to be open unless you allow background reads. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.",
+    "writeOnlyTitle": "Duplicate entries are possible",
+    "writeOnlyMessage": "SparkyFitness can write {{metric}} to Health Connect. Allow read access too so it can check for entries from other apps.",
     "writeSummary": "Syncs your entries to {{store}}. To avoid duplicates, SparkyFitness skips a metric for dates already exported by an older version when the account is unknown.",
     "removeFrom": "Remove from {{store}}",
     "allTime": "All time",
@@ -1689,6 +1692,7 @@
       "partial": "Partially removed",
       "partialMessage": "Some records couldn't be deleted from {{store}}.",
       "errorMessage": "Could not remove data from {{store}}.",
+      "rangeNotice": "Removing records does not disable synchronization. Records may be exported again during a future sync.",
       "confirmTitle": "Remove records from {{store}}",
       "confirmMessage": "Delete every nutrition and hydration record SparkyFitness wrote to {{store}}, and turn writeback off? Your SparkyFitness diary and records from other apps are not affected.",
       "confirmMessageAll": "Turn off writeback and remove the {{store}} records tracked for this account on this device? Older records without account information will stay."
@@ -14556,7 +14560,6 @@
       "nothingNew": "Nothing new was saved. Those immunizations were already recorded.",
       "pickFailed": "Could not open that file.",
       "reading": "Reading your record...",
-      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start off.",
       "saveCount_one": "Save {{count}} immunization",
       "saveCount_other": "Save {{count}} immunizations",
       "saveFailed": "Could not confirm the records were saved. Check your immunizations list before trying again.",
@@ -14564,8 +14567,19 @@
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",
       "takePhoto": "Take a photo",
-      "tooLarge": "That PDF is too large to read (limit 14 MB)."
-    }
+      "tooLarge": "That PDF is too large to read (limit 14 MB).",
+      "editHint": "Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start off.",
+      "nameFor": "Vaccine name for {{name}}",
+      "dateFor": "Date given for {{name}}",
+      "reason": {
+        "noDate": "No date could be read.",
+        "hardToRead": "Hard to read. Check the name and date.",
+        "outOfOrder": "This date is out of order with the entries around it."
+      },
+      "textOnly": "Only the text of this PDF could be read. Vaccines shown in its images may be missing."
+    },
+    "nameRequired": "Enter the vaccine name.",
+    "dateRequired": "Enter the date it was given."
   },
   "garminPush": {
     "alreadySent": "This program is already on your Garmin calendar.",

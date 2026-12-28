@@ -1,14 +1,14 @@
 import { writebackAccount } from '../../src/services/shared/writebackAccount';
 import { WRITEBACK_METRICS } from '../../src/WritebackMetrics';
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import HealthDataWriteback from '../../src/components/HealthDataWriteback';
-import DateRangeSheet from '../../src/components/DateRangeSheet';
 import { notifyAccountChanged } from '../../src/offline/events';
 import { removeWrittenData } from '../../src/services/writeback';
 import SyncScreen from '../../src/screens/SyncScreen';
+import DateRangeSheet from '../../src/components/DateRangeSheet';
 import { HEALTH_METRICS } from '../../src/HealthMetrics';
 import { healthMetricPermissions } from '../../src/utils/healthPermissionGrants';
 import { initializeI18n } from '../../src/localization/i18n';
@@ -186,6 +186,14 @@ describe('SyncScreen Enable All Health Metrics', () => {
 
   afterEach(() => {
     alertSpy.mockRestore();
+  });
+
+  test('warns that date-range removal leaves sync enabled', () => {
+    const sheet = screen.UNSAFE_getByType(DateRangeSheet);
+    expect(sheet.props.description).toContain(
+      'does not disable synchronization'
+    );
+    expect(sheet.props.description).toContain('may be exported again');
   });
 
   test('keeps the metrics whose permissions were granted and warns on a partial grant', async () => {
@@ -424,13 +432,76 @@ describe('SyncScreen Enable All with a declined write-back permission', () => {
     expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
   });
 
-  test('an unavailable profile cannot trigger a partial refresh or Enable All request', async () => {
+  test('changing profiles during a device preference save does not report a denied read', async () => {
+    let active = true;
+    jest.mocked(writebackAccount).mockResolvedValueOnce({
+      key: (k) => 'A:' + k,
+      current: () => active,
+      check: () => {
+        if (!active) throw new Error('Writeback account changed');
+      },
+    });
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    let finish!: () => void;
+    mockSavePreference.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    mockLoadAllEnabled.mockImplementationOnce(async (owner) => {
+      owner?.check();
+      return [];
+    });
+    mockRequestGranted.mockResolvedValue(allPermissions());
+    await act(async () => {
+      fireEvent(metricSwitch('Steps'), 'valueChange', true);
+    });
+    active = false;
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === 'syncStepsEnabled'
+    );
+    await act(async () => {
+      notifyAccountChanged();
+      finish();
+    });
+    expect(mockRequestGranted).toHaveBeenCalledWith(
+      expect.arrayContaining([{ accessType: 'read', recordType: 'Steps' }]),
+      expect.anything()
+    );
+    expect(mockSavePreference).not.toHaveBeenCalledWith(
+      'syncStepsEnabled',
+      false
+    );
+    expect(switchValue(metricSwitch('Steps'))).toBe(true);
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  test('an incomplete local inventory cannot trigger automatic repair', async () => {
     jest.mocked(refreshEnabledMetricPermissions).mockClear();
-    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    mockLoadPreference.mockRejectedValueOnce(new Error('storage unavailable'));
     await act(async () => {
       notifyAccountChanged();
     });
     expect(refreshEnabledMetricPermissions).not.toHaveBeenCalled();
+    expect(metricSwitch('Steps')).toBeDisabled();
+  });
+
+  test('an unavailable profile allows local repair, but a failed inventory blocks Enable All', async () => {
+    jest.mocked(refreshEnabledMetricPermissions).mockClear();
+    mockLoadPreference.mockImplementation(
+      async (key: string) => key === 'syncWeightEnabled'
+    );
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(refreshEnabledMetricPermissions).toHaveBeenCalledWith(
+      expect.objectContaining({ isWeightSyncEnabled: true }),
+      null
+    );
     mockLoadAllEnabled.mockRejectedValueOnce(new Error('offline'));
     await pressEnableAll();
     expect(mockRequestGranted).not.toHaveBeenCalled();
@@ -490,6 +561,47 @@ describe('SyncScreen optional workout enrichment permissions', () => {
   afterEach(() => {
     alertSpy.mockRestore();
   });
+
+  test.each([false, true])(
+    'warns only for write-only Weight access on Android (read granted: %s)',
+    async (read) => {
+      const os = Platform.OS;
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: 'android',
+      });
+      try {
+        render(
+          <SyncScreen {...({ navigation, route: { params: {} } } as never)} />
+        );
+        await act(async () => {});
+        const permissions = [{ recordType: 'Weight', accessType: 'write' }];
+        if (read)
+          permissions.push({ recordType: 'Weight', accessType: 'read' });
+        mockRequestGranted.mockResolvedValue(permissions);
+        const toggle = screen.getByLabelText('Write Weight to Health Connect');
+        await act(async () => fireEvent(toggle, 'valueChange', true));
+        expect(savedPreference('writebackWeightEnabled')).toBe(true);
+        expect(mockSavePreference).not.toHaveBeenCalledWith(
+          'writebackWeightEnabled',
+          false
+        );
+        if (read) expect(alertSpy).not.toHaveBeenCalled();
+        else
+          expect(alertSpy).toHaveBeenCalledWith(
+            'Duplicate entries are possible',
+            expect.stringContaining(
+              'SparkyFitness can write Weight to Health Connect.'
+            )
+          );
+      } finally {
+        Object.defineProperty(Platform, 'OS', {
+          configurable: true,
+          value: os,
+        });
+      }
+    }
+  );
 
   test('enables Exercise Session individually when core permissions are granted and optional enrichment permissions are declined', async () => {
     render(

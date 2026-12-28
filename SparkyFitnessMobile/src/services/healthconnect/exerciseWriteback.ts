@@ -1,6 +1,7 @@
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
   deleteRecordsByUuids,
   readRecords,
@@ -335,7 +336,9 @@ export const writeExerciseForDate = async (
     }
     const { keep, skipped } = withoutOverlaps(
       planned,
-      await otherSessionsAround(planned)
+      await readForDuplicateCheck('ExerciseSession', () =>
+        otherSessionsAround(planned)
+      )
     );
     for (const { write, source } of skipped) {
       addLog(

@@ -294,7 +294,9 @@ describe('writeExerciseForDate', () => {
 
   it('writes nothing when Apple Health workouts cannot be read', async () => {
     mockQuery.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(account, DAY, [walk()], 1, context);
+    await expect(
+      writeExerciseForDate(account, DAY, [walk()], 1, context)
+    ).rejects.toThrow('locked');
     expect(mockSave).not.toHaveBeenCalled();
     expect(store[`writebackExerciseSig:${DAY}`]).toBeUndefined();
   });
@@ -302,7 +304,9 @@ describe('writeExerciseForDate', () => {
   it('keeps a key whose delete failed so the next run retries it', async () => {
     await writeExerciseForDate(account, DAY, [walk()], 1, context);
     mockDelete.mockRejectedValue(new Error('nope'));
-    await writeExerciseForDate(account, DAY, [], 2, context);
+    await expect(
+      writeExerciseForDate(account, DAY, [], 2, context)
+    ).rejects.toThrow('remove previous workouts');
     expect(store[`writebackExerciseKeys:${DAY}`]).toEqual([
       `sparky-exercise-individual-e1@${DAY}`,
     ]);
@@ -345,20 +349,18 @@ describe('writeExerciseForDate', () => {
     await writeExerciseForDate(account, DAY, [walk()], 1, context);
     expect(store[`writebackExerciseSig:${DAY}`]).toEqual(expect.any(String));
     mockSave.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(
-      account,
-      DAY,
-      [walk({ distance: 3 })],
-      2,
-      context
-    );
+    await expect(
+      writeExerciseForDate(account, DAY, [walk({ distance: 3 })], 2, context)
+    ).rejects.toThrow('save all workouts');
     expect(mockDelete).toHaveBeenCalled();
     expect(store[`writebackExerciseSig:${DAY}`]).toBeNull();
   });
 
   it('marks own writes for filtering before the save is attempted', async () => {
     mockSave.mockRejectedValue(new Error('locked'));
-    await writeExerciseForDate(account, DAY, [walk()], 1, context);
+    await expect(
+      writeExerciseForDate(account, DAY, [walk()], 1, context)
+    ).rejects.toThrow('save all workouts');
     expect(store.writebackExerciseFilterOwn).toBe(true);
   });
 });

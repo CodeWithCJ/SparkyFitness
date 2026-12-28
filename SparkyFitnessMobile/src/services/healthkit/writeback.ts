@@ -362,7 +362,8 @@ const writeNutritionForDate = async (
       account.key(nutritionUuidsKey(date))
     )) ?? {};
   await saveHealthPreference(account.key(nutritionSigKey(date)), '');
-  if (Object.keys(await deleteTrackedByType(account, previous)).length) return;
+  if (Object.keys(await deleteTrackedByType(account, previous)).length)
+    throw new Error('Could not remove previous nutrition samples');
   const marker = account.key(`nutrition-${date}-${version}`);
   if (descriptors.length) {
     // A correlation and its child samples can require independent deletes.
@@ -457,20 +458,10 @@ const writeHydrationForDate = async (
 ): Promise<void> => {
   if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, hydrationUuidsKey(date)))
     return;
-  let descriptors: WaterSampleDescriptor[];
-  let deferred: boolean;
-  try {
-    ({ descriptors, deferred } = await buildHydrationDescriptors(
-      date,
-      summary
-    ));
-  } catch (error) {
-    addLog(
-      `[Writeback] Failed to load water log for ${date}: ${message(error)}`,
-      'ERROR'
-    );
-    return;
-  }
+  const { descriptors, deferred } = await buildHydrationDescriptors(
+    date,
+    summary
+  );
 
   // Bail before the signature check: storing a signature here would make
   // every later pre-noon run report "unchanged" no matter how much the food
@@ -558,16 +549,7 @@ const writeToothbrushingForDate = async (
     )
   )
     return;
-  let descriptors: BrushDescriptor[];
-  try {
-    descriptors = await buildBrushDescriptors(date);
-  } catch (error) {
-    addLog(
-      `[Writeback] Failed to load brushes for ${date}: ${message(error)}`,
-      'ERROR'
-    );
-    return;
-  }
+  const descriptors = await buildBrushDescriptors(date);
 
   const signature = brushSignature(descriptors);
   if (
@@ -629,15 +611,8 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
     return ok;
   });
 
-/**
- * Run the writeback phase for the given calendar dates. Gated per-metric on the opt-in
- * preference AND a granted write permission. Each metric/date is isolated so one
- * failure doesn't abort the rest. HealthKit has no write quota, so this returns
- * `true` once every date has been attempted, or `false` when the check-in read for
- * body measurements failed (the caller then holds the cursor so those dates retry);
- * other per-date failures are logged and reconciled by the cursor's 1-day overlap. A metric the user hasn't granted is skipped
- * without holding the cursor.
- */
+// Keep trying independent metrics and days after a failure. Only a complete
+// phase can advance the account's cursor past dates outside the overlap.
 const runWritebackPhase = async (
   account: WritebackAccount,
   dates: string[]
@@ -684,14 +659,14 @@ const runWritebackPhase = async (
     }
   }
   let checkIns: Map<string, CheckInMeasurementRange> | null = null;
-  let bodyReadFailed = false;
+  let failed = false;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
       checkIns = checkInRowsByDate(
         await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
       );
     } catch (error) {
-      bodyReadFailed = true;
+      failed = true;
       addLog(
         `[Writeback] Failed to load check-ins: ${message(error)}`,
         'ERROR'
@@ -710,6 +685,7 @@ const runWritebackPhase = async (
       try {
         await writeToothbrushingForDate(account, date, version);
       } catch (error) {
+        failed = true;
         addLog(
           `[Writeback] Failed Toothbrushing for ${date}: ${message(error)}`,
           'ERROR'
@@ -725,6 +701,7 @@ const runWritebackPhase = async (
           version
         );
       } catch (error) {
+        failed = true;
         addLog(
           `[Writeback] Failed ${vo2Metric.defaultLabel} for ${date}: ${message(error)}`,
           'ERROR'
@@ -743,6 +720,7 @@ const runWritebackPhase = async (
             version
           );
         } catch (error) {
+          failed = true;
           addLog(
             `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
             'ERROR'
@@ -761,6 +739,7 @@ const runWritebackPhase = async (
     try {
       summary = await fetchDailySummary(date); // once per date, shared by both metrics
     } catch (error) {
+      failed = true;
       addLog(
         `[Writeback] Failed to load summary for ${date}: ${message(error)}`,
         'ERROR'
@@ -788,6 +767,7 @@ const runWritebackPhase = async (
           await writeHydrationForDate(account, date, summary, version);
         }
       } catch (error) {
+        failed = true;
         addLog(
           `[Writeback] Failed ${metric.defaultLabel} for ${date}: ${message(error)}`,
           'ERROR'
@@ -797,7 +777,7 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  return !bodyReadFailed;
+  return !failed;
 };
 
 export const writebackPhase = (dates: string[]) =>

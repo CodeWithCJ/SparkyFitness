@@ -458,7 +458,7 @@ describe('writebackPhase', () => {
 });
 
 describe('runWriteback (cursor)', () => {
-  const { saveLastWritebackTime } = jest.requireMock(
+  const { loadLastWritebackTime, saveLastWritebackTime } = jest.requireMock(
     '../../../src/services/storage'
   );
   const mockSaveCursor = saveLastWritebackTime as jest.Mock;
@@ -467,6 +467,52 @@ describe('runWriteback (cursor)', () => {
     prefs({ writebackNutritionEnabled: true });
     await runWriteback();
     expect(mockSaveCursor).toHaveBeenCalled();
+  });
+
+  it('does not advance the cursor when a native body replacement fails', async () => {
+    prefs({ writebackWeightEnabled: true });
+    mockAuthStatus.mockReturnValue(SHARING_AUTHORIZED);
+    (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(
+      async (start: string) => [{ entry_date: start, weight: 80 }]
+    );
+    mockSaveQuantity.mockResolvedValueOnce(undefined);
+    await runWriteback();
+    expect(mockSaveQuantity).toHaveBeenCalled();
+    expect(mockSaveCursor).not.toHaveBeenCalled();
+  });
+
+  it('retries an older day after tracking fails without repeating successful writes', async () => {
+    // A June 5 cursor would exclude June 1 from the next rolling window.
+    prefs({ writebackHydrationEnabled: true });
+    mockWaterLog.mockResolvedValue([manualLogEntry()]);
+    const save = mockSavePref.getMockImplementation()!;
+    let fail = true;
+    mockSavePref.mockImplementation(async (key: string, value: unknown) => {
+      if (fail && key === 'writebackHydrationSig:2026-06-01') {
+        fail = false;
+        throw new Error('disk full');
+      }
+      await save(key, value);
+    });
+    jest.useFakeTimers({ now: new Date(2026, 5, 5, 14) });
+    try {
+      const last = new Date(2026, 5, 1, 14).toISOString();
+      loadLastWritebackTime
+        .mockResolvedValueOnce(last)
+        .mockResolvedValueOnce(last);
+      await runWriteback();
+      expect(mockSaveCursor).not.toHaveBeenCalled();
+      expect(mockSaveQuantity).toHaveBeenCalled();
+      expect(store['writebackHydrationSig:2026-06-01']).toBeFalsy();
+      expect(store['writebackHydrationSig:2026-06-02']).toBeTruthy();
+      mockSaveQuantity.mockClear();
+      await runWriteback();
+      expect(mockSaveQuantity).toHaveBeenCalledTimes(1);
+      expect(store['writebackHydrationSig:2026-06-01']).toBeTruthy();
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('holds the cursor when the body check-in read fails, so those dates retry', async () => {

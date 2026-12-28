@@ -2237,7 +2237,11 @@
       "deleteRule": "Usuń regułę dostępu",
       "canManageSymptoms": "Może zarządzać objawami",
       "canManageSymptomsHelp": "Umożliwia pełnomocnikowi rejestrowanie i edycję objawów, epizodów, wyzwalaczy, terapii i zdjęć w Twoim imieniu. Objawy cyklu miesiączkowego i ciąży nigdy nie są udostępniane. Wpisy dziennika są zablokowane.",
-      "managesSymptoms": "Zarządza objawami"
+      "managesSymptoms": "Zarządza objawami",
+      "statusAccepted": "Czeka na Ciebie",
+      "acceptHint": "Dostęp zaczyna się dopiero po zaakceptowaniu. Zobaczą prośbę po zalogowaniu.",
+      "coachPreset": "Ustawienie trenera: tylko raporty, 3 miesiące",
+      "confirm": "Potwierdź {{email}}"
     },
     "customCategories": {
       "title": "Własne kategorie",
@@ -2306,7 +2310,8 @@
         "oura": "Oura Developer Portal",
         "googlehealth": "Google Cloud Console",
         "polar": "Polar AccessLink Admin",
-        "huawei": "Konsola HUAWEI Developers"
+        "huawei": "Konsola HUAWEI Developers",
+        "dexcom": "Dexcom Developer Portal"
       }
     },
     "aiService": {
@@ -2993,7 +2998,8 @@
       "adaptivePlausibilityBandHint": "💡 W trybie adaptacyjnym ustawia to bazę wzorcową oraz pasmo wiarygodności ±{{band}} {{unit}} dla każdego kompletnego oszacowania. Wyświetlane oszacowanie zmienia się stopniowo i wraca w stronę bazy wzorcowej, gdy dane się starzeją, więc zaniżony poziom aktywności może je utrzymywać w dół.",
       "dynamicGoalAdaptiveMethod": "<span>Cel dynamiczny:</span> Przy metodzie obliczania adaptacyjnej Twój cel jest wyuczony z Twoich dzienników żywności i trendu masy ciała, więc już obejmuje Twoją zwykłą aktywność, a „Pozostało” to cel minus zjedzone. Włącz poniżej <span>Licz kalorie aktywności osobno</span>, aby dodawać kroki i treningi każdego dnia do bazy, która ich nie obejmuje.",
       "adaptiveFallbackActivityLevel": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu, a Twoje treningi nie są do niej doliczane. Wybierz poziom, który obejmuje Twoje treningi.",
-      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno."
+      "adaptiveFallbackActivitySeparated": "Dopóki Adaptacyjny nie zbierze {{days}} dni dzienników żywności, Twoja baza to BMR × ten poziom, przed zastosowaniem Trybu celu. Opisz swoją aktywność poza krokami i treningami, które są liczone osobno.",
+      "safetyFloorChild": "Konta dzieci zawsze zachowują standardowe bezpieczne minimum."
     },
     "mfa": {
       "confirmPassword": "Potwierdź hasło, aby kontynuować",
@@ -3013,7 +3019,8 @@
       "verificationCode": "Kod weryfikacyjny",
       "verify": "Zweryfikuj i włącz",
       "passwordSsoHint": "Pozostaw puste, jeśli logujesz się przez SSO.",
-      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail."
+      "emailUnavailable": "Kody e-mail są niedostępne: ten serwer nie może wysyłać wiadomości. Jego administrator musi ustawić host, użytkownika i hasło poczty e-mail.",
+      "recoveryCodesMoved": "Utwórz kody odzyskiwania w sekcji Zabezpieczenia konta, aby nadal móc się zalogować, jeśli zgubisz aplikację uwierzytelniającą."
     },
     "passkey": {
       "add": "Dodaj klucz dostępu",
@@ -3323,7 +3330,10 @@
       "theCanadianNutrientFileCNF3": "Kanadyjski plik wartości odżywczych (Canadian Nutrient File, CNF) zawiera informacje opublikowane przez Health Canada na licencji <site>Open Government Licence – Canada</site>. Jest darmowy, publiczny i nie wymaga danych uwierzytelniających. Obsługiwane języki to <strong>angielski (en)</strong> i <strong2>francuski (fr)</strong2>.",
       "forMoreDetailsSeeThe3": "Więcej szczegółów znajdziesz na oficjalnym portalu <site>Kanadyjski plik wartości odżywczych (Health Canada)</site>.",
       "theFreeExerciseDBProvider3": "Dostawca Free Exercise DB jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane ćwiczeń bezpośrednio z repozytorium społeczności pod adresem <site>yuhonas/free-exercise-db na GitHub</site>.",
-      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>."
+      "theWgerProviderIsPublic3": "Dostawca wger jest publiczny, darmowy i nie wymaga danych uwierzytelniających. Pobiera dane treningów i ćwiczeń bezpośrednio z oficjalnej <site>strony projektu wger</site>.",
+      "enterDexcomClientID": "Wprowadź Client ID Dexcom",
+      "enterDexcomClientSecret": "Wprowadź Client Secret Dexcom",
+      "dexcomIntegrationUsesOAuth2You2": "Integracja Dexcom używa OAuth2. Po dodaniu dostawcy zostaniesz przekierowany do Dexcom, aby autoryzować dostęp.<br/>W swoim <link>portalu deweloperskim Dexcom</link> musisz ustawić adres URL wywołania zwrotnego na:"
     },
     "externalProviderList": {
       "dragToReorderProvider": "Przeciągnij, aby zmienić kolejność dostawców",
@@ -3727,6 +3737,12 @@
       "seasonal": {
         "title": "Efekty sezonowe",
         "description": "Śnieg w okresie Bożego Narodzenia, fajerwerki w okolicach Nowego Roku i Twoje Podsumowanie roku w Dzienniku."
+      },
+      "recipeBook": {
+        "label": "Książka przepisów",
+        "discardChanges": "Odrzuć zmiany w przepisie",
+        "paused": "Książka przepisów jest wyłączona. Włącz ją ponownie, aby kontynuować szkic.",
+        "description": "Pokazuj szczegóły przepisów, filtry, instrukcje gotowania oraz import z linku, tekstu lub zdjęcia. Zapisane posiłki pozostają dostępne po wyłączeniu."
       }
     },
     "foodProviders": {
@@ -3856,6 +3872,111 @@
       },
       "loadError": "Nie udało się wczytać tego ustawienia czatu.",
       "saveError": "Nie udało się zapisać tego ustawienia czatu."
+    },
+    "measurementSources": {
+      "title": "Źródła pomiarów",
+      "description": "Gdy ranking jest włączony i dwa źródła zapiszą ten sam pomiar ciała lub dzienne kalorie aktywne, zostaje wyższa wartość, a Twoje własne wpisy zawsze mają pierwszeństwo. Kroki zawsze zachowują najwyższą sumę.",
+      "rank": "Uszereguj źródła",
+      "unranked": "jeszcze nie uszeregowano",
+      "off": "Wyłączone: zostaje ostatnie zsynchronizowane źródło.",
+      "moveUp": "Przenieś {{source}} w górę",
+      "moveDown": "Przenieś {{source}} w dół",
+      "saved": "Zapisano kolejność źródeł.",
+      "failedToLoad": "Nie udało się wczytać źródeł pomiarów.",
+      "failedToSave": "Nie udało się zapisać kolejności źródeł."
+    },
+    "dexcomRegion": {
+      "label": "Region",
+      "us": "Stany Zjednoczone",
+      "eu": "Europa",
+      "jp": "Japonia",
+      "sandbox": "Piaskownica (dane testowe)",
+      "help": "Wybierz region, do którego należy Twoje konto Dexcom. Dane Dexcom docierają z godzinnym opóźnieniem w Stanach Zjednoczonych i z trzygodzinnym opóźnieniem w pozostałych regionach."
+    },
+    "search": {
+      "avatar": "Zdjęcie profilowe",
+      "keywords": {
+        "dateOfBirth": "wiek, data urodzenia",
+        "language": "tłumaczenie, język",
+        "weightUnit": "kg, lbs, funty, system metryczny",
+        "measurementUnit": "cm, cale, system metryczny",
+        "distanceUnit": "km, mile",
+        "glucoseUnit": "mg/dL, mmol/L, cukier",
+        "temperatureUnit": "celsjusz, fahrenheit",
+        "energyUnit": "kcal, kJ, kalorie",
+        "alcohol": "alkohol",
+        "bedtime": "sen",
+        "features": "wyłącz, ukryj, włącz, post, leki, cykl, uważność, higiena jamy ustnej",
+        "tabs": "nawigacja, menu",
+        "familyAccess": "udostępnianie, pełnomocnik, uprawnienia",
+        "accountHistory": "aktywność, audyt, logowania",
+        "recovery": "zaufane kontakty, nie pamiętam hasła",
+        "dataExport": "pobieranie, kopia zapasowa, CSV",
+        "email": "zmiana e-maila",
+        "mfa": "2FA, dwuetapowe, aplikacja uwierzytelniająca, kody odzyskiwania",
+        "customMeals": "kategorie posiłków, typy posiłków",
+        "calorieAdjustment": "kalorie z treningu",
+        "goalMode": "redukcja, masa, utrzymanie, utrata masy ciała",
+        "water": "nawodnienie, napój",
+        "customCategories": "pomiary, nawyki, rutyny",
+        "providers": "integracje, synchronizacja, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, model",
+        "apiKeys": "token",
+        "developer": "dokumentacja API, Swagger",
+        "negativeAdjustment": "ujemny, deficyt",
+        "externalBmr": "inteligentna waga, BMR urządzenia",
+        "weighInMacros": "białko na kg, masa ciała",
+        "calorieThreshold": "przerwanie postu, kawa, przekąska",
+        "preEndAlert": "przypomnienie, powiadomienie",
+        "mealDuration": "czas jedzenia",
+        "fertileWindow": "owulacja",
+        "variation": "zamiana ćwiczenia",
+        "chatModel": "aktywna usługa AI",
+        "visionModel": "zdjęcie, skan etykiety",
+        "zoneDisplay": "bpm, procent",
+        "dataImport": "CSV, FIT, Flo, dziennik, ćwiczenia",
+        "allergens": "alergia, Open Food Facts",
+        "calculationMethod": "adaptacyjne TDEE, wzór",
+        "customPercentage": "deficyt, nadwyżka",
+        "weeklyWeight": "utrata, przyrost, tygodniowo",
+        "calorieCycling": "dzień treningowy, dzień odpoczynku",
+        "exerciseSplit": "białko, węglowodany, tłuszcz",
+        "breastfeeding": "karmienie piersią, laktacja",
+        "conditions": "PCOS, endometrioza",
+        "coachTone": "osobowość, styl",
+        "checkInTimes": "harmonogram, godzina, powiadomienie",
+        "pauseCoaches": "choroba, podróż, wyciszenie",
+        "coachList": "regeneracja, odżywianie, sen, trening, nawyki",
+        "offContributions": "współtworzenie",
+        "chatWrite": "potwierdzanie zmian, uprawnienia",
+        "voiceInput": "mikrofon, mowa",
+        "voiceRecognition": "transkrypcja",
+        "clearHistory": "usuwanie wiadomości",
+        "tokenStats": "koszt",
+        "sourceRanking": "priorytet pomiarów, duplikaty, preferowane źródło"
+      },
+      "placeholder": "Szukaj w ustawieniach",
+      "clear": "Wyczyść wyszukiwanie",
+      "noResults": "Nie znaleziono ustawień",
+      "calorieThreshold": "Próg kalorii",
+      "zoneDisplay": "Wyświetlanie stref",
+      "customAllergen": "Własny alergen",
+      "energyUnit": "Jednostka energii",
+      "customPercentage": "Własny procent celu",
+      "weeklyWeightGoal": "Tygodniowy cel masy ciała",
+      "calorieCycling": "Cyklowanie kalorii",
+      "activitySeparate": "Licz kalorie aktywności osobno",
+      "exerciseSplit": "Podział makroskładników z kalorii treningu",
+      "breastfeeding": "Kalorie z karmienia piersią",
+      "barcodeFallback": "Zastępcze wyszukiwanie po kodzie kreskowym w Open Food Facts",
+      "offLanguage": "Język produktów Open Food Facts",
+      "chatWriteMode": "Zapis w czacie",
+      "voiceInput": "Wprowadzanie głosowe",
+      "voiceRecognition": "Rozpoznawanie mowy",
+      "voiceModel": "Model głosowy",
+      "autoClearHistory": "Automatycznie czyść historię czatu",
+      "aiConversions": "Przeliczanie jednostek z pomocą AI",
+      "tokenStats": "Pokazuj wykorzystanie tokenów"
     }
   },
   "admin": {
@@ -4076,7 +4197,13 @@
       "bulkDeleteConfirm": "Usunąć {{count}} użytkowników i wszystkie ich dane? Tej operacji nie można cofnąć. Twoje własne konto nie zostanie objęte.",
       "disable": "Wyłącz",
       "enable": "Włącz",
-      "unknownUser": "Użytkownik"
+      "unknownUser": "Użytkownik",
+      "inviteLabel": "Zaproś kogoś e-mailem",
+      "invite": "Zaproś",
+      "inviteLink": "Poczta e-mail nie jest skonfigurowana, więc wyślij ten link samodzielnie. Działa jednorazowo przez 7 dni.",
+      "inviteExpires": "wygasa {{date}}",
+      "revokeInvite": "Odbierz zaproszenie",
+      "childAccount": "Konto dziecka"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Globalni dostawcy danych",
@@ -4156,6 +4283,11 @@
       "saveError": "Nie udało się zapisać własnego źródła produktów.",
       "deleteSuccess": "Własne źródło produktów usunięte.",
       "deleteError": "Nie udało się usunąć własnego źródła produktów."
+    },
+    "childAccounts": {
+      "title": "Konta dzieci",
+      "label": "Zezwalaj na nowe konta dzieci",
+      "help": "Domyślnie wyłączone. Wyłączenie tej opcji zatrzymuje tworzenie nowych kont dzieci i nowych rodziców. Istniejące konta dzieci i ich rodzice nadal działają. Akceptowanie kont dzieci może nakładać obowiązki prawne, takie jak COPPA lub RODO, na osobę prowadzącą serwer."
     }
   },
   "goals": {
@@ -7751,7 +7883,8 @@
       "mindfulness": "Oddychanie i medytacja",
       "offInMobileApp": "Obecnie wyłączone w aplikacji mobilnej",
       "offOnWebsite": "Obecnie wyłączone na stronie",
-      "skip": "Pomiń ten krok"
+      "skip": "Pomiń ten krok",
+      "recipeBook": "Przepisy i kroki gotowania"
     }
   },
   "chat": {
@@ -8451,8 +8584,7 @@
       "title": "Skonfiguruj logowanie dwuetapowe",
       "description": "Twój serwer wymaga logowania dwuetapowego dla każdego konta. Skonfiguruj poniżej aplikację uwierzytelniającą lub kody e-mail, aby kontynuować.",
       "signOut": "Wyloguj się",
-      "continue": "Kontynuuj",
-      "done": "Logowanie dwuetapowe jest włączone. Zapisz poniżej kody odzyskiwania, a następnie kontynuuj."
+      "continue": "Kontynuuj"
     }
   },
   "pregnancy": {
@@ -8856,7 +8988,7 @@
   "error": "Błąd",
   "familyAccess": {
     "createError": "Nie udało się przyznać dostępu rodzinnego.",
-    "createSuccess": "Dostęp rodzinny przyznano pomyślnie.",
+    "createSuccess": "Prośba wysłana. Dostęp zacznie się, gdy ją zaakceptują.",
     "deleteError": "Nie udało się usunąć dostępu rodzinnego.",
     "deleteSuccess": "Dostęp rodzinny usunięto pomyślnie.",
     "toggleError": "Nie udało się zaktualizować stanu dostępu.",
@@ -8985,6 +9117,13 @@
       "cancelled": "Autoryzacja Huawei została anulowana.",
       "missingAuthorizationCodeInCallback": "Huawei nie autoryzował aplikacji. Sprawdź, czy Twoja aplikacja w HUAWEI Developers ma zatwierdzone wszystkie uprawnienia wymienione w przewodniku.",
       "huaweiOAuthError": "Błąd OAuth Huawei Health"
+    },
+    "dexcomLinkError": "Nie udało się połączyć konta Dexcom.",
+    "dexcomLinkSuccess": "Pomyślnie połączono konto Dexcom!",
+    "dexcomCallback": {
+      "cancelled": "Autoryzacja Dexcom została anulowana.",
+      "dexcomOAuthError": "Błąd OAuth Dexcom",
+      "missingAuthorizationCodeInCallback": "Brak kodu autoryzacji w wywołaniu zwrotnym."
     }
   },
   "mealCreation": {
@@ -14462,7 +14601,9 @@
     "refreshDiary": "Odśwież dziennik przed ponownym skopiowaniem.",
     "replayed": "Już zapisano. Nie dodano żadnych dodatkowych wpisów.",
     "result": "Skopiowane posiłki: {{copied}} · Pominięte puste posiłki: {{skipped}}",
-    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię."
+    "uncertain": "Kopia niepotwierdzona. Sprawdź dziennik lub ponów pierwotną kopię.",
+    "updateTitle": "Wymagana aktualizacja serwera",
+    "updateServer": "Zaktualizuj serwer do wersji v1.14.1 lub nowszej, aby kopiować posiłki."
   },
   "mealTypes": {
     "defaultLabel": "{{name}} (Domyślny)",
@@ -14556,5 +14697,146 @@
     "stepsLabel_many": "kroków",
     "hoursMinutes": "{{hours}} godz. {{minutes}} min",
     "sleepLabel": "średni sen"
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "Prośba wysłana.",
+      "started": "Rozpoczęto. Osoba została poinformowana.",
+      "codesTitle": "Kody odzyskiwania",
+      "codesHelp": "Każdy kod działa jednorazowo: przy weryfikacji dwuetapowej albo do zresetowania zapomnianego hasła. Zresetowanie hasła kodem anuluje pozostałe kody. Nowe kody zastępują stare.",
+      "remaining": "Niewykorzystane kody: {{count}}",
+      "shownOnce": "Skopiuj je teraz. Nie zostaną ponownie wyświetlone.",
+      "copy": "Kopiuj",
+      "newCodes": "Utwórz nowe kody",
+      "contactTitle": "Zaufane kontakty",
+      "contactHelp": "Do trzech osób. Każda z nich może rozpocząć resetowanie Twojego hasła; po okresie oczekiwania otrzyma link, o ile go nie anulujesz. Mogą przejąć Twoje konto, więc wybieraj osoby, którym całkowicie ufasz; trener to zły wybór. W ten sposób nigdy nie zobaczą Twoich danych.",
+      "pending": "Oczekujące",
+      "remove": "Usuń",
+      "email": "Ich e-mail",
+      "waitLabel": "Okres oczekiwania",
+      "days": "{{count}} dni",
+      "ask": "Poproś ich",
+      "trustedBy": "Osoby, które Ci ufają",
+      "startConfirm": "Rozpocząć resetowanie hasła dla {{name}}? Rób to tylko wtedy, gdy Cię o to poprosili.",
+      "start": "Rozpocznij reset",
+      "availableAt": "Link dostępny {{date}}",
+      "getLink": "Pobierz link",
+      "linkHelp": "Wyślij im ten link. Działa jednorazowo przez 24 godziny.",
+      "cancelled": "Resetowanie zostało anulowane.",
+      "code": "Kod odzyskiwania",
+      "useCode": "Zresetuj tym kodem",
+      "useEmail": "Wyślij mi link e-mailem",
+      "haveCode": "Mam kod odzyskiwania",
+      "waitSaved": "Zapisano okres oczekiwania.",
+      "waitFor": "Okres oczekiwania dla {{email}}"
+    },
+    "confirm": {
+      "title": "Potwierdź swoją tożsamość",
+      "description": "Wprowadź hasło. Jeśli logujesz się przez logowanie jednokrotne, pozostaw pole puste; musisz być zalogowany w ciągu ostatnich 15 minut.",
+      "password": "Hasło",
+      "continue": "Kontynuuj"
+    },
+    "banner": {
+      "reset": "{{name}} rozpoczął resetowanie hasła do Twojego konta. Link otrzyma {{date}}, o ile nie anulujesz.",
+      "cancelReset": "Anuluj resetowanie",
+      "requests": "Prośby czekające na Twoją odpowiedź: {{count}}",
+      "review": "Przegląd"
+    },
+    "requests": {
+      "share": "{{name}} ({{email}}) chce udostępnić Ci dane.",
+      "parent": "Gdybyś został rodzicem konta {{name}} ({{email}}), mógłbyś przeglądać i zarządzać danymi tej osoby do 18. urodzin.",
+      "recoveryContact": "{{name}} ({{email}}) prosi Cię, abyś był zaufanym kontaktem i pomógł odzyskać dostęp, jeśli zostanie zablokowany.",
+      "title": "Czeka na Twoją odpowiedź",
+      "accept": "Zaakceptuj",
+      "decline": "Odrzuć",
+      "needsConfirmation": "Zaakceptowano. Zacznie działać, gdy druga strona potwierdzi Twoją tożsamość.",
+      "permissions": "Otrzymasz: {{list}}",
+      "until": "Kończy się {{date}}",
+      "noEnd": "Bez daty końca"
+    },
+    "child": {
+      "verifyNotice": "Wysłano e-mail weryfikacyjny. Dostęp otrzymasz po potwierdzeniu.",
+      "addTitle": "Dodaj konto dziecka",
+      "addHelp": "Dla osoby poniżej 18. roku życia. Widzisz i zarządzasz jej danymi do 18. urodzin; może korzystać z Twoich bibliotek produktów i ćwiczeń. Cele kaloryczne są tworzone dla dorosłych, więc skonsultuj cele dla dziecka z lekarzem.",
+      "name": "Imię",
+      "email": "E-mail",
+      "password": "Hasło",
+      "dob": "Data urodzenia",
+      "fasting": "Włącz post",
+      "coaches": "Włącz trenerów AI",
+      "create": "Utwórz konto",
+      "parentAsked": "Prośba wysłana.",
+      "addingOff": "Dodawanie rodziców jest wyłączone na tym serwerze.",
+      "dobSaved": "Zapisano datę urodzenia.",
+      "passwordSaved": "Hasło zostało zmienione.",
+      "shareAsked": "Prośba wysłana.",
+      "until": "dostęp rodzica kończy się {{date}}",
+      "leaveLast": "Jesteś ostatnim rodzicem. Jeśli opuścisz konto, stanie się ono zwykłym kontem i żaden rodzic nie będzie go widział. Kontynuować?",
+      "leaveConfirm": "Przestać być rodzicem tego konta?",
+      "leave": "Opuść",
+      "parents": "Rodzice",
+      "pending": "Oczekujące",
+      "secondParent": "E-mail drugiego rodzica",
+      "addParent": "Dodaj",
+      "shares": "Udostępniane także dla",
+      "removeShare": "Usuń",
+      "shareEmail": "E-mail, na który udostępnić raporty",
+      "addShare": "Udostępnij",
+      "newPassword": "Nowe hasło dla tej osoby",
+      "setPassword": "Ustaw hasło",
+      "title": "Konta dzieci",
+      "youAreChild": "To konto dziecka. Twoi rodzice mogą je widzieć i nim zarządzać do 18. urodzin, a tylko oni mogą dodawać udostępnianie.",
+      "parentName": "Rodzic: {{name}}",
+      "add": "Dodaj dziecko",
+      "requestParent": "Czy to Twoje własne konto i masz mniej niż 18 lat? Poproś rodzica o zarządzanie nim",
+      "ask": "Poproś",
+      "toConfirm": "Czeka na Twoje potwierdzenie",
+      "confirm": "Potwierdź"
+    },
+    "history": {
+      "opened": "Otworzono Twoje konto",
+      "adminSignedIn": "Administrator zalogował się jako Ty",
+      "status": "Włączono lub wyłączono Twoje konto",
+      "role": "Zmieniono Twoją rolę",
+      "name": "Zmieniono Twoje imię i nazwisko",
+      "passwordEmail": "Wysłano Ci e-mail z linkiem do resetowania hasła",
+      "mfa": "Zresetowano Twoje logowanie dwuetapowe",
+      "shareRequested": "Poproszono o udostępnienie danych",
+      "shareUpdated": "Zmieniono regułę udostępniania",
+      "shareRemoved": "Usunięto regułę udostępniania",
+      "shareAccepted": "Zaakceptowano prośbę o udostępnienie",
+      "shareDeclined": "Odrzucono prośbę o udostępnienie",
+      "shareConfirmed": "Potwierdzono tożsamość osoby",
+      "childCreated": "Utworzono to konto",
+      "parentInvited": "Zaproszono rodzica",
+      "parentAccepted": "Został Twoim rodzicem",
+      "parentDeclined": "Odrzucono bycie Twoim rodzicem",
+      "parentLeft": "Przestał być Twoim rodzicem",
+      "dob": "Zmieniono Twoją datę urodzenia",
+      "password": "Ustawiono nowe hasło",
+      "codes": "Utworzono kody odzyskiwania",
+      "codeUsed": "Użyto kodu odzyskiwania",
+      "contactChosen": "Wybrano zaufany kontakt",
+      "contactRemoved": "Usunięto zaufany kontakt",
+      "contactAccepted": "Zgodzono się być Twoim zaufanym kontaktem",
+      "contactDeclined": "Odrzucono bycie Twoim zaufanym kontaktem",
+      "resetStarted": "Rozpoczęto resetowanie",
+      "resetCancelled": "Anulowano resetowanie",
+      "resetLink": "Wykorzystano link do resetowania",
+      "empty": "Nic jeszcze nie ma.",
+      "other": "Zmieniono Twoje konto",
+      "by": "przez {{name}}",
+      "description": "Kto i co zrobił z Twoim kontem",
+      "title": "Historia konta"
+    },
+    "invite": {
+      "title": "Skonfiguruj swoje konto",
+      "invalid": "Ten link zaproszenia nie jest już ważny. Poproś o nowy.",
+      "verify": "Konto utworzone. Sprawdź pocztę, aby zweryfikować adres, a następnie się zaloguj.",
+      "done": "Konto utworzone. Możesz się zalogować."
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "Zostanie to zapisane jako {{amount}} {{unit}}. Tylko właściciel produktu może dodać do niego jednostkę."
   }
 }

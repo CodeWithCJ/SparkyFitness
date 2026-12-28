@@ -99,7 +99,11 @@ const notFound = (res: Response) =>
  *       different lot or dose is not flagged). The scanned pages of a PDF (up to 20,
  *       about 15 MB of images) go to the provider as images, together with the
  *       PDF's text. If a page cannot be rendered or the provider refuses the
- *       images, a PDF with enough text is read from that text alone.
+ *       images, a PDF with enough text is read from that text alone, and the
+ *       response has `text_only: true`.
+ *       A vaccine the model was not sure about, or whose date does not fit
+ *       between its neighbors, carries `review_reasons` (`hard_to_read`,
+ *       `out_of_order`).
  *     tags: [Wellness & Metrics]
  *     security: [{ cookieAuth: [] }]
  *     requestBody:
@@ -112,6 +116,9 @@ const notFound = (res: Response) =>
  *             properties:
  *               document: { type: string, description: Base64-encoded PDF or image }
  *               mime_type: { type: string, example: application/pdf }
+ *               include_undated:
+ *                 type: boolean
+ *                 description: Also return vaccines without a readable date, with administered_on null.
  *     responses:
  *       200: { description: The vaccines read from the record. }
  *       400: { description: Invalid request, an unsupported or unreadable photo, or a document that is too large. }
@@ -145,7 +152,8 @@ router.post('/scan', async (req, res, next) => {
       body.data.mime_type,
       req.userId,
       isAdmin,
-      todayInZone(await loadUserTimezone(targetUserId))
+      todayInZone(await loadUserTimezone(targetUserId)),
+      body.data.include_undated
     );
     if (!result.success) {
       const status = SCAN_ERROR_HTTP_STATUS[result.category] ?? 500;
@@ -156,7 +164,10 @@ router.post('/scan', async (req, res, next) => {
       { limit: 5000 },
       authenticatedUserId
     );
-    res.json({ records: flagAlreadyRecorded(result.extraction, existing) });
+    res.json({
+      records: flagAlreadyRecorded(result.extraction, existing),
+      ...(result.textOnly && { text_only: true }),
+    });
   } catch (error) {
     next(error);
   }

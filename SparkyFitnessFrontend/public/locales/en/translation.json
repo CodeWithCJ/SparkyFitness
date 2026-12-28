@@ -12915,14 +12915,23 @@
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "readFailed": "Could not open that file.",
       "reading": "Reading your record...",
-      "reviewHint": "Check the vaccines against your record. Ones you already have on that day start unchecked.",
       "save_one": "Save {{count}} immunization",
       "save_other": "Save {{count}} immunizations",
       "saveFailed": "Could not save the records. Nothing was saved.",
       "saved_one": "Saved {{count}} immunization",
       "saved_other": "Saved {{count}} immunizations",
       "scanFailed": "Could not read that record.",
-      "tooLarge": "That file is too large to read (limit 14 MB)."
+      "tooLarge": "That file is too large to read (limit 14 MB).",
+      "editHint": "Compare the names and dates with your record and correct them here. Vaccines you already have, and ones marked for a check, start unchecked.",
+      "nameFor": "Vaccine name for {{name}}",
+      "dateFor": "Date given for {{name}}",
+      "include": "Include {{name}}",
+      "reason": {
+        "noDate": "No date could be read.",
+        "hardToRead": "Hard to read. Check the name and date.",
+        "outOfOrder": "This date is out of order with the entries around it."
+      },
+      "textOnly": "Only the text of this PDF could be read. Vaccines shown in its images may be missing."
     },
     "loadFailed": "Could not load your immunizations.",
     "lot": "Lot number",

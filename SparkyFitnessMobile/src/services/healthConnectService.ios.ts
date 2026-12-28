@@ -129,14 +129,14 @@ export const loadSyncDuration = HealthKitPreferences.loadSyncDuration;
 // (e.g. caffeine in Nutrition) is requested without one. Android keeps the version.
 export const refreshEnabledMetricPermissions = async (
   healthMetricStates: HealthMetricStates,
-  writebackStates: Record<string, boolean> = {}
+  writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> => {
   // Read and write in one request; see shared/healthPermissionSets.
   const permissions = [
     ...HEALTH_METRICS.filter(
       (metric) => healthMetricStates[metric.stateKey]
     ).flatMap((metric) => healthMetricPermissions(metric)),
-    ...enabledWritebackPermissions(writebackStates),
+    ...enabledWritebackPermissions(writebackStates ?? {}),
   ];
   if (!(await HealthKit.hasUnrequestedHealthPermissions(permissions))) {
     return true;

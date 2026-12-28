@@ -1,6 +1,7 @@
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
   deleteRecordsByUuids,
   readRecords,
@@ -236,7 +237,13 @@ export const writeBodyMetricForDate = async (
   if (value !== null && time !== null) {
     const duplicate =
       canReadOthers &&
-      matchesOtherAppValue(metric, value, await otherAppValues(metric, date));
+      matchesOtherAppValue(
+        metric,
+        value,
+        await readForDuplicateCheck(RECORD_TYPE[metric], () =>
+          otherAppValues(metric, date)
+        )
+      );
     if (duplicate) {
       addLog(`${label}: another app has the same value — skipped`, 'INFO');
     } else {

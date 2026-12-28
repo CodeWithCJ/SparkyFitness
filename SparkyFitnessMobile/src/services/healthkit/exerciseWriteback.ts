@@ -361,27 +361,18 @@ export const writeExerciseForDate = async (
 
   let writes = planned;
   if (planned.length > 0) {
-    try {
-      const { keep, skipped } = withoutOverlaps(
-        planned,
-        await otherWorkoutsAround(planned)
-      );
-      for (const { write, source } of skipped) {
-        addLog(
-          `[Writeback] Exercise ${date}: skipped "${write.title}", ${source} already recorded a workout at that time`,
-          'INFO'
-        );
-      }
-      writes = keep;
-    } catch (error) {
-      // Without the check there is no way to tell a duplicate, so write
-      // nothing this run rather than risk two copies; the next run retries.
+    // A failed overlap check must leave this date eligible for retry.
+    const { keep, skipped } = withoutOverlaps(
+      planned,
+      await otherWorkoutsAround(planned)
+    );
+    for (const { write, source } of skipped) {
       addLog(
-        `[Writeback] Exercise ${date}: could not read Apple Health workouts, will retry: ${message(error)}`,
-        'WARNING'
+        `[Writeback] Exercise ${date}: skipped "${write.title}", ${source} already recorded a workout at that time`,
+        'INFO'
       );
-      return;
     }
+    writes = keep;
   }
 
   // A session's marker (and sync identifier) carries its day, so a workout
@@ -429,7 +420,7 @@ export const writeExerciseForDate = async (
     }
   }
 
-  if (!allSucceeded) return;
+  if (!allSucceeded) throw new Error('Could not remove previous workouts');
   // Every sample in this workout carries the same deletion key. Reserve
   // all candidates before the first native save, including partial failures.
   await saveHealthPreference(
@@ -476,12 +467,9 @@ export const writeExerciseForDate = async (
     }
   }
 
-  if (allSucceeded) {
-    await saveHealthPreference(account.key(exerciseKeysKey(date)), [
-      ...tracked,
-    ]);
-    await saveHealthPreference(account.key(exerciseSigKey(date)), signature);
-  }
+  if (!allSucceeded) throw new Error('Could not save all workouts');
+  await saveHealthPreference(account.key(exerciseKeysKey(date)), [...tracked]);
+  await saveHealthPreference(account.key(exerciseSigKey(date)), signature);
   addLog(
     `[Writeback] Exercise ${date}: ${writes.length} workout(s) -> tracking ${tracked.size}`,
     'INFO'

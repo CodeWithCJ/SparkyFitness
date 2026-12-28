@@ -298,6 +298,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     // Local read settings are editable while the profile request is pending.
     const newHealthMetricStates: HealthMetricStates = {};
+    let readsLoaded = false;
     let account: WritebackAccount | null = null;
     let newWritebackStates: Record<string, boolean> = {};
     try {
@@ -313,11 +314,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         setHealthMetricStates(newHealthMetricStates);
       // Only the local snapshot gates read controls. A slow identity
       // request must not block them or overwrite edits made afterwards.
+      readsLoaded = true;
       setReadsReady(true);
       account = await resolving;
       if (account) newWritebackStates = await readWritebackStates(account);
     } catch {
-      // Show the retry action and never refresh from an incomplete permission list.
+      // Only a complete local read snapshot can be repaired independently.
       account = null;
     }
     if (request !== initialization.current || (account && !account.current()))
@@ -355,13 +357,14 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     if (
       initialized &&
-      account?.current() &&
+      readsLoaded &&
+      (!account || account.current()) &&
       request === initialization.current &&
       reads === readEdits.current
     ) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
-        newWritebackStates
+        account ? newWritebackStates : null
       );
     }
 
@@ -515,15 +518,12 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     }
     if (newValue) {
       try {
-        // Carry every already-enabled permission too (both directions, every metric),
-        // so this narrow toggle can never look like it revoked something else — see
-        // loadAllEnabledPermissions in healthPermissionSets.ts.
-        // Only this metric's required permissions decide the toggle: an optional
-        // enrichment permission (or another metric's declined optional permission)
-        // never blocks enabling this metric.
+        // This is a device read. The native adapters preserve existing write
+        // grants. Using a captured profile here can turn an account switch
+        // during the preference save into a spurious permission denial.
         const grantedPermissions = await requestGrantedHealthPermissions(
           [
-            ...(await loadAllEnabledPermissions(owner ?? null)),
+            ...(await loadAllEnabledPermissions(null)),
             ...healthMetricPermissions(metric),
           ],
           {
@@ -650,6 +650,29 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         addLog(`Writeback permission denied: ${metric.id}.`, 'WARNING');
       } else if (await persist(true)) {
         setWritebackStates((prev) => ({ ...prev, [metric.id]: true }));
+        if (
+          Platform.OS === 'android' &&
+          metric.extraPermissions?.some(
+            (p) =>
+              p.optional &&
+              p.accessType === 'read' &&
+              p.recordType === metric.recordType
+          ) &&
+          !grantedPermissions.some(
+            (p) => p.accessType === 'read' && p.recordType === metric.recordType
+          )
+        ) {
+          Alert.alert(
+            t('healthSync.writeOnlyTitle', {
+              defaultValue: 'Duplicate entries are possible',
+            }),
+            t('healthSync.writeOnlyMessage', {
+              defaultValue:
+                'SparkyFitness can write {{metric}} to Health Connect. Allow read access too so it can check for entries from other apps.',
+              metric: getHealthMetricLabel(t, metric),
+            })
+          );
+        }
         addLog(
           `${metric.id} writeback enabled and write permission granted.`,
           'INFO'
@@ -1234,6 +1257,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         ) : null}
         <DateRangeSheet
           ref={dateRangeSheetRef}
+          description={t('syncScreen.removal.rangeNotice', {
+            defaultValue:
+              'Removing records does not disable synchronization. Records may be exported again during a future sync.',
+          })}
           onConfirm={(from, to) => {
             const expected = rangeOwner.current;
             rangeOwner.current = null;
