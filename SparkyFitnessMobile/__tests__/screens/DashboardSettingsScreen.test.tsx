@@ -85,10 +85,14 @@ describe('Dashboard Settings', () => {
   });
 
   it('changes the launch preference without customizing the layout', async () => {
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     renderScreen();
-    fireEvent.press(screen.getByText('Starting page'));
-    await selectAlert(alert, 'Last used page');
+    fireEvent.press(screen.getByRole('button', { name: /Starting page/ }));
+    await act(async () => {
+      fireEvent.press(screen.getByRole('radio', { name: 'Last used page' }));
+    });
+    expect(
+      screen.getByRole('radio', { name: 'Last used page' })
+    ).toBeSelected();
     expect(lookup().openingMode).toBe('lastUsed');
     expect(lookup().isCustomized).toBe(false);
   });

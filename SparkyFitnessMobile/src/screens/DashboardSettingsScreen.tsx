@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import BottomSheetPicker from '../components/BottomSheetPicker';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import StatusView from '../components/StatusView';
 import Switch from '../components/ui/Switch';
@@ -133,6 +134,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     void updateLayout((current) => ({ ...current, openingMode })).catch(
       saveError
     );
+  const openingModeTitle = t('dashboardPages.opening', {
+    defaultValue: 'Starting page',
+  });
   const exportLayout = () =>
     Alert.alert(
       t('dashboardPages.export', { defaultValue: 'Export layout' }),
@@ -473,44 +477,32 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
             />
           </SettingsTarget>
           <SettingsTarget id="dashboardOpeningMode">
-            <SettingsRow
-              icon="page-home"
-              title={t('dashboardPages.opening', {
-                defaultValue: 'Starting page',
-              })}
-              subtitle={
-                layout.openingMode === 'first'
-                  ? t('dashboardPages.first', { defaultValue: 'First page' })
-                  : t('dashboardPages.lastUsed', {
-                      defaultValue: 'Last used page',
-                    })
-              }
-              onPress={() =>
-                Alert.alert(
-                  t('dashboardPages.opening', {
-                    defaultValue: 'Starting page',
+            <BottomSheetPicker
+              title={openingModeTitle}
+              value={layout.openingMode}
+              options={[
+                {
+                  label: t('dashboardPages.first', {
+                    defaultValue: 'First page',
                   }),
-                  undefined,
-                  [
-                    {
-                      text: t('common.cancel', { defaultValue: 'Cancel' }),
-                      style: 'cancel',
-                    },
-                    {
-                      text: t('dashboardPages.first', {
-                        defaultValue: 'First page',
-                      }),
-                      onPress: () => setOpeningMode('first'),
-                    },
-                    {
-                      text: t('dashboardPages.lastUsed', {
-                        defaultValue: 'Last used page',
-                      }),
-                      onPress: () => setOpeningMode('lastUsed'),
-                    },
-                  ]
-                )
-              }
+                  value: 'first',
+                },
+                {
+                  label: t('dashboardPages.lastUsed', {
+                    defaultValue: 'Last used page',
+                  }),
+                  value: 'lastUsed',
+                },
+              ]}
+              onSelect={setOpeningMode}
+              renderTrigger={({ onPress, selectedOption }) => (
+                <SettingsRow
+                  icon="page-home"
+                  title={openingModeTitle}
+                  subtitle={selectedOption?.label}
+                  onPress={onPress}
+                />
+              )}
             />
           </SettingsTarget>
         </SettingsRowGroup>
