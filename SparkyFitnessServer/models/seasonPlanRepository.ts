@@ -158,6 +158,12 @@ export async function replaceSeason(
     ]);
     await insertBlocks(client, userId, season);
     if (goals) {
+      // A row to lock, so the decision below reads the one that is updated.
+      await client.query(
+        `INSERT INTO run_goals (user_id) VALUES ($1)
+         ON CONFLICT ON CONSTRAINT uq_run_goals_user DO NOTHING`,
+        [userId]
+      );
       const current = await client.query(
         `SELECT to_char(race_date, 'YYYY-MM-DD') AS race_day
            FROM run_goals WHERE user_id = $1 FOR UPDATE`,
@@ -304,8 +310,12 @@ export async function whileLatestStart<T>(
   return inTransaction(userId, async (client) => {
     const season = await readSeason(client, userId);
     const started = season?.blocks.filter((b) => b.status === 'started') ?? [];
-    const later = started.slice(started.findIndex((b) => b.id === id) + 1);
-    const overtaken = later.some((b) => b.lifting_days.length > 0);
+    const at = started.findIndex((b) => b.id === id);
+    // A season removed or replaced since has nothing to hand over.
+    if (at < 0) return null;
+    const overtaken = started
+      .slice(at + 1)
+      .some((b) => b.lifting_days.length > 0);
     return overtaken ? null : work();
   });
 }
