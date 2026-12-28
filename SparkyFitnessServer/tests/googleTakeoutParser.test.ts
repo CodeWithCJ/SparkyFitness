@@ -251,7 +251,24 @@ describe('googleTakeoutParserService', () => {
       measurements: 2,
     });
     expect(res.warnings).toEqual([
-      'Steps were not imported from 2026-12-26.csv because its step column was not recognized. Header row: Début,Fin,Calories (kcal),Nombre de pas,Poids moyen (kg)',
+      'Steps were not imported from 2026-12-26.csv because no step column was recognized. Header row: Début,Fin,Calories (kcal),Nombre de pas,Poids moyen (kg)',
+    ]);
+  });
+
+  it('warns about a missing step column even when another header is known', () => {
+    const res = parseGoogleTakeoutFiles(
+      [
+        {
+          path: 'Takeout/Fit/2026-12-27.csv',
+          content:
+            'Calories (kcal),Nombre de pas,Average weight (kg)\n30,1200,73.1',
+        },
+      ],
+      'UTC'
+    );
+
+    expect(res.warnings).toEqual([
+      'Steps were not imported from 2026-12-27.csv because no step column was recognized. Header row: Calories (kcal),Nombre de pas,Average weight (kg)',
     ]);
   });
 

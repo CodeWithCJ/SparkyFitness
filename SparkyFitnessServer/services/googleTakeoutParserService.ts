@@ -241,12 +241,6 @@ const DAILY_WEIGHT_HEADERS = [
   'Average weight (kg)',
   'Durchschnittsgewicht (kg)',
 ];
-const DAILY_KNOWN_HEADERS = [
-  ...DAILY_STEP_HEADERS,
-  ...DAILY_WEIGHT_HEADERS,
-  'Move Minutes count',
-  'Anzahl der Aktivitätsminuten',
-];
 const MAX_HEADER_CHARS_IN_WARNING = 200;
 
 function describeHeaders(headers: string[]): string {
@@ -868,10 +862,10 @@ export function parseGoogleTakeoutFiles(
         // Google Fit: Daily activity metrics/*.csv
         sawFit = true;
         filesRecognized++;
-        if (!DAILY_KNOWN_HEADERS.some((h) => headers.has(h))) {
+        if (!dailyColumns.steps) {
           warnOncePerHeaderRow(
             headerNames,
-            `Steps were not imported from ${baseName} because its step column was not recognized.`
+            `Steps were not imported from ${baseName} because no step column was recognized.`
           );
         }
         for (const r of rows) {
