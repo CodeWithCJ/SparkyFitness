@@ -2720,15 +2720,23 @@ describe('ChatScreen coach thread without an AI provider', () => {
     expect(mockCoaches.markRead).toHaveBeenCalledWith('c1');
   });
 
-  it('leaves the thread unread when its messages could not be loaded', async () => {
+  it('offers a retry and leaves the thread unread when loading its messages failed', async () => {
+    const refetch = jest.fn();
     mockUseChatHistory.mockReturnValue({
       data: undefined,
       isLoading: false,
+      refetch,
     } as any);
     const screen = renderScreen('c1');
 
-    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(
+      await screen.findByText('Something went wrong. Tap retry to try again.')
+    ).toBeTruthy();
+    expect(screen.queryByText(REPLY_HINT)).toBeNull();
     expect(mockCoaches.markRead).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 
   it('marks the thread read and keeps the composer with a provider', async () => {

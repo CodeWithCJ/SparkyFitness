@@ -1688,7 +1688,11 @@ export default function ChatScreen({
 
   // Clearing needs only an authenticated server, not an active AI provider.
   const { mutate: markCoachRead } = useMarkCoachThreadRead();
-  const { data: historyData, isLoading: loadingHistory } = useChatHistory({
+  const {
+    data: historyData,
+    isLoading: loadingHistory,
+    refetch: refetchHistory,
+  } = useChatHistory({
     enabled: !!baseUrl,
     coachId,
   });
@@ -1857,6 +1861,23 @@ export default function ChatScreen({
         ) : !conversationReady ? (
           <View className="flex-1 items-center justify-center">
             <ActivityIndicator color={accent} />
+          </View>
+        ) : readOnly && historyData === undefined ? (
+          <View className="flex-1 items-center justify-center gap-4 p-8">
+            <Text className="text-text-muted text-center text-base">
+              {t('chat.errorRetry', {
+                defaultValue: 'Something went wrong. Tap retry to try again.',
+              })}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refetchHistory()}
+              className="rounded-lg border border-border-subtle bg-surface px-4 py-2"
+            >
+              <Text className="text-text-primary text-sm font-semibold">
+                {t('chat.retry', { defaultValue: 'Retry' })}
+              </Text>
+            </Pressable>
           </View>
         ) : (
           <ChatThread
