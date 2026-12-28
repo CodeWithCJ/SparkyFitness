@@ -101,11 +101,12 @@ export function buildPaceByZone(
     { seconds: number; meters: number; runs: number }
   >();
   for (const activity of activities) {
-    // Without a heart rate for the running laps, the whole run is all there is.
-    const running =
-      activity.runningPart?.avgHeartRate != null ? activity.runningPart : null;
+    // A labelled run without a heart rate for its running laps is left out:
+    // the whole run would bring back the warm-up and cool-down.
+    const running = activity.runningPart ?? null;
+    if (running && running.avgHeartRate == null) continue;
     const meters = running?.distanceMeters ?? activity.distanceMeters;
-    const hr = running?.avgHeartRate ?? activity.avgHeartRate;
+    const hr = running ? running.avgHeartRate : activity.avgHeartRate;
     if (meters == null || !(meters >= MIN_RUN_METERS)) continue;
     if (hr == null || hr < MIN_PLAUSIBLE_HR || hr > MAX_PLAUSIBLE_HR) continue;
     const minutes = running

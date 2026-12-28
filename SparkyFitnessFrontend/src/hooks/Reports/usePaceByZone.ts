@@ -14,13 +14,16 @@ const PACE_BY_ZONE_MONTHS = 4;
 export const usePaceByZone = (
   today: string,
   timezone: string,
-  userId?: string
+  userId?: string,
+  enabled = true
 ) => {
   const startDate = paceByZoneStartDay(today, PACE_BY_ZONE_MONTHS);
   const { resolved, isDefault } = useResolvedHeartRateZones(timezone);
   const { data } = useQuery({
     queryKey: ['paceByZone', startDate, today, userId],
     queryFn: () => fetchActivityWindow(startDate, today, userId),
+    // The card is only drawn in the cardio view, with zones of the user's own.
+    enabled: enabled && !isDefault,
   });
   return useMemo(
     () =>

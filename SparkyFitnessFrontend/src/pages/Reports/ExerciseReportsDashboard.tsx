@@ -238,7 +238,8 @@ const ExerciseReportsDashboard = ({
   const paceByZone = usePaceByZone(
     heatmapToday,
     timezone,
-    activeUserId ?? undefined
+    activeUserId ?? undefined,
+    viewMode === 'cardio'
   );
   const raceTimes = useMemo(
     () =>

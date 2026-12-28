@@ -152,7 +152,8 @@ describe('buildPaceByZone', () => {
         return pace === null ? null : Math.round(pace);
       });
     expect(structured(140)).toEqual([null, 320]);
-    // No heart rate for the running: the whole run is all there is.
-    expect(structured(null)).toEqual([400, null]);
+    // No heart rate for the running laps: the whole run would bring back the
+    // warm-up and cool-down, so the run is left out.
+    expect(structured(null)).toEqual([null, null]);
   });
 });
