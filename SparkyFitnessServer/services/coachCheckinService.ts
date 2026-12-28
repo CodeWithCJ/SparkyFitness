@@ -54,7 +54,7 @@ import {
 } from './coachSignalService.js';
 import exerciseStatsService from './exerciseStatsService.js';
 import { getInsights } from './insightsService.js';
-import { insightId, insightSentence, insightThingName } from './insightText.js';
+import { insightId, insightSentence } from './insightText.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import type { CoachCheckInNowResponse } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -277,7 +277,7 @@ const PATTERN_LOOKUP_MAX_MS = 3000;
 async function newPattern(
   userId: string,
   dispatch?: { deadlineMs?: number; signal?: AbortSignal }
-): Promise<{ id: string; sentence: string; name: string } | null> {
+): Promise<{ id: string; sentence: string } | null> {
   const lookup = (async () => {
     try {
       const { findings } = await getInsights(userId);
@@ -288,7 +288,6 @@ async function newPattern(
         ? {
             id: insightId(finding),
             sentence: insightSentence(finding),
-            name: insightThingName(finding.thing),
           }
         : null;
     } catch (error) {
@@ -450,12 +449,11 @@ async function deliver(
     ruleKey: planned.ruleId,
     kind: planned.kind,
     because,
-    // Remembered only when the saved text names it: the AI may leave the
-    // finding out, and the fixed text cannot carry it, so neither uses it up.
+    // Remembered only when the composer says the text conveys it, in any
+    // language: the AI may leave the finding out, and the fixed text cannot
+    // carry it, so neither uses it up.
     composed:
-      pattern &&
-      composed.source === 'ai' &&
-      composed.text.toLowerCase().includes(pattern.name.toLowerCase())
+      pattern && composed.source === 'ai' && composed.mentionedPattern === true
         ? { ...composed, templateParams: { insight: pattern.id } }
         : composed,
     suggestion,

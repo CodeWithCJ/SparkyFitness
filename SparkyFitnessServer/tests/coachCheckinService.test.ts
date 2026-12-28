@@ -573,7 +573,8 @@ describe('runCoachCheckins', () => {
       });
       const run = async (
         source: 'ai' | 'template',
-        text = 'Your week. Walk goes with a better mood.'
+        text = 'Your week. Walk goes with a better mood.',
+        mentionedPattern?: boolean
       ) => {
         mocks.repo.listCoaches.mockResolvedValue([
           coach('weekly_review', 'c-weekly', { settings: { weekday: 3 } }),
@@ -587,6 +588,7 @@ describe('runCoachCheckins', () => {
           source,
           templateKey: null,
           templateParams: null,
+          ...(mentionedPattern === undefined ? {} : { mentionedPattern }),
         });
         await runCoachCheckins(new Date('2026-11-25T07:05:00Z'));
         return {
@@ -609,10 +611,38 @@ describe('runCoachCheckins', () => {
           new Set(['r1:mood'])
         );
 
-        const { asked, saved } = await run('ai');
+        const { asked, saved } = await run('ai', undefined, true);
 
         expect(asked.pattern).toContain('On days with Walk');
         expect(saved.templateParams).toEqual({ insight: 'r2:mood' });
+      });
+
+      it('remembers a metric finding in a non-English message', async () => {
+        mocks.getInsights.mockResolvedValue({
+          through: '2026-11-24',
+          tested: 4,
+          findings: [
+            {
+              ...finding('', ''),
+              thing: { kind: 'metric', key: 'caffeine' },
+            },
+          ],
+          needed: [],
+        });
+
+        const { saved } = await run(
+          'ai',
+          'An Tagen mit mehr Koffein schläfst du später ein.',
+          true
+        );
+
+        expect(saved.templateParams).toEqual({ insight: 'caffeine:mood' });
+      });
+
+      it('keeps a finding eligible when the composer says it was left out, even if its name appears', async () => {
+        const { saved } = await run('ai', 'Your week. Walk is great.', false);
+
+        expect(saved.templateParams).toBeNull();
       });
 
       it('keeps a finding eligible when the saved text leaves it out', async () => {
@@ -622,7 +652,7 @@ describe('runCoachCheckins', () => {
       });
 
       it('does not use a finding up on a fixed text', async () => {
-        const { saved } = await run('template');
+        const { saved } = await run('template', undefined, true);
 
         expect(saved.templateParams).toBeNull();
       });
