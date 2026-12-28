@@ -360,6 +360,15 @@ BEGIN
     p_admin_user_id, 'German Nutrient Database (BLS)', 'bls', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'bls';
+
+  -- Finnish Food Composition Database (Fineli). Ships disabled like the BLS:
+  -- the first completed import turns it on.
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'Finnish Food Composition Database (Fineli)', 'fineli', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'fineli';
 END;
 $$;
 
@@ -12647,6 +12656,13 @@ CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (us
 --
 
 CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'bls'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_fineli; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_fineli ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'fineli'::text));
 
 
 --
