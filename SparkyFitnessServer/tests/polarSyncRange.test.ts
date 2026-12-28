@@ -10,7 +10,9 @@ import express, {
 // Which days a Polar sync asks for. Only the HTTP client, the database and the
 // processors are stubbed, so the requests are the ones Polar would receive.
 
-const { processor, client } = vi.hoisted(() => ({
+const { processor, client, denied } = vi.hoisted(() => ({
+  /** Permissions the request's user does not have. */
+  denied: new Set<string>(),
   processor: {
     processPolarActivity: vi.fn(),
     processPolarContinuousHeartRate: vi.fn(),
@@ -46,11 +48,17 @@ vi.mock('../integrations/polar/polarDataProcessor.js', () => ({
 }));
 vi.mock('../middleware/authMiddleware.js', () => ({
   default: {
-    authenticate: (_req: Request, _res: Response, next: NextFunction) => next(),
+    authenticate: (req: Request, _res: Response, next: NextFunction) => {
+      req.userId = req.get('x-user') ?? 'user-1';
+      next();
+    },
   },
 }));
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
-  default: () => (_req: Request, _res: Response, next: NextFunction) => next(),
+  default:
+    (permission: string) =>
+    (_req: Request, res: Response, next: NextFunction) =>
+      denied.has(permission) ? res.sendStatus(403) : next(),
 }));
 vi.mock('../models/globalSettingsRepository.js', () => ({
   isMockDataEnabled: vi.fn().mockResolvedValue(false),
@@ -84,6 +92,7 @@ const sync = (type: string, start?: string, end?: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  denied.clear();
   // Only Date: supertest needs real timers.
   vi.useFakeTimers({ toFake: ['Date'] });
   // Already the 28th in Amsterdam, still the 27th in UTC.
@@ -136,12 +145,22 @@ describe('syncPolarData ranges', () => {
   });
 
   it('starts no earlier than Polar keeps data', async () => {
-    await sync('manual', '2025-12-01', '2026-01-10');
+    const result = await sync('manual', '2025-12-01', '2026-01-10');
 
     expect(requested('continuous-heart-rate')).toEqual([
       ['2025-12-29', '2026-01-10'],
     ]);
     expect(requested('activities')).toEqual([['2025-12-29', '2026-01-10']]);
+    expect(result).toMatchObject({
+      warnings: [expect.stringContaining('days before 2025-12-29')],
+    });
+  });
+
+  it('does not warn about the day the last 365 days are too long', async () => {
+    const result = await sync('manual', '2025-12-28', '2026-12-28');
+
+    expect(requested('activities')[0][0]).toBe('2025-12-29');
+    expect(result).toMatchObject({ warnings: [] });
   });
 
   it('says so when the whole range is older than Polar keeps data', async () => {
@@ -273,6 +292,35 @@ describe('POST /polar/sync', () => {
 
     expect(res.statusCode).toBe(400);
     expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
+  it.each(['diary', 'checkin'])('needs the %s permission', async (missing) => {
+    denied.add(missing);
+
+    const res = await request(app)
+      .post('/polar/sync')
+      .set('x-user', `without-${missing}`)
+      .send({});
+
+    expect(res.statusCode).toBe(403);
+    expect(startProviderSync).not.toHaveBeenCalled();
+  });
+
+  it('allows 5 syncs in 10 minutes per user', async () => {
+    const post = (user: string) =>
+      request(app).post('/polar/sync').set('x-user', user).send({});
+    for (let i = 0; i < 5; i++) {
+      expect((await post('busy')).statusCode).not.toBe(429);
+    }
+
+    const refused = await post('busy');
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers['retry-after']).toBe('600');
+    expect(startProviderSync).toHaveBeenCalledTimes(5);
+    expect((await post('other')).statusCode).not.toBe(429);
+
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    expect((await post('busy')).statusCode).not.toBe(429);
   });
 
   it('answers with the dates that failed', async () => {

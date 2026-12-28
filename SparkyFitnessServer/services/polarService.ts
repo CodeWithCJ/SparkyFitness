@@ -291,6 +291,14 @@ async function syncPolarData(
       warnings.push(
         `Polar only keeps one year of data, so nothing was synced up to ${customEnd}. Choose dates from ${oldest}.`
       );
+    } else if (
+      // "Last 365 days" starts one day too early; that needs no warning.
+      requestedStart &&
+      compareDays(requestedStart, addDays(oldest, -1)) < 0
+    ) {
+      warnings.push(
+        `Polar only keeps one year of data, so days before ${oldest} were not synced.`
+      );
     }
     // Helper to safely fetch raw data (logging is handled inside the integration methods)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

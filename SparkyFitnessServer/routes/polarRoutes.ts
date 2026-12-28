@@ -8,6 +8,7 @@ import requireSelfActor from '../middleware/requireSelfMiddleware.js';
 import { OAuthStateError } from '../utils/oauthState.js';
 import authMiddleware from '../middleware/authMiddleware.js';
 import checkPermissionMiddleware from '../middleware/checkPermissionMiddleware.js';
+import { createUserRateLimiter } from '../utils/userRateLimiter.js';
 import {
   SYNC_ALREADY_RUNNING_RESPONSE,
   syncClaimTarget,
@@ -15,6 +16,23 @@ import {
 } from '../services/providerSyncClaim.js';
 import { publicErrorMessage } from '../utils/errors.js';
 const router = express.Router();
+
+// A sync can cover a year. The limit stops one account from repeating that
+// endlessly, and leaves room to sync dates that failed again.
+const polarSyncRateLimiter = createUserRateLimiter(5, 10 * 60_000);
+const enforcePolarSyncRateLimit: express.RequestHandler = (req, res, next) => {
+  const retryAfter = polarSyncRateLimiter.hit(
+    req.authenticatedUserId ?? req.userId
+  );
+  if (retryAfter > 0) {
+    res.set('Retry-After', String(retryAfter));
+    res.status(429).json({
+      error: 'Too many Polar sync requests. Please try again in a few minutes.',
+    });
+    return;
+  }
+  next();
+};
 /**
  * @swagger
  * /integrations/polar/authorize:
@@ -195,6 +213,10 @@ router.post('/callback', authMiddleware.authenticate, async (req, res) => {
  *         description: Invalid date range.
  *       401:
  *         description: Unauthorized.
+ *       403:
+ *         description: The diary and check-in permissions are both required.
+ *       429:
+ *         description: Too many sync requests.
  *       500:
  *         description: Error initiating manual Polar sync.
  */
@@ -202,6 +224,10 @@ router.post(
   '/sync',
   authMiddleware.authenticate,
   checkPermissionMiddleware('diary'),
+  // The sync also writes heart rate and other check-in data as the owner, so
+  // row security won't stop a delegate who only has the diary.
+  checkPermissionMiddleware('checkin'),
+  enforcePolarSyncRateLimit,
   async (req, res) => {
     try {
       const userId = req.userId;
