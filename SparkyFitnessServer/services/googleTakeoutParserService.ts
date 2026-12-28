@@ -232,6 +232,35 @@ function googleSleepStageCode(val: number): number | null {
   return null;
 }
 
+// Takeout translates the daily activity headers to the account language. Units
+// stay readable in most languages, but the step column has none, so its name
+// has to be known.
+const DAILY_STEP_HEADERS = ['Step count', 'Schrittzahl'];
+const DAILY_KNOWN_HEADERS = [
+  ...DAILY_STEP_HEADERS,
+  'Move Minutes count',
+  'Anzahl der Aktivitätsminuten',
+  'Average weight (kg)',
+  'Durchschnittsgewicht (kg)',
+];
+const MAX_HEADER_CHARS_IN_WARNING = 200;
+
+function describeHeaders(headers: string[]): string {
+  const row = headers.join(',');
+  return row.length > MAX_HEADER_CHARS_IN_WARNING
+    ? `${row.slice(0, MAX_HEADER_CHARS_IN_WARNING)}…`
+    : row;
+}
+
+function findDailyActivityColumns(headers: string[]) {
+  return {
+    steps: headers.find((h) => DAILY_STEP_HEADERS.includes(h.trim())),
+    calories: headers.find((h) => h.trim().endsWith('(kcal)')),
+    // Average weight is exported before the maximum and minimum.
+    weight: headers.find((h) => h.trim().endsWith('(kg)')),
+  };
+}
+
 export interface GoogleTakeoutParseFilter {
   categories?: Set<GoogleTakeoutCategory>;
   startDate?: string;
@@ -250,6 +279,15 @@ export function parseGoogleTakeoutFiles(
   let sawGoogleHealth = false;
   let filesRecognized = 0;
   let filesIgnored = 0;
+  // One warning per header row, since an archive can hold thousands of files
+  // with the same one.
+  const warnedCsvHeaders = new Set<string>();
+  const warnOncePerHeaderRow = (headerNames: string[], message: string) => {
+    const key = headerNames.join(',');
+    if (warnedCsvHeaders.has(key)) return;
+    warnedCsvHeaders.add(key);
+    warnings.push(`${message} Header row: ${describeHeaders(headerNames)}`);
+  };
 
   // Aggregators so raw + derived don't double-count daily totals
   const rawStepsByDay = new Map<string, number>();
@@ -689,7 +727,11 @@ export function parseGoogleTakeoutFiles(
         filesIgnored++;
         continue;
       }
-      const headers = new Set(Object.keys(rows[0]).map((h) => h.trim()));
+      const headerNames = Object.keys(rows[0]);
+      const headers = new Set(headerNames.map((h) => h.trim()));
+      const fileDay =
+        baseName.match(/^(\d{4}-\d{2}-\d{2})\.csv$/i)?.[1] ?? null;
+      const dailyColumns = findDailyActivityColumns(headerNames);
 
       // Google Health: UserSleeps_*.csv
       if (headers.has('sleep_id') && headers.has('sleep_start')) {
@@ -811,13 +853,19 @@ export function parseGoogleTakeoutFiles(
       } else if (
         headers.has('Step count') ||
         headers.has('Move Minutes count') ||
-        headers.has('Average weight (kg)')
+        headers.has('Average weight (kg)') ||
+        (fileDay &&
+          (dailyColumns.steps || dailyColumns.calories || dailyColumns.weight))
       ) {
         // Google Fit: Daily activity metrics/*.csv
         sawFit = true;
         filesRecognized++;
-        const dateMatch = baseName.match(/^(\d{4}-\d{2}-\d{2})\.csv$/i);
-        const fileDay = dateMatch ? dateMatch[1] : null;
+        if (!DAILY_KNOWN_HEADERS.some((h) => headers.has(h))) {
+          warnOncePerHeaderRow(
+            headerNames,
+            `Steps were not imported from ${baseName} because its step column was not recognized.`
+          );
+        }
         for (const r of rows) {
           const day =
             fileDay ??
@@ -826,15 +874,19 @@ export function parseGoogleTakeoutFiles(
                 ? instantToDay(r['Start time'], userTimezone)
                 : null));
           if (!day || !/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
-          const steps = Number(r['Step count']);
+          const steps = Number(dailyColumns.steps && r[dailyColumns.steps]);
           if (Number.isFinite(steps) && steps > 0) {
             csvStepsByDay.set(day, (csvStepsByDay.get(day) ?? 0) + steps);
           }
-          const kcal = Number(r['Calories (kcal)']);
+          const kcal = Number(
+            dailyColumns.calories && r[dailyColumns.calories]
+          );
           if (Number.isFinite(kcal) && kcal > 0) {
             csvCaloriesByDay.set(day, (csvCaloriesByDay.get(day) ?? 0) + kcal);
           }
-          const weightKg = Number(r['Average weight (kg)']);
+          const weightKg = Number(
+            dailyColumns.weight && r[dailyColumns.weight]
+          );
           if (
             Number.isFinite(weightKg) &&
             weightKg > 0 &&
@@ -850,6 +902,10 @@ export function parseGoogleTakeoutFiles(
         }
       } else {
         filesIgnored++;
+        warnOncePerHeaderRow(
+          headerNames,
+          `Skipped CSV with an unrecognized format: ${baseName}.`
+        );
       }
     } else {
       filesIgnored++;
