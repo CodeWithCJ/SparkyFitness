@@ -658,9 +658,49 @@ describe.runIf(RUN)('imported workout heart rate fill (PostgreSQL)', () => {
         ).rows[0].id as string;
         expect(await fill(id, await confirmAsReadNow(id, 'Strava'))).toBe(true);
 
+        const before = await storedReadings();
         await sync({ average_heartrate: average });
+        // Nothing of the fill is left beside Strava's own average.
+        const native = { avg: average, max: null, zones: 0 };
+        expect(await heartRate(id)).toEqual(native);
+        expect(await taggedWith(id)).toBe(0);
+        expect(await storedReadings()).toBe(before);
         await sync({ elapsed_time: 600 });
-        expect((await heartRate(id)).avg).toBe(average);
+        expect(await heartRate(id)).toEqual(native);
+      }
+    );
+
+    it.each(['watch', undefined] as const)(
+      'keeps what a watch uploaded to the entry (label %s)',
+      async (hrSource) => {
+        const exerciseId = (
+          await db.query(
+            `INSERT INTO public.exercises (user_id, name, source, category)
+             VALUES ($1, 'Row', 'Strava', 'Cardio') RETURNING id`,
+            [userId]
+          )
+        ).rows[0].id as string;
+        const key = randomUUID();
+        const id = await save(780, exerciseId, key);
+        await exerciseEntryService.attachWatchTelemetryToExerciseEntry(
+          userId,
+          userId,
+          id,
+          READINGS,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          hrSource
+        );
+        const measured = await heartRate(id);
+        expect(measured.avg).toBe(117);
+
+        await save(600, exerciseId, key);
+        expect(await heartRate(id)).toEqual(measured);
+        expect(await taggedWith(id)).toBe(READINGS.length);
       }
     );
   });

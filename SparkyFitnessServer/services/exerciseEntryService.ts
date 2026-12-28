@@ -1,3 +1,4 @@
+import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
 import crypto from 'crypto';
 import { log } from '../config/logging.js';
 import exerciseRepository from '../models/exercise.js';
@@ -462,7 +463,7 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch',
+  seriesSource = WATCH_SERIES_SOURCE,
   hrSource?: HeartRateSource,
   options: {
     onlyIfSessionHasNoHeartRate?: boolean;

@@ -1,4 +1,5 @@
 import { getClient } from '../db/poolManager.js';
+import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
 import { parseDetailData } from './activityDetailsRepository.js';
 import { unfinishedPresetSessionSql } from '../utils/plannedEntrySql.js';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-f... Remove this comment to see the full error message
@@ -878,24 +879,13 @@ function encodedTiming(
   };
 }
 
-/**
- * Undoes a tracker's heart rate fill (services/importedWorkoutHeartRate.ts) of
- * an entry whose activity is about to be stored with another start or length:
- * the readings were picked for the old span, and an entry with an average is
- * never filled again. The readings stay stored, no longer tagged with the
- * entry, so the fill after the sync can pick again. Call it in the refresh's
- * transaction, once the entry's row is updated (and so locked) and before its
- * raw record is. Heart rate the source sent itself (no observed time) or a
- * person entered is kept, as is everything when either timing is unreadable.
- */
-export async function releaseFilledHeartRateWithClient(
+/** The start and length an activity's stored raw record gives, NaN if none. */
+async function storedActivityTiming(
   client: TelemetryDbClient,
-  userId: string,
   entryId: string,
-  providerName: string,
-  timing: { start_date?: unknown; elapsed_time?: unknown }
-): Promise<boolean> {
-  const { rows: details } = (await client.query(
+  providerName: string
+): Promise<{ startMs: number; seconds: number }> {
+  const { rows } = (await client.query(
     `SELECT detail_data FROM exercise_entry_activity_details
      WHERE exercise_entry_id = $1
        AND provider_name = $2
@@ -906,45 +896,70 @@ export async function releaseFilledHeartRateWithClient(
      LIMIT 1`,
     [entryId, providerName]
   )) as { rows: { detail_data: unknown }[] };
-  if (!details[0]) return false;
-  const stored = encodedTiming(details[0].detail_data);
-  const oldStart = Date.parse(stored.workout_date ?? '');
-  const oldSeconds = Number(stored.workout_duration_seconds ?? NaN);
-  const newStart = Date.parse(String(timing.start_date));
-  const newSeconds = Number(timing.elapsed_time ?? NaN);
-  if (![oldStart, oldSeconds, newStart, newSeconds].every(Number.isFinite)) {
-    return false;
-  }
-  if (oldStart === newStart && oldSeconds === newSeconds) return false;
+  const stored = rows[0] ? encodedTiming(rows[0].detail_data) : null;
+  return {
+    startMs: Date.parse(stored?.workout_date ?? ''),
+    seconds: Number(stored?.workout_duration_seconds ?? NaN),
+  };
+}
 
-  const { rows: cleared } = await client.query(
-    `UPDATE exercise_entries
-     SET avg_heart_rate = NULL,
-         max_heart_rate = NULL,
-         hr_source = NULL,
-         watch_telemetry_observed_at = NULL
-     WHERE id = $1
-       AND user_id = $2
-       AND avg_heart_rate IS NOT NULL
-       AND watch_telemetry_observed_at IS NOT NULL
-       AND NOT ('avg_heart_rate' = ANY(COALESCE(manual_fields, '{}')))
-     RETURNING id`,
-    [entryId, userId]
+/**
+ * The days an entry's tagged readings can be stored under, given its day. The
+ * span lasts up to a day, a reading can be stored up to two days from its UTC
+ * day (see STORAGE_DAY_MARGIN in the fill), and `day` can be local, so a day
+ * from UTC.
+ */
+function taggedReadingDays(day: string): [string, string] {
+  return [addDays(day, -3), addDays(day, 4)];
+}
+
+/**
+ * Whether a watch uploaded its own series to this entry. That sets the same
+ * observed time as a fill but is a measurement of the workout itself, so it
+ * must not be undone as one. The route keeps the id's case as it was sent.
+ */
+async function hasWatchSeries(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string,
+  day: string
+): Promise<boolean> {
+  const { rows } = await client.query(
+    `SELECT 1 FROM health_metric_samples h
+     WHERE h.user_id = $1
+       AND h.metric = 'heart_rate'
+       AND h.source_provider = $5
+       AND h.entry_date BETWEEN $2::date AND $3::date
+       AND EXISTS (
+         SELECT 1 FROM jsonb_array_elements(h.samples) s
+         WHERE lower(s ->> 'ex') = $4::text
+       )
+     LIMIT 1`,
+    [
+      userId,
+      ...taggedReadingDays(day),
+      entryId.toLowerCase(),
+      WATCH_SERIES_SOURCE,
+    ]
   );
-  if (cleared.length === 0) return false;
+  return rows.length > 0;
+}
+
+/**
+ * Drops the zones a fill stored for an entry and the tags on its readings,
+ * which stay stored and can be picked again.
+ */
+async function dropFilledSeries(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string,
+  day: string
+): Promise<void> {
   await client.query(
     'DELETE FROM exercise_entry_hr_zones WHERE exercise_entry_id = $1 AND user_id = $2',
     [entryId, userId]
   );
-  // The span lasts up to a day, and a reading can be stored up to two days
-  // from its UTC day (see STORAGE_DAY_MARGIN in the fill).
-  const day = instantToDay(oldStart, 'UTC');
-  const tagged = [
-    userId,
-    addDays(day, -2),
-    addDays(day, 3),
-    entryId.toLowerCase(),
-  ];
+  const tagged = [userId, ...taggedReadingDays(day), entryId.toLowerCase()];
   // Locked oldest day first, the order the sample writer takes them in.
   await client.query(
     `SELECT id FROM health_metric_samples
@@ -971,22 +986,74 @@ export async function releaseFilledHeartRateWithClient(
        AND samples @> jsonb_build_array(jsonb_build_object('ex', $4::text))`,
     tagged
   );
+}
+
+/**
+ * Undoes a tracker's heart rate fill (services/importedWorkoutHeartRate.ts) of
+ * an entry whose activity is about to be stored with another start or length:
+ * the readings were picked for the old span, and an entry with an average is
+ * never filled again. The readings stay stored, no longer tagged with the
+ * entry, so the fill after the sync can pick again. Call it in the refresh's
+ * transaction, once the entry's row is updated (and so locked) and before its
+ * raw record is. Heart rate the source sent itself (no observed time), a watch
+ * uploaded to the entry (labelled, or its own series) or a person entered is
+ * kept, as is everything when either timing is unreadable.
+ */
+export async function releaseFilledHeartRateWithClient(
+  client: TelemetryDbClient,
+  userId: string,
+  entryId: string,
+  providerName: string,
+  timing: { start_date?: unknown; elapsed_time?: unknown }
+): Promise<boolean> {
+  const old = await storedActivityTiming(client, entryId, providerName);
+  const newStart = Date.parse(String(timing.start_date));
+  const newSeconds = Number(timing.elapsed_time ?? NaN);
+  if (
+    ![old.startMs, old.seconds, newStart, newSeconds].every(Number.isFinite)
+  ) {
+    return false;
+  }
+  if (old.startMs === newStart && old.seconds === newSeconds) return false;
+
+  const day = instantToDay(old.startMs, 'UTC');
+  if (await hasWatchSeries(client, userId, entryId, day)) return false;
+  const { rows: cleared } = await client.query(
+    `UPDATE exercise_entries
+     SET avg_heart_rate = NULL,
+         max_heart_rate = NULL,
+         watch_telemetry_observed_at = NULL
+     WHERE id = $1
+       AND user_id = $2
+       AND avg_heart_rate IS NOT NULL
+       AND watch_telemetry_observed_at IS NOT NULL
+       AND hr_source IS NULL
+       AND NOT ('avg_heart_rate' = ANY(COALESCE(manual_fields, '{}')))
+     RETURNING id`,
+    [entryId, userId]
+  );
+  if (cleared.length === 0) return false;
+  await dropFilledSeries(client, userId, entryId, day);
   return true;
 }
 
 /**
- * Marks an entry's average heart rate as its source's own, once a refresh has
- * written that over a tracker's fill: the observed time is what tells
- * `releaseFilledHeartRateWithClient` the average came from the tracker. An
- * average a person entered was not replaced, so its entry is left alone.
- * Answers whether anything changed.
+ * Hands an entry's heart rate over to its source, once a refresh has written
+ * the source's own average over a tracker's: the observed time is what tells
+ * `releaseFilledHeartRateWithClient` the average came from the tracker. What
+ * else a fill stored (max, zones, the tags on its readings) describes another
+ * device's readings, so it goes too; a watch's own upload to the entry keeps
+ * its zones and series. An average a person entered was not replaced, so its
+ * entry is left alone. Call it where the release is called; the source's own
+ * max is written after it. Answers whether anything changed.
  */
 export async function markHeartRateFromSourceWithClient(
   client: TelemetryDbClient,
   userId: string,
-  entryId: string
+  entryId: string,
+  providerName: string
 ): Promise<boolean> {
-  const { rows } = await client.query(
+  const { rows } = (await client.query(
     `UPDATE exercise_entries
      SET watch_telemetry_observed_at = NULL,
          hr_source = NULL
@@ -994,10 +1061,22 @@ export async function markHeartRateFromSourceWithClient(
        AND user_id = $2
        AND watch_telemetry_observed_at IS NOT NULL
        AND NOT ('avg_heart_rate' = ANY(COALESCE(manual_fields, '{}')))
-     RETURNING id`,
+     RETURNING to_char(entry_date, 'YYYY-MM-DD') AS entry_date`,
+    [entryId, userId]
+  )) as { rows: { entry_date: string }[] };
+  if (!rows[0]) return false;
+  // The entry may just have moved to another day; its readings have not.
+  const { startMs } = await storedActivityTiming(client, entryId, providerName);
+  const day = Number.isFinite(startMs)
+    ? instantToDay(startMs, 'UTC')
+    : rows[0].entry_date;
+  if (await hasWatchSeries(client, userId, entryId, day)) return true;
+  await client.query(
+    'UPDATE exercise_entries SET max_heart_rate = NULL WHERE id = $1 AND user_id = $2',
     [entryId, userId]
   );
-  return rows.length > 0;
+  await dropFilledSeries(client, userId, entryId, day);
+  return true;
 }
 
 /** `getImportedEntriesWithoutHeartRateWithClient` on a connection of its own. */

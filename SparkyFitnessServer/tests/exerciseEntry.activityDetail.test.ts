@@ -209,9 +209,10 @@ describe('createExerciseEntry with a provider activity detail', () => {
     });
 
     it.each([
-      ['without the heart rate it released', 900, null],
-      ['as saved when the timing is the same', 600, 117],
-    ])('returns the entry %s', async (_name, elapsed, average) => {
+      ['without the heart rate it released', 900, false, null],
+      ['as saved when the timing is the same', 600, false, 117],
+      ['as saved when a watch uploaded its series', 900, true, 117],
+    ])('returns the entry %s', async (_name, elapsed, watch, average) => {
       let stored: number | null = 117;
       mockClient.query.mockImplementation((sql: string) => {
         if (/^\s*(BEGIN|COMMIT|ROLLBACK)/i.test(sql)) return { rows: [] };
@@ -224,6 +225,9 @@ describe('createExerciseEntry with a provider activity detail', () => {
             elapsed_time: 600,
           };
           return { rows: [{ detail_data }] };
+        }
+        if (/^\s*SELECT 1 FROM health_metric_samples/i.test(sql)) {
+          return { rows: watch ? [{}] : [] };
         }
         if (/SET avg_heart_rate = NULL/i.test(sql)) stored = null;
         return {
@@ -265,7 +269,8 @@ describe('createExerciseEntry with a provider activity detail', () => {
         user_id: 'user-1',
         ...entryData,
         avg_heart_rate: 117 as number | null,
-        hr_source: 'watch' as string | null,
+        max_heart_rate: 123 as number | null,
+        hr_source: null as string | null,
         watch_telemetry_observed_at: '2026-08-30T10:10:00Z' as string | null,
       };
       const detail: Record<string, unknown> = {
@@ -280,6 +285,9 @@ describe('createExerciseEntry with a provider activity detail', () => {
         if (/^\s*SELECT detail_data/i.test(sql)) {
           return { rows: [{ detail_data: { ...detail } }] };
         }
+        if (/^\s*SELECT 1 FROM health_metric_samples/i.test(sql)) {
+          return { rows: [] };
+        }
         if (PATCH.test(sql)) {
           Object.assign(detail, JSON.parse(String(params![3])));
         } else if (/SET avg_heart_rate = NULL/i.test(sql)) {
@@ -288,6 +296,8 @@ describe('createExerciseEntry with a provider activity detail', () => {
         } else if (/SET watch_telemetry_observed_at = NULL/i.test(sql)) {
           row.watch_telemetry_observed_at = null;
           row.hr_source = null;
+        } else if (/SET max_heart_rate = NULL/i.test(sql)) {
+          row.max_heart_rate = null;
         } else if (/avg_heart_rate = \$9/.test(sql)) {
           row.avg_heart_rate = params![8] as number | null;
         }
@@ -312,9 +322,16 @@ describe('createExerciseEntry with a provider activity detail', () => {
       expect(await sync(600, 140.4)).toEqual({ processed: 1, failed: 0 });
       expect(row).toMatchObject({
         avg_heart_rate: 140,
-        hr_source: null,
+        max_heart_rate: null,
         watch_telemetry_observed_at: null,
       });
+      // The fill's zones and claimed readings go with its average.
+      expect(
+        indexOfStatement(/DELETE FROM exercise_entry_hr_zones/i)
+      ).toBeGreaterThan(-1);
+      expect(indexOfStatement(/UPDATE health_metric_samples/i)).toBeGreaterThan(
+        -1
+      );
 
       expect(await sync(900)).toEqual({ processed: 1, failed: 0 });
       expect(detail.elapsed_time).toBe(900);

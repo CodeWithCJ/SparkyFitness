@@ -1841,7 +1841,8 @@ async function createExerciseEntry(
     };
     /**
      * The source sent its own average heart rate, which replaces one filled in
-     * from a tracker: the entry stops counting as filled.
+     * from a tracker: the entry stops counting as filled, and the fill's max,
+     * zones and tags go with it.
      */
     heartRateFromSource?: boolean;
     preserveExistingTelemetryColumns?: readonly string[];
@@ -1879,7 +1880,8 @@ async function createExerciseEntry(
         await workoutTelemetryRepository.markHeartRateFromSourceWithClient(
           client,
           userId,
-          entry.id
+          entry.id,
+          entrySource
         );
       if (marked) {
         entry = await _getExerciseEntryByIdWithClient(client, entry.id);
