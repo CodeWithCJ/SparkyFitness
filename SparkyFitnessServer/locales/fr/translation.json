@@ -26,6 +26,20 @@
       "actionPrompt": "Cliquez sur le lien ci-dessous pour vérifier votre adresse e-mail :",
       "expiry": "Ce lien expirera dans {{expiresInMinutes}} minutes.",
       "ignoreNotice": "Si vous n'avez pas créé de compte, vous pouvez ignorer cet e-mail sans risque."
+    },
+    "accountInvite": {
+      "subject": "Vous êtes invité à rejoindre SparkyFitness",
+      "intro": "Un administrateur vous a invité à rejoindre SparkyFitness.",
+      "actionPrompt": "Ouvrez ce lien pour choisir votre nom et votre mot de passe :",
+      "expiry": "Ce lien expirera dans {{expiresInDays}} jours.",
+      "ignoreNotice": "Si vous n'attendiez pas cette invitation, vous pouvez ignorer cet e-mail."
+    },
+    "recoveryStarted": {
+      "subject": "Une réinitialisation du mot de passe a été lancée sur votre compte SparkyFitness",
+      "intro": "Votre contact de confiance {{contactEmail}} a lancé une réinitialisation du mot de passe. Elle pourra être utilisée à partir du {{availableDate}}.",
+      "actionPrompt": "Si vous n'avez pas demandé cela, connectez-vous et annulez-la :",
+      "expiry": "Rien ne change avant cette date.",
+      "ignoreNotice": "Si vous avez demandé à votre contact de le faire, vous pouvez ignorer cet e-mail."
     }
   }
 }

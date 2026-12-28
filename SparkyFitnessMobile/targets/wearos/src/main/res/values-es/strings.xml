@@ -464,4 +464,6 @@
         <item quantity="many">%1$s porciones</item>
         <item quantity="other">%1$s porciones</item>
     </plurals>
+    <string name="complication_custom_off">Desactivado</string>
+    <string name="complication_fasting_off_short">Desactivado</string>
 </resources>
