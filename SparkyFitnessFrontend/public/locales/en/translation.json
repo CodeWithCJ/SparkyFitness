@@ -2985,6 +2985,8 @@
         "aiAssistedConversionsDescription": "Convert cross-category food units (e.g. cup → g) with AI inside the unit picker.",
         "showTokenStats": "Show token usage",
         "showTokenStatsDescription": "Display per-message token counts in the chat.",
+        "showMessageTimestamps": "Show message timestamps",
+        "showMessageTimestampsDescription": "Display the date and time on Sparky chat and coach messages.",
         "autoClearHistory": "Auto Clear Chat History",
         "autoClearHistoryDescription": "Controls how chat history is preserved for AI context",
         "saveChatPreferences": "Save Chat Preferences",
@@ -4383,6 +4385,7 @@
         "voiceRecognition": "transcription",
         "clearHistory": "delete messages",
         "tokenStats": "cost",
+        "messageTimestamps": "date, time, clock, coach",
         "sourceRanking": "measurement priority, duplicate, preferred source"
       },
       "placeholder": "Search settings",
@@ -4406,7 +4409,8 @@
       "voiceModel": "Voice model",
       "autoClearHistory": "Auto clear chat history",
       "aiConversions": "AI-assisted unit conversions",
-      "tokenStats": "Show token usage"
+      "tokenStats": "Show token usage",
+      "messageTimestamps": "Show message timestamps"
     }
   },
   "admin": {
@@ -11700,6 +11704,11 @@
     "sendMessage": "Send message",
     "stopGenerating": "Stop generating",
     "thisSession": "this session",
+    "timestamp": {
+      "today": "Today, {{time}}",
+      "yesterday": "Yesterday, {{time}}",
+      "date": "{{date}}, {{time}}"
+    },
     "tokenUsage": {
       "total": "{{value}} total",
       "cached": "{{value}} cached",

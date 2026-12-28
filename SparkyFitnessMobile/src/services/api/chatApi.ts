@@ -215,7 +215,11 @@ export function mapHistoryToInitialMessages(
           ? ('user' as const)
           : ('assistant' as const),
       content: entry.content,
-      metadata: savedChatMessageMetadata(entry.metadata, entry.id),
+      metadata: savedChatMessageMetadata(
+        entry.metadata,
+        entry.id,
+        entry.created_at ?? null
+      ),
       parts,
     };
   });

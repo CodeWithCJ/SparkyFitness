@@ -56,6 +56,7 @@ import {
   chatApprovalResponsesReady,
   ASK_USER_TOOL_NAME,
   readChatCoachMessage,
+  readChatMessageCreatedAt,
 } from '@workspace/shared';
 import ApprovalCard from '../components/chat/ApprovalCard';
 import OutsideSourceLine from '../components/chat/OutsideSourceLine';
@@ -118,6 +119,10 @@ import {
   useChatTurnRecovery,
 } from '../hooks/useChatTurnRecovery';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { useDeviceTimezone, useToday } from '../hooks/useDeviceClock';
+import { useAppLocale } from '../localization/i18n';
+import { formatChatMessageTimestamp } from '../utils/chatTimestamp';
+import type { EntryTimeFormat } from '../utils/entryTimeDisplay';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { TranslateFn } from '../localization/translateFn';
 
@@ -297,14 +302,22 @@ function useSparkyChatRuntime({
 /** A single chat bubble. Rendered inside the message context. */
 function MessageBubble({
   role,
+  timeFormat,
   onOpenLightbox,
   onClearChat,
 }: {
   onClearChat: () => void;
   role: MessageRole;
+  timeFormat?: EntryTimeFormat | null;
   onOpenLightbox: (images: string[], index?: number) => void;
 }) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
+  const today = useToday();
+  const deviceTimezone = useDeviceTimezone();
+  const chatTimestampsVisible = useAppPreferencesStore(
+    (s) => s.chatTimestampsVisible
+  );
   const isUser = role === 'user';
   const [dangerBg, dangerIcon, dangerText, muted] = useCSSVariable([
     '--color-bg-danger-subtle',
@@ -348,6 +361,10 @@ function MessageBubble({
       s.message.role === 'assistant' &&
       readChatCoachMessage(s.message.metadata) !== null
   );
+  const createdAtMs = useAuiState((s) => {
+    const createdAt = readChatMessageCreatedAt(s.message);
+    return createdAt ? createdAt.getTime() : null;
+  });
 
   const messageImageUris = useMemo(() => {
     if (!isUser || !messageAttachments) return [];
@@ -358,6 +375,16 @@ function MessageBubble({
 
   const showBubble = !isUser || messageImageUris.length === 0 || hasText;
   const showUserCopy = messageImageUris.length === 0 || hasText;
+  const timestampLabel =
+    chatTimestampsVisible && createdAtMs !== null && !isThinking
+      ? formatChatMessageTimestamp(new Date(createdAtMs), {
+          today,
+          locale,
+          timeZone: deviceTimezone,
+          timeFormat,
+          t,
+        })
+      : null;
 
   return (
     <MessagePrimitive.Root
@@ -367,6 +394,15 @@ function MessageBubble({
         marginBottom: 12,
       }}
     >
+      {isUser && timestampLabel && (
+        <Text
+          testID="message-timestamp"
+          className="text-text-muted text-xs mb-1 mr-1 text-right"
+        >
+          {timestampLabel}
+        </Text>
+      )}
+
       {isUser && messageImageUris.length > 0 && (
         <View
           className={`flex-row flex-wrap justify-end gap-1.5 ${showBubble ? 'mb-1.5' : ''}`}
@@ -396,7 +432,19 @@ function MessageBubble({
         </View>
       )}
 
-      {!isUser && <CoachMessageHeader />}
+      {!isUser &&
+        (isCoachMessage ? (
+          <CoachMessageHeader timestampLabel={timestampLabel} />
+        ) : (
+          timestampLabel && (
+            <Text
+              testID="message-timestamp"
+              className="text-text-muted text-xs mb-1 ml-1"
+            >
+              {timestampLabel}
+            </Text>
+          )
+        ))}
 
       {showBubble && (
         <View
@@ -1359,12 +1407,14 @@ function ChatThread({
   voiceInputEnabled,
   conversationId,
   coachId,
+  timeFormat,
   initialMessages,
   onRunningChange,
   autoFocusReady,
   onClearChat,
 }: {
   coachId: string | null;
+  timeFormat?: EntryTimeFormat | null;
   connectComposer: ConnectComposer;
   onClearChat: () => void;
   serverConfig: ServerConfig;
@@ -1509,6 +1559,7 @@ function ChatThread({
             {({ message }) => (
               <MessageBubble
                 role={message.role}
+                timeFormat={timeFormat}
                 onClearChat={onClearChat}
                 onOpenLightbox={openLightbox}
               />
@@ -1829,6 +1880,7 @@ export default function ChatScreen({
             connectComposer={connectComposer}
             key={`${threadKey}:${coachId ?? ''}`}
             coachId={coachId}
+            timeFormat={preferences?.time_format}
             serverConfig={serverConfig}
             onRecovered={onRecovered}
             settledTurnId={restoredHere?.turnId}

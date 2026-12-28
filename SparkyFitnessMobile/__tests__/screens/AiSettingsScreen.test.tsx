@@ -95,7 +95,10 @@ beforeEach(() => {
   mockDownloadProgress = null;
   mockDownloadModel.mockResolvedValue('available');
   mockRefreshStatus.mockResolvedValue('available');
-  useAppPreferencesStore.setState({ onDeviceLabelScanEnabled: false });
+  useAppPreferencesStore.setState({
+    onDeviceLabelScanEnabled: false,
+    chatTimestampsVisible: true,
+  });
 });
 
 afterAll(() => {
@@ -109,6 +112,18 @@ describe('AiSettingsScreen', () => {
     expect(getByTestId('ai-settings-provider').props.children).toBe(
       'OpenAI · gpt-x'
     );
+  });
+
+  it('turns message timestamps off and back on', async () => {
+    const { getByTestId, client } = renderScreen();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const toggle = getByTestId('chat-timestamps-switch');
+    expect(toggle.props.accessibilityLabel).toBe('Show message timestamps');
+    expect(toggle.props.value).toBe(true);
+    fireEvent(toggle, 'valueChange', false);
+    expect(useAppPreferencesStore.getState().chatTimestampsVisible).toBe(false);
+    fireEvent(getByTestId('chat-timestamps-switch'), 'valueChange', true);
+    expect(useAppPreferencesStore.getState().chatTimestampsVisible).toBe(true);
   });
 
   it('turns on-device label scanning on and off', async () => {

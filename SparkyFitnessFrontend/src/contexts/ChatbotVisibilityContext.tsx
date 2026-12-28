@@ -7,10 +7,11 @@ import {
   type ReactNode,
 } from 'react';
 
-// Pure-local (localStorage, no DB) key for the advanced "show token usage"
-// toggle. Persisted here rather than in user_preferences so the feature stays
+// Pure-local (localStorage, no DB) keys for client-side chat display toggles.
+// Persisted here rather than in user_preferences so the features stay
 // entirely client-side.
 const TOKEN_STATS_STORAGE_KEY = 'chat_token_stats';
+const MESSAGE_TIMESTAMPS_STORAGE_KEY = 'chat_message_timestamps';
 
 interface ChatbotVisibilityContextType {
   isChatOpen: boolean;
@@ -24,6 +25,8 @@ interface ChatbotVisibilityContextType {
   toggleChat: () => void;
   showTokenStats: boolean;
   setShowTokenStats: (value: boolean) => void;
+  showMessageTimestamps: boolean;
+  setShowMessageTimestamps: (value: boolean) => void;
 }
 
 const ChatbotVisibilityContext = createContext<
@@ -52,10 +55,20 @@ export const ChatbotVisibilityProvider: React.FC<{ children: ReactNode }> = ({
   const [showTokenStats, setShowTokenStats] = useState<boolean>(
     () => localStorage.getItem(TOKEN_STATS_STORAGE_KEY) === 'true'
   );
+  const [showMessageTimestamps, setShowMessageTimestamps] = useState<boolean>(
+    () => localStorage.getItem(MESSAGE_TIMESTAMPS_STORAGE_KEY) !== 'false'
+  );
 
   useEffect(() => {
     localStorage.setItem(TOKEN_STATS_STORAGE_KEY, String(showTokenStats));
   }, [showTokenStats]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      MESSAGE_TIMESTAMPS_STORAGE_KEY,
+      String(showMessageTimestamps)
+    );
+  }, [showMessageTimestamps]);
 
   const openChat = () => setIsChatOpen(true);
   const openCoachChat = (coachId: string | null) => {
@@ -77,6 +90,8 @@ export const ChatbotVisibilityProvider: React.FC<{ children: ReactNode }> = ({
         toggleChat,
         showTokenStats,
         setShowTokenStats,
+        showMessageTimestamps,
+        setShowMessageTimestamps,
       }}
     >
       {children}
