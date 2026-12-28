@@ -9,7 +9,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { convertTemperature } from '@workspace/shared';
+import { convertTemperature, convertTemperatureDelta } from '@workspace/shared';
 import type { RecoveryMeasurements } from '@/hooks/Reports/useRecoveryV4';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,8 @@ type Props = {
   inputs?: RecoveryMeasurements;
   /** Current measurements and ranges for the saved score's source. */
   latest?: RecoveryMeasurements;
+  /** Skin temperature against the usual, °C, when only that is reported. */
+  temperatureDeviation?: number;
   overview?: boolean;
   onOpen?: MouseEventHandler<HTMLButtonElement>;
 };
@@ -33,6 +35,7 @@ const fallbackMetrics = ['resp', 'spo2'] as const;
 export default function RecoveryMeasurements({
   inputs,
   latest,
+  temperatureDeviation,
   overview = false,
   onOpen,
 }: Props) {
@@ -103,7 +106,12 @@ export default function RecoveryMeasurements({
   );
   if (!overview && !inputs && !hasSupplement) return null;
   const displayedMetrics = metrics.filter(({ key }) => {
-    if (overview) return key !== 'sleepMinutes' && inputs?.[key] != null;
+    if (overview) {
+      if (key === 'wrist' && inputs && temperatureDeviation !== undefined) {
+        return true;
+      }
+      return key !== 'sleepMinutes' && inputs?.[key] != null;
+    }
     if (inputs) return true;
     return (
       (key === 'resp' || key === 'spo2') &&
@@ -168,6 +176,36 @@ export default function RecoveryMeasurements({
               ? reading * 100
               : reading;
           const value = normalize(inputs?.[key]);
+          if (
+            key === 'wrist' &&
+            value == null &&
+            temperatureDeviation !== undefined
+          ) {
+            const delta = convertTemperatureDelta(
+              temperatureDeviation,
+              temperatureUnit
+            );
+            return (
+              <DailyScoreMetric
+                key={key}
+                compact={overview}
+                icon={icon}
+                label={label}
+                shortLabel={short}
+                value={`${delta > 0 ? '+' : ''}${formatter.format(delta)}${unit}`}
+                missing={false}
+              >
+                <p className="text-xs leading-snug text-muted-foreground">
+                  {overview
+                    ? t('dailyScores.morningRecovery.vsUsualShort', 'vs usual')
+                    : t(
+                        'dailyScores.morningRecovery.vsUsual',
+                        'Compared with your usual'
+                      )}
+                </p>
+              </DailyScoreMetric>
+            );
+          }
           const canUseFallback = key === 'resp' || key === 'spo2';
           const fallback = canUseFallback
             ? inputs?.dailyFallback?.[key]

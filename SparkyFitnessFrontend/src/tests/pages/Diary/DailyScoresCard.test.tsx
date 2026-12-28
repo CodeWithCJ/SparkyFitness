@@ -590,6 +590,33 @@ it('shows a compact row of scores, reported vitals, and desktop contributions', 
   ).toBeInTheDocument();
 });
 
+it('shows a skin temperature difference when no temperature was measured', () => {
+  render(
+    <DailyScoresView
+      data={data()}
+      morningRecovery={{
+        score: 81,
+        state: 'fixed',
+        loading: false,
+        temperatureDeviation: 0.5,
+        inputs: {
+          wakeAt: '2026-11-02T08:30:00Z',
+          hrv: 46,
+          rhr: 62,
+          sleepMinutes: 404,
+          wrist: null,
+          resp: null,
+          spo2: null,
+        },
+      }}
+    />
+  );
+  const vitals = within(screen.getByRole('region', { name: 'Vitals' }));
+  expect(vitals.getAllByRole('term')).toHaveLength(3);
+  expect(vitals.getByText('+0.9 °F')).toBeInTheDocument();
+  expect(vitals.getByText('vs usual')).toBeInTheDocument();
+});
+
 it('shows available weekly recovery on a future date without requesting morning recovery', () => {
   const date = addDays(todayInZone('UTC'), 1);
   jest.mocked(useDailyScores).mockReturnValueOnce({

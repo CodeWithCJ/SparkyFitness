@@ -5,7 +5,7 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { convertTemperature } from '@workspace/shared';
+import { convertTemperature, convertTemperatureDelta } from '@workspace/shared';
 import { useCSSVariable } from 'uniwind';
 
 import { useTemperatureUnit } from '../hooks/useTemperatureUnit';
@@ -198,6 +198,11 @@ export function RecoveryScoreMetrics({
   const inputs = recoveryMeasurementInputs(day);
   const latest =
     fixed?.source && fixed.source === day?.source ? day.nightInputs : undefined;
+  // Garmin reports how far the night was from usual, never a temperature.
+  const temperatureDeviation =
+    inputs?.wrist == null && (!fixed || fixed.source === day?.source)
+      ? day?.skinTempDeviationC
+      : undefined;
   const hasDayAverage = (key: 'resp' | 'spo2') =>
     Boolean(latest?.dailyFallback?.[key] && latest?.[key] != null);
   if (
@@ -321,6 +326,26 @@ export function RecoveryScoreMetrics({
                     defaultValue: 'Usual range unavailable',
                   })
                 : undefined;
+      const deviation = key === 'wrist' ? temperatureDeviation : undefined;
+      if (deviation !== undefined) {
+        const delta = convertTemperatureDelta(deviation, temperatureUnit);
+        return {
+          key,
+          label,
+          shortLabel,
+          icon,
+          value: t('dailyScores.measurementTemperature', {
+            defaultValue: '{{value}} {{unit}}',
+            value: `${delta > 0 ? '+' : ''}${formatLocalizedNumber(delta, {
+              maximumFractionDigits: 1,
+            })}`,
+            unit: temperatureUnitLabel,
+          }),
+          status: t('dailyScores.temperatureVsUsual', {
+            defaultValue: 'Compared with your usual',
+          }),
+        };
+      }
       const context = [
         detailed &&
           reading != null &&

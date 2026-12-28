@@ -11958,6 +11958,8 @@
       "rangeBelow": "Below range",
       "rangeAbove": "Above range",
       "rangeUnavailable": "No comparison yet",
+      "vsUsual": "Compared with your usual",
+      "vsUsualShort": "vs usual",
       "dailyAverage": "Day average · {{date}}",
       "dailyAverageShort": "Day avg.",
       "lateAverage": "Shown separately from the saved morning inputs.",
