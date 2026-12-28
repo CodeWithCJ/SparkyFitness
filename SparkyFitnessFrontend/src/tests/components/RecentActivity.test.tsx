@@ -28,7 +28,9 @@ jest.mock('react-i18next', () => ({
 const mockPreferences = {
   weightUnit: 'kg',
   energyUnit: 'kJ',
-  convertEnergy: (value: number) => value * 4.184,
+  convertEnergy: jest.fn((value: number, from: string, to: string) =>
+    from === to ? value : from === 'kcal' ? value * 4.184 : value / 4.184
+  ),
   measurementUnit: 'cm',
   measurementDecimalPlaces: 0,
   formatTime: (date: string) => `time(${date})`,
@@ -58,50 +60,66 @@ const defaultProps = {
 };
 
 describe('RecentActivity', () => {
-  it('formats composition and BMR by field even with translated labels', () => {
-    const day = { ...baseMeasurement, type: 'standard' as const };
-    render(
-      <RecentActivity
-        {...defaultProps}
-        recentMeasurements={[
-          {
-            ...day,
-            id: '1',
-            standardField: 'muscle_mass_kg',
-            display_name: 'Muskelmasse',
-            value: 32,
-          },
-          {
-            ...day,
-            id: '2',
-            standardField: 'bone_mass_kg',
-            display_name: 'Knochenmasse',
-            value: 3,
-          },
-          {
-            ...day,
-            id: '3',
-            standardField: 'body_water_percentage',
-            display_name: 'Körperwasser',
-            value: 50,
-            display_unit: '%',
-          },
-          {
-            ...day,
-            id: '4',
-            standardField: 'bmr',
-            display_name: 'Grundumsatz',
-            value: 1500,
-            display_unit: 'kcal',
-          },
-        ]}
-      />
-    );
-    expect(screen.getByText('32 kg')).toBeInTheDocument();
-    expect(screen.getByText('3 kg')).toBeInTheDocument();
-    expect(screen.getByText('50 %')).toBeInTheDocument();
-    expect(screen.getByText('6276 kJ')).toBeInTheDocument();
+  afterEach(() => {
+    mockPreferences.energyUnit = 'kJ';
+    mockPreferences.convertEnergy.mockClear();
   });
+  it.each([
+    ['kJ', '6276 kJ'],
+    ['kcal', '1500 kcal'],
+  ])(
+    'formats composition and BMR in %s even with translated labels',
+    (unit, expected) => {
+      mockPreferences.energyUnit = unit;
+      const day = { ...baseMeasurement, type: 'standard' as const };
+      render(
+        <RecentActivity
+          {...defaultProps}
+          recentMeasurements={[
+            {
+              ...day,
+              id: '1',
+              standardField: 'muscle_mass_kg',
+              display_name: 'Muskelmasse',
+              value: 32,
+            },
+            {
+              ...day,
+              id: '2',
+              standardField: 'bone_mass_kg',
+              display_name: 'Knochenmasse',
+              value: 3,
+            },
+            {
+              ...day,
+              id: '3',
+              standardField: 'body_water_percentage',
+              display_name: 'Körperwasser',
+              value: 50,
+              display_unit: '%',
+            },
+            {
+              ...day,
+              id: '4',
+              standardField: 'bmr',
+              display_name: 'Grundumsatz',
+              value: 1500,
+              display_unit: 'kcal',
+            },
+          ]}
+        />
+      );
+      expect(screen.getByText('32 kg')).toBeInTheDocument();
+      expect(screen.getByText('3 kg')).toBeInTheDocument();
+      expect(screen.getByText('50 %')).toBeInTheDocument();
+      expect(mockPreferences.convertEnergy).toHaveBeenCalledWith(
+        1500,
+        'kcal',
+        unit
+      );
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    }
+  );
 
   it('hides N/A unit for custom measurements', () => {
     const measurements: CombinedMeasurement[] = [

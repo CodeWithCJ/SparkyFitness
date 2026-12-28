@@ -11,6 +11,7 @@ import {
 import type { CheckInMeasurement } from '../types/measurements';
 import type { CustomMeasurementEntry } from '../types/customMeasurements';
 import { isManualSource } from '../utils/customMeasurementsForm';
+import { formatLocalizedNumber } from '../localization';
 import { formatEnergy } from '../utils/energyUnit';
 import { isRawSeriesCategory, type EnergyUnit } from '@workspace/shared';
 
@@ -25,7 +26,7 @@ interface MeasurementsSummaryProps {
 }
 
 const formatNumber = (value: number): string =>
-  String(Math.round(value * 10) / 10);
+  formatLocalizedNumber(Math.round(value * 10) / 10);
 
 const formatHeight = (cm: number, mode: 'cm' | 'inches' | 'ft_in'): string => {
   if (mode === 'ft_in') {
@@ -113,7 +114,7 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
     rows.push({
       kind: 'weight',
       label: localizedMeasurement('weight'),
-      value: formatWeightDisplay(measurements.weight, weightMode),
+      value: formatWeightDisplay(measurements.weight, weightMode, formatNumber),
     });
   if (measurements?.body_fat_percentage != null)
     rows.push({
@@ -127,13 +128,21 @@ const MeasurementsSummary: React.FC<MeasurementsSummaryProps> = ({
       label: t('measurements.fields.muscleMass', {
         defaultValue: 'Muscle mass',
       }),
-      value: formatWeightDisplay(measurements.muscle_mass_kg, weightMode),
+      value: formatWeightDisplay(
+        measurements.muscle_mass_kg,
+        weightMode,
+        formatNumber
+      ),
     });
   if (measurements?.bone_mass_kg != null)
     rows.push({
       kind: 'bone_mass_kg',
       label: t('measurements.fields.boneMass', { defaultValue: 'Bone mass' }),
-      value: formatWeightDisplay(measurements.bone_mass_kg, weightMode),
+      value: formatWeightDisplay(
+        measurements.bone_mass_kg,
+        weightMode,
+        formatNumber
+      ),
     });
   if (measurements?.body_water_percentage != null)
     rows.push({

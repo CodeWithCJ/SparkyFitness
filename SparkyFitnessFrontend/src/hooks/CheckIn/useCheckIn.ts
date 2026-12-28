@@ -1,3 +1,4 @@
+import type { CheckInMeasurementsResponse } from '@workspace/shared';
 import { useQueryClient, useMutation, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import i18n from 'i18next';
@@ -198,7 +199,17 @@ export const useUpdateCheckInMeasurementFieldMutation = () => {
   const { t } = useTranslation();
   return useMutation({
     mutationFn: updateCheckInMeasurementField,
-    onSuccess: () => {
+    onSuccess: async (_, { entry_date, id, field, value }) => {
+      // Invalidation alone can reuse a pending initial read with no cached
+      // row, letting a pre-delete response put the removed field back.
+      const dayKey = checkInKeys.dayCheckIn(entry_date);
+      await queryClient.cancelQueries({ queryKey: dayKey, exact: true });
+      // Once the form drops its draft it reads this row immediately, before
+      // the background refresh finishes (or even if that refresh fails).
+      queryClient.setQueryData<CheckInMeasurementsResponse | null>(
+        dayKey,
+        (row) => (row?.id === id ? { ...row, [field]: value } : row)
+      );
       queryClient.invalidateQueries({ queryKey: checkInKeys.all });
       queryClient.invalidateQueries({ queryKey: dailyProgressKeys.all });
       queryClient.invalidateQueries({ queryKey: reportKeys.all });

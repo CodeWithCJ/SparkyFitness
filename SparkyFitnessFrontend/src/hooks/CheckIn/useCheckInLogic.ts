@@ -78,6 +78,22 @@ type StandardForm = {
   bmr: string;
 };
 
+const formKeyByField: Partial<
+  Record<NonNullable<CombinedMeasurement['standardField']>, keyof StandardForm>
+> = {
+  weight: 'weight',
+  neck: 'neck',
+  waist: 'waist',
+  hips: 'hips',
+  steps: 'steps',
+  height: 'height',
+  body_fat_percentage: 'bodyFatPercentage',
+  muscle_mass_kg: 'muscleMassKg',
+  bone_mass_kg: 'boneMassKg',
+  body_water_percentage: 'bodyWaterPercentage',
+  bmr: 'bmr',
+};
+
 // Omitted fields belong to the server. Only a deliberately emptied field
 // with a value on this day should be sent as a clear.
 export function buildCheckInMeasurementsPayload(
@@ -292,6 +308,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     {}
   );
   const draft = drafts[dayKey] ?? {};
+  const pendingDeletes = useRef(new Map<string, { edited: boolean }>());
   const pendingDrafts = useRef(
     new Map<
       string,
@@ -333,7 +350,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const edit = (key: keyof StandardForm, value: string) => {
     // While this field is being saved, even typing the displayed baseline
     // is an edit. The pending write may replace that baseline.
+    const deleting = pendingDeletes.current.get(dayKey + key);
+    if (deleting) deleting.edited = true;
     const pending =
+      deleting !== undefined ||
       pendingDrafts.current.get(dayKey)?.submitted[key] !== undefined;
     setDrafts((prev) => {
       const next = { ...prev[dayKey] };
@@ -590,9 +610,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    return sortRecentMeasurements(allMeasurements, (timestamp) =>
+    const sorted = sortRecentMeasurements(allMeasurements, (timestamp) =>
       formatDateInUserTimezone(timestamp, 'HH:mm:ss')
-    ).slice(0, 20);
+    );
+    // The two tabs have separate histories. Fasts are already limited by
+    // useFastingHistory and must not compete with individual measurement rows.
+    return [
+      ...sorted.filter((m) => m.type !== 'fasting').slice(0, 20),
+      ...sorted.filter((m) => m.type === 'fasting'),
+    ];
   }, [
     recentCustom,
     recentStandard,
@@ -618,12 +644,33 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       await deleteFast(fastId);
     } else if (measurement.type === 'standard') {
       const standardId = measurement.originalId || measurement.id;
-      if (!measurement.standardField) return;
-      await updateCheckInMeasurementField({
-        id: standardId,
-        field: measurement.standardField,
-        value: null,
-        entry_date: measurement.entry_date,
+      const { standardField: field, entry_date: date } = measurement;
+      if (!field) return;
+      const key = formKeyByField[field];
+      if (!key) return;
+      const targetDay = JSON.stringify([currentUserId, date]);
+      const target = targetDay + key;
+      if (pendingDeletes.current.has(target)) return;
+      // Re-entering the same text is still a new edit, even when it matches
+      // the old recorded value that this request is about to clear.
+      const deletion = { edited: false };
+      pendingDeletes.current.set(target, deletion);
+      try {
+        await updateCheckInMeasurementField({
+          id: standardId,
+          field,
+          value: null,
+          entry_date: date,
+        });
+      } finally {
+        pendingDeletes.current.delete(target);
+      }
+      if (deletion.edited) return;
+      setDrafts((prev) => {
+        if (prev[targetDay]?.[key] === undefined) return prev;
+        const remaining = { ...prev[targetDay] };
+        delete remaining[key];
+        return { ...prev, [targetDay]: remaining };
       });
     }
   };
