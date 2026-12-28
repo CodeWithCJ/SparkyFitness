@@ -166,6 +166,29 @@ describe('buildBodyBatteryStressDay', () => {
     expect(result?.stress?.average).toBe(35);
   });
 
+  it('counts the last reading only up to midnight', () => {
+    const result = buildBodyBatteryStressDay(
+      {
+        bodyBatteryRows: [],
+        // 23:57 stands for 2 minutes, 23:59 for the 1 minute left in the day.
+        stressRows: [
+          row('stress', [
+            [1437, 10],
+            [1439, 90],
+          ]),
+        ],
+        metrics: [],
+      },
+      WINDOW
+    );
+    expect(result?.stress?.bandSeconds).toEqual({
+      rest: 120,
+      low: 0,
+      medium: 0,
+      high: 60,
+    });
+  });
+
   it('never mixes two devices', () => {
     const result = buildBodyBatteryStressDay(
       {

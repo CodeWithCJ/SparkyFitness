@@ -213,8 +213,10 @@ function standingMs(readings: readonly LevelReading[]): number[] {
   });
 }
 
+/** Seconds per band, each reading counted only for the part inside the day. */
 function secondsInBands(
-  readings: readonly LevelReading[]
+  readings: readonly LevelReading[],
+  window: LevelDayWindow
 ): Record<StressBand, number> {
   const seconds: Record<StressBand, number> = {
     rest: 0,
@@ -223,8 +225,10 @@ function secondsInBands(
     high: 0,
   };
   const standing = standingMs(readings);
-  readings.forEach(({ level }, index) => {
-    seconds[stressBand(level)] += (standing[index] ?? 0) / 1000;
+  readings.forEach(({ ms, level }, index) => {
+    const from = Math.max(ms, window.startMs);
+    const until = Math.min(ms + (standing[index] ?? 0), window.endMs);
+    seconds[stressBand(level)] += Math.max(0, until - from) / 1000;
   });
   return seconds;
 }
@@ -400,8 +404,9 @@ function bodyBatteryOf(
 function stressOf(
   found: DaySeries,
   metrics: readonly DailyHealthMetrics[] | null | undefined,
-  day: string
+  window: LevelDayWindow
 ): StressDay | null {
+  const day = window.day;
   const daily = dailyRow(
     metrics,
     day,
@@ -425,7 +430,7 @@ function stressOf(
     highest:
       levelOrNull(daily?.max_stress_level) ??
       (levels.length > 0 ? Math.max(...levels) : null),
-    bandSeconds: found ? secondsInBands(found.readings) : null,
+    bandSeconds: found ? secondsInBands(found.readings, window) : null,
   };
 }
 
@@ -448,7 +453,7 @@ export function buildBodyBatteryStressDay(
   );
   const stressSeries = dayReadings(input.stressRows, 'stress', window.day);
   const bodyBattery = bodyBatteryOf(batterySeries, input.metrics, window.day);
-  const stress = stressOf(stressSeries, input.metrics, window.day);
+  const stress = stressOf(stressSeries, input.metrics, window);
   if (!bodyBattery && !stress) return null;
 
   const battery = bucketLevels(batterySeries?.readings ?? [], window);

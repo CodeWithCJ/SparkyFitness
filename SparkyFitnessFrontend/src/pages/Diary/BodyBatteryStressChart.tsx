@@ -6,7 +6,13 @@ import {
   type BodyBatteryStressPoint,
   type StressBand,
 } from '@workspace/shared';
-import { useId, useMemo, useState, type PointerEvent } from 'react';
+import {
+  useId,
+  useMemo,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { KineticsClock } from '@/utils/kineticsTime';
 import { STRESS_BAND_COLORS } from '@/utils/bodyBatteryColors';
@@ -15,6 +21,9 @@ import { BodyBatteryEventIcon } from './BodyBatteryEventIcon';
 const GRID_LEVELS = [100, 75, 50, 25, 0];
 const HOUR_MARKS = [0, 6, 12, 18, 24];
 const HOUR_MS = 3_600_000;
+/** Arrow keys move a quarter of an hour, Page Up and Down an hour. */
+const KEY_STEP = 3;
+const KEY_PAGE_STEP = 12;
 /** The drawing's own units; the browser stretches it to the card. */
 const BOX_WIDTH = 1000;
 const BOX_HEIGHT = 100;
@@ -48,6 +57,10 @@ const BodyBatteryStressChart = ({
     [points]
   );
   const dayStart = points[0]?.startMs ?? 0;
+  // A 23 or 25 hour day ends where its last bucket does, not 24 hours on.
+  const bucketMs =
+    points.length > 1 ? (points[1]?.startMs ?? 0) - dayStart : 5 * 60_000;
+  const dayEnd = dayStart + points.length * bucketMs;
   const point = hovered === null ? undefined : points[hovered];
   const hasReading =
     point !== undefined &&
@@ -63,6 +76,34 @@ const BodyBatteryStressChart = ({
     setHovered(Math.min(points.length - 1, Math.max(0, index)));
   };
 
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const last = points.length - 1;
+    if (last < 0) return;
+    if (event.key === 'Escape') {
+      setHovered(null);
+      return;
+    }
+    const steps: Record<string, number> = {
+      ArrowRight: KEY_STEP,
+      ArrowLeft: -KEY_STEP,
+      PageDown: KEY_PAGE_STEP,
+      PageUp: -KEY_PAGE_STEP,
+    };
+    const step = steps[event.key];
+    let next: number;
+    if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = last;
+    } else if (step !== undefined) {
+      next = (hovered ?? (step > 0 ? 0 : last)) + step;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    setHovered(Math.min(last, Math.max(0, next)));
+  };
+
   return (
     <div className="pl-8">
       <div
@@ -71,10 +112,13 @@ const BodyBatteryStressChart = ({
           'bodyBatteryStress.chart',
           'Body Battery and stress through the day'
         )}
-        className="relative h-44 touch-pan-y"
+        className="relative h-44 touch-pan-y rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+        tabIndex={0}
         onPointerMove={onMove}
         onPointerDown={onMove}
         onPointerLeave={() => setHovered(null)}
+        onKeyDown={onKeyDown}
+        onBlur={() => setHovered(null)}
       >
         {GRID_LEVELS.map((level) => (
           <div
@@ -162,6 +206,21 @@ const BodyBatteryStressChart = ({
         )}
       </div>
 
+      {/* The selected moment as text, for keyboard and screen reader users. */}
+      <p className="sr-only" aria-live="polite">
+        {hasReading
+          ? [
+              clock.time(point.startMs),
+              point.bodyBattery !== null
+                ? `${batteryName} ${point.bodyBattery}`
+                : null,
+              point.stress !== null ? `${stressName} ${point.stress}` : null,
+            ]
+              .filter(Boolean)
+              .join(', ')
+          : ''}
+      </p>
+
       {events.length > 0 && (
         <div className="relative mt-2 h-6 rounded-full bg-muted/60">
           {events.map((event) => {
@@ -207,7 +266,11 @@ const BodyBatteryStressChart = ({
                   }
             }
           >
-            {clock.time(dayStart + hour * HOUR_MS)}
+            {clock.time(
+              index === HOUR_MARKS.length - 1
+                ? dayEnd
+                : dayStart + hour * HOUR_MS
+            )}
           </span>
         ))}
       </div>

@@ -7,8 +7,8 @@ import {
 import { useMemo } from 'react';
 
 import { fetchBodyBatteryStress } from '../services/api/healthSamplesApi';
-import { getDeviceTimezone } from '../utils/dateUtils';
 import { useDailySummary } from './useDailySummary';
+import { useDeviceTimezone } from './useDeviceClock';
 import { usePreferences } from './usePreferences';
 import { bodyBatteryStressQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
@@ -21,10 +21,10 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
 export function useBodyBatteryStress(date: string, enabled = true) {
   const { preferences } = usePreferences();
   const profileZone = preferences?.timezone;
+  // Read through the clock hook, so a changed device zone moves the day.
+  const deviceZone = useDeviceTimezone();
   const timeZone =
-    profileZone && isValidTimeZone(profileZone)
-      ? profileZone
-      : getDeviceTimezone();
+    profileZone && isValidTimeZone(profileZone) ? profileZone : deviceZone;
   const { data, refetch } = useQuery({
     queryKey: bodyBatteryStressQueryKey(date),
     queryFn: () => fetchBodyBatteryStress(date),
