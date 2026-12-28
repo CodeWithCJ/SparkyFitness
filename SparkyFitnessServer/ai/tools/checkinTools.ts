@@ -66,6 +66,7 @@ import {
   formatLocalDateTime,
   normalizeCheckinArgs,
   resolveFastStatus,
+  FUTURE_SLACK_MS,
   resolveFastingWindow,
   resolveSleepTimes,
   toStoredBiometrics,
@@ -664,6 +665,17 @@ Actions:
                         return ERRORS.VALIDATION(fastWindow.error);
                       }
                     } else {
+                      // With no end to compare it to, a start still ahead would leave a
+                      // fast that cannot be ended yet.
+                      if (
+                        args.start_time &&
+                        Date.parse(fastWindow.start) >
+                          Date.now() + FUTURE_SLACK_MS
+                      ) {
+                        return ERRORS.VALIDATION(
+                          'start_time cannot be in the future.'
+                        );
+                      }
                       if (args.start_time)
                         updates.start_time = fastWindow.start;
                       if (args.end_time) updates.end_time = fastWindow.end;

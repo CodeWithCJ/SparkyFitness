@@ -1397,6 +1397,20 @@ describe('update_fasting', () => {
     expect(fastingRepository.updateFast).not.toHaveBeenCalled();
   });
 
+  it('refuses to move the start of a running fast into the future', async () => {
+    vi.mocked(fastingRepository.lockFast).mockResolvedValue(
+      fastRow({ status: 'ACTIVE', end_time: null, duration_minutes: null })
+    );
+    expect(
+      await run({
+        action: 'update_fasting',
+        fast_id: FAST_ID,
+        start_time: '2999-06-01T20:00:00Z',
+      })
+    ).toContain('start_time cannot be in the future');
+    expect(fastingRepository.updateFast).not.toHaveBeenCalled();
+  });
+
   it('returns an error message when the transaction fails', async () => {
     vi.mocked(fastingRepository.withUserLock).mockRejectedValueOnce(
       new Error('connection lost')

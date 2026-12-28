@@ -248,7 +248,7 @@ export function formatLocalDateTime(
 }
 
 // A few minutes of slack covers a client clock that runs ahead of the server.
-const FUTURE_SLACK_MS = 5 * 60 * 1000;
+export const FUTURE_SLACK_MS = 5 * 60 * 1000;
 
 // Date and time required; T or space separator; optional seconds and fraction;
 // optional Z, +hh:mm or +hhmm offset.
