@@ -36,11 +36,14 @@ vi.mock('node:child_process', async () => {
   };
 });
 
-import { renderScannedPages } from '../services/pdfPageImages.js';
+import {
+  renderScannedPages,
+  type PdfPageImagesResult,
+} from '../services/pdfPageImages.js';
 
-const result = {
+const result: PdfPageImagesResult = {
   kind: 'images',
-  images: [{ base64: 'AAAA', mimeType: 'image/jpeg', page: 1 }],
+  images: [{ base64: 'AAAA', mimeType: 'image/jpeg', pageNumber: 1 }],
   totalPages: 1,
 };
 
