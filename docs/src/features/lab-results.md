@@ -26,7 +26,7 @@ Each result keeps its own unit and range, and is judged against the range it cam
 
 - Each row is matched to a built-in marker, one of yours, or a new one, and says which: **Built-in**, **Your marker** or **New marker**.
 - Check or correct each value, and untick the rows you do not want.
-- Tap a row's name (click it on the web) to pick another marker or correct its unit and range. A row read as "Fasting Glucose (飯前血糖)" can go to the built-in Fasting Glucose this way. The unit and range printed on the report stay; the marker's own range fills in only when the report printed none.
+- Tap a row's name to pick another marker or correct its unit and range, then press **Done**. On the web, click the name, use **Change** to pick the marker and press **Apply**: a correction still open when you press **Save** is not saved. A row read as "Fasting Glucose (飯前血糖)" can go to the built-in Fasting Glucose this way. The unit and range printed on the report stay; the marker's own range fills in only when the report printed none, and not once you clear the unit. A unit can be up to 40 characters.
 - Two results for the same marker in one report are blocked. Picking another marker for one of them unblocks it.
 - A name longer than 120 characters cannot become a new marker: pick a marker for it, or add it under a shorter name.
 - A unit that differs from earlier results shows a warning.
