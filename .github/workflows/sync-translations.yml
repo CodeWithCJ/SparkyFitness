@@ -343,7 +343,7 @@ jobs:
       # It runs first because it is the one a release needs.
       - name: Create Pull Request in SparkyFitness
         id: weblate_pr
-        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.app_token.outputs.token }}
           path: main-repo
@@ -382,7 +382,7 @@ jobs:
       # 5. Create a Pull Request in the translation repository for English locales
       - name: Create Pull Request in SparkyFitnessTranslations
         id: english_pr
-        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.app_token.outputs.token }}
           path: translation-repo

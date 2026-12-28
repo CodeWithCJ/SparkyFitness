@@ -67,6 +67,15 @@ jest.mock('../../src/components/exerciseStats/RunningPowerCard', () => {
     ),
   };
 });
+jest.mock('../../src/components/exerciseStats/CyclingPowerCard', () => {
+  const { Text } = require('react-native');
+  return {
+    __esModule: true,
+    default: ({ points }: { points: unknown[] }) => (
+      <Text>{`ride power card: ${points.length} points`}</Text>
+    ),
+  };
+});
 jest.mock('../../src/components/exerciseStats/RunningDynamicsCard', () => {
   const { Text } = require('react-native');
   return {
@@ -1080,6 +1089,39 @@ describe('CardioSessionScreen', () => {
         expect(screen.queryByTestId('lap-type-1')).toBeNull();
       });
 
+      it('says how much of the running was in Zone 2, without the walking', () => {
+        const typed = (
+          index: number,
+          from: number,
+          to: number,
+          type: string
+        ) => ({
+          ...lap(index, from, to),
+          lap_type: type,
+        });
+        // The stored zones give Zone 2 as 120 to 140 bpm, Zone 3 being unstored.
+        // Walking in it does not count.
+        const bpms = [120, 120, 120, 125, 125, 125, 150, 120];
+        mockDetail.mockReturnValue(
+          detail({
+            route: telemetryRoute,
+            heartRate: bpms.map((bpm, i) => ({
+              timestamp: Date.UTC(2026, 8, 26, 7, 0, i * 10),
+              bpm,
+              elapsedMinutes: i / 6,
+            })),
+            laps: [
+              typed(0, 0, 30, 'warmup'),
+              typed(1, 30, 70, 'active'),
+            ] as unknown as Detail['laps'],
+          })
+        );
+        const screen = render(<CardioSessionScreen {...props()} />);
+        expect(screen.getByTestId('zone2-share')).toHaveTextContent(
+          'While running: 75% in Zone 2 (120 to 140 bpm), 25% above it and 0% below it.'
+        );
+      });
+
       it('gives no running pace when the laps have no kind', () => {
         mockDetail.mockReturnValue(detail({ route: telemetryRoute, laps }));
         const screen = render(<CardioSessionScreen {...props()} />);
@@ -1432,7 +1474,9 @@ describe('CardioSessionScreen', () => {
       }));
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(indoorRide)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       expect(screen.getByText('7.2 km/h')).toBeTruthy();
     });
 
@@ -1457,7 +1501,9 @@ describe('CardioSessionScreen', () => {
       ];
       mockDetail.mockReturnValue(detail({ route: [], track }));
       const screen = render(<CardioSessionScreen {...props(ride)} />);
-      expect(screen.getByText('Speed')).toBeTruthy();
+      // The stat tile and the chart are both headed Speed.
+      expect(screen.getAllByText('Speed')).toHaveLength(2);
+      expect(screen.queryByText('Pace')).toBeNull();
       // 3960 m / 780 s = 5.077 m/s = 18.3 km/h (not 16.6 km/h from bucket 0's end distance).
       expect(screen.getByText('18.3 km/h')).toBeTruthy();
       expect(screen.queryByText('16.6 km/h')).toBeNull();

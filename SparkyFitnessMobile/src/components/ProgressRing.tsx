@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import {
   Canvas,
   Path,
+  LinearGradient,
+  vec,
   Circle as SkiaCircle,
   Skia,
 } from '@shopify/react-native-skia';
@@ -18,6 +20,7 @@ interface ProgressRingProps {
   size: number;
   strokeWidth: number;
   color: string;
+  highlight?: string;
   backgroundColor: string;
 }
 
@@ -26,6 +29,7 @@ const ProgressRing: React.FC<ProgressRingProps> = ({
   size,
   strokeWidth,
   color,
+  highlight,
   backgroundColor,
 }) => {
   const radius = (size - strokeWidth) / 2;
@@ -96,7 +100,15 @@ const ProgressRing: React.FC<ProgressRingProps> = ({
         strokeWidth={strokeWidth}
         color={color}
         strokeCap="round"
-      />
+      >
+        {highlight && (
+          <LinearGradient
+            start={vec(0, 0)}
+            end={vec(size, size)}
+            colors={[color, highlight]}
+          />
+        )}
+      </Path>
     </Canvas>
   );
 };

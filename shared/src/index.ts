@@ -16,6 +16,7 @@ export * from './integrations/manualSync.ts';
 export * from './schemas/api/CustomCategories.api.zod.ts';
 export * from './schemas/api/Routines.api.zod.ts';
 export * from './routines/schedule.ts';
+export * from './routines/quickLog.ts';
 export * from './schemas/api/CustomMeasurements.api.zod.ts';
 export * from './schemas/api/LatestCustomEntries.api.zod.ts';
 export * from './schemas/api/CheckInMeasurements.api.zod.ts';
@@ -100,6 +101,8 @@ export * from './schemas/database/ApiKey.zod.ts';
 export * from './schemas/database/BackupSettings.zod.ts';
 export * from './schemas/database/CheckInMeasurements.zod.ts';
 export * from './schemas/database/CheckInMeasurementSources.zod.ts';
+export * from './schemas/database/RecoveryV4MorningSnapshots.zod.ts';
+export * from './schemas/api/RecoveryV4.api.zod.ts';
 export * from './schemas/database/MeasurementSourcesSeen.zod.ts';
 export * from './schemas/database/CustomCategories.zod.ts';
 export * from './schemas/database/CustomMeasurements.zod.ts';
@@ -381,6 +384,7 @@ export * from './utils/muscleVolume.ts';
 export * from './utils/deloadSuggestion.ts';
 export * from './utils/trainingReview.ts';
 export * from './utils/lapTypes.ts';
+export * from './utils/runZone2Share.ts';
 export * from './utils/runReview.ts';
 export * from './utils/calorieTargetReview.ts';
 export * from './utils/planProposals.ts';
@@ -480,6 +484,7 @@ export * from './utils/powerCurve.ts';
 export * from './utils/readiness.ts';
 export * from './utils/dailyStrain.ts';
 export * from './utils/sleepScore.ts';
+export * from './utils/bodyBatteryStress.ts';
 export * from './utils/sleepNightSeries.ts';
 export * from './utils/baselineBand.ts';
 export * from './utils/bedtimeGuidance.ts';
@@ -488,6 +493,7 @@ export * from './utils/runningEstimates.ts';
 export * from './utils/vo2Max.ts';
 export * from './utils/vo2MaxReadings.ts';
 export * from './utils/runningPowerDynamics.ts';
+export * from './utils/cyclingPower.ts';
 export * from './utils/routeGeometry.ts';
 export * from './utils/routeGenerate.ts';
 export * from './utils/routeGpx.ts';
@@ -501,7 +507,9 @@ export * from './compare/spans.ts';
 export * from './compare/question.ts';
 export * from './compare/chartData.ts';
 export * from './compare/sinceLine.ts';
+export * from './compare/insights.ts';
 export * from './schemas/api/Compare.api.zod.ts';
+export * from './schemas/api/Insights.api.zod.ts';
 export * from './schemas/api/FoodLookup.api.zod.ts';
 export * from './schemas/api/FoodProviderImage.api.zod.ts';
 export * from './schemas/api/CustomFoodSource.api.zod.ts';
@@ -610,3 +618,15 @@ export * from './schemas/database/AccountSecurityEvents.zod.ts';
 export * from './utils/workoutAppImporters.ts';
 export * from './schemas/api/GoogleTakeoutImport.api.zod.ts';
 export * from './utils/googleTakeoutTypes.ts';
+export * from './shareCards/index.ts';
+export * from './schemas/api/LoggingStreak.api.zod.ts';
+
+export {
+  recoveryV4Score,
+  morningNeedsSevenNightFallback,
+} from './utils/recoveryV4Score.ts';
+export {
+  calculateNativeRecoveryV4,
+  type NativeRecoveryNight,
+  type NativeRecoveryPoint,
+} from './utils/recoveryV4Native.ts';

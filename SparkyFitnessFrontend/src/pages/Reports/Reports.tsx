@@ -1,3 +1,4 @@
+import { ReportsShareMenu } from '@/components/share/ScreenShares';
 import { useNutritionAverages } from '@/hooks/Reports/useNutritionAverages';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,6 +39,7 @@ import ReportsTables, {
 import ExerciseReportsDashboard from '@/pages/Reports/ExerciseReportsDashboard';
 import SleepReport from '@/pages/Reports/SleepReport';
 import BodyBatteryCard from '@/pages/Reports/BodyBatteryCard';
+import AppleHealthNightCard from '@/pages/Reports/AppleHealthNightCard';
 import { WeightPlateauCard } from '@/pages/Reports/WeightPlateauCard';
 import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
@@ -555,6 +557,15 @@ const Reports = () => {
                 measurementsData={customMeasurementsData}
               />
             </ChartErrorBoundary>
+            {!isActingOnBehalf && (
+              <ChartErrorBoundary>
+                <AppleHealthNightCard
+                  start={startDate}
+                  end={endDate}
+                  userId={activeUserId}
+                />
+              </ChartErrorBoundary>
+            )}
             <ChartErrorBoundary>
               <RespirationCard
                 categories={customCategories}
@@ -802,6 +813,7 @@ const Reports = () => {
             <>
               <DoctorReportButton />
               <YearInReviewButton />
+              <ReportsShareMenu />
             </>
           }
           allTimeStart={

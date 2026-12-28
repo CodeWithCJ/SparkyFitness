@@ -34,6 +34,9 @@ export const useChatHistoryQuery = (
     queryKey: chatbotKeys.history(autoClearSetting, coachId),
     queryFn: () => loadChatHistory(autoClearSetting, coachId),
     enabled,
+    // A thread takes its messages when it mounts, so a coach's is loaded fresh
+    // each time it is opened: a cached one lacks the message behind the dot.
+    ...(coachId ? { staleTime: 0, gcTime: 0 } : {}),
     meta: {
       errorMessage: t(
         'chat.errorLoadingHistory',

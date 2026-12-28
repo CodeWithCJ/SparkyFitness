@@ -4,6 +4,8 @@ Besides reading from Apple Health (iPhone) and Health Connect (Android), the mob
 
 ## Turning it on
 
+**Upgrading from device-wide settings?** Turn exports on again for each account. Changing the address of the same server keeps the profile’s export history. Avoid switching back to an older app, which can reuse previous switches and remove records across accounts.
+
 Open **Settings → Health Sync** and find **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android). Turn on what you want to send. The phone asks for permission to write that kind of data; if you decline, the switch turns itself off again. You can change the permissions later in the Health app (iPhone) or the Health Connect app (Android).
 
 ## What each switch writes
@@ -47,4 +49,4 @@ Written data is listed under the app that wrote it, **SparkyFitness**. A develop
 
 ## Removing what was written
 
-**Remove from Apple Health** / **Remove from Health Connect** on the same screen deletes what SparkyFitness wrote, for a date range or for all time. It deletes only SparkyFitness's own records, never other apps' or the Apple Watch app's. Removing all time also turns writing off. Your SparkyFitness diary is not affected.
+**Remove from Apple Health** / **Remove from Health Connect** deletes only records tracked for the current SparkyFitness account on this device. You can choose a date range or all time. Removing all time also turns off exports for this account. Records from older versions without account information stay in the health app. Your diary and other apps’ records are unchanged.

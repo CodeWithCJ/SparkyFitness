@@ -1,3 +1,4 @@
+import type { ShareRequest } from './share';
 import type { SocialShareSource } from './social';
 import type { RecipeImportPickerTarget } from '../services/recipeImportSelection';
 import type { BarcodeLookupContext } from '../utils/barcodeFoods';
@@ -180,6 +181,8 @@ export type RootStackParamList = {
         /** A diary entry to attach, from a Share to Social button. */
         share?: SocialShareSource;
         repostOf?: string;
+        /** Pictures the post starts with, e.g. a share card. */
+        initialPhotos?: string[];
         /** The post to change, as it was when Edit was pressed. */
         editing?: SocialPost;
       }
@@ -400,6 +403,7 @@ export type RootStackParamList = {
     /** The diary entry this was opened from, when it can be edited in the app. */
     diaryEntry?: IndividualSessionResponse;
   };
+  ShareCard: { request: ShareRequest };
   ActivityShare: {
     session: ExerciseActivityQueryItem;
     distanceUnit: 'km' | 'miles';

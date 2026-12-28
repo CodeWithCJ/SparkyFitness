@@ -8,6 +8,11 @@ import {
   splitBars,
   type RecordedSplit,
 } from '../../utils/gpsRecording';
+import {
+  formatSpeedNumber,
+  speedFromPace,
+  speedUnitLabel,
+} from '../../utils/rideSpeed';
 
 const FEET_PER_METER = 3.28084;
 /** Share of the row the slowest split's bar still fills. */
@@ -19,6 +24,8 @@ interface Props {
   /** Metres in one km or mile, the unit the rows are cut in. */
   unitMeters: number;
   unit: 'km' | 'miles';
+  /** A ride: each split is shown as its speed. */
+  asSpeed?: boolean;
 }
 
 /**
@@ -26,7 +33,12 @@ interface Props {
  * longer the faster it was, the height change and the average heart rate. The
  * elevation and heart-rate columns appear only when some split has a value.
  */
-const SplitsTable: React.FC<Props> = ({ splits, unitMeters, unit }) => {
+const SplitsTable: React.FC<Props> = ({
+  splits,
+  unitMeters,
+  unit,
+  asSpeed = false,
+}) => {
   const { t } = useTranslation();
   const bars = splitBars(splits, unitMeters);
   const paces = splits.map((split) =>
@@ -68,7 +80,9 @@ const SplitsTable: React.FC<Props> = ({ splits, unitMeters, unit }) => {
             : t('recordActivity.splitsTable.km', { defaultValue: 'Km' })}
         </Text>
         <Text className="w-14 text-text-muted text-xs">
-          {t('recordActivity.splitsTable.pace', { defaultValue: 'Pace' })}
+          {asSpeed
+            ? speedUnitLabel(t, unit)
+            : t('recordActivity.splitsTable.pace', { defaultValue: 'Pace' })}
         </Text>
         <View className="flex-1" />
         {showElevation ? (
@@ -106,7 +120,9 @@ const SplitsTable: React.FC<Props> = ({ splits, unitMeters, unit }) => {
               }`}
               style={TABULAR}
             >
-              {formatPace(pace)}
+              {asSpeed
+                ? formatSpeedNumber(speedFromPace(pace))
+                : formatPace(pace)}
             </Text>
             <View className="flex-1 mr-3">
               <View

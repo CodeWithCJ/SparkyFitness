@@ -1,3 +1,4 @@
+import { DiaryShareMenu } from '@/components/share/ScreenShares';
 import { getMealTypeLabels } from '@/utils/mealTypeLabels';
 import { YesterdayChoiceDialog } from './CopyYesterdayButton';
 import { useCopyTime } from '@/hooks/Diary/useCopyTime';
@@ -19,9 +20,12 @@ import { useCustomReportList } from '@/hooks/Reports/useCustomReports';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { useRoutinesForDay } from '@/hooks/CheckIn/useRoutines';
 import DailyScoresCard from './DailyScoresCard';
+import BodyBatteryStressCard from './BodyBatteryStressCard';
 import WeightWidgetCard from './WeightWidgetCard';
-import { hasVisibleScores } from './dailyScoresVisibility';
+import { hasRecoveryReadings, hasVisibleScores } from './dailyScoresVisibility';
 import { useDailyScores } from '@/hooks/Reports/useReports';
+import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
+import { useBodyBatteryStress } from '@/hooks/Diary/useBodyBatteryStress';
 import ChallengeStandingsCard from './ChallengeStandingsCard';
 import MealCard from './MealCard';
 import DiarySelectionActions from './DiarySelectionActions';
@@ -36,6 +40,7 @@ import { YearInReviewCard } from '@/pages/Reports/YearInReview/YearInReviewCard'
 import { customReportWidgetKey, mealWidgetKey } from '@/utils/dashboardLayout';
 import {
   Activity,
+  BatteryCharging,
   Flame,
   Salad,
   Droplet,
@@ -467,10 +472,33 @@ const Diary = () => {
   // single-provider by design -- it badges metrics.source_provider -- so this
   // selects one row rather than merging several, which would mislabel the badge.
   const todaysHealthMetrics = selectDisplayableHealthMetrics(healthMetricsData);
-  // The card is left out of the grid when none of the three scores has data
-  // (the card shares this query, so it costs no extra request).
+  // The morning endpoint can have data even when the daily scores endpoint is empty.
+  // Both queries are shared with the widget, so mounting it reuses the result.
   const { data: dailyScoresData } = useDailyScores(selectedDate, activeUserId);
-  const showDailyScores = hasVisibleScores(dailyScoresData);
+  const hasDayScores = hasVisibleScores(dailyScoresData);
+  const today = todayInZone(timezone);
+  const { data: recoveryOnlyData } = useRecoveryV4(
+    selectedDate,
+    7,
+    activeUserId,
+    Boolean(dailyScoresData) && !hasDayScores && selectedDate <= today,
+    { watchMorning: selectedDate === today }
+  );
+  const recoveryOnlyDay = recoveryOnlyData?.rows.find(
+    (day) => day.date === selectedDate
+  );
+  const recoveryOnlyPoint =
+    recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.point
+      : recoveryOnlyDay;
+  const showDailyScores =
+    hasDayScores ||
+    (recoveryOnlyDay?.morning?.state === 'fixed'
+      ? recoveryOnlyDay.morning.score != null
+      : recoveryOnlyDay?.score != null) ||
+    hasRecoveryReadings(recoveryOnlyPoint?.nightInputs);
+  // Null, so no card, on a day no watch reported either.
+  const bodyBatteryStress = useBodyBatteryStress(selectedDate);
 
   // Challenge standings: owner-only, and only read while the admin switch is on.
   const { available: challengesAvailable } = useChallengesAvailable();
@@ -541,6 +569,21 @@ const Diary = () => {
       },
     ];
 
+    if (showDailyScores) {
+      list.push({
+        key: 'dailyScores',
+        title: t('dailyScores.title', 'Daily scores'),
+        icon: Activity,
+        // The three cards carry their own frames, and sit apart from the meal
+        // timeline, so no frame and no rail.
+        seamless: true,
+        rail: false,
+        render: () => (
+          <DailyScoresCard date={selectedDate} userId={activeUserId} />
+        ),
+      });
+    }
+
     if (todaysHealthMetrics) {
       list.push({
         key: 'healthMetrics',
@@ -558,18 +601,12 @@ const Diary = () => {
       });
     }
 
-    if (showDailyScores) {
+    if (bodyBatteryStress) {
       list.push({
-        key: 'dailyScores',
-        title: t('dailyScores.title', 'Daily scores'),
-        icon: Activity,
-        // The three cards carry their own frames, and sit apart from the meal
-        // timeline, so no frame and no rail.
-        seamless: true,
-        rail: false,
-        render: () => (
-          <DailyScoresCard date={selectedDate} userId={activeUserId} />
-        ),
+        key: 'bodyBatteryStress',
+        title: t('bodyBatteryStress.title', 'Body Battery & Stress'),
+        icon: BatteryCharging,
+        render: () => <BodyBatteryStressCard day={bodyBatteryStress} />,
       });
     }
 
@@ -735,6 +772,7 @@ const Diary = () => {
     customReports,
     myChallenges,
     showDailyScores,
+    bodyBatteryStress,
     hasRoutines,
     t,
   ]);
@@ -763,6 +801,7 @@ const Diary = () => {
             }}
             className="grid-cols-none flex mb-0 items-center gap-2"
           />
+          <DiaryShareMenu date={selectedDate} />
         </div>
       </div>
 

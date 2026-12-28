@@ -156,8 +156,13 @@ const RunProgramBanner: React.FC<{
   // The whole program was already sent, so it is on Garmin's calendar.
   const alreadySent = sentThrough !== null && today <= sentThrough;
   // The server sends the program's next workout, so only offer it for that one.
+  // Rides are never sent to Garmin.
   const offerSend =
-    isToday && garminLinked && !alreadySent && run.index === status.done;
+    status.program.activity !== 'ride' &&
+    isToday &&
+    garminLinked &&
+    !alreadySent &&
+    run.index === status.done;
   // A week needs run days; without them the server would send only today's.
   const offerWeek = offerSend && schedule.days.length > 0;
   const logged = isToday
@@ -165,7 +170,7 @@ const RunProgramBanner: React.FC<{
     : null;
 
   const breakOffer =
-    isToday && status.program.activity !== 'walk' && !easeDismissed
+    isToday && status.program.activity === 'run' && !easeDismissed
       ? suggestFromBreak({
           lastDoneDay: doneDay,
           today,
@@ -180,7 +185,7 @@ const RunProgramBanner: React.FC<{
   const loadOffer =
     !breakOffer &&
     isToday &&
-    status.program.activity !== 'walk' &&
+    status.program.activity === 'run' &&
     !easeDismissed &&
     load
       ? suggestFromLoad({
@@ -197,7 +202,7 @@ const RunProgramBanner: React.FC<{
     !breakOffer &&
     !loadOffer &&
     isToday &&
-    status.program.activity !== 'walk' &&
+    status.program.activity === 'run' &&
     !easeDismissed &&
     readiness
       ? suggestFromReadiness({
@@ -304,20 +309,29 @@ const RunProgramBanner: React.FC<{
                 minutes,
                 defaultValue: '{{title}} · {{minutes}} min',
               })
-            : status.program.activity === 'walk'
-              ? t('runPrograms.banner.titleWalk', {
+            : status.program.activity === 'ride'
+              ? t('runPrograms.banner.titleRide', {
                   week: workout.week + 1,
-                  walk: workout.day + 1,
+                  ride: workout.day + 1,
                   minutes,
                   defaultValue:
-                    'Week {{week}}, walk {{walk}} · {{minutes}} min',
+                    'Week {{week}}, ride {{ride}} · {{minutes}} min',
                 })
-              : t('runPrograms.banner.title', {
-                  week: workout.week + 1,
-                  run: workout.day + 1,
-                  minutes,
-                  defaultValue: 'Week {{week}}, run {{run}} · {{minutes}} min',
-                })}
+              : status.program.activity === 'walk'
+                ? t('runPrograms.banner.titleWalk', {
+                    week: workout.week + 1,
+                    walk: workout.day + 1,
+                    minutes,
+                    defaultValue:
+                      'Week {{week}}, walk {{walk}} · {{minutes}} min',
+                  })
+                : t('runPrograms.banner.title', {
+                    week: workout.week + 1,
+                    run: workout.day + 1,
+                    minutes,
+                    defaultValue:
+                      'Week {{week}}, run {{run}} · {{minutes}} min',
+                  })}
         </Text>
         {isToday ? (
           <Button variant="primary" onPress={onStart}>
@@ -365,7 +379,10 @@ const RunProgramBanner: React.FC<{
           {t('garminPush.sendWeek', { defaultValue: 'Send week to Garmin' })}
         </Button>
       ) : null}
-      {isToday && garminLinked && alreadySent ? (
+      {isToday &&
+      garminLinked &&
+      alreadySent &&
+      status.program.activity !== 'ride' ? (
         <Text
           className="text-text-muted text-xs mt-3"
           testID="run-program-already-sent"
@@ -438,15 +455,20 @@ const RunProgramBanner: React.FC<{
       {logged ? (
         <View className="mt-3 pt-3 border-t border-border-subtle flex-row items-center justify-between">
           <Text className="text-text-secondary text-sm flex-1 mr-3">
-            {status.program.activity === 'walk'
-              ? t('runPrograms.banner.loggedWalk', {
+            {status.program.activity === 'ride'
+              ? t('runPrograms.banner.loggedRide', {
                   defaultValue:
-                    'You logged a walk today. Count it as this workout?',
+                    'You logged a ride today. Count it as this workout?',
                 })
-              : t('runPrograms.banner.loggedRun', {
-                  defaultValue:
-                    'You logged a run today. Count it as this workout?',
-                })}
+              : status.program.activity === 'walk'
+                ? t('runPrograms.banner.loggedWalk', {
+                    defaultValue:
+                      'You logged a walk today. Count it as this workout?',
+                  })
+                : t('runPrograms.banner.loggedRun', {
+                    defaultValue:
+                      'You logged a run today. Count it as this workout?',
+                  })}
           </Text>
           <Button
             variant="outline"

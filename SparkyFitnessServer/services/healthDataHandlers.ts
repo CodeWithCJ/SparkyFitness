@@ -1,3 +1,4 @@
+import { assertSleepStageCount } from '../utils/sleepStageLimits.js';
 import {
   checkInWeight,
   checkInBodyFat,
@@ -294,6 +295,7 @@ function sanitizeHealthConnectSleepStageEvents(stageEvents: any) {
   if (!Array.isArray(stageEvents)) {
     return [];
   }
+  assertSleepStageCount(stageEvents.length);
   return stageEvents.reduce((sanitized, stageEvent) => {
     if (!stageEvent || typeof stageEvent !== 'object') {
       return sanitized;
@@ -1534,8 +1536,7 @@ const sleepSessionHandler: HealthTypeHandler = {
       log(
         'error',
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        `Error processing sleep entry: ${sleepError.message}`,
-        entry
+        `Error processing sleep entry: ${sleepError.message}`
       );
       return {
         status: 'error',
@@ -3101,8 +3102,7 @@ const sleepEntryHandler: HealthTypeHandler = {
       log(
         'error',
         // @ts-expect-error TS(2571): Object is of type 'unknown'.
-        `Error processing sleep entry: ${sleepError.message}`,
-        entry
+        `Error processing sleep entry: ${sleepError.message}`
       );
       return {
         status: 'error',

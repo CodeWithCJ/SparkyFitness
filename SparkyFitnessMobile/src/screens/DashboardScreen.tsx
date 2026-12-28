@@ -1,4 +1,5 @@
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
+import ShareRow from '../components/share/ShareRow';
 import { useCoachUnread } from '../hooks/useCoaches';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
@@ -78,6 +79,8 @@ import ChallengesCard from '../components/challenges/ChallengesCard';
 import { challengesQueryKeyRoot } from '../hooks/useChallenges';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
+import BodyBatteryStressCard from '../components/BodyBatteryStressCard';
+import { useBodyBatteryStress } from '../hooks/useBodyBatteryStress';
 import DailyScoresDashboardCard from '../components/DailyScoresDashboardCard';
 import { DASHBOARD_TWO_COLUMN_MIN_WIDTH } from '../components/ReadableWidthLayout';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
@@ -117,6 +120,7 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   trainingLoadRootQueryKey,
+  bodyBatteryStressRootQueryKey,
   dailyScoresRootQueryKey,
   waterContainersQueryKey,
   customReportsQueryKey,
@@ -643,6 +647,14 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   const dailyScoresCardVisible = useAppPreferencesStore(
     (s) => s.dailyScoresCardVisible
   );
+  const bodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.bodyBatteryStressCardVisible
+  );
+  // The card draws nothing for a day without readings, so it gets no grid cell.
+  const { day: bodyBatteryStressDay } = useBodyBatteryStress(
+    selectedDate,
+    bodyBatteryStressCardVisible
+  );
 
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
@@ -747,6 +759,11 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
       dailyScoresCardVisible
         ? queryClient.invalidateQueries({ queryKey: dailyScoresRootQueryKey })
         : Promise.resolve(),
+      bodyBatteryStressCardVisible
+        ? queryClient.invalidateQueries({
+            queryKey: bodyBatteryStressRootQueryKey,
+          })
+        : Promise.resolve(),
     ]);
     setRefreshing(false);
   }, [
@@ -757,6 +774,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     refetchCaffeine,
     trainingLoadCardVisible,
     dailyScoresCardVisible,
+    bodyBatteryStressCardVisible,
     challengesCardVisible,
     queryClient,
   ]);
@@ -1272,6 +1290,10 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
                     navigation={navigation}
                   />
                 ) : null;
+              case 'bodyBatteryStress':
+                return bodyBatteryStressCardVisible && bodyBatteryStressDay ? (
+                  <BodyBatteryStressCard key="bodyBatteryStress" />
+                ) : null;
               case 'labResults':
                 return labResultsCardVisible ? (
                   <LabResultsCard key="labResults" navigation={navigation} />
@@ -1316,6 +1338,12 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           }),
           twoColumnCards
         )}
+        <ShareRow
+          request={{ kind: 'streak' }}
+          label={t('share.shareStreak', {
+            defaultValue: 'Share logging streak',
+          })}
+        />
       </ScrollView>
     );
   };

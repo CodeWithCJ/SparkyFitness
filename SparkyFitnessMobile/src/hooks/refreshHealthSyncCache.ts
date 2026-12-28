@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   adaptiveTdeeRangeQueryKeyRoot,
   bloodAlcoholRootQueryKey,
+  bodyBatteryStressRootQueryKey,
   customReportDataQueryKeyRoot,
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
@@ -51,6 +52,10 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   // Sleeping wrist temperature is written with the night's sleep.
   void queryClient.invalidateQueries({
     queryKey: skinTemperatureQueryKeyRoot,
+  });
+  // A Garmin sync started from the app brings the day's Body Battery and stress.
+  void queryClient.invalidateQueries({
+    queryKey: bodyBatteryStressRootQueryKey,
   });
   // The heart rate report's day timeline reads its own sleep query
   void queryClient.invalidateQueries({

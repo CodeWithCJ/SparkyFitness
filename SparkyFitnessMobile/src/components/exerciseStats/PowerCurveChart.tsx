@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { CartesianChart } from 'victory-native';
@@ -6,7 +6,10 @@ import { useCSSVariable } from 'uniwind';
 import { CHART_LABEL_FONT_SIZE, useChartFont } from '../charts/chartFormatting';
 import LineSeriesMark from '../charts/LineSeriesMark';
 import { formatLocalizedNumber } from '../../localization';
-import { powerDurationLabel } from '../../utils/powerCurveFormat';
+import {
+  powerCurveTicks,
+  powerDurationLabel,
+} from '../../utils/powerCurveFormat';
 
 export interface PowerCurveSeries {
   label: string;
@@ -36,6 +39,8 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
   const font = useChartFont(CHART_LABEL_FONT_SIZE);
   const textMuted = useCSSVariable('--color-text-muted') as string;
   const [main, other] = series;
+  const [width, setWidth] = useState(0);
+  const ticks = powerCurveTicks(durations.length, width);
   const data = useMemo(
     () =>
       durations.map((_, index) => ({
@@ -66,6 +71,7 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
       </View>
       <View
         style={{ height: 170 }}
+        onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
         accessible
         accessibilityLabel={durations
           .map(
@@ -85,11 +91,14 @@ const PowerCurveChart: React.FC<PowerCurveChartProps> = ({
           data={data}
           xKey="x"
           yKeys={['main', 'other']}
+          // Without this the range stops at the last labelled duration and the
+          // longest efforts fall off the chart.
+          domain={{ x: [0, durations.length - 1] }}
           domainPadding={{ left: 8, right: 8, top: 10, bottom: 4 }}
           xAxis={{
             font,
-            tickCount: durations.length,
-            tickValues: durations.map((_, index) => index),
+            tickCount: ticks.length,
+            tickValues: ticks,
             labelColor: textMuted,
             formatXLabel: (value: number) => {
               const seconds = durations[Math.round(value)];

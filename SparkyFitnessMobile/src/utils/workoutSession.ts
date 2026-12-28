@@ -21,6 +21,7 @@ import type {
 } from '@workspace/shared';
 import {
   mergeLinkedSessions,
+  averageSessionHeartRate,
   HEART_RATE_SOURCES,
   isWarmupOrDropSetType,
   setTypeKind,
@@ -2982,21 +2983,7 @@ export function summarizeWorkoutHeartRate(
   );
   if (withHr.length === 0) return null;
 
-  const durations = withHr.map(
-    (exercise) => Number(exercise.duration_minutes) || 0
-  );
-  const totalDuration = durations.reduce((sum, value) => sum + value, 0);
-  const canWeightByDuration = durations.every((value) => value > 0);
-  const avgBpm = canWeightByDuration
-    ? withHr.reduce(
-        (sum, exercise, index) =>
-          sum + (exercise.avg_heart_rate as number) * durations[index],
-        0
-      ) / totalDuration
-    : withHr.reduce(
-        (sum, exercise) => sum + (exercise.avg_heart_rate as number),
-        0
-      ) / withHr.length;
+  const avgBpm = averageSessionHeartRate(withHr) as number;
 
   const maxValues = exercises
     .map((exercise) => exercise.max_heart_rate)

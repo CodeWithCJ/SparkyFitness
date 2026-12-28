@@ -88,8 +88,14 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
 jest.mock('@/hooks/useGenericHealth', () => ({
   useDailyHealthMetrics: () => ({ data: [] }),
 }));
+jest.mock('@/hooks/Diary/useBodyBatteryStress', () => ({
+  useBodyBatteryStress: () => null,
+}));
 jest.mock('@/hooks/Reports/useReports', () => ({
   useDailyScores: () => ({ data: undefined }),
+}));
+jest.mock('@/hooks/Reports/useRecoveryV4', () => ({
+  useRecoveryV4: () => ({ data: undefined }),
 }));
 jest.mock('@/pages/Diary/DiaryWidgetGrid', () => ({
   __esModule: true,

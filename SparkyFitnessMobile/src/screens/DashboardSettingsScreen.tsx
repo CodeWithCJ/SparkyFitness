@@ -167,6 +167,12 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
   const setDailyScoresCardVisible = useAppPreferencesStore(
     (s) => s.setDailyScoresCardVisible
   );
+  const bodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.bodyBatteryStressCardVisible
+  );
+  const setBodyBatteryStressCardVisible = useAppPreferencesStore(
+    (s) => s.setBodyBatteryStressCardVisible
+  );
 
   const dashboardCardOrder = useAppPreferencesStore(
     (s) => s.dashboardCardOrder
@@ -212,6 +218,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
     challenges: challengesCardVisible,
     trainingLoad: trainingLoadCardVisible,
     dailyScores: dailyScoresCardVisible,
+    bodyBatteryStress: bodyBatteryStressCardVisible,
   };
 
   const setCardVisibility = useCallback(
@@ -280,6 +287,9 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
         case 'dailyScores':
           setDailyScoresCardVisible(isVisible);
           break;
+        case 'bodyBatteryStress':
+          setBodyBatteryStressCardVisible(isVisible);
+          break;
       }
     },
     [
@@ -304,6 +314,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setChallengesCardVisible,
       setTrainingLoadCardVisible,
       setDailyScoresCardVisible,
+      setBodyBatteryStressCardVisible,
     ]
   );
 
