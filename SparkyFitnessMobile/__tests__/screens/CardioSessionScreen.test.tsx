@@ -1090,7 +1090,8 @@ describe('CardioSessionScreen', () => {
           ...lap(index, from, to),
           lap_type: type,
         });
-        // Zone 2 is 114 to 132 bpm. Walking in it does not count.
+        // The stored zones give Zone 2 as 120 to 140 bpm, Zone 3 being unstored.
+        // Walking in it does not count.
         const bpms = [120, 120, 120, 125, 125, 125, 150, 120];
         mockDetail.mockReturnValue(
           detail({
@@ -1108,7 +1109,7 @@ describe('CardioSessionScreen', () => {
         );
         const screen = render(<CardioSessionScreen {...props()} />);
         expect(screen.getByTestId('zone2-share')).toHaveTextContent(
-          'While running: 75% in Zone 2 (114 to 132 bpm), 25% above it and 0% below it.'
+          'While running: 75% in Zone 2 (120 to 140 bpm), 25% above it and 0% below it.'
         );
       });
 

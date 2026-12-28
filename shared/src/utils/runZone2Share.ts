@@ -29,7 +29,9 @@ export interface StoredZone2Bounds {
 
 /**
  * Zone 2's bounds from a run's stored zones, so the share agrees with the
- * zones chart drawn from them. Null when zone 2 or 3 has no lower bound.
+ * zones chart drawn from them. Only occupied zones are stored, so zone 3 may be
+ * missing; zone 2's upper bound then gives the floor above it. Null when zone 2
+ * has no lower bound or nothing tells where it ends.
  */
 export function storedZone2Bounds(
   rows: readonly {
@@ -40,13 +42,14 @@ export function storedZone2Bounds(
 ): StoredZone2Bounds | null {
   const two = rows.find((row) => row.zone === 2);
   const three = rows.find((row) => row.zone === 3);
-  if (!two || !three) return null;
-  if (two.lowerBpm === null || three.lowerBpm === null) return null;
-  if (three.lowerBpm <= two.lowerBpm) return null;
+  if (!two || two.lowerBpm === null) return null;
+  const aboveFloor =
+    three?.lowerBpm ?? (two.upperBpm === null ? null : two.upperBpm + 1);
+  if (aboveFloor === null || aboveFloor <= two.lowerBpm) return null;
   return {
     lowerBpm: two.lowerBpm,
-    upperBpm: two.upperBpm ?? three.lowerBpm - 1,
-    aboveFloor: three.lowerBpm,
+    upperBpm: two.upperBpm ?? aboveFloor - 1,
+    aboveFloor,
   };
 }
 // The same cap as computeTimeInZones: a longer gap is not one reading held.

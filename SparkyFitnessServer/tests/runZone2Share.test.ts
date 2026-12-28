@@ -89,6 +89,10 @@ describe('zone2ShareOfRun', () => {
     // The stored zones need nothing from the person's own settings.
     expect(zone2ShareOfRun(run, samples, null, stored)).not.toBeNull();
     expect(zone2ShareOfRun(run, samples, null)).toBeNull();
+    // A run only in zone 2 stores no zone 3; zone 2's end gives the floor.
+    expect(
+      storedZone2Bounds([{ zone: 2, lowerBpm: 120, upperBpm: 139 }])
+    ).toEqual({ lowerBpm: 120, upperBpm: 139, aboveFloor: 140 });
     // Zone 3 has to start above zone 2.
     expect(
       storedZone2Bounds([

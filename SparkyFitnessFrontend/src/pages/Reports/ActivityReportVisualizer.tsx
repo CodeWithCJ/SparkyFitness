@@ -175,13 +175,23 @@ const ActivityReportVisualizer = ({
   const zone2Share = useMemo(() => {
     if (!isRun || !dbLaps?.length) return null;
     // The run's own stored zones, as the chart above draws them, come first.
-    const stored = storedZone2Bounds(
-      (dbHrZones ?? []).map((zone) => ({
-        zone: zone.zone_index,
-        lowerBpm: zone.zone_lower_bpm,
-        upperBpm: zone.zone_upper_bpm,
-      }))
-    );
+    const rawZones = activityData?.activity?.hr_in_timezones as
+      | Array<{ zoneNumber: number; zoneLowBoundary: number }>
+      | undefined;
+    const storedRows = dbHrZones?.length
+      ? dbHrZones.map((zone) => ({
+          zone: zone.zone_index,
+          lowerBpm: zone.zone_lower_bpm,
+          upperBpm: zone.zone_upper_bpm,
+        }))
+      : Array.isArray(rawZones)
+        ? rawZones.map((zone) => ({
+            zone: zone.zoneNumber,
+            lowerBpm: zone.zoneLowBoundary,
+            upperBpm: null,
+          }))
+        : [];
+    const stored = storedZone2Bounds(storedRows);
     if (!stored && resolvedZones.isDefault) return null;
     const trackHr = (gpsPoints ?? []).flatMap((point) =>
       point.hr ? [{ timestamp: Date.parse(point.t), bpm: point.hr }] : []
@@ -200,6 +210,7 @@ const ActivityReportVisualizer = ({
     isRun,
     dbLaps,
     dbHrZones,
+    activityData,
     gpsPoints,
     workoutHrSeries,
     resolvedZones.isDefault,
