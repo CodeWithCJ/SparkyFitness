@@ -74,6 +74,8 @@ A stopped or finished plan keeps its row, with **Active** beside it, and **Edit*
 
 A **diet phase** plan changes your Goal Mode by date: for example a 12-week cut, two weeks of maintenance, then another cut. Plan it under **Goals → Diet Phases** on the web or **Settings → Goals → Diet phases** in the mobile app.
 
+![The Diet Phases section with a current maintenance phase and a later cut](/screenshots/goals/cards/diet-phases.png)
+
 Each phase has:
 
 - **A type and weekly rate:** lose, maintain or gain, with the same weekly weight change you set in [Goal Mode → Weekly weight change](/features/settings/calculation-settings#weekly-weight-change) (kg, g, lb or st + lb per week, up to 2 kg). Maintenance has no rate.
