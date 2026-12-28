@@ -87,6 +87,8 @@ const SeasonBlocksEditor: React.FC<Props> = ({
               start: formatDayLabel(from),
               count: weeks,
               formattedCount: formatLocalizedNumber(weeks),
+              defaultValue:
+                'Nothing planned from {{start}} · {{formattedCount}} weeks',
               defaultValue_one:
                 'Nothing planned from {{start}} · {{formattedCount}} week',
               defaultValue_other:

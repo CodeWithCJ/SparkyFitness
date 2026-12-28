@@ -34,6 +34,7 @@ import {
   replaceWaitingBlocks,
   skipBlock,
   startBlock,
+  whileLatestStart,
   type BlockProgram,
 } from '../models/seasonPlanRepository.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -328,22 +329,21 @@ async function startSeasonBlock(
   const season = await getSeason(userId);
   if (!season || season.race_date < today) throw new SeasonBlockChangedError();
   const test = await getLatestFitnessTest(userId);
-  let lifting: StartSeasonBlockResponse['lifting'] = 'unchanged';
-  const block = await startBlock(
-    userId,
-    id,
-    (waiting, stored) =>
-      programFor(waiting, stored, {
-        today,
-        titles: body.titles,
-        fiveKSeconds: test?.paces.equivalent5kSeconds ?? null,
-      }),
-    // Still inside the start, so a later start sets its days after these.
-    async (started) => {
-      lifting = await applyLiftingDays(userId, started.lifting_days, today);
-    }
+  const block = await startBlock(userId, id, (waiting, stored) =>
+    programFor(waiting, stored, {
+      today,
+      titles: body.titles,
+      fiveKSeconds: test?.paces.equivalent5kSeconds ?? null,
+    })
   );
   if (!block) throw new SeasonBlockChangedError();
+  // Under the season lock and only while this is still the latest start: a
+  // later start that came first has set its own days, which these must not
+  // overwrite. The start itself has committed, so a failure here undoes nothing.
+  const lifting =
+    (await whileLatestStart(userId, block.id, () =>
+      applyLiftingDays(userId, block.lifting_days, today)
+    )) ?? 'unchanged';
   return { ...(await getSeasonPlan(userId)), lifting };
 }
 

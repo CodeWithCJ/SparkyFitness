@@ -98,9 +98,7 @@ async function inTransaction<T>(
   }
 }
 
-export async function getSeason(
-  userId: string
-): Promise<PlannedSeason | null> {
+export async function getSeason(userId: string): Promise<PlannedSeason | null> {
   const client = await getClient(userId);
   try {
     return await readSeason(client, userId);
@@ -246,10 +244,7 @@ export async function startBlock(
   programFor: (
     block: SeasonBlockResponse,
     season: PlannedSeason
-  ) => BlockProgram,
-  // Run before the lock is let go, so a start that follows waits for it: what
-  // the block sets besides the program is never overwritten by an earlier one.
-  whileStarted?: (block: SeasonBlockResponse) => Promise<void>
+  ) => BlockProgram
 ): Promise<SeasonBlockResponse | null> {
   return inTransaction(userId, async (client) => {
     // The lock every other change to the run program takes, so none of them
@@ -280,13 +275,24 @@ export async function startBlock(
         WHERE user_id = $1 AND id = $2`,
       [userId, id, programId]
     );
-    const started: SeasonBlockResponse = {
-      ...block,
-      status: 'started',
-      started_program_id: programId,
-    };
-    await whileStarted?.(started);
-    return started;
+    return { ...block, status: 'started', started_program_id: programId };
+  });
+}
+
+/**
+ * Runs `work` under the season lock, and only while the block is still the
+ * latest one started. Null when a later start came first, so what the earlier
+ * block sets besides its program never overwrites the later block's.
+ */
+export async function whileLatestStart<T>(
+  userId: string,
+  id: string,
+  work: () => Promise<T>
+): Promise<T | null> {
+  return inTransaction(userId, async (client) => {
+    const season = await readSeason(client, userId);
+    const latest = season?.blocks.filter((b) => b.status === 'started').at(-1);
+    return latest?.id === id ? work() : null;
   });
 }
 

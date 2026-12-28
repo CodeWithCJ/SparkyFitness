@@ -166,7 +166,16 @@ Ask how much they run now rather than guessing the level, and never argue for a 
             const change = { waiting: args.waiting, blocks: args.blocks };
             if (args.confirmed !== true) {
               const blocks = await previewSeasonBlocks(userId, change);
-              return `Blocks still to come, first to last:\n${blocks.map(blockLine).join('\n')}\nNothing was saved. If the user agrees, call this action again with confirmed=true.`;
+              // A block that names none keeps the days the last waiting block
+              // had, as it will when saved.
+              const kept =
+                (await getSeasonPlan(userId)).season?.blocks
+                  .filter((b) => b.status === 'waiting')
+                  .at(-1)?.lifting_days ?? [];
+              const lines = blocks.map((block) =>
+                blockLine({ ...block, liftingDays: block.liftingDays ?? kept })
+              );
+              return `Blocks still to come, first to last:\n${lines.join('\n')}\nNothing was saved. If the user agrees, call this action again with confirmed=true.`;
             }
             return formatConfirmation(
               `The season was changed.\n${await describeSeason(

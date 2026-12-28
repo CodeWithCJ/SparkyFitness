@@ -11,6 +11,7 @@ const repo = vi.hoisted(() => ({
   replaceWaitingBlocks: vi.fn(),
   skipBlock: vi.fn(),
   startBlock: vi.fn(),
+  whileLatestStart: vi.fn(),
   getRotatingPlans: vi.fn(),
 }));
 const mocks = vi.hoisted(() => ({
@@ -109,13 +110,10 @@ const chosen = [
 
 /** Starts the block at `index` for real, as far as its program. */
 const startAt = (index: number, stored = season) =>
-  repo.startBlock.mockImplementation(
-    async (_user, _id, programFor, whileStarted) => {
-      started = programFor(stored.blocks[index], stored);
-      await whileStarted?.(stored.blocks[index]);
-      return stored.blocks[index];
-    }
-  );
+  repo.startBlock.mockImplementation(async (_user, _id, programFor) => {
+    started = programFor(stored.blocks[index], stored);
+    return stored.blocks[index];
+  });
 let started: {
   custom?: { name: string; workouts: { title?: string }[] };
   program: Record<string, unknown>;
@@ -128,6 +126,7 @@ beforeEach(() => {
   repo.getRotatingPlans.mockResolvedValue([
     { id: '7', name: 'Gym', training_days: [5] },
   ]);
+  repo.whileLatestStart.mockImplementation(async (_user, _id, work) => work());
   mocks.getRunGoals.mockResolvedValue(null);
   mocks.getLatestFitnessTest.mockResolvedValue(null);
   mocks.updateWorkoutPlanTemplate.mockResolvedValue({});
@@ -260,6 +259,15 @@ describe('season plan routes', () => {
     expect(mocks.updateWorkoutPlanTemplate).toHaveBeenCalledWith('owner', '7', {
       training_days: [1, 3],
     });
+  });
+
+  it('leaves the lifting days alone when a later block started first', async () => {
+    startAt(0);
+    repo.whileLatestStart.mockResolvedValue(null);
+    const res = await request(app).post(`/season/blocks/${ID}/start`).send({});
+    expect(res.status).toBe(200);
+    expect(res.body.lifting).toBe('unchanged');
+    expect(mocks.updateWorkoutPlanTemplate).not.toHaveBeenCalled();
   });
 
   it('still says the block started when the lifting days fail', async () => {

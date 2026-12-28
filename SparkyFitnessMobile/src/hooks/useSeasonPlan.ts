@@ -26,13 +26,20 @@ import { useInvalidateWorkoutPlans } from './useWorkoutPlans';
  * Runs a request and drops its answer when the account changed meanwhile, so
  * one account's season is never put in the cache of the next.
  */
+const askedUnder = new WeakMap<object, number>();
+
 const underAccount =
   <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
   async (...args: A): Promise<R> => {
-    const askedUnder = accountGeneration();
+    const generation = accountGeneration();
     const answer = await call(...args);
-    if (accountGeneration() !== askedUnder) {
+    if (accountGeneration() !== generation) {
       throw new Error('The account changed while the season was saving.');
+    }
+    // Checked again just before the cache is written: the account can change
+    // between here and there.
+    if (typeof answer === 'object' && answer !== null) {
+      askedUnder.set(answer, generation);
     }
     return answer;
   };
@@ -51,8 +58,9 @@ export function useSeasonPlan() {
   const options = {
     // One at a time, so an older answer never lands on a newer one.
     scope: { id: 'season-plan' },
-    onSuccess: (plan: SeasonPlanResponse) => {
-      void queryClient.cancelQueries({ queryKey: seasonPlanQueryKey });
+    onSuccess: async (plan: SeasonPlanResponse) => {
+      await queryClient.cancelQueries({ queryKey: seasonPlanQueryKey });
+      if (askedUnder.get(plan) !== accountGeneration()) return;
       queryClient.setQueryData(seasonPlanQueryKey, plan);
     },
     // After a refusal too: it means what is on screen was out of date. A
