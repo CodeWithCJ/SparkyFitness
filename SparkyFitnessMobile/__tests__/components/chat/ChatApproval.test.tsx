@@ -112,6 +112,12 @@ it.each([
     expect(mockRespond).toHaveBeenCalledTimes(1);
   }
 );
+it('sends no answer from a read-only thread', () => {
+  render(<ApprovalCard part={props} readOnly />);
+  fireEvent.press(screen.getByTestId('approval-allow'));
+  fireEvent.press(screen.getByTestId('approval-deny'));
+  expect(mockRespond).not.toHaveBeenCalled();
+});
 it('shows the target row name for an outside call and no action suffix', () => {
   render(<ApprovalCard part={{ ...props, toolName: 'mcp_mail' }} />);
   expect(
