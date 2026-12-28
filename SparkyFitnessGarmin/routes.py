@@ -75,6 +75,7 @@ from service import (
     project_body_battery_fallback,
     project_intraday_steps,
     project_naps,
+    project_workout_effort,
     project_daily_calorie_metrics,
     safe_convert,
     seconds_to_minutes,
@@ -2293,6 +2294,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                     _safe_sub_call(garmin.get_activity_hr_in_timezones, act_id),
                     _safe_sub_call(garmin.get_activity_exercise_sets, act_id),
                     _safe_sub_call(garmin.get_activity_gear, act_id),
+                    _safe_sub_call(garmin.get_activity, act_id),
                     return_exceptions=True,
                 )
 
@@ -2306,6 +2308,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                 activity_hr_in_timezones = sub_results[3] if not isinstance(sub_results[3], Exception) else None
                 activity_exercise_sets = sub_results[4] if not isinstance(sub_results[4], Exception) else None
                 activity_gear = sub_results[5] if not isinstance(sub_results[5], Exception) else None
+                activity_summary = sub_results[6] if not isinstance(sub_results[6], Exception) else None
 
                 extracted_cadence = None
                 extracted_power = None
@@ -2333,6 +2336,7 @@ async def get_activities_and_workouts(request_data: ActivitiesAndWorkoutsRequest
                         "cadence": extracted_cadence,
                         "power": extracted_power,
                         "active_calories": active_calories,
+                        "workout_effort": project_workout_effort(activity_summary),
                     },
                     "details": json.dumps(clean_garmin_data(activity_details))
                     if activity_details

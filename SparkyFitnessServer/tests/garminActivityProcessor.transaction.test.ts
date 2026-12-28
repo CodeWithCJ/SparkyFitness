@@ -158,7 +158,9 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
       UID,
       expect.objectContaining({ exercise_id: 'exercise-1', source_id: '42' }),
       UID,
-      'garmin'
+      'garmin',
+      null,
+      { preserveExistingTelemetryColumns: ['workout_effort'] }
     );
     // The write runs before the cleanup, so the cleanup can keep it.
     const createOrder = vi.mocked(
@@ -169,6 +171,34 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     ).mock.invocationCallOrder[0];
     expect(createOrder).toBeLessThan(deleteOrder);
     expect(clientRelease).toHaveBeenCalled();
+  });
+
+  it('stores a rating given on the watch, and no key when there is none', async () => {
+    const createdWith = async (effort?: unknown) => {
+      vi.mocked(
+        exerciseEntryRepository._createExerciseEntryWithClient
+      ).mockClear();
+      await processActivitiesAndWorkouts(
+        UID,
+        {
+          activities: [
+            {
+              ...simpleActivity,
+              activity: { ...simpleActivity.activity, workout_effort: effort },
+            },
+          ],
+        },
+        '2026-08-01',
+        '2026-08-02',
+        'UTC'
+      );
+      return vi.mocked(exerciseEntryRepository._createExerciseEntryWithClient)
+        .mock.calls[0][2];
+    };
+    expect(await createdWith(7)).toMatchObject({ workout_effort: 7 });
+    for (const effort of [undefined, null, 0, 11, 6.5]) {
+      expect(await createdWith(effort)).not.toHaveProperty('workout_effort');
+    }
   });
 
   it('keeps a legacy session that only its entries identify, on a summary-only re-sync', async () => {
@@ -209,6 +239,43 @@ describe('processActivitiesAndWorkouts transaction boundary', () => {
     );
     // The activity id is matched literally: `_` is a LIKE wildcard.
     expect(legacyLookup?.[1]).toEqual([UID, 'garmin', '42\\_%']);
+    clientQuery.mockReset();
+    clientQuery.mockResolvedValue({ rows: [] });
+  });
+
+  it('applies the summary rating to kept entries that have none when the sets are missing', async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM exercise_preset_entries')) {
+        return { rows: [{ id: 'session-1' }] };
+      }
+      if (sql.includes('FROM exercise_entries')) {
+        return { rows: [{ id: 'entry-1' }] };
+      }
+      return { rows: [] };
+    });
+    const summaryOnly = {
+      activity: {
+        activityName: 'Leg Day',
+        startTimeLocal: '2026-08-01T07:00:00.0',
+        activityId: 42,
+        activityType: { typeKey: 'strength_training' },
+        workout_effort: 7,
+      },
+    };
+
+    await processActivitiesAndWorkouts(
+      UID,
+      { activities: [summaryOnly] },
+      '2026-08-01',
+      '2026-08-02',
+      'UTC'
+    );
+
+    const update = clientQuery.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE exercise_entries SET workout_effort')
+    );
+    expect(update?.[0]).toContain('workout_effort IS NULL');
+    expect(update?.[1]).toEqual([7, ['entry-1'], UID]);
     clientQuery.mockReset();
     clientQuery.mockResolvedValue({ rows: [] });
   });
