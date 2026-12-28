@@ -18,8 +18,6 @@ import {
   getRepeatingPlanLines,
   insertPlannerRows,
   listPlannerRows,
-  markPlannerRowLogged,
-  plannerLineLoggedOn,
   updatePlannerRow,
   type PlannerRow,
 } from '../models/mealPlannerRepository.js';
@@ -29,21 +27,19 @@ import {
 } from '../models/shoppingListRepository.js';
 import { buildFoodEntrySnapshot } from '../utils/foodEntrySnapshot.js';
 import foodEntryService from './foodEntryService.js';
+import { flattenMealFoodsForPlan } from './mealService.js';
+import {
+  MealPlannerError,
+  adoptOlderLoggerEntry,
+  plannerLineAlreadyLogged,
+  plannerLineNotFound,
+  plannerLogHooks,
+} from './plannerLineLogging.js';
 import { shoppingItemsForMeal } from './shoppingListService.js';
 
-/** A planner request that cannot be done, with the code the API answers. */
-export class MealPlannerError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string
-  ) {
-    super(message);
-  }
-}
+export { MealPlannerError };
 
-const notFound = () =>
-  new MealPlannerError(404, 'ENTRY_NOT_FOUND', 'Planned line not found.');
+const notFound = plannerLineNotFound;
 const targetNotFound = () =>
   new MealPlannerError(
     404,
@@ -309,25 +305,11 @@ export async function deletePlannerLine(
   if (!(await deletePlannerRow(userId, id, actorId))) throw notFound();
 }
 
-/** The plan the diary entry was written from; the link only sticks to it. */
-function loggedVersion(row: {
-  plan_date: string;
-  meal_type_id: string;
-  quantity: number | null;
-  unit: string | null;
-}) {
-  return {
-    planDate: row.plan_date,
-    mealTypeId: row.meal_type_id,
-    quantity: row.quantity,
-    unit: row.unit,
-  };
-}
-
 /**
- * Logs a planned meal or food to the diary on its planned date. The line is
- * marked after the diary entry is made, only while still unlogged; if another
- * request logged it first, the new diary entry is removed again.
+ * Logs a planned meal or food to the diary on its planned date. The diary
+ * entry and the line's link to it are one transaction that holds the line, so
+ * a failure leaves neither and a second request finds the line logged. A line
+ * the older day logger already wrote is linked to that entry instead.
  */
 export async function logPlannerLine(
   userId: string,
@@ -352,46 +334,31 @@ export async function logPlannerLine(
       'A note has nothing to log.'
     );
   }
-  if (
-    row.logged_food_entry_id ||
-    row.logged_food_entry_meal_id ||
-    (await plannerLineLoggedOn(userId, id, row.plan_date, actorId))
-  ) {
-    throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
+  if (row.logged_food_entry_id || row.logged_food_entry_meal_id) {
+    throw plannerLineAlreadyLogged();
   }
 
   if (row.kind === 'meal' && row.meal_id) {
     const meal = (await getMealById(row.meal_id, userId)) as MealRow | null;
     if (!meal) throw targetNotFound();
-    const logged = await foodEntryService.createFoodEntryMeal(userId, actorId, {
-      user_id: userId,
-      meal_template_id: meal.id,
-      meal_type_id: row.meal_type_id,
-      entry_date: row.plan_date,
-      quantity: row.quantity ?? (num(meal.serving_size) || 1),
-      unit: row.unit ?? meal.serving_unit ?? 'serving',
-      _clientMealModelVersion: 2,
-    });
-    const loggedId = logged?.id ? String(logged.id) : null;
-    if (!loggedId) throw new Error('The meal was not logged.');
-    let marked: boolean;
-    try {
-      marked = await markPlannerRowLogged(
-        userId,
-        id,
-        { foodEntryMealId: loggedId },
-        actorId,
-        loggedVersion(row)
-      );
-    } catch (error) {
-      // The diary entry is not left without its planner link.
-      await foodEntryService.deleteFoodEntryMeal(userId, loggedId);
-      throw error;
+    const leaves = await flattenMealFoodsForPlan(userId, meal.foods, 1);
+    if (await adoptOlderLoggerEntry(userId, actorId, row, leaves)) {
+      throw plannerLineAlreadyLogged();
     }
-    if (!marked) {
-      await foodEntryService.deleteFoodEntryMeal(userId, loggedId);
-      throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
-    }
+    await foodEntryService.createFoodEntryMeal(
+      userId,
+      actorId,
+      {
+        user_id: userId,
+        meal_template_id: meal.id,
+        meal_type_id: row.meal_type_id,
+        entry_date: row.plan_date,
+        quantity: row.quantity ?? (num(meal.serving_size) || 1),
+        unit: row.unit ?? meal.serving_unit ?? 'serving',
+        _clientMealModelVersion: 2,
+      },
+      plannerLogHooks(userId, row)
+    );
   } else if (row.kind === 'food' && row.food_id && row.variant_id) {
     const food = await foodRepository.getFoodById(row.food_id, userId);
     const variant = await foodRepository.getFoodVariantById(
@@ -399,7 +366,16 @@ export async function logPlannerLine(
       userId
     );
     if (!food || !variant) throw targetNotFound();
-    const entry = await foodRepository.createFoodEntry(
+    const leaf = {
+      food_id: row.food_id,
+      variant_id: row.variant_id,
+      quantity: num(row.quantity),
+      unit: row.unit ?? '',
+    };
+    if (await adoptOlderLoggerEntry(userId, actorId, row, [leaf])) {
+      throw plannerLineAlreadyLogged();
+    }
+    await foodRepository.createFoodEntry(
       {
         user_id: userId,
         food_id: food.id,
@@ -412,27 +388,9 @@ export async function logPlannerLine(
         meal_plan_template_id: null,
         ...buildFoodEntrySnapshot(food, variant),
       },
-      actorId
+      actorId,
+      plannerLogHooks(userId, row)
     );
-    const loggedId = entry?.id ? String(entry.id) : null;
-    if (!loggedId) throw new Error('The food was not logged.');
-    let marked: boolean;
-    try {
-      marked = await markPlannerRowLogged(
-        userId,
-        id,
-        { foodEntryId: loggedId },
-        actorId,
-        loggedVersion(row)
-      );
-    } catch (error) {
-      await foodEntryService.deleteFoodEntry(userId, loggedId);
-      throw error;
-    }
-    if (!marked) {
-      await foodEntryService.deleteFoodEntry(userId, loggedId);
-      throw new MealPlannerError(409, 'ALREADY_LOGGED', 'Already logged.');
-    }
   }
   return entryById(userId, id, actorId);
 }

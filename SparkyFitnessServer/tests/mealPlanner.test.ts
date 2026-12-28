@@ -16,8 +16,6 @@ vi.mock('../models/mealPlannerRepository.js', () => ({
   insertPlannerRows: vi.fn(),
   updatePlannerRow: vi.fn(),
   deletePlannerRow: vi.fn(),
-  markPlannerRowLogged: vi.fn(),
-  plannerLineLoggedOn: vi.fn().mockResolvedValue(false),
   getRepeatingPlanLines: vi.fn(),
   getActivePlanCoverage: vi.fn().mockResolvedValue(null),
 }));
@@ -36,9 +34,19 @@ vi.mock('../models/shoppingListRepository.js', () => ({
 vi.mock('./../services/foodEntryService.js', () => ({
   default: {
     createFoodEntryMeal: vi.fn(),
-    deleteFoodEntryMeal: vi.fn(),
-    deleteFoodEntry: vi.fn(),
   },
+}));
+vi.mock('../services/mealService.js', () => ({
+  flattenMealFoodsForPlan: vi.fn().mockResolvedValue([]),
+}));
+// The transaction itself is covered by mealPlannerLogging.integration.test.ts.
+const hooks = { beforeInsert: vi.fn(), afterInsert: vi.fn() };
+vi.mock('../services/plannerLineLogging.js', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('../services/plannerLineLogging.js')
+  >()),
+  adoptOlderLoggerEntry: vi.fn().mockResolvedValue(false),
+  plannerLogHooks: vi.fn(() => hooks),
 }));
 vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
   default: () => (_req: unknown, _res: unknown, next: () => void) => next(),
@@ -51,6 +59,8 @@ const foodEntryService = (await import('../services/foodEntryService.js'))
   .default;
 const { addShoppingItems } =
   await import('../models/shoppingListRepository.js');
+const { adoptOlderLoggerEntry } =
+  await import('../services/plannerLineLogging.js');
 const service = await import('../services/mealPlannerService.js');
 const routes = (await import('../routes/v2/mealPlannerRoutes.js')).default;
 const errorHandler = (await import('../middleware/errorHandler.js')).default;
@@ -224,14 +234,13 @@ describe('mealPlannerService', () => {
     expect(repo.insertPlannerRows).not.toHaveBeenCalled();
   });
 
-  it('logs a planned meal as a logged meal and marks the line', async () => {
+  it('logs a planned meal as a logged meal, linked to the line', async () => {
     vi.mocked(repo.getPlannerRow).mockResolvedValue(
       row({ quantity: 2, unit: 'serving' })
     );
     vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
       id: 'fem1',
     });
-    vi.mocked(repo.markPlannerRowLogged).mockResolvedValue(true);
     await service.logPlannerLine('owner', 'owner', 'p1');
     expect(foodEntryService.createFoodEntryMeal).toHaveBeenCalledWith(
       'owner',
@@ -242,14 +251,8 @@ describe('mealPlannerService', () => {
         quantity: 2,
         unit: 'serving',
         _clientMealModelVersion: 2,
-      })
-    );
-    expect(repo.markPlannerRowLogged).toHaveBeenCalledWith(
-      'owner',
-      'p1',
-      { foodEntryMealId: 'fem1' },
-      'owner',
-      expect.objectContaining({ planDate: expect.any(String) })
+      }),
+      hooks
     );
   });
 
@@ -276,7 +279,6 @@ describe('mealPlannerService', () => {
       calories: 130,
     });
     vi.mocked(foodRepository.createFoodEntry).mockResolvedValue({ id: 'fe1' });
-    vi.mocked(repo.markPlannerRowLogged).mockResolvedValue(true);
     await service.logPlannerLine('owner', 'delegate', 'p1');
     expect(foodRepository.createFoodEntry).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -287,32 +289,18 @@ describe('mealPlannerService', () => {
         unit: 'g',
         entry_date: '2026-12-01',
       }),
-      'delegate'
-    );
-    expect(repo.markPlannerRowLogged).toHaveBeenCalledWith(
-      'owner',
-      'p1',
-      { foodEntryId: 'fe1' },
       'delegate',
-      expect.objectContaining({ planDate: expect.any(String) })
+      hooks
     );
   });
 
-  it('undoes the diary entry when another request logged the line first', async () => {
+  it('writes nothing for a line the older logger already logged', async () => {
     vi.mocked(repo.getPlannerRow).mockResolvedValue(row({}));
-    vi.mocked(foodEntryService.createFoodEntryMeal).mockResolvedValue({
-      id: 'fem1',
-    });
-    vi.mocked(repo.markPlannerRowLogged).mockResolvedValue(false);
+    vi.mocked(adoptOlderLoggerEntry).mockResolvedValueOnce(true);
     await expect(
       service.logPlannerLine('owner', 'owner', 'p1')
-    ).rejects.toMatchObject({
-      code: 'ALREADY_LOGGED',
-    });
-    expect(foodEntryService.deleteFoodEntryMeal).toHaveBeenCalledWith(
-      'owner',
-      'fem1'
-    );
+    ).rejects.toMatchObject({ code: 'ALREADY_LOGGED' });
+    expect(foodEntryService.createFoodEntryMeal).not.toHaveBeenCalled();
   });
 
   it('does not log a note or a logged line', async () => {
