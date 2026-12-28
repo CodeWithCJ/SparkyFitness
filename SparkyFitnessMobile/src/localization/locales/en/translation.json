@@ -16097,6 +16097,7 @@
     "positiveTitle": "Positive pregnancy test logged",
     "positiveConfirm": "Confirm the result with your healthcare provider.",
     "startPregnancy": "Start pregnancy tracking",
-    "notNow": "Not now"
+    "notNow": "Not now",
+    "loadError": "Could not load tests."
   }
 }

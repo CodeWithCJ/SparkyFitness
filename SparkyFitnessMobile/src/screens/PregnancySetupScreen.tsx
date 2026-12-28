@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { View, Text, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -6,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePregnancyMutations } from '../hooks/usePregnancy';
 import { useCycleSettings } from '../hooks/useCycleSettings';
+import { serverOnScreen } from '../hooks/serverOnScreen';
 import Button from '../components/ui/Button';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import SettingsRow from '../components/SettingsRow';
@@ -25,7 +27,11 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
   const isEdit = !!existing?.id;
 
   const form = usePregnancyDueDateForm(existing, route.params?.prefill);
-  const { updateSettingsAsync } = useCycleSettings();
+  const { updateSettingsAsync, isUpdating: isSavingSettings } =
+    useCycleSettings();
+  const queryClient = useQueryClient();
+  // Set once the pregnancy is saved, so a retry only switches the mode.
+  const createdRef = useRef(false);
   const [fetusCount, setFetusCount] = useState(existing?.fetus_count ?? 1);
 
   const fetusCountProps = useStepperDraft({
@@ -36,7 +42,7 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const { createPregnancyAsync, isCreating, updatePregnancyAsync, isUpdating } =
     usePregnancyMutations();
-  const isSaving = isCreating || isUpdating;
+  const isSaving = isCreating || isUpdating || isSavingSettings;
 
   const handleSave = async () => {
     const error = form.validate();
@@ -65,9 +71,17 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
         });
       } else {
-        await createPregnancyAsync({ body });
+        // Both writes go to the account on screen now, whatever it is later.
+        const serverConfig = serverOnScreen(queryClient);
+        if (!createdRef.current) {
+          await createPregnancyAsync({
+            body,
+            serverConfig: serverConfig ?? undefined,
+          });
+          createdRef.current = true;
+        }
         if (route.params?.fromPositiveTest) {
-          await updateSettingsAsync({ mode: 'pregnant' });
+          await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);
         }
         Toast.show({
           type: 'success',

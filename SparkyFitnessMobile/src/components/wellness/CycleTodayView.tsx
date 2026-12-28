@@ -131,7 +131,12 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
   const isPregnant = mode === 'pregnant';
   const showTests = isTtc || mode === 'standard';
   // The day of a positive pregnancy test just saved, until dismissed.
-  const [positiveTestDay, setPositiveTestDay] = useState<string | null>(null);
+  // `shownOn` is the day on screen at the time: an earlier test can be edited.
+  const [positiveTest, setPositiveTest] = useState<{
+    testDay: string;
+    shownOn: string;
+  } | null>(null);
+  if (positiveTest && positiveTest.shownOn !== date) setPositiveTest(null);
   const { measurements } = useMeasurements({ date, enabled: isPregnant });
   const upsertCheckIn = useUpsertCheckIn();
   const { entries: symptomEntries, isLoading: isSymptomsLoading } =
@@ -364,10 +369,10 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
 
   return (
     <View className="gap-4">
-      {positiveTestDay === date && (
+      {positiveTest && (
         <PositiveTestPrompt
-          testDay={positiveTestDay}
-          onDismiss={() => setPositiveTestDay(null)}
+          testDay={positiveTest.testDay}
+          onDismiss={() => setPositiveTest(null)}
         />
       )}
       {/* Period / Flow Selector — Only for non-pregnant cycle tracking */}
@@ -464,7 +469,9 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
       {showTests && (
         <CycleTestsSection
           date={date}
-          onPositivePregnancyTest={setPositiveTestDay}
+          onPositivePregnancyTest={(testDay) =>
+            setPositiveTest({ testDay, shownOn: date })
+          }
         />
       )}
 

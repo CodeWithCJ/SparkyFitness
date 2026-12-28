@@ -59,11 +59,12 @@ export default function TestEntryDialog({
   const { timezone, formatDate } = usePreferences();
   const [type, setType] = useState<CycleTestType>(entry?.test_type ?? 'opk');
   const [result, setResult] = useState<string | null>(entry?.result ?? null);
-  const [time, setTime] = useState(() =>
+  const [initialTime] = useState(() =>
     entry
       ? utcToLocalDateTimeInput(entry.tested_at, timezone).slice(11)
       : clockInZone(timezone)
   );
+  const [time, setTime] = useState(initialTime);
   const [ratio, setRatio] = useState(
     entry?.tc_ratio != null ? String(entry.tc_ratio) : ''
   );
@@ -83,7 +84,12 @@ export default function TestEntryDialog({
     const day = entry?.entry_date ?? date;
     const body = {
       entry_date: day,
-      tested_at: localDateTimeToUtc(`${day}T${time}`, timezone).toISOString(),
+      // An untouched time keeps its instant: rebuilding it from the clock can
+      // move it after a timezone change or around a clock change.
+      tested_at:
+        entry && time === initialTime
+          ? new Date(entry.tested_at).toISOString()
+          : localDateTimeToUtc(`${day}T${time}`, timezone).toISOString(),
       test_type: type,
       result,
       tc_ratio: parsedRatio,

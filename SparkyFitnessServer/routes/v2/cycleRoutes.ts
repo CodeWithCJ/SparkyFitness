@@ -526,6 +526,61 @@ router.get('/insights', getInsightsHandler);
 
 router.post('/tests', postTestEntry);
 router.get('/tests', getTestEntries);
+/**
+ * @swagger
+ * /v2/cycle/tests/{id}:
+ *   put:
+ *     summary: Change a logged ovulation or pregnancy test
+ *     description: Owner only. Replaces the entry's fields.
+ *     tags: [Cycle]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [entry_date, test_type, result]
+ *             properties:
+ *               entry_date:
+ *                 type: string
+ *                 format: date
+ *               tested_at:
+ *                 type: string
+ *                 format: date-time
+ *                 description: Kept as stored when omitted.
+ *               test_type:
+ *                 type: string
+ *                 enum: [opk, hpt]
+ *               result:
+ *                 type: string
+ *                 description: >
+ *                   opk: negative, low, high, peak or invalid. hpt: negative,
+ *                   faint or positive.
+ *               tc_ratio:
+ *                 type: number
+ *                 nullable: true
+ *                 minimum: 0
+ *                 maximum: 10
+ *                 description: Ovulation tests only.
+ *               notes:
+ *                 type: string
+ *                 nullable: true
+ *                 maxLength: 1000
+ *     responses:
+ *       200:
+ *         description: The saved entry
+ *       400:
+ *         description: Invalid body or id
+ *       404:
+ *         description: No such entry
+ */
 router.put('/tests/:id', putTestEntry);
 router.delete('/tests/:id', deleteTestEntry);
 router.get('/fertility', getFertility);

@@ -8,7 +8,12 @@ jest.mock('../../../../src/hooks/useCycleInsights', () => ({
   useCycleFertility: jest.fn(),
 }));
 jest.mock('../../../../src/hooks/useCyclePredictionData', () => ({
+  ...jest.requireActual('../../../../src/hooks/useCyclePredictionData'),
   useCyclePredictionData: jest.fn(),
+}));
+const mockSettings = { show_fertile_window: true, mode: 'ttc' };
+jest.mock('../../../../src/hooks/useCycleSettings', () => ({
+  useCycleSettings: () => ({ settings: mockSettings }),
 }));
 jest.mock('../../../../src/utils/dateUtils', () => ({
   getTodayDate: () => '2026-05-12',
@@ -30,6 +35,7 @@ const calendar = {
 
 describe('FertilityCard', () => {
   beforeEach(() => {
+    mockSettings.show_fertile_window = true;
     (useCyclePredictionData as jest.Mock).mockReturnValue(calendar);
   });
 
@@ -47,6 +53,30 @@ describe('FertilityCard', () => {
     expect(screen.getByText('2026-05-13')).toBeTruthy();
     expect(screen.queryByText('2026-05-20')).toBeNull();
     expect(screen.getByText('Est. fertile window')).toBeTruthy();
+  });
+
+  it('keeps the window open the day after the server ovulation day', () => {
+    (useCycleFertility as jest.Mock).mockReturnValue({
+      isLoading: false,
+      fertility: { ovulationEstimate: { date: '2026-05-11' } },
+    });
+
+    const screen = render(<FertilityCard date="2026-05-12" />);
+
+    expect(screen.getByText('Est. fertile window')).toBeTruthy();
+  });
+
+  it('hides server dates when the fertile window is turned off', () => {
+    mockSettings.show_fertile_window = false;
+    (useCycleFertility as jest.Mock).mockReturnValue({
+      isLoading: false,
+      fertility: { ovulationEstimate: { date: '2026-05-12' } },
+    });
+
+    const screen = render(<FertilityCard date="2026-05-12" />);
+
+    expect(screen.queryByText('2026-05-12')).toBeNull();
+    expect(screen.queryByText('Est. fertile window')).toBeNull();
   });
 
   it('falls back to the calendar prediction without a server estimate', () => {

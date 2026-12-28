@@ -23,24 +23,30 @@ export interface PregnancyPrefill {
 }
 
 /**
- * Dates to start the pregnancy setup form with after a positive test:
- * conception on the estimated ovulation day, else the last period on the
- * current cycle's start. Days after the test are not usable.
+ * Dates to start the pregnancy setup form with after a positive test, from the
+ * cycle the test was taken in: conception on the estimated ovulation day when it
+ * falls in that cycle, else the last period on its start. Days after the test
+ * are not usable.
  */
 export function pregnancyPrefillFromTest({
   testDay,
   ovulationDay,
-  cycleStart,
+  cycleStarts,
 }: {
   testDay: string;
   ovulationDay: string | null | undefined;
-  cycleStart: string | null | undefined;
+  cycleStarts: string[];
 }): PregnancyPrefill | null {
-  if (ovulationDay && compareDays(ovulationDay, testDay) <= 0) {
+  const cycleStart = cycleStarts
+    .filter((day) => compareDays(day, testDay) <= 0)
+    .sort(compareDays)
+    .pop();
+  if (
+    ovulationDay &&
+    compareDays(ovulationDay, testDay) <= 0 &&
+    (!cycleStart || compareDays(ovulationDay, cycleStart) >= 0)
+  ) {
     return { basis: 'conception', date: ovulationDay };
   }
-  if (cycleStart && compareDays(cycleStart, testDay) <= 0) {
-    return { basis: 'lmp', date: cycleStart };
-  }
-  return null;
+  return cycleStart ? { basis: 'lmp', date: cycleStart } : null;
 }

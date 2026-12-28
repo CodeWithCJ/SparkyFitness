@@ -3,10 +3,14 @@ import { View, Text, ActivityIndicator } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { useCycleFertility } from '../../../hooks/useCycleInsights';
-import { daysBetween } from '@workspace/shared';
+import { addDays, CYCLE_DEFAULTS, daysBetween } from '@workspace/shared';
 import { getTodayDate, formatDate } from '../../../utils/dateUtils';
 
-import { useCyclePredictionData } from '../../../hooks/useCyclePredictionData';
+import {
+  isFertilitySuppressed,
+  useCyclePredictionData,
+} from '../../../hooks/useCyclePredictionData';
+import { useCycleSettings } from '../../../hooks/useCycleSettings';
 
 interface FertilityCardProps {
   date?: string;
@@ -27,21 +31,29 @@ const FertilityCard: React.FC<FertilityCardProps> = ({ date }) => {
   const predictionData = useCyclePredictionData(referenceDate);
   const [accentColor] = useCSSVariable(['--color-accent-primary']) as [string];
 
+  const { settings } = useCycleSettings();
+  // Unknown until the settings load, so nothing flashes before it is allowed.
+  const suppressed = settings
+    ? isFertilitySuppressed(settings)
+    : settings === undefined;
+
   // The server's estimate counts logged tests and temperatures; the on-device
   // calendar prediction only fills in while it is missing.
-  const serverWindow = fertility?.fertileWindowSeries;
-  const effectiveOvulationDate =
-    fertility?.ovulationEstimate?.date ||
-    predictionData?.prediction.cycles[0]?.ovulation ||
-    null;
-  const effectiveFertileStart =
-    serverWindow?.[0]?.date ||
-    predictionData?.prediction.cycles[0]?.fertileStart ||
-    null;
-  const effectiveFertileEnd =
-    serverWindow?.[serverWindow.length - 1]?.date ||
-    predictionData?.prediction.cycles[0]?.fertileEnd ||
-    null;
+  const serverOvulation = fertility?.ovulationEstimate?.date;
+  const calendar = predictionData?.prediction.cycles[0];
+  const effectiveOvulationDate = suppressed
+    ? null
+    : serverOvulation || calendar?.ovulation || null;
+  const effectiveFertileStart = suppressed
+    ? null
+    : serverOvulation
+      ? addDays(serverOvulation, -CYCLE_DEFAULTS.fertileBefore)
+      : calendar?.fertileStart || null;
+  const effectiveFertileEnd = suppressed
+    ? null
+    : serverOvulation
+      ? addDays(serverOvulation, CYCLE_DEFAULTS.fertileAfter)
+      : calendar?.fertileEnd || null;
 
   const dpo = useMemo(() => {
     if (!effectiveOvulationDate) return null;

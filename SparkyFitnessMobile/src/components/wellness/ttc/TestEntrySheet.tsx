@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
 import {
+  clockInZone,
   cycleTestResultsFor,
   CYCLE_TEST_MAX_NOTE_LENGTH,
   localDateTimeToUtc,
@@ -29,7 +30,6 @@ import {
 } from '../../ui/sheetChrome';
 import SegmentedControl from '../../SegmentedControl';
 import TimeWheel from '../../TimeWheel';
-import { dateToTimeString } from '../../TimeSheet';
 import { useCycleTestMutations } from '../../../hooks/useCycleTests';
 import { usePreferences } from '../../../hooks/usePreferences';
 import { ApiError } from '../../../services/api/errors';
@@ -70,6 +70,7 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
     const [type, setType] = useState<CycleTestType>('opk');
     const [result, setResult] = useState<string | null>(null);
     const [time, setTime] = useState('');
+    const [initialTime, setInitialTime] = useState('');
     const [showWheel, setShowWheel] = useState(false);
     const [ratio, setRatio] = useState('');
     const [notes, setNotes] = useState('');
@@ -93,11 +94,11 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
         setEntryDate(existing?.entry_date ?? date);
         setType(existing?.test_type ?? 'opk');
         setResult(existing?.result ?? null);
-        setTime(
-          existing
-            ? utcToLocalDateTimeInput(existing.tested_at, timezone).slice(11)
-            : dateToTimeString(new Date())
-        );
+        const startTime = existing
+          ? utcToLocalDateTimeInput(existing.tested_at, timezone).slice(11)
+          : clockInZone(timezone);
+        setTime(startTime);
+        setInitialTime(startTime);
         setRatio(existing?.tc_ratio != null ? String(existing.tc_ratio) : '');
         setNotes(existing?.notes ?? '');
         setShowWheel(false);
@@ -118,10 +119,15 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
       if (!result || !time || parsedRatio === undefined) return;
       const body = {
         entry_date: entryDate,
-        tested_at: localDateTimeToUtc(
-          `${entryDate}T${time}`,
-          timezone
-        ).toISOString(),
+        // An untouched time keeps its instant: rebuilding it from the clock
+        // can move it after a timezone change or around a clock change.
+        tested_at:
+          entry && time === initialTime
+            ? new Date(entry.tested_at).toISOString()
+            : localDateTimeToUtc(
+                `${entryDate}T${time}`,
+                timezone
+              ).toISOString(),
         test_type: type,
         result,
         tc_ratio: parsedRatio,
@@ -191,6 +197,7 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
       <TouchableOpacity
         key={key}
         onPress={onPress}
+        activeOpacity={0.7}
         accessibilityRole="button"
         accessibilityState={{ selected }}
         className={`rounded-full px-4 py-2 border ${
@@ -290,6 +297,7 @@ const TestEntrySheet = forwardRef<TestEntrySheetRef, TestEntrySheetProps>(
             <TouchableOpacity
               className="flex-row justify-between"
               accessibilityRole="button"
+              activeOpacity={0.7}
               onPress={() => setShowWheel((v) => !v)}
             >
               <Text className="text-text-primary text-sm font-semibold">

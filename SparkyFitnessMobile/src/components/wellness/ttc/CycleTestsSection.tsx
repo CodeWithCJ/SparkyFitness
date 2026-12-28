@@ -11,7 +11,8 @@ import { formatLocalizedNumber } from '../../../localization/i18n';
 import { useCycleTests } from '../../../hooks/useCycleTests';
 import { useCycleHistory } from '../../../hooks/useCycleHistory';
 import { usePreferences } from '../../../hooks/usePreferences';
-import { formatDate, getTodayDate } from '../../../utils/dateUtils';
+import { formatDate } from '../../../utils/dateUtils';
+import { useToday } from '../../../hooks/useDeviceClock';
 import { formatTimeLabel } from '../../../utils/entryTimeDisplay';
 import Button from '../../ui/Button';
 import TestDisclaimer from './TestDisclaimer';
@@ -34,6 +35,7 @@ const CycleTestsSection: React.FC<CycleTestsSectionProps> = ({
     preferences?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const sheetRef = useRef<TestEntrySheetRef>(null);
   const [showEarlier, setShowEarlier] = useState(false);
+  const today = useToday();
 
   const { cycles } = useCycleHistory();
   // The start of the cycle the selected day falls in, else the last 30 days.
@@ -42,11 +44,14 @@ const CycleTestsSection: React.FC<CycleTestsSectionProps> = ({
     .filter((start) => compareDays(start, date) <= 0)
     .sort(compareDays)
     .pop();
-  const { tests } = useCycleTests(cycleStart ?? addDays(date, -30), date);
+  const { tests, isLoading, isError } = useCycleTests(
+    cycleStart ?? addDays(date, -30),
+    date
+  );
 
   const dayEntries = tests.filter((e) => e.entry_date === date);
   const earlier = tests.filter((e) => e.entry_date !== date).reverse();
-  const isFuture = compareDays(date, getTodayDate()) > 0;
+  const isFuture = compareDays(date, today) > 0;
 
   const row = (entry: SharedCycleTestEntry, withDate: boolean) => {
     const time = formatTimeLabel(
@@ -57,6 +62,7 @@ const CycleTestsSection: React.FC<CycleTestsSectionProps> = ({
     return (
       <TouchableOpacity
         key={entry.id}
+        activeOpacity={0.7}
         onPress={() => sheetRef.current?.present(date, entry)}
         accessibilityRole="button"
         accessibilityHint={t('cycleTests.editTitle', {
@@ -115,7 +121,15 @@ const CycleTestsSection: React.FC<CycleTestsSectionProps> = ({
         </Button>
       </View>
 
-      {dayEntries.length === 0 ? (
+      {dayEntries.length === 0 && (isLoading || isError) ? (
+        <Text className="text-text-secondary text-sm">
+          {isError
+            ? t('cycleTests.loadError', {
+                defaultValue: 'Could not load tests.',
+              })
+            : t('common.loading', { defaultValue: 'Loading...' })}
+        </Text>
+      ) : dayEntries.length === 0 ? (
         <Text className="text-text-secondary text-sm">
           {t('cycleTests.empty', { defaultValue: 'No tests logged.' })}
         </Text>
@@ -127,6 +141,7 @@ const CycleTestsSection: React.FC<CycleTestsSectionProps> = ({
         <View>
           <TouchableOpacity
             accessibilityRole="button"
+            activeOpacity={0.7}
             accessibilityState={{ expanded: showEarlier }}
             onPress={() => setShowEarlier((v) => !v)}
             className="py-2"

@@ -20,7 +20,7 @@ describe('pregnancyPrefillFromTest', () => {
   const base = {
     testDay: '2026-03-28',
     ovulationDay: '2026-03-15',
-    cycleStart: '2026-03-01',
+    cycleStarts: ['2026-03-01'],
   };
 
   it('uses the estimated ovulation as the conception date', () => {
@@ -36,12 +36,28 @@ describe('pregnancyPrefillFromTest', () => {
     ).toEqual({ basis: 'lmp', date: '2026-03-01' });
   });
 
+  it('uses the cycle the test was taken in, not a later one', () => {
+    expect(
+      pregnancyPrefillFromTest({
+        testDay: '2026-03-28',
+        ovulationDay: '2026-05-10',
+        cycleStarts: ['2026-04-26', '2026-03-01', '2026-01-30'],
+      })
+    ).toEqual({ basis: 'lmp', date: '2026-03-01' });
+  });
+
+  it('ignores an ovulation day from an earlier cycle', () => {
+    expect(
+      pregnancyPrefillFromTest({ ...base, ovulationDay: '2026-02-14' })
+    ).toEqual({ basis: 'lmp', date: '2026-03-01' });
+  });
+
   it('gives nothing without any date', () => {
     expect(
       pregnancyPrefillFromTest({
         ...base,
         ovulationDay: null,
-        cycleStart: null,
+        cycleStarts: [],
       })
     ).toBeNull();
   });

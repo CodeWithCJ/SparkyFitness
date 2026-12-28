@@ -18,18 +18,13 @@ const PositiveTestPrompt: React.FC<{
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { fertility, isLoading } = useCycleFertility(testDay);
-  const { cycles } = useCycleHistory();
+  const { cycles, isLoading: isHistoryLoading } = useCycleHistory();
 
   const start = () => {
-    const cycleStart = cycles
-      .map((c) => c.start_date)
-      .filter((day) => day <= testDay)
-      .sort()
-      .pop();
     const prefill = pregnancyPrefillFromTest({
       testDay,
       ovulationDay: fertility?.ovulationEstimate?.date,
-      cycleStart,
+      cycleStarts: cycles.map((c) => c.start_date),
     });
     onDismiss();
     navigation.navigate('PregnancySetup', {
@@ -50,7 +45,11 @@ const PositiveTestPrompt: React.FC<{
           defaultValue: 'Confirm the result with your healthcare provider.',
         })}
       </Text>
-      <Button variant="primary" disabled={isLoading} onPress={start}>
+      <Button
+        variant="primary"
+        disabled={isLoading || isHistoryLoading}
+        onPress={start}
+      >
         {t('cycleTests.startPregnancy', {
           defaultValue: 'Start pregnancy tracking',
         })}

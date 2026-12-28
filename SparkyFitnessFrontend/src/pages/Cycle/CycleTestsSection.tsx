@@ -40,7 +40,7 @@ export default function CycleTestsSection({
     .sort(compareDays)
     .pop();
   const from = cycleStart ?? addDays(date, -30);
-  const { data: entries } = useTestEntriesQuery(from, date);
+  const { data: entries, isError } = useTestEntriesQuery(from, date);
 
   const dayEntries = (entries ?? []).filter((e) => e.entry_date === date);
   const earlier = (entries ?? []).filter((e) => e.entry_date !== date);
@@ -106,7 +106,13 @@ export default function CycleTestsSection({
         </Button>
       </div>
 
-      {dayEntries.length === 0 ? (
+      {!entries ? (
+        <p className="text-sm text-muted-foreground">
+          {isError
+            ? t('cycle.tests.loadError', 'Could not load tests.')
+            : t('common.loading', 'Loading...')}
+        </p>
+      ) : dayEntries.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {t('cycle.tests.empty', 'No tests logged.')}
         </p>
