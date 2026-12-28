@@ -273,6 +273,39 @@ describe('override cards', () => {
       text: 'Change Fast 2026-06-01 20:00 → 2026-06-02 12:00: end → 2026-06-02 10:00',
       kind: 'change',
     });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'ACTIVE',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        {
+          action: 'update_fasting',
+          fast_id,
+          end_time: '2026-06-02T10:00:00Z',
+        },
+        'u'
+      )
+    ).toEqual({
+      text: 'Change Fast 2026-06-01 20:00 → now: end → 2026-06-02 10:00, status → COMPLETED',
+      kind: 'change',
+    });
+    read.mockResolvedValue({
+      id: fast_id,
+      status: 'CANCELLED',
+      start_time: new Date('2026-06-01T20:00:00Z'),
+      end_time: null,
+    });
+    expect(
+      await getChatApprovalSummary(
+        'sparky_manage_checkin',
+        { action: 'delete_fasting', fast_id },
+        'u'
+      )
+    ).toEqual({ text: 'Fast 2026-06-01 20:00 → no end', kind: 'delete' });
     read.mockResolvedValue(undefined);
     expect(
       await getChatApprovalSummary(

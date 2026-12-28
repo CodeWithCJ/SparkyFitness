@@ -319,7 +319,7 @@ const logFastingSchema = z
       .describe('Current status of the fast'),
     fasting_type: z
       .string()
-      .max(100)
+      .max(50)
       .optional()
       .describe("Type of fasting (e.g., 'Intermittent')"),
   })
@@ -651,7 +651,8 @@ export const manageCheckinInput = z.object({
       'When the reading was taken (ISO 8601 with offset); defaults to now, or noon of entry_date'
     ),
   // fasting
-  fast_id: uuidSchema
+  fast_id: z
+    .string()
     .optional()
     .describe('Fast ID from list_fasting (update_fasting, delete_fasting)'),
   start_time: z
@@ -667,7 +668,7 @@ export const manageCheckinInput = z.object({
     .describe('Fasting session status'),
   fasting_type: z
     .string()
-    .max(100)
+    .max(50)
     .optional()
     .describe("Type of fasting (e.g., 'Intermittent')"),
   // sleep
@@ -700,6 +701,10 @@ export const manageCheckinInput = z.object({
   // get_biometrics_history / list_checkin_diary
   metrics: biometricMetricsSchema,
   include_custom: includeCustomSchema,
-  limit: historyLimitSchema,
-  offset: historyOffsetSchema,
+  limit: historyLimitSchema.describe(
+    'Days per page (1-366, default 60), or fasts for list_fasting (max 50, default 20)'
+  ),
+  offset: historyOffsetSchema.describe(
+    'Days to skip, from the newest (default 0), or fasts for list_fasting (default 0)'
+  ),
 });

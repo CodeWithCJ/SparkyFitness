@@ -24,6 +24,7 @@ import {
 import {
   formatLocalDateTime,
   normalizeCheckinArgs,
+  resolveFastStatus,
   resolveFastingWindow,
 } from './tools/checkinArgs.js';
 import { manageCheckinSchema } from './tools/schemas/checkin.js';
@@ -196,19 +197,26 @@ async function fastingSummary(
   if (!fast) return undefined;
   const at = (value: string | Date) =>
     formatLocalDateTime(value, { kind: 'tz', tz });
-  const saved = `Fast ${at(fast.start_time)} → ${fast.end_time ? at(fast.end_time) : 'now'}`;
+  const noEnd = fast.status === 'ACTIVE' ? 'now' : 'no end';
+  const saved = `Fast ${at(fast.start_time)} → ${fast.end_time ? at(fast.end_time) : noEnd}`;
   if (args.action === 'delete_fasting')
     return { text: oneLine(saved, NAME_LIMIT), kind: 'delete' };
-  const fastWindow = resolveFastingWindow(
-    args.start_time || fast.start_time,
-    args.end_time || fast.end_time,
-    tz
-  );
-  if ('error' in fastWindow) return undefined;
+  const times: { start?: string; end?: string | null } = {};
+  if (args.start_time || args.end_time) {
+    const fastWindow = resolveFastingWindow(
+      args.start_time || fast.start_time,
+      args.end_time || fast.end_time,
+      tz
+    );
+    if ('error' in fastWindow) return undefined;
+    if (args.start_time) times.start = fastWindow.start;
+    if (args.end_time) times.end = fastWindow.end;
+  }
+  const status = resolveFastStatus(args, fast.status);
   const changes = [
-    args.start_time && `start → ${at(fastWindow.start)}`,
-    args.end_time && fastWindow.end && `end → ${at(fastWindow.end)}`,
-    args.fasting_status && `status → ${args.fasting_status}`,
+    times.start && `start → ${at(times.start)}`,
+    times.end && `end → ${at(times.end)}`,
+    status && `status → ${status}`,
     args.fasting_type && `type → ${args.fasting_type}`,
   ].filter(Boolean);
   return {

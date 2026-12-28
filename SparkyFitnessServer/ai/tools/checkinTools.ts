@@ -65,6 +65,7 @@ import {
   VALID_ACTIONS,
   formatLocalDateTime,
   normalizeCheckinArgs,
+  resolveFastStatus,
   resolveFastingWindow,
   resolveSleepTimes,
   toStoredBiometrics,
@@ -350,10 +351,10 @@ Actions:
 - log_biometrics(entry_date, weight?, steps?, height?, neck?, waist?, hips?, body_fat?, muscle_mass?, bone_mass?, body_water?, bmr?, weight_unit?:"kg"|"lbs", height_unit?:"cm"|"in", measurements_unit?:"cm"|"in")
 - log_mood(entry_date?, mood_value?:1-10, energy_value?:1-5, focus_value?:1-5, notes?, mood_tags?) -- each call logs a NEW check-in (several per day are fine); every field is optional but at least one is required
 - log_sleep(entry_date, duration_seconds?, sleep_score?:0-100, bedtime?, wake_time?, source?)
-- log_fasting(start_time:ISO8601, end_time?, fasting_status?:"ACTIVE"|"COMPLETED"|"CANCELLED", fasting_type?) — a fast that already ended needs end_time and fasting_status:"COMPLETED"
+- log_fasting(start_time:ISO8601, end_time?, fasting_status?:"ACTIVE"|"COMPLETED"|"CANCELLED", fasting_type?) — an end_time with no status logs it as COMPLETED; ACTIVE cannot take an end_time, and COMPLETED requires one
 - list_fasting(limit?:1-50, offset?) — saved fasts, newest first, with their IDs
 - update_fasting(fast_id, start_time?, end_time?, fasting_status?:"COMPLETED"|"CANCELLED", fasting_type?) — changes a saved fast; an end_time ends one that is still active
-- delete_fasting(fast_id) — permanently deletes a fast; take fast_id from list_fasting
+- delete_fasting(fast_id) — deletes a fast; take fast_id from list_fasting. When automatic fasting is on, syncing can create a fast for the same period again from the food diary
 - log_custom_metric(entry_date, category_name, value:string|number, unit?, notes?)
 - create_category(category_name, unit?)
 - list_categories()
@@ -537,7 +538,16 @@ Actions:
                 return ERRORS.VALIDATION(fastWindow.error);
               }
               const { start, end, durationMinutes } = fastWindow;
-              const status = args.fasting_status || 'ACTIVE';
+              const status =
+                args.fasting_status ?? (end ? 'COMPLETED' : 'ACTIVE');
+              if (status === 'ACTIVE' && end !== null) {
+                return ERRORS.VALIDATION(
+                  'An active fast cannot have an end_time. Omit fasting_status or set it to COMPLETED.'
+                );
+              }
+              if (status === 'COMPLETED' && end === null) {
+                return ERRORS.VALIDATION('A completed fast needs an end_time.');
+              }
               if (
                 status === 'COMPLETED' &&
                 end !== null &&
@@ -615,45 +625,76 @@ Actions:
                   'Give at least one of start_time, end_time, fasting_status or fasting_type.'
                 );
               }
-              const fast = await fastingRepository.getFastingById(
-                args.fast_id,
-                userId
-              );
-              if (!fast) return ERRORS.NOT_FOUND('Fast', args.fast_id);
-              const updates: FastUpdate = {};
-              if (args.start_time || args.end_time) {
-                const fastWindow = resolveFastingWindow(
-                  args.start_time || fast.start_time,
-                  args.end_time || fast.end_time,
-                  tz
+              // One locked step, so the duration and the overlap check match
+              // the times that are saved.
+              return fastingRepository.withUserLock(userId, async (client) => {
+                const fast = await fastingRepository.lockFast(
+                  args.fast_id,
+                  userId,
+                  client
                 );
-                if ('error' in fastWindow) {
-                  return ERRORS.VALIDATION(fastWindow.error);
+                if (!fast) return ERRORS.NOT_FOUND('Fast', args.fast_id);
+                const updates: FastUpdate = {};
+                const status = resolveFastStatus(args, fast.status);
+                const editingTimes = Boolean(args.start_time || args.end_time);
+                if (editingTimes || fast.end_time) {
+                  const fastWindow = resolveFastingWindow(
+                    args.start_time || fast.start_time,
+                    args.end_time || fast.end_time,
+                    tz
+                  );
+                  if ('error' in fastWindow) {
+                    // Cancelling or renaming a fast saved with bad times
+                    // still works; completing it does not.
+                    if (editingTimes || status === 'COMPLETED') {
+                      return ERRORS.VALIDATION(fastWindow.error);
+                    }
+                  } else {
+                    if (args.start_time) updates.start_time = fastWindow.start;
+                    if (args.end_time) updates.end_time = fastWindow.end;
+                    updates.duration_minutes = fastWindow.durationMinutes;
+                  }
                 }
-                if (args.start_time) updates.start_time = fastWindow.start;
-                if (args.end_time) updates.end_time = fastWindow.end;
-                updates.duration_minutes = fastWindow.durationMinutes;
-              }
-              // An end time ends a fast that is still running.
-              const status =
-                args.fasting_status ??
-                (args.end_time && fast.status === 'ACTIVE'
-                  ? 'COMPLETED'
-                  : undefined);
-              if (status === 'COMPLETED' && !args.end_time && !fast.end_time) {
-                return ERRORS.VALIDATION('A completed fast needs an end_time.');
-              }
-              if (status) updates.status = status;
-              if (args.fasting_type) updates.fasting_type = args.fasting_type;
-              const updated = await fastingRepository.updateFast(
-                args.fast_id,
-                userId,
-                updates
-              );
-              if (!updated) return ERRORS.NOT_FOUND('Fast', args.fast_id);
-              return formatConfirmation(
-                `Fast updated: ${describeFast(updated, tz)}.`
-              );
+                if (
+                  status === 'COMPLETED' &&
+                  !args.end_time &&
+                  !fast.end_time
+                ) {
+                  return ERRORS.VALIDATION(
+                    'A completed fast needs an end_time.'
+                  );
+                }
+                // A cancelled fast takes up no time, so bringing it back
+                // counts as moving it.
+                const restoring =
+                  fast.status === 'CANCELLED' && status === 'COMPLETED';
+                if (
+                  (editingTimes || restoring) &&
+                  (status ?? fast.status) !== 'CANCELLED' &&
+                  (await fastingRepository.hasOverlappingFast(
+                    userId,
+                    updates.start_time ?? fast.start_time,
+                    updates.end_time ?? fast.end_time ?? 'infinity',
+                    client,
+                    args.fast_id
+                  ))
+                ) {
+                  return ERRORS.VALIDATION(
+                    'These times overlap another fast. Find it with list_fasting.'
+                  );
+                }
+                if (status) updates.status = status;
+                if (args.fasting_type) updates.fasting_type = args.fasting_type;
+                const updated = await fastingRepository.updateFast(
+                  args.fast_id,
+                  userId,
+                  updates,
+                  client
+                );
+                return formatConfirmation(
+                  `Fast updated: ${describeFast(updated, tz)}.`
+                );
+              });
             }
 
             case 'delete_fasting': {
