@@ -79,12 +79,33 @@ describe('LinkSyncedWorkoutSheet', () => {
     await waitFor(() => expect(mockSetLink).toHaveBeenCalledTimes(1));
     expect(mockSetLink).toHaveBeenCalledWith({
       synced_entry_id: 'synced-1',
-      resolution: 'sparkyfitness',
+      resolution: 'synced',
     });
     await waitFor(() =>
-      expect(onLinkChange).toHaveBeenCalledWith('sparkyfitness', {
-        'entry-1': null,
-      })
+      expect(onLinkChange).toHaveBeenCalledWith(
+        'synced',
+        { 'entry-1': null },
+        null
+      )
+    );
+  });
+
+  it('reports the role stored when two synced workouts are linked', async () => {
+    mockSuggestions = {
+      manual_total_calories: 475,
+      anchor_synced: true,
+      link: null,
+      candidates: [candidate()],
+    };
+    const { view, onLinkChange } = renderSheet();
+
+    fireEvent.press(view.getByText('Link workouts'));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(
+        expect.anything(),
+        { 'entry-1': null },
+        'primary'
+      )
     );
   });
 
@@ -135,7 +156,9 @@ describe('LinkSyncedWorkoutSheet', () => {
 
     fireEvent.press(view.getByText('Unlink'));
     await waitFor(() => expect(mockClearLink).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onLinkChange).toHaveBeenCalledWith(null, {}));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(null, {}, null)
+    );
   });
 
   it.each([350, 0])(
@@ -191,6 +214,36 @@ describe('LinkSyncedWorkoutSheet', () => {
     );
   });
 
+  it('asks which side supplies what both have, and sends it', async () => {
+    const side = {
+      exercise_count: 1,
+      set_count: 0,
+      duration_minutes: 60,
+      distance: null,
+      steps: null,
+      avg_heart_rate: null,
+      has_route: false,
+    };
+    mockSuggestions = {
+      manual_total_calories: 475,
+      link: null,
+      details: { ...side, set_count: 12, avg_heart_rate: 110 },
+      candidates: [candidate({ details: { ...side, avg_heart_rate: 128 } })],
+    };
+    const { view } = renderSheet();
+
+    expect(view.queryByTestId('link-supply-exercises-this')).toBeNull();
+    fireEvent.press(view.getByTestId('link-supply-heart_rate-this'));
+    fireEvent.press(view.getByText('Link workouts'));
+
+    await waitFor(() => expect(mockSetLink).toHaveBeenCalled());
+    expect(mockSetLink.mock.calls[0][0].supplies).toEqual({
+      exercises: 'this',
+      route: 'other',
+      heart_rate: 'this',
+    });
+  });
+
   it('says so when the day has no synced workouts', () => {
     mockSuggestions = {
       manual_total_calories: 475,
@@ -214,6 +267,8 @@ describe('LinkSyncedWorkoutSheet', () => {
 
     fireEvent.press(view.getByText('Unlink'));
     await waitFor(() => expect(mockClearLink).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(onLinkChange).toHaveBeenCalledWith(null, {}));
+    await waitFor(() =>
+      expect(onLinkChange).toHaveBeenCalledWith(null, {}, null)
+    );
   });
 });

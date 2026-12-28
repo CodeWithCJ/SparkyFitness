@@ -1,3 +1,7 @@
+import {
+  checkInWeight,
+  checkInBodyFat,
+} from '../schemas/measurementSchemas.js';
 import { log } from '../config/logging.js';
 import { dbContextStorage } from '../db/poolManager.js';
 import { VO2_MAX_BOUNDS } from '../utils/vo2MaxDailySummary.js';
@@ -657,22 +661,22 @@ function prepareCheckInMeasurement(
       return { measurements: { steps: stepValue } };
     }
     case 'weight': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0) {
+      const weight = checkInWeight.safeParse(entry.value);
+      if (!weight.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
       }
-      return { measurements: { weight: numericValue } };
+      return { measurements: { weight: weight.data } };
     }
     case 'body_fat': {
-      const numericValue = parseFloat(entry.value);
-      if (isNaN(numericValue) || numericValue <= 0 || numericValue > 100) {
+      const fat = checkInBodyFat.safeParse(entry.value);
+      if (!fat.success) {
         return {
           error: `Invalid value for ${entry.type}. Must be greater than 0 and at most 100.`,
         };
       }
-      return { measurements: { body_fat_percentage: numericValue } };
+      return { measurements: { body_fat_percentage: fat.data } };
     }
     case 'height': {
       const heightCm = normalizeHeightForCheckIn(
@@ -819,7 +823,7 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     ACCUMULATING_BMR_SOURCES.has(entry.source.toLowerCase());
   const hasGuardedBmrWrite = entries.some(
     (e) =>
-      (e.entry?.type === 'bmr' || e.entry?.type === 'basal_metabolic_rate') &&
+      (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'bmr' &&
       isAccumulatingBmrSource(e.entry)
   );
   const todayForUser = hasGuardedBmrWrite

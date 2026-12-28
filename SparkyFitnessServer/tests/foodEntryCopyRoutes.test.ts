@@ -28,7 +28,7 @@ describe('same-diary copy routes', () => {
   it('still advertises atomic copies to authenticated clients', async () => {
     await request(app)
       .get('/api/v2/meal-copies/capabilities')
-      .expect(200, { atomic: true });
+      .expect(200, { atomic: true, entries: true });
   });
 
   it.each(['copy-from-user', 'copy-to-user'])(

@@ -4186,6 +4186,11 @@ describe('workoutSession', () => {
         expect(epley1RmKg(0, 5)).toBe(0);
         expect(epley1RmKg(100, 0)).toBe(0);
       });
+
+      it('has no estimate above 12 reps (#3544)', () => {
+        expect(epley1RmKg(100, 12)).toBeCloseTo(140, 5);
+        expect(epley1RmKg(61.2, 55)).toBe(0);
+      });
     });
 
     describe('estimateRepMaxKg', () => {

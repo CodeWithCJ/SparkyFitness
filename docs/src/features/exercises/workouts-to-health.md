@@ -30,7 +30,7 @@ Steps are not written: your phone and watch already count them.
 
 - Workouts that came from Apple Health, Garmin, Strava or any other connected service. They are already recorded by that service, and writing them again would duplicate them.
 - Workouts recorded with the SparkyFitness Apple Watch app. The watch already saves them to Apple Health. (The Wear OS app does not write to Health Connect.)
-- A workout you linked to a synced watch workout (see the calorie link on the workout), because it is the same workout.
+- A workout you [linked](/features/diary/exercise#one-workout-from-two-sources) to a synced copy, or added to one with **Add exercises**, because it is the same workout.
 - A strength session that is still in progress.
 - Any workout when another app or watch already saved a workout covering most of the same time. The skip is noted in the app logs.
 
@@ -38,7 +38,7 @@ Steps are not written: your phone and watch already count them.
 
 Apple Health and Health Connect merge overlapping energy and distance from different apps when they work out daily totals, using the app order in their settings, so writing a workout does not double your daily totals there. SparkyFitness also leaves out the energy and distance it wrote when it reads your daily totals back.
 
-If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or link the two entries with the calorie link so it counts once. Two synced workouts can be linked too, such as the same run from Apple Health and Garmin. On the web Diary (the mobile run screen for a synced workout does not offer it yet): open one, choose **Link to the same workout from another source**, pick the other, and choose which calories count. Both estimates are kept and unlinking restores them. This works for single workouts from different sources, not strength sessions.
+If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or [link the two copies](/features/diary/exercise#one-workout-from-two-sources) so they show and count as one.
 
 ## Removing what was written
 

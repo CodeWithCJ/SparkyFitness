@@ -29,7 +29,7 @@ const signed = (value: number): string =>
   `${value > 0 ? '+' : ''}${formatNumber(value)}`;
 
 /**
- * What each series did over the report: its average, lowest and highest bucket, how much
+ * What each series did over the report: its latest bucket, average, lowest and highest bucket, how much
  * it changed from the first bucket to the last, and, for a series with a trend line, the
  * fitted change per bucket. Worked out from the same rows the chart draws.
  */
@@ -74,6 +74,9 @@ export function CustomReportSummary({
               {t('reports.custom.summary.series', 'Series')}
             </TableHead>
             <TableHead className="text-right">
+              {t('reports.custom.summary.latest', 'Latest')}
+            </TableHead>
+            <TableHead className="text-right">
               {t('reports.custom.summary.average', 'Average')}
             </TableHead>
             <TableHead className="text-right">
@@ -107,6 +110,10 @@ export function CustomReportSummary({
                 {stats ? (
                   <>
                     <TableCell className="text-right">
+                      {formatNumber(stats.last)}
+                      {unit}
+                    </TableCell>
+                    <TableCell className="text-right">
                       {formatNumber(stats.mean)}
                       {unit}
                     </TableCell>
@@ -125,7 +132,7 @@ export function CustomReportSummary({
                   </>
                 ) : (
                   <TableCell
-                    colSpan={4}
+                    colSpan={5}
                     className="text-right text-muted-foreground"
                   >
                     -

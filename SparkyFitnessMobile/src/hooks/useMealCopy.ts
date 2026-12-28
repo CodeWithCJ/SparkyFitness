@@ -27,6 +27,7 @@ import { serverOnScreen } from './serverOnScreen';
 import { invalidateFoodCache } from './invalidateFoodCache';
 import { mealTypesQueryKey, profileQueryKey } from './queryKeys';
 import type { MealType } from '../types/mealTypes';
+import { invalidateMealUsageCaches } from './useMeals';
 import { useProfile } from './useProfile';
 
 interface Options {
@@ -59,9 +60,10 @@ export function useMealCopy(changePreference?: () => void) {
         describeMealCopy(
           original,
           labels,
-          t('mealCopy.all', { defaultValue: 'All meals' })
+          t('mealCopy.all', { defaultValue: 'All meals' }),
+          t('mealCopy.selected', { defaultValue: 'Selected entries' })
         ),
-        original.kind === 'meal' && original.useCurrentTime
+        original.kind !== 'day' && original.useCurrentTime
           ? [
               t('mealCopy.now', { defaultValue: 'Use current time' }),
               original.copyTimezone,
@@ -126,10 +128,11 @@ export function useMealCopy(changePreference?: () => void) {
               ownerId,
               newId: newUuid,
               selection:
-                selection.kind === 'meal' && selection.useCurrentTime
+                selection.kind !== 'day' && selection.useCurrentTime
                   ? { ...selection, copyTimezone: getDeviceTimezone() }
                   : selection,
-              supportsAtomic: () => canCopyMealsAtomically(config),
+              supportsAtomic: () =>
+                canCopyMealsAtomically(config, selection.kind === 'entries'),
               choose: (original) =>
                 current() ? prompt(original) : Promise.resolve('cancel'),
               isCurrent: async () => {
@@ -145,6 +148,8 @@ export function useMealCopy(changePreference?: () => void) {
               refresh: (request) => {
                 if (!current()) return;
                 invalidateFoodCache(client, mealCopyDates(request));
+                if (request.kind === 'entries' && request.loggedMealIds.length)
+                  invalidateMealUsageCaches(client);
               },
             }
           );
@@ -152,11 +157,18 @@ export function useMealCopy(changePreference?: () => void) {
           const summary = outcome.summary;
           Toast.show({
             type: 'success',
-            text1: t('mealCopy.result', {
-              defaultValue: 'Copied {{copied}} · Skipped {{skipped}} empty',
-              copied: summary.copied,
-              skipped: summary.skippedEmpty,
-            }),
+            text1:
+              outcome.request.kind === 'entries'
+                ? t('mealCopy.entriesCopied', {
+                    count: summary.copied,
+                    defaultValue: 'Copied {{count}} entries',
+                  })
+                : t('mealCopy.result', {
+                    defaultValue:
+                      'Copied {{copied}} · Skipped {{skipped}} empty',
+                    copied: summary.copied,
+                    skipped: summary.skippedEmpty,
+                  }),
             text2:
               [
                 summary.replayed &&
@@ -189,10 +201,15 @@ export function useMealCopy(changePreference?: () => void) {
               t('mealCopy.updateTitle', {
                 defaultValue: 'Server update required',
               }),
-              t('mealCopy.updateServer', {
-                defaultValue:
-                  'Update your server to v1.14.1 or later to copy meals.',
-              })
+              selection.kind === 'entries'
+                ? t('mealCopy.updateForEntries', {
+                    defaultValue:
+                      'Update your server to copy selected diary entries.',
+                  })
+                : t('mealCopy.updateServer', {
+                    defaultValue:
+                      'Update your server to v1.14.1 or later to copy meals.',
+                  })
             );
             return null;
           }

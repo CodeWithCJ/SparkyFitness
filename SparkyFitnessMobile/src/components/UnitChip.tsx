@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import Icon from './Icon';
 import { carryDistanceUnitLabel } from '@workspace/shared';
 import type {
-  ExerciseDistanceUnit,
+  AccountDistanceUnit,
   ExerciseUnitKind,
   ExerciseWeightUnit,
 } from '../utils/exerciseUnits';
@@ -14,7 +14,7 @@ interface UnitChipProps {
   kind: ExerciseUnitKind;
   /** The unit the workout is shown in now. */
   weightUnit: ExerciseWeightUnit;
-  distanceUnit: ExerciseDistanceUnit;
+  distanceUnit: AccountDistanceUnit;
   /** A carry labels its distance in m or yd, and switches both kinds together. */
   carry?: boolean;
   /** True while the workout differs from the account preference. */
@@ -46,7 +46,7 @@ function UnitChip({
     unit === 'kg'
       ? t('workout.kg', { defaultValue: 'kg' })
       : t('workout.lbs', { defaultValue: 'lb' });
-  const distanceLabel = (unit: ExerciseDistanceUnit) =>
+  const distanceLabel = (unit: AccountDistanceUnit) =>
     carry
       ? carryDistanceUnitLabel(unit)
       : unit === 'miles'

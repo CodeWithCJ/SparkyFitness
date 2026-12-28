@@ -206,6 +206,9 @@ const FoodUnitSelector = ({
   // while open must not re-trigger).
   useOnChange([open], () => {
     if (open) {
+      // The amount is reset when the dialog opens, not when it submits, so a
+      // caller whose write fails keeps what was typed for the retry.
+      setQuantity(1);
       if (initialTime !== undefined) {
         setEntryTime(initialTime || '');
       } else {
@@ -769,7 +772,6 @@ const FoodUnitSelector = ({
             : quantityInExistingUnit(cookedQuantity, factor)
         );
         onOpenChange(false);
-        setQuantity(1);
         return;
       }
       try {
@@ -793,7 +795,6 @@ const FoodUnitSelector = ({
           cookedQuantity
         );
         onOpenChange(false);
-        setQuantity(1);
       } catch (err) {
         error(loggingLevel, 'Error creating converted variant:', err);
         setConversionError('Failed to save the new unit. Please try again.');
@@ -819,7 +820,6 @@ const FoodUnitSelector = ({
         cookedQuantity
       );
       onOpenChange(false);
-      setQuantity(1);
     } else {
       warn(loggingLevel, 'Submit called with no selected variant.');
     }

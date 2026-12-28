@@ -27,6 +27,9 @@ const medicationEntriesFieldsSchema = z.object({
   med_name_snapshot: z.string().nullable(),
   dose_amount_snapshot: z.number().nullable(),
   dose_unit_snapshot: z.string().nullable(),
+  // Strength of one unit when the dose was logged. Null on doses logged before it was kept.
+  strength_value_snapshot: z.number().nullable(),
+  strength_unit_snapshot: z.string().nullable(),
   // Per-dose nutrient payload copied from the supplement at log time, so daily
   // nutrient history stays immutable when the medication is later edited. Null for
   // non-supplement entries.

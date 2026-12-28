@@ -4,6 +4,7 @@ import {
   demoGuard,
   isDemoEmail,
 } from '../../middleware/demoGuardMiddleware.js';
+import { requireInteractiveSession } from '../../middleware/requireInteractiveSession.js';
 import authService from '../../services/authService.js';
 import { menstruationStatusSchema } from '@workspace/shared';
 import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
@@ -25,6 +26,12 @@ import {
 } from '../../utils/uploadsPath.js';
 
 const router = express.Router();
+
+// The login email and second factor are the person's own to change, so these
+// routes need a signed-in session.
+const requireSessionForSignInSecurity = requireInteractiveSession(
+  'Sign-in security cannot be changed with an API key.'
+);
 // The sign-in gate asks for this on open and on resume; keep a stuck client
 // from asking in a loop.
 const mfaStatusRateLimiter = rateLimit({
@@ -316,6 +323,8 @@ router.put('/profiles', authenticate, async (req, res, next) => {
  *         description: New email is required.
  *       401:
  *         description: Unauthorized, authentication token is missing or invalid.
+ *       403:
+ *         description: The request was made with an API key.
  *       404:
  *         description: User not found.
  *       409:
@@ -326,6 +335,7 @@ router.put('/profiles', authenticate, async (req, res, next) => {
 router.post(
   '/update-email',
   authenticate,
+  requireSessionForSignInSecurity,
   demoGuard,
   async (req, res, next) => {
     const { newEmail, currentPassword } = req.body;
@@ -581,18 +591,12 @@ router.get(
 router.post(
   '/mfa/email-toggle',
   authenticate,
+  requireSessionForSignInSecurity,
   demoGuard,
   async (req, res, next) => {
     const { enabled, currentPassword } = req.body ?? {};
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ error: 'enabled must be a boolean.' });
-    }
-    // Sign-in security is the person's own to change: a key (which this route
-    // stays open to before enrolment) must not be able to satisfy it for them.
-    if (req.viaApiKey) {
-      return res.status(403).json({
-        error: 'Sign-in security cannot be changed with an API key.',
-      });
     }
     // Codes are sent by email, so without the server's email settings they
     // could never arrive and the person could not sign in again.

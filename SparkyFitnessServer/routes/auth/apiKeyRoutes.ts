@@ -1,6 +1,7 @@
 import express from 'express';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
+import { requireInteractiveSession } from '../../middleware/requireInteractiveSession.js';
 import { auth } from '../../auth.js';
 import {
   API_KEY_SCOPE_PERMISSIONS,
@@ -10,14 +11,9 @@ const router = express.Router();
 
 // authenticate normalizes Bearer API keys to x-api-key. Account-wide key
 // management belongs to interactive sessions, even for full-access keys.
-const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
-  if (req.viaApiKey) {
-    return res.status(403).json({
-      error: 'Sign in to manage API keys. An API key cannot be used for this.',
-    });
-  }
-  next();
-};
+const requireSession = requireInteractiveSession(
+  'Sign in to manage API keys. An API key cannot be used for this.'
+);
 
 /**
  * @swagger
@@ -55,7 +51,7 @@ const requireInteractiveSession: express.RequestHandler = (req, res, next) => {
 router.post(
   '/user/generate-api-key',
   authenticate,
-  requireInteractiveSession,
+  requireSession,
   demoGuard,
   async (req, res, next) => {
     const parsed = createApiKeyBodySchema.safeParse(req.body ?? {});
@@ -128,7 +124,7 @@ router.post(
 router.delete(
   '/user/api-key/:apiKeyId',
   authenticate,
-  requireInteractiveSession,
+  requireSession,
   demoGuard,
   async (req, res, next) => {
     const { apiKeyId } = req.params;
@@ -172,7 +168,7 @@ router.delete(
 router.get(
   '/user-api-keys',
   authenticate,
-  requireInteractiveSession,
+  requireSession,
   async (req, res, next) => {
     try {
       // @ts-expect-error TS(2339): Property 'listApiKeys' does not exist on type 'Inf... Remove this comment to see the full error message

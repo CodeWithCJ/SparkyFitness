@@ -11,6 +11,7 @@ import {
   withHeartRateSamples,
   classifyActivitySport,
   resolvedHeartRateZonesFromResponse,
+  runningPartOfLaps,
   type ActivitySport,
   powerCurve,
   trackHasPower,
@@ -27,6 +28,7 @@ import {
   METERS_PER_KM,
   METERS_PER_MILE,
   formatPace,
+  paceSecondsPerUnit,
 } from '../utils/gpsRecording';
 import {
   averageStreamSpeedMps,
@@ -117,9 +119,12 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
                 cardioSessionDetailQueryKey('entry', session.id)
               );
               navigation.replace('ActivityDetail', {
-                session: cached
-                  ? { ...diaryEntry, notes: cached.notes }
-                  : diaryEntry,
+                // A linked workout can show another copy's recording; its
+                // notes stay with that copy.
+                session:
+                  cached && diaryEntry.id === session.id
+                    ? { ...diaryEntry, notes: cached.notes }
+                    : diaryEntry,
               });
             },
             accessibilityLabel: t('activityDetail.accessibility.edit', {
@@ -301,6 +306,19 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     null
   );
   const laps = React.useMemo(() => lapRows(detail.laps), [detail.laps]);
+  // The active laps only; worth showing when a warm-up, recovery or cool-down
+  // lap was left out of them.
+  const runningPart = React.useMemo(
+    () => (isRun ? runningPartOfLaps(detail.laps) : null),
+    [isRun, detail.laps]
+  );
+  const runningPace = runningPart?.leavesOutLaps
+    ? paceSecondsPerUnit(
+        runningPart.distanceMeters,
+        runningPart.seconds,
+        unitMeters
+      )
+    : null;
   const [selectedLap, setSelectedLap] = React.useState<number | null>(null);
   // The point under a finger on the charts, marked on the route.
   const [routeHighlight, setRouteHighlight] = React.useState<{
@@ -530,28 +548,42 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
           </Card>
         ) : null}
 
-        {laps.length > 0 ? (
+        {laps.length > 0 || runningPace != null ? (
           <Card
             title={t('exerciseStatistics.cardio.laps', {
               defaultValue: 'Laps',
             })}
           >
-            <LapsTable
-              laps={laps}
-              unitMeters={unitMeters}
-              distanceUnitLabel={
-                distanceUnit === 'miles'
-                  ? t('exerciseStatistics.cardio.unitMi', {
-                      defaultValue: 'mi',
-                    })
-                  : t('exerciseStatistics.cardio.unitKm', {
-                      defaultValue: 'km',
-                    })
-              }
-              paceUnitLabel={paceUnitLabel}
-              selectedLap={selectedLap}
-              onSelectLap={setSelectedLap}
-            />
+            {runningPace != null ? (
+              <Text
+                testID="running-pace"
+                className="text-text-secondary text-sm mb-2"
+              >
+                {t('exerciseStatistics.cardio.runningPace', {
+                  defaultValue:
+                    'Running pace {{value}}, without warm-up, recovery and cool-down laps',
+                  value: `${formatPace(runningPace)} ${paceUnitLabel}`,
+                })}
+              </Text>
+            ) : null}
+            {laps.length > 0 ? (
+              <LapsTable
+                laps={laps}
+                unitMeters={unitMeters}
+                distanceUnitLabel={
+                  distanceUnit === 'miles'
+                    ? t('exerciseStatistics.cardio.unitMi', {
+                        defaultValue: 'mi',
+                      })
+                    : t('exerciseStatistics.cardio.unitKm', {
+                        defaultValue: 'km',
+                      })
+                }
+                paceUnitLabel={paceUnitLabel}
+                selectedLap={selectedLap}
+                onSelectLap={setSelectedLap}
+              />
+            ) : null}
           </Card>
         ) : null}
 

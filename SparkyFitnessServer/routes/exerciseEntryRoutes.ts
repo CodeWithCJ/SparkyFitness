@@ -34,6 +34,7 @@ import {
   setExerciseEntryEffortRequestSchema,
   setExerciseEntryVo2EstimateRequestSchema,
   setCalorieLinkRequestSchema,
+  createLoggedWorkoutRequestSchema,
   EXERCISE_IMPORT_MAX_ROWS,
   EXERCISE_ENTRY_MAX_SETS,
   EXERCISE_ENTRY_MAX_ACTIVITY_DETAILS,
@@ -48,6 +49,7 @@ import exerciseCalorieLinkService, {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+import { createLoggedWorkoutForEntry } from '../services/loggedWorkoutForEntryService.js';
 const router = express.Router();
 const exerciseImportRateLimiter = createUserRateLimiter(5, 10 * 60_000);
 const enforceExerciseImportRateLimit: express.RequestHandler = (
@@ -265,73 +267,6 @@ router.use(checkPermissionMiddleware('diary'));
  *         - exercise_id
  *         - entry_date
  */
-/**
- * @swagger
- * /exercise-entries/by-date:
- *   get:
- *     summary: Get exercise entries by selected date
- *     tags: [Fitness & Workouts]
- *     description: Retrieves a list of all exercise entries for a specific date, passed as a query parameter.
- *     security:
- *       - cookieAuth: []
- *     parameters:
- *       - in: query
- *         name: selectedDate
- *         required: true
- *         schema:
- *           type: string
- *           format: date
- *         description: The date to retrieve exercise entries for (YYYY-MM-DD).
- *     responses:
- *       200:
- *         description: A list of exercise entries for the specified date.
- *         content:
- *           application/json:
- *             schema:
- *               type: array
- *               items:
- *                 $ref: '#/components/schemas/ExerciseEntry'
- *       400:
- *         description: Selected date parameter is missing.
- *       403:
- *         description: User does not have permission to access this resource.
- *       500:
- *         description: Failed to fetch exercise entries.
- */
-router.get('/by-date', authenticate, async (req, res, next) => {
-  const { selectedDate } = req.query;
-  if (!selectedDate) {
-    return res.status(400).json({ error: 'Selected date is required.' });
-  }
-  try {
-    const { userId } = req.query; // Check for userId param
-
-    const targetUserId = userId || req.userId;
-
-    if (userId && userId !== req.userId) {
-      const hasPermission = await { canAccessUserData }.canAccessUserData(
-        userId,
-        'diary',
-
-        req.userId
-      ); // Permission check
-      if (!hasPermission) return res.status(403).json({ error: 'Forbidden' });
-    }
-    const entries = await exerciseService.getExerciseEntriesByDate(
-      req.userId,
-      targetUserId,
-      selectedDate
-    );
-    res.status(200).json(entries);
-  } catch (error) {
-    // @ts-expect-error TS(2571): Object is of type 'unknown'.
-    if (error.message.startsWith('Forbidden')) {
-      // @ts-expect-error TS(2571): Object is of type 'unknown'.
-      return res.status(403).json({ error: error.message });
-    }
-    next(error);
-  }
-});
 /**
  * @swagger
  * /exercise-entries:
@@ -846,6 +781,8 @@ router.get('/history/:exerciseId', authenticate, async (req, res, next) => {
  */
 router.get('/:id', authenticate, async (req, res, next) => {
   const { id } = req.params;
+  // Let the retired date lookup fall through to 404 instead of treating it as a malformed entry ID.
+  if (id.toLowerCase() === 'by-date') return next('route');
   const uuidRegex =
     /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
   if (!id || !uuidRegex.test(id)) {
@@ -1782,6 +1719,60 @@ const sendCalorieLinkError = (
   }
   next(error);
 };
+
+/**
+ * @swagger
+ * /exercise-entries/{id}/logged-workout:
+ *   post:
+ *     summary: Add exercises to a synced workout
+ *     tags: [Fitness & Workouts]
+ *     description: >
+ *       Creates a logged workout session on the synced workout's day and links
+ *       the two in one transaction. A repeat with the same client id answers
+ *       200 with the session already made.
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       201:
+ *         description: Created and linked.
+ *       200:
+ *         description: Already created by an earlier request.
+ *       400:
+ *         description: The entry is not a synced workout.
+ *       409:
+ *         description: The synced workout is already linked.
+ */
+router.post(
+  '/:id/logged-workout',
+  authenticate,
+  demoGuard,
+  async (req, res, next) => {
+    const { id } = req.params;
+    if (!id || typeof id !== 'string' || !isValidUuid(id)) {
+      return res.status(400).json({
+        error: 'Exercise Entry ID is required and must be a valid UUID.',
+      });
+    }
+    const parsed = createLoggedWorkoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.message });
+    }
+    try {
+      const { session, replayed } = await createLoggedWorkoutForEntry(
+        req.userId,
+        req.originalUserId || req.userId,
+        id,
+        parsed.data
+      );
+      res.status(replayed ? 200 : 201).json(session);
+    } catch (error) {
+      sendCalorieLinkError(error, res, next);
+    }
+  }
+);
 
 router.get(
   '/:id/calorie-link/suggestions',

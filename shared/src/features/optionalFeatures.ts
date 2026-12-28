@@ -124,6 +124,8 @@ export const OPTIONAL_FEATURES = {
     storage: 'choices',
     platforms: ['web', 'mobile'],
   },
+  // Rep counting by watch, camera and video (#2758). Beta, so off by default.
+  repCounting: { group: 'training', defaultEnabled: false, storage: 'choices' },
   // Regional label, rejected or restricted in several countries: off by default.
   nutriScore: { group: 'nutrition', defaultEnabled: false, storage: 'choices' },
 } as const satisfies Record<string, FeatureDefinition>;

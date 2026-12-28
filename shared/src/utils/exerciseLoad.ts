@@ -106,8 +106,19 @@ export function kgInUnit(kg: number, unit: 'kg' | 'lbs'): number {
 }
 
 /**
+ * The most reps an estimated 1RM is worked out from (#3544). Epley is a
+ * straight line fitted to low-rep sets, so a long set gives a max nobody could
+ * lift: 135 lb for 55 reps would read as 382 lb. Longer sets have no estimate.
+ */
+export const ONE_REP_MAX_MAX_REPS = 12;
+
+function epley(load: number, reps: number): number {
+  return load * (1 + reps / 30);
+}
+
+/**
  * Epley estimated one-rep max from a load and a rep count. 0 when either is
- * missing or not positive.
+ * missing or not positive, or the set has more than ONE_REP_MAX_MAX_REPS reps.
  */
 export function epleyOneRepMaxKg(
   loadKg: number | null | undefined,
@@ -115,26 +126,30 @@ export function epleyOneRepMaxKg(
 ): number {
   const load = Number(loadKg) || 0;
   const count = Number(reps) || 0;
-  if (load <= 0 || count <= 0) return 0;
-  return load * (1 + count / 30);
+  if (load <= 0 || count <= 0 || count > ONE_REP_MAX_MAX_REPS) return 0;
+  return epley(load, count);
 }
 
 /**
  * Epley estimate that counts the reps left in the tank. An RPE of 8 means
  * about two more reps were possible, so 100 kg for 5 reps at RPE 8 is judged
  * as 100 kg for 7. With no RPE, or one outside 6 to 10 (more than four reps
- * left is too loose a guess to count), it is plain Epley.
+ * left is too loose a guess to count), it is plain Epley. The rep limit is on
+ * the reps performed, so 12 at RPE 8 still has an estimate.
  */
 export function effortAdjustedOneRepMaxKg(
   loadKg: number | null | undefined,
   reps: number | null | undefined,
   rpe: number | null | undefined
 ): number {
-  const count = Number(reps) || 0;
+  const plain = epleyOneRepMaxKg(loadKg, reps);
+  if (plain === 0) return 0;
   const effort = Number(rpe);
   const repsLeft =
     Number.isFinite(effort) && effort >= 6 && effort <= 10 ? 10 - effort : 0;
-  return epleyOneRepMaxKg(loadKg, count > 0 ? count + repsLeft : count);
+  return repsLeft === 0
+    ? plain
+    : epley(Number(loadKg), Number(reps) + repsLeft);
 }
 
 /**

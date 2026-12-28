@@ -55,6 +55,7 @@ const SCAN_ERROR_HTTP_STATUS: Record<ImmunizationScanErrorCategory, number> = {
   parse_error: 422,
   upstream_error: 502,
   timeout: 504,
+  busy: 503,
 };
 
 router.use(authenticate);
@@ -95,8 +96,10 @@ const notFound = (res: Response) =>
  *       Nothing is saved. The record is read in memory and the vaccines found
  *       are returned for review, each flagged when the same vaccine on the same
  *       day is already recorded (a second shot of the same vaccine that day with a
- *       different lot or dose is not flagged). A PDF must have a text layer; a scanned PDF is
- *       rejected and should be sent as a photo instead.
+ *       different lot or dose is not flagged). The scanned pages of a PDF (up to 20,
+ *       about 15 MB of images) go to the provider as images, together with the
+ *       PDF's text. If a page cannot be rendered or the provider refuses the
+ *       images, a PDF with enough text is read from that text alone.
  *     tags: [Wellness & Metrics]
  *     security: [{ cookieAuth: [] }]
  *     requestBody:
@@ -116,6 +119,7 @@ const notFound = (res: Response) =>
  *       403: { description: The AI provider URL is on a private network. }
  *       422: { description: No usable AI provider, an unreadable PDF, or no vaccines could be read. }
  *       502: { description: The AI provider failed. }
+ *       503: { description: Too many PDFs are being read at the same time. }
  *       504: { description: The AI provider timed out. }
  */
 // POST /api/v2/immunizations/scan

@@ -1,10 +1,15 @@
 import { z } from 'zod';
 import { isDayString, isValidTimeZone } from '../../utils/timezone.ts';
 import { clientRequestIdSchema } from './ClientRequestId.api.zod.ts';
+import { moveDiaryEntriesBodySchema } from './FoodEntries.api.zod.ts';
 
 export const MEAL_COPY_MAX_DAYS = 31;
 const date = z.string().refine(isDayString, 'Expected YYYY-MM-DD');
 const mealType = z.string().uuid().toLowerCase();
+const timing = {
+  useCurrentTime: z.boolean().default(false),
+  copyTimezone: z.string().max(100).refine(isValidTimeZone).optional(),
+};
 const base = {
   client_id: clientRequestIdSchema.toLowerCase(),
   // Capture the diary shown when the user started the copy, including on retries.
@@ -28,9 +33,20 @@ export const mealCopyRequestSchema = z
         .min(1)
         .max(MEAL_COPY_MAX_DAYS)
         .refine(distinct),
-      useCurrentTime: z.boolean().default(false),
-      copyTimezone: z.string().max(100).refine(isValidTimeZone).optional(),
+      ...timing,
     }),
+    z
+      .strictObject({
+        ...moveDiaryEntriesBodySchema.shape,
+        ...base,
+        ...timing,
+        kind: z.literal('entries'),
+        targetMealTypeId: mealType,
+      })
+      .refine(
+        (r) => r.foodEntryIds.length + r.loggedMealIds.length > 0,
+        'Select at least one entry to copy.'
+      ),
     z.strictObject({
       ...base,
       kind: z.literal('day'),
@@ -47,7 +63,8 @@ export const mealCopyRequestSchema = z
     (r) =>
       r.kind === 'day'
         ? r.targetDate !== r.sourceDate
-        : r.sourceMealTypeId !== r.targetMealTypeId ||
+        : r.kind === 'entries' ||
+          r.sourceMealTypeId !== r.targetMealTypeId ||
           !r.targetDates.includes(r.sourceDate),
     'Cannot copy a meal into itself'
   )
@@ -56,7 +73,8 @@ export const mealCopyRequestSchema = z
     'Only a single meal can use the current time'
   );
 
-// Counts are destination meals, not ingredients. One meal to five dates is five.
+// Counts are destination meals for day/meal copies and selected diary rows
+// for entries. A logged meal counts once regardless of its ingredients.
 export const mealCopyResponseSchema = z.strictObject({
   copied: z.number().int().nonnegative(),
   skippedEmpty: z.number().int().nonnegative(),

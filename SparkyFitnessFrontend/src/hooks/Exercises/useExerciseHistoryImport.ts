@@ -18,6 +18,7 @@ import Papa from 'papaparse';
 import {
   readNumberCell,
   parseCsv,
+  parseWorkoutAppCsv,
   suggestHeaderMapping,
   MAX_CSV_FILE_SIZE_BYTES,
   EXERCISE_IMPORT_MAX_ROWS,
@@ -27,6 +28,7 @@ import {
   type CsvFormatOptions,
   type CsvImportIssue,
   type CsvImportOutcome,
+  type WorkoutAppId,
 } from '@workspace/shared';
 
 // readNumberCell (not parseFloat/parseInt/Number) so a locale-comma decimal
@@ -165,6 +167,14 @@ export function useExerciseHistoryImport(
   const [pendingWarnings, setPendingWarnings] = useState<
     CsvImportOutcome['parseWarnings']
   >([]);
+  const [detectedWorkoutApp, setDetectedWorkoutApp] =
+    useState<WorkoutAppId | null>(null);
+  const [appFallbackWeightUnit, setAppFallbackWeightUnit] = useState<
+    'kg' | 'lbs'
+  >(weightUnit === 'lbs' ? 'lbs' : 'kg');
+  const [appFallbackDistanceUnit, setAppFallbackDistanceUnit] = useState<
+    'km' | 'miles'
+  >(distanceUnit === 'miles' ? 'miles' : 'km');
 
   const weightUnitLabel = weightUnit === 'lbs' ? 'lbs' : 'kg';
   const dateFormatToUse = csvFormat.dateFormat ?? dateFormat;
@@ -430,8 +440,93 @@ export function useExerciseHistoryImport(
   // Returns whether the file parsed and grouped directly (false means the
   // header-mapping dialog was opened instead), so callers can decide
   // whether it's safe to clear the paste textarea.
+  const parseWorkoutAppIntoPreview = (
+    text: string,
+    fbWeight: 'kg' | 'lbs',
+    fbDist: 'km' | 'miles'
+  ): boolean => {
+    const appRes = parseWorkoutAppCsv(text, {
+      targetWeightUnit: weightUnit === 'lbs' ? 'lbs' : 'kg',
+      targetDistanceUnit: distanceUnit === 'miles' ? 'miles' : 'km',
+      fallbackWeightUnit: fbWeight,
+      fallbackDistanceUnit: fbDist,
+      delimiter: csvFormat.delimiter,
+      decimal: csvFormat.decimal,
+      dateFormat: dateFormatToUse,
+      quoteChar: csvFormat.quoteChar,
+    });
+    if (!appRes.detectedApp) {
+      setDetectedWorkoutApp(null);
+      return false;
+    }
+    const grouped: HistoryGroupedExerciseEntry[] = appRes.entries.map((e) => ({
+      id: uuidv4(),
+      source_id: e.sessionKey
+        ? `${e.sessionKey}::${e.exercise_name.toLowerCase()}`
+        : undefined,
+      entry_date: parse(e.entry_date, 'yyyy-MM-dd', new Date()),
+      exercise_name: e.exercise_name,
+      preset_name: e.preset_name,
+      entry_notes: e.entry_notes,
+      exercise_category: e.exercise_category,
+      distance: e.distance,
+      workout_effort: e.workout_effort,
+      sets: e.sets.map((s) => ({
+        set_number: s.set_number,
+        set_type: s.set_type,
+        reps: s.reps,
+        weight: s.weight,
+        duration_min: s.duration_min,
+        notes: s.notes,
+      })),
+      activity_details: [],
+    }));
+    setDetectedWorkoutApp(appRes.detectedApp);
+    setGroupedEntries(grouped);
+    const warnings =
+      appRes.skippedRows > 0
+        ? [
+            {
+              code: 'skipped_rows',
+              message: t(
+                'exercise.importHistoryCSV.rowsSkippedWarning',
+                '{{count}} row(s) could not be parsed and were skipped.',
+                { count: appRes.skippedRows }
+              ),
+            },
+          ]
+        : [];
+    setResult({
+      processed: grouped,
+      skipped: [],
+      errors: [],
+      parseWarnings: warnings,
+    });
+    return true;
+  };
+
+  const handleAppFallbackUnitsChange = (
+    nextWeight: 'kg' | 'lbs',
+    nextDist: 'km' | 'miles'
+  ) => {
+    setAppFallbackWeightUnit(nextWeight);
+    setAppFallbackDistanceUnit(nextDist);
+    if (loadedText && detectedWorkoutApp) {
+      parseWorkoutAppIntoPreview(loadedText, nextWeight, nextDist);
+    }
+  };
+
   const parseAndGroupText = (text: string): boolean => {
     setLoadedText(text);
+    if (
+      parseWorkoutAppIntoPreview(
+        text,
+        appFallbackWeightUnit,
+        appFallbackDistanceUnit
+      )
+    ) {
+      return true;
+    }
     const { rows, headers, resolvedDecimal, warnings, fatal } = parseCsv(
       text,
       csvFormat,
@@ -640,6 +735,7 @@ export function useExerciseHistoryImport(
     setFile(null);
     setCsvText('');
     setLoadedText('');
+    setDetectedWorkoutApp(null);
     setGroupedEntries([]);
     setResult(null);
     setShowMapping(false);
@@ -738,6 +834,10 @@ export function useExerciseHistoryImport(
     loadedText,
     groupedEntries,
     result,
+    detectedWorkoutApp,
+    appFallbackWeightUnit,
+    appFallbackDistanceUnit,
+    handleAppFallbackUnitsChange,
     dropdownOptions,
     weightUnit,
     distanceUnit,

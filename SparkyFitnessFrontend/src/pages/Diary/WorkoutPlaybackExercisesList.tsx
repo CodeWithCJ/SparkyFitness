@@ -7,6 +7,7 @@ import {
   findDropSetBaseIndex,
   gymMachineTitle,
   usesBarbell,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
@@ -49,6 +50,8 @@ interface WorkoutPlaybackExercisesListProps {
   /** False hides a stored "try a variation?" prompt (the setting was turned off). */
   variationSuggestionsOn?: boolean;
   weightUnit: WeightUnit;
+  /** The account's distance unit, for cardio with no unit of its own. */
+  distanceUnit: 'km' | 'miles';
 }
 
 const WorkoutPlaybackExercisesList = ({
@@ -67,6 +70,7 @@ const WorkoutPlaybackExercisesList = ({
   onAdaptiveDeclined,
   variationSuggestionsOn = true,
   weightUnit,
+  distanceUnit,
 }: WorkoutPlaybackExercisesListProps) => {
   const { t } = useTranslation();
   const [expandedCompletedExercises, setExpandedCompletedExercises] = useState<
@@ -95,6 +99,11 @@ const WorkoutPlaybackExercisesList = ({
           : exercise.sets.some(
               (set) => set.duration != null && set.reps == null
             );
+        // Only cardio logs a distance next to its time.
+        const cardioDistanceUnit =
+          exercise.modality === 'duration_distance'
+            ? (ownDistanceUnit(exercise) ?? distanceUnit)
+            : null;
         const completedSets = exercise.sets.filter(
           (set) => set.completed
         ).length;
@@ -279,7 +288,12 @@ const WorkoutPlaybackExercisesList = ({
                       </div>
                       {isTimedExercise ? (
                         <div className="flex justify-center px-3 sm:col-span-2">
-                          {t('workout.durationSec', 'Duration (s)')}
+                          {cardioDistanceUnit
+                            ? t(
+                                'exercise.workoutPlaybackPage.columnTimeDistance',
+                                'Time and distance'
+                              )
+                            : t('workout.durationSec', 'Duration (s)')}
                         </div>
                       ) : (
                         <>
@@ -320,6 +334,8 @@ const WorkoutPlaybackExercisesList = ({
                         reps={set.reps}
                         weight={set.weight}
                         duration={set.duration}
+                        distanceKm={set.distance}
+                        distanceUnit={cardioDistanceUnit}
                         timerStartedAtMs={set.timer_started_at_ms ?? null}
                         restTime={set.rest_time}
                         notes={set.notes}

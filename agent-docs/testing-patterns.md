@@ -517,7 +517,8 @@ describe('meals API', () => {
 **Server:**
 ```bash
 cd SparkyFitnessServer
-pnpm test                                    # Run all tests
+pnpm test                                    # Run all tests except the database ones
+pnpm run test:db                             # Run the database tests (*.integration.test.ts)
 pnpm exec vitest run tests/medication*.test.ts  # Run specific tests
 pnpm run test:coverage                       # Coverage report
 ```

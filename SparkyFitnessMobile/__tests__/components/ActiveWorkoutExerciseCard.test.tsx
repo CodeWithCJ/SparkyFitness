@@ -396,7 +396,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         exercise: withModality('duration_distance'),
       });
       expect(utils.queryByText('Sec')).toBeNull();
-      expect(utils.getByText('Duration (min)')).toBeTruthy();
+      expect(utils.getByText('Duration (m:ss)')).toBeTruthy();
       expect(utils.getByText('Distance (km)')).toBeTruthy();
       expect(utils.queryByLabelText('Add set to Bench Press')).toBeNull();
     });
@@ -418,7 +418,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         },
       });
       expect(utils.getByText('Sec')).toBeTruthy();
-      expect(utils.queryByText('Duration (min)')).toBeNull();
+      expect(utils.queryByText('Duration (m:ss)')).toBeNull();
       expect(utils.queryByText('Km')).toBeNull();
     });
 
@@ -480,14 +480,14 @@ describe('ActiveWorkoutExerciseCard', () => {
         cardioFormEnabled: false,
       });
       expect(utils.getByText('Sec')).toBeTruthy();
-      expect(utils.queryByText('Duration (min)')).toBeNull();
+      expect(utils.queryByText('Duration (m:ss)')).toBeNull();
     });
 
     it('derives from the snapshot category when modality is absent (old server)', () => {
       const utils = renderCard(true, {
         exercise: withModality(null, 'Cardio'),
       });
-      expect(utils.getByText('Duration (min)')).toBeTruthy();
+      expect(utils.getByText('Duration (m:ss)')).toBeTruthy();
     });
 
     it('reports cardio form focus through onActivateSet with translated keys', () => {
@@ -498,7 +498,7 @@ describe('ActiveWorkoutExerciseCard', () => {
         setRenderKeys: { '101': 'rk-101' },
       });
       fireEvent(
-        utils.getByLabelText('Duration in minutes for Bench Press'),
+        utils.getByLabelText('Duration in minutes and seconds for Bench Press'),
         'focus'
       );
       expect(onActivateSet).toHaveBeenCalledWith('rk-101', 'duration');
@@ -702,6 +702,31 @@ describe('ActiveWorkoutExerciseCard', () => {
       // accessible name.
       fireEvent.press(getByLabelText('Rest 1:30'));
       expect(callbacks.onPressRestChip).not.toHaveBeenCalled();
+    });
+
+    it('shows the measured rests next to the planned rest (#2840)', () => {
+      const { getByText, getByLabelText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [185, 130],
+      });
+      expect(getByText('Rest 1:30 · actual 2:10-3:05')).toBeTruthy();
+      expect(getByLabelText('Rest 1:30 · actual 2:10-3:05')).toBeTruthy();
+    });
+
+    it('shows one measured rest without a range, 0 included (#2840)', () => {
+      const { getByText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [0],
+      });
+      expect(getByText('Rest 1:30 · actual 0s')).toBeTruthy();
+    });
+
+    it('keeps the planned rest alone without a measured one (#2840)', () => {
+      const { getByText } = renderCard(true, {
+        mode: 'view',
+        measuredRests: [],
+      });
+      expect(getByText('Rest 1:30')).toBeTruthy();
     });
 
     it('hides the rest chip entirely with showRestChip={false}', () => {

@@ -616,7 +616,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
                 type="number"
                 min={MIN_MEASURED_BMR_KCAL}
                 max={MAX_MEASURED_BMR_KCAL}
-                step="1"
+                step="0.1"
                 value={bmr}
                 onChange={(e) => setBmr(e.target.value)}
                 placeholder={

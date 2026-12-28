@@ -155,6 +155,7 @@ describe('Generic Health & Workout Zod Schemas', () => {
       elevation_loss_meters: 5.0,
       moving_time_seconds: 280,
       avg_moving_speed_mps: 3.57,
+      lap_type: null,
       created_at: new Date(),
       updated_at: new Date(),
     };

@@ -27,6 +27,8 @@ export const foodPhotoScaleContextSchema = z.object({
   frameWidthCm: z.number().finite().positive(),
   frameHeightCm: z.number().finite().positive(),
   cameraDistanceCm: z.number().finite().positive().optional(),
+  /** Camera angle from straight down. Older apps do not send it. */
+  tiltDegrees: z.number().finite().min(0).max(90).optional(),
   /** Which photo was measured, counted from 1. Absent means the first. */
   imageNumber: z.number().int().positive().optional(),
 });
@@ -131,6 +133,12 @@ export const foodPhotoEstimateMatchSchema = z.object({
   scaled: foodPhotoEstimateMacrosSchema.nullable(),
 });
 
+const measuredCentimetresSchema = z
+  .number()
+  .positive()
+  .optional()
+  .catch(undefined);
+
 /**
  * One detected ingredient.
  *
@@ -171,6 +179,15 @@ export const foodPhotoEstimateItemSchema = z
      * to `name` instead of failing the whole response with PARSE_ERROR.
      */
     canonical_name: z.string().optional(),
+
+    /**
+     * The item's real size, asked for only when the photo came with a table
+     * scale. A value that is not a positive number is dropped, never an error:
+     * the estimate is still good without it.
+     */
+    length_cm: measuredCentimetresSchema,
+    width_cm: measuredCentimetresSchema,
+    height_cm: measuredCentimetresSchema,
 
     /** Best database match, or null when nothing scored above the threshold. */
     match: foodPhotoEstimateMatchSchema.nullable().optional(),

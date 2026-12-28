@@ -38,3 +38,7 @@
 "widget.kj" = "kJ";
 "widget.a11y.kj_left" = "%@ kJ restantes";
 "widget.a11y.kj" = "%@ kJ";
+"widget.fasting.name" = "Ayuno";
+"widget.fasting.description" = "Tu ayuno con un temporizador en vivo, y un botón para comenzarlo o terminarlo.";
+"widget.fasting.start" = "Comenzar ayuno";
+"widget.fasting.end" = "Terminar ayuno";

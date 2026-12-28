@@ -6,6 +6,7 @@
  * Hevy processors (services/garmin/garminActivityProcessor.ts,
  * integrations/hevy/hevyDataProcessor.ts).
  */
+import { adoptUnlinkedSessionEntriesWithClient } from '../../services/exerciseCalorieLinkService.js';
 import type { PoolClient } from 'pg';
 import exerciseEntryRepository, {
   acquireExerciseEntrySyncLockWithClient,
@@ -495,6 +496,21 @@ async function processLiftosaurWorkouts(
     // exercise renamed or removed in Liftosaur since, or ids from before they
     // were stable), so after a failure nothing is deleted, as when a record
     // does not parse.
+    // Exercises added in Liftosaur to a linked session join its link, before
+    // the cleanup below could otherwise find that side empty.
+    if (kept.sessions.size > 0) {
+      const sessions = await client.query(
+        `SELECT id FROM exercise_preset_entries
+         WHERE user_id = $1 AND source = $2 AND source_id = ANY($3::text[])`,
+        [userId, LIFTOSAUR_SOURCE, [...kept.sessions]]
+      );
+      await adoptUnlinkedSessionEntriesWithClient(
+        client,
+        userId,
+        sessions.rows.map((row: { id: string }) => row.id)
+      );
+    }
+
     const range =
       cleanup === undefined ? fetchedDayRange(workouts, timezone) : cleanup;
     if (range && workoutsFailed === 0) {
