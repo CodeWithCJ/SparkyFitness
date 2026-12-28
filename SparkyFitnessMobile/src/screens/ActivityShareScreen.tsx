@@ -9,13 +9,13 @@ import {
   Pressable,
   ScrollView,
   Share,
-  Switch,
   Text,
   TextInput,
   View,
   useWindowDimensions,
   type ViewInstance,
 } from 'react-native';
+import Switch from '../components/ui/Switch';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 

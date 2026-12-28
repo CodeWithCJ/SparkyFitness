@@ -319,7 +319,7 @@ function ringBlock(model: ShareCardModel, width: number, ink: Ink): Block[] {
             cy + 6,
             34,
             ink.ink,
-            String(ring.day),
+            ring.dayText,
             ' font-weight="700" text-anchor="middle"'
           ) +
           textNode(

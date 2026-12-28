@@ -377,12 +377,12 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
       });
     }
   };
+  // Social draws its own card from the diary, with the reader's settings.
+  const postDetails = () => {
+    if (social) navigation.navigate('SocialComposer', { share: social });
+  };
+  // The picture as made here: its background, photo and chosen details.
   const post = async () => {
-    // A day on the phone posts the picture; diary entries attach themselves.
-    if (social) {
-      navigation.navigate('SocialComposer', { share: social });
-      return;
-    }
     // The web feed crops a picture taller than it is wide, so Social gets the
     // square card whatever size is picked for saving.
     const chosen = size;
@@ -638,7 +638,7 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
                   setGradient([from, to]);
                   setGradientText([from, to]);
                 }}
-                className={`h-9 w-9 rounded-full border-2 ${
+                className={`h-9 w-9 rounded-full border-2 active:opacity-70 ${
                   selected ? 'border-accent-primary' : 'border-transparent'
                 }`}
               >
@@ -814,6 +814,16 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
           </Button>
         ) : null}
       </View>
+      {social && !noSocial && isAvailable && status?.profile ? (
+        <Button
+          variant="secondary"
+          className="py-3 items-center mt-2"
+          testID="share-post-details"
+          onPress={postDetails}
+        >
+          {t('share.postDetails', { defaultValue: 'Post diary details' })}
+        </Button>
+      ) : null}
     </ScrollView>
   );
 };

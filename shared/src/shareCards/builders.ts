@@ -448,7 +448,9 @@ export function buildCycleCard(
       ? {
           length: input.cycleLength,
           day: input.cycleDay,
-          periodDays: input.periodLength,
+          dayText: format.number(input.cycleDay),
+          // The arc shows the period length, so it follows that switch.
+          periodDays: on.periodLength ? input.periodLength : null,
           label: dayLabel,
         }
       : undefined;

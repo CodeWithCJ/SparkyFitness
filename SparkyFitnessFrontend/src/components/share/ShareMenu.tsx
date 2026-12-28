@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Share2 } from 'lucide-react';
+import { Share } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -28,7 +28,7 @@ export function ShareMenu({ choices }: { choices: ShareChoice[] }) {
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="outline" size="sm">
-            <Share2 className="mr-1.5 h-4 w-4" />
+            <Share className="mr-1.5 h-4 w-4" />
             {t('share.title', 'Share')}
           </Button>
         </DropdownMenuTrigger>

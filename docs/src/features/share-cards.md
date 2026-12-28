@@ -28,6 +28,7 @@ Press **Share** to turn a workout, run, record, meal or your progress into a pic
 | Copy image         | Web only, where the browser supports it                                                                                                             |
 | Copy text          | Copies a plain-text version. A workout copies every exercise and set                                                                                |
 | Share text         | App only: sends the text through the share sheet                                                                                                    |
-| Post to Social     | Starts a Social post with the entry or a square picture. Shown only if you have joined Social                                                       |
+| Post to Social     | Starts a Social post with the picture you made, as a square. Shown only if you have joined Social                                                   |
+| Post diary details | For a food, meal, workout or day: attaches the diary data, and Social draws its own card from it                                                    |
 
 The **Share** button is not shown while you are using the app on behalf of a family member. On a server reached over plain HTTP, browsers block copying and sharing: use **Download**, or select the text shown.

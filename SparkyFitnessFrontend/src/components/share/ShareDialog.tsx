@@ -268,12 +268,15 @@ export function ShareDialog({
     !!socialStatus.data?.enabled &&
     !!socialStatus.data.profile;
 
+  // Social draws its own card from the diary, with the reader's settings.
+  const postDetails = () => {
+    if (!social) return;
+    onClose();
+    navigate(shareLink(social.kind, social.id, social.label));
+  };
+
+  // The picture as made here: its background, photo and chosen details.
   const post = async () => {
-    if (social) {
-      onClose();
-      navigate(shareLink(social.kind, social.id, social.label));
-      return;
-    }
     // The feed crops a picture taller than it is wide, so Social gets the
     // square card whatever size is picked for saving.
     const square = await cardToPng(
@@ -585,6 +588,11 @@ export function ShareDialog({
                   onClick={() => void run(post)}
                 >
                   {t('share.postToSocial', 'Post to Social')}
+                </Button>
+              )}
+              {canPost && social && (
+                <Button type="button" variant="outline" onClick={postDetails}>
+                  {t('share.postDetails', 'Post diary details')}
                 </Button>
               )}
             </div>

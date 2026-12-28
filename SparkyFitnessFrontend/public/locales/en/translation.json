@@ -15547,6 +15547,7 @@
     },
     "customColor": "Custom color",
     "chooseDetail": "Turn on what you want to share.",
-    "showAll": "Show all"
+    "showAll": "Show all",
+    "postDetails": "Post diary details"
   }
 }

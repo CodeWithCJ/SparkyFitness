@@ -7,6 +7,7 @@ export function shareCardToText(model: ShareCardModel): string {
     model.hero
       ? [model.hero.value, model.hero.label].filter(Boolean).join(' ')
       : '',
+    model.ring ? `${model.ring.label}: ${model.ring.dayText}` : '',
     ...(model.stats ?? []).map((s) => `${s.label}: ${s.value}`),
     ...(model.rows ?? []).map((r) => `${r.label}: ${r.value}`),
     ...(model.images ?? []).map((i) => i.caption ?? ''),

@@ -53,6 +53,8 @@ export interface ShareCardModel {
   ring?: {
     length: number;
     day: number;
+    /** The day written in the person's locale. */
+    dayText: string;
     periodDays?: number | null;
     label: string;
   };

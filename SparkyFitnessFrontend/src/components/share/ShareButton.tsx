@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Share2 } from 'lucide-react';
+import { Share } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { cn } from '@/lib/utils';
@@ -40,7 +40,7 @@ export function ShareButton({
         title={title}
         aria-label={title}
       >
-        <Share2 className={cn(iconClassName, withLabel && 'mr-1.5')} />
+        <Share className={cn(iconClassName, withLabel && 'mr-1.5')} />
         {withLabel ? title : null}
       </Button>
       {open ? children(() => setOpen(false)) : null}

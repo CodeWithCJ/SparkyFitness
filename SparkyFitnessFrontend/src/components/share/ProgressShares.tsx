@@ -26,6 +26,7 @@ import {
 } from '@/hooks/useShareData';
 import { readAsDataUrl } from './shareImage';
 import { useCycleOverview } from '@/hooks/useCycle';
+import { useToday } from '@/hooks/useToday';
 import { ShareDialog } from './ShareDialog';
 
 interface Closable {
@@ -233,7 +234,7 @@ export function YearShare({
 
 export function CycleShare({ onClose }: Closable) {
   const { formatDate, timezone } = usePreferences();
-  const overview = useCycleOverview(todayInZone(timezone));
+  const overview = useCycleOverview(useToday(timezone));
   const values = overview.data ? cycleShareValues(overview.data) : null;
   return (
     <ShareDialog

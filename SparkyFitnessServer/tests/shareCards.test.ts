@@ -430,6 +430,23 @@ describe('cycle card', () => {
     ]);
   });
 
+  it('draws no period arc with that switch off, and keeps the day in text', () => {
+    const words = new Proxy(
+      { days: (d: number) => `${d}` } as Record<string, unknown>,
+      { get: (t, k: string) => t[k] ?? k }
+    ) as never;
+    const card = buildCycleCard(
+      { cycleLength: 29, periodLength: 5, cycleDay: 9 },
+      {
+        on: { ring: true, cycleDay: true, periodLength: false },
+        units: { locale: 'en' } as never,
+        words,
+      }
+    );
+    expect(card.ring?.periodDays).toBeNull();
+    expect(shareCardToText(card)).toContain('cycleDay: 9');
+  });
+
   it('gives no day or next date in pregnancy mode', () => {
     const values = cycleShareValues({
       ...overview,
