@@ -440,11 +440,9 @@ let writebackPhaseQueue: Promise<boolean> = Promise.resolve(true);
 
 /**
  * Runs the outbound phase across `dates`. Returns true when every enabled metric
- * had a chance to run; false when Health Connect's quota stopped us early or a
- * duplicate check was deferred or a window-level read failed (retry remaining
- * work next sync). A per-metric permission the user hasn't granted is skipped
- * without holding the cursor (otherwise it would retry forever); a per-date
- * failure is logged and reconciled by the cursor's overlap.
+ * had a chance to run. A quota stop, deferred duplicate check or failed
+ * window-level read holds the cursor. Skip metrics without write permission
+ * so they don't hold the cursor indefinitely.
  *
  * Serialized through a module-level queue so overlapping foreground/background
  * syncs never race on loadWrittenIds / saveWrittenIds and duplicate records (#3413).
@@ -458,6 +456,10 @@ export const writebackPhase = (dates: string[]): Promise<boolean> => {
   return next;
 };
 
+// Holding the cursor does not pin individual dates in the rolling window.
+const RETRY_NOTICE =
+  'Deferred exports will be retried while within the sync window.';
+
 const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
   const enabled = await Promise.all(
     WRITEBACK_METRICS.map((m) => loadHealthPreference<boolean>(m.preferenceKey))
@@ -470,7 +472,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     granted = await getGrantedPermissions();
   } catch (error) {
     addLog(
-      `[Writeback] Could not verify Health Connect permissions. Will retry next sync. ${message(error)}`,
+      `[Writeback] Could not verify Health Connect permissions. ${RETRY_NOTICE} ${message(error)}`,
       'WARNING'
     );
     return false;
@@ -510,7 +512,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     const days = deferredDates.size;
     addLog(
       `[Writeback] Deferred ${deferred} export${deferred === 1 ? '' : 's'} across ${days} day${days === 1 ? '' : 's'}. ` +
-        `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). Will retry next sync.`,
+        `Health Connect duplicate checks incomplete (${[...reasons].join(', ')}). ${RETRY_NOTICE}`,
       'WARNING'
     );
   };
@@ -528,7 +530,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
     error: unknown
   ) => {
     if (error instanceof DuplicateCheckUnavailable) {
-      // Let unrelated writes finish, but keep this window for the next sync.
+      // Let unrelated writes finish, but hold the cursor for the next sync.
       deferred++;
       deferredDates.add(date);
       reasons.add(error.reason);
@@ -665,8 +667,7 @@ const runWritebackPhase = async (dates: string[]): Promise<boolean> => {
 
 /**
  * Cursor-aware entry point called from the sync engine. Computes the date window,
- * runs the writeback phase, and advances the cursor only on a complete run (a
- * quota-stopped run keeps the cursor so the unwritten dates retry next sync).
+ * runs the writeback phase, and advances the cursor only on a complete run.
  * Callers wrap this in their own try/catch so writeback can't block inbound sync.
  */
 export const runWriteback = async (): Promise<void> => {
