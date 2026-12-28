@@ -2,7 +2,10 @@ import { apiCall } from '@/api/api';
 import { OnboardingData } from '@/types/onboarding';
 import type {
   GoalWeightPlanResponse,
+  MaintenanceRangeResponse,
+  MaintenanceReviewResponse,
   SetGoalWeightResponse,
+  SetMaintenanceRangeBody,
 } from '@workspace/shared';
 
 /**
@@ -117,3 +120,30 @@ export const setTargetBodyFat = async (
     body: JSON.stringify({ targetBodyFatPercentage }),
   });
 };
+
+/** Where the weight trend stands against the maintenance range. */
+export const getMaintenanceRange =
+  async (): Promise<MaintenanceRangeResponse> => {
+    return apiCall('/onboarding/maintenance-range', { method: 'GET' });
+  };
+
+/** Saves the range (kg), or null for "I don't want one". */
+export const saveMaintenanceRange = async (
+  body: SetMaintenanceRangeBody
+): Promise<MaintenanceRangeResponse> => {
+  return apiCall('/onboarding/maintenance-range', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+};
+
+export const dismissMaintenanceCard =
+  async (): Promise<MaintenanceRangeResponse> => {
+    return apiCall('/onboarding/maintenance-range/dismiss', { method: 'POST' });
+  };
+
+export const getMaintenanceReview =
+  async (): Promise<MaintenanceReviewResponse> => {
+    return apiCall('/onboarding/maintenance-range/review', { method: 'GET' });
+  };

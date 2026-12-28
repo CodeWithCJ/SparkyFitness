@@ -14,6 +14,7 @@ import FormScreenChrome from '../components/FormScreenChrome';
 import GoalPresetsSection from '../components/GoalPresetsSection';
 import BodyFatGoalCard from '../components/BodyFatGoalCard';
 import GoalWeightSection from '../components/GoalWeightSection';
+import MaintenanceRangeCard from '../components/MaintenanceRangeCard';
 import WeeklyGoalPlansSection from '../components/WeeklyGoalPlansSection';
 import DietPhasesSection from '../components/DietPhasesSection';
 import MealDistributionEditor from '../components/MealDistributionEditor';
@@ -1646,6 +1647,7 @@ const GoalsForm: React.FC<GoalsFormProps> = ({
             t('goals.sections.goalWeight', { defaultValue: 'Goal weight' })
           )}
           <GoalWeightSection draft={goalWeight} disabled={isPending} />
+          <MaintenanceRangeCard place="goals" />
           {sectionTitle(
             t('goals.sections.bodyFat', { defaultValue: 'Body fat goal' })
           )}

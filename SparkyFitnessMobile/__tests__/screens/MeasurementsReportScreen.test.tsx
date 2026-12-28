@@ -103,6 +103,10 @@ jest.mock('../../src/components/WeightLineChart', () => {
   };
 });
 // Has its own test; it reads preferences and weigh-ins through React Query.
+jest.mock('../../src/hooks/useMaintenanceRange', () => ({
+  useMaintenanceRange: () => undefined,
+}));
+jest.mock('../../src/components/MaintenanceRangeCard', () => () => null);
 jest.mock('../../src/components/WeightPlateauCard', () => ({
   __esModule: true,
   default: () => null,

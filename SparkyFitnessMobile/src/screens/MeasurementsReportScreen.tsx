@@ -18,6 +18,8 @@ import MeasurementTimelineCard from '../components/reports/MeasurementTimelineCa
 import WeightLineChart from '../components/WeightLineChart';
 import ExpenditureReportCard from '../components/reports/ExpenditureReportCard';
 import WeightPlateauCard from '../components/WeightPlateauCard';
+import MaintenanceRangeCard from '../components/MaintenanceRangeCard';
+import { useMaintenanceRange } from '../hooks/useMaintenanceRange';
 import { useWeightTrendOptions } from '../hooks/useWeightTrendOptions';
 import StepsBarChart from '../components/StepsBarChart';
 import StatusView from '../components/StatusView';
@@ -51,6 +53,8 @@ const MeasurementsReportScreen: React.FC<
   } = useReportCustomization();
   const { isConnected } = useServerConnection();
   const { preferences } = usePreferences({ enabled: isConnected });
+  // One weight card at a time: no plateau note while maintaining.
+  const maintenance = useMaintenanceRange({ enabled: isConnected });
   const { profile } = useProfile();
   const weightTrendOptions = useWeightTrendOptions();
   const { report, isLoading, isError } = useMeasurementsReport({
@@ -415,7 +419,12 @@ const MeasurementsReportScreen: React.FC<
           ) : null}
           {/* The plateau check reads its own last 90 days, not this period. */}
           {isSectionShown('measurements.weightChart') ? (
-            <WeightPlateauCard enabled={isConnected} />
+            <MaintenanceRangeCard place="reports" enabled={isConnected} />
+          ) : null}
+          {isSectionShown('measurements.weightChart') ? (
+            <WeightPlateauCard
+              enabled={isConnected && !maintenance?.maintaining}
+            />
           ) : null}
         </>
       ) : (
@@ -446,7 +455,12 @@ const MeasurementsReportScreen: React.FC<
             />
           ) : null}
           {isSectionShown('measurements.weightChart') ? (
-            <WeightPlateauCard enabled={isConnected} />
+            <MaintenanceRangeCard place="reports" enabled={isConnected} />
+          ) : null}
+          {isSectionShown('measurements.weightChart') ? (
+            <WeightPlateauCard
+              enabled={isConnected && !maintenance?.maintaining}
+            />
           ) : null}
           {isSectionShown('measurements.weight') && weightRows.length > 0 ? (
             <ReportSummaryCard

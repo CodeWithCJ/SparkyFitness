@@ -14,6 +14,7 @@ import {
 import { WeeklyGoalPlanDialog } from './WeeklyGoalPlanDialog';
 import { WeeklyGoalPlansSection } from './WeeklyGoalPlansSection';
 import { DietPhasesSection } from './DietPhasesSection';
+import { MaintenanceRangeCard } from './MaintenanceRangeCard';
 import { GoalPresetsSection } from './GoalPresetsSection';
 import { DailyGoals } from './DailyGoals';
 import { GoalWeight } from './GoalWeight';
@@ -156,6 +157,9 @@ export const GoalsContent = ({
 
       {/* Goal Weight */}
       <GoalWeight />
+
+      {/* Keeping weight off: the range to stay in while maintaining */}
+      <MaintenanceRangeCard place="goals" />
 
       {/* Body Fat Goal */}
       <GoalBodyFat />

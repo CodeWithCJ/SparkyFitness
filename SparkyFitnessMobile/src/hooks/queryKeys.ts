@@ -67,6 +67,8 @@ export const preferencesQueryKey = ['userPreferences'] as const;
 
 export const profileQueryKey = ['userProfile'] as const;
 export const goalWeightPlanQueryKey = ['goalWeightPlan'] as const;
+export const maintenanceRangeQueryKey = ['maintenanceRange'] as const;
+export const maintenanceReviewQueryKey = ['maintenanceReview'] as const;
 
 export const waterContainersQueryKey = ['waterContainers'] as const;
 

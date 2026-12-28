@@ -101,6 +101,28 @@ So a weekly plan and a diet phase work together: the plan picks the numbers you 
 
 ---
 
+## Keeping weight off
+
+Once your Goal Mode is maintenance (also through a diet phase), you can pick a **range to stay in**. It is offered at 3% either side of your weight trend, and you can change it. **No thanks** turns the question off.
+
+![The weight report with the heads-up card for a trend above the range](/screenshots/goals/cards/maintenance-range.png)
+
+You find the range on the **Goals** page, and on the web Reports → Measurements weight chart it is a light band. The mobile app shows the same card on the Dashboard and the Measurements report.
+
+| What you see               | When                                                                                                     |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Pick a range to stay in    | You are maintaining and have not picked or declined a range                                              |
+| A heads-up above the range | Your smoothed trend has been above it for 7 days, with at least 5 weigh-ins in the last 14               |
+| A note below the range     | The same, below it. It suggests telling your doctor if you were not trying to lose                       |
+| **See my last 4 weeks**    | On the heads-up above: average calories, days logged, steps and workout days, against the 4 weeks before |
+| **Change my range**        | Edits both ends                                                                                          |
+| **Not now**                | Hides the card for 30 days, sooner only if the trend moves another 1.5%                                  |
+| In your range for N months | On the first day of a month, after a full month inside                                                   |
+
+A single weigh-in never counts, and with too few weigh-ins nothing is said. The card stays quiet if your body fat readings show it steady or down, if you are under 18, during a pregnancy and for 12 months after one unless you save a range since. It never suggests losing weight to someone who is underweight, or towards a goal weight that would be. If you stopped a weight-loss medicine that you track, the heads-up adds that some gain is common after stopping. Your calorie target is never changed.
+
+---
+
 ## Goal weight
 
 The weight you are working towards. Enter it in your unit and press **Save goal weight**; **Clear** removes it. The Diary's [Weight](/features/diary/weight) card draws it as a dashed line and uses it for the projected date. On the website the goal weight, its target date and **Clear** have their own buttons. In the mobile app they are saved with the rest of your goals when you tap **Save** at the top of Settings → Goals: **Clear** empties the field and **Remove date** drops the date, and neither takes effect until you tap **Save**. The mobile Weight chart uses it for the dashed goal line and the projected goal date. To aim for a body composition instead, see [Body Fat Goal](#body-fat-goal).
