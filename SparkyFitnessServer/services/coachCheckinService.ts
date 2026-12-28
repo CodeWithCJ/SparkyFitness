@@ -54,11 +54,7 @@ import {
 } from './coachSignalService.js';
 import exerciseStatsService from './exerciseStatsService.js';
 import { getInsights } from './insightsService.js';
-import {
-  insightId,
-  insightSentence,
-  insightThingName,
-} from './insightText.js';
+import { insightId, insightSentence, insightThingName } from './insightText.js';
 import heartRateZoneService from './heartRateZoneService.js';
 import type { CoachCheckInNowResponse } from '@workspace/shared';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
@@ -304,17 +300,18 @@ async function newPattern(
   if (remaining !== undefined && remaining <= 0) return null;
   if (dispatch?.signal?.aborted) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
   const stop = new Promise<null>((resolve) => {
     if (remaining !== undefined)
       timer = setTimeout(() => resolve(null), remaining);
-    dispatch?.signal?.addEventListener('abort', () => resolve(null), {
-      once: true,
-    });
+    onAbort = () => resolve(null);
+    dispatch?.signal?.addEventListener('abort', onAbort, { once: true });
   });
   try {
     return await Promise.race([lookup, stop]);
   } finally {
     clearTimeout(timer);
+    if (onAbort) dispatch?.signal?.removeEventListener('abort', onAbort);
   }
 }
 
