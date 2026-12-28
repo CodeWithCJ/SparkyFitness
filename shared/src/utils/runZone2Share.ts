@@ -19,6 +19,36 @@ export interface RunZone2Share {
   upperBpm: number;
 }
 
+/** Zone 2 as the zones stored with a run drew it (the watch's own bounds). */
+export interface StoredZone2Bounds {
+  lowerBpm: number;
+  upperBpm: number;
+  /** Where zone 3 starts. */
+  aboveFloor: number;
+}
+
+/**
+ * Zone 2's bounds from a run's stored zones, so the share agrees with the
+ * zones chart drawn from them. Null when zone 2 or 3 has no lower bound.
+ */
+export function storedZone2Bounds(
+  rows: readonly {
+    zone: number;
+    lowerBpm: number | null;
+    upperBpm: number | null;
+  }[]
+): StoredZone2Bounds | null {
+  const two = rows.find((row) => row.zone === 2);
+  const three = rows.find((row) => row.zone === 3);
+  if (!two || !three) return null;
+  if (two.lowerBpm === null || three.lowerBpm === null) return null;
+  if (three.lowerBpm <= two.lowerBpm) return null;
+  return {
+    lowerBpm: two.lowerBpm,
+    upperBpm: two.upperBpm ?? three.lowerBpm - 1,
+    aboveFloor: three.lowerBpm,
+  };
+}
 // The same cap as computeTimeInZones: a longer gap is not one reading held.
 const MAX_GAP_MS = 60_000;
 // Below this much of the running time with a heart rate, a share would describe
@@ -30,22 +60,33 @@ const MIN_COVERAGE = 0.5;
  * The walking of a warm-up, recovery or cool-down is left out, so it cannot
  * make a hard run look easy. Null when a lap has no kind, when heart rate
  * covers less than half of the running, or when percentage or reserve zones rest on
- * the typical max heart rate, which says nothing about the person.
+ * the typical max heart rate, which says nothing about the person. A run's own
+ * stored zones, when it has them, take the place of the person's current zones,
+ * so the line and the zones chart never show two different Zone 2 ranges.
  */
 export function zone2ShareOfRun(
   laps: readonly TimedLap[],
   samples: readonly { timestamp: number; bpm: number }[],
-  resolved: ResolvedHeartRateZones
+  resolved: ResolvedHeartRateZones | null,
+  stored: StoredZone2Bounds | null = null
 ): RunZone2Share | null {
-  // Percent and reserve zones both rest on the maximum; custom ones do not.
-  if (
-    resolved.maxHrSource === 'fallback' &&
-    resolved.effectiveMethod !== 'custom'
-  ) {
-    return null;
+  let range: { lowerBpm: number; upperBpm: number } | null;
+  let aboveFloor: number | undefined;
+  if (stored) {
+    range = { lowerBpm: stored.lowerBpm, upperBpm: stored.upperBpm };
+    aboveFloor = stored.aboveFloor;
+  } else {
+    // Percent and reserve zones both rest on the maximum; custom ones do not.
+    if (
+      !resolved ||
+      (resolved.maxHrSource === 'fallback' &&
+        resolved.effectiveMethod !== 'custom')
+    ) {
+      return null;
+    }
+    range = heartRateZoneRange(resolved, 2);
+    aboveFloor = resolved.floors[2];
   }
-  const range = heartRateZoneRange(resolved, 2);
-  const aboveFloor = resolved.floors[2];
   if (!range || aboveFloor === undefined) return null;
 
   const windows: { start: number; end: number }[] = [];

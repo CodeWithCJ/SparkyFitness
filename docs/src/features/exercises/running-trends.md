@@ -31,7 +31,7 @@ Only runs count. Walks, rides, hikes and gym cardio are left out, and so are run
 
 Under **Heart Rate Zones** on the same runs, one line says how much of the running was in Zone 2, above it and below it. Walking laps are left out, so they cannot make a hard run look easy. **Pace by Heart Rate Zone** on the app's cardio statistics shows whether your Zone 2 pace improves from month to month.
 
-The line needs your own zones (a date of birth, a max heart rate or custom zones) and a heart rate for at least half of the running.
+The line needs a heart rate for at least half of the running, and zones. If the run was stored with its own zones, as Garmin runs are, the line uses those, so it always agrees with the zones chart above it. Otherwise it needs your own zones (a date of birth, a max heart rate or custom zones).
 
 ## If it does not work
 

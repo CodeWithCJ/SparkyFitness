@@ -12,6 +12,7 @@ import {
   classifyActivitySport,
   resolvedHeartRateZonesFromResponse,
   runningPartOfLaps,
+  storedZone2Bounds,
   zone2ShareOfRun,
   type ActivitySport,
   powerCurve,
@@ -361,17 +362,20 @@ const CardioSessionScreen: React.FC<CardioSessionScreenProps> = ({
     isUserHeartRateZonesLoading,
     userHeartRateZones,
   ]);
-  const zone2Share = React.useMemo(
-    () =>
-      isRun && userHeartRateZones
-        ? zone2ShareOfRun(
-            detail.laps,
-            detail.heartRate,
-            resolvedHeartRateZonesFromResponse(userHeartRateZones)
-          )
+  const zone2Share = React.useMemo(() => {
+    if (!isRun) return null;
+    // The run's own stored zones, as the chart draws them, come first.
+    const stored = storedZone2Bounds(detail.zones);
+    if (!stored && !userHeartRateZones) return null;
+    return zone2ShareOfRun(
+      detail.laps,
+      detail.heartRate,
+      userHeartRateZones
+        ? resolvedHeartRateZonesFromResponse(userHeartRateZones)
         : null,
-    [isRun, userHeartRateZones, detail.laps, detail.heartRate]
-  );
+      stored
+    );
+  }, [isRun, userHeartRateZones, detail.zones, detail.laps, detail.heartRate]);
 
   return (
     <View className="flex-1 bg-background">

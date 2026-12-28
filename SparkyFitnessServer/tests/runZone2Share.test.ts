@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { resolveHeartRateZones, zone2ShareOfRun } from '@workspace/shared';
+import {
+  resolveHeartRateZones,
+  storedZone2Bounds,
+  zone2ShareOfRun,
+} from '@workspace/shared';
 
 // Zones of a max heart rate of 200: zone 2 is 120 to 139 bpm.
 const zones = resolveHeartRateZones({
@@ -59,6 +63,39 @@ describe('zone2ShareOfRun', () => {
       abovePercent: 49,
       belowPercent: 0,
     });
+  });
+
+  it("uses the run's stored zones in place of the settings", () => {
+    const stored = storedZone2Bounds([
+      { zone: 1, lowerBpm: 100, upperBpm: 129 },
+      { zone: 2, lowerBpm: 130, upperBpm: 149 },
+      { zone: 3, lowerBpm: 150, upperBpm: 169 },
+    ]);
+    const run = [lap('active', 0, 10)];
+    const samples = [...beats(0, 5, 125), ...beats(5, 10, 145), end(10)];
+    // By the settings (120 to 139), 125 is in zone 2 and 145 is above it.
+    expect(zone2ShareOfRun(run, samples, zones)).toMatchObject({
+      inZonePercent: 50,
+      abovePercent: 50,
+    });
+    // By the stored zones (130 to 149), 125 is below and 145 is in zone 2.
+    expect(zone2ShareOfRun(run, samples, zones, stored)).toEqual({
+      inZonePercent: 50,
+      abovePercent: 0,
+      belowPercent: 50,
+      lowerBpm: 130,
+      upperBpm: 149,
+    });
+    // The stored zones need nothing from the person's own settings.
+    expect(zone2ShareOfRun(run, samples, null, stored)).not.toBeNull();
+    expect(zone2ShareOfRun(run, samples, null)).toBeNull();
+    // Zone 3 has to start above zone 2.
+    expect(
+      storedZone2Bounds([
+        { zone: 2, lowerBpm: 130, upperBpm: null },
+        { zone: 3, lowerBpm: null, upperBpm: null },
+      ])
+    ).toBeNull();
   });
 
   it('says nothing when it cannot tell', () => {
