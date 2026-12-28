@@ -7345,6 +7345,7 @@ CREATE TABLE public.user_preferences (
     garmin_push_water boolean DEFAULT false NOT NULL,
     chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
     measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
+    cycling_ftp_watts integer,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -7365,6 +7366,7 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_carb_display_basis_check CHECK ((carb_display_basis = ANY (ARRAY['total'::text, 'excluding_fiber'::text]))),
     CONSTRAINT user_preferences_chart_scale_mode_check CHECK ((chart_scale_mode = ANY (ARRAY['time'::text, 'point'::text]))),
     CONSTRAINT user_preferences_chat_write_mode_check CHECK ((chat_write_mode = ANY (ARRAY['always_allow'::text, 'ask_for_edit_delete'::text, 'always_ask'::text, 'read_only'::text]))),
+    CONSTRAINT user_preferences_cycling_ftp_watts_check CHECK (((cycling_ftp_watts IS NULL) OR ((cycling_ftp_watts >= 50) AND (cycling_ftp_watts <= 600)))),
     CONSTRAINT user_preferences_default_food_quantity_mode_check CHECK ((default_food_quantity_mode = ANY (ARRAY['current'::text, 'serving'::text, 'last_used'::text, 'blank'::text]))),
     CONSTRAINT user_preferences_default_food_serving_unit_check CHECK ((default_food_serving_unit = ANY (ARRAY['metric'::text, 'imperial'::text]))),
     CONSTRAINT user_preferences_default_temperature_unit_check CHECK ((default_temperature_unit = ANY (ARRAY['celsius'::text, 'fahrenheit'::text]))),
@@ -7655,6 +7657,13 @@ COMMENT ON COLUMN public.user_preferences.running_critical_power_watts IS 'Runne
 --
 
 COMMENT ON COLUMN public.user_preferences.measurement_source_priority IS 'Sources of body measurements and daily Active Calories, highest first. A lower source does not replace a higher one''s value for the day. Empty: the last write wins.';
+
+
+--
+-- Name: COLUMN user_preferences.cycling_ftp_watts; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.user_preferences.cycling_ftp_watts IS 'Rider''s own threshold power (FTP) in watts (50 to 600), the base of the seven cycling power zones. NULL = estimate from recent rides.';
 
 
 --
