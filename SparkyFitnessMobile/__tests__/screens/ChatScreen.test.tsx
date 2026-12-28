@@ -2717,7 +2717,33 @@ describe('ChatScreen coach thread without an AI provider', () => {
 
     expect(await screen.findByText('You slept less this week.')).toBeTruthy();
     expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
-    expect(mockCoaches.markRead).toHaveBeenCalledWith('c1');
+    expect(mockCoaches.markRead).toHaveBeenCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'coach-1',
+    });
+  });
+
+  it('leaves a message unread that a refetch brings in behind the open thread', async () => {
+    const screen = renderScreen('c1');
+    expect(await screen.findByText('You slept less this week.')).toBeTruthy();
+    expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
+
+    mockUseChatHistory.mockReturnValue({
+      data: [...history, { ...history[0], id: 'coach-2' }],
+      isLoading: false,
+    } as any);
+    screen.rerenderThread();
+    await act(async () => {});
+
+    expect(mockCoaches.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks nothing read when the thread has no messages', async () => {
+    mockUseChatHistory.mockReturnValue({ data: [], isLoading: false } as any);
+    const screen = renderScreen('c1');
+
+    expect(await screen.findByText(REPLY_HINT)).toBeTruthy();
+    expect(mockCoaches.markRead).not.toHaveBeenCalled();
   });
 
   it('offers a retry and leaves the thread unread when loading its messages failed', async () => {
@@ -2748,6 +2774,9 @@ describe('ChatScreen coach thread without an AI provider', () => {
 
     expect(await screen.findByTestId('composer-send')).toBeTruthy();
     expect(screen.queryByText(REPLY_HINT)).toBeNull();
-    expect(mockCoaches.markRead).toHaveBeenCalledWith('c1');
+    expect(mockCoaches.markRead).toHaveBeenCalledWith({
+      coachId: 'c1',
+      upToMessageId: 'coach-1',
+    });
   });
 });

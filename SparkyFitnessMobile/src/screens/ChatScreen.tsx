@@ -1718,9 +1718,21 @@ export default function ChatScreen({
     !!serverConfig &&
     conversationReady &&
     historyData !== undefined;
+  // Only up to the newest message the thread opened with: a later one is not on
+  // screen, even when a refetch brings it in.
+  const newestLoadedId = historyData?.at(-1)?.id;
+  const markedCoachId = useRef<string | null>(null);
   useEffect(() => {
-    if (coachId && threadShown) markCoachRead(coachId);
-  }, [coachId, threadShown, markCoachRead]);
+    if (!coachId || !threadShown) {
+      markedCoachId.current = null;
+      return;
+    }
+    if (markedCoachId.current === coachId) return;
+    markedCoachId.current = coachId;
+    if (newestLoadedId) {
+      markCoachRead({ coachId, upToMessageId: newestLoadedId });
+    }
+  }, [coachId, threadShown, newestLoadedId, markCoachRead]);
 
   useEffect(() => {
     if (!serviceConfigId) return;
