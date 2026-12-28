@@ -141,7 +141,12 @@ beforeEach(() => {
   mockPickers = {};
   jest
     .mocked(useRunProgram)
-    .mockReturnValue({ program: null, loaded: true } as never);
+    .mockReturnValue({
+      program: null,
+      loaded: true,
+      isError: false,
+      refetch: jest.fn(),
+    } as never);
 });
 
 describe('SeasonPlanScreen', () => {
@@ -231,7 +236,8 @@ describe('SeasonPlanScreen', () => {
     setup(planned);
     fireEvent.press(screen.getByTestId('season-edit'));
     fireEvent.press(screen.getByTestId('season-change-1'));
-    for (const day of [0, 2]) {
+    // Race day is a Sunday, which the race block keeps; one run day is too few.
+    for (const day of [2, 4]) {
       fireEvent.press(screen.getByTestId(`edit-run-day-${day}`));
     }
     expect(screen.getByTestId('season-refused')).toBeTruthy();
@@ -252,7 +258,7 @@ describe('SeasonPlanScreen', () => {
           {
             program_id: null,
             start_date: '2026-03-16',
-            run_days: [2, 3, 4],
+            run_days: [0, 3, 4],
             lifting_days: [5],
           },
         ],
@@ -283,6 +289,21 @@ describe('SeasonPlanScreen', () => {
     setup(null, true);
     fireEvent.press(screen.getByText('Retry'));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('offers to try again when the run program cannot be read', () => {
+    const refetchProgram = jest.fn();
+    jest.mocked(useRunProgram).mockReturnValue({
+      program: null,
+      loaded: false,
+      isError: true,
+      refetch: refetchProgram,
+    } as never);
+    withPlan(planned);
+    render(<SeasonPlanScreen {...({} as never)} />);
+    fireEvent.press(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalled();
+    expect(refetchProgram).toHaveBeenCalled();
   });
 });
 
