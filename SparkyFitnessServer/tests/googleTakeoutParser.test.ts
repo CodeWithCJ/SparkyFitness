@@ -214,6 +214,24 @@ describe('googleTakeoutParserService', () => {
     expect(valueOf('measurements')).toBe(73.1);
   });
 
+  it('reads the named average weight wherever its column is', () => {
+    const res = parseGoogleTakeoutFiles(
+      [
+        {
+          path: 'Takeout/Fit/Daily activity metrics/2026-12-27.csv',
+          content: [
+            'Start time,Max weight (kg),Average weight (kg),Step count',
+            '08:00:00.000Z,74.0,73.1,1200',
+          ].join('\n'),
+        },
+      ],
+      'UTC'
+    );
+
+    const weight = res.records.find((r) => r.category === 'measurements');
+    expect(weight?.payload.value).toBe(73.1);
+  });
+
   it('warns when the step column of a daily activity CSV is not recognized', () => {
     const content = [
       'Début,Fin,Calories (kcal),Nombre de pas,Poids moyen (kg)',
@@ -243,14 +261,18 @@ describe('googleTakeoutParserService', () => {
         { path: 'Takeout/a.csv', content: 'foo,bar\n1,2' },
         { path: 'Takeout/b.csv', content: 'foo,bar\n3,4' },
         { path: 'Takeout/c.csv', content: `${'x'.repeat(300)},y\n5,6` },
+        { path: 'Takeout/d.csv', content: '"p,q",r\n7,8' },
+        { path: 'Takeout/e.csv', content: 'p,"q,r"\n9,10' },
       ],
       'UTC'
     );
 
-    expect(res.filesIgnored).toBe(3);
+    expect(res.filesIgnored).toBe(5);
     expect(res.warnings).toEqual([
       'Skipped CSV with an unrecognized format: a.csv. Header row: foo,bar',
       `Skipped CSV with an unrecognized format: c.csv. Header row: ${'x'.repeat(200)}…`,
+      'Skipped CSV with an unrecognized format: d.csv. Header row: p,q,r',
+      'Skipped CSV with an unrecognized format: e.csv. Header row: p,q,r',
     ]);
   });
 });

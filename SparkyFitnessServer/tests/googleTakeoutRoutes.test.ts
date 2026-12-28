@@ -10,6 +10,10 @@ import googleTakeoutRoutes, {
   GOOGLE_TAKEOUT_RATE_LIMIT_MAX,
   googleTakeoutRateLimiter,
 } from '../routes/v2/googleTakeoutRoutes.js';
+import {
+  previewGoogleTakeout,
+  executeGoogleTakeoutImport,
+} from '../services/googleTakeoutIngestionService.js';
 
 vi.mock('../middleware/authMiddleware.js', () => ({
   authenticate: (req: Request, _res: Response, next: NextFunction) => {
@@ -44,10 +48,32 @@ describe('Google Takeout routes (/api/v2/google-takeout)', () => {
   const app = express();
   app.use(express.json());
   app.use('/api/v2/google-takeout', googleTakeoutRoutes);
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    res
+      .status(err.name === 'ValidationError' ? 400 : 500)
+      .json({ error: err.message });
+  });
   const files = [{ path: 'Takeout/Fit/2026-12-27.csv', content: 'a\n1' }];
 
   beforeEach(() => {
     googleTakeoutRateLimiter.reset();
+    vi.clearAllMocks();
+  });
+
+  it('rejects an invalid preview body', async () => {
+    const res = await request(app)
+      .post('/api/v2/google-takeout/preview')
+      .send({ files: [] });
+    expect(res.status).toBe(400);
+    expect(previewGoogleTakeout).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid import body', async () => {
+    const res = await request(app)
+      .post('/api/v2/google-takeout/import')
+      .send({ files, categories: [] });
+    expect(res.status).toBe(400);
+    expect(executeGoogleTakeoutImport).not.toHaveBeenCalled();
   });
 
   it('lets a 150-batch archive finish its preview and import in one window', async () => {

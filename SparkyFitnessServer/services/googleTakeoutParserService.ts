@@ -236,12 +236,16 @@ function googleSleepStageCode(val: number): number | null {
 // stay readable in most languages, but the step column has none, so its name
 // has to be known.
 const DAILY_STEP_HEADERS = ['Step count', 'Schrittzahl'];
-const DAILY_KNOWN_HEADERS = [
-  ...DAILY_STEP_HEADERS,
-  'Move Minutes count',
-  'Anzahl der Aktivitätsminuten',
+const DAILY_CALORIE_HEADERS = ['Calories (kcal)', 'Kalorien (kcal)'];
+const DAILY_WEIGHT_HEADERS = [
   'Average weight (kg)',
   'Durchschnittsgewicht (kg)',
+];
+const DAILY_KNOWN_HEADERS = [
+  ...DAILY_STEP_HEADERS,
+  ...DAILY_WEIGHT_HEADERS,
+  'Move Minutes count',
+  'Anzahl der Aktivitätsminuten',
 ];
 const MAX_HEADER_CHARS_IN_WARNING = 200;
 
@@ -253,11 +257,15 @@ function describeHeaders(headers: string[]): string {
 }
 
 function findDailyActivityColumns(headers: string[]) {
+  const named = (names: string[]) =>
+    headers.find((h) => names.includes(h.trim()));
+  const withUnit = (unit: string) =>
+    headers.find((h) => h.trim().endsWith(unit));
   return {
-    steps: headers.find((h) => DAILY_STEP_HEADERS.includes(h.trim())),
-    calories: headers.find((h) => h.trim().endsWith('(kcal)')),
+    steps: named(DAILY_STEP_HEADERS),
+    calories: named(DAILY_CALORIE_HEADERS) ?? withUnit('(kcal)'),
     // Average weight is exported before the maximum and minimum.
-    weight: headers.find((h) => h.trim().endsWith('(kg)')),
+    weight: named(DAILY_WEIGHT_HEADERS) ?? withUnit('(kg)'),
   };
 }
 
@@ -283,7 +291,7 @@ export function parseGoogleTakeoutFiles(
   // with the same one.
   const warnedCsvHeaders = new Set<string>();
   const warnOncePerHeaderRow = (headerNames: string[], message: string) => {
-    const key = headerNames.join(',');
+    const key = JSON.stringify(headerNames);
     if (warnedCsvHeaders.has(key)) return;
     warnedCsvHeaders.add(key);
     warnings.push(`${message} Header row: ${describeHeaders(headerNames)}`);
