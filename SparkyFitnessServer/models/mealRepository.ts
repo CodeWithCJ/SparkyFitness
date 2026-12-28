@@ -723,6 +723,7 @@ async function getMealPlanEntryById(planId: string, userId: string) {
         mp.quantity, 
         mp.unit,
         mp.plan_date, 
+        mp.is_template,
         mt.name AS meal_type, 
         mp.meal_type_id,
         m.name AS meal_name,

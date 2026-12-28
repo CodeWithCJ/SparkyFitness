@@ -953,10 +953,14 @@ async function logMealPlanEntryToDiary(
       plannerLine?.plan_date === diaryDay ? plannerLine : undefined;
     // The entry is written from the first read, so the second must agree,
     // including the line's own date (not the date it is logged to).
+    // A dated line that is gone by the second read was deleted meanwhile; a
+    // weekly template line is never in the planner and is logged unlinked.
+    const deleted = !plannerLine && mealPlanEntry.is_template === false;
     if (
-      plannerLine &&
-      (dayOf(plannerLine.plan_date) !== dayOf(mealPlanEntry.plan_date) ||
-        !sameLineSnapshot(mealPlanEntry, plannerLine))
+      deleted ||
+      (plannerLine &&
+        (dayOf(plannerLine.plan_date) !== dayOf(mealPlanEntry.plan_date) ||
+          !sameLineSnapshot(mealPlanEntry, plannerLine)))
     ) {
       throw new MealPlannerError(
         409,
