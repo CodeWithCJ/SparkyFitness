@@ -6,6 +6,7 @@ import type {
   AchievementsOverview,
   AchievementsSeenBody,
 } from '@workspace/shared';
+import { accountGeneration } from '../../offline/accountGeneration';
 import { cachedRead } from '../../offline/cachedRead';
 import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../offline/collections';
@@ -90,14 +91,17 @@ export const joinAchievementLeaderboard = (
 
 /** The saved copy must not bring the membership back while offline. */
 async function forgetSavedMembership(
-  serverConfigId: string | null
+  serverConfigId: string | null,
+  account: number
 ): Promise<void> {
+  // Another account on the same server shares the configuration.
+  const stale = () => account !== accountGeneration();
   try {
     if (!serverConfigId) return;
     const db = await getOfflineDb();
     const collection = CACHE_COLLECTIONS.achievements;
     const row = await getCacheRow(db, serverConfigId, collection, 'overview');
-    if (!row) return;
+    if (!row || stale()) return;
     await putCacheRows(db, serverConfigId, collection, [
       {
         key: 'overview',
@@ -114,6 +118,7 @@ async function forgetSavedMembership(
 
 export const leaveAchievementLeaderboard = async (): Promise<void> => {
   // Taken before the request: the account on screen can change while it runs.
+  const account = accountGeneration();
   const serverConfigId = await getActiveServerConfigId();
   await apiFetch<void>({
     endpoint: `${BASE}/leaderboard/membership`,
@@ -121,5 +126,5 @@ export const leaveAchievementLeaderboard = async (): Promise<void> => {
     serviceName: SERVICE,
     operation: 'leave leaderboard',
   });
-  await forgetSavedMembership(serverConfigId);
+  await forgetSavedMembership(serverConfigId, account);
 };

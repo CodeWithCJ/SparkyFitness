@@ -8,7 +8,15 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   addDays,
   daysInRange,
@@ -18,6 +26,7 @@ import {
 import { endPool, getClient, getSystemClient } from '../db/poolManager.js';
 import repository from '../models/achievementRepository.js';
 import * as achievements from '../services/achievementService.js';
+import goalService from '../services/goalService.js';
 import { updateFeatureChoices } from '../services/preferenceService.js';
 import { buildAttachment } from '../services/social/attachmentService.js';
 
@@ -499,6 +508,41 @@ describe.skipIf(!reachable)('achievements', () => {
     expect(await mark()).toBeNull();
   });
 
+  // The admin switch moves after a run has read the mark, before it saves.
+  it.each([
+    ['switched off again', [false]],
+    ['switched off and on again', [false, true]],
+    ['switched back on', [true]],
+  ])('keeps the rescore mark when %s during a run', async (name, moves) => {
+    const user = await newUser();
+    await workout(user, addDays(today, -5));
+    await score();
+    const turn = (on: boolean) =>
+      system('UPDATE global_settings SET enable_achievements = $1', [on]);
+    await turn(false);
+    // A run can also start while it is still off.
+    if (name !== 'switched back on') await turn(true);
+    const read = goalService.getUserGoalsForRange;
+    const spy = vi
+      .spyOn(goalService, 'getUserGoalsForRange')
+      .mockImplementationOnce(async (...args) => {
+        for (const on of moves) await turn(on);
+        return read(...args);
+      });
+    try {
+      await achievements.scorePerson(user, []);
+      expect(spy).toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      await turn(true);
+    }
+    const [profile] = await system<{ rescore_from: string | null }>(
+      'SELECT rescore_from FROM xp_profile WHERE user_id = $1',
+      [user]
+    );
+    expect(profile!.rescore_from).not.toBeNull();
+  });
+
   it('queues nothing while switched off and catches up once on again', async () => {
     const user = await newUser();
     await workout(user, addDays(today, -5));
@@ -793,6 +837,9 @@ describe.skipIf(!reachable)('achievements', () => {
     await updateFeatureChoices(off, { web: { achievements: false } });
     expect(await seen()).toContain(name);
     await updateFeatureChoices(off, { mobile: { achievements: false } });
+    expect(await seen()).not.toContain(name);
+    // Joining again while it is off everywhere stays off the board.
+    await achievements.joinLeaderboard(off, name);
     expect(await seen()).not.toContain(name);
     // Back to the default in one app.
     await updateFeatureChoices(off, { web: { achievements: null } });

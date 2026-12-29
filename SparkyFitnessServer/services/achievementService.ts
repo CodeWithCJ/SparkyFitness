@@ -737,8 +737,6 @@ export async function joinLeaderboard(
       'CHILD_ACCOUNT',
       'A child account cannot join the leaderboard.'
     );
-  // The feature may already be off on every app.
-  await achievementRepository.syncLeaderboardVisibility(userId);
 }
 
 export const leaveLeaderboard = (userId: string): Promise<void> =>

@@ -158,7 +158,8 @@ ALTER TABLE public.global_settings
     ADD COLUMN IF NOT EXISTS enable_achievements BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Turning it off marks where scoring has to resume; the days are scored once
--- it is on again.
+-- it is on again. Turning it back on renews the mark, so a run that read it
+-- while it was off cannot clear it.
 CREATE OR REPLACE FUNCTION public.mark_xp_rescore_on_disable() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -167,10 +168,11 @@ AS $$
 BEGIN
   -- Anything scored may change while it is off, so it all resumes from the
   -- start day. The time in the reason tells a scoring run that is under way
-  -- that it was switched off again after the run read it.
+  -- that the switch moved after the run read it.
   UPDATE public.xp_profile
      SET rescore_from = COALESCE(start_day, CURRENT_DATE - 1),
-         rescore_reason = 'off ' || extract(epoch FROM clock_timestamp())::text;
+         rescore_reason = CASE WHEN NEW.enable_achievements THEN 'on ' ELSE 'off ' END
+                          || extract(epoch FROM clock_timestamp())::text;
   RETURN NULL;
 END;
 $$;
@@ -178,7 +180,7 @@ DROP TRIGGER IF EXISTS mark_xp_rescore_on_disable ON public.global_settings;
 CREATE TRIGGER mark_xp_rescore_on_disable
     AFTER UPDATE ON public.global_settings
     FOR EACH ROW
-    WHEN (OLD.enable_achievements AND NOT NEW.enable_achievements)
+    WHEN (OLD.enable_achievements IS DISTINCT FROM NEW.enable_achievements)
     EXECUTE FUNCTION public.mark_xp_rescore_on_disable();
 
 -- Queues the days a statement changed, for tables with id, user_id and

@@ -1853,3 +1853,17 @@ AS $function$
      AND NOT public.social_is_child(m.user_id)
      AND NOT public.social_is_blocked(m.user_id);
 $function$;
+
+-- The one thing a member changes on their own board row: hidden while the
+-- feature is off on every app. The app role cannot write the table itself.
+CREATE OR REPLACE FUNCTION public.xp_set_leaderboard_hidden(p_hidden boolean)
+RETURNS void
+LANGUAGE sql VOLATILE SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+  UPDATE public.xp_leaderboard_members
+     SET hidden = p_hidden
+   WHERE user_id = authenticated_user_id()
+     AND current_user_id() = authenticated_user_id()
+     AND hidden <> p_hidden;
+$function$;

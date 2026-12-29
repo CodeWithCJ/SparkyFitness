@@ -12,7 +12,7 @@ import {
   isFeatureEnabledAnywhere,
   type FeatureChoices,
 } from '@workspace/shared';
-import { withClient } from '../db/clientScope.js';
+import { withClient, withTransaction } from '../db/clientScope.js';
 import { getSystemClient } from '../db/poolManager.js';
 import type { DatabaseClient } from '../db/clientScope.js';
 import { mainSleepOrderSql } from '../utils/mainSleepOrderSql.js';
@@ -853,19 +853,46 @@ async function markSeen(
 }
 
 /** Joins, or changes the name. False for a child account, which cannot join. */
+/**
+ * Whether the saved choices show Achievements anywhere. Locks the choices row,
+ * so a switch being saved at the same time cannot leave the older answer on
+ * the board.
+ */
+async function lockShownAnywhere(
+  client: DatabaseClient,
+  userId: string
+): Promise<boolean> {
+  const { rows } = await client.query<{
+    feature_choices: FeatureChoices | null;
+  }>(
+    'SELECT feature_choices FROM user_preferences WHERE user_id = $1 FOR UPDATE',
+    [userId]
+  );
+  return isFeatureEnabledAnywhere('achievements', {
+    choices: rows[0]?.feature_choices ?? {},
+    // Only the cycle feature reads this.
+    cycleEnabled: null,
+  });
+}
+
+/** Joins hidden when the feature is already off everywhere, in one step. */
 async function joinLeaderboard(
   userId: string,
   displayName: string
 ): Promise<boolean> {
-  return withSystem(async (client) => {
-    const { rowCount } = await client.query(
-      `INSERT INTO xp_leaderboard_members (user_id, display_name)
-       SELECT $1::uuid, $2 WHERE NOT public.social_is_child($1::uuid)
-       ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name`,
-      [userId, displayName]
-    );
-    return (rowCount ?? 0) > 0;
-  });
+  return withSystem((client) =>
+    transactionOn(client, async () => {
+      const shown = await lockShownAnywhere(client, userId);
+      const { rowCount } = await client.query(
+        `INSERT INTO xp_leaderboard_members (user_id, display_name, hidden)
+         SELECT $1::uuid, $2, $3 WHERE NOT public.social_is_child($1::uuid)
+         ON CONFLICT (user_id) DO UPDATE
+           SET display_name = EXCLUDED.display_name, hidden = EXCLUDED.hidden`,
+        [userId, displayName, !shown]
+      );
+      return (rowCount ?? 0) > 0;
+    })
+  );
 }
 
 async function leaveLeaderboard(userId: string): Promise<void> {
@@ -877,45 +904,20 @@ async function leaveLeaderboard(userId: string): Promise<void> {
 }
 
 /**
- * Off on every app takes the person off the board; the row stays. The choices
- * row is locked while the board is updated, so two quick switches cannot leave
- * the older answer behind.
+ * Off on every app takes the person off the board; the row stays. `write`
+ * saves the change to the choices, so both commit together or not at all.
  */
-async function syncLeaderboardVisibility(userId: string): Promise<void>;
 async function syncLeaderboardVisibility<T>(
   userId: string,
-  write: (client: PoolClient) => Promise<T>
-): Promise<T>;
-async function syncLeaderboardVisibility<T>(
-  userId: string,
-  write?: (client: PoolClient) => Promise<T>
-): Promise<T | undefined> {
-  return withSystem((client) =>
-    transactionOn(client, async () => {
-      await client.query(
-        'SELECT 1 FROM user_preferences WHERE user_id = $1 FOR UPDATE',
-        [userId]
-      );
-      // A change to the choices commits together with what it does to the
-      // leaderboard, or not at all.
-      const result = await write?.(client);
-      const { rows } = await client.query<{
-        feature_choices: FeatureChoices | null;
-      }>('SELECT feature_choices FROM user_preferences WHERE user_id = $1', [
-        userId,
-      ]);
-      const shown = isFeatureEnabledAnywhere('achievements', {
-        choices: rows[0]?.feature_choices ?? {},
-        // Only the cycle feature reads this.
-        cycleEnabled: null,
-      });
-      await client.query(
-        'UPDATE xp_leaderboard_members SET hidden = $2 WHERE user_id = $1 AND hidden <> $2',
-        [userId, !shown]
-      );
-      return result;
-    })
-  );
+  write: (client: DatabaseClient) => Promise<T>
+): Promise<T> {
+  return withTransaction(own(userId), async (client) => {
+    await lockShownAnywhere(client, userId);
+    const result = await write(client);
+    const shown = await lockShownAnywhere(client, userId);
+    await client.query('SELECT public.xp_set_leaderboard_hidden($1)', [!shown]);
+    return result;
+  });
 }
 
 /** Null when the person has not joined. */
