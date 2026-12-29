@@ -195,14 +195,15 @@ router.get('/leaderboard', async (req, res, next) => {
  * @swagger
  * /v2/achievements/leaderboard/membership:
  *   post:
- *     summary: Join the leaderboard under a display name, or change the name
+ *     summary: Join the leaderboard under your handle, or change it
  *     tags: [Achievements]
  *     responses:
  *       204: { description: Joined }
- *       400: { description: Invalid display name }
+ *       400: { description: Invalid or missing handle }
  *       403: { description: A child account cannot join }
+ *       409: { description: That handle is taken }
  *   delete:
- *     summary: Leave the leaderboard; your name is removed at once
+ *     summary: Leave the leaderboard; your handle is removed at once
  *     tags: [Achievements]
  *     responses:
  *       204: { description: Left }
@@ -211,10 +212,7 @@ router.post('/leaderboard/membership', async (req, res, next) => {
   try {
     const parsed = achievementLeaderboardJoinBodySchema.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
-    await achievementService.joinLeaderboard(
-      req.userId,
-      parsed.data.display_name
-    );
+    await achievementService.joinLeaderboard(req.userId, parsed.data.handle);
     res.status(204).end();
   } catch (error) {
     next(error);

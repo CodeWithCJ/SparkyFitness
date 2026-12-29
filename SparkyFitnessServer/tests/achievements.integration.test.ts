@@ -138,6 +138,8 @@ const badgesOf = async (userId: string): Promise<string[]> =>
     .map((b) => `${b.badge}:${b.tier}`)
     .sort();
 
+const handleFor = (id: string) => `u_${id.replace(/-/g, '').slice(0, 20)}`;
+
 describe.skipIf(!reachable)('achievements', () => {
   beforeAll(async () => {
     await system('UPDATE global_settings SET enable_achievements = TRUE');
@@ -584,7 +586,7 @@ describe.skipIf(!reachable)('achievements', () => {
       'INSERT INTO daily_health_metrics (user_id, entry_date, source_provider, total_steps) VALUES ($1, $2, $3, 5000)',
       [user, today, 'garmin']
     );
-    await achievements.joinLeaderboard(user, 'Gone');
+    await achievements.joinLeaderboard(user, handleFor(user));
     await score();
     await system('DELETE FROM public."user" WHERE id = $1', [user]);
     expect(await queued(user)).toEqual([today]);
@@ -625,10 +627,10 @@ describe.skipIf(!reachable)('achievements', () => {
     await workout(outsider!, today);
     await score();
     for (const [id, name] of [
-      [ann, 'Ann'],
-      [ben, 'Ben'],
-      [blocked, 'Blocked'],
-      [hidden, 'Hidden'],
+      [ann, 'ann_lb'],
+      [ben, 'ben_lb'],
+      [blocked, 'blocked_lb'],
+      [hidden, 'hidden_lb'],
     ] as const)
       await achievements.joinLeaderboard(id!, name);
     await system(
@@ -641,11 +643,9 @@ describe.skipIf(!reachable)('achievements', () => {
     );
 
     const mine = await achievements.getLeaderboard(ann!, 'month');
-    expect(
-      mine.rows.map((r) => [r.rank, r.display_name, r.xp, r.is_me])
-    ).toEqual([
-      [1, 'Ann', 40, true],
-      [2, 'Ben', 20, false],
+    expect(mine.rows.map((r) => [r.rank, r.handle, r.xp, r.is_me])).toEqual([
+      [1, 'ann_lb', 40, true],
+      [2, 'ben_lb', 20, false],
     ]);
     expect(JSON.stringify(mine)).not.toContain(ben);
     await expect(
@@ -675,6 +675,63 @@ describe.skipIf(!reachable)('achievements', () => {
     expect(await read(ann!, ann!)).toHaveLength(1);
   });
 
+  const joinSocial = (id: string, handle: string) =>
+    system(
+      `INSERT INTO social_profiles (user_id, handle, display_name)
+       VALUES ($1, $2, 'Someone')`,
+      [id, handle]
+    );
+  const boardHandle = async (id: string) =>
+    (
+      await system(
+        'SELECT handle FROM xp_leaderboard_members WHERE user_id = $1',
+        [id]
+      )
+    )[0]?.handle;
+
+  it('gives a handle one owner across Social and the leaderboard', async () => {
+    const [first, second] = [await newUser(), await newUser()];
+    const social = handleFor(first);
+    const typed = handleFor(second);
+    await joinSocial(first, social);
+    await expect(
+      achievements.joinLeaderboard(second, social)
+    ).rejects.toMatchObject({ status: 409, code: 'HANDLE_TAKEN' });
+    await achievements.joinLeaderboard(second, typed);
+    // Held on the board only, and still taken in Social.
+    await expect(
+      system('UPDATE social_profiles SET handle = $2 WHERE user_id = $1', [
+        first,
+        typed,
+      ])
+    ).rejects.toMatchObject({
+      code: '23505',
+      constraint: 'uq_social_profiles_handle',
+    });
+    await expect(
+      achievements.joinLeaderboard(first, typed)
+    ).resolves.toBeUndefined();
+    expect(await boardHandle(first)).toBe(social);
+  });
+
+  it('keeps the board handle in step with Social', async () => {
+    const user = await newUser();
+    await expect(
+      achievements.joinLeaderboard(user, undefined)
+    ).rejects.toMatchObject({ code: 'HANDLE_REQUIRED' });
+    await achievements.joinLeaderboard(user, handleFor(user));
+    const social = `s${handleFor(user)}`;
+    await joinSocial(user, social);
+    expect(await boardHandle(user)).toBe(social);
+    await system('UPDATE social_profiles SET handle = $2 WHERE user_id = $1', [
+      user,
+      `${social}_2`,
+    ]);
+    expect(await boardHandle(user)).toBe(`${social}_2`);
+    await system('DELETE FROM social_profiles WHERE user_id = $1', [user]);
+    expect(await boardHandle(user)).toBe(`${social}_2`);
+  });
+
   it('keeps a child account off the leaderboard', async () => {
     const [parent, child] = [await newUser(), await newUser()];
     const makeChild = async () => {
@@ -688,17 +745,17 @@ describe.skipIf(!reachable)('achievements', () => {
       );
     };
     // Already a member when the account becomes a child's: no longer listed.
-    await achievements.joinLeaderboard(child, 'Kid');
-    await achievements.joinLeaderboard(parent, 'Parent');
+    await achievements.joinLeaderboard(child, 'kid_lb');
+    await achievements.joinLeaderboard(parent, 'parent_lb');
     const names = async () =>
       (await achievements.getLeaderboard(parent, 'week')).rows.map(
-        (r) => r.display_name
+        (r) => r.handle
       );
-    expect(await names()).toContain('Kid');
+    expect(await names()).toContain('kid_lb');
     await makeChild();
-    expect(await names()).not.toContain('Kid');
+    expect(await names()).not.toContain('kid_lb');
     await expect(
-      achievements.joinLeaderboard(child, 'Kid')
+      achievements.joinLeaderboard(child, 'kid_lb')
     ).rejects.toMatchObject({ code: 'CHILD_ACCOUNT' });
   });
 
@@ -828,13 +885,11 @@ describe.skipIf(!reachable)('achievements', () => {
           WHERE NOT EXISTS (SELECT 1 FROM user_preferences WHERE user_id = $1)`,
         [id]
       );
-      await achievements.joinLeaderboard(id, `Name ${id.slice(0, 8)}`);
+      await achievements.joinLeaderboard(id, handleFor(id));
     }
     const seen = async () =>
-      (await achievements.getLeaderboard(on, 'week')).rows.map(
-        (r) => r.display_name
-      );
-    const name = `Name ${off.slice(0, 8)}`;
+      (await achievements.getLeaderboard(on, 'week')).rows.map((r) => r.handle);
+    const name = handleFor(off);
     await updateFeatureChoices(off, { web: { achievements: false } });
     expect(await seen()).toContain(name);
     await updateFeatureChoices(off, { mobile: { achievements: false } });

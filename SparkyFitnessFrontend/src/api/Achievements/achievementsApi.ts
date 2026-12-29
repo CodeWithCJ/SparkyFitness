@@ -38,12 +38,10 @@ export const markAchievementsSeen = (
     suppressErrorToast: true,
   });
 
-export const joinAchievementLeaderboard = (
-  displayName: string
-): Promise<void> =>
+export const joinAchievementLeaderboard = (handle?: string): Promise<void> =>
   apiCall('/v2/achievements/leaderboard/membership', {
     method: 'POST',
-    body: { display_name: displayName },
+    body: { handle },
     suppressErrorToast: true,
   });
 

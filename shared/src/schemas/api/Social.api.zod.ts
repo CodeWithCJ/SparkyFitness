@@ -330,6 +330,8 @@ export interface SocialStatus {
   report_contact: string;
   /** null: not joined yet. */
   profile: SocialOwnProfile | null;
+  /** The leaderboard handle of someone not in Social yet, to join with. */
+  reserved_handle?: string | null;
   is_child: boolean;
   unread_notifications: number;
   pending_requests: number;

@@ -113,7 +113,7 @@ const overview = (
     },
   ],
   badge_progress: { workouts: 12 },
-  leaderboard: { joined: false, display_name: null },
+  leaderboard: { joined: false, handle: null, social_handle: null },
   ...over,
 });
 
@@ -197,13 +197,13 @@ describe('Achievements in the app', () => {
     expect(screen.queryByText('Early Supporter')).toBeNull();
   });
 
-  it('asks for a name before joining, and reads no board until then', async () => {
+  it('asks for a handle before joining, and reads no board until then', async () => {
     renderScreen();
     fireEvent.press(await screen.findByText('Leaderboard'));
-    fireEvent.changeText(screen.getByLabelText('Name to show'), '  Alex ');
+    fireEvent.changeText(screen.getByLabelText('Handle'), ' Alex ');
     fireEvent.press(screen.getByText('Join'));
     await waitFor(() =>
-      expect(mocked.joinAchievementLeaderboard).toHaveBeenCalledWith('Alex')
+      expect(mocked.joinAchievementLeaderboard).toHaveBeenCalledWith('alex')
     );
     expect(mocked.fetchAchievementLeaderboard).not.toHaveBeenCalled();
   });

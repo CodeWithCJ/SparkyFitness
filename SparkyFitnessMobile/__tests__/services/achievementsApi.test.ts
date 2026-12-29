@@ -22,7 +22,9 @@ describe('leaveAchievementLeaderboard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.mocked(getCacheRow).mockResolvedValue({
-      payload: { leaderboard: { joined: true, display_name: 'A' } },
+      payload: {
+        leaderboard: { joined: true, handle: 'a_b', social_handle: null },
+      },
     } as unknown as Awaited<ReturnType<typeof getCacheRow>>);
   });
 

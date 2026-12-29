@@ -34,8 +34,8 @@
 | **Badges**       | Your badges with the progress to the next tier, from Bronze to Legend. Press one for details                                   |
 | **Events**       | Limited-time goals that give a badge and no XP. Reach the goal between the two dates to keep it                                |
 | **Levels**       | The ranks and how XP is earned                                                                                                 |
-| **Leaderboard**  | Press **Join** and choose a name to be ranked this week and this month. **Leave leaderboard** removes you                      |
+| **Leaderboard**  | Press **Join** to be ranked this week and this month. **Leave leaderboard** removes you                      |
 
-**Leaderboard privacy.** Only people who joined see it: your chosen name, level and XP, never your diary. A child account cannot join, and turning Achievements off on both the website and the app hides you until you turn it on again.
+**Leaderboard privacy.** Only people who joined see it: your handle, level and XP, never your diary. It is the same handle as in [Social](./social.md): if you use Social, joining takes it from there, and if you do not, the one you pick is kept for you when you join Social. Two people cannot have the same handle. A child account cannot join, and turning Achievements off on both the website and the app hides you until you turn it on again.
 
 **Undoing.** A badge earned in the last 48 hours goes away if you delete what earned it. Early Supporter stays, and so does an event badge once its event has closed.

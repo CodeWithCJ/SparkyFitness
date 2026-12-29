@@ -96,7 +96,7 @@ const overview = (
     },
   ],
   badge_progress: { workouts: 46 },
-  leaderboard: { joined: false, display_name: null },
+  leaderboard: { joined: false, handle: null, social_handle: null },
   ...over,
 });
 
@@ -189,14 +189,37 @@ describe('Achievements page', () => {
   it('asks before joining the leaderboard, and lists nobody until then', async () => {
     renderPage();
     await openTab('Leaderboard');
-    const name = await screen.findByLabelText('Name to show');
-    expect(name).toHaveValue('Alex');
+    const name = await screen.findByLabelText('Handle');
+    expect(name).toHaveValue('alex');
     expect(mocked.getAchievementLeaderboard).not.toHaveBeenCalled();
-    fireEvent.change(name, { target: { value: ' Lee ' } });
+    fireEvent.change(name, { target: { value: 'lee_runs' } });
     fireEvent.click(screen.getByRole('button', { name: 'Join' }));
     await waitFor(() =>
-      expect(mocked.joinAchievementLeaderboard.mock.calls[0]?.[0]).toBe('Lee')
+      expect(mocked.joinAchievementLeaderboard.mock.calls[0]?.[0]).toBe(
+        'lee_runs'
+      )
     );
+  });
+
+  it('joins with the Social handle without asking for one', async () => {
+    mocked.getAchievements.mockResolvedValue(
+      overview({
+        leaderboard: { joined: false, handle: null, social_handle: 'lee' },
+      })
+    );
+    renderPage();
+    await openTab('Leaderboard');
+    expect(
+      await screen.findByText('You will appear as @lee, your Social handle.')
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Handle')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await waitFor(() =>
+      expect(mocked.joinAchievementLeaderboard).toHaveBeenCalled()
+    );
+    expect(
+      mocked.joinAchievementLeaderboard.mock.calls[0]?.[0]
+    ).toBeUndefined();
   });
 
   it('says so when a child account may not join', async () => {
@@ -217,7 +240,9 @@ describe('Achievements page', () => {
 
   it('shows the board to a member, who can leave', async () => {
     mocked.getAchievements.mockResolvedValue(
-      overview({ leaderboard: { joined: true, display_name: 'Lee' } })
+      overview({
+        leaderboard: { joined: true, handle: 'lee', social_handle: null },
+      })
     );
     mocked.getAchievementLeaderboard.mockResolvedValue({
       period: 'week',
@@ -226,7 +251,7 @@ describe('Achievements page', () => {
       rows: [
         {
           rank: 1,
-          display_name: 'Lee',
+          handle: 'lee',
           level: 12,
           stars: 0,
           xp: 412,
@@ -236,7 +261,7 @@ describe('Achievements page', () => {
     });
     renderPage();
     await openTab('Leaderboard');
-    expect(await screen.findByText('Lee (you)')).toBeInTheDocument();
+    expect(await screen.findByText('@lee (you)')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Leave leaderboard' }));
     await waitFor(() =>
       expect(mocked.leaveAchievementLeaderboard).toHaveBeenCalled()

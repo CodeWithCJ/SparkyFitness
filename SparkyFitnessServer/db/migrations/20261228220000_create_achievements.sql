@@ -121,16 +121,79 @@ ALTER TABLE public.social_post_attachments
     ADD CONSTRAINT social_post_attachments_kind_check
     CHECK (kind IN ('food', 'meal', 'workout', 'day', 'award'));
 
--- The row is the consent to be ranked.
+-- An earlier shape of this unreleased table held a free-text name.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns
+              WHERE table_schema = 'public' AND table_name = 'xp_leaderboard_members'
+                AND column_name = 'display_name') THEN
+    DROP FUNCTION IF EXISTS public.xp_leaderboard(date, date);
+    DROP TABLE public.xp_leaderboard_members;
+  END IF;
+END $$;
+
+-- The row is the consent to be ranked. The handle is the person's Social
+-- handle, or the one they will join Social with.
 CREATE TABLE IF NOT EXISTS public.xp_leaderboard_members (
     user_id UUID NOT NULL PRIMARY KEY REFERENCES public."user"(id) ON DELETE CASCADE,
-    display_name VARCHAR(40) NOT NULL,
+    handle TEXT NOT NULL,
     -- Achievements is turned off on every app, so nobody stays ranked on a
     -- screen they cannot see.
     hidden BOOLEAN NOT NULL DEFAULT FALSE,
     joined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_xp_leaderboard_display_name CHECK (btrim(display_name) <> '')
+    CONSTRAINT chk_xp_leaderboard_handle CHECK (handle ~ '^[a-z0-9_]{3,30}$')
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_xp_leaderboard_handle
+    ON public.xp_leaderboard_members (handle);
+
+-- One owner per handle across Social and the leaderboard. Each table has its
+-- own unique index; this covers the other table, under a lock on the handle so
+-- two people cannot take it at once.
+CREATE OR REPLACE FUNCTION public.claim_person_handle()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('person_handle:' || NEW.handle, 0));
+  IF TG_TABLE_NAME = 'social_profiles' THEN
+    IF EXISTS (SELECT 1 FROM public.xp_leaderboard_members
+                WHERE handle = NEW.handle AND user_id <> NEW.user_id) THEN
+      RAISE unique_violation USING CONSTRAINT = 'uq_social_profiles_handle';
+    END IF;
+  ELSIF EXISTS (SELECT 1 FROM public.social_profiles
+                 WHERE handle = NEW.handle AND user_id <> NEW.user_id) THEN
+    RAISE unique_violation USING CONSTRAINT = 'uq_xp_leaderboard_handle';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS claim_handle_social ON public.social_profiles;
+CREATE TRIGGER claim_handle_social
+    BEFORE INSERT OR UPDATE OF handle ON public.social_profiles
+    FOR EACH ROW EXECUTE FUNCTION public.claim_person_handle();
+DROP TRIGGER IF EXISTS claim_handle_leaderboard ON public.xp_leaderboard_members;
+CREATE TRIGGER claim_handle_leaderboard
+    BEFORE INSERT OR UPDATE OF handle ON public.xp_leaderboard_members
+    FOR EACH ROW EXECUTE FUNCTION public.claim_person_handle();
+
+-- The board follows a Social handle, and keeps the last one if they leave Social.
+CREATE OR REPLACE FUNCTION public.follow_social_handle()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  UPDATE public.xp_leaderboard_members
+     SET handle = NEW.handle
+   WHERE user_id = NEW.user_id AND handle <> NEW.handle;
+  RETURN NULL;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS follow_social_handle ON public.social_profiles;
+CREATE TRIGGER follow_social_handle
+    AFTER INSERT OR UPDATE OF handle ON public.social_profiles
+    FOR EACH ROW EXECUTE FUNCTION public.follow_social_handle();
 
 -- Days to score again. Append-only: no unique key, so two diary writes never
 -- wait on each other here, and no foreign key, so a row added while an account

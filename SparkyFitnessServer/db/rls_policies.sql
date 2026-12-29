@@ -1833,11 +1833,11 @@ CREATE POLICY deny_all_policy ON public.xp_score_queue FOR ALL TO PUBLIC USING (
 -- The only way to see anyone else's XP: the people who joined, to someone who
 -- joined, acting as themselves. It returns names and points, never an id.
 CREATE OR REPLACE FUNCTION public.xp_leaderboard(p_from date, p_to date)
-RETURNS TABLE(display_name text, total_xp integer, period_xp integer, is_me boolean)
+RETURNS TABLE(handle text, total_xp integer, period_xp integer, is_me boolean)
 LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
-  SELECT m.display_name::text,
+  SELECT m.handle::text,
          COALESCE(p.total_xp, 0),
          COALESCE((SELECT SUM(d.xp + d.quest_xp) FROM public.xp_daily d
                     WHERE d.user_id = m.user_id AND d.day BETWEEN p_from AND p_to), 0)::integer,

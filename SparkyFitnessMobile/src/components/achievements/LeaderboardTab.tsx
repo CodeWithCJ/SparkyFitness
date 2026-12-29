@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Text, View } from 'react-native';
-import type {
-  AchievementLeaderboardPeriod,
-  AchievementsOverview,
+import {
+  SOCIAL_HANDLE_PATTERN,
+  type AchievementLeaderboardPeriod,
+  type AchievementsOverview,
 } from '@workspace/shared';
 import { useAchievementFormat } from '../../hooks/useAchievementFormat';
 import {
@@ -16,18 +17,20 @@ import SegmentedControl from '../SegmentedControl';
 import Button from '../ui/Button';
 import { LoadFailed } from './Section';
 
-const NAME_MAX = 40;
+const HANDLE_MAX = 30;
 
-const Join: React.FC = () => {
+const Join: React.FC<{ socialHandle: string | null }> = ({ socialHandle }) => {
   const { t } = useTranslation();
   const join = useJoinAchievementLeaderboard();
   const [typed, setTyped] = useState('');
-  const name = typed.trim();
-  const label = t('achievements.leaderboard.name', {
-    defaultValue: 'Name to show',
+  const handle = socialHandle ?? typed.trim().toLowerCase();
+  const valid = SOCIAL_HANDLE_PATTERN.test(handle);
+  const label = t('achievements.leaderboard.handle', {
+    defaultValue: 'Handle',
   });
   const submit = () => {
-    if (name && !join.isPending) join.mutate(name);
+    if (valid && !join.isPending)
+      join.mutate(socialHandle ? undefined : handle);
   };
   return (
     <View className="gap-3 rounded-xl bg-surface p-4 shadow-sm">
@@ -39,22 +42,40 @@ const Join: React.FC = () => {
       <Text className="text-sm text-text-secondary">
         {t('achievements.leaderboard.joinHelp', {
           defaultValue:
-            'People on this server who joined see the name you choose, your level, and your XP this week and this month. They never see your diary or what gave you the XP. You can leave at any time.',
+            'People on this server who joined see your handle, your level, and your XP this week and this month. They never see your diary or what gave you the XP. You use the same handle in Social, so they can find your Social profile there, as your privacy settings allow. You can leave at any time.',
         })}
       </Text>
-      <Text className="text-sm font-semibold text-text-secondary">{label}</Text>
-      <FormInput
-        value={typed}
-        onChangeText={setTyped}
-        maxLength={NAME_MAX}
-        accessibilityLabel={label}
-        placeholder={t('achievements.leaderboard.namePlaceholder', {
-          defaultValue: 'For example, your first name',
-        })}
-        returnKeyType="done"
-        onSubmitEditing={submit}
-      />
-      <Button onPress={submit} disabled={!name} loading={join.isPending}>
+      {socialHandle ? (
+        <Text className="text-sm text-text-primary">
+          {t('achievements.leaderboard.yourHandle', {
+            defaultValue: 'You will appear as @{{handle}}, your Social handle.',
+            handle: socialHandle,
+          })}
+        </Text>
+      ) : (
+        <>
+          <Text className="text-sm font-semibold text-text-secondary">
+            {label}
+          </Text>
+          <FormInput
+            value={typed}
+            onChangeText={setTyped}
+            maxLength={HANDLE_MAX}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel={label}
+            returnKeyType="done"
+            onSubmitEditing={submit}
+          />
+          <Text className="text-sm text-text-secondary">
+            {t('achievements.leaderboard.handleRules', {
+              defaultValue:
+                '3 to 30 characters: letters a to z, numbers and _.',
+            })}
+          </Text>
+        </>
+      )}
+      <Button onPress={submit} disabled={!valid} loading={join.isPending}>
         {t('achievements.leaderboard.join', { defaultValue: 'Join' })}
       </Button>
     </View>
@@ -95,7 +116,7 @@ const Board: React.FC = () => {
         <View className="overflow-hidden rounded-xl bg-surface shadow-sm">
           {data.rows.map((row, i) => (
             <View
-              key={`${row.display_name}-${i}`}
+              key={row.handle}
               accessible
               className={`flex-row items-center gap-3 px-4 py-3 ${
                 i > 0 ? 'border-t border-border-subtle' : ''
@@ -109,9 +130,9 @@ const Board: React.FC = () => {
                   {row.is_me
                     ? t('achievements.leaderboard.you', {
                         defaultValue: '{{name}} (you)',
-                        name: row.display_name,
+                        name: `@${row.handle}`,
                       })
-                    : row.display_name}
+                    : `@${row.handle}`}
                 </Text>
                 <Text className="text-sm text-text-secondary">
                   {t('achievements.level', {
@@ -133,7 +154,7 @@ const Board: React.FC = () => {
       <Text className="text-sm text-text-secondary">
         {t('achievements.leaderboard.privacy', {
           defaultValue:
-            'Only people on this server who chose to join are listed. Others see your name, level and XP, never your diary.',
+            'Only people on this server who chose to join are listed. Others see your handle, level and XP, never your diary.',
         })}
       </Text>
       <Button
@@ -151,6 +172,11 @@ const Board: React.FC = () => {
 
 const LeaderboardTab: React.FC<{ overview: AchievementsOverview }> = ({
   overview,
-}) => (overview.leaderboard.joined ? <Board /> : <Join />);
+}) =>
+  overview.leaderboard.joined ? (
+    <Board />
+  ) : (
+    <Join socialHandle={overview.leaderboard.social_handle} />
+  );
 
 export default LeaderboardTab;

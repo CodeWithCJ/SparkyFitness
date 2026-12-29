@@ -135,17 +135,27 @@ const refresh = (queryClient: QueryClient) =>
 
 function useLeaderboardError() {
   const { t } = useTranslation();
+  const text = (body: string) => {
+    if (body.includes('CHILD_ACCOUNT'))
+      return t('achievements.leaderboard.childAccount', {
+        defaultValue: 'A child account cannot join the leaderboard.',
+      });
+    if (body.includes('HANDLE_TAKEN'))
+      return t('achievements.leaderboard.handleTaken', {
+        defaultValue: 'That handle is taken. Choose another.',
+      });
+    if (body.includes('HANDLE_NOT_ALLOWED'))
+      return t('achievements.leaderboard.handleNotAllowed', {
+        defaultValue: 'This server does not allow that handle. Choose another.',
+      });
+    return t('achievements.leaderboard.saveFailed', {
+      defaultValue: 'Could not save this. Try again.',
+    });
+  };
   return (error: unknown) =>
     Toast.show({
       type: 'error',
-      text1:
-        error instanceof ApiError && error.body?.includes('CHILD_ACCOUNT')
-          ? t('achievements.leaderboard.childAccount', {
-              defaultValue: 'A child account cannot join the leaderboard.',
-            })
-          : t('achievements.leaderboard.saveFailed', {
-              defaultValue: 'Could not save this. Try again.',
-            }),
+      text1: text(error instanceof ApiError ? (error.body ?? '') : ''),
     });
 }
 
@@ -153,8 +163,8 @@ export function useJoinAchievementLeaderboard() {
   const queryClient = useQueryClient();
   const onError = useLeaderboardError();
   return useMutation({
-    mutationFn: (name: string) =>
-      achievementsApi.joinAchievementLeaderboard(name),
+    mutationFn: (handle: string | undefined) =>
+      achievementsApi.joinAchievementLeaderboard(handle),
     onSuccess: () => refresh(queryClient),
     onError,
   });
@@ -175,7 +185,7 @@ export function useLeaveAchievementLeaderboard() {
         (old) =>
           old && {
             ...old,
-            leaderboard: { joined: false, display_name: null },
+            leaderboard: { ...old.leaderboard, joined: false, handle: null },
           }
       );
       queryClient.removeQueries({

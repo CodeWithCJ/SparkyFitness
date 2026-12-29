@@ -60,6 +60,8 @@ import measurementRepository from '../models/measurementRepository.js';
 import { withClient } from '../db/clientScope.js';
 import { toChallengeEntry } from './challengeService.js';
 import goalService from './goalService.js';
+import { assertAllowedText } from './social/common.js';
+import { SocialError } from './social/socialError.js';
 import { loadUserTimezoneWithClient } from '../utils/timezoneLoader.js';
 import { isShuttingDown } from '../utils/shutdownHooks.js';
 import { log } from '../config/logging.js';
@@ -655,8 +657,9 @@ export async function getOverview(
     badges: o.badges,
     badge_progress: o.profile?.badge_progress ?? {},
     leaderboard: {
-      joined: o.displayName !== null,
-      display_name: o.displayName,
+      joined: o.handle !== null,
+      handle: o.handle,
+      social_handle: o.socialHandle,
     },
   };
 }
@@ -729,14 +732,31 @@ export async function markSeen(
 
 export async function joinLeaderboard(
   userId: string,
-  displayName: string
+  handle: string | undefined
 ): Promise<void> {
-  if (!(await achievementRepository.joinLeaderboard(userId, displayName)))
+  if (handle) await assertAllowedHandle(handle);
+  const result = await achievementRepository.joinLeaderboard(userId, handle);
+  if (result === 'child')
     throw new AchievementError(
       403,
       'CHILD_ACCOUNT',
       'A child account cannot join the leaderboard.'
     );
+  if (result === 'handle_required')
+    throw new AchievementError(400, 'HANDLE_REQUIRED', 'Choose a handle.');
+  if (result === 'taken')
+    throw new AchievementError(409, 'HANDLE_TAKEN', 'That handle is taken.');
+}
+
+/** The same word list Social applies to a handle. */
+async function assertAllowedHandle(handle: string): Promise<void> {
+  try {
+    await assertAllowedText(handle.replace(/_/g, ' '));
+  } catch (error) {
+    if (error instanceof SocialError)
+      throw new AchievementError(400, 'HANDLE_NOT_ALLOWED', error.message);
+    throw error;
+  }
 }
 
 export const leaveLeaderboard = (userId: string): Promise<void> =>
@@ -770,7 +790,7 @@ export async function getLeaderboard(
       const { level, stars } = achievementLevelForXp(row.total_xp);
       return {
         rank,
-        display_name: row.display_name,
+        handle: row.handle,
         level,
         stars,
         xp: row.period_xp,

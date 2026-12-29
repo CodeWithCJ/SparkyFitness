@@ -16,6 +16,7 @@ import { withClient, withTransaction } from '../db/clientScope.js';
 import { getSystemClient } from '../db/poolManager.js';
 import type { DatabaseClient } from '../db/clientScope.js';
 import { mainSleepOrderSql } from '../utils/mainSleepOrderSql.js';
+import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 
 /**
  * Achievements storage. The person's diary and their own results are read as
@@ -92,7 +93,7 @@ export interface QueuedPerson {
 }
 
 export interface LeaderboardRow {
-  display_name: string;
+  handle: string;
   total_xp: number;
   period_xp: number;
   is_me: boolean;
@@ -780,7 +781,8 @@ export interface OverviewRows {
   /** Active days of this week. */
   activeOn: string[];
   badges: AwardedBadge[];
-  displayName: string | null;
+  handle: string | null;
+  socialHandle: string | null;
 }
 
 async function getOverview(
@@ -810,8 +812,12 @@ async function getOverview(
       [userId, weekStart, today]
     );
     const badges = await getBadges(client, userId);
-    const member = await client.query<{ display_name: string }>(
-      'SELECT display_name FROM xp_leaderboard_members WHERE user_id = $1',
+    const member = await client.query<{ handle: string }>(
+      'SELECT handle FROM xp_leaderboard_members WHERE user_id = $1',
+      [userId]
+    );
+    const social = await client.query<{ handle: string }>(
+      'SELECT handle FROM public.social_profiles WHERE user_id = $1',
       [userId]
     );
     return {
@@ -820,7 +826,8 @@ async function getOverview(
       weeks: weeks.rows,
       activeOn: active.rows.map((r) => r.day),
       badges,
-      displayName: member.rows[0]?.display_name ?? null,
+      handle: member.rows[0]?.handle ?? null,
+      socialHandle: social.rows[0]?.handle ?? null,
     };
   });
 }
@@ -852,7 +859,6 @@ async function markSeen(
   );
 }
 
-/** Joins, or changes the name. False for a child account, which cannot join. */
 /**
  * Whether the saved choices show Achievements anywhere. Locks the choices row,
  * so a switch being saved at the same time cannot leave the older answer on
@@ -875,24 +881,40 @@ async function lockShownAnywhere(
   });
 }
 
-/** Joins hidden when the feature is already off everywhere, in one step. */
+export type JoinResult = 'joined' | 'child' | 'handle_required' | 'taken';
+
+/**
+ * Joins, or changes the handle. A Social handle is used over the one sent.
+ * Joins hidden when the feature is already off everywhere, in one step.
+ */
 async function joinLeaderboard(
   userId: string,
-  displayName: string
-): Promise<boolean> {
-  return withSystem((client) =>
-    transactionOn(client, async () => {
-      const shown = await lockShownAnywhere(client, userId);
-      const { rowCount } = await client.query(
-        `INSERT INTO xp_leaderboard_members (user_id, display_name, hidden)
-         SELECT $1::uuid, $2, $3 WHERE NOT public.social_is_child($1::uuid)
-         ON CONFLICT (user_id) DO UPDATE
-           SET display_name = EXCLUDED.display_name, hidden = EXCLUDED.hidden`,
-        [userId, displayName, !shown]
-      );
-      return (rowCount ?? 0) > 0;
-    })
-  );
+  typed: string | undefined
+): Promise<JoinResult> {
+  try {
+    return await withSystem((client) =>
+      transactionOn(client, async (): Promise<JoinResult> => {
+        const shown = await lockShownAnywhere(client, userId);
+        const social = await client.query<{ handle: string }>(
+          'SELECT handle FROM public.social_profiles WHERE user_id = $1 FOR SHARE',
+          [userId]
+        );
+        const handle = social.rows[0]?.handle ?? typed;
+        if (!handle) return 'handle_required';
+        const { rowCount } = await client.query(
+          `INSERT INTO xp_leaderboard_members (user_id, handle, hidden)
+           SELECT $1::uuid, $2, $3 WHERE NOT public.social_is_child($1::uuid)
+           ON CONFLICT (user_id) DO UPDATE
+             SET handle = EXCLUDED.handle, hidden = EXCLUDED.hidden`,
+          [userId, handle, !shown]
+        );
+        return (rowCount ?? 0) > 0 ? 'joined' : 'child';
+      })
+    );
+  } catch (error) {
+    if (isUniqueViolationOn(error, 'uq_xp_leaderboard_handle')) return 'taken';
+    throw error;
+  }
 }
 
 async function leaveLeaderboard(userId: string): Promise<void> {
@@ -933,9 +955,9 @@ async function getLeaderboard(
     );
     if (!member.rows.length) return null;
     const { rows } = await client.query<LeaderboardRow>(
-      `SELECT display_name, total_xp, period_xp, is_me
+      `SELECT handle, total_xp, period_xp, is_me
          FROM public.xp_leaderboard($1, $2)
-        ORDER BY period_xp DESC, lower(display_name), total_xp DESC`,
+        ORDER BY period_xp DESC, handle, total_xp DESC`,
       [from, to]
     );
     return rows;

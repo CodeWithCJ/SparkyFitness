@@ -32,11 +32,15 @@ import type { RootStackScreenProps } from '../types/navigation';
 type Props = RootStackScreenProps<'Social'>;
 
 /** The first visit: nobody can be found until they pick a name and join. */
-const JoinForm: React.FC<{ reportContact: string }> = ({ reportContact }) => {
+const JoinForm: React.FC<{
+  reportContact: string;
+  /** The one already used on the Achievements leaderboard. */
+  defaultHandle: string;
+}> = ({ reportContact, defaultHandle }) => {
   const { t } = useTranslation();
   const [muted] = useCSSVariable(['--color-text-muted']) as [string];
   const [name, setName] = useState('');
-  const [handle, setHandle] = useState('');
+  const [handle, setHandle] = useState(defaultHandle);
   const [accepted, setAccepted] = useState(false);
   const join = useSocialMutation(socialApi.joinSocial);
   const inputClass =
@@ -235,7 +239,12 @@ const SocialScreen: React.FC<Props> = ({ navigation }) => {
       />
     );
   } else if (!profile) {
-    body = <JoinForm reportContact={status?.report_contact ?? ''} />;
+    body = (
+      <JoinForm
+        reportContact={status?.report_contact ?? ''}
+        defaultHandle={status?.reserved_handle ?? ''}
+      />
+    );
   } else {
     body = (
       <FlatList

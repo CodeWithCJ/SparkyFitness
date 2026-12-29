@@ -3,14 +3,14 @@ import { z } from 'zod';
 /** `public.xp_leaderboard_members` (see the Achievements migration). */
 export const xpLeaderboardMembersSchema = z.object({
   user_id: z.string(),
-  display_name: z.string(),
+  handle: z.string(),
   hidden: z.boolean(),
   joined_at: z.coerce.date(),
 });
 
 export const xpLeaderboardMembersInitializerSchema = z.object({
   user_id: z.string(),
-  display_name: z.string(),
+  handle: z.string(),
   hidden: z.boolean().optional(),
   joined_at: z.coerce.date().optional(),
 });

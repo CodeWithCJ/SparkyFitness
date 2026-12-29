@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  SOCIAL_HANDLE_PATTERN,
   type AchievementLeaderboardPeriod,
   type AchievementsOverview,
 } from '@workspace/shared';
@@ -19,18 +20,27 @@ import { cn } from '@/lib/utils';
 import { LoadFailed } from './LoadFailed';
 import { useAchievementFormat } from './useAchievementFormat';
 
-const NAME_MAX = 40;
+const HANDLE_MAX = 30;
 
-const Join = () => {
+const toHandle = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, HANDLE_MAX);
+
+const Join = ({ socialHandle }: { socialHandle: string | null }) => {
   const { t } = useTranslation();
   const { user } = useAuth();
   const join = useJoinAchievementLeaderboard();
-  const [name, setName] = useState(
-    () => user?.fullName?.trim().split(/\s+/)[0]?.slice(0, NAME_MAX) ?? ''
+  const [typed, setTyped] = useState(() =>
+    toHandle(user?.fullName?.trim().split(/\s+/)[0] ?? '')
   );
+  const handle = socialHandle ?? typed;
+  const valid = SOCIAL_HANDLE_PATTERN.test(handle);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (name.trim()) join.mutate(name.trim());
+    if (valid) join.mutate(socialHandle ? undefined : handle);
   };
   return (
     <Card>
@@ -42,23 +52,41 @@ const Join = () => {
           <p className="text-sm text-muted-foreground">
             {t(
               'achievements.leaderboard.joinHelp',
-              'People on this server who joined see the name you choose, your level, and your XP this week and this month. They never see your diary or what gave you the XP. You can leave at any time.'
+              'People on this server who joined see your handle, your level, and your XP this week and this month. They never see your diary or what gave you the XP. You use the same handle in Social, so they can find your Social profile there, as your privacy settings allow. You can leave at any time.'
             )}
           </p>
         </div>
         <form onSubmit={submit} className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="leaderboard-name">
-              {t('achievements.leaderboard.name', 'Name to show')}
-            </Label>
-            <Input
-              id="leaderboard-name"
-              value={name}
-              maxLength={NAME_MAX}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <Button type="submit" disabled={!name.trim() || join.isPending}>
+          {socialHandle ? (
+            <p className="text-sm">
+              {t(
+                'achievements.leaderboard.yourHandle',
+                'You will appear as @{{handle}}, your Social handle.',
+                { handle: socialHandle }
+              )}
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="leaderboard-handle">
+                {t('achievements.leaderboard.handle', 'Handle')}
+              </Label>
+              <Input
+                id="leaderboard-handle"
+                value={typed}
+                maxLength={HANDLE_MAX}
+                autoCapitalize="none"
+                autoCorrect="off"
+                onChange={(event) => setTyped(event.target.value.toLowerCase())}
+              />
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'achievements.leaderboard.handleRules',
+                  '3 to 30 characters: letters a to z, numbers and _.'
+                )}
+              </p>
+            </div>
+          )}
+          <Button type="submit" disabled={!valid || join.isPending}>
             {t('achievements.leaderboard.join', 'Join')}
           </Button>
         </form>
@@ -100,9 +128,9 @@ const Board = () => {
         <Card>
           <CardContent className="p-0">
             <ol className="divide-y">
-              {data.rows.map((row, i) => (
+              {data.rows.map((row) => (
                 <li
-                  key={`${row.display_name}-${i}`}
+                  key={row.handle}
                   className={cn(
                     'grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-4 py-3',
                     row.is_me && 'bg-primary/10'
@@ -115,9 +143,9 @@ const Board = () => {
                     <p className="truncate font-medium">
                       {row.is_me
                         ? t('achievements.leaderboard.you', '{{name}} (you)', {
-                            name: row.display_name,
+                            name: `@${row.handle}`,
                           })
-                        : row.display_name}
+                        : `@${row.handle}`}
                     </p>
                     <p className="text-sm text-muted-foreground">
                       {t('achievements.level', 'Level {{level}}', {
@@ -139,7 +167,7 @@ const Board = () => {
       <p className="text-sm text-muted-foreground">
         {t(
           'achievements.leaderboard.privacy',
-          'Only people on this server who chose to join are listed. Others see your name, level and XP, never your diary.'
+          'Only people on this server who chose to join are listed. Others see your handle, level and XP, never your diary.'
         )}
       </p>
       <Button
@@ -157,4 +185,9 @@ export const LeaderboardTab = ({
   overview,
 }: {
   overview: AchievementsOverview;
-}) => (overview.leaderboard.joined ? <Board /> : <Join />);
+}) =>
+  overview.leaderboard.joined ? (
+    <Board />
+  ) : (
+    <Join socialHandle={overview.leaderboard.social_handle} />
+  );

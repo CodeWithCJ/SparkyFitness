@@ -62,9 +62,7 @@ describe('achievement routes', () => {
     for (const call of [
       request(app).get('/a'),
       request(app).get('/a/leaderboard'),
-      request(app)
-        .post('/a/leaderboard/membership')
-        .send({ display_name: 'x' }),
+      request(app).post('/a/leaderboard/membership').send({ handle: 'xavier' }),
     ])
       expect((await call).status).toBe(403);
     expect(svc.joinLeaderboard).not.toHaveBeenCalled();
@@ -80,13 +78,11 @@ describe('achievement routes', () => {
     expect((await request(app).get('/a/leaderboard?period=all')).status).toBe(
       400
     );
-    expect(
-      (
-        await request(app)
-          .post('/a/leaderboard/membership')
-          .send({ display_name: '  ' })
-      ).status
-    ).toBe(400);
+    for (const handle of ['  ', 'cj', 'has space', 'é_name'])
+      expect(
+        (await request(app).post('/a/leaderboard/membership').send({ handle }))
+          .status
+      ).toBe(400);
     expect(
       (
         await request(app)
@@ -119,10 +115,10 @@ describe('achievement routes', () => {
       (
         await request(app)
           .post('/a/leaderboard/membership')
-          .send({ display_name: ' Sam ' })
+          .send({ handle: ' Sam ' })
       ).status
     ).toBe(204);
-    expect(svc.joinLeaderboard).toHaveBeenCalledWith('owner', 'Sam');
+    expect(svc.joinLeaderboard).toHaveBeenCalledWith('owner', 'sam');
     expect(
       (await request(app).delete('/a/leaderboard/membership')).status
     ).toBe(204);

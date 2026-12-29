@@ -107,19 +107,34 @@ export const useMarkAchievementsSeen = () => {
 const refresh = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: achievementKeys.scored() });
 
+const leaderboardErrorText = (code: string | undefined) => {
+  if (code === 'CHILD_ACCOUNT')
+    return i18n.t(
+      'achievements.leaderboard.childAccount',
+      'A child account cannot join the leaderboard.'
+    );
+  if (code === 'HANDLE_TAKEN')
+    return i18n.t(
+      'achievements.leaderboard.handleTaken',
+      'That handle is taken. Choose another.'
+    );
+  if (code === 'HANDLE_NOT_ALLOWED')
+    return i18n.t(
+      'achievements.leaderboard.handleNotAllowed',
+      'This server does not allow that handle. Choose another.'
+    );
+  return i18n.t(
+    'achievements.leaderboard.saveFailed',
+    'Could not save this. Try again.'
+  );
+};
+
 const toastLeaderboardError = (error: unknown) =>
   toast({
     title: i18n.t('common.error', 'Error'),
-    description:
-      error instanceof HttpApiError && error.code === 'CHILD_ACCOUNT'
-        ? i18n.t(
-            'achievements.leaderboard.childAccount',
-            'A child account cannot join the leaderboard.'
-          )
-        : i18n.t(
-            'achievements.leaderboard.saveFailed',
-            'Could not save this. Try again.'
-          ),
+    description: leaderboardErrorText(
+      error instanceof HttpApiError ? error.code : undefined
+    ),
     variant: 'destructive',
   });
 
@@ -147,7 +162,7 @@ export const useLeaveAchievementLeaderboard = () => {
         (old) =>
           old && {
             ...old,
-            leaderboard: { joined: false, display_name: null },
+            leaderboard: { ...old.leaderboard, joined: false, handle: null },
           }
       );
       queryClient.removeQueries({ queryKey: achievementKeys.leaderboards() });

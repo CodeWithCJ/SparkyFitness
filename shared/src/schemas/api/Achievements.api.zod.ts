@@ -14,7 +14,7 @@ import { ACHIEVEMENT_DAY_RULES } from '../../achievements/scoreDay.ts';
 import { ACHIEVEMENT_PERSONAL_QUESTS } from '../../achievements/week.ts';
 import { ACHIEVEMENT_MARK_KINDS } from '../../achievements/workouts.ts';
 import { isDayString } from '../../utils/timezone.ts';
-import { challengeDisplayNameSchema } from './Challenges.api.zod.ts';
+import { SOCIAL_HANDLE_PATTERN } from '../../social/text.ts';
 
 const daySchema = z.string().refine(isDayString, 'Must be YYYY-MM-DD');
 const rankIds = ACHIEVEMENT_RANKS.map((r) => r.id);
@@ -102,7 +102,9 @@ export const achievementsOverviewSchema = z.object({
   ),
   leaderboard: z.object({
     joined: z.boolean(),
-    display_name: z.string().nullable(),
+    handle: z.string().nullable(),
+    /** Set when they use Social; joining then takes no handle. */
+    social_handle: z.string().nullable(),
   }),
 });
 export type AchievementsOverview = z.infer<typeof achievementsOverviewSchema>;
@@ -160,7 +162,12 @@ export type AchievementLeaderboardPeriod = z.infer<
 >['period'];
 
 export const achievementLeaderboardJoinBodySchema = z.object({
-  display_name: challengeDisplayNameSchema,
+  handle: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(SOCIAL_HANDLE_PATTERN)
+    .optional(),
 });
 
 export const achievementLeaderboardSchema = z.object({
@@ -171,7 +178,7 @@ export const achievementLeaderboardSchema = z.object({
   rows: z.array(
     z.object({
       rank: z.number(),
-      display_name: z.string(),
+      handle: z.string(),
       level: z.number(),
       stars: z.number(),
       xp: z.number(),

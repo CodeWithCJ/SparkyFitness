@@ -16,11 +16,14 @@ import { socialActions } from '@/hooks/Social/useSocialData';
 export const ProfileForm = ({
   profile,
   defaultName = '',
+  defaultHandle,
   reportContact,
   onSaved,
 }: {
   profile?: SocialOwnProfile;
   defaultName?: string;
+  /** The one already used on the Achievements leaderboard. */
+  defaultHandle?: string;
   reportContact?: string;
   onSaved?: (saved: SocialOwnProfile) => void;
 }) => {
@@ -28,6 +31,7 @@ export const ProfileForm = ({
   const [name, setName] = useState(profile?.display_name ?? defaultName);
   const [handle, setHandle] = useState(
     profile?.handle ??
+      defaultHandle ??
       defaultName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '_')

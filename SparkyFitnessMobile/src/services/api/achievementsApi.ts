@@ -78,13 +78,11 @@ export const markAchievementsSeen = (
     operation: 'mark as seen',
   });
 
-export const joinAchievementLeaderboard = (
-  displayName: string
-): Promise<void> =>
+export const joinAchievementLeaderboard = (handle?: string): Promise<void> =>
   apiFetch<void>({
     endpoint: `${BASE}/leaderboard/membership`,
     method: 'POST',
-    body: { display_name: displayName },
+    body: { handle },
     serviceName: SERVICE,
     operation: 'join leaderboard',
   });
