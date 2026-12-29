@@ -1,5 +1,7 @@
 import {
+  addDays,
   applyTrainerOptions,
+  daysBetween,
   getWorkoutSplit,
   runnerPhaseDays,
   runnerPhaseSessions,
@@ -10,6 +12,7 @@ import {
   type ImportWorkoutSplitRequest,
   type ImportWorkoutSplitResponse,
   type RunnerImportOptions,
+  type RunnerPhase,
   type RunnerPhaseKind,
   type WorkoutProgramFile,
   type WorkoutProgramPreset,
@@ -148,9 +151,40 @@ const ENGLISH_PHASES: NonNullable<RunnerImportOptions['phases']> = {
   },
 };
 
+/** Days a plan may span: the longest range a plan with an end date can have. */
+const MAX_PLAN_SPAN_DAYS = 366;
+
+/**
+ * The phases as plan date ranges. A phase longer than a plan can span, such as
+ * a build phase before a race years away, is cut into plans that follow each
+ * other, numbered from the second.
+ */
+function runnerPlanRanges(
+  phases: readonly RunnerPhase[]
+): (RunnerPhase & { part: number })[] {
+  return phases.flatMap((phase) => {
+    const parts: (RunnerPhase & { part: number })[] = [];
+    let start = phase.start;
+    while (
+      phase.end !== null &&
+      daysBetween(start, phase.end) + 1 > MAX_PLAN_SPAN_DAYS
+    ) {
+      const end = addDays(start, MAX_PLAN_SPAN_DAYS - 1);
+      parts.push({ ...phase, start, end, part: parts.length + 1 });
+      start = addDays(end, 1);
+    }
+    parts.push({ ...phase, start, part: parts.length + 1 });
+    return parts;
+  });
+}
+
 /** The plan name a phase gets, kept within what a plan file allows. */
-function phasePlanName(planName: string, phaseName: string): string {
-  const suffix = `: ${phaseName}`;
+function phasePlanName(
+  planName: string,
+  phaseName: string,
+  part = 1
+): string {
+  const suffix = `: ${phaseName}${part > 1 ? ` ${part}` : ''}`;
   return `${planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
 }
 
@@ -201,7 +235,7 @@ async function importRunnerStrength(
   const presetIds: Record<string, number> = {};
   let addedExerciseCount = 0;
   try {
-    for (const { kind, start, end } of schedule.phases) {
+    for (const { kind, start, end, part } of runnerPlanRanges(schedule.phases)) {
       const phase: RunnerPhaseKind = kind;
       const program = splitAsProgram(
         {
@@ -216,7 +250,11 @@ async function importRunnerStrength(
         },
         {
           ...request,
-          planName: phasePlanName(request.planName, text[phase].name),
+          planName: phasePlanName(
+            request.planName,
+            text[phase].name,
+            part
+          ),
         }
       );
       const result = await importWorkoutProgram(
@@ -243,7 +281,8 @@ async function importRunnerStrength(
       });
       addedExerciseCount += result.addedExerciseCount;
       for (const [session, id] of Object.entries(result.presetIds)) {
-        presetIds[`${phase}:${session}`] = id;
+        // The first plan of a phase that was cut into several.
+        presetIds[`${phase}:${session}`] ??= id;
       }
     }
   } catch (error) {
