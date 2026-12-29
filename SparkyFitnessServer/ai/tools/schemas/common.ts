@@ -240,3 +240,21 @@ export function splitIdList(value: unknown): unknown {
     .map((id) => id.trim().replace(/^["']|["']$/g, ''))
     .filter((id) => id.length > 0);
 }
+
+/**
+ * Reads null, a blank, a left-out value and the given words as null, for a
+ * field where null means something. Some MCP clients cannot send a real null.
+ */
+export const nullFrom =
+  (...words: string[]) =>
+  (value: unknown): unknown =>
+    value === undefined ||
+    (typeof value === 'string' &&
+      ['', 'null', 'none', ...words].includes(
+        value
+          .trim()
+          .toLowerCase()
+          .replace(/[\s_-]+/g, ' ')
+      ))
+      ? null
+      : value;

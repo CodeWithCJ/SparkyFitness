@@ -91,6 +91,7 @@ import {
   SafeRouteDraw,
   SafeRouteGenerate,
   SafeRunProgramRace,
+  SafeSeasonPlan,
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
@@ -841,6 +842,11 @@ function AppContent() {
             name="RunProgramRace"
             component={SafeRunProgramRace}
             options={createStackScreenOptions(t('screens.runProgramRace', { defaultValue: 'Plan a race' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="SeasonPlan"
+            component={SafeSeasonPlan}
+            options={createStackScreenOptions(t('screens.seasonPlan', { defaultValue: 'Season plan' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
             name="FitnessTest"

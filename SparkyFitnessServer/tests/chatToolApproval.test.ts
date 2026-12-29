@@ -315,6 +315,10 @@ it.each([
   ['sparky_manage_run_program', { action: 'start_run_program' }],
   ['sparky_manage_run_program', { action: 'realign_run_program' }],
   ['sparky_plan_training_week', { action: 'apply_training_week' }],
+  ['sparky_plan_season', { action: 'create_season_plan' }],
+  ['sparky_plan_season', { action: 'start_season_block' }],
+  ['sparky_plan_season', { action: 'change_season_blocks' }],
+  ['sparky_plan_season', { action: 'skip_season_block' }],
   [
     'sparky_manage_run_program',
     { action: 'set_run_program_schedule', end_date: null },
