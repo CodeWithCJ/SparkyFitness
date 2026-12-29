@@ -151,4 +151,30 @@ describe('PregnancySetupScreen', () => {
     expect(mockUpdateSettings).toHaveBeenCalledTimes(1);
     expect(navigation.goBack).toHaveBeenCalled();
   });
+
+  it('stops when the account changes while the create is pending', async () => {
+    mockCreateAsync.mockImplementationOnce(async () => {
+      mockAccount += 1;
+      return { id: 'new-pregnancy' };
+    });
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'The signed-in account changed' })
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' })
+    );
+  });
 });

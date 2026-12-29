@@ -76,8 +76,9 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
         // Both writes go to the account on screen now, whatever it is later.
         const serverConfig = serverOnScreen(queryClient);
         const target = { serverConfig: serverConfig ?? undefined };
-        const created = createdRef.current;
-        if (created && created.account !== accountGeneration()) {
+        // Nothing more is written or reported once another account signs in.
+        const stopForAccountChange = (account: number) => {
+          if (account === accountGeneration()) return false;
           Toast.show({
             type: 'error',
             text1: t('pregnancySetup.accountChanged', {
@@ -85,14 +86,18 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
             }),
           });
           navigation.goBack();
-          return;
-        }
+          return true;
+        };
+        const created = createdRef.current;
         if (created) {
+          if (stopForAccountChange(created.account)) return;
           await updatePregnancyAsync({ id: created.id, body, ...target });
+          if (stopForAccountChange(created.account)) return;
         } else {
           const account = accountGeneration();
           const saved = await createPregnancyAsync({ body, ...target });
           createdRef.current = saved.id ? { id: saved.id, account } : null;
+          if (stopForAccountChange(account)) return;
         }
         if (route.params?.fromPositiveTest) {
           await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);
