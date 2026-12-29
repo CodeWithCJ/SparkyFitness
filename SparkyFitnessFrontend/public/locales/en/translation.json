@@ -4514,10 +4514,10 @@
     "opennutrition": {
       "dialogTitle": "OpenNutrition Bulk Import",
       "dialogDescription": "Import or update the OpenNutrition food catalog on this instance so it can be searched like any other food provider.",
-      "noCatalog": "No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP/TSV file below.",
+      "noCatalog": "No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP file below.",
       "downloadFileLink": "Download Official OpenNutrition ZIP (60 MB)",
-      "archiveFileLabel": "OpenNutrition ZIP or TSV file",
-      "uploadHelp": "Select the official OpenNutrition dataset ZIP archive or opennutrition_foods.tsv file.",
+      "archiveFileLabel": "OpenNutrition ZIP archive",
+      "uploadHelp": "Select the official OpenNutrition dataset ZIP archive.",
       "clearCatalog": "Delete Catalog",
       "confirmDeleteTitle": "Delete the OpenNutrition catalog?",
       "confirmDeleteDesc": "This removes the imported OpenNutrition dataset from this instance. Foods already logged in diaries are kept as snapshots.",

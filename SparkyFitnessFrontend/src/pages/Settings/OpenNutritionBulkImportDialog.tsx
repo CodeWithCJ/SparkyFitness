@@ -31,7 +31,7 @@ export function OpenNutritionBulkImportDialog({
       data={data}
       idPrefix="opennutrition"
       hasOfficialDownload
-      uploadAccept=".zip,.tsv,application/zip"
+      uploadAccept=".zip,application/zip"
       onStartImport={(file) => startImport(file ? { file } : {})}
       isStartingImport={isStartingImport}
       onDeleteCatalog={deleteCatalog}
@@ -47,7 +47,7 @@ export function OpenNutritionBulkImportDialog({
         ),
         noCatalog: t(
           'settings.opennutrition.noCatalog',
-          'No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP/TSV file below.'
+          'No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP file below.'
         ),
         upload: {
           intro: (
@@ -71,11 +71,11 @@ export function OpenNutritionBulkImportDialog({
           ),
           fileLabel: t(
             'settings.opennutrition.archiveFileLabel',
-            'OpenNutrition ZIP or TSV file'
+            'OpenNutrition ZIP archive'
           ),
           help: t(
             'settings.opennutrition.uploadHelp',
-            'Select the official OpenNutrition dataset ZIP archive or opennutrition_foods.tsv file.'
+            'Select the official OpenNutrition dataset ZIP archive.'
           ),
         },
         licenceNotice: <OpenNutritionCredit />,

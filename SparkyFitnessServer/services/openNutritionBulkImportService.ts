@@ -270,6 +270,69 @@ async function openTsvStream(filePath: string): Promise<NodeJS.ReadableStream> {
   return tsvEntry.openStream();
 }
 
+/**
+ * Parses a single TSV line while preserving RFC-4180-style quoted fields
+ * (e.g. `"{""calories"":100}"` -> `{"calories":100}`), and also handling
+ * unquoted JSON cells verbatim.
+ */
+export function parseTsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let i = 0;
+  const len = line.length;
+
+  while (i <= len) {
+    if (i === len) {
+      fields.push('');
+      break;
+    }
+    if (line[i] === '"') {
+      i++;
+      let value = '';
+      while (i < len) {
+        if (line[i] === '"') {
+          if (i + 1 < len && line[i + 1] === '"') {
+            value += '"';
+            i += 2;
+          } else {
+            i++;
+            break;
+          }
+        } else {
+          value += line[i];
+          i++;
+        }
+      }
+      fields.push(value);
+      if (i < len && line[i] === '\t') {
+        i++;
+      } else {
+        // Consume any trailing characters until the next tab or end of line
+        while (i < len && line[i] !== '\t') i++;
+        if (i < len && line[i] === '\t') i++;
+        else break;
+      }
+    } else {
+      const tabIdx = line.indexOf('\t', i);
+      if (tabIdx === -1) {
+        fields.push(line.slice(i));
+        break;
+      }
+      fields.push(line.slice(i, tabIdx));
+      i = tabIdx + 1;
+    }
+  }
+  return fields;
+}
+
+function destroyStream(stream: NodeJS.ReadableStream): void {
+  const destroyable = stream as NodeJS.ReadableStream & {
+    destroy?: () => void;
+  };
+  if (typeof destroyable.destroy === 'function') {
+    destroyable.destroy();
+  }
+}
+
 export async function parseOpenNutritionArchive(
   filePath: string,
   options?: { version?: string }
@@ -282,21 +345,26 @@ export async function parseOpenNutritionArchive(
   const iterator = rl[Symbol.asyncIterator]();
 
   let headerCols: string[] | null = null;
-  while (!headerCols) {
-    const next = await iterator.next();
-    if (next.done) break;
-    const line = next.value.replace(/^\uFEFF/, '');
-    if (!line.trim()) continue;
-    headerCols = line.split('\t').map((h) => h.trim().toLowerCase());
-  }
+  try {
+    while (!headerCols) {
+      const next = await iterator.next();
+      if (next.done) break;
+      const line = next.value.replace(/^\uFEFF/, '');
+      if (!line.trim()) continue;
+      headerCols = parseTsvLine(line).map((h) => h.trim().toLowerCase());
+    }
 
-  if (
-    !headerCols ||
-    !headerCols.includes('name') ||
-    (!headerCols.includes('id') && !headerCols.includes('food_id'))
-  ) {
+    if (
+      !headerCols ||
+      !headerCols.includes('name') ||
+      (!headerCols.includes('id') && !headerCols.includes('food_id'))
+    ) {
+      throw new Error(WRONG_FILE_MESSAGE);
+    }
+  } catch (error) {
     rl.close();
-    throw new Error(WRONG_FILE_MESSAGE);
+    destroyStream(stream);
+    throw error;
   }
 
   const colIndex = new Map<string, number>();
@@ -320,7 +388,7 @@ export async function parseOpenNutritionArchive(
         const line = next.value;
         if (!line.trim()) continue;
 
-        const cols = line.split('\t');
+        const cols = parseTsvLine(line);
         const externalId = (cols[idIdx] ?? '').trim();
         const name = (cols[nameIdx] ?? '').trim();
         if (!externalId || !name) continue;
@@ -363,6 +431,7 @@ export async function parseOpenNutritionArchive(
       }
     } finally {
       rl.close();
+      destroyStream(stream);
     }
   }
 

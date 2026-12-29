@@ -1917,13 +1917,58 @@ registerCatalogAdminRoutes(router, {
  *           type: string
  *           enum: ['true', 'false']
  *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *                 description: Optional OpenNutrition ZIP archive (max 100 MB). When omitted, downloads the official dataset.
  *     responses:
  *       200:
  *         description: Import completed synchronously (when wait=true)
  *       202:
  *         description: Import started in background
  *       409:
- *         description: An OpenNutrition import is already running
+ *         description: An OpenNutrition import is already running (the catalog lock is shared across admins)
+ */
+/**
+ * @swagger
+ * /foods/opennutrition/status:
+ *   get:
+ *     summary: Get the OpenNutrition import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Current bulk import status and catalog summary
+ */
+/**
+ * @swagger
+ * /foods/opennutrition:
+ *   delete:
+ *     summary: Delete the OpenNutrition catalog (source row and all its items)
+ *     description: Deletes the catalog and switches the global OpenNutrition provider off in one transaction. The releaseId of the release shown by GET /foods/opennutrition/status must be given while a release is live.
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
  */
 registerCatalogAdminRoutes(router, {
   path: 'opennutrition',
