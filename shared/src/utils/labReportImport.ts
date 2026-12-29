@@ -181,7 +181,12 @@ const planRow = (
     fasting:
       result.fasting ??
       labNameFasting(result.name) ??
-      (preset !== undefined && FASTING_PRESET_KEYS.has(preset.key)
+      // From the marker the report named, so merging that marker elsewhere
+      // keeps the hint; a marker picked in the review counts as well.
+      (FASTING_PRESET_KEYS.has(result.marker_key ?? '') ||
+      (choice !== undefined &&
+        preset !== undefined &&
+        FASTING_PRESET_KEYS.has(preset.key))
         ? true
         : null),
     blocked:

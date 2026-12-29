@@ -487,6 +487,8 @@ export async function updateLabResult(
       },
       4
     );
+    await client.query('BEGIN');
+    await lockLabMarkers(client, userId);
     const result = await client.query(
       `UPDATE lab_results
        SET ${assignments ? `${assignments}, ` : ''}updated_by_user_id = $3, updated_at = NOW()
@@ -494,7 +496,16 @@ export async function updateLabResult(
        RETURNING *`,
       [resultId, userId, authenticatedUserId ?? userId, ...values]
     );
+    // A result moved back to a built-in marker that was merged away: that
+    // marker is in use again, so it stops being an alias of the other one.
+    if (result.rows[0] && data.marker_key) {
+      await dropKeyAlias(client, userId, data.marker_key);
+    }
+    await client.query('COMMIT');
     return result.rows[0] ? mapRowToResult(result.rows[0]) : null;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -847,6 +858,7 @@ export async function setLabMarkerName(
       [userId, markerKey, displayName, actor]
     );
     await dropNameAlias(client, userId, displayName);
+    await dropKeyAlias(client, userId, markerKey);
     await client.query('COMMIT');
     return mapRowToName(result.rows[0]);
   } catch (error) {
@@ -873,6 +885,18 @@ export async function deleteLabMarkerName(
   } finally {
     client.release();
   }
+}
+
+/** A built-in marker in use again is no longer merged into another marker. */
+async function dropKeyAlias(
+  client: QueryClient,
+  userId: string,
+  markerKey: string
+): Promise<void> {
+  await client.query(
+    'DELETE FROM lab_marker_aliases WHERE user_id = $1 AND alias_marker_key = $2',
+    [userId, markerKey]
+  );
 }
 
 /**

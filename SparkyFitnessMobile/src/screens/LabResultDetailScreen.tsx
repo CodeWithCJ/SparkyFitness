@@ -148,7 +148,10 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                   }),
                   sfSymbol: 'arrow.triangle.merge',
                   icon: 'swap-horizontal' as const,
-                  onPress: () => setTool('merge'),
+                  onPress: () => {
+                    setTool('merge');
+                    scrollRef.current?.scrollTo({ y: 0, animated: true });
+                  },
                 },
               ]
             : []),

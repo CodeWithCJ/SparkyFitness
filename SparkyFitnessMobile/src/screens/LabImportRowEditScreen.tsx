@@ -56,14 +56,16 @@ const LabImportRowEditScreen: React.FC<Props> = ({ navigation, route }) => {
   const [textMuted] = useCSSVariable(['--color-text-muted']) as [string];
   const { row, edit } = route.params;
 
-  const { markers } = useLabMarkers();
+  const { markers, labels: namedLabels } = useLabMarkers();
   const aliases = useLabMarkerAliases();
   const names = useLabMarkerNames();
   const aliasLookups = useMemo(
     () => labMarkerAliasLookups(aliases.data ?? [], names.data ?? []),
     [aliases.data, names.data]
   );
-  const labels = useLabMarkerLabels();
+  const catalogLabels = useLabMarkerLabels();
+  // The person's own names for built-in markers, as the review shows them.
+  const labels = namedLabels ?? catalogLabels;
   const { profile } = useProfile();
   const sex = labSexFromGender(profile?.gender);
 
