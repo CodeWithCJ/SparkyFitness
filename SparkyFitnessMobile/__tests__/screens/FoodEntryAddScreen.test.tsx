@@ -5169,6 +5169,10 @@ describe('FoodEntryAddScreen', () => {
   });
 
   describe('Quantity expressions (#3796)', () => {
+    beforeAll(async () => {
+      await initializeI18n('en');
+    });
+
     it('evaluates an arithmetic expression typed into the quantity field', () => {
       mockUseRealStepperInput = true;
       const screen = renderScreen({ item: baseLocalItem });
