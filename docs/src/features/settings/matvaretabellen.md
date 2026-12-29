@@ -20,6 +20,4 @@ Norwegian food data from the Norwegian Food Safety Authority (Mattilsynet): abou
 
 **Languages.** With the app in Norwegian, foods and portions show in Norwegian. In any other language they show in English. The search finds both names, whichever language you use.
 
-![A search for brunost with the app in Norwegian](/screenshots/settings/cards/matvaretabellen-search.png)
-
 **Credit.** Food data: [Matvaretabellen](https://www.matvaretabellen.no), Norwegian Food Safety Authority, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adapted for SparkyFitness: fibre is added to the published available carbohydrate to give total carbohydrate. The Food Safety Authority does not guarantee that the data is correct or complete, and does not endorse SparkyFitness.
