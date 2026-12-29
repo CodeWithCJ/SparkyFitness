@@ -218,6 +218,8 @@ export type RootStackParamList = {
       note: string | null;
     };
   };
+  /** `date` is used when the sheet shows none. */
+  BodyCompositionScan: { date: string };
   /** `rowEdit` is a correction handed back by `LabImportRowEdit`. */
   LabReportImport:
     | {

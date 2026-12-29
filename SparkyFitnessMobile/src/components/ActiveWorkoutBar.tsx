@@ -268,6 +268,7 @@ const HIDDEN_ROUTES = new Set<string>([
   'ImmunizationForm',
   'ImmunizationImport',
   'LabReportImport',
+  'BodyCompositionScan',
   'LabImportRowEdit',
   'Chat',
   'ActiveWorkout',
