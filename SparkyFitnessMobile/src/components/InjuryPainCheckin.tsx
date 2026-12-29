@@ -24,14 +24,28 @@ const InjuryPainCheckin: React.FC<{ injury: Injury; date: string }> = ({
   const { t } = useTranslation();
   const add = useAddInjuryCheckin();
   const [moment, setMoment] = useState<CheckinMoment>('after');
-  const [saved, setSaved] = useState<number | null>(null);
+  const [savedRating, setSavedRating] = useState<{
+    injuryId: string;
+    date: string;
+    moment: CheckinMoment;
+    pain: number;
+  } | null>(null);
+  // A rating counts as saved only for the injury, day and time it was saved for.
+  const saved =
+    savedRating &&
+    savedRating.injuryId === injury.id &&
+    savedRating.date === date &&
+    savedRating.moment === moment
+      ? savedRating.pain
+      : null;
 
   const rate = (pain: number) => {
-    setSaved(null);
+    setSavedRating(null);
     add.mutate(
       { injuryId: injury.id, body: { moment, pain, entry_date: date } },
       {
-        onSuccess: () => setSaved(pain),
+        onSuccess: () =>
+          setSavedRating({ injuryId: injury.id, date, moment, pain }),
         onError: () =>
           Toast.show({
             type: 'error',

@@ -220,6 +220,7 @@
         "healthSync": "apple health connect import steps",
         "family": "share members",
         "goals": "target weight macros protein carbs fat",
+        "injuries": "pain recovery hurt strain",
         "customMeasurements": "categories routines habits",
         "nfc": "sticker tap",
         "whatsNew": "release notes update",
@@ -16078,6 +16079,7 @@
     "cameraFailed": "The camera could not start"
   },
   "injuries": {
+    "loadFailed": "Could not load your injuries. Tap to retry.",
     "saveFailed": "Could not save",
     "howWas": "How was your {{injury}}?",
     "rate": "Pain {{pain}} of 10",

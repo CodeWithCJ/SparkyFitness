@@ -17,7 +17,6 @@ import {
   PAIN_MAX,
   PAIN_MIN,
   isInjuryOpen,
-  todayInZone,
   type InjuryDetail as InjuryDetailData,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -26,6 +25,7 @@ import ConfirmationDialog from '@/components/ui/ConfirmationDialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useToday } from '@/hooks/useToday';
 import {
   useDeleteInjury,
   useDeleteInjuryCheckin,
@@ -65,7 +65,7 @@ const InjuryBody = ({ injury }: { injury: InjuryDetailData }) => {
   const removeCheckin = useDeleteInjuryCheckin();
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const today = todayInZone(timezone);
+  const today = useToday(timezone);
   const open = isInjuryOpen(injury);
 
   const points = injury.checkins.map((c) => ({

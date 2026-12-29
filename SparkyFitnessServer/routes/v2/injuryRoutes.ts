@@ -221,6 +221,31 @@ router.post('/:id/checkins', async (req, res, next) => {
   }
 });
 
+/**
+ * @swagger
+ * /v2/injuries/{id}/checkins/{checkinId}:
+ *   delete:
+ *     summary: Delete one pain rating
+ *     tags: [Wellness & Metrics]
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: path
+ *         name: checkinId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       204:
+ *         description: Deleted.
+ *       404:
+ *         description: No such injury or rating.
+ */
 router.delete('/:id/checkins/:checkinId', async (req, res, next) => {
   try {
     const deleted =

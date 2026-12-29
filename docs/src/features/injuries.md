@@ -19,6 +19,9 @@ Open **Library → Injuries**. While an injury is open, the question also appear
 | Control                                               | What it does                                                                                                                                  |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Add injury**                                        | Records the area, side and start date, plus what it feels like, advice from a professional and a note (all optional).                         |
+| **Save** / **Cancel**                                 | Save records the injury, or the changes to it. Cancel closes the dialog and records nothing.                                                  |
+| **View** (Diary card)                                 | Opens the injury from the Diary card that asks how it was.                                                                                    |
+| Empty list                                            | Before you add one, the list says there are no injuries and offers **Add injury**.                                                            |
 | **During / After training, Next morning, Other time** | Says when the rating is about.                                                                                                                |
 | **0 to 10**                                           | Saves a rating. 0 is no pain, 10 is the worst.                                                                                                |
 | **Open / Recovered**                                  | Shows whether the injury is still being followed. Open ones are listed first.                                                                 |

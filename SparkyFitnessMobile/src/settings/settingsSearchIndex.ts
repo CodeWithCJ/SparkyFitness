@@ -2102,6 +2102,13 @@ export function buildSettingsSearchIndex(
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,

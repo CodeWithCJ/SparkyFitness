@@ -16,6 +16,7 @@ import {
 import { getClient } from '../db/poolManager.js';
 import {
   coveredByLinkedSyncSql,
+  effectiveLinkSql,
   supersededSetsSql,
 } from '../utils/exerciseLoadSql.js';
 
@@ -102,6 +103,49 @@ export async function listInjuries(
   });
 }
 
+interface DistanceRow {
+  entry_date: string;
+  exercise_name: string;
+  category: string | null;
+  notes: string | null;
+  distance: number;
+  link_id: string | null;
+  covered: boolean | null;
+}
+
+const isRun = (row: DistanceRow) =>
+  classifyActivitySport({
+    exerciseName: row.exercise_name,
+    category: row.category,
+    notes: row.notes,
+  }).sport === 'running';
+
+/**
+ * A run linked from two sources counts once: the supplying copy's distance,
+ * and the pair is a run if either copy is named as one.
+ */
+function countLinkedRunsOnce(rows: DistanceRow[]): DistanceRow[] {
+  const keyOf = (row: DistanceRow) => `${row.link_id}|${row.entry_date}`;
+  const runs = new Map(
+    rows
+      .filter((row) => row.link_id && isRun(row))
+      .map((row) => [keyOf(row), row])
+  );
+  return rows
+    .filter((row) => !row.covered)
+    .map((row) => {
+      const run = row.link_id ? runs.get(keyOf(row)) : undefined;
+      return run
+        ? {
+            ...row,
+            exercise_name: run.exercise_name,
+            category: run.category,
+            notes: run.notes,
+          }
+        : row;
+    });
+}
+
 /**
  * Running distance and lifting sets per week, Monday first, ending with the
  * week of `end`. A workout linked to its watch recording counts once.
@@ -117,20 +161,16 @@ async function readTrainingWeeks(
   );
   const range = [userId, starts[0], addDays(lastStart, 6)];
 
-  const distance = await client.query<{
-    entry_date: string;
-    exercise_name: string;
-    category: string | null;
-    distance: number;
-  }>(
+  const distance = await client.query<DistanceRow>(
     `SELECT to_char(e.entry_date, 'YYYY-MM-DD') AS entry_date,
             COALESCE(e.exercise_name, '') AS exercise_name, e.category,
-            e.distance::float8 AS distance
+            e.notes, e.distance::float8 AS distance,
+            ${effectiveLinkSql('e')} AS link_id,
+            ${coveredByLinkedSyncSql('e', 'distance')} AS covered
        FROM exercise_entries e
       WHERE e.user_id = $1 AND e.entry_date BETWEEN $2 AND $3
         AND e.distance > 0
-        AND e.modality IS DISTINCT FROM 'weight_distance'
-        AND NOT ${coveredByLinkedSyncSql('e', 'distance')}`,
+        AND e.modality IS DISTINCT FROM 'weight_distance'`,
     range
   );
   const sets = await client.query<{ entry_date: string; sets: number }>(
@@ -148,15 +188,8 @@ async function readTrainingWeeks(
 
   return starts.map((weekStart) => {
     const inWeek = (day: string) => startOfWeek(day, 1) === weekStart;
-    const runKm = distance.rows
-      .filter(
-        (row) =>
-          inWeek(row.entry_date) &&
-          classifyActivitySport({
-            exerciseName: row.exercise_name,
-            category: row.category,
-          }).sport === 'running'
-      )
+    const runKm = countLinkedRunsOnce(distance.rows)
+      .filter((row) => inWeek(row.entry_date) && isRun(row))
       .reduce((total, row) => total + row.distance, 0);
     return {
       week_start: weekStart,
@@ -238,25 +271,43 @@ export async function updateInjury(
   authenticatedUserId?: string
 ): Promise<Injury | null> {
   return withClient(userId, authenticatedUserId, async (client) => {
-    const current = await readInjury(client, userId, id);
-    if (!current) return null;
-    const next = { ...current, ...body };
-    if (injuryAreaHasSide(next.area) === (next.side === 'none')) {
-      throw new InjurySideError();
+    // One transaction with the row locked, so two edits cannot each pass the
+    // area and side check against the old row and leave an invalid pair.
+    await client.query('BEGIN');
+    try {
+      const locked = await client.query(
+        'SELECT 1 FROM injuries WHERE user_id = $1 AND id = $2 FOR UPDATE',
+        [userId, id]
+      );
+      if (locked.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      const current = (await readInjury(client, userId, id))!;
+      const next = { ...current, ...body };
+      if (injuryAreaHasSide(next.area) === (next.side === 'none')) {
+        throw new InjurySideError();
+      }
+      if (next.recovered_on !== null && next.recovered_on < next.started_on) {
+        throw new InjuryDatesError();
+      }
+      const fields = UPDATABLE.filter((field) => body[field] !== undefined);
+      if (fields.length > 0) {
+        // Column names come from UPDATABLE, never from the request.
+        const assignments = fields.map((field, i) => `${field} = $${i + 3}`);
+        await client.query(
+          `UPDATE injuries SET ${assignments.join(', ')}, updated_at = NOW()
+            WHERE user_id = $1 AND id = $2`,
+          [userId, id, ...fields.map((field) => body[field])]
+        );
+      }
+      const updated = await readInjury(client, userId, id);
+      await client.query('COMMIT');
+      return updated;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
-    if (next.recovered_on !== null && next.recovered_on < next.started_on) {
-      throw new InjuryDatesError();
-    }
-    const fields = UPDATABLE.filter((field) => body[field] !== undefined);
-    if (fields.length === 0) return current;
-    // Column names come from UPDATABLE, never from the request.
-    const assignments = fields.map((field, i) => `${field} = $${i + 3}`);
-    await client.query(
-      `UPDATE injuries SET ${assignments.join(', ')}, updated_at = NOW()
-        WHERE user_id = $1 AND id = $2`,
-      [userId, id, ...fields.map((field) => body[field])]
-    );
-    return readInjury(client, userId, id);
   });
 }
 
