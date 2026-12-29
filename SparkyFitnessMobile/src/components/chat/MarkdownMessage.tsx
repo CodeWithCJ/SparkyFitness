@@ -31,11 +31,76 @@ const MD4C_FLAGS = { latexMath: false } as const;
 // literal dollar signs). `text-only` shows a half-streamed link as plain text
 // instead of a tappable placeholder URL.
 const REMEND_OPTIONS = { katex: false, linkMode: 'text-only' } as const;
-// The row of dashes under a table's header, also inside a quote:
-// `|---|:--:|`, `--- | ---`.
-const TABLE_DELIMITER_ROW =
-  /^[ \t>]*(?:\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?|:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?)[ \t]*$/m;
+/** The row of dashes under a table's header: `|---|:--:|`, `--- | ---`. */
+function isDelimiterRow(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = trimmed.split('|');
+  if (cells[0].trim() === '') cells.shift();
+  if (cells.length > 0 && cells[cells.length - 1].trim() === '') cells.pop();
+  return (
+    cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim()))
+  );
+}
 
+// A `<video>` tag outside inline code, escaped like the image opener.
+function escapeVideoTags(line: string): string {
+  return line
+    .split(/(`[^`]*`)/)
+    .map((part, index) =>
+      index % 2 === 1 ? part : part.replace(/\\*<(?=video)/gi, '\\<')
+    )
+    .join('');
+}
+
+/**
+ * One pass over the lines, skipping fenced and indented code: escapes video
+ * tags and finds out whether the text holds a table, meaning a delimiter row
+ * right under a line with a pipe. Linear in the length of the text.
+ */
+function prepareMarkdown(source: string): {
+  markdown: string;
+  hasTable: boolean;
+} {
+  let fence: string | null = null;
+  let hasTable = false;
+  let prevBlank = true;
+  let prevCode = false;
+  let header: string | null = null;
+  const lines = source.split('\n').map((line) => {
+    const trimmedEnd = line.trimEnd();
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})$/.exec(trimmedEnd);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length)
+        fence = null;
+      return line;
+    }
+    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (open) {
+      fence = open[1];
+      prevBlank = false;
+      prevCode = true;
+      header = null;
+      return line;
+    }
+    const blank = trimmedEnd === '';
+    const rest = line.slice(/^(?: {0,3}> ?)*/.exec(line)?.[0].length ?? 0);
+    if (!blank && /^( {4}|\t)/.test(rest) && (prevBlank || prevCode)) {
+      prevBlank = false;
+      prevCode = true;
+      header = null;
+      return line;
+    }
+    if (header !== null && header.includes('|') && isDelimiterRow(rest)) {
+      hasTable = true;
+    }
+    header = blank ? null : rest;
+    prevBlank = blank;
+    prevCode = false;
+    return escapeVideoTags(line);
+  });
+  return { markdown: lines.join('\n'), hasTable };
+}
 function openLink({ url }: LinkPressEvent) {
   if (!/^https?:\/\//i.test(url)) return;
   Linking.openURL(url).catch((error) => {
@@ -120,18 +185,14 @@ export default function MarkdownMessage({
   // The native API has no image filter. Escaping the image opener blocks
   // inline and reference images before native code can start a download. A
   // `<video>` tag is escaped too: the github flavor plays it natively on iOS.
-  const markdown = useMemo(
-    () =>
-      remend(text, REMEND_OPTIONS)
-        .replace(/\\*!\[/g, '\\![')
-        .replace(/\\*<(?=video)/gi, '\\<'),
-    [text]
-  );
   // Only the github flavor draws tables. Text without one keeps the default
   // renderer, whose streaming fade and single text view suit plain chat.
-  const hasTable = useMemo(
-    () => TABLE_DELIMITER_ROW.test(markdown),
-    [markdown]
+  const { markdown, hasTable } = useMemo(
+    () =>
+      prepareMarkdown(
+        remend(text, REMEND_OPTIONS).replace(/\\*!\[/g, '\\![')
+      ),
+    [text]
   );
 
   return (
