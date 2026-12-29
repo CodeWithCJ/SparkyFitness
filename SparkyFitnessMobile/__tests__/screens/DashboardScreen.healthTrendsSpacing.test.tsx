@@ -961,11 +961,13 @@ describe('DashboardScreen pull to refresh', () => {
         });
 
         const refreshedSummaries = invalidate.mock.calls
-          .map(([filters]) => filters?.queryKey)
-          .filter((key) => key?.[0] === 'dailySummary');
+          .map(([filters]) => filters)
+          .filter((filters) => filters?.queryKey?.[0] === 'dailySummary');
         expect(refreshedSummaries).toEqual([
-          dailySummaryQueryKey(today),
-          ...(refreshPastDay ? [dailySummaryQueryKey(past)] : []),
+          { queryKey: dailySummaryQueryKey(today), type: 'active' },
+          ...(refreshPastDay
+            ? [{ queryKey: dailySummaryQueryKey(past), type: 'active' }]
+            : []),
         ]);
       } finally {
         view.unmount();
