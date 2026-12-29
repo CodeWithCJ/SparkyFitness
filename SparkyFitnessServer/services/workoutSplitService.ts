@@ -170,14 +170,23 @@ async function removePhases(
           planId
         );
       }
-      for (const presetId of presetIds) {
-        await workoutPresetService.deleteWorkoutPreset(userId, presetId);
-      }
     } catch (error) {
       log(
         'error',
         `Runner strength import: could not remove plan ${planId} after a failure: ${describeError(error)}`
       );
+    }
+    // Each preset on its own, so one that cannot be removed does not leave the
+    // rest of the phase behind.
+    for (const presetId of presetIds) {
+      try {
+        await workoutPresetService.deleteWorkoutPreset(userId, presetId);
+      } catch (error) {
+        log(
+          'error',
+          `Runner strength import: could not remove preset ${presetId} after a failure: ${describeError(error)}`
+        );
+      }
     }
   }
 }
