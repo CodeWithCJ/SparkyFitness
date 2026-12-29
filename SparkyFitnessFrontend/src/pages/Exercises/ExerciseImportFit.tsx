@@ -13,8 +13,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Loader2, Upload } from 'lucide-react';
-import type { ImportFitFileResult } from '@workspace/shared';
+import { sourceDisplayName, type ImportFitFileResult } from '@workspace/shared';
 import { useFitImport } from '@/hooks/Exercises/useFitImport';
+import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 
 const MAX_FILES = 10;
 
@@ -22,7 +23,7 @@ const statusVariant = (
   status: ImportFitFileResult['status']
 ): 'default' | 'secondary' | 'destructive' => {
   if (status === 'failed') return 'destructive';
-  if (status === 'updated') return 'secondary';
+  if (status === 'updated' || status === 'skipped') return 'secondary';
   return 'default';
 };
 
@@ -34,7 +35,7 @@ const ExerciseImportFit = ({
   const { t } = useTranslation();
   const [files, setFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { importFiles, response, isImporting } = useFitImport();
+  const { importFiles, importAnyway, response, isImporting } = useFitImport();
 
   // The launcher confirms closing only while this form is dirty. Importing
   // clears the file list, so a clean state closes freely.
@@ -65,21 +66,21 @@ const ExerciseImportFit = ({
       <Card>
         <CardHeader>
           <CardTitle>
-            {t('exercise.importFit.title', 'Import FIT Files')}
+            {t('exercise.importFit.filesTitle', 'Import Workout Files')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             {t(
-              'exercise.importFit.description',
-              'Upload FIT activity files exported from your device or app (up to 10 at a time). Each file becomes a diary entry with heart rate, laps, and other report data. Re-uploading a file updates its entry.'
+              'exercise.importFit.filesDescription',
+              'Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.'
             )}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Input
               ref={fileInputRef}
               type="file"
-              accept=".fit"
+              accept=".fit,.gpx,.tcx"
               multiple
               onChange={handleFilesSelected}
               disabled={isImporting}
@@ -153,6 +154,11 @@ const ExerciseImportFit = ({
                             {t('exercise.importFit.statusUpdated', 'Updated')}
                           </span>
                         )}
+                        {result.status === 'skipped' && (
+                          <span>
+                            {t('exercise.importFit.statusSkipped', 'Skipped')}
+                          </span>
+                        )}
                         {result.status === 'failed' && (
                           <span>
                             {t('exercise.importFit.statusFailed', 'Failed')}
@@ -163,7 +169,43 @@ const ExerciseImportFit = ({
                     <TableCell>{result.activityName ?? '—'}</TableCell>
                     <TableCell>{result.entryDate ?? '—'}</TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {result.reason ?? result.warning ?? ''}
+                      {result.duplicateOf ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span>
+                            {result.status === 'failed'
+                              ? result.reason
+                              : t(
+                                  'exercise.importFit.alreadyInDiary',
+                                  'Already in your diary: {{name}}, {{date}} ({{source}}).',
+                                  {
+                                    name: exerciseDisplayLabel(
+                                      result.duplicateOf.name,
+                                      t,
+                                      false
+                                    ),
+                                    date: result.duplicateOf.entryDate,
+                                    source: sourceDisplayName(
+                                      result.duplicateOf.source ?? 'manual'
+                                    ),
+                                  }
+                                )}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isImporting}
+                            onClick={() => importAnyway(index)}
+                          >
+                            {t(
+                              'exercise.importFit.importAnyway',
+                              'Import anyway'
+                            )}
+                          </Button>
+                        </div>
+                      ) : (
+                        (result.reason ?? result.warning ?? '')
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
