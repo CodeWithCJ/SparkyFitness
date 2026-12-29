@@ -1,6 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { newUuid } from '../utils/ids';
 import {
   DASHBOARD_BACKUP_LIMIT,
   DashboardBackupError,
@@ -13,7 +14,8 @@ const FILE_NAME = 'sparky-dashboard.json';
 export async function shareDashboardLayout(json: string) {
   // The receiving Android app may read the attachment after the chooser
   // closes. Keep the shared file in cache for it to open.
-  const file = new File(Paths.cache, FILE_NAME);
+  const file = new File(Paths.cache, `sparky-dashboard-${newUuid()}.json`);
+  file.create();
   await file.write(json);
   if ((file.size ?? 0) > DASHBOARD_BACKUP_LIMIT) {
     if (file.exists) file.delete();
