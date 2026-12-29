@@ -1680,6 +1680,58 @@ registerCatalogAdminRoutes(router, {
   deleteCatalog: (userId, releaseId) => deleteCofidCatalog(userId, releaseId),
 });
 
+/**
+ * @swagger
+ * /foods/frida/bulk-import:
+ *   post:
+ *     summary: Download or upload the DTU Frida dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Frida import is already running
+ * /foods/frida/status:
+ *   get:
+ *     summary: Get the Frida import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/frida:
+ *   delete:
+ *     summary: Delete the Frida catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
 registerCatalogAdminRoutes(router, {
   path: 'frida',
   label: 'Frida',
@@ -1700,6 +1752,58 @@ registerCatalogAdminRoutes(router, {
   deleteCatalog: (userId, releaseId) => deleteFridaCatalog(userId, releaseId),
 });
 
+/**
+ * @swagger
+ * /foods/ausnut/bulk-import:
+ *   post:
+ *     summary: Download or upload the AUSNUT 2023 dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An AUSNUT import is already running
+ * /foods/ausnut/status:
+ *   get:
+ *     summary: Get the AUSNUT import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ausnut:
+ *   delete:
+ *     summary: Delete the AUSNUT catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
 registerCatalogAdminRoutes(router, {
   path: 'ausnut',
   label: 'AUSNUT',
@@ -1720,6 +1824,58 @@ registerCatalogAdminRoutes(router, {
   deleteCatalog: (userId, releaseId) => deleteAusnutCatalog(userId, releaseId),
 });
 
+/**
+ * @swagger
+ * /foods/ciqual/bulk-import:
+ *   post:
+ *     summary: Download or upload the ANSES Ciqual XML archive into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Ciqual import is already running
+ * /foods/ciqual/status:
+ *   get:
+ *     summary: Get the Ciqual import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ciqual:
+ *   delete:
+ *     summary: Delete the Ciqual catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
 registerCatalogAdminRoutes(router, {
   path: 'ciqual',
   label: 'Ciqual',

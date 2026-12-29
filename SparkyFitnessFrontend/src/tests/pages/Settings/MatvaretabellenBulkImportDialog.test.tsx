@@ -22,13 +22,13 @@ jest.mock('@/hooks/Foods/useMatvaretabellen', () => ({
 describe('MatvaretabellenBulkImportDialog', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('offers no upload and starts the download with one click', () => {
+  it('starts the official download by default and offers an optional ZIP upload', () => {
     render(<MatvaretabellenBulkImportDialog open onOpenChange={() => {}} />);
 
-    expect(screen.queryByLabelText('Source')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Source')).toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Start Import' }));
-    expect(startImport).toHaveBeenCalledTimes(1);
+    expect(startImport).toHaveBeenCalledWith(undefined);
   });
 });
