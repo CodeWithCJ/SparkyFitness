@@ -634,6 +634,7 @@ export {
 } from './utils/recoveryV4Native.ts';
 
 export {
+  latestRecoveryRowsByDate,
   recoveryVitalTrend,
   recoveryVitalUnits,
   type RecoveryVital,

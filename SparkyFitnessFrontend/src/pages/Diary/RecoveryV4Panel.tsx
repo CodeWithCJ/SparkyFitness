@@ -1,5 +1,9 @@
 import { useRef, useState } from 'react';
-import { sourceDisplayName, todayInZone } from '@workspace/shared';
+import {
+  latestRecoveryRowsByDate,
+  sourceDisplayName,
+  todayInZone,
+} from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import {
   CartesianGrid,
@@ -54,20 +58,18 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
   const quarter = useRecoveryV4(end, 90, userId, eligible && range === 90);
   const { data, isLoading, isError } =
     range === 7 ? recent : range === 30 ? month : quarter;
-  const endpointRows = [recent, month, quarter]
-    .sort((a, b) => b.dataUpdatedAt - a.dataUpdatedAt)
-    .map((query) => query.data?.rows.find((row) => row.date === end));
-  const current = endpointRows.find((row) => row !== undefined);
-  // A fixed score may come from an older response than the recalculation.
-  const fixed = endpointRows.find(
-    (row) => row?.morning?.state === 'fixed'
-  )?.morning;
-  const morning = fixed ?? current?.morning;
+  const latest = latestRecoveryRowsByDate(
+    [recent, month, quarter].map(({ data, dataUpdatedAt }) => ({
+      rows: data?.rows,
+      dataUpdatedAt,
+    }))
+  );
+  const current = latest.get(end);
+  const morning = current?.morning;
+  const fixed = morning?.state === 'fixed' ? morning : undefined;
   const displayPoint = fixed ? fixed.point : current;
   const displayScore = fixed ? fixed.score : current?.score;
-  const rows = (data?.rows ?? []).map((row) =>
-    row.date === end ? { ...(current ?? row), morning } : row
-  );
+  const rows = (data?.rows ?? []).map((row) => latest.get(row.date) ?? row);
   const points = rows.map((row) => {
     const state: HistoryState =
       row.morning?.state === 'fixed'

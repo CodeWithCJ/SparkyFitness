@@ -427,6 +427,7 @@ it.each([
     };
     let expanded = {
       data: { end: point.date, days, rows: [earlier, provisional] },
+      dataUpdatedAt: 1,
       isLoading: false,
       isError: false,
     } as RecoveryQuery;
@@ -443,6 +444,7 @@ it.each([
 
     const updated = {
       ...(fixedResponse === 'recent' ? recent : expanded),
+      dataUpdatedAt: 2,
       data: {
         end: point.date,
         days: fixedResponse === 'recent' ? 7 : days,
@@ -504,7 +506,7 @@ it('keeps the morning score and measurements when expanded history fails', () =>
   expect(measurements.getByText('46 ms')).toBeInTheDocument();
 });
 
-it('keeps the fixed score from another range and uses the freshest recalculation', () => {
+it('keeps the fixed score from another range and uses the freshest rows after deletion', () => {
   const saved = {
     state: 'fixed',
     score: 0,
@@ -569,6 +571,43 @@ it('keeps the fixed score from another range and uses the freshest recalculation
   expect(
     screen.getByText(/Later sleep updates would give 52/)
   ).toBeInTheDocument();
+
+  const previousDate = '2000-01-02';
+  quarter = successfulRecoveryQuery(
+    [
+      { ...point, date: previousDate, morning: saved },
+      { ...point, score: 52, morning: saved },
+    ],
+    90,
+    4
+  );
+  recent = successfulRecoveryQuery(
+    [
+      {
+        ...point,
+        date: previousDate,
+        score: null,
+        nightInputs: undefined,
+        morning: historical,
+      },
+      { ...point, score: 43, nightInputs: undefined, morning: historical },
+    ],
+    7,
+    5
+  );
+  rerender(<RecoveryV4Panel end={point.date} userId="test-user" />);
+  fireEvent.click(screen.getByRole('button', { name: '90 days' }));
+  expect(
+    screen.getByRole('img', { name: /43 out of 100.*Morning recovery/ })
+  ).toBeInTheDocument();
+  expect(screen.queryByText('46 ms')).not.toBeInTheDocument();
+  expect(screen.getByTestId('recovery-chart')).toHaveAttribute(
+    'data-chart-data',
+    JSON.stringify([
+      { date: previousDate, score: null, state: 'recalculated' },
+      { date: point.date, score: 43, state: 'recalculated' },
+    ])
+  );
 
   rerender(<RecoveryV4Panel end={point.date} userId="other-user" />);
   expect(
