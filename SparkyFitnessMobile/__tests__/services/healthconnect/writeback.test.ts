@@ -1,3 +1,4 @@
+import { verifyConsentRetry } from '../../helpers/verifyConsentRetry';
 import { addDays } from '../../../src/utils/dateUtils';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -377,6 +378,29 @@ describe('runWriteback (cursor)', () => {
       .mock.calls.filter(([, status]) => status === 'WARNING')
       .map(([message]) => message);
 
+  it('retries an untracked day-seven reading once after a final consent read error', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthconnect/preferences'
+    );
+    mockGranted.mockResolvedValue([
+      { recordType: 'Weight', accessType: 'write' },
+    ]);
+    mockInsert.mockResolvedValue(['weight-id']);
+    try {
+      await verifyConsentRetry(
+        runWriteback,
+        real,
+        mockLoadPref,
+        mockSavePref,
+        fetchMeasurementsRange as jest.Mock,
+        loadLastWritebackTime,
+        mockSaveCursor,
+        mockInsert
+      );
+    } finally {
+      prefs({});
+    }
+  });
   it.each([21, 27])(
     'reserves day-seven arrivals before a quota stop with last sync Dec %i',
     async (lastSync) => {
@@ -468,6 +492,7 @@ describe('runWriteback (cursor)', () => {
         mockLoadPref.mockImplementation(real.loadHealthPreference);
         mockSavePref.mockImplementation(real.saveHealthPreference);
         mockGranted.mockResolvedValue([
+          { recordType: 'Weight', accessType: 'read' },
           { recordType: 'Weight', accessType: 'write' },
         ]);
         const enabled = mockScope + 'writebackWeightEnabled';
@@ -486,6 +511,7 @@ describe('runWriteback (cursor)', () => {
           return [{ entry_date: late, weight: 82.47 }];
         });
         await runWriteback();
+        expect(await real.loadHealthPreference(sig)).toBe('none');
         expect(mockInsert).not.toHaveBeenCalled();
         loadLastWritebackTime.mockResolvedValue(new Date().toISOString());
         range.mockResolvedValue([{ entry_date: late, weight: 79.83 }]);

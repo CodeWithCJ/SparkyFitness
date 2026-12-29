@@ -1,3 +1,4 @@
+import { verifyConsentRetry } from '../../helpers/verifyConsentRetry';
 import { addDays } from '../../../src/utils/dateUtils';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -552,6 +553,26 @@ describe('runWriteback (cursor)', () => {
   );
   const mockSaveCursor = saveLastWritebackTime as jest.Mock;
 
+  it('retries an untracked day-seven reading once after a final consent read error', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthkit/preferences'
+    );
+
+    try {
+      await verifyConsentRetry(
+        runWriteback,
+        real,
+        mockLoadPref,
+        mockSavePref,
+        fetchMeasurementsRange as jest.Mock,
+        loadLastWritebackTime,
+        mockSaveCursor,
+        mockSaveQuantity
+      );
+    } finally {
+      prefs({});
+    }
+  });
   it('advances the cursor after a completed run', async () => {
     prefs({ writebackNutritionEnabled: true });
     await runWriteback();

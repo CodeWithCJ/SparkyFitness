@@ -1,4 +1,4 @@
-import { bodyExportStillEnabled } from '../shared/bodyWritebackRecovery';
+import { beginBodyExport } from '../shared/bodyWritebackRecovery';
 import { replaceSamples } from './trackedSamples';
 import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
@@ -148,12 +148,9 @@ export const writeBodyMetricForDate = async (
   }
 
   const signature = bodyWriteSignature(value, time);
-  if (
-    signature ===
-    (await loadHealthPreference<string>(
-      account.key(bodySignatureKey(metric, date))
-    ))
-  ) {
+  const key = account.key(bodySignatureKey(metric, date));
+  const stored = await loadHealthPreference<string>(key);
+  if (signature === stored) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
@@ -181,19 +178,15 @@ export const writeBodyMetricForDate = async (
       ? [{ ...bodyQuantityFor(metric, value), time }]
       : [];
   if (
-    preferenceKey &&
-    !(await bodyExportStillEnabled(
+    !(await beginBodyExport(
       account,
-      loadHealthPreference,
-      preferenceKey
+      { loadHealthPreference, saveHealthPreference },
+      preferenceKey,
+      key,
+      value !== null && stored === null
     ))
   )
     return;
-
-  // The stored signature describes the last complete write. Drop it before the
-  // old sample is touched, so a failure part way never leaves it matching a
-  // sample that is gone: a later restore of that value must save again.
-  await saveHealthPreference(account.key(bodySignatureKey(metric, date)), '');
 
   await replaceSamples(
     account,
@@ -212,9 +205,6 @@ export const writeBodyMetricForDate = async (
       ),
     BODY_WRITEBACK_METADATA_KEY
   );
-  await saveHealthPreference(
-    account.key(bodySignatureKey(metric, date)),
-    signature
-  );
+  await saveHealthPreference(key, signature);
   addLog(`${label}: wrote ${save ? 1 : 0} sample(s)`, 'INFO');
 };
