@@ -71,14 +71,14 @@ export async function getDailySummary({
   const [
     goals,
     adjustedGoals,
-    foodEntries,
+    diaryRows,
     exerciseSessions,
     waterResult,
     userProfile,
     userPreferences,
     calorieRuleHistory,
     measurements,
-    supplementTotals,
+    loggedSupplementTotals,
     deviceTotalRows,
   ] = await Promise.all([
     goalService.getUserGoals(targetUserId, date, undefined, false),
@@ -86,7 +86,9 @@ export async function getDailySummary({
       actorUserId,
       includeCheckin,
     }),
-    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date),
+    foodEntryService.getFoodEntriesByDate(actorUserId, targetUserId, date, {
+      includeStandaloneCaffeine: true,
+    }),
     getExerciseEntriesByDateV2(targetUserId, date),
     includeCheckin
       ? hydrationTotalsService
@@ -161,6 +163,33 @@ export async function getDailySummary({
           })
       : [],
   ]);
+
+  // Standalone synced caffeine is intake, not food. Clients work out the day's
+  // total as `foodEntries` plus `supplementTotals`, so it travels in the latter.
+  // Both parts come from one read: two would let a sync in between count a row
+  // twice or not at all.
+  const foodEntries = [];
+  let standaloneCaffeineMg = 0;
+  for (const { is_standalone_caffeine, ...entry } of diaryRows) {
+    if (is_standalone_caffeine) {
+      // serving_size can be NULL; like the SQL totals, such a row adds nothing.
+      const servingSize = Number(entry.serving_size);
+      if (servingSize > 0) {
+        standaloneCaffeineMg +=
+          (Number(entry.caffeine_mg) * Number(entry.quantity)) / servingSize;
+      }
+    } else {
+      foodEntries.push(entry);
+    }
+  }
+  const supplementTotals =
+    standaloneCaffeineMg > 0
+      ? {
+          ...loggedSupplementTotals,
+          caffeine_mg:
+            loggedSupplementTotals.caffeine_mg + standaloneCaffeineMg,
+        }
+      : loggedSupplementTotals;
 
   // Split once and reuse: the step-calorie query needs `activitySteps` to work out which
   // steps a logged workout already charged for, and the balance needs all three sums.
