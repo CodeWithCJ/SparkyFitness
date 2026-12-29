@@ -7,6 +7,7 @@ import type { LabMarkerRef, LabResultResponse } from '@workspace/shared';
 import Button from '../ui/Button';
 import Icon from '../Icon';
 import { useMoveLabResult } from '../../hooks/useLabResults';
+import { MoveNotAppliedError } from '../../services/api/labResultsApi';
 import {
   buildLabPickerOptions,
   builtinMarkerId,
@@ -79,12 +80,18 @@ const LabResultMovePanel: React.FC<LabResultMovePanelProps> = ({
         }),
       });
       onDone();
-    } catch {
+    } catch (error) {
       Toast.show({
         type: 'error',
-        text1: t('labs.move.failed', {
-          defaultValue: 'Could not move the result.',
-        }),
+        text1:
+          error instanceof MoveNotAppliedError
+            ? t('labs.move.oldServer', {
+                defaultValue:
+                  'Your server is too old to move results. Update it and try again.',
+              })
+            : t('labs.move.failed', {
+                defaultValue: 'Could not move the result.',
+              }),
       });
     }
   };

@@ -42,6 +42,8 @@ vi.mock('../services/measurementService.js', () => ({
 
 vi.mock('../models/labResultRepository.js', () => ({
   listLabMarkers: vi.fn().mockResolvedValue([]),
+  listLabMarkerAliases: vi.fn().mockResolvedValue([]),
+  listLabMarkerNames: vi.fn().mockResolvedValue([]),
   listLabResults: vi.fn().mockResolvedValue([]),
   importLabReport: vi.fn().mockResolvedValue({
     report: { id: 'report-abc-123' },
@@ -223,6 +225,49 @@ describe('Clinical Record Routes (/api/v2/clinical-records)', () => {
     expect(res.status).toBe(201);
     expect(res.body.labsSkipped).toBe(2);
     expect(res.body.labsImported).toBe(0);
+    expect(labRepo.importLabReport).not.toHaveBeenCalled();
+  });
+
+  it('POST /import treats an older fasting_glucose result as the same glucose', async () => {
+    const labRepo = await import('../models/labResultRepository.js');
+    vi.mocked(labRepo.importLabReport).mockClear();
+    vi.mocked(labRepo.listLabResults).mockResolvedValueOnce([
+      {
+        id: 'existing-res-2',
+        user_id: 'test-user-123',
+        marker_key: 'fasting_glucose',
+        custom_marker_id: null,
+        entry_date: '2026-11-27',
+        value_numeric: 95,
+        value_text: null,
+        unit: 'mg/dL',
+        ref_range_low: 70,
+        ref_range_high: 99,
+        lab_name: null,
+        notes: null,
+        source: 'report',
+        created_at: '2026-11-27T10:00:00Z',
+        updated_at: '2026-11-27T10:00:00Z',
+      },
+    ]);
+
+    const res = await request(app)
+      .post('/api/v2/clinical-records/import')
+      .send({
+        labs: [
+          {
+            markerName: 'Glucose',
+            loinc: '2345-7',
+            entryDate: '2026-11-27',
+            recordedAt: '2026-11-27T10:00:00Z',
+            valueNumeric: 95,
+            unit: 'mg/dL',
+          },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.labsSkipped).toBe(1);
     expect(labRepo.importLabReport).not.toHaveBeenCalled();
   });
 

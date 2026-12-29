@@ -196,11 +196,19 @@ export const deleteLabMarkerName = (markerKey: string): Promise<void> =>
  * Moves one result to another marker; its values stay as they are.
  * PUT /api/v2/lab-results/entries/:id
  */
-export const moveLabResult = (
+/** The server answered 200 but left the result where it was. */
+export class MoveNotAppliedError extends Error {
+  constructor() {
+    super('The server did not move the lab result');
+    this.name = 'MoveNotAppliedError';
+  }
+}
+
+export const moveLabResult = async (
   id: string,
   to: LabMarkerRef
-): Promise<LabResultResponse> =>
-  apiFetch<LabResultResponse>({
+): Promise<LabResultResponse> => {
+  const moved = await apiFetch<LabResultResponse>({
     endpoint: `/api/v2/lab-results/entries/${encodeURIComponent(id)}`,
     serviceName: SERVICE,
     operation: 'move lab result',
@@ -209,3 +217,11 @@ export const moveLabResult = (
       ? { marker_key: to.marker_key }
       : { custom_marker_id: to.custom_marker_id },
   });
+  // A server from before moving drops the marker fields and answers 200 with
+  // the result unchanged.
+  const landed = to.marker_key
+    ? moved.marker_key === to.marker_key
+    : moved.custom_marker_id === to.custom_marker_id;
+  if (!landed) throw new MoveNotAppliedError();
+  return moved;
+};

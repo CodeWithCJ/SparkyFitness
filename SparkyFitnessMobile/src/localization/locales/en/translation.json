@@ -13664,7 +13664,8 @@
       "pick": "Choose a marker",
       "confirm": "Move",
       "done": "Moved to {{name}}",
-      "failed": "Could not move the result."
+      "failed": "Could not move the result.",
+      "oldServer": "Your server is too old to move results. Update it and try again."
     },
     "merge": {
       "withThis": "Merge this marker into another",
