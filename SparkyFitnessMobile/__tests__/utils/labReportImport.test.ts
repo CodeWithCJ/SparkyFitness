@@ -445,10 +445,12 @@ describe('planLabImport with corrections', () => {
     ).toEqual([
       {
         marker_key: 'fasting_glucose',
+        explicit_marker: true,
         value_numeric: 95,
         unit: 'mg/dL',
         ref_range_low: 65,
         ref_range_high: 100,
+        fasting: true,
       },
     ]);
   });
