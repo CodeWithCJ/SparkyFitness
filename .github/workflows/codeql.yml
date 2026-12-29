@@ -21,7 +21,7 @@ jobs:
     name: Detect Swift Changes
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: read # List changed files for the path filters.
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -49,9 +49,9 @@ jobs:
   analyze-ubuntu:
     name: Analyze (${{ matrix.language }})
     permissions:
-      actions: read
+      actions: read # Allow CodeQL to inspect workflow run context.
       contents: read
-      security-events: write
+      security-events: write # Upload CodeQL SARIF analysis results.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -83,9 +83,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && (github.event_name == 'schedule' || needs.changes.outputs.swift == 'true') }}
     permissions:
-      actions: read
+      actions: read # Allow CodeQL to inspect workflow run context.
       contents: read
-      security-events: write
+      security-events: write # Upload CodeQL SARIF analysis results.
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
