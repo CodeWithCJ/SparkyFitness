@@ -3114,7 +3114,8 @@ CREATE TABLE public.cycle_test_entries (
     result character varying(10) NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    tc_ratio numeric(4,2)
 );
 
 
