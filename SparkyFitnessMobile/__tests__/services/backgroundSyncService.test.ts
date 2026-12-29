@@ -715,7 +715,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(createCtxSpy).toHaveBeenCalled();
       const runCtx = createCtxSpy.mock.results[0]
         .value as telemetryBudget.TelemetryRunContext;
-      expect(createCtxSpy.mock.calls[0]).toEqual([]);
+      expect(runCtx.importScope).toBe('wb:test:');
       expect(runCtx.interactive).toBe(true);
       for (
         let i = 0;

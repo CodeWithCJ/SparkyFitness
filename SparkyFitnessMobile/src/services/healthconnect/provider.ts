@@ -125,6 +125,7 @@ export const prepareInteractiveRead = async (
   telemetry?: TelemetryRunContext
 ): Promise<void> => {
   if (
+    !telemetry ||
     !metrics.some(
       (m) => m.recordType === 'ExerciseSession' || m.recordType === 'Workout'
     )
@@ -139,7 +140,7 @@ export const prepareInteractiveRead = async (
     windows.sessionStart,
     windows.end,
     FOREGROUND_TELEMETRY_BUDGET,
-    telemetry?.force ?? false
+    telemetry
   );
 };
 

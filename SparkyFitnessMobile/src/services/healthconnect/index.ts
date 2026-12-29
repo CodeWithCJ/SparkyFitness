@@ -2331,7 +2331,9 @@ export const enrichExerciseSessions = async (
   // order by how long ago each was collected: never-collected first, then
   // least recently collected. Re-read sessions are re-committed to the back
   // of the cache, so the next forced run continues where this one stopped.
-  const selectionOrder = ctx.force ? await enrichedSessionOrder() : null;
+  const selectionOrder = ctx.force
+    ? await enrichedSessionOrder(ctx.importScope)
+    : null;
   const collectionRank = (record: unknown): number => {
     const key = sessionCacheKey(record);
     if (!key || !selectionOrder) return -1;
@@ -2362,7 +2364,10 @@ export const enrichExerciseSessions = async (
     // bounded budget works through the backlog across syncs instead of
     // re-picking the same newest few every run (#2191). A forced run re-reads
     // them anyway — that is the user asking for exactly this window again.
-    if (!ctx.force && (await hasEnrichedSession(sessionCacheKey(record)))) {
+    if (
+      !ctx.force &&
+      (await hasEnrichedSession(ctx.importScope, sessionCacheKey(record)))
+    ) {
       skippedAlreadyCollected++;
       continue;
     }
@@ -2611,9 +2616,7 @@ export const enrichExerciseSessions = async (
       // foreground range) and upserted in place server-side.
       if (telemetryAllowed.has(record)) {
         const bundle = await limitTelemetry(() =>
-          collectSessionTelemetry(rec, {
-            interactive: ctx.interactive,
-          })
+          collectSessionTelemetry(rec, ctx)
         );
         if (bundle.gps_points) enrichedFields.gps_points = bundle.gps_points;
         if (bundle.hr_samples) enrichedFields.hr_samples = bundle.hr_samples;

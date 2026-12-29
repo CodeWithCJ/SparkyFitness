@@ -1029,18 +1029,19 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     void (async () => {
       let canForce = false;
       try {
-        canForce = await hasAnyEnrichedSessions();
+        canForce = await hasAnyEnrichedSessions(owner?.importKey(''));
       } catch {
         // Unreadable cache: fall through to a normal sync rather than
         // blocking the button on a diagnostic question.
       }
+      if (owner && !owner.current()) return;
       if (!canForce) {
         runSync(false);
         return;
       }
       syncChoiceSheetRef.current?.present();
     })();
-  }, [syncMutation.isPending, runSync]);
+  }, [syncMutation.isPending, runSync, owner]);
 
   const header = useScreenHeader({
     title: t('syncScreen.title', { defaultValue: 'Health Data Sync' }),
