@@ -25,7 +25,7 @@ const InjuryCheckinSection: React.FC<{ date: string }> = ({ date }) => {
       >
         <Text className="text-sm text-text-secondary">
           {t('injuries.loadFailed', {
-            defaultValue: 'Could not load your injuries. Tap to retry.',
+            defaultValue: 'Could not load your injuries.',
           })}
         </Text>
       </Pressable>

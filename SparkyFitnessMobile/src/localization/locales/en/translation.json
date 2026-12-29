@@ -16079,7 +16079,6 @@
     "cameraFailed": "The camera could not start"
   },
   "injuries": {
-    "loadFailed": "Could not load your injuries. Tap to retry.",
     "saveFailed": "Could not save",
     "howWas": "How was your {{injury}}?",
     "rate": "Pain {{pain}} of 10",
