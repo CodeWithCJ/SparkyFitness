@@ -469,7 +469,8 @@ describe('historical duplicate checks', () => {
       1,
       true,
       now,
-      pref
+      pref,
+      true
     );
 
   beforeEach(() => {
@@ -512,3 +513,26 @@ describe('historical duplicate checks', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 });
+
+it.each([undefined, -1, Number.NaN])(
+  'leaves missing or invalid weight (%s) and existing ownership untouched',
+  async (weight) => {
+    const write = () =>
+      writeBodyMetricForDate(
+        account,
+        'weight',
+        DATE,
+        row({ weight }),
+        1,
+        false,
+        AFTER
+      );
+    await write();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+    store['writebackBodyWeightSig:' + DATE] = '80.0000@1';
+    store['writebackBodyWeightIds:' + DATE] = ['original'];
+    await write();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  }
+);

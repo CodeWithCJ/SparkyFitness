@@ -1,6 +1,8 @@
 import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
 import {
-  retryBodyWrites,
+  prepareBodyRetries,
+  loadBodyRows,
+  type BodyWritebackScope,
   type WritebackOutcome,
 } from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
@@ -22,10 +24,7 @@ import {
 import { fetchMindfulnessDaySummary } from '../api/mindfulnessApi';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
-import {
-  fetchMeasurementsRange,
-  fetchWaterIntakeLog,
-} from '../api/measurementsApi';
+import { fetchWaterIntakeLog } from '../api/measurementsApi';
 import { resolveCollapsedFoodEntries } from '../../utils/loggedMealCollapse';
 import {
   loadHealthPreference,
@@ -52,7 +51,6 @@ import {
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import { checkInRowsByDate } from '../shared/bodyWriteback';
 import {
   HEALTH_CONNECT_BODY_RECORD_TYPES,
   bodyIdsKeyPrefixFor,
@@ -446,11 +444,14 @@ type Deferrals = {
 
 const runWritebackPhase = async (
   account: WritebackAccount,
-  dates: string[]
+  dates: string[],
+  scope: BodyWritebackScope = 'targeted'
 ): Promise<boolean> => {
   const summary: Deferrals = { count: 0, dates: new Set(), reasons: new Set() };
   try {
-    return (await runWritebackWindow(account, dates, summary)) === 'complete';
+    return (
+      (await runWritebackWindow(account, dates, summary, scope)) === 'complete'
+    );
   } finally {
     if (summary.count) {
       const { count, dates: deferredDates, reasons } = summary;
@@ -476,8 +477,9 @@ const runWritebackWindow = async (
   account: WritebackAccount,
   dates: string[],
   deferrals: Deferrals,
-  retryMetrics?: Set<string>
+  scope: BodyWritebackScope = 'targeted'
 ): Promise<WritebackOutcome> => {
+  const retryMetrics = typeof scope === 'object' ? scope.metrics : undefined;
   const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
     account,
     loadHealthPreference,
@@ -549,9 +551,7 @@ const runWritebackWindow = async (
   };
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
-      checkIns = checkInRowsByDate(
-        await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
-      );
+      checkIns = await loadBodyRows(scope, dates);
     } catch (error) {
       failed = true;
       addLog(
@@ -559,6 +559,19 @@ const runWritebackWindow = async (
         'ERROR'
       );
     }
+  }
+  let recover: (() => Promise<WritebackOutcome>) | undefined;
+  if (typeof scope !== 'object' && bodyMetrics.length && account.current()) {
+    recover = await prepareBodyRetries(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id).filter(isHealthConnectBodyMetric),
+      (day, retryScope) =>
+        runWritebackWindow(account, [day], deferrals, retryScope),
+      loadHealthPreference,
+      scope === 'sync' ? checkIns : null
+    );
   }
 
   // The estimate comes from one server read for the whole window. A failed read
@@ -608,7 +621,8 @@ const runWritebackWindow = async (
                 p.recordType === metric.recordType && p.accessType === 'read'
             ),
             new Date(),
-            retryMetrics ? metric.preferenceKey : undefined
+            metric.preferenceKey,
+            !!retryMetrics
           );
         } catch (error) {
           if (isQuotaExceededError(error)) return stopForQuota();
@@ -663,16 +677,8 @@ const runWritebackWindow = async (
       }
     }
   }
-  // Only the outer window scans for pending days. A failed day must not
-  // prevent the other days from running or let the cursor advance.
-  if (!retryMetrics && bodyMetrics.length && account.current()) {
-    const recovered = await retryBodyWrites(
-      account,
-      HEALTH_PREFERENCE_PREFIX,
-      dates,
-      bodyMetrics.map((m) => m.id),
-      (day, metrics) => runWritebackWindow(account, [day], deferrals, metrics)
-    );
+  if (recover && account.current()) {
+    const recovered = await recover();
     if (recovered !== 'complete') return recovered;
   }
   return failed ? 'failed' : 'complete';
@@ -726,7 +732,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) &&
+      (await runWritebackPhase(account, dates, 'sync')) &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));

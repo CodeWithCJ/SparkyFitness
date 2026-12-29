@@ -1,6 +1,6 @@
 import {
   DEFERRED_BODY_PREFIX,
-  retryStillEnabled,
+  bodyExportStillEnabled,
 } from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
@@ -22,6 +22,8 @@ import { bodyReadingTime, isOwnWrittenBodyRecord } from './dataTransformation';
 import {
   BODY_CLIENT_RECORD_PREFIX,
   bodyRecordTime,
+  bodySignatureKey,
+  bodySlotEmpty,
   bodyValueForDay,
   bodyWriteSignature,
   matchesOtherAppValue,
@@ -188,9 +190,6 @@ const capitalized = (metric: string) =>
   metric.charAt(0).toUpperCase() + metric.slice(1);
 const idsKey = (metric: HealthConnectBodyMetricId, date: string) =>
   `writebackBody${capitalized(metric)}Ids:${date}`;
-const sigKey = (metric: HealthConnectBodyMetricId, date: string) =>
-  `writebackBody${capitalized(metric)}Sig:${date}`;
-
 /**
  * The start of the per-day id-list keys for the metric written as this record
  * type, or null for a type body write-back never writes. Removal keeps these
@@ -219,12 +218,16 @@ export const writeBodyMetricForDate = async (
   version: number,
   canReadOthers: boolean,
   now: Date = new Date(),
-  retryPreferenceKey?: string
+  preferenceKey?: string,
+  isRecovery = false
 ): Promise<void> => {
   if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(metric, date)))
     return;
   const label = `[Writeback] Body ${metric} ${date}`;
   const value = bodyValueForDay(metric, row);
+  // A partial or invalid response must neither delete a previously exported
+  // measurement nor establish a baseline for a future first arrival.
+  if (value === null && !bodySlotEmpty(metric, row)) return;
   const time = value === null ? null : bodyRecordTime(date, now);
   if (value !== null && time === null) {
     addLog(`${label}: deferred until noon`, 'DEBUG');
@@ -232,7 +235,7 @@ export const writeBodyMetricForDate = async (
   }
 
   const signature = bodyWriteSignature(value, time);
-  const key = account.key(sigKey(metric, date));
+  const key = account.key(bodySignatureKey(metric, date));
   const stored = await loadHealthPreference<string>(key);
   const completed = stored?.startsWith(DEFERRED_BODY_PREFIX)
     ? stored.slice(DEFERRED_BODY_PREFIX.length)
@@ -253,8 +256,7 @@ export const writeBodyMetricForDate = async (
     // The bridge exposes no first-grant timestamp. Only the last 30 days
     // are guaranteed readable without history access after a re-grant.
     const start = Date.parse(`${date}T00:00:00Z`) - OFFSET_MARGIN;
-    const requiresHistory =
-      !!retryPreferenceKey && start < now.getTime() - 30 * DAY_MS;
+    const requiresHistory = isRecovery && start < now.getTime() - 30 * DAY_MS;
     const duplicate =
       canReadOthers &&
       matchesOtherAppValue(
@@ -274,11 +276,11 @@ export const writeBodyMetricForDate = async (
   }
 
   if (
-    retryPreferenceKey &&
-    !(await retryStillEnabled(
+    preferenceKey &&
+    !(await bodyExportStillEnabled(
       account,
       loadHealthPreference,
-      retryPreferenceKey
+      preferenceKey
     ))
   )
     return;
