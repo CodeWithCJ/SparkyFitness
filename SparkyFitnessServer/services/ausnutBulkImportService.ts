@@ -276,9 +276,8 @@ export async function parseAusnutWorkbook(
         Math.round(((retinol ?? 0) + (caroteneEq ?? 0) / 12) * 100) / 100;
     }
 
-    if (Object.keys(nutrients).length > 0) {
-      foodsWithNutrients++;
-    }
+    if (Object.keys(nutrients).length === 0) continue;
+    foodsWithNutrients++;
 
     foods.push({
       externalId,
