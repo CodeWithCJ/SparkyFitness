@@ -270,11 +270,74 @@ describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
     const selected = columns.split(',').map((c) => c.trim());
     expect(selected).toEqual(
       expect.arrayContaining([
-        'entry_date',
-        'entry_timestamp',
-        'entry_date AS date',
-        'entry_timestamp AS timestamp',
+        'cm.entry_date',
+        'cm.entry_timestamp',
+        'cm.entry_date AS date',
+        'cm.entry_timestamp AS timestamp',
       ])
+    );
+    expect(sql).toMatch(
+      /JOIN custom_categories cc\s+ON cc\.id = cm\.category_id/i
+    );
+  });
+});
+
+describe('measurementRepository.deleteCustomCategory', () => {
+  it('deletes custom_measurements before deleting the category inside a transaction', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM custom_categories')) {
+        return { rows: [{ id: 'cat-1' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    const deleted = await measurementRepository.deleteCustomCategory(
+      'cat-1',
+      'user-1'
+    );
+
+    expect(deleted).toBe(true);
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    const delReadingsIdx = sqls.findIndex((s) =>
+      s.includes('DELETE FROM custom_measurements')
+    );
+    const delCatIdx = sqls.findIndex((s) =>
+      s.includes('DELETE FROM custom_categories')
+    );
+    expect(sqls[0]).toBe('BEGIN');
+    expect(delReadingsIdx).toBeGreaterThan(0);
+    expect(delCatIdx).toBeGreaterThan(delReadingsIdx);
+    expect(sqls[sqls.length - 1]).toBe('COMMIT');
+  });
+
+  it('returns false without deleting measurements when the category does not exist', async () => {
+    const query = vi.fn().mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT id FROM custom_categories')) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [], rowCount: 0 };
+    });
+    vi.mocked(getClient).mockResolvedValue({
+      query,
+      release: vi.fn(),
+    } as never);
+
+    const deleted = await measurementRepository.deleteCustomCategory(
+      'missing-cat',
+      'user-1'
+    );
+
+    expect(deleted).toBe(false);
+    const sqls = query.mock.calls.map((c) => String(c[0]));
+    expect(
+      sqls.some((s) => s.includes('DELETE FROM custom_measurements'))
+    ).toBe(false);
+    expect(sqls.some((s) => s.includes('DELETE FROM custom_categories'))).toBe(
+      false
     );
   });
 });

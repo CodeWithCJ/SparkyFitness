@@ -1256,16 +1256,22 @@ async function updateCustomCategory(
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteCustomCategory(id: any, userId: any) {
-  const client = await getClient(userId); // User-specific operation
-  try {
-    const result = await client.query(
-      'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2 RETURNING id',
+  return withTransaction({ targetUserId: userId }, async (client) => {
+    const category = await client.query(
+      'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
       [id, userId]
     );
-    return result.rowCount > 0;
-  } finally {
-    client.release();
-  }
+    if (!category.rowCount) return false;
+    await client.query(
+      'DELETE FROM custom_measurements WHERE category_id = $1 AND user_id = $2',
+      [id, userId]
+    );
+    await client.query(
+      'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2',
+      [id, userId]
+    );
+    return true;
+  });
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getCustomCategoryOwnerId(id: any, userId: any) {
@@ -1496,14 +1502,13 @@ async function getCustomMeasurementsByDateRange(
   const client = await getClient(userId); // User-specific operation
   try {
     let query =
-      'SELECT category_id, entry_date, entry_timestamp, entry_date AS date, entry_hour AS hour, value, entry_timestamp AS timestamp FROM custom_measurements WHERE user_id = $1 AND category_id = $2 AND entry_date BETWEEN $3 AND $4';
+      'SELECT cm.category_id, cm.entry_date, cm.entry_timestamp, cm.entry_date AS date, cm.entry_hour AS hour, cm.value, cm.entry_timestamp AS timestamp FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1 AND cm.category_id = $2 AND cm.entry_date BETWEEN $3 AND $4';
     const queryParams = [userId, categoryId, startDate, endDate];
     if (source) {
-      query += ' AND source = $5';
+      query += ' AND cm.source = $5';
       queryParams.push(source);
     }
-    query +=
-      ' ORDER BY custom_measurements.entry_date, custom_measurements.entry_timestamp';
+    query += ' ORDER BY cm.entry_date, cm.entry_timestamp';
     const result = await client.query(query, queryParams);
     return result.rows;
   } finally {
@@ -1556,6 +1561,11 @@ async function upsertCustomMeasurementWithClient(
   source = 'manual',
   userTimezone?: string | null
 ) {
+  const category = await client.query(
+    'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+    [categoryId, userId]
+  );
+  if (!category.rowCount) throw new Error('Custom category not found.');
   let query;
   let values;
   // Normalize entry_hour and entry_timestamp for 'Daily' frequency to prevent duplicates
@@ -1702,7 +1712,7 @@ async function upsertCustomMeasurement(
   userTimezone?: string | null
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction = frequency !== 'Unlimited' && frequency !== 'All';
+  const inTransaction = true;
   try {
     if (inTransaction) await client.query('BEGIN');
     const row = await upsertCustomMeasurementWithClient(
@@ -1766,6 +1776,14 @@ async function bulkUpsertCustomMeasurements(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
+    const categoryIds = [...new Set(rows.map((row) => row.categoryId))].sort();
+    const categories = await client.query(
+      'SELECT id FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[]) ORDER BY id FOR SHARE',
+      [userId, categoryIds]
+    );
+    if (categories.rows.length !== categoryIds.length) {
+      throw new Error('Custom category not found.');
+    }
     // Normalize entry_hour and entry_timestamp for 'Daily' frequency to
     // prevent duplicates (identical to upsertCustomMeasurement).
     const prepared = rows.map((row) => {
@@ -2897,7 +2915,7 @@ async function getFirstMeasurementDay(userId: string): Promise<string | null> {
     const result = await client.query(
       `SELECT TO_CHAR(LEAST(
          (SELECT MIN(entry_date) FROM check_in_measurements WHERE user_id = $1),
-         (SELECT MIN(entry_date) FROM custom_measurements WHERE user_id = $1)
+         (SELECT MIN(cm.entry_date) FROM custom_measurements cm JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id WHERE cm.user_id = $1)
        ), 'YYYY-MM-DD') AS day`,
       [userId]
     );
