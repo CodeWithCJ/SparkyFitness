@@ -21,7 +21,7 @@ it('reports an unpersisted opt-out so a purge cannot claim success', async () =>
   mockAsyncStorage.setItem.mockRejectedValueOnce(new Error('Storage full'));
   await expect(
     saveHealthPreference('wb:owner:writebackWeightEnabled', false)
-  ).rejects.toThrow('Could not save writeback preference');
+  ).rejects.toThrow('Could not save health preference');
 });
 
 describe('preferences', () => {

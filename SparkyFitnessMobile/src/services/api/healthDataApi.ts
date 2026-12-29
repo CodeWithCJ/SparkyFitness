@@ -1,3 +1,4 @@
+import type { HealthImport } from '../shared/writebackAccount';
 import {
   getActiveServerConfig,
   proxyHeadersToRecord,
@@ -126,6 +127,7 @@ const isRequestTimeout = (error: unknown): boolean =>
   error instanceof TimeoutError || error instanceof GatewayTimeoutError;
 
 interface RetryConfig {
+  owner?: HealthImport;
   timeoutMs: number;
   maxRetries: number;
   baseDelayMs: number;
@@ -150,12 +152,14 @@ export const _fetchWithRetry = async (
     maxRetries,
     baseDelayMs,
     serverConfig,
+    owner,
     retryOnTimeout = true,
   }: RetryConfig
 ): Promise<Response> => {
   let lastError: Error | undefined;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
+    owner?.check();
     try {
       const response = await fetchWithTimeout(url, options, timeoutMs);
 
@@ -352,7 +356,8 @@ const sendHealthDataChunked = async (
   headers: Record<string, string>,
   data: HealthDataPayload,
   serverConfig: ServerConfig,
-  accountTimezone: string
+  accountTimezone: string,
+  owner: HealthImport
 ): Promise<HealthDataSyncSummary> => {
   const simpleRecords: HealthDataPayloadItem[] = [];
   const smallChunkRecords: HealthDataPayloadItem[] = [];
@@ -440,6 +445,7 @@ const sendHealthDataChunked = async (
           maxRetries: MAX_RETRIES,
           baseDelayMs: RETRY_BASE_DELAY_MS,
           serverConfig,
+          owner,
           // Resending a chunk the server could not finish in time (our timeout
           // or a proxy's 504) only gives it the same work again; split it below.
           retryOnTimeout: !canSplit,
@@ -530,9 +536,11 @@ const sendHealthDataChunked = async (
  * sync (see HealthDataSyncSummary).
  */
 export const syncHealthData = async (
-  data: HealthDataPayload
+  data: HealthDataPayload,
+  owner: HealthImport
 ): Promise<HealthDataSyncSummary | undefined> => {
-  const config = await getActiveServerConfig();
+  owner.check();
+  const config = owner.serverConfig;
   if (!config) {
     throw new Error('Server configuration not found.');
   }
@@ -576,8 +584,10 @@ export const syncHealthData = async (
       },
       data,
       config,
-      accountTimezone
+      accountTimezone,
+      owner
     );
+    owner.check();
 
     if (summary.recordErrors.length > 0) {
       addLog(

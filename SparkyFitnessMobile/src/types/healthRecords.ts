@@ -443,6 +443,7 @@ export interface SyncError {
  * }
  */
 export interface SyncResult {
+  importScope?: string;
   success: boolean;
   apiResponse?: unknown;
   error?: string;

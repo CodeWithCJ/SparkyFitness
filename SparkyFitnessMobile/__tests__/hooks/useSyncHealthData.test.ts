@@ -55,6 +55,7 @@ describe('useSyncHealthData', () => {
     test('calls healthConnectSyncData with correct parameters', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -81,6 +82,7 @@ describe('useSyncHealthData', () => {
     test('forwards forceTelemetry when the user asks to re-send details', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -105,6 +107,7 @@ describe('useSyncHealthData', () => {
     test('saves last synced time on success', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -118,7 +121,7 @@ describe('useSyncHealthData', () => {
       });
 
       await waitFor(() => {
-        expect(mockSaveLastSyncedTime).toHaveBeenCalled();
+        expect(mockSaveLastSyncedTime).toHaveBeenCalledWith('wb:test:');
       });
     });
 
@@ -126,6 +129,7 @@ describe('useSyncHealthData', () => {
       const onSuccess = jest.fn();
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [
           { type: 'Steps', error: 'startTime must be before endTime' },
         ],
@@ -153,6 +157,7 @@ describe('useSyncHealthData', () => {
     test('shows info toast on mutate and success toast on completion', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -180,6 +185,7 @@ describe('useSyncHealthData', () => {
     test('does not show toast when showToasts is false', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -206,6 +212,7 @@ describe('useSyncHealthData', () => {
       const onSuccess = jest.fn();
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -227,6 +234,7 @@ describe('useSyncHealthData', () => {
       const invalidateSpy = jest.spyOn(queryClient, 'invalidateQueries');
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');
@@ -434,6 +442,7 @@ describe('useSyncHealthData', () => {
     test('isSuccess is true after successful mutation', async () => {
       mockHealthConnectSyncData.mockResolvedValue({
         success: true,
+        importScope: 'wb:test:',
         syncErrors: [],
       });
       mockSaveLastSyncedTime.mockResolvedValue('2024-01-15T10:00:00Z');

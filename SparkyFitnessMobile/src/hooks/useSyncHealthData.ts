@@ -46,9 +46,10 @@ export function useSyncHealthData(options?: {
           // Only read errors block the cursor; server-rejected records
           // (uploadErrors) are logged and reported but never re-synced.
           const hadSyncErrors = result.syncErrors.length > 0;
-          const newSyncedTime = hadSyncErrors
-            ? null
-            : await saveLastSyncedTime();
+          const newSyncedTime =
+            hadSyncErrors || !result.importScope
+              ? null
+              : await saveLastSyncedTime(result.importScope);
           return {
             lastSyncedTime: newSyncedTime,
             syncErrors: result.syncErrors,

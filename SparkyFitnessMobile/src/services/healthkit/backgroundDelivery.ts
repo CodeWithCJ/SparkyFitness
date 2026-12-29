@@ -1,3 +1,9 @@
+import { subscribeAccountChanged } from '../../offline/events';
+import {
+  subscribeHealthAccountVerified,
+  writebackAccount,
+  type WritebackAccount,
+} from '../shared/writebackAccount';
 import {
   enableBackgroundDelivery,
   disableBackgroundDelivery,
@@ -40,6 +46,7 @@ function toUpdateFrequency(
 }
 
 async function getEnabledIdentifierFrequencies(options?: {
+  owner?: WritebackAccount;
   forceEnabledRecordTypes?: string[];
   forceDisabledRecordTypes?: string[];
 }): Promise<Map<string, NativeUpdateFrequency>> {
@@ -51,13 +58,19 @@ async function getEnabledIdentifierFrequencies(options?: {
   );
   const identifierFrequencies = new Map<string, NativeUpdateFrequency>();
 
-  for (const metric of HEALTH_METRICS) {
-    const enabled = await isMetricEnabled(
-      metric,
-      forceEnabledRecordTypes,
-      forceDisabledRecordTypes
-    );
-    if (!enabled) continue;
+  // Unscoped UI refreshes share the pending profile lookup, even on failure.
+  const enabled = await Promise.all(
+    HEALTH_METRICS.map((metric) =>
+      isMetricEnabled(
+        metric,
+        forceEnabledRecordTypes,
+        forceDisabledRecordTypes,
+        options?.owner
+      )
+    )
+  );
+  for (const [index, metric] of HEALTH_METRICS.entries()) {
+    if (!enabled[index]) continue;
 
     const frequency = metric.backgroundDeliveryFrequency ?? 'daily';
     const updateFreq = toUpdateFrequency(frequency);
@@ -77,7 +90,8 @@ async function getEnabledIdentifierFrequencies(options?: {
 async function isMetricEnabled(
   metric: HealthMetric,
   forceEnabledRecordTypes: Set<string>,
-  forceDisabledRecordTypes: Set<string>
+  forceDisabledRecordTypes: Set<string>,
+  owner?: WritebackAccount
 ): Promise<boolean> {
   if (forceDisabledRecordTypes.has(metric.recordType)) {
     return false;
@@ -85,7 +99,11 @@ async function isMetricEnabled(
   if (forceEnabledRecordTypes.has(metric.recordType)) {
     return true;
   }
-  return Boolean(await loadHealthPreference<boolean>(metric.preferenceKey));
+  return Boolean(
+    await loadHealthPreference<boolean>(
+      owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey
+    )
+  );
 }
 
 // Active observer subscriptions keyed by HK identifier
@@ -211,12 +229,15 @@ export async function disableBackgroundDeliveryForMetric(
 }
 
 export async function setupBackgroundDeliveryForEnabledMetrics(
-  generation?: number
+  generation?: number,
+  owner?: WritebackAccount
 ): Promise<void> {
   const gen = generation ?? deliveryGeneration;
-  const identifierFrequencies = await getEnabledIdentifierFrequencies();
+  const identifierFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
+  });
 
-  if (gen !== deliveryGeneration) {
+  if (gen !== deliveryGeneration || (owner && !owner.current())) {
     addLog(
       `[BackgroundDelivery] Discarding stale delivery setup (generation ${gen}, current ${deliveryGeneration})`,
       'DEBUG'
@@ -230,7 +251,7 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
   );
 
   for (const [id, freq] of identifierFrequencies) {
-    if (gen !== deliveryGeneration) {
+    if (gen !== deliveryGeneration || (owner && !owner.current())) {
       addLog(
         `[BackgroundDelivery] Aborting delivery registration mid-loop (generation ${gen}, current ${deliveryGeneration})`,
         'DEBUG'
@@ -253,7 +274,7 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
  * Read current metric preferences and (re-)subscribe to HealthKit observer
  * queries for all enabled metrics. Cleans up any existing subscriptions first.
  */
-function rebuildSubscriptions(): void {
+function rebuildSubscriptions(owner?: WritebackAccount): void {
   cleanupAllSubscriptions();
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
@@ -268,7 +289,9 @@ function rebuildSubscriptions(): void {
 
   for (const metric of HEALTH_METRICS) {
     enabledChecks.push(
-      loadHealthPreference<boolean>(metric.preferenceKey).then((enabled) => {
+      loadHealthPreference<boolean>(
+        owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey
+      ).then((enabled) => {
         if (!enabled) return;
         for (const id of resolveHKIdentifiers(metric.recordType)) {
           identifiersToSubscribe.add(id);
@@ -289,7 +312,7 @@ function rebuildSubscriptions(): void {
     .then(() => {
       // A newer rebuild was started while we were loading preferences —
       // discard these results to avoid registering orphaned observers.
-      if (generation !== rebuildGeneration) {
+      if (generation !== rebuildGeneration || (owner && !owner.current())) {
         addLog(
           `[BackgroundDelivery] Discarding stale rebuild (generation ${generation}, current ${rebuildGeneration})`,
           'DEBUG'
@@ -304,6 +327,7 @@ function rebuildSubscriptions(): void {
       for (const id of identifiersToSubscribe) {
         try {
           const sub = subscribeToChanges(id as SampleTypeIdentifier, () => {
+            if (generation !== rebuildGeneration) return;
             addLog(`[BackgroundDelivery] Change detected for ${id}`, 'DEBUG');
             debouncedCallback();
           });
@@ -341,6 +365,7 @@ export function subscribeToEnabledMetricChanges(
   return () => {
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = null;
+    ++rebuildGeneration;
     cleanupAllSubscriptions();
     storedCallback = null;
   };
@@ -357,43 +382,71 @@ export function refreshSubscriptions(): void {
   rebuildSubscriptions();
 }
 
-/**
- * Start HealthKit observers: enable background delivery and subscribe to
- * metric changes. Safe to call multiple times — tears down existing
- * subscriptions first. Provide the callback that should fire when new
- * health data is available.
- */
-export function startObservers(onDataAvailable: () => void): void {
-  const generation = ++deliveryGeneration;
-  setupBackgroundDeliveryForEnabledMetrics(generation).catch((error) => {
-    const message = getErrorMessage(error);
-    addLog(
-      `[BackgroundDelivery] Failed to setup background delivery: ${message}`,
-      'ERROR'
-    );
-  });
+let stopWatching: (() => void) | undefined;
+let deliveryUpdates = Promise.resolve();
 
-  // subscribeToEnabledMetricChanges cleans up any existing subscriptions
-  subscribeToEnabledMetricChanges(onDataAvailable);
-}
-
-/**
- * Stop all HealthKit observers and disable background delivery.
- */
-export function stopObservers(): void {
-  ++deliveryGeneration; // Cancel any in-flight delivery registration
+function resetObservers() {
+  ++deliveryGeneration;
+  ++rebuildGeneration;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
   cleanupAllSubscriptions();
-  storedCallback = null;
+  // Finish any old enable call before disabling it, and finish disabling
+  // before enabling delivery for the next profile.
+  deliveryUpdates = deliveryUpdates
+    .then(() => disableAllBackgroundDelivery())
+    .then(() => undefined)
+    .catch((error) => {
+      addLog(
+        `[BackgroundDelivery] Failed to disable all background delivery: ${getErrorMessage(error)}`,
+        'ERROR'
+      );
+    });
+}
 
-  disableAllBackgroundDelivery().catch((error) => {
-    const message = getErrorMessage(error);
-    addLog(
-      `[BackgroundDelivery] Failed to disable all background delivery: ${message}`,
-      'ERROR'
-    );
-  });
+export function startObservers(onDataAvailable: () => void): void {
+  stopWatching?.();
+  storedCallback = onDataAvailable;
+  let active: WritebackAccount | undefined;
+  const register = (owner: WritebackAccount) => {
+    if (
+      !owner.current() ||
+      (active?.current() && owner.importKey('') === active.importKey(''))
+    )
+      return;
+    if (active) resetObservers();
+    active = owner;
+    const generation = deliveryGeneration;
+    rebuildSubscriptions(owner);
+    deliveryUpdates = deliveryUpdates
+      .then(() => setupBackgroundDeliveryForEnabledMetrics(generation, owner))
+      .catch((error) => {
+        addLog(
+          `[BackgroundDelivery] Failed to setup background delivery: ${getErrorMessage(error)}`,
+          'ERROR'
+        );
+      });
+  };
+  const reload = () => {
+    active = undefined;
+    resetObservers();
+    // On failure stay unsubscribed until a sync or settings read verifies the account.
+    void writebackAccount();
+  };
+  const unsubscribe = subscribeAccountChanged(reload);
+  const stopVerified = subscribeHealthAccountVerified(register);
+  stopWatching = () => {
+    unsubscribe();
+    stopVerified();
+  };
+  reload();
+}
+
+export function stopObservers(): void {
+  stopWatching?.();
+  stopWatching = undefined;
+  storedCallback = null;
+  resetObservers();
 }
 
 export function cleanupAllSubscriptions(): void {

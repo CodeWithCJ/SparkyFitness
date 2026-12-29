@@ -1,3 +1,20 @@
+import { notifyAccountChanged } from '../../../src/offline/events';
+import { writebackAccount } from '../../../src/services/shared/writebackAccount';
+import { apiFetch } from '../../../src/services/api/apiClient';
+let mockGeneration = 0;
+jest.mock('../../../src/services/api/apiClient', () => ({
+  apiFetch: jest.fn(),
+  normalizeUrl: (url: string) => url,
+}));
+jest.mock('../../../src/services/storage', () => ({
+  getActiveServerConfig: async () => ({
+    id: 'config',
+    url: 'https://unit.test',
+    apiKey: 'test',
+  }),
+  serverConfigGeneration: () => mockGeneration,
+  hasActiveServerConfigTransition: () => false,
+}));
 import {
   enableBackgroundDelivery as hkEnableBackgroundDelivery,
   disableBackgroundDelivery as hkDisableBackgroundDelivery,
@@ -11,6 +28,8 @@ import {
   setupBackgroundDeliveryForEnabledMetrics,
   subscribeToEnabledMetricChanges,
   cleanupAllSubscriptions,
+  startObservers,
+  stopObservers,
 } from '../../../src/services/healthkit/backgroundDelivery';
 
 jest.mock('../../../src/services/LogService', () => ({
@@ -256,4 +275,67 @@ describe('rebuildSubscriptions race condition', () => {
       expect.any(Function)
     );
   });
+});
+
+it('recovers from offline startup and replaces both observers and delivery after profile changes', async () => {
+  const profile = apiFetch as jest.Mock;
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const remove = jest.fn();
+  mockSubscribeToChanges.mockReturnValue({ remove });
+  const enabled = new Set<string>();
+  mockLoadHealthPreference.mockImplementation(async (key: string) =>
+    enabled.has(key)
+  );
+  const steps = 'HKQuantityTypeIdentifierStepCount';
+  const weight = 'HKQuantityTypeIdentifierBodyMass';
+  try {
+    for (const [id, key] of [
+      ['A', 'syncStepsEnabled'],
+      ['B', 'syncWeightEnabled'],
+    ]) {
+      profile.mockResolvedValueOnce({ id });
+      const owner = await writebackAccount();
+      enabled.add(owner!.importKey(key));
+    }
+    profile.mockClear().mockRejectedValueOnce(new Error('offline'));
+    startObservers(jest.fn());
+    await flush();
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+    profile.mockResolvedValueOnce({ id: 'A' });
+    await writebackAccount();
+    await flush();
+    expect(mockSubscribeToChanges).toHaveBeenCalledWith(
+      steps,
+      expect.any(Function)
+    );
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      steps,
+      UpdateFrequency.hourly
+    );
+    for (const [id, identifier] of [
+      ['B', weight],
+      ['A', steps],
+    ]) {
+      jest.clearAllMocks();
+      profile.mockResolvedValueOnce({ id });
+      mockGeneration++;
+      notifyAccountChanged();
+      await flush();
+      expect(profile).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(mockSubscribeToChanges).toHaveBeenCalledTimes(1);
+      expect(mockSubscribeToChanges).toHaveBeenCalledWith(
+        identifier,
+        expect.any(Function)
+      );
+      expect(mockEnableBgDelivery).toHaveBeenCalledTimes(1);
+      expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+        identifier,
+        expect.anything()
+      );
+    }
+  } finally {
+    stopObservers();
+  }
 });

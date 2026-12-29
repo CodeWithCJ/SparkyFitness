@@ -1,7 +1,30 @@
+import { HEALTH_METRICS } from '../../HealthMetrics';
+import {
+  writebackAccount,
+  type WritebackAccount,
+  cancelHealthImports,
+} from './writebackAccount';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { recordIds } from './writebackTracking';
 import { addLog } from '../LogService';
 import { SyncDuration, SyncInterval } from '../../utils/syncUtils';
+
+// Auxiliary readers (observer registration, previews and sleep enrichment)
+// share a profile lookup. Sync runs independently verify the account and
+// explicitly pin every key and request to that snapshot.
+const metricKeys = new Set(
+  HEALTH_METRICS.map((metric) => metric.preferenceKey)
+);
+let resolved: WritebackAccount | null;
+let pending: Promise<WritebackAccount | null> | undefined;
+async function currentOwner() {
+  if (resolved?.current()) return resolved;
+  pending ??= writebackAccount().finally(() => {
+    pending = undefined;
+  });
+  resolved = await pending;
+  return resolved?.current() ? resolved : null;
+}
 
 // Re-export types for convenience
 export { SyncDuration, SyncInterval };
@@ -63,14 +86,19 @@ export const createPreferenceFunctions = (
   ): Promise<void> => {
     try {
       if (trackingKey(key)) validateTracking(key, value);
+      const disablingImport =
+        value === false && /^wb:[^:]+:sync.+Enabled$/.test(key);
+      if (disablingImport) cancelHealthImports();
       await AsyncStorage.setItem(
         `${storagePrefix}:${key}`,
         JSON.stringify(value)
       );
+      // Also cancel any run that started while the opt-out was committing.
+      if (disablingImport) cancelHealthImports();
     } catch (error) {
       // A purge must not proceed if the next sync could put the data back.
       if (key.startsWith('wb:') && key.endsWith('Enabled'))
-        throw new Error('Could not save writeback preference');
+        throw new Error('Could not save health preference');
       if (trackingKey(key)) throw new Error('Writeback tracking unavailable');
       const message = error instanceof Error ? error.message : String(error);
       addLog(`${logTag} Failed to save preference ${key}: ${message}`, 'ERROR');
@@ -82,7 +110,13 @@ export const createPreferenceFunctions = (
     mode?: 'permission'
   ): Promise<T | null> => {
     try {
-      const value = await AsyncStorage.getItem(`${storagePrefix}:${key}`);
+      // Legacy, device-wide switches have no verifiable owner. Never infer
+      // upload consent from them, even when the OS still grants access.
+      const owner = metricKeys.has(key) ? await currentOwner() : undefined;
+      if (owner === null) return null;
+      const scoped = owner ? owner.importKey(key) : key;
+      const value = await AsyncStorage.getItem(`${storagePrefix}:${scoped}`);
+      if (owner && !owner.current()) return null;
       if (value !== null) {
         const data: unknown = JSON.parse(value);
         if (trackingKey(key)) validateTracking(key, data);

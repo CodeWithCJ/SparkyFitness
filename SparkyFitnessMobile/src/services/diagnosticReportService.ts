@@ -1,3 +1,4 @@
+import { writebackAccount } from './shared/writebackAccount';
 import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
@@ -123,10 +124,14 @@ export const collectDeviceInfo = (): DiagnosticDeviceInfo => ({
   manufacturer: Device.manufacturer ?? null,
 });
 
-export const collectSyncStatus = async (): Promise<DiagnosticSyncStatus> => {
+export const collectSyncStatus = async (
+  account = writebackAccount()
+): Promise<DiagnosticSyncStatus> => {
   const [lastSyncedTime, backgroundSyncEnabled, configuredTimeRange] =
     await Promise.all([
-      loadLastSyncedTime(),
+      account.then((owner) =>
+        owner ? loadLastSyncedTime(owner.importKey('')) : null
+      ),
       loadBackgroundSyncEnabled(),
       loadTimeRange(),
     ]);
@@ -149,15 +154,21 @@ export const collectLogInfo = async (): Promise<DiagnosticLogInfo> => {
   };
 };
 
-export const collectEnabledHealthMetrics = async (): Promise<string[]> => {
+export const collectEnabledHealthMetrics = async (
+  account = writebackAccount()
+): Promise<string[]> => {
+  const owner = await account;
+  if (!owner) return [];
   const enabled: string[] = [];
   for (const metric of HEALTH_METRICS) {
-    const isEnabled = await loadHealthPreference<boolean>(metric.preferenceKey);
+    const isEnabled = await loadHealthPreference<boolean>(
+      owner.importKey(metric.preferenceKey)
+    );
     if (isEnabled === true) {
       enabled.push(metric.id);
     }
   }
-  return enabled;
+  return owner.current() ? enabled : [];
 };
 
 export const collectTheme = async (): Promise<string | null> => {
@@ -168,10 +179,11 @@ export const collectTheme = async (): Promise<string | null> => {
 export const buildDiagnosticReport = async (
   hookData: DiagnosticHookData
 ): Promise<DiagnosticReport> => {
+  const account = writebackAccount();
   const [syncStatus, logInfo, enabledHealthMetrics, theme] = await Promise.all([
-    collectSyncStatus(),
+    collectSyncStatus(account),
     collectLogInfo(),
-    collectEnabledHealthMetrics(),
+    collectEnabledHealthMetrics(account),
     collectTheme(),
   ]);
 

@@ -271,10 +271,18 @@ export const getActiveServerConfig = async (): Promise<ServerConfig | null> => {
     return activeServerConfigCache;
   }
 
+  // A slow lookup that started under the previous credentials must never
+  // repopulate the shared cache after a switch has cleared it.
+  // A read started during a switch can still see the outgoing ID and
+  // finish after the transition flag has cleared.
+  const generation = hasActiveServerConfigTransition()
+    ? null
+    : configGeneration;
   try {
     const activeId = await AsyncStorage.getItem(ACTIVE_SERVER_CONFIG_ID_KEY);
     if (!activeId) {
-      activeServerConfigCache = null;
+      if (generation === configGeneration && !hasActiveServerConfigTransition())
+        activeServerConfigCache = null;
       return null;
     }
 
@@ -282,7 +290,11 @@ export const getActiveServerConfig = async (): Promise<ServerConfig | null> => {
     const result = configs.find((config) => config.id === activeId) || null;
     // Only cache non-null results; getAllServerConfigs swallows errors and returns [],
     // so a transient failure would otherwise be cached as "no config" permanently.
-    if (result !== null) {
+    if (
+      result !== null &&
+      generation === configGeneration &&
+      !hasActiveServerConfigTransition()
+    ) {
       activeServerConfigCache = result;
     }
     return result;
@@ -570,9 +582,11 @@ export const loadTimeRange = async (): Promise<TimeRange | null> => {
   }
 };
 
-export const loadLastSyncedTime = async (): Promise<string | null> => {
+export const loadLastSyncedTime = async (
+  scope: string
+): Promise<string | null> => {
   try {
-    const synced = await AsyncStorage.getItem(LAST_SYNCED_TIME_KEY);
+    const synced = await AsyncStorage.getItem(scope + LAST_SYNCED_TIME_KEY);
     return synced;
   } catch (error) {
     const message = getErrorMessage(error);
@@ -581,10 +595,12 @@ export const loadLastSyncedTime = async (): Promise<string | null> => {
   }
 };
 
-export const saveLastSyncedTime = async (): Promise<string | null> => {
+export const saveLastSyncedTime = async (
+  scope: string
+): Promise<string | null> => {
   try {
     const timestamp = new Date().toISOString();
-    await AsyncStorage.setItem(LAST_SYNCED_TIME_KEY, timestamp);
+    await AsyncStorage.setItem(scope + LAST_SYNCED_TIME_KEY, timestamp);
     return timestamp;
   } catch (error) {
     const message = getErrorMessage(error);
@@ -639,7 +655,8 @@ export const loadHealthWaterSyncToken = async (
     const scoped = await AsyncStorage.getItem(
       HEALTH_WATER_SYNC_TOKEN_KEY(platform, resolvedConfigId)
     );
-    if (scoped != null) return scoped;
+    // A legacy device-wide deletion token cannot establish this profile's history.
+    if (scoped != null || resolvedConfigId.startsWith('wb:')) return scoped;
   }
   return await AsyncStorage.getItem(HEALTH_WATER_SYNC_TOKEN_KEY(platform));
 };

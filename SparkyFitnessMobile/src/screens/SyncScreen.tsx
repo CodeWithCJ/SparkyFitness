@@ -210,18 +210,18 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const [readsReady, setReadsReady] = useState(false);
   const rangeEdits = useRef(0);
   const writing = useRef(false);
-  const [writebackBusy, setWritebackBusy] = useState(false);
+  const [syncSettingBusy, setSyncSettingBusy] = useState(false);
   // A native deletion can outlive several renders. Guard even callbacks
   // already dispatched before React disables the controls.
-  const runWritebackAction = async (action: () => Promise<void>) => {
+  const runSyncSettingAction = async (action: () => Promise<void>) => {
     if (writing.current) return;
     writing.current = true;
-    setWritebackBusy(true);
+    setSyncSettingBusy(true);
     try {
       await action();
     } finally {
       writing.current = false;
-      setWritebackBusy(false);
+      setSyncSettingBusy(false);
     }
   };
   const [writebackStates, setWritebackStates] = useState<
@@ -305,35 +305,31 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (range === rangeEdits.current)
       setSelectedTimeRange(loadedTimeRange ?? '3d');
 
-    // Local read settings are editable while the profile request is pending.
+    // Native authorization is shared by all profiles on the phone. A grant
+    // alone says nothing about which account may receive a metric.
     const newHealthMetricStates: HealthMetricStates = {};
-    let readsLoaded = false;
-    let account: WritebackAccount | null = null;
+    let account = await resolving;
     let newWritebackStates: Record<string, boolean> = {};
     try {
-      for (const metric of HEALTH_METRICS) {
-        const enabled = await loadHealthPreference<boolean>(
-          metric.preferenceKey,
-          'permission'
-        );
-        newHealthMetricStates[metric.stateKey] = enabled === true;
+      if (account) {
+        for (const metric of HEALTH_METRICS) {
+          const enabled = await loadHealthPreference<boolean>(
+            account.importKey(metric.preferenceKey),
+            'permission'
+          );
+          newHealthMetricStates[metric.stateKey] = enabled === true;
+        }
+        newWritebackStates = await readWritebackStates(account);
       }
-      if (request !== initialization.current) return;
-      if (reads === readEdits.current)
-        setHealthMetricStates(newHealthMetricStates);
-      // Only the local snapshot gates read controls. A slow identity
-      // request must not block them or overwrite edits made afterwards.
-      readsLoaded = true;
-      setReadsReady(true);
-      account = await resolving;
-      if (account) newWritebackStates = await readWritebackStates(account);
     } catch {
-      // Only a complete local read snapshot can be repaired independently.
       account = null;
     }
     if (request !== initialization.current || (account && !account.current()))
       return;
     setOwner(account);
+    if (reads === readEdits.current)
+      setHealthMetricStates(account ? newHealthMetricStates : {});
+    setReadsReady(account !== null);
     setWritebackStates({ ...newWritebackStates, ...writebackEdits.current });
 
     if (Platform.OS === 'ios') {
@@ -366,8 +362,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
 
     if (
       initialized &&
-      readsLoaded &&
-      (!account || account.current()) &&
+      account?.current() &&
       request === initialization.current &&
       reads === readEdits.current &&
       !writing.current &&
@@ -375,7 +370,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     ) {
       await refreshEnabledMetricPermissions(
         newHealthMetricStates,
-        account ? newWritebackStates : null
+        newWritebackStates
       );
     }
 
@@ -385,7 +380,11 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     const syncOnOpen = await loadSyncOnOpenEnabled();
     setIsSyncOnOpenEnabled(syncOnOpen);
 
-    const loadedSyncTime = await loadLastSyncedTime();
+    const loadedSyncTime = account
+      ? await loadLastSyncedTime(account.importKey(''))
+      : null;
+    if (request !== initialization.current || (account && !account.current()))
+      return;
     setLastSyncedTime(loadedSyncTime);
     setLastSyncedTimeLoaded(true);
   }, [t]);
@@ -397,6 +396,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         rangeOwner.current = null;
         dateRangeSheetRef.current?.dismiss();
         setOwner(undefined);
+        setHealthMetricStates({});
+        setHealthData({});
+        setLastSyncedTime(null);
         setWritebackStates({});
         void initialize();
       });
@@ -513,38 +515,33 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     await saveSyncOnOpenEnabled(newValue);
   };
 
+  const handleImportSaveError = () => {
+    Toast.show({
+      type: 'error',
+      text1: t('syncScreen.importSaveError', {
+        defaultValue: 'Could not save your sync choices. Please try again.',
+      }),
+    });
+    void initialize();
+  };
+
   const handleToggleHealthMetric = async (
     metric: HealthMetric,
     newValue: boolean
   ): Promise<void> => {
-    if (!readsReady) return;
-    readEdits.current++;
-    setHealthMetricStates((prevStates) => ({
-      ...prevStates,
-      [metric.stateKey]: newValue,
-    }));
-    await saveHealthPreference(metric.preferenceKey, newValue);
-    if (!newValue) {
-      disableBackgroundDeliveryForMetric(metric.recordType).catch(() => {});
-    }
+    if (!readsReady || !owner?.current()) return;
     if (newValue) {
       try {
-        // This is a device read. The native adapters preserve existing write
-        // grants. Using a captured profile here can turn an account switch
-        // during the preference save into a spurious permission denial.
-        const grantedPermissions = await requestGrantedHealthPermissions(
-          [
-            ...(await loadAllEnabledPermissions(null)),
-            ...healthMetricPermissions(metric),
-          ],
-          {
-            requireMedicationGrant: metric.id === 'medications',
-          }
+        const existing = await loadAllEnabledPermissions(owner);
+        if (!owner.current()) return;
+        const permissions = await requestGrantedHealthPermissions(
+          [...existing, ...healthMetricPermissions(metric)],
+          { requireMedicationGrant: metric.id === 'medications' }
         );
-        const granted =
-          missingRequiredHealthMetricPermissions(metric, grantedPermissions)
-            .length === 0;
-        if (!granted) {
+        if (!owner.current()) return;
+        if (
+          missingRequiredHealthMetricPermissions(metric, permissions).length
+        ) {
           Alert.alert(
             t('syncScreen.permissionDenied.title', {
               defaultValue: 'Permission Denied',
@@ -556,24 +553,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
               settings: healthSettingsName,
             })
           );
-          setHealthMetricStates((prevStates) => ({
-            ...prevStates,
-            [metric.stateKey]: false,
-          }));
-          await saveHealthPreference(metric.preferenceKey, false);
-          addLog(
-            `Permission Denied: ${metric.defaultLabel} permission not granted.`,
-            'WARNING'
-          );
-        } else {
-          addLog(`${metric.id} sync enabled and permissions granted.`, 'INFO');
-          enableBackgroundDeliveryForMetric(metric.recordType).catch(() => {});
+          return;
         }
-      } catch (permissionError) {
-        const errorMessage =
-          permissionError instanceof Error
-            ? permissionError.message
-            : String(permissionError);
+      } catch (error) {
+        if (!owner.current()) return;
         Alert.alert(
           t('syncScreen.permissionError.title', {
             defaultValue: 'Permission Error',
@@ -581,20 +564,28 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           t('syncScreen.permissionError.metricRead', {
             defaultValue: 'Failed to request {{metric}} permissions: {{error}}',
             metric: getHealthMetricLabel(t, metric),
-            error: errorMessage,
+            error: getErrorMessage(error),
           })
         );
-        setHealthMetricStates((prevStates) => ({
-          ...prevStates,
-          [metric.stateKey]: false,
-        }));
-        await saveHealthPreference(metric.preferenceKey, false);
-        addLog(
-          `Permission Request Error for ${metric.id}: ${errorMessage}`,
-          'ERROR'
-        );
+        return;
       }
     }
+    try {
+      await saveHealthPreference(
+        owner.importKey(metric.preferenceKey),
+        newValue
+      );
+    } catch {
+      if (owner.current()) handleImportSaveError();
+      return;
+    }
+    if (!owner.current()) return;
+    readEdits.current++;
+    setHealthMetricStates((prev) => ({ ...prev, [metric.stateKey]: newValue }));
+    const delivery = newValue
+      ? enableBackgroundDeliveryForMetric
+      : disableBackgroundDeliveryForMetric;
+    delivery(metric.recordType).catch(() => {});
     refreshSubscriptions();
     setHealthDataRefreshKey((k) => k + 1);
   };
@@ -727,7 +718,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     range: WritebackDateRange | null,
     expected = owner
   ): Promise<void> => {
-    return runWritebackAction(async () => {
+    return runSyncSettingAction(async () => {
       if (!expected?.current()) return;
       try {
         const { ok } = await removeWrittenData(range, expected);
@@ -818,7 +809,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   };
 
   const handleToggleAllMetrics = async (): Promise<void> => {
-    if (!readsReady) return;
+    if (!readsReady || !owner?.current()) return;
     const newValue = !isAllMetricsEnabled;
 
     const newHealthMetricStates: HealthMetricStates = {};
@@ -837,14 +828,15 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       );
 
       try {
+        const existing = await loadAllEnabledPermissions(owner);
+        if (!owner.current()) return;
         const grantedPermissions = await requestGrantedHealthPermissions([
-          ...(await loadAllEnabledPermissions(owner ?? null)).filter(
-            (permission) => permission.accessType === 'write'
-          ),
+          ...existing.filter((permission) => permission.accessType === 'write'),
           ...HEALTH_METRICS.flatMap((metric) =>
             healthMetricPermissions(metric)
           ),
         ]);
+        if (!owner.current()) return;
         const covered = metricsCoveredByGrant(
           HEALTH_METRICS,
           grantedPermissions
@@ -896,6 +888,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
           );
         }
       } catch (permissionError) {
+        if (!owner.current()) return;
         const errorMessage =
           permissionError instanceof Error
             ? permissionError.message
@@ -926,30 +919,21 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       cleanupAllSubscriptions();
     }
 
+    const saved = await Promise.allSettled(
+      HEALTH_METRICS.map((metric) =>
+        saveHealthPreference(
+          owner.importKey(metric.preferenceKey),
+          newHealthMetricStates[metric.stateKey]
+        )
+      )
+    );
+    if (!owner.current()) return;
+    if (saved.some((item) => item.status === 'rejected')) {
+      handleImportSaveError();
+      return;
+    }
     readEdits.current++;
     setHealthMetricStates(newHealthMetricStates);
-
-    const saveErrors: string[] = [];
-    for (const metric of HEALTH_METRICS) {
-      try {
-        await saveHealthPreference(
-          metric.preferenceKey,
-          newHealthMetricStates[metric.stateKey]
-        );
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-        saveErrors.push(`${metric.id}: ${errorMessage}`);
-      }
-    }
-
-    if (saveErrors.length > 0) {
-      addLog(
-        `[SyncScreen] Failed to save ${saveErrors.length}/${HEALTH_METRICS.length} metric preferences`,
-        'WARNING',
-        saveErrors
-      );
-    }
 
     if (newValue) {
       setupBackgroundDeliveryForEnabledMetrics().catch(() => {});
@@ -1239,11 +1223,15 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         />
 
         <HealthDataSync
-          disabled={!readsReady}
+          disabled={!readsReady || syncSettingBusy}
           healthMetricStates={healthMetricStates}
-          handleToggleHealthMetric={handleToggleHealthMetric}
+          handleToggleHealthMetric={(metric, value) =>
+            runSyncSettingAction(() => handleToggleHealthMetric(metric, value))
+          }
           isAllMetricsEnabled={isAllMetricsEnabled}
-          handleToggleAllMetrics={handleToggleAllMetrics}
+          handleToggleAllMetrics={() =>
+            runSyncSettingAction(handleToggleAllMetrics)
+          }
           healthData={healthData}
           isLoadingHealthData={isLoadingHealthData}
           unavailableMetricIds={unavailableMetricIds}
@@ -1253,9 +1241,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         {owner ? (
           <HealthDataWriteback
             writebackStates={writebackStates}
-            disabled={writebackBusy}
+            disabled={syncSettingBusy}
             handleToggleWriteback={(metric, value) =>
-              runWritebackAction(() => handleToggleWriteback(metric, value))
+              runSyncSettingAction(() => handleToggleWriteback(metric, value))
             }
             onRemoveAllData={handleRemoveAllData}
             onRemoveDateRange={handleRemoveDateRange}
@@ -1263,9 +1251,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         ) : owner === null ? (
           <Button variant="ghost" onPress={() => void initialize()}>
             <Text className="text-text-primary">
-              {t('syncScreen.retryWritebackAccount', {
+              {t('syncScreen.retrySyncAccount', {
                 defaultValue:
-                  'Unable to verify the account for writeback. Tap to retry.',
+                  'Unable to load sync settings for this account. Tap to retry.',
               })}
             </Text>
           </Button>

@@ -1,7 +1,13 @@
+import { Platform } from 'react-native';
+import { HEALTH_METRICS } from '../../../src/HealthMetrics';
+import * as android from '../../../src/services/healthconnect/preferences';
+import * as ios from '../../../src/services/healthkit/preferences';
+import { filterConsentedMetrics } from '../../../src/services/shared/importConsent';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { apiFetch } from '../../../src/services/api/apiClient';
 import {
   enqueueWriteback,
+  healthImportAccount,
   writebackAccount,
   removeTracked,
 } from '../../../src/services/shared/writebackAccount';
@@ -17,6 +23,7 @@ jest.mock('../../../src/services/storage', () => ({
   getActiveServerConfig: async () => ({
     id: String(mockConfig),
     url: mockServer,
+    apiKey: 'test-key',
   }),
   serverConfigGeneration: () => mockConfig,
   hasActiveServerConfigTransition: () => false,
@@ -97,4 +104,77 @@ it('stops active and queued work on a server switch and rejects stale confirmati
   expect(await pending).toBe(false);
   expect(await enqueueWriteback(false, run, before!)).toBe(false);
   expect(run).not.toHaveBeenCalled();
+});
+
+describe('import consent', () => {
+  const weight = HEALTH_METRICS.find((metric) => metric.id === 'weight')!;
+  const preferences = Platform.OS === 'ios' ? ios : android;
+
+  it('ignores legacy switches and isolates two profiles under one saved configuration', async () => {
+    const first = (await healthImportAccount())!;
+    await preferences.saveHealthPreference(weight.preferenceKey, true);
+    expect(await filterConsentedMetrics(first, [weight])).toEqual([]);
+    await preferences.saveHealthPreference(
+      first.importKey(weight.preferenceKey),
+      true
+    );
+    expect(await filterConsentedMetrics(first, [weight])).toEqual([weight]);
+    expect(await preferences.loadHealthPreference(weight.preferenceKey)).toBe(
+      true
+    );
+
+    mockGeneration++;
+    profile.mockResolvedValue({ id: 'two' });
+    const next = (await healthImportAccount())!;
+    expect(first.current()).toBe(false);
+    expect(next.serverConfig.id).toBe(first.serverConfig.id);
+    expect(await filterConsentedMetrics(next, [weight])).toEqual([]);
+    expect(
+      await preferences.loadHealthPreference(weight.preferenceKey)
+    ).toBeNull();
+
+    mockGeneration++;
+    profile.mockResolvedValue({ id: 'one' });
+    expect(
+      await filterConsentedMetrics((await healthImportAccount())!, [weight])
+    ).toEqual([weight]);
+  });
+
+  it('keeps export ownership but requires fresh import consent at a new address', async () => {
+    mockServer = 'https://sparky.lan';
+    const home = (await writebackAccount())!;
+    await preferences.saveHealthPreference(
+      home.importKey(weight.preferenceKey),
+      true
+    );
+    expect(
+      await filterConsentedMetrics((await healthImportAccount())!, [weight])
+    ).toEqual([weight]);
+
+    mockConfig++;
+    mockServer = 'https://sparky.example';
+    const remote = (await healthImportAccount())!;
+    expect(remote.key('')).toBe(home.key(''));
+    expect(remote.importKey('')).not.toBe(home.importKey(''));
+    expect(await filterConsentedMetrics(remote, [weight])).toEqual([]);
+    expect(
+      await preferences.loadHealthPreference(weight.preferenceKey)
+    ).toBeNull();
+
+    mockConfig++;
+    mockServer = 'https://sparky.lan';
+    expect(
+      await filterConsentedMetrics((await healthImportAccount())!, [weight])
+    ).toEqual([weight]);
+  });
+
+  it('cancels staged uploads even if the metric is immediately enabled again', async () => {
+    const run = (await healthImportAccount())!;
+    const key = run.importKey(weight.preferenceKey);
+    await preferences.saveHealthPreference(key, false);
+    await preferences.saveHealthPreference(key, true);
+    expect(run.current()).toBe(false);
+    expect(() => run.check()).toThrow('consent changed');
+    expect((await healthImportAccount())!.current()).toBe(true);
+  });
 });

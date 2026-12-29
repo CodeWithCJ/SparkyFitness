@@ -41,11 +41,9 @@ import {
   syncAllDayGlucose,
   syncAllDaySteps,
 } from './heartRateSamplesSync';
-import {
-  getActiveServerConfig,
-  getActiveServerConfigId,
-  type ServerConfig,
-} from '../storage';
+import { getActiveServerConfigId } from '../storage';
+import { healthImportAccount } from './writebackAccount';
+import { filterConsentedMetrics } from './importConsent';
 import {
   alignToLocalDayStart,
   buildForegroundWindows,
@@ -339,6 +337,7 @@ export const collectHealthData = async (
     telemetry: TelemetryRunContext;
     configId?: string | null;
     runId?: number;
+    current?: () => boolean;
   }
 ): Promise<MetricSyncOutcome[]> => {
   // Required, not defaulted: an omitted context used to fall back to the
@@ -379,8 +378,10 @@ export const collectHealthData = async (
   const results = await runTasksWithConcurrency(
     runMetrics,
     METRIC_FETCH_CONCURRENCY,
-    (metric) =>
-      withTimeout(
+    (metric) => {
+      if (opts.current && !opts.current())
+        return Promise.reject(new Error('Health sync cancelled'));
+      return withTimeout(
         collectMetric(
           provider,
           metric,
@@ -391,7 +392,8 @@ export const collectHealthData = async (
         ),
         opts.timeoutMs ?? METRIC_TIMEOUT_MS,
         `${opts.timeoutLabelPrefix} for ${metric.recordType}`
-      ),
+      );
+    },
     {
       stopOnError: (error) => error instanceof TimeoutError,
     }
@@ -541,6 +543,14 @@ export const runForegroundSync = async (
   healthMetricStates: HealthMetricStates,
   opts: ForegroundSyncOptions
 ): Promise<SyncResult> => {
+  const verified = await healthImportAccount();
+  if (!verified)
+    return {
+      success: false,
+      error: 'Unable to verify the health sync account.',
+      syncErrors: [],
+    };
+  const owner = verified;
   const initialConfigId =
     (await getActiveServerConfigId().catch(() => null)) ?? null;
 
@@ -548,9 +558,18 @@ export const runForegroundSync = async (
     healthMetricStates && typeof healthMetricStates === 'object'
       ? healthMetricStates
       : {};
-  const metricsToSync = HEALTH_METRICS.filter(
-    (metric) => enabledMetricStates[metric.stateKey]
+  // UI state can be stale after switching profiles or disabling a metric.
+  // Only the current profile's explicit, persisted choices authorize reads.
+  const metricsToSync = await filterConsentedMetrics(
+    owner,
+    HEALTH_METRICS.filter((metric) => enabledMetricStates[metric.stateKey])
   );
+  if (!owner.current())
+    return {
+      success: false,
+      error: 'Active account changed before sync.',
+      syncErrors: [],
+    };
   const windows = buildForegroundWindows(syncDuration);
 
   // Interactive (a user is present to answer a route-consent dialog) but still
@@ -571,7 +590,7 @@ export const runForegroundSync = async (
   return runSerializedSync(async () => {
     const configId =
       (await getActiveServerConfigId().catch(() => null)) ?? null;
-    if (configId !== initialConfigId) {
+    if (!owner.current() || configId !== initialConfigId) {
       return {
         success: false,
         error: 'Active account changed while queued; aborted.',
@@ -582,13 +601,11 @@ export const runForegroundSync = async (
     // The account this sync is for, verified upon entering the queue. The
     // detached all-day heart rate phase uploads only to it, so an account change
     // during the sync can never send this sync's readings to the next account.
-    const account: ServerConfig | null = await getActiveServerConfig().catch(
-      () => null
-    );
+    const account = { ...owner.serverConfig, current: owner.current };
 
     const runId =
       typeof provider.beginRun === 'function'
-        ? (provider.beginRun(configId) ?? undefined)
+        ? (provider.beginRun(owner.importKey('')) ?? undefined)
         : undefined;
 
     const allTransformedData: HealthDataPayload = [];
@@ -603,7 +620,8 @@ export const runForegroundSync = async (
         {
           timeoutLabelPrefix: opts.timeoutLabelPrefix,
           telemetry,
-          configId,
+          current: owner.current,
+          configId: owner.importKey(''),
           runId,
         }
       );
@@ -641,6 +659,13 @@ export const runForegroundSync = async (
         }
       }
 
+      if (!owner.current())
+        return {
+          success: false,
+          error: 'Active account changed during sync; aborted.',
+          syncErrors,
+        };
+
       // Outbound phase: SparkyFitness diary → OS health store. Runs before the inbound
       // result is returned, in its own try/catch so a writeback failure never affects
       // the inbound sync outcome.
@@ -652,11 +677,19 @@ export const runForegroundSync = async (
       }
 
       const result = await uploadInbound();
+      if (!owner.current())
+        return {
+          success: false,
+          error: 'Active account changed during sync; aborted.',
+          syncErrors,
+        };
       // Started after the main upload and not awaited: this best-effort phase
       // (several window reads, each with its own timeout) must neither delay the
       // upload nor keep the sync pending past the sync-on-open watchdog.
       startAllDaySamplesPhase();
-      return result;
+      return result.success && metricsToSync.length > 0
+        ? { ...result, importScope: owner.importKey('') }
+        : result;
     } finally {
       if (runId != null) {
         provider.cancelWaterDeletionRun?.(runId);
@@ -665,7 +698,7 @@ export const runForegroundSync = async (
 
     async function uploadInbound(): Promise<SyncResult> {
       const currentConfigId = await getActiveServerConfigId();
-      if (currentConfigId !== configId) {
+      if (!owner.current() || currentConfigId !== configId) {
         provider.cancelWaterDeletionRun?.(runId);
         return {
           success: false,
@@ -676,7 +709,10 @@ export const runForegroundSync = async (
 
       if (allTransformedData.length > 0) {
         try {
-          const apiResponse = await api.syncHealthData(allTransformedData);
+          const apiResponse = await api.syncHealthData(
+            allTransformedData,
+            owner
+          );
 
           // Commit the telemetry reuse cache only on a fully accepted upload; see
           // the invariant on markEnrichedSessions. Per-record rejections carry no
@@ -737,7 +773,7 @@ export const runForegroundSync = async (
       if (!heartRateEnabled && !glucoseEnabled && !stepsEnabled) {
         return;
       }
-      if (!account) return;
+      if (!owner.current()) return;
       if (allDayHeartRateInFlight) {
         addLog(
           `${opts.logTag} All-day readings queued behind the last sync's upload`,
@@ -746,6 +782,7 @@ export const runForegroundSync = async (
       }
       runAllDayHeartRatePhase(async () => {
         try {
+          if (!owner.current()) return;
           const heartRate = heartRateEnabled
             ? await syncAllDayHeartRate(
                 provider,

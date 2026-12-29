@@ -388,7 +388,7 @@ export interface HeartRateSamplesResult {
  */
 async function syncAllDaySamples(
   reader: HeartRateSamplesReader,
-  account: ServerConfig,
+  account: ServerConfig & { current?: () => boolean },
   start: Date,
   end: Date,
   telemetry: TelemetryRunContext,
@@ -405,7 +405,11 @@ async function syncAllDaySamples(
   const accountChanged = async (): Promise<boolean> => {
     try {
       const active = await getActiveServerConfig();
-      return !active || heartRateAccountId(active) !== accountId;
+      return (
+        account.current?.() === false ||
+        !active ||
+        heartRateAccountId(active) !== accountId
+      );
     } catch {
       // Unsure whose data this would be: stop rather than guess.
       return true;
@@ -555,14 +559,15 @@ async function syncAllDaySamples(
     }
   }
   if (!error && !skippedEmptyWindow)
-    await writeCoverage(account, key, plan.coverage, cursorPrefix);
+    if (account.current?.() !== false)
+      await writeCoverage(account, key, plan.coverage, cursorPrefix);
   return { samplesUploaded, error };
 }
 
 /** Retains the existing heart-rate sync contract and cursor. */
 export function syncAllDayHeartRate(
   reader: HeartRateSamplesReader,
-  account: ServerConfig,
+  account: ServerConfig & { current?: () => boolean },
   start: Date,
   end: Date,
   telemetry: TelemetryRunContext,
@@ -589,7 +594,7 @@ export function syncAllDayHeartRate(
  */
 export function syncAllDaySteps(
   reader: HeartRateSamplesReader,
-  account: ServerConfig,
+  account: ServerConfig & { current?: () => boolean },
   start: Date,
   end: Date,
   telemetry: TelemetryRunContext,
@@ -613,7 +618,7 @@ export function syncAllDaySteps(
 /** Both platforms share bounded, account-scoped glucose retries and non-destructive empty reads. */
 export function syncAllDayGlucose(
   reader: HeartRateSamplesReader,
-  account: ServerConfig,
+  account: ServerConfig & { current?: () => boolean },
   start: Date,
   end: Date,
   telemetry: TelemetryRunContext,

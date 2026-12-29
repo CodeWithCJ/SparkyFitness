@@ -1,16 +1,20 @@
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { accountGeneration } from '../../offline/accountGeneration';
-import { apiFetch } from '../api/apiClient';
+import { apiFetch, normalizeUrl } from '../api/apiClient';
 import {
   getActiveServerConfig,
   hasActiveServerConfigTransition,
   serverConfigGeneration,
+  type ServerConfig,
 } from '../storage';
 import type { WritebackDateRange } from '../../WritebackMetrics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface WritebackAccount {
+  /** Export ownership follows the profile across server addresses. */
   key: (name: string) => string;
+  /** Consent to upload device data is specific to the receiving address. */
+  importKey: (name: string) => string;
   current: () => boolean;
   check: () => void;
 }
@@ -18,7 +22,22 @@ export interface WritebackAccount {
 // Server configurations can be reused for a different login. Resolve the
 // authenticated profile without falling back to a cached or offline profile.
 // Never assume that unscoped records on an upgraded phone belong to this user.
-export async function writebackAccount(): Promise<WritebackAccount | null> {
+export interface HealthImport extends WritebackAccount {
+  serverConfig: ServerConfig;
+}
+
+// Observer registration may start offline. The next successful verification
+// can restore delivery without polling or remembering credentials.
+type Listener = (account: WritebackAccount) => void;
+const verifiedListeners = new Set<Listener>();
+export function subscribeHealthAccountVerified(listener: Listener) {
+  verifiedListeners.add(listener);
+  return () => {
+    verifiedListeners.delete(listener);
+  };
+}
+
+async function verifyAccount(): Promise<HealthImport | null> {
   const generation = accountGeneration();
   const configGeneration = serverConfigGeneration();
   const current = () =>
@@ -29,10 +48,15 @@ export async function writebackAccount(): Promise<WritebackAccount | null> {
   try {
     const serverConfig = await getActiveServerConfig();
     if (!serverConfig || !current()) return null;
+    const credential =
+      serverConfig.authType === 'session'
+        ? serverConfig.sessionToken
+        : serverConfig.apiKey;
+    if (!credential?.trim()) return null;
     const profile = await apiFetch<{ id: string }>({
       serverConfig,
       endpoint: '/api/identity/profiles',
-      serviceName: 'Writeback',
+      serviceName: 'HealthSync',
       operation: 'identify account',
       logResponseBody: false,
     });
@@ -40,21 +64,63 @@ export async function writebackAccount(): Promise<WritebackAccount | null> {
       return null;
     // The same profile can be reached via a LAN address or a domain.
     // Track its exports once, even when the saved connection changes.
-    const hash = await digestStringAsync(
-      CryptoDigestAlgorithm.SHA256,
-      profile.id
-    );
+    const [hash, destination] = await Promise.all([
+      digestStringAsync(CryptoDigestAlgorithm.SHA256, profile.id),
+      digestStringAsync(
+        CryptoDigestAlgorithm.SHA256,
+        JSON.stringify([normalizeUrl(serverConfig.url), profile.id])
+      ),
+    ]);
     if (!current()) return null;
-    return {
+    const account: WritebackAccount = {
       key: (name) => `wb:${hash}:${name}`,
+      importKey: (name) => `wb:${destination}:${name}`,
       current,
       check: () => {
         if (!current()) throw new Error('Writeback account changed');
       },
     };
+    for (const listener of verifiedListeners) {
+      try {
+        listener(account);
+      } catch {
+        // Observer setup is optional. It cannot invalidate a verified login.
+      }
+    }
+    return { ...account, serverConfig };
   } catch {
     return null;
   }
+}
+
+// Once an import choice is revoked, discard reads already in flight and
+// stop sending chunks (including retries). Re-enabling cannot resume an old
+// run. Cancelling an unrelated metric is safe: no cursor advances on abort.
+let consentGeneration = 0;
+export function cancelHealthImports(): void {
+  consentGeneration++;
+}
+
+export async function healthImportAccount(): Promise<HealthImport | null> {
+  const generation = consentGeneration;
+  const owner = await verifyAccount();
+  if (!owner || generation !== consentGeneration) return null;
+  const current = () => generation === consentGeneration && owner.current();
+  return {
+    ...owner,
+    current,
+    check: () => {
+      if (!current()) throw new Error('Health sync account or consent changed');
+    },
+  };
+}
+
+// UI and outbound code need the profile scope, never the credentials.
+export async function writebackAccount(): Promise<WritebackAccount | null> {
+  const verified = await verifyAccount();
+  if (!verified) return null;
+  const { key, importKey, current, check } = verified;
+  return { key, importKey, current, check };
 }
 
 // Capture the caller before queueing. A delayed operation must never run as

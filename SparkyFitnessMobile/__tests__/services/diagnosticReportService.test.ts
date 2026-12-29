@@ -22,6 +22,10 @@ import type { LogEntry } from '../../src/services/LogService';
 import type { UserPreferences } from '../../src/types/preferences';
 
 // Mock the service dependencies
+jest.mock('../../src/services/shared/writebackAccount', () =>
+  require('../helpers/healthImportAccount')
+);
+
 jest.mock('../../src/services/LogService', () => ({
   getLogs: jest.fn().mockResolvedValue([]),
   getLogSummary: jest.fn().mockResolvedValue({
@@ -167,9 +171,18 @@ describe('diagnosticReportService', () => {
 
   // ---- collectEnabledHealthMetrics ----
   describe('collectEnabledHealthMetrics', () => {
+    it('stops without loading any metrics when identity verification fails', async () => {
+      expect(await collectEnabledHealthMetrics(Promise.resolve(null))).toEqual(
+        []
+      );
+      expect(mockLoadHealthPreference).not.toHaveBeenCalled();
+    });
     it('returns only enabled metric IDs', async () => {
       mockLoadHealthPreference.mockImplementation(async (key: string) => {
-        return key === 'syncStepsEnabled' || key === 'syncHeartRateEnabled';
+        return (
+          key === 'wb:test:syncStepsEnabled' ||
+          key === 'wb:test:syncHeartRateEnabled'
+        );
       });
 
       const metrics = await collectEnabledHealthMetrics();

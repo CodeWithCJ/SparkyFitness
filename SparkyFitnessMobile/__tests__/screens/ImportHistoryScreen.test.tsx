@@ -97,6 +97,7 @@ const runner = (overrides: Partial<BackfillRunner> = {}): BackfillRunner => ({
   lastOutcome: null,
   lastError: undefined,
   frozenSelectionDiffers: false,
+  noResumableMetrics: false,
   enabledMetricCount: null,
   estimatedMsRemaining: null,
   start: jest.fn(),
@@ -393,6 +394,36 @@ describe('ImportHistoryScreen', () => {
       expect(changed.getByTestId('metric-selection-notice')).toBeTruthy()
     );
   });
+
+  test('disables only Resume when none of the original metrics remain', async () => {
+    const state = runner({
+      status: 'interrupted',
+      checkpoint: checkpoint(),
+      noResumableMetrics: true,
+      frozenSelectionDiffers: true,
+    });
+    mockUseBackfillRunner.mockReturnValue(state);
+    const { getByText } = renderScreen();
+    await waitFor(() => expect(mockInitHealthConnect).toHaveBeenCalled());
+    expect(getByText(/None of the metrics/)).toBeTruthy();
+    fireEvent.press(getByText('Resume'));
+    expect(state.start).not.toHaveBeenCalled();
+    fireEvent.press(getByText('Start Over'));
+    expect(state.startOver).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['interrupted', 'done'] as const)(
+    'shows failed verification on the %s screen',
+    async (status) => {
+      mockUseBackfillRunner.mockReturnValue(
+        runner({ status, checkpoint: checkpoint(), lastOutcome: 'no-server' })
+      );
+      const { getByText } = renderScreen();
+      await waitFor(() =>
+        expect(getByText(/verify the active account/)).toBeTruthy()
+      );
+    }
+  );
 
   test('interrupted: buttons re-enable when the abandoned run releases the claim', async () => {
     // Backing out mid-run leaves the old run holding the claim until its window

@@ -53,6 +53,11 @@ const pausedReasonCopy = (
   error?: string
 ): string | null => {
   switch (outcome) {
+    case 'no-server':
+      return t('importHistory.paused.verifyAccount', {
+        defaultValue:
+          'Couldn’t verify the active account. Check your connection and account, then try again. Your progress is saved.',
+      });
     case 'quota':
       return t('importHistory.paused.quota', {
         defaultValue:
@@ -297,6 +302,7 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
     lastOutcome,
     lastError,
     frozenSelectionDiffers,
+    noResumableMetrics,
     enabledMetricCount,
     estimatedMsRemaining,
     start,
@@ -361,6 +367,7 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           }
         : null;
 
+  const noOverlap = noResumableMetrics || lastOutcome === 'no-metrics';
   const pausedReason = pausedReasonCopy(t, lastOutcome, lastError);
   const iconWarning = useCSSVariable('--color-icon-warning') as string;
 
@@ -546,6 +553,17 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           </View>
         )}
 
+        {(status === 'interrupted' || status === 'done') && pausedReason && (
+          <View
+            testID="paused-reason-callout"
+            className="flex-row items-center gap-2.5 bg-bg-warning rounded-xl p-3.5 mt-5"
+          >
+            <Icon name="warning" size={20} color={iconWarning} />
+            <Text className="text-text-warning text-sm flex-1">
+              {pausedReason}
+            </Text>
+          </View>
+        )}
         {status === 'interrupted' && (
           <View>
             {importStats && (
@@ -557,27 +575,25 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
                 t={t}
               />
             )}
-            {pausedReason && (
-              <View
-                testID="paused-reason-callout"
-                className="flex-row items-center gap-2.5 bg-bg-warning rounded-xl p-3.5 mt-5"
-              >
-                <Icon name="warning" size={20} color={iconWarning} />
-                <Text className="text-text-warning text-sm flex-1">
-                  {pausedReason}
-                </Text>
-              </View>
-            )}
-            {frozenSelectionDiffers && (
-              <Text
-                testID="metric-selection-notice"
-                className="text-text-muted text-xs mt-3"
-              >
-                {t('importHistory.interrupted.selectionChanged', {
+            {noOverlap ? (
+              <Text className="text-text-muted text-sm mt-3">
+                {t('importHistory.paused.noOverlap', {
                   defaultValue:
-                    'Your metric selection has changed since this import started. Resume continues with the original selection and Start Over uses the current one.',
+                    'None of the metrics from this import are enabled. Turn one back on in Health Sync to resume, or choose Start Over to use your current selection.',
                 })}
               </Text>
+            ) : (
+              frozenSelectionDiffers && (
+                <Text
+                  testID="metric-selection-notice"
+                  className="text-text-muted text-xs mt-3"
+                >
+                  {t('importHistory.interrupted.selectionChanged', {
+                    defaultValue:
+                      'Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.',
+                  })}
+                </Text>
+              )
             )}
             <InfoNote
               text={t('importHistory.interrupted.savedDays', {
@@ -588,7 +604,7 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
             <Button
               className="mt-6"
               onPress={handleStart}
-              disabled={startDisabled}
+              disabled={startDisabled || noOverlap}
             >
               <View className="flex-row items-center gap-2">
                 <Icon name="play" size={18} color="#fff" />

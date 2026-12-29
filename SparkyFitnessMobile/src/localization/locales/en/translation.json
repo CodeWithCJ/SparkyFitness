@@ -1458,8 +1458,8 @@
   "healthSync": {
     "appleHealth": "Apple Health",
     "healthConnect": "Health Connect",
-    "appleSummary": "Reads selected data from Apple Health and syncs it to your self-hosted server.",
-    "connectSummary": "Reads selected data from Health Connect and syncs it to your self-hosted server.",
+    "appleSummary": "Choose which Apple Health data to send to this account. If you previously set this up for the whole device, select your metrics again for each account.",
+    "connectSummary": "Choose which Health Connect data to send to this account. If you previously set this up for the whole device, select your metrics again for each account.",
     "appleDetail": "SparkyFitness reads the health data you select below using Apple Health (HealthKit). If sync is enabled, data is synchronized only between your device and your self-hosted SparkyFitness server (manual or background).\n\nManage or remove access in Settings → Health → Data Access & Devices → SparkyFitnessMobile",
     "connectDetail": "SparkyFitness reads the health data you select below using Health Connect. If sync is enabled, data is synchronized only between your device and your self-hosted SparkyFitness server (manual or background).",
     "title": "Health Data to Sync",
@@ -1690,12 +1690,12 @@
       "write": "Please grant {{metric}} write permission in {{settings}}.",
       "writeRequired": "Please grant the permissions {{metric}} needs in {{settings}}."
     },
-    "writebackUpgrade": {
-      "title": "Health export settings have changed",
-      "message": "Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app."
-    },
+    "importSaveError": "Could not save your sync choices. Please try again.",
+    "healthUpgradeTitle": "Health sync settings have changed",
+    "importUpgradeMessage": "To resume imports, choose which health data to send to this account below. You’ll need to choose again if you change the server address.",
+    "exportUpgradeMessage": "Exports are now set up separately for each account. To resume, turn on the items you want to export below. Records written before the upgrade stay in your health app.",
     "writebackSaveError": "Could not save the writeback setting. Please try again.",
-    "retryWritebackAccount": "Unable to verify the account for writeback. Tap to retry.",
+    "retrySyncAccount": "Unable to load sync settings for this account. Tap to retry.",
     "removal": {
       "removed": "Removed",
       "deleted": "Removed tracked records for this account from {{store}}.",
@@ -4965,6 +4965,8 @@
       "serverChanged": "The active server changed during the import. Switch back to that server to resume, or start over to import into this one.",
       "uploadFailed": "Uploading to your server failed{{details}}. Check your connection and resume to retry.",
       "windowFailed": "Reading health data failed{{details}}. Resume to retry from where it stopped.",
+      "verifyAccount": "Couldn’t verify the active account. Check your connection and account, then try again. Your progress is saved.",
+      "noOverlap": "None of the metrics from this import are enabled. Turn one back on in Health Sync to resume, or choose Start Over to use your current selection.",
       "alreadyRunningResume": "Another sync is running right now. Wait a moment for it to finish, then resume."
     },
     "idle": {
@@ -5013,7 +5015,7 @@
       "finishingPause": "Finishing up, then pausing."
     },
     "interrupted": {
-      "selectionChanged": "Your metric selection has changed since this import started. Resume continues with the original selection and Start Over uses the current one.",
+      "selectionChanged": "Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.",
       "savedDays": "Days already imported are saved. Starting over discards them and re-imports from day 1."
     },
     "done": {

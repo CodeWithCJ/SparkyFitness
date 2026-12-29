@@ -1,3 +1,4 @@
+import { writebackAccount } from '../services/shared/writebackAccount';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert } from 'react-native';
@@ -418,13 +419,26 @@ export function useAddSheetActions({
     const loadedTimeRange = await loadTimeRange();
     const timeRange: TimeRange = loadedTimeRange ?? '3d';
 
+    const owner = await writebackAccount();
+    if (!owner) {
+      Alert.alert(
+        t('syncHealth.error', { defaultValue: 'Sync Error' }),
+        t('syncScreen.retrySyncAccount', {
+          defaultValue:
+            'Unable to load sync settings for this account. Tap to retry.',
+        })
+      );
+      return;
+    }
     const healthMetricStates: Record<string, boolean> = {};
     for (const metric of HEALTH_METRICS) {
-      const enabled = await loadHealthPreference<boolean>(metric.preferenceKey);
+      const enabled = await loadHealthPreference<boolean>(
+        owner.importKey(metric.preferenceKey)
+      );
       healthMetricStates[metric.stateKey] = enabled === true;
     }
 
-    syncMutation.mutate({ timeRange, healthMetricStates });
+    if (owner.current()) syncMutation.mutate({ timeRange, healthMetricStates });
   }, [syncMutation, t]);
 
   const handleAddSheetDismissWithoutAction = useCallback(() => {

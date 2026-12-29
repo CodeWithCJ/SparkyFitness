@@ -1,3 +1,4 @@
+import { writebackAccount } from '../services/shared/writebackAccount';
 import React, { useCallback, useState } from 'react';
 import { useCoachesAvailable } from '../hooks/useCoaches';
 import { useTranslation } from 'react-i18next';
@@ -94,8 +95,11 @@ const SettingsScreen: React.FC<SettingsScreenProps> = ({ navigation }) => {
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
-      loadLastSyncedTime().then((time) => {
-        if (!cancelled) setLastSyncedTime(time);
+      setLastSyncedTime(null);
+      void writebackAccount().then(async (owner) => {
+        if (!owner || cancelled) return;
+        const time = await loadLastSyncedTime(owner.importKey(''));
+        if (owner.current() && !cancelled) setLastSyncedTime(time);
       });
       return () => {
         cancelled = true;

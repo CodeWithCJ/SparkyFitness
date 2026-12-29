@@ -14,7 +14,7 @@ export interface BackfillCheckpoint {
   floor: string;
   /** Keyed by recordType (dedupes duplicate cross-platform metric ids). null = probe found no data. */
   earliestByRecordType: Record<string, string | null>;
-  /** FROZEN at first run. Resume always uses this set; changing toggles requires Start Over. */
+  /** Upper bound at first run. Resume skips disabled metrics. New metrics require Start Over. */
   enabledRecordTypes: string[];
   recordsUploaded: number;
   startedAt: string;

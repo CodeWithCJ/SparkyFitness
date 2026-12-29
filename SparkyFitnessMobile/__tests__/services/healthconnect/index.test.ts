@@ -245,6 +245,17 @@ describe('requestGrantedHealthPermissions', () => {
     jest.clearAllMocks();
   });
 
+  test('keeps existing device grants without treating them as the current request', async () => {
+    const other = { recordType: 'Weight', accessType: 'read' } as const;
+    const selected = { recordType: 'Steps', accessType: 'read' } as const;
+    mockGetGrantedPermissions.mockResolvedValueOnce([other]);
+    mockRequestPermission.mockResolvedValueOnce([other, selected]);
+    expect(await requestGrantedHealthPermissions([selected])).toEqual([
+      selected,
+    ]);
+    expect(mockRequestPermission).toHaveBeenCalledWith([selected, other]);
+  });
+
   test('returns only the requested permissions that came back granted', async () => {
     mockRequestPermission.mockResolvedValue([
       { recordType: 'Steps', accessType: 'read' },

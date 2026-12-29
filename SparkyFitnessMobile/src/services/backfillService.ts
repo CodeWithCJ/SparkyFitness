@@ -23,6 +23,7 @@ import {
   requestHealthPermissions,
 } from './healthConnectService';
 import { getActiveServerConfig } from './storage';
+import { healthImportAccount } from './shared/writebackAccount';
 import {
   tryClaimAutoSync,
   setBackfillRunning,
@@ -93,6 +94,7 @@ export interface BackfillResult {
 }
 
 interface RunBackfillOptions {
+  expectedScope?: string;
   shouldCancel: () => boolean;
   onProgress: (progress: BackfillProgress) => void;
 }
@@ -130,16 +132,18 @@ const classifyOutcomes = (
  * windows (30 → 7 → 1 day); a single day that still times out is retried once
  * with a capped workout-telemetry budget. Never touches lastSyncedTime and never runs writeback
  * — this is a third shell over collectHealthData, beside foreground/background
- * sync, with its own resumable per-server checkpoint.
+ * sync, with its own resumable per-profile checkpoint.
  */
 export const runBackfill = async (
   opts: RunBackfillOptions
 ): Promise<BackfillResult> => {
-  const config = await getActiveServerConfig();
-  if (!config) {
+  const owner = await healthImportAccount();
+  if (!owner) {
     return { outcome: 'no-server', recordsUploaded: 0 };
   }
-  const configId = config.id;
+  const configId = owner.importKey('');
+  if (opts.expectedScope !== undefined && opts.expectedScope !== configId)
+    return { outcome: 'server-changed', recordsUploaded: 0 };
 
   const release = tryClaimAutoSync();
   if (!release) {
@@ -218,24 +222,22 @@ export const runBackfill = async (
       recordsUploaded = checkpoint.recordsUploaded;
     }
 
-    // Fresh runs freeze the currently enabled metric set into the checkpoint; a
-    // resume uses the frozen set VERBATIM — a single cursor cannot express "metric
-    // enabled halfway through", so changing toggles requires Start Over.
-    let metrics: HealthMetric[];
-    if (checkpoint) {
-      const frozen = new Set(checkpoint.enabledRecordTypes);
-      metrics = dedupeByRecordType(
-        HEALTH_METRICS.filter((m) => frozen.has(m.recordType))
-      );
-    } else {
-      const enabled: HealthMetric[] = [];
-      for (const metric of HEALTH_METRICS) {
-        if (await loadHealthPreference<boolean>(metric.preferenceKey)) {
-          enabled.push(metric);
-        }
-      }
-      metrics = dedupeByRecordType(enabled);
+    // A checkpoint bounds the set being resumed. Turning another metric on
+    // requires Start Over, but a revoked metric must never be re-enabled by resume.
+    const frozen = checkpoint ? new Set(checkpoint.enabledRecordTypes) : null;
+    const enabled: HealthMetric[] = [];
+    for (const metric of HEALTH_METRICS) {
+      if (frozen && !frozen.has(metric.recordType)) continue;
+      if (
+        (await loadHealthPreference<boolean>(
+          owner.importKey(metric.preferenceKey),
+          'permission'
+        )) === true
+      )
+        enabled.push(metric);
     }
+    if (!owner.current()) return { outcome: 'server-changed', recordsUploaded };
+    const metrics = dedupeByRecordType(enabled);
     if (metrics.length === 0) {
       return { outcome: 'no-metrics', recordsUploaded: 0 };
     }
@@ -281,8 +283,12 @@ export const runBackfill = async (
         if (opts.shouldCancel()) {
           return { outcome: 'cancelled', recordsUploaded: 0 };
         }
+        if (!owner.current())
+          return { outcome: 'server-changed', recordsUploaded };
         let result = await probe(metric);
         if (result.error && !isQuotaExceededError(result.error)) {
+          if (!owner.current())
+            return { outcome: 'server-changed', recordsUploaded };
           result = await probe(metric);
         }
         if (result.error) {
@@ -353,6 +359,7 @@ export const runBackfill = async (
       await saveBackfillCheckpoint(configId, checkpoint);
     }
 
+    if (!owner.current()) return { outcome: 'server-changed', recordsUploaded };
     const cp = checkpoint;
     const floor = new Date(cp.floor);
 
@@ -360,6 +367,9 @@ export const runBackfill = async (
       newCursor: Date,
       currentWindow: { start: Date; end: Date } | null
     ): Promise<void> => {
+      // Once we advance without a revoked type, restoring it mid-run would
+      // leave a permanent hole in its history. Start Over can add it back.
+      cp.enabledRecordTypes = metrics.map((metric) => metric.recordType);
       cp.cursor = newCursor.toISOString();
       cp.recordsUploaded = recordsUploaded;
       cp.updatedAt = new Date().toISOString();
@@ -385,7 +395,10 @@ export const runBackfill = async (
       if (opts.shouldCancel()) {
         return { outcome: 'cancelled', recordsUploaded };
       }
-      if ((await getActiveServerConfig())?.id !== configId) {
+      if (
+        (await getActiveServerConfig())?.id !== owner.serverConfig.id ||
+        !owner.current()
+      ) {
         return { outcome: 'server-changed', recordsUploaded };
       }
 
@@ -420,6 +433,8 @@ export const runBackfill = async (
           windowMetrics,
           buildBackfillWindows(window.start, window.end),
           {
+            configId,
+            current: owner.current,
             timeoutLabelPrefix: 'History import query',
             timeoutMs: BACKFILL_METRIC_TIMEOUT_MS,
             // Non-interactive: a months-deep import over sessions from other
@@ -503,12 +518,15 @@ export const runBackfill = async (
         // window must upload alone — never batched with a non-contiguous one. Recheck
         // the pinned server right before the upload (a switch mid-window would
         // otherwise land this window's data on the wrong server).
-        if ((await getActiveServerConfig())?.id !== configId) {
+        if (
+          (await getActiveServerConfig())?.id !== owner.serverConfig.id ||
+          !owner.current()
+        ) {
           return { outcome: 'server-changed', recordsUploaded };
         }
         let uploadSummary: HealthDataSyncSummary | undefined;
         try {
-          uploadSummary = await syncHealthData(payload);
+          uploadSummary = await syncHealthData(payload, owner);
           // Only a fully accepted window commits the telemetry reuse cache;
           // see the invariant on markEnrichedSessions.
           if ((uploadSummary?.recordErrors?.length ?? 0) === 0) {
@@ -534,6 +552,8 @@ export const runBackfill = async (
 
       // Per-record server rejections (recordErrors) never hold the checkpoint;
       // only read errors and thrown uploads do, and both returned above.
+      if (!owner.current())
+        return { outcome: 'server-changed', recordsUploaded };
       await advance(window.start, null);
     }
 

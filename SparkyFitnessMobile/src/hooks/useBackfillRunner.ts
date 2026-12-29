@@ -1,7 +1,11 @@
+import { subscribeAccountChanged } from '../offline/events';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HEALTH_METRICS } from '../HealthMetrics';
 import { loadHealthPreference } from '../services/healthConnectService';
-import { getActiveServerConfig } from '../services/storage';
+import {
+  writebackAccount,
+  type WritebackAccount,
+} from '../services/shared/writebackAccount';
 import {
   runBackfill,
   type BackfillOutcome,
@@ -27,10 +31,16 @@ const statusFromCheckpoint = (
   return checkpoint.status === 'done' ? 'done' : 'interrupted';
 };
 
-const loadEnabledRecordTypes = async (): Promise<Set<string>> => {
+const loadEnabledRecordTypes = async (
+  owner: WritebackAccount
+): Promise<Set<string>> => {
   const enabled = new Set<string>();
   for (const metric of HEALTH_METRICS) {
-    if (await loadHealthPreference<boolean>(metric.preferenceKey)) {
+    if (
+      (await loadHealthPreference<boolean>(
+        owner.importKey(metric.preferenceKey)
+      )) === true
+    ) {
       enabled.add(metric.recordType);
     }
   }
@@ -52,6 +62,7 @@ export interface BackfillRunner {
   lastError?: string;
   /** The in-progress checkpoint's frozen metric set no longer matches current toggles. */
   frozenSelectionDiffers: boolean;
+  noResumableMetrics: boolean;
   /** Metrics currently enabled for sync, deduped by record type to match what a
    *  fresh import would cover; null until loaded. */
   enabledMetricCount: number | null;
@@ -73,10 +84,7 @@ export const useBackfillRunner = (): BackfillRunner => {
   const [checkpoint, setCheckpoint] = useState<BackfillCheckpoint | null>(null);
   const [lastOutcome, setLastOutcome] = useState<BackfillOutcome | null>(null);
   const [lastError, setLastError] = useState<string | undefined>(undefined);
-  const [frozenSelectionDiffers, setFrozenSelectionDiffers] = useState(false);
-  const [enabledMetricCount, setEnabledMetricCount] = useState<number | null>(
-    null
-  );
+  const [enabled, setEnabled] = useState<Set<string> | null>(null);
   const [estimatedMsRemaining, setEstimatedMsRemaining] = useState<
     number | null
   >(null);
@@ -85,44 +93,60 @@ export const useBackfillRunner = (): BackfillRunner => {
     null
   );
   const runningRef = useRef(false);
-  const mountedRef = useRef(true);
-
-  const refreshFromCheckpoint =
-    useCallback(async (): Promise<BackfillCheckpoint | null> => {
-      const config = await getActiveServerConfig();
-      const loaded = config ? await loadBackfillCheckpoint(config.id) : null;
-      const current = await loadEnabledRecordTypes();
-      if (!mountedRef.current) return loaded;
-      setCheckpoint(loaded);
-      setEnabledMetricCount(current.size);
-      if (loaded?.status === 'in-progress') {
-        setFrozenSelectionDiffers(
-          recordTypeSetsDiffer(new Set(loaded.enabledRecordTypes), current)
-        );
-      } else {
-        setFrozenSelectionDiffers(false);
-      }
-      return loaded;
-    }, []);
+  // Actions (including delayed confirmation callbacks) belong to the profile
+  // whose progress was displayed when the action was offered.
+  const [owner, setOwner] = useState<WritebackAccount | null>(null);
+  const generation = useRef(0);
+  const refreshFromCheckpoint = useCallback(async (token: number) => {
+    const account = await writebackAccount();
+    const loaded = account
+      ? await loadBackfillCheckpoint(account.importKey(''))
+      : null;
+    const current = account
+      ? await loadEnabledRecordTypes(account)
+      : new Set<string>();
+    if (generation.current !== token || (account && !account.current())) return;
+    setOwner(account);
+    setStatus(statusFromCheckpoint(loaded));
+    if (!account) setLastOutcome('no-server');
+    setCheckpoint(loaded);
+    setEnabled(current);
+  }, []);
 
   useEffect(() => {
-    mountedRef.current = true;
-    void (async () => {
-      const loaded = await refreshFromCheckpoint();
-      if (mountedRef.current) {
-        setStatus(statusFromCheckpoint(loaded));
-      }
-    })();
+    const invalidate = () => ++generation.current;
+    const reload = () => {
+      cancelRef.current = true;
+      runningRef.current = false;
+      setOwner(null);
+      setStatus('loading');
+      setCheckpoint(null);
+      setProgress(null);
+      setEstimatedMsRemaining(null);
+      setLastOutcome(null);
+      setLastError(undefined);
+      setEnabled(null);
+      void refreshFromCheckpoint(invalidate());
+    };
+    const unsubscribe = subscribeAccountChanged(reload);
+    reload();
     return () => {
-      mountedRef.current = false;
-      // The run stops at its next window boundary; the service's finally releases
-      // the claim and the checkpoint keeps it resumable.
+      unsubscribe();
+      invalidate();
       cancelRef.current = true;
     };
   }, [refreshFromCheckpoint]);
 
   const start = useCallback(() => {
     if (runningRef.current) return;
+    if (!owner) {
+      setStatus('loading');
+      setLastOutcome(null);
+      void refreshFromCheckpoint(++generation.current);
+      return;
+    }
+    if (!owner.current()) return;
+    const token = generation.current;
     runningRef.current = true;
     cancelRef.current = false;
     setStatus('running');
@@ -134,9 +158,11 @@ export const useBackfillRunner = (): BackfillRunner => {
 
     void (async () => {
       const result = await runBackfill({
-        shouldCancel: () => cancelRef.current,
+        expectedScope: owner.importKey(''),
+        shouldCancel: () =>
+          cancelRef.current || generation.current !== token || !owner.current(),
         onProgress: (update) => {
-          if (!mountedRef.current) return;
+          if (generation.current !== token || !owner.current()) return;
           setProgress(update);
           if (update.phase !== 'importing') return;
           // Pace is anchored at this run's first importing emission (nonzero
@@ -160,47 +186,64 @@ export const useBackfillRunner = (): BackfillRunner => {
           }
         },
       });
-      runningRef.current = false;
-      if (!mountedRef.current) return;
+      if (generation.current !== token) return;
       setLastOutcome(result.outcome);
       setLastError(result.error);
-      const loaded = await refreshFromCheckpoint();
-      if (mountedRef.current) {
-        setStatus(statusFromCheckpoint(loaded));
-      }
+      await refreshFromCheckpoint(token);
+      if (generation.current === token) runningRef.current = false;
     })();
-  }, [refreshFromCheckpoint]);
+  }, [refreshFromCheckpoint, owner]);
 
   const cancel = useCallback(() => {
     cancelRef.current = true;
   }, []);
 
   const startOver = useCallback(() => {
-    if (runningRef.current) return;
+    if (runningRef.current || !owner?.current()) return;
+    const token = generation.current;
+    runningRef.current = true;
     void (async () => {
-      const config = await getActiveServerConfig();
-      if (config) {
-        await clearBackfillCheckpoint(config.id);
+      try {
+        const verified = await writebackAccount();
+        const scope = owner.importKey('');
+        if (generation.current !== token || !owner.current()) return;
+        if (!verified?.current() || verified.importKey('') !== scope) {
+          setLastOutcome(verified ? 'server-changed' : 'no-server');
+          return;
+        }
+        await clearBackfillCheckpoint(scope);
+        if (generation.current !== token || !owner.current()) return;
+        setCheckpoint(null);
+        setProgress(null);
+        setLastOutcome(null);
+        setLastError(undefined);
+        setEstimatedMsRemaining(null);
+        setStatus('idle');
+      } finally {
+        if (generation.current === token) runningRef.current = false;
       }
-      if (!mountedRef.current) return;
-      setCheckpoint(null);
-      setFrozenSelectionDiffers(false);
-      setProgress(null);
-      setLastOutcome(null);
-      setLastError(undefined);
-      setEstimatedMsRemaining(null);
-      setStatus('idle');
     })();
-  }, []);
+  }, [owner]);
 
+  const frozen =
+    checkpoint?.status === 'in-progress' ? checkpoint.enabledRecordTypes : null;
   return {
     status,
     progress,
     checkpoint,
     lastOutcome,
     lastError,
-    frozenSelectionDiffers,
-    enabledMetricCount,
+    frozenSelectionDiffers: !!(
+      frozen &&
+      enabled &&
+      recordTypeSetsDiffer(new Set(frozen), enabled)
+    ),
+    noResumableMetrics: !!(
+      frozen &&
+      enabled &&
+      !frozen.some((type) => enabled.has(type))
+    ),
+    enabledMetricCount: enabled?.size ?? null,
     estimatedMsRemaining,
     start,
     cancel,

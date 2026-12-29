@@ -15,6 +15,14 @@ import {
   FOREGROUND_TELEMETRY_BUDGET,
 } from '../../../src/services/shared/telemetryBudget';
 
+jest.mock('../../../src/services/shared/writebackAccount', () =>
+  require('../../helpers/healthImportAccount')
+);
+jest.mock('../../../src/services/shared/importConsent', () => ({
+  filterConsentedMetrics: async (_owner: unknown, metrics: unknown[]) =>
+    metrics,
+}));
+
 jest.mock('../../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
@@ -816,7 +824,10 @@ describe('runForegroundSync', () => {
       opts
     );
 
-    expect(api.syncHealthData).toHaveBeenCalledWith(records);
+    expect(api.syncHealthData).toHaveBeenCalledWith(
+      records,
+      expect.objectContaining({ current: expect.any(Function) })
+    );
     expect(result.success).toBe(true);
     expect(result.uploadErrors).toEqual(recordErrors);
     // Upload rejections are not read errors — the cursor logic keys off syncErrors.
@@ -1003,9 +1014,10 @@ describe('runForegroundSync', () => {
     expect(result.syncErrors).toEqual([
       { type: 'Steps', error: 'query failed' },
     ]);
-    expect(api.syncHealthData).toHaveBeenCalledWith([
-      expect.objectContaining({ value: 300 }),
-    ]);
+    expect(api.syncHealthData).toHaveBeenCalledWith(
+      [expect.objectContaining({ value: 300 })],
+      expect.objectContaining({ current: expect.any(Function) })
+    );
   });
 
   test('an upload failure returns success false with the error and syncErrors intact', async () => {

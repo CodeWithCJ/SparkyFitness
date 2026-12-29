@@ -143,11 +143,9 @@ export const requestGrantedHealthPermissions = async (
   // Android has no medication record type, so the flag is unused here.
   _options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> => {
-  // Native grants belong to the app. Reaffirm existing writes even when
-  // another profile is active, without asking for its ungranted permissions.
-  const existing = (await getGrantedHealthPermissions()).filter(
-    (p) => p.accessType === 'write'
-  );
+  // Native grants belong to the app. Preserve previously granted reads and
+  // writes without enabling uploads for any other profile.
+  const existing = await getGrantedHealthPermissions();
   const uniquePermissions = uniquePermissionRequests([
     ...permissionsToRequest,
     ...existing,

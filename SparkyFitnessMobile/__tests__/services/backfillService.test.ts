@@ -17,6 +17,23 @@ import {
 } from '../../src/services/backfillCheckpoint';
 import { refreshHealthSyncCache } from '../../src/hooks/refreshHealthSyncCache';
 
+jest.mock('../../src/services/shared/writebackAccount', () => {
+  const resolve = async () => {
+    const serverConfig =
+      await require('../../src/services/storage').getActiveServerConfig();
+    return (
+      serverConfig && {
+        serverConfig,
+        key: (name: string) => name || serverConfig.id,
+        importKey: (name: string) => name || serverConfig.id,
+        current: () => true,
+        check: () => {},
+      }
+    );
+  };
+  return { healthImportAccount: resolve, writebackAccount: resolve };
+});
+
 jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
@@ -641,6 +658,57 @@ describe('runBackfill', () => {
     expect(saved?.cursor).toBe(JUL_4.toISOString());
   });
 
+  test('resume does not import a metric that the current profile turned off', async () => {
+    await saveBackfillCheckpoint('server-1', inProgressCheckpoint());
+    healthService.loadHealthPreference.mockResolvedValue(false);
+    expect((await runBackfill(runOpts())).outcome).toBe('no-metrics');
+    expect(engine.collectHealthData).not.toHaveBeenCalled();
+    expect(api.syncHealthData).not.toHaveBeenCalled();
+  });
+
+  test('resuming after a window without weight requires Start Over to add weight back', async () => {
+    await saveBackfillCheckpoint(
+      'server-1',
+      inProgressCheckpoint({
+        cursor: AUG_3.toISOString(),
+        enabledRecordTypes: ['Steps', 'Weight'],
+        earliestByRecordType: {
+          Steps: STEPS_EARLIEST,
+          Weight: WEIGHT_EARLIEST,
+        },
+      })
+    );
+    healthService.loadHealthPreference.mockImplementation(
+      async (key: string) => key === 'syncStepsEnabled'
+    );
+    expect(
+      (
+        await runBackfill(
+          runOpts({
+            shouldCancel: () => api.syncHealthData.mock.calls.length === 1,
+          })
+        )
+      ).outcome
+    ).toBe('cancelled');
+    expect(
+      (await loadBackfillCheckpoint('server-1'))?.enabledRecordTypes
+    ).toEqual(['Steps']);
+    healthService.loadHealthPreference.mockResolvedValue(true);
+    expect((await runBackfill(runOpts())).outcome).toBe('completed');
+    expect(
+      engine.collectHealthData.mock.calls[1][1].map(
+        (m: MetricLike) => m.recordType
+      )
+    ).toEqual(['Steps']);
+  });
+
+  test('does not resume a displayed checkpoint under a different identity', async () => {
+    expect(
+      (await runBackfill({ ...runOpts(), expectedScope: 'server-2' })).outcome
+    ).toBe('server-changed');
+    expect(engine.collectHealthData).not.toHaveBeenCalled();
+  });
+
   test('resume skips probes and uses the frozen metric set over current toggles', async () => {
     await saveBackfillCheckpoint('server-1', inProgressCheckpoint());
 
@@ -648,7 +716,10 @@ describe('runBackfill', () => {
 
     expect(result.outcome).toBe('completed');
     expect(healthService.readEarliestRecord).not.toHaveBeenCalled();
-    expect(healthService.loadHealthPreference).not.toHaveBeenCalled();
+    expect(healthService.loadHealthPreference).toHaveBeenCalledWith(
+      'syncStepsEnabled',
+      'permission'
+    );
 
     // Only the frozen Steps set runs, even though Weight is currently enabled.
     expect(engine.collectHealthData).toHaveBeenCalledTimes(1);

@@ -1,3 +1,4 @@
+import { notifyAccountChanged } from '../../src/offline/events';
 import { renderHook, act, waitFor } from '@testing-library/react-native';
 import { useBackfillRunner } from '../../src/hooks/useBackfillRunner';
 import {
@@ -11,6 +12,23 @@ import {
 } from '../../src/services/backfillCheckpoint';
 import { getActiveServerConfig } from '../../src/services/storage';
 import { loadHealthPreference } from '../../src/services/healthConnectService';
+
+jest.mock('../../src/services/shared/writebackAccount', () => {
+  const resolve = async () => {
+    const serverConfig =
+      await require('../../src/services/storage').getActiveServerConfig();
+    return (
+      serverConfig && {
+        serverConfig,
+        key: (name: string) => name || serverConfig.id,
+        importKey: (name: string) => name || serverConfig.id,
+        current: () => true,
+        check: () => {},
+      }
+    );
+  };
+  return { healthImportAccount: resolve, writebackAccount: resolve };
+});
 
 jest.mock('../../src/services/backfillService', () => ({
   runBackfill: jest.fn(),
@@ -118,6 +136,27 @@ describe('useBackfillRunner', () => {
     await waitFor(() =>
       expect(result.current.frozenSelectionDiffers).toBe(true)
     );
+    expect(result.current.noResumableMetrics).toBe(false);
+  });
+
+  test('cannot resume with only newly enabled metrics', async () => {
+    mockLoadCheckpoint.mockResolvedValue(
+      checkpoint({ enabledRecordTypes: ['Weight'] })
+    );
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.noResumableMetrics).toBe(true));
+    expect(result.current.enabledMetricCount).toBe(1);
+  });
+
+  test('keeps saved progress when Start Over cannot verify the account', async () => {
+    mockLoadCheckpoint.mockResolvedValue(checkpoint());
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+    mockGetActiveServerConfig.mockResolvedValueOnce(null);
+    act(() => result.current.startOver());
+    await waitFor(() => expect(result.current.lastOutcome).toBe('no-server'));
+    expect(mockClearCheckpoint).not.toHaveBeenCalled();
+    expect(result.current.status).toBe('interrupted');
   });
 
   test('does not flag a matching frozen set', async () => {
@@ -263,6 +302,20 @@ describe('useBackfillRunner', () => {
     unmount();
 
     expect(observedShouldCancel!()).toBe(true);
+  });
+
+  test('refreshes on account change and ignores an earlier Start Over confirmation', async () => {
+    mockLoadCheckpoint.mockResolvedValue(checkpoint());
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+    const oldConfirm = result.current.startOver;
+    mockGetActiveServerConfig.mockResolvedValue({ id: 'server-2' });
+    mockLoadCheckpoint.mockResolvedValue(null);
+    act(() => notifyAccountChanged());
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    expect(mockLoadCheckpoint).toHaveBeenCalledWith('server-2');
+    await act(async () => oldConfirm());
+    expect(mockClearCheckpoint).not.toHaveBeenCalled();
   });
 
   test('startOver clears the checkpoint and returns to idle WITHOUT auto-starting', async () => {

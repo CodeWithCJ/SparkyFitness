@@ -1,3 +1,11 @@
+import { writebackAccount } from '../../src/services/shared/writebackAccount';
+import {
+  initHealthConnect,
+  loadHealthPreference,
+} from '../../src/services/healthConnectService';
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: jest.fn(),
+}));
 import { Alert } from 'react-native';
 import { renderHook } from '@testing-library/react-native';
 import { CommonActions } from '@react-navigation/native';
@@ -42,7 +50,12 @@ jest.mock('../../src/services/workoutDraftService', () => ({
 jest.mock('../../src/services/storage', () => ({
   loadTimeRange: jest.fn(),
 }));
-jest.mock('../../src/HealthMetrics', () => ({ HEALTH_METRICS: [] }));
+jest.mock('../../src/HealthMetrics', () => ({
+  HEALTH_METRICS: [
+    { preferenceKey: 'syncStepsEnabled', stateKey: 'steps' },
+    { preferenceKey: 'syncWeightEnabled', stateKey: 'weight' },
+  ],
+}));
 
 type SyncMutation = Parameters<typeof useAddSheetActions>[0]['syncMutation'];
 
@@ -320,4 +333,19 @@ describe('useAddSheetActions handleCopyFromYesterday', () => {
     );
     alertSpy.mockRestore();
   });
+});
+
+it('stops Quick Add sync after one failed profile lookup', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  try {
+    jest.mocked(initHealthConnect).mockResolvedValueOnce(true);
+    jest.mocked(writebackAccount).mockResolvedValueOnce(null);
+    await renderActions().handleSyncHealthData();
+    expect(writebackAccount).toHaveBeenCalledTimes(1);
+    expect(loadHealthPreference).not.toHaveBeenCalled();
+    expect(syncMutationStub.mutate).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalled();
+  } finally {
+    alert.mockRestore();
+  }
 });

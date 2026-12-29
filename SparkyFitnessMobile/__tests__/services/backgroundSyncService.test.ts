@@ -1,3 +1,5 @@
+import { runWriteback } from '../../src/services/writeback';
+jest.mock('../../src/services/writeback', () => ({ runWriteback: jest.fn() }));
 import {
   triggerManualSync,
   performBackgroundSync,
@@ -53,6 +55,10 @@ import {
   __resetAppPreferencesStoreForTests,
   useAppPreferencesStore,
 } from '../../src/stores/appPreferencesStore';
+
+jest.mock('../../src/services/shared/writebackAccount', () =>
+  require('../helpers/healthImportAccount')
+);
 
 jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
@@ -670,6 +676,15 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(logsMatching('initialization failed')).toHaveLength(1);
     });
 
+    test('exports with no import consent and leaves the import cursor alone', async () => {
+      healthService.loadHealthPreference.mockImplementation(
+        async (key: string) => key === 'writebackNutritionEnabled'
+      );
+      await performBackgroundSync('healthDataSync');
+      expect(runWriteback).toHaveBeenCalledTimes(1);
+      expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+    });
+
     test('does not initialize Health Connect when no metrics are enabled', async () => {
       healthService.loadHealthPreference.mockResolvedValue(false);
 
@@ -977,7 +992,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
         expect.any(Date)
       );
       expect(healthService.aggregateByDay).not.toHaveBeenCalled();
-      expect(api.syncHealthData).toHaveBeenCalledWith(statsRecords);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        statsRecords,
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).toHaveBeenCalled();
     });
 
@@ -1234,7 +1252,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
     });
   });
 
@@ -1276,7 +1297,8 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(api.syncHealthData).toHaveBeenCalledWith(
-        expect.arrayContaining([{ value: 5000 }, { value: 72 }])
+        expect.arrayContaining([{ value: 5000 }, { value: 72 }]),
+        expect.objectContaining({ current: expect.any(Function) })
       );
       expect(mockRefreshHealthSyncCache).toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).toHaveBeenCalled();
@@ -1338,7 +1360,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 300 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 300 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(mockRefreshHealthSyncCache).toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
@@ -1362,7 +1387,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
@@ -1388,8 +1416,37 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 300 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 300 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(mockRefreshHealthSyncCache).toHaveBeenCalled();
+      expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+    });
+
+    test('a new profile cannot inherit an enabled device switch or another profile’s cursor', async () => {
+      const { healthImportAccount } = jest.requireMock(
+        '../../src/services/shared/writebackAccount'
+      );
+      healthImportAccount.mockResolvedValueOnce({
+        key: (key: string) => 'wb:profile-b:' + key,
+        importKey: (key: string) => 'wb:profile-b:' + key,
+        current: () => true,
+        check: () => {},
+      });
+      healthService.loadHealthPreference.mockImplementation(
+        async (key: string) =>
+          key === 'isStepsSyncEnabled' ||
+          key === 'wb:profile-a:isStepsSyncEnabled'
+      );
+      await triggerManualSync();
+      expect(storage.loadLastSyncedTime).toHaveBeenCalledWith('wb:profile-b:');
+      expect(healthService.loadHealthPreference).toHaveBeenCalledWith(
+        'wb:profile-b:isStepsSyncEnabled',
+        'permission'
+      );
+      expect(healthService.readCumulativeByDay).not.toHaveBeenCalled();
+      expect(api.syncHealthData).not.toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
@@ -1409,7 +1466,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(mockRefreshHealthSyncCache).not.toHaveBeenCalled();
       expect(storage.savePendingHealthSyncCacheRefresh).toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).toHaveBeenCalled();
@@ -1501,7 +1561,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(healthService.readHealthRecords).toHaveBeenCalled();
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 72 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 72 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
@@ -1542,7 +1605,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
@@ -1569,7 +1635,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
 
       await triggerManualSync();
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
   });
@@ -1616,7 +1685,10 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
         release?.();
       }
 
-      expect(api.syncHealthData).toHaveBeenCalledWith([{ value: 5000 }]);
+      expect(api.syncHealthData).toHaveBeenCalledWith(
+        [{ value: 5000 }],
+        expect.objectContaining({ current: expect.any(Function) })
+      );
       expect(storage.saveLastSyncedTime).toHaveBeenCalled();
     });
 
@@ -1674,7 +1746,8 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       await triggerManualSync();
 
       expect(api.syncHealthData).toHaveBeenCalledWith(
-        expect.arrayContaining([{ value: 5000 }])
+        expect.arrayContaining([{ value: 5000 }]),
+        expect.objectContaining({ current: expect.any(Function) })
       );
       expect(storage.saveLastSyncedTime).toHaveBeenCalled();
     });
