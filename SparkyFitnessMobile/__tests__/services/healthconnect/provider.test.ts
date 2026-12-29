@@ -227,6 +227,10 @@ describe('healthconnect provider', () => {
       return { records: startTime <= run.startTime ? [run] : [] };
     });
 
+    (requestExerciseRoute as jest.Mock).mockResolvedValueOnce([
+      { time: run.startTime, latitude: 51.5, longitude: -0.12 },
+      { time: run.endTime, latitude: 51.51, longitude: -0.13 },
+    ]);
     await prepareInteractiveRead(workouts, windows, telemetry);
     expect(requestExerciseRoute).toHaveBeenCalledWith('morning-run');
     const [result] = await collectHealthData(
@@ -242,6 +246,12 @@ describe('healthconnect provider', () => {
     const midnight = new Date(2026, 6, 2).toISOString();
     expect(starts).toEqual([midnight, midnight]);
     expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
+      gps_points: [
+        { t: run.startTime, lat: 51.5, lon: -0.12 },
+        { t: run.endTime, lat: 51.51, lon: -0.13 },
+      ],
+    });
     expect(requestExerciseRoute).toHaveBeenCalledTimes(1);
   });
 

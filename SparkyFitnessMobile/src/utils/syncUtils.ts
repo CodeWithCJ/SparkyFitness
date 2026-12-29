@@ -63,9 +63,7 @@ export const getRawReadStart = (
   // Late entries (e.g. nutrition) can require an even wider window.
   if (!metric.rollingLookbackDays) return start;
   const lookback = alignToLocalDayStart(
-    new Date(
-      windows.end.getTime() - metric.rollingLookbackDays * 24 * 60 * 60 * 1000
-    )
+    addLocalDays(windows.end, -metric.rollingLookbackDays)
   );
   return lookback < start ? lookback : start;
 };
