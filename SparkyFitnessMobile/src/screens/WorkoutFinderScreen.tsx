@@ -6,7 +6,8 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import {
   applyTrainerOptions,
   recommendWorkoutSplits,
-  TRAINER_DAYS_PER_WEEK,
+  trainerDaysPerWeek,
+  trainerFitsSessions,
   TRAINER_FOCUSES,
   TRAINER_SESSION_MINUTES,
   WORKOUT_SPLIT_GOALS,
@@ -56,7 +57,15 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
     left: { kind: 'back' },
   });
 
-  const focusValue = focus === BALANCED ? undefined : focus;
+  const fitsSessions = trainerFitsSessions(goal);
+  const focusValue = focus === BALANCED || !fitsSessions ? undefined : focus;
+
+  // Each goal has its own days: a runner's program is two, the rest three up.
+  const chooseGoal = (next: WorkoutSplitGoal) => {
+    setGoal(next);
+    const options = trainerDaysPerWeek(next);
+    if (!options.includes(days)) setDays(options[0] ?? days);
+  };
   const recommendations = recommendWorkoutSplits({
     goal,
     level,
@@ -111,7 +120,7 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
       id: 'goal',
       label: t('workoutSplits.filters.goal', { defaultValue: 'Goal' }),
       value: goal,
-      onChange: (value) => setGoal(value as WorkoutSplitGoal),
+      onChange: (value) => chooseGoal(value as WorkoutSplitGoal),
       segments: WORKOUT_SPLIT_GOALS.map((value) => ({
         key: value as string,
         label: goalLabel(t, value),
@@ -134,7 +143,7 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
       label: t('workoutSplits.filters.days', { defaultValue: 'Days a week' }),
       value: String(days),
       onChange: (value) => setDays(Number(value)),
-      segments: TRAINER_DAYS_PER_WEEK.map((value) => ({
+      segments: trainerDaysPerWeek(goal).map((value) => ({
         key: String(value),
         label: String(value),
       })),
@@ -199,50 +208,54 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
           })}
         </Text>
 
-        {rows.map((row) => (
-          <View key={row.id} className="mt-4" testID={`finder-${row.id}`}>
-            <Text className="text-text-muted text-xs mb-1">{row.label}</Text>
-            <SegmentedControl
-              segments={row.segments}
-              activeKey={row.value}
-              onSelect={row.onChange}
-            />
-          </View>
-        ))}
+        {rows
+          .filter((row) => fitsSessions || row.id !== 'minutes')
+          .map((row) => (
+            <View key={row.id} className="mt-4" testID={`finder-${row.id}`}>
+              <Text className="text-text-muted text-xs mb-1">{row.label}</Text>
+              <SegmentedControl
+                segments={row.segments}
+                activeKey={row.value}
+                onSelect={row.onChange}
+              />
+            </View>
+          ))}
 
-        <View className="mt-4" testID="finder-focus">
-          <Text className="text-text-muted text-xs mb-1">
-            {t('workoutSplits.finder.focus', {
-              defaultValue: 'Muscle to focus on',
-            })}
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            {focusOptions.map((option) => {
-              const selected = focus === option.key;
-              return (
-                <Pressable
-                  key={option.key}
-                  onPress={() => setFocus(option.key)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  className={`px-3 py-2 rounded-full ${
-                    selected ? 'bg-accent-primary' : 'bg-raised'
-                  }`}
-                >
-                  <Text
-                    className={`text-sm ${
-                      selected
-                        ? 'text-white font-semibold'
-                        : 'text-text-primary'
+        {fitsSessions ? (
+          <View className="mt-4" testID="finder-focus">
+            <Text className="text-text-muted text-xs mb-1">
+              {t('workoutSplits.finder.focus', {
+                defaultValue: 'Muscle to focus on',
+              })}
+            </Text>
+            <View className="flex-row flex-wrap gap-2">
+              {focusOptions.map((option) => {
+                const selected = focus === option.key;
+                return (
+                  <Pressable
+                    key={option.key}
+                    onPress={() => setFocus(option.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    className={`px-3 py-2 rounded-full ${
+                      selected ? 'bg-accent-primary' : 'bg-raised'
                     }`}
                   >
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+                    <Text
+                      className={`text-sm ${
+                        selected
+                          ? 'text-white font-semibold'
+                          : 'text-text-primary'
+                      }`}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
-        </View>
+        ) : null}
 
         {recommendations.map((rec, index) => (
           <View key={rec.split.id} testID={`finder-result-${index}`}>
@@ -267,11 +280,12 @@ const WorkoutFinderScreen: React.FC<Props> = ({ navigation }) => {
               onAdd={() =>
                 navigation.navigate('WorkoutSplitImport', {
                   splitId: rec.split.id,
-                  trainer: {
-                    venue,
-                    sessionMinutes: minutes,
-                    focus: focusValue,
-                  },
+                  trainer: fitsSessions
+                    ? { venue, sessionMinutes: minutes, focus: focusValue }
+                    : { venue },
+                  ...(fitsSessions
+                    ? {}
+                    : { newToLifting: level === 'beginner' }),
                 })
               }
             />

@@ -6538,6 +6538,7 @@
       "addPhoto": "Add photo",
       "takePhoto": "Take Photo",
       "chooseFromLibrary": "Choose from Library",
+      "viewPhoto": "View photo",
       "setAsMain": "Set as main",
       "remove": "Remove",
       "photo": "Photo"
@@ -15092,7 +15093,8 @@
     },
     "goal": {
       "muscle": "Build muscle",
-      "strength": "Gain strength"
+      "strength": "Gain strength",
+      "running": "Strength for running"
     },
     "venue": {
       "home": "At home",
@@ -15101,7 +15103,9 @@
     },
     "target": {
       "reps": "{{sets}} x {{reps}}",
-      "hold": "{{sets}} x {{seconds}} s"
+      "hold": "{{sets}} x {{seconds}} s",
+      "repsEachSide": "{{sets}} x {{reps}} each side",
+      "holdEachSide": "{{sets}} x {{seconds}} s each side"
     },
     "page": {
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
@@ -15170,6 +15174,18 @@
       "push_pull_legs_3_home": {
         "name": "Push / pull / legs, 3 days",
         "description": "Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar."
+      },
+      "runner_strength_2": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables."
+      },
+      "runner_strength_2_garage": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step."
+      },
+      "runner_strength_2_home": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step."
       }
     },
     "sessions": {
@@ -15191,7 +15207,9 @@
       "back": "Back",
       "shoulders": "Shoulders",
       "arms": "Arms",
-      "legs": "Legs"
+      "legs": "Legs",
+      "runner_a": "Strength A",
+      "runner_b": "Strength B"
     },
     "finder": {
       "title": "Find my program",
@@ -15214,6 +15232,41 @@
       "arms": "Arms",
       "shoulders": "Shoulders",
       "legs": "Legs"
+    },
+    "runner": {
+      "daysFit": "Picked to suit your runs: never on your long run or the day before it.",
+      "daysOne": "Only one session fits beside your runs, so one is suggested.",
+      "daysNone": "No session fits beside your runs. Pick the days that suit you best.",
+      "daysNoRuns": "You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.",
+      "daysUnknown": "Your runs could not be checked. Leave the days empty to have them picked when you add the program.",
+      "newToLifting": "I am new to lifting",
+      "newToLiftingHint": "Leaves out jumps for the first three weeks.",
+      "message": "This adds its exercises to your library and a dated plan for each part below, with its own presets. You set your starting weights as you log your first workout.",
+      "schedule": "How it runs",
+      "from": "{{phase}}: from {{start}}",
+      "range": "{{phase}}: {{start}} to {{end}}",
+      "raceWeek": "No strength in race week. Your race is on {{date}}.",
+      "afterRace": "Your race on {{date}} is within three weeks, so the program starts after it.",
+      "raceLater": "If you set or move a race later, add the program again to ease off before it.",
+      "phase": {
+        "learn": {
+          "name": "First weeks",
+          "note": "Light sets of 8 to learn the lifts. Every set should feel easy."
+        },
+        "build": {
+          "name": "Full program",
+          "note": "Heavy for few reps. Stop each set with about 2 reps left."
+        },
+        "taper": {
+          "name": "Before the race",
+          "note": "One session a week with half the sets."
+        }
+      },
+      "hint": {
+        "title": "Add strength for runners",
+        "text": "Two short sessions a week, placed around your runs.",
+        "dismiss": "Hide this suggestion"
+      }
     }
   },
   "workoutPrograms": {

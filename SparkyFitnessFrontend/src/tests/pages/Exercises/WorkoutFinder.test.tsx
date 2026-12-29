@@ -12,6 +12,10 @@ jest.mock('@/hooks/Exercises/useWorkoutSplits', () => ({
   useImportWorkoutSplitMutation: jest.fn(),
 }));
 
+jest.mock('@/hooks/Exercises/useRunnerStrength', () => ({
+  useRunnerSchedule: () => ({ data: undefined, isError: false }),
+}));
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),
@@ -119,6 +123,29 @@ describe('WorkoutFinder', () => {
       },
       expect.any(Object)
     );
+  });
+
+  it('offers two days a week only for running, without length or focus', () => {
+    renderPage();
+    pick('Goal', 'Strength for running');
+    const days = screen.getByRole('combobox', { name: 'Days a week' });
+    expect(days).toHaveTextContent('2');
+    fireEvent.keyDown(days, { key: 'ArrowDown' });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('option', { name: '2' }));
+    expect(
+      screen.queryByRole('combobox', { name: 'Workout length' })
+    ).toBeNull();
+    expect(
+      screen.queryByRole('combobox', { name: 'Muscle to focus on' })
+    ).toBeNull();
+    for (const id of resultIds()) expect(id).toMatch(/runner_strength_2/);
+
+    pick('Goal', 'Build muscle');
+    expect(
+      screen.getByRole('combobox', { name: 'Days a week' })
+    ).toHaveTextContent('3');
+    for (const id of resultIds()) expect(id).not.toMatch(/runner_strength_2/);
   });
 
   it('does not offer programs while acting on behalf of someone', () => {

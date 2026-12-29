@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   TRAINER_DAYS_PER_WEEK,
   TRAINER_FOCUSES,
+  TRAINER_RUNNING_DAYS_PER_WEEK,
   TRAINER_SESSION_MINUTES,
   WORKOUT_SPLIT_GOALS,
   WORKOUT_SPLIT_VENUES,
@@ -43,15 +44,18 @@ export const manageWorkoutSplitsSchema = z.discriminatedUnion('action', [
       action: z.literal('recommend_workout_split'),
       goal: z
         .enum(WORKOUT_SPLIT_GOALS)
-        .describe('build muscle or gain strength'),
+        .describe(
+          'build muscle, gain strength, or strength beside a running plan'
+        ),
       level: z
         .enum(['beginner', 'intermediate'])
         .describe('beginner is up to about a year of training'),
       days_per_week: z.coerce
         .number()
         .int()
-        .min(TRAINER_DAYS_PER_WEEK[0])
-        .max(TRAINER_DAYS_PER_WEEK[TRAINER_DAYS_PER_WEEK.length - 1]),
+        .min(TRAINER_RUNNING_DAYS_PER_WEEK[0])
+        .max(TRAINER_DAYS_PER_WEEK[TRAINER_DAYS_PER_WEEK.length - 1])
+        .describe('3 to 6; 2 is only for the running goal'),
       venue: z.enum(WORKOUT_SPLIT_VENUES),
     })
     .strict(),
@@ -97,6 +101,12 @@ export const manageWorkoutSplitsSchema = z.discriminatedUnion('action', [
         .describe(
           'A muscle to give extra attention: one added exercise in each session that trains it.'
         ),
+      new_to_lifting: z
+        .boolean()
+        .optional()
+        .describe(
+          'Running programs only. True (the default) leaves jumps out of the first three weeks.'
+        ),
       activate: z
         .boolean()
         .optional()
@@ -129,6 +139,7 @@ export const manageWorkoutSplitsInput = z.object({
   session_minutes: z.union([z.string(), z.number()]).optional(),
   focus: z.string().optional(),
   plan_name: z.string().max(120).optional(),
+  new_to_lifting: z.boolean().optional(),
   activate: z.boolean().optional(),
   confirmed: z.boolean().optional(),
 });

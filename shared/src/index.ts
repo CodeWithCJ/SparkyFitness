@@ -449,6 +449,7 @@ export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
 export * from './utils/runnerRoutines.ts';
 export * from './utils/workoutTrainer.ts';
+export * from './utils/runnerStrength.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
