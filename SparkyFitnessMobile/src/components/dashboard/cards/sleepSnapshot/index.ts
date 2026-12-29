@@ -39,6 +39,7 @@ export default defineDashboardCard({
   maxSize: { columnSpan: 4, rowSpan: 3 },
   heightMode: 'grid',
   offline: true,
+  dependencies: ['preferences'],
   refreshKeys: ({ date }) => [sleepDayQueryKey(date)],
 
   settings: {

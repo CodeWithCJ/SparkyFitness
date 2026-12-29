@@ -36,6 +36,7 @@ import {
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   serverConnectionQueryKey,
+  sleepDayQueryKey,
   waterContainersQueryKey,
 } from '../../src/hooks/queryKeys';
 import {
@@ -1032,6 +1033,35 @@ describe('DashboardScreen pull to refresh', () => {
   beforeEach(() => {
     __resetAppPreferencesStoreForTests();
     setCards('healthTrends', 'cycle');
+  });
+
+  it('refreshes preferences and sleep on a Sleep Snapshot-only page', async () => {
+    setCards('sleepSnapshot');
+    const date = useDiaryDateStore.getState().selectedDate;
+    const queryClient = createQueryClient();
+    const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+    const refetch = jest.fn();
+
+    await jest.mocked(usePreferences).withImplementation(
+      () => ({
+        preferences,
+        isLoading: false,
+        isError: false,
+        error: null,
+        refetch,
+      }),
+      async () => {
+        const view = renderDashboard(queryClient);
+        await act(async () => {
+          await view.UNSAFE_getByType(RefreshControl).props.onRefresh();
+        });
+
+        expect(refetch).toHaveBeenCalledTimes(1);
+        expect(invalidate).toHaveBeenCalledWith(
+          expect.objectContaining({ queryKey: sleepDayQueryKey(date) })
+        );
+      }
+    );
   });
 
   it.each([
