@@ -202,6 +202,7 @@ import {
   SafeAppSettings,
   SafeNotificationSettings,
   SafeKitchenScaleSettings,
+  SafeCosoriScaleManage,
   SafeAbout,
   SafeWhatsNew,
   SafeDailyNutritionDetails,
@@ -1795,6 +1796,11 @@ function AppContent() {
             name="KitchenScaleSettings"
             component={SafeKitchenScaleSettings}
             options={createStackScreenOptions(t('kitchenScale.title', { defaultValue: 'Kitchen scale' }), { headerBackTitle: t('navigation.settings', { defaultValue: 'Settings' }) })}
+          />
+          <Stack.Screen
+            name="CosoriScaleManage"
+            component={SafeCosoriScaleManage}
+            options={createStackScreenOptions(t('kitchenScale.cosori.manageTitle', { defaultValue: 'Manage scale' }), { headerBackTitle: t('kitchenScale.title', { defaultValue: 'Kitchen scale' }) })}
           />
           <Stack.Screen
             name="About"

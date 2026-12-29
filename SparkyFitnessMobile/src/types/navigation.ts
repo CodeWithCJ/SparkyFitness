@@ -704,6 +704,7 @@ export type RootStackParamList = {
   AppSettings: SettingsTargetParams;
   NotificationSettings: SettingsTargetParams;
   KitchenScaleSettings: undefined;
+  CosoriScaleManage: undefined;
   About: undefined;
   WhatsNew: undefined;
   MedicationsList: undefined;

@@ -96,6 +96,30 @@ describe('KitchenScaleSettingsScreen', () => {
       <KitchenScaleSettingsScreen navigation={navigation} route={route} />
     );
     expect(screen.getByText('R-MSK03')).toBeTruthy();
+    expect(screen.queryByText('Manage scale')).toBeNull();
+    fireEvent.press(screen.getByText('Forget this scale'));
+    expect(useScaleStore.getState().paired).toBeNull();
+  });
+
+  it('shows Manage scale for a paired Cosori scale and navigates to it', () => {
+    mockUseScan.mockReturnValue(scan());
+    useScaleStore.getState().setPaired({
+      driverId: 'cosori-vsv3',
+      deviceId: 'CC:DD',
+      name: 'COSORI Nutrition Scale',
+    });
+    const screen = render(
+      <KitchenScaleSettingsScreen navigation={navigation} route={route} />
+    );
+    expect(screen.getAllByText('COSORI Nutrition Scale')).toHaveLength(1);
+    expect(screen.getByText('Your scale')).toBeTruthy();
+    expect(screen.getByText('Use scale when adding food')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Manage scale'));
+    expect(
+      (mockNavigation as { navigate: jest.Mock }).navigate
+    ).toHaveBeenCalledWith('CosoriScaleManage');
+
     fireEvent.press(screen.getByText('Forget this scale'));
     expect(useScaleStore.getState().paired).toBeNull();
   });

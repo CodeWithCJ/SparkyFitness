@@ -4,7 +4,6 @@ import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
-import CosoriScaleToolsSection from '../components/CosoriScaleToolsSection';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import Switch from '../components/ui/Switch';
 import { useScaleScan } from '../hooks/useScaleScan';
@@ -16,9 +15,9 @@ import type { RootStackScreenProps } from '../types/navigation';
 type KitchenScaleSettingsScreenProps =
   RootStackScreenProps<'KitchenScaleSettings'>;
 
-const KitchenScaleSettingsScreen: React.FC<
-  KitchenScaleSettingsScreenProps
-> = () => {
+const KitchenScaleSettingsScreen: React.FC<KitchenScaleSettingsScreenProps> = ({
+  navigation,
+}) => {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
@@ -96,6 +95,18 @@ const KitchenScaleSettingsScreen: React.FC<
                 />
               }
             />
+            {paired.driverId === 'cosori-vsv3' && (
+              <SettingsRow
+                icon="settings"
+                title={t('kitchenScale.cosori.manageTitle', {
+                  defaultValue: 'Manage scale',
+                })}
+                subtitle={t('kitchenScale.cosori.manageSubtitle', {
+                  defaultValue: 'Presets & offline weighings',
+                })}
+                onPress={() => navigation.navigate('CosoriScaleManage')}
+              />
+            )}
             <SettingsRow
               title={t('kitchenScale.forget', {
                 defaultValue: 'Forget this scale',
@@ -169,10 +180,6 @@ const KitchenScaleSettingsScreen: React.FC<
               />
             ))}
           </SettingsRowGroup>
-        )}
-
-        {paired?.driverId === 'cosori-vsv3' && (
-          <CosoriScaleToolsSection paired={paired} />
         )}
       </ScrollView>
     </View>
