@@ -238,7 +238,8 @@ const flatMarks = (
 async function saveHistoryMarks(
   lock: PoolClient,
   userId: string,
-  { from, to }: Stretch
+  { from, to }: Stretch,
+  startDay: string
 ): Promise<void> {
   const rows = await challengeRepository.getMemberEntries(userId, from, to);
   const marks = dayMarks(achievementEntriesByDay(rows));
@@ -247,7 +248,8 @@ async function saveHistoryMarks(
     userId,
     from,
     to,
-    flatMarks(marks)
+    flatMarks(marks),
+    startDay
   );
 }
 
@@ -257,7 +259,8 @@ async function scoreStretch(
   userId: string,
   { from, to }: Stretch,
   stored: ReadonlyMap<string, XpDailyRow>,
-  targets: ReadonlyMap<string, AchievementDayTargets>
+  targets: ReadonlyMap<string, AchievementDayTargets>,
+  startDay: string
 ): Promise<void> {
   const rows = await challengeRepository.getMemberEntries(userId, from, to);
   const steps = await challengeRepository.getMemberSteps(userId, from, to);
@@ -335,7 +338,8 @@ async function scoreStretch(
     userId,
     from,
     to,
-    flatMarks(marks)
+    flatMarks(marks),
+    startDay
   );
   await achievementRepository.saveDays(lock, userId, from, to, scored);
 }
@@ -566,9 +570,9 @@ export async function scorePerson(
 
   await achievementRepository.withPersonLock(userId, async (lock) => {
     for (const stretch of history)
-      await saveHistoryMarks(lock, userId, stretch);
+      await saveHistoryMarks(lock, userId, stretch, startDay);
     for (const { stretch, stored, targets } of plan)
-      await scoreStretch(lock, userId, stretch, stored, targets);
+      await scoreStretch(lock, userId, stretch, stored, targets, startDay);
     await achievementRepository.savePerson(
       lock,
       userId,

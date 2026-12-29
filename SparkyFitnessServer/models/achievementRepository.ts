@@ -572,19 +572,59 @@ async function getBestsBefore(
   return rows;
 }
 
-/** Replaces the marks of every day from `from` to `to`. */
+/** Each lift or sport whose marks differ, with the first day they do. */
+function changedMarks(
+  before: readonly DayMark[],
+  after: readonly DayMark[]
+): { kind: string; key: string; day: string }[] {
+  const asMap = (marks: readonly DayMark[]) =>
+    new Map(marks.map((m) => [`${m.day} ${m.kind} ${m.key}`, m]));
+  const old = asMap(before);
+  const now = asMap(after);
+  const first = new Map<string, { kind: string; key: string; day: string }>();
+  for (const id of new Set([...old.keys(), ...now.keys()])) {
+    const a = old.get(id);
+    const b = now.get(id);
+    if (a && b && a.value === b.value && a.attempts === b.attempts) continue;
+    const { kind, key, day } = (a ?? b)!;
+    const item = `${kind} ${key}`;
+    if (day < (first.get(item)?.day ?? '9999-12-31'))
+      first.set(item, { kind, key, day });
+  }
+  return [...first.values()];
+}
+
+/**
+ * Replaces the marks of every day from `from` to `to`. A record is measured
+ * against earlier days, so later days of a changed lift or sport are queued,
+ * in the same transaction.
+ */
 async function saveMarks(
   lock: PoolClient,
   userId: string,
   from: string,
   to: string,
-  marks: readonly DayMark[]
+  marks: readonly DayMark[],
+  startDay: string
 ): Promise<void> {
   await transactionOn(lock, async () => {
-    await lock.query(
-      'DELETE FROM xp_bests WHERE user_id = $1 AND day BETWEEN $2 AND $3',
+    const { rows: before } = await lock.query<DayMark>(
+      `DELETE FROM xp_bests WHERE user_id = $1 AND day BETWEEN $2 AND $3
+       RETURNING TO_CHAR(day, 'YYYY-MM-DD') AS day, kind, item_key AS key,
+                 value, attempts::int AS attempts, name`,
       [userId, from, to]
     );
+    const changed = changedMarks(before, marks);
+    if (changed.length)
+      await lock.query(
+        `INSERT INTO xp_score_queue (user_id, day)
+         SELECT DISTINCT $1::uuid, b.day
+           FROM xp_bests b
+           JOIN jsonb_to_recordset($2::jsonb) AS c(kind text, key text, day date)
+             ON c.kind = b.kind AND c.key = b.item_key AND b.day > c.day
+          WHERE b.user_id = $1 AND b.day > $3::date AND b.day >= $4::date`,
+        [userId, JSON.stringify(changed), to, startDay]
+      );
     if (!marks.length) return;
     await lock.query(
       `INSERT INTO xp_bests (user_id, day, kind, item_key, value, attempts, name)

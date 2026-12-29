@@ -241,10 +241,11 @@ describe.skipIf(!reachable)('achievements', () => {
     await score();
     expect((await xpByDay(user))[today]).toBe(85);
 
-    // A longer old run arriving later earns nothing and raises the mark.
+    // A longer old run arriving later earns nothing, raises the mark, and
+    // takes back the record measured against the lower one.
     await workout(user, addDays(today, -50), { distance: 20 });
     await score();
-    expect(await xpByDay(user)).toEqual({ [today]: 85 });
+    expect(await xpByDay(user)).toEqual({ [today]: 60 });
     await workout(user, today, { duration_minutes: 1, exercise_name: 'Walk' });
     await score();
     expect((await xpByDay(user))[today]).toBe(60);
@@ -255,6 +256,39 @@ describe.skipIf(!reachable)('achievements', () => {
     await workout(user, today);
     await score();
     expect(await badgesOf(user)).not.toContain('early_supporter:1');
+  });
+
+  it('rescores later records when an old workout is corrected', async () => {
+    const user = await newUser();
+    await score();
+    await system('UPDATE xp_profile SET start_day = $2 WHERE user_id = $1', [
+      user,
+      addDays(today, -10),
+    ]);
+    const run = (ago: number, distance: number) =>
+      workout(user, addDays(today, -ago), { distance });
+    await run(8, 5);
+    await run(7, 5);
+    const typo = await run(5, 500);
+    await run(3, 10);
+    await score();
+    const later = addDays(today, -3);
+    const without = (await xpByDay(user))[later]!;
+
+    await system('UPDATE exercise_entries SET distance = 5 WHERE id = $1', [
+      typo,
+    ]);
+    await score();
+    // The longest distance and the best pace.
+    expect((await xpByDay(user))[later]).toBe(without + 50);
+    expect(await queued(user)).toEqual([]);
+
+    // And back again.
+    await system('UPDATE exercise_entries SET distance = 500 WHERE id = $1', [
+      typo,
+    ]);
+    await score();
+    expect((await xpByDay(user))[later]).toBe(without);
   });
 
   it('keeps a day logged ahead queued until it begins', async () => {

@@ -34,4 +34,4 @@ A day earns at most 150 XP, quests not included. Supplement protein counts. A go
 
 **Leaderboard privacy.** Members see your handle, level and XP, never your diary. The handle is your [Social](./social.md) one; without Social, the one you pick is kept for when you join. No two people share a handle. Child accounts cannot join, and turning Achievements off on both website and app hides you.
 
-A badge earned in the last 48 hours goes away if you delete what earned it, except Early Supporter and closed event badges.
+Correcting an old workout updates later records. A badge earned in the last 48 hours goes away if you delete what earned it, except Early Supporter and closed event badges.
