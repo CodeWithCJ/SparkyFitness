@@ -242,6 +242,7 @@
         "healthSync": "apple health connect import steps",
         "family": "share members",
         "goals": "target weight macros protein carbs fat",
+        "injuries": "pain recovery hurt strain",
         "customMeasurements": "categories routines habits",
         "nfc": "sticker tap",
         "whatsNew": "release notes update",
@@ -1296,7 +1297,8 @@
       "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs",
       "shoppingList": "Shopping list",
       "shoppingListSubtitle": "What to buy for your recipes",
-      "socialSubtitle": "Share workouts and meals, and follow others"
+      "socialSubtitle": "Share workouts and meals, and follow others",
+      "injuriesSubtitle": "Pain ratings beside your running and lifting"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -3886,6 +3888,9 @@
     "repCounting": {
       "title": "Rep counting (beta)",
       "description": "Count reps with the camera and teach your own movement. You always confirm the number."
+    },
+    "injuries": {
+      "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
     }
   },
   "measurements": {
@@ -16094,6 +16099,93 @@
     },
     "unknownExercise": "This exercise is not one the camera knows, so it watches your knees. Save a movement guide to choose the joint.",
     "cameraFailed": "The camera could not start"
+  },
+  "injuries": {
+    "saveFailed": "Could not save",
+    "howWas": "How was your {{injury}}?",
+    "rate": "Pain {{pain}} of 10",
+    "scaleHint": "0 is no pain, 10 is the worst.",
+    "saved": "Saved: {{pain}} of 10",
+    "safety": {
+      "title": "See a doctor first if you have any of:",
+      "disclaimer": "This records what you log. It does not diagnose, and it never says you are fit to train."
+    },
+    "edit": "Edit injury",
+    "add": "Add injury",
+    "fields": {
+      "area": "Area",
+      "side": "Side",
+      "started": "Started on",
+      "feeling": "What it feels like (optional)",
+      "advice": "Advice from a professional (optional)",
+      "note": "Note (optional)"
+    },
+    "delete": "Delete injury",
+    "deleteConfirm": "This removes the injury and all its ratings.",
+    "deleteRating": "Delete rating",
+    "deleteRatingConfirm": "This removes the rating from {{date}}.",
+    "title": "Injuries",
+    "moreActions": "More actions",
+    "loadFailed": "Could not load your injuries.",
+    "range": "{{from}} to {{to}}",
+    "since": "Since {{date}}",
+    "adviceTitle": "Advice you were given",
+    "ratings": "Ratings",
+    "noRatings": "No ratings yet.",
+    "pain": "Pain",
+    "outOfTen": "{{pain}} of 10",
+    "runChart": "Running per week ({{unit}})",
+    "liftChart": "Lifting sets per week",
+    "togetherNote": "Shown side by side. A change in pain and training in the same week happened together; that does not show one caused the other.",
+    "markRecovered": "Mark as recovered",
+    "reopen": "Reopen",
+    "empty": "No injuries recorded. Add one to follow how it feels over time.",
+    "status": {
+      "open": "Open",
+      "recovered": "Recovered"
+    },
+    "lastRating": "Last {{pain}} of 10 on {{date}}",
+    "area": {
+      "neck": "Neck",
+      "shoulder": "Shoulder",
+      "elbow": "Elbow",
+      "wrist": "Wrist",
+      "hand": "Hand",
+      "upperBack": "Upper back",
+      "lowerBack": "Lower back",
+      "chest": "Chest",
+      "abdomen": "Abdomen",
+      "hip": "Hip",
+      "groin": "Groin",
+      "glute": "Glute",
+      "quadriceps": "Quadriceps",
+      "hamstring": "Hamstring",
+      "knee": "Knee",
+      "shin": "Shin",
+      "calf": "Calf",
+      "achilles": "Achilles",
+      "ankle": "Ankle",
+      "foot": "Foot",
+      "other": "Other"
+    },
+    "side": {
+      "left": "Left",
+      "right": "Right",
+      "both": "Both"
+    },
+    "moment": {
+      "during": "During training",
+      "after": "After training",
+      "nextMorning": "Next morning",
+      "other": "Other time"
+    },
+    "warning": {
+      "fever": "Fever",
+      "suddenSwelling": "Sudden swelling",
+      "numbness": "Numbness",
+      "bonePain": "Pain in the bone",
+      "cannotBearWeight": "Being unable to bear weight"
+    }
   },
   "mealPlanner": {
     "tabPlanner": "Planner",

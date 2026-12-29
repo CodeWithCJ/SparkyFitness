@@ -4263,6 +4263,9 @@
       "repCounting": {
         "description": "Teach your own movement from a video, for the app to count reps with. Beta.",
         "title": "Rep counting"
+      },
+      "injuries": {
+        "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
       }
     },
     "foodLogging": {
@@ -8416,7 +8419,8 @@
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",
       "skip": "Skip this step",
-      "social": "Share meals and workouts with people on this server"
+      "social": "Share meals and workouts with people on this server",
+      "injuries": "Injuries and how they feel"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -16137,6 +16141,97 @@
     "export": {
       "title": "Export recording"
     }
+  },
+  "injuries": {
+    "safety": {
+      "title": "See a doctor first if you have any of:",
+      "disclaimer": "This records what you log. It does not diagnose, and it never says you are fit to train."
+    },
+    "edit": "Edit injury",
+    "add": "Add injury",
+    "private": "Only you can see this.",
+    "fields": {
+      "area": "Area",
+      "side": "Side",
+      "started": "Started on",
+      "feeling": "What it feels like (optional)",
+      "advice": "Advice from a professional (optional)",
+      "note": "Note (optional)"
+    },
+    "howWas": "How was your {{injury}}?",
+    "rate": "Pain {{pain}} of 10",
+    "scaleHint": "0 is no pain, 10 is the worst.",
+    "saved": "Saved: {{pain}} of 10",
+    "range": "{{from}} to {{to}}",
+    "since": "Since {{date}}",
+    "markRecovered": "Mark as recovered",
+    "reopen": "Reopen",
+    "delete": "Delete injury",
+    "adviceTitle": "Advice you were given",
+    "overTime": "Pain and training",
+    "noRatings": "No ratings yet.",
+    "painChart": "Pain, 0 to 10",
+    "pain": "Pain",
+    "runChart": "Running per week ({{unit}})",
+    "liftChart": "Lifting sets per week",
+    "sets": "Sets",
+    "togetherNote": "Shown side by side. A change in pain and training in the same week happened together; that does not show one caused the other.",
+    "ratings": "Ratings",
+    "outOfTen": "{{pain}} of 10",
+    "deleteRating": "Delete rating",
+    "deleteConfirm": "This removes the injury and all its ratings.",
+    "loadFailed": "Could not load your injuries.",
+    "title": "Injuries",
+    "ownerOnly": "Injuries are private to the person who logged them.",
+    "empty": "No injuries recorded. Add one to follow how it feels over time.",
+    "lastRating": "Last {{pain}} of 10 on {{date}}",
+    "status": {
+      "open": "Open",
+      "recovered": "Recovered"
+    },
+    "area": {
+      "neck": "Neck",
+      "shoulder": "Shoulder",
+      "elbow": "Elbow",
+      "wrist": "Wrist",
+      "hand": "Hand",
+      "upperBack": "Upper back",
+      "lowerBack": "Lower back",
+      "chest": "Chest",
+      "abdomen": "Abdomen",
+      "hip": "Hip",
+      "groin": "Groin",
+      "glute": "Glute",
+      "quadriceps": "Quadriceps",
+      "hamstring": "Hamstring",
+      "knee": "Knee",
+      "shin": "Shin",
+      "calf": "Calf",
+      "achilles": "Achilles",
+      "ankle": "Ankle",
+      "foot": "Foot",
+      "other": "Other"
+    },
+    "side": {
+      "left": "Left",
+      "right": "Right",
+      "both": "Both"
+    },
+    "moment": {
+      "during": "During training",
+      "after": "After training",
+      "nextMorning": "Next morning",
+      "other": "Other time"
+    },
+    "warning": {
+      "fever": "Fever",
+      "suddenSwelling": "Sudden swelling",
+      "numbness": "Numbness",
+      "bonePain": "Pain in the bone",
+      "cannotBearWeight": "Being unable to bear weight"
+    },
+    "saveFailed": "Could not save",
+    "view": "View"
   },
   "mealPlanner": {
     "title": "Meal planner",

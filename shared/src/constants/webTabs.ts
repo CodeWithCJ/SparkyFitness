@@ -17,6 +17,7 @@ export const WEB_HIDEABLE_TAB_IDS = [
   'medications',
   'labs',
   'immunizations',
+  'injuries',
   'reports',
   'foods',
   'exercises',

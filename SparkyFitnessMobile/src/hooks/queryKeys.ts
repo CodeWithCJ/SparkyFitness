@@ -739,6 +739,10 @@ export const chatWriteModeQueryKey = ['chatWriteMode'] as const;
 /** The user's immunization records, newest first. */
 export const immunizationsQueryKey = ['immunizations'] as const;
 
+/** Injuries and their pain ratings; a write refreshes the whole family. */
+export const injuriesQueryKey = ['injuries'] as const;
+export const injuryQueryKey = (id: string) => ['injuries', id] as const;
+
 /** Every blood pressure range read; a write refreshes the whole family. */
 export const bloodPressureRootQueryKey = ['bloodPressure'] as const;
 export const bloodPressureRangeQueryKey = (

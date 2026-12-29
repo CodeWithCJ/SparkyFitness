@@ -133,6 +133,7 @@ import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
 import runnerRoutineRoutesV2 from './routes/v2/runnerRoutineRoutes.js';
 import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
 import shoppingListRoutesV2 from './routes/v2/shoppingListRoutes.js';
+import injuryRoutesV2 from './routes/v2/injuryRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
 import shoeRoutesV2 from './routes/v2/shoeRoutes.js';
 import bikeRoutesV2 from './routes/v2/bikeRoutes.js';
@@ -992,6 +993,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/runner-routines', runnerRoutineRoutesV2);
   app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
   app.use('/api/v2/shopping-list', shoppingListRoutesV2);
+  app.use('/api/v2/injuries', injuryRoutesV2);
   app.use('/api/v2/coaches', coachRoutesV2);
   app.use('/api/v2/shoes', shoeRoutesV2);
   app.use('/api/v2/bikes', bikeRoutesV2);

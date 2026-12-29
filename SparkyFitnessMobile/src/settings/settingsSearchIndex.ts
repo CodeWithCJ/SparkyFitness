@@ -125,6 +125,7 @@ export function buildSettingsSearchIndex(
     immunizations: t('featureSettings.immunizations.title', {
       defaultValue: 'Immunizations',
     }),
+    injuries: t('injuries.title', { defaultValue: 'Injuries' }),
     symptoms: t('featureSettings.symptoms.title', { defaultValue: 'Symptoms' }),
     seasonal: t('featureSettings.seasonal.title', {
       defaultValue: 'Seasonal effects',
@@ -2101,6 +2102,13 @@ export function buildSettingsSearchIndex(
     ).map((key) => ({
       id: `feature.${key}`,
       title: featureTitles[key],
+      ...(key === 'injuries'
+        ? {
+            keywords: t('settings.search.keywords.injuries', {
+              defaultValue: 'pain recovery hurt strain',
+            }),
+          }
+        : {}),
       path: featuresName,
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
