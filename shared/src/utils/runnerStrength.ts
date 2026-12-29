@@ -309,8 +309,7 @@ export function runnerPhaseSessions(
     kind === 'learn' ||
     (kind === 'taper' &&
       !phases.some(
-        (phase) =>
-          phase.kind === 'build' && hasTrainingDay(phase, trainingDays)
+        (phase) => phase.kind === 'build' && hasTrainingDay(phase, trainingDays)
       ));
   const sessions = learning
     ? split.sessions.map((session) => ({
