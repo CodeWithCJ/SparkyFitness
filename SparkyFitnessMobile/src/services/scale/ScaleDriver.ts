@@ -28,12 +28,41 @@ export interface ScaleNutritionProfile {
   readonly ironMg100g: number;
 }
 
+export interface ScalePreset {
+  readonly slotId: number;
+  readonly name: string;
+  readonly referenceWeightGrams: number;
+  readonly profile: ScaleNutritionProfile;
+}
+
+export interface ScaleOfflineRecord {
+  readonly key: string;
+  readonly recordId: number;
+  readonly name: string;
+  readonly grams: number;
+  readonly value: number;
+  readonly unit: string;
+  readonly timestamp: number;
+  readonly caloriesKcal: number;
+  readonly proteinG: number;
+  readonly fatG: number;
+  readonly saturatedFatG: number;
+  readonly transFatG: number;
+  readonly carbsG: number;
+  readonly fiberG: number;
+  readonly sugarsG: number;
+  readonly cholesterolMg: number;
+  readonly sodiumMg: number;
+  readonly ironMg: number;
+}
+
 export type ScaleDisplayUnit = 'g' | 'oz' | 'ml' | 'unknown';
 
 export type ScaleEvent =
   | { readonly kind: 'live'; readonly grams: number }
   | { readonly kind: 'settled'; readonly grams: number }
   | { readonly kind: 'confirmed'; readonly grams: number }
+  | { readonly kind: 'presetSelected'; readonly preset: ScalePreset }
   | {
       readonly kind: 'status';
       readonly tareActive: boolean;
@@ -54,6 +83,9 @@ export interface ScaleTransport {
 export interface ScaleSession {
   start(onEvent: (event: ScaleEvent) => void): Promise<void>;
   setNutritionProfile?(profile: ScaleNutritionProfile | null): Promise<void>;
+  queryPresets?(): Promise<ScalePreset[]>;
+  setPresets?(presets: readonly ScalePreset[]): Promise<ScalePreset[]>;
+  queryOfflineHistory?(sinceEpoch?: number): Promise<ScaleOfflineRecord[]>;
   stop(): Promise<void>;
 }
 

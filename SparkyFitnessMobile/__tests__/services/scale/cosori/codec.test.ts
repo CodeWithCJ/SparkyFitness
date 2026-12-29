@@ -7,10 +7,14 @@ import {
   decodeFoodContext,
   decodeFrame,
   encodeFoodContext,
+  encodeOfflineHistoryRequest,
+  encodePresetsPage,
   extractMacFromManufacturerData,
   parseButtonEvent,
   parseMacReversed,
   parseMeasurement,
+  parseOfflineHistoryPage,
+  parsePresetsPage,
   scaleNutritionForWeight,
 } from '../../../../src/services/scale/cosori/codec';
 import {
@@ -174,5 +178,121 @@ describe('cosori VSV3 codec', () => {
 
     const btn = parseButtonEvent(hexToBytes('010000'));
     expect(btn).toEqual({ tick: true, left: false, right: false });
+  });
+
+  it('encodes and parses 0x4440/0x4443 preset pages with UTF-8 truncation', () => {
+    const presets = [
+      {
+        slotId: 1,
+        name: 'Greek Yogurt',
+        referenceWeightGrams: 100,
+        profile: {
+          name: 'Greek Yogurt',
+          calories100g: 97,
+          protein100g: 9,
+          fat100g: 5,
+          saturatedFat100g: 3.1,
+          transFat100g: 0,
+          carbs100g: 3.9,
+          fiber100g: 0,
+          sugars100g: 3.6,
+          cholesterolMg100g: 15,
+          sodiumMg100g: 36,
+          ironMg100g: 0.1,
+        },
+      },
+      {
+        slotId: 2,
+        name: 'Crème Brûlée Cheesecake Deluxe',
+        referenceWeightGrams: 50,
+        profile: {
+          name: 'Crème Brûlée Cheesecake Deluxe',
+          calories100g: 320,
+          protein100g: 6,
+          fat100g: 22,
+          saturatedFat100g: 13,
+          transFat100g: 0,
+          carbs100g: 25,
+          fiber100g: 1,
+          sugars100g: 18,
+          cholesterolMg100g: 50,
+          sodiumMg100g: 220,
+          ironMg100g: 0.5,
+        },
+      },
+    ];
+
+    const encoded = encodePresetsPage(presets, 1, 2);
+    const parsed = parsePresetsPage(encoded);
+    expect(parsed.page).toBe(1);
+    expect(parsed.totalPages).toBe(2);
+    expect(parsed.presets).toHaveLength(2);
+    expect(parsed.presets[0].slotId).toBe(1);
+    expect(parsed.presets[0].name).toBe('Greek Yogurt');
+    expect(parsed.presets[0].referenceWeightGrams).toBe(100);
+    expect(parsed.presets[0].profile.calories100g).toBeCloseTo(97, 1);
+    expect(parsed.presets[0].profile.protein100g).toBeCloseTo(9, 1);
+
+    // UTF-8 safe truncation to <= 20 bytes and per-100g recovery from 50g ref weight
+    expect(parsed.presets[1].slotId).toBe(2);
+    expect(parsed.presets[1].name.length).toBeLessThan(presets[1].name.length);
+    expect(parsed.presets[1].referenceWeightGrams).toBe(50);
+    expect(parsed.presets[1].profile.calories100g).toBeCloseTo(320, 1);
+  });
+
+  it('encodes 0x4446 history request and parses multi-record history pages', () => {
+    const req = encodeOfflineHistoryRequest(2, 1700000000);
+    expect(req.length).toBe(5);
+    expect(req[0]).toBe(2);
+    expect(new DataView(req.buffer).getUint32(1, true)).toBe(1700000000);
+
+    // Helper to build one synthetic 0x4446 record
+    const makeRecord = (
+      id: number,
+      weightRaw: number,
+      name: string,
+      kcalTenths: number,
+      ts: number,
+      unitCode: number
+    ): Uint8Array => {
+      const nameBytes = Array.from(name, (c) => c.charCodeAt(0));
+      const out = new Uint8Array(6 + nameBytes.length + 33 + 6);
+      const view = new DataView(out.buffer);
+      view.setUint16(0, id, true);
+      out[2] = weightRaw & 0xff;
+      out[3] = (weightRaw >> 8) & 0xff;
+      out[4] = (weightRaw >> 16) & 0xff;
+      out[5] = nameBytes.length;
+      out.set(nameBytes, 6);
+      const nutOff = 6 + nameBytes.length;
+      out[nutOff] = kcalTenths & 0xff;
+      out[nutOff + 1] = (kcalTenths >> 8) & 0xff;
+      out[nutOff + 2] = (kcalTenths >> 16) & 0xff;
+      view.setUint32(nutOff + 33, ts, true);
+      view.setUint16(nutOff + 37, unitCode, true);
+      return out;
+    };
+
+    const r1 = makeRecord(1, 1500, 'Apple', 780, 1700000100, 0x0002); // 150.0g
+    const r2 = makeRecord(2, 200, 'Almonds', 1640, 1700000200, 0x0000); // 2.00 oz
+    const payload = new Uint8Array(2 + r1.length + r2.length);
+    payload[0] = 1;
+    payload[1] = 1;
+    payload.set(r1, 2);
+    payload.set(r2, 2 + r1.length);
+
+    const parsed = parseOfflineHistoryPage(payload);
+    expect(parsed.page).toBe(1);
+    expect(parsed.totalPages).toBe(1);
+    expect(parsed.records).toHaveLength(2);
+    expect(parsed.records[0].key).toBe('1700000100:1');
+    expect(parsed.records[0].name).toBe('Apple');
+    expect(parsed.records[0].grams).toBeCloseTo(150, 1);
+    expect(parsed.records[0].unit).toBe('g');
+    expect(parsed.records[0].caloriesKcal).toBeCloseTo(78, 1);
+    expect(parsed.records[1].key).toBe('1700000200:2');
+    expect(parsed.records[1].unit).toBe('oz');
+    expect(parsed.records[1].value).toBeCloseTo(2, 2);
+    expect(parsed.records[1].grams).toBeCloseTo(2 * 28.349523125, 2);
   });
 });

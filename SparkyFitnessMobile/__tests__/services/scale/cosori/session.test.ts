@@ -4,8 +4,11 @@ import {
   CMD_KEY_NEGOTIATION,
   CMD_LIVE_MEASUREMENT,
   CMD_QUERY_BATTERY,
+  CMD_QUERY_OFFLINE_HISTORY,
+  CMD_QUERY_PRESETS,
   CMD_QUERY_STATUS,
   CMD_SET_FOOD_CONTEXT,
+  CMD_SET_PRESETS,
   CMD_SET_SAVE_STATE,
   CMD_SET_TIME,
   FLAGS_PUSH,
@@ -14,7 +17,9 @@ import {
   createFrameReader,
   decodeFoodContext,
   decodeFrame,
+  encodePresetsPage,
   parseMacReversed,
+  parsePresetsPage,
 } from '../../../../src/services/scale/cosori/codec';
 import {
   aes128CbcDecrypt,
@@ -27,6 +32,7 @@ import { createCosoriSession } from '../../../../src/services/scale/cosori/sessi
 import type {
   GattAddress,
   ScaleEvent,
+  ScalePreset,
   ScaleTransport,
 } from '../../../../src/services/scale/ScaleDriver';
 
@@ -45,6 +51,10 @@ function createFakeCosoriTransport(
   const maxChunkSeen: number[] = [];
   const commandsSeen: number[] = [];
   const foodPushes: { name: string; calories: number }[] = [];
+  const setPresetPages: { page: number; totalPages: number; count: number }[] =
+    [];
+  let storedPresets: ScalePreset[] = [];
+  let historyPayload: Uint8Array = new Uint8Array([1, 1]);
 
   const emitFromScale = (bytes: Uint8Array): void => {
     setTimeout(() => notifyHandler?.(bytes), 0);
@@ -125,6 +135,55 @@ function createFakeCosoriTransport(
         continue;
       }
 
+      if (frame.command === CMD_QUERY_PRESETS) {
+        const reply = encodePresetsPage(storedPresets, 1, 1);
+        emitFromScale(
+          buildFrame({
+            command: CMD_QUERY_PRESETS,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, reply),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
+      if (frame.command === CMD_SET_PRESETS) {
+        const pt = aes128CbcDecrypt(k1, iv, frame.payload);
+        const parsed = parsePresetsPage(pt);
+        setPresetPages.push({
+          page: parsed.page,
+          totalPages: parsed.totalPages,
+          count: parsed.presets.length,
+        });
+        if (parsed.page === 1) storedPresets = [];
+        storedPresets = [...storedPresets, ...parsed.presets];
+        emitFromScale(
+          buildFrame({
+            command: CMD_SET_PRESETS,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, new Uint8Array([0])),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
+      if (frame.command === CMD_QUERY_OFFLINE_HISTORY) {
+        emitFromScale(
+          buildFrame({
+            command: CMD_QUERY_OFFLINE_HISTORY,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, historyPayload),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
       if (
         frame.command === CMD_QUERY_STATUS ||
         frame.command === CMD_SET_TIME ||
@@ -176,6 +235,13 @@ function createFakeCosoriTransport(
     maxChunkSeen,
     commandsSeen,
     foodPushes,
+    setPresetPages,
+    setStoredPresets: (items: ScalePreset[]) => {
+      storedPresets = items;
+    },
+    setHistoryPayload: (payload: Uint8Array) => {
+      historyPayload = payload;
+    },
     getKeyAttempts: () => keyAttempts,
     sendWeight: (grams: number, stable: boolean) => {
       if (!k1 || !iv) return;
@@ -206,6 +272,22 @@ function createFakeCosoriTransport(
           command: CMD_BUTTON_REPORT,
           sequence: 10,
           payload: aes128CbcEncrypt(k1, iv, new Uint8Array([1, 0, 0])),
+          keyType: 1,
+          flags: FLAGS_PUSH,
+        })
+      );
+    },
+    sendArrow: (direction: 'left' | 'right') => {
+      if (!k1 || !iv) return;
+      const body =
+        direction === 'left'
+          ? new Uint8Array([0, 1, 0])
+          : new Uint8Array([0, 0, 1]);
+      notifyHandler?.(
+        buildFrame({
+          command: CMD_BUTTON_REPORT,
+          sequence: 11,
+          payload: aes128CbcEncrypt(k1, iv, body),
           keyType: 1,
           flags: FLAGS_PUSH,
         })
@@ -306,6 +388,86 @@ describe('createCosoriSession', () => {
 
     expect(fake.foodPushes.length).toBeGreaterThanOrEqual(4);
     expect(fake.maxChunkSeen.every((len) => len <= 20)).toBe(true);
+
+    await session.stop();
+  });
+
+  it('paginates setPresets, queries presets/history, and cycles presets via arrows', async () => {
+    const fake = createFakeCosoriTransport();
+    const events: ScaleEvent[] = [];
+    const session = createCosoriSession(fake.transport, { macAddress: MAC });
+    const makePreset = (n: number): ScalePreset => ({
+      slotId: n,
+      name: `Preset ${n}`,
+      referenceWeightGrams: 100,
+      profile: {
+        name: `Preset ${n}`,
+        calories100g: 100 + n,
+        protein100g: 5,
+        fat100g: 2,
+        saturatedFat100g: 0.5,
+        transFat100g: 0,
+        carbs100g: 15,
+        fiber100g: 1,
+        sugars100g: 3,
+        cholesterolMg100g: 0,
+        sodiumMg100g: 20,
+        ironMg100g: 0.2,
+      },
+    });
+
+    await session.start((ev) => events.push(ev));
+
+    // 7 presets should paginate into 2 pages: 6 + 1
+    const seven = Array.from({ length: 7 }, (_, i) => makePreset(i + 1));
+    const saved = await session.setPresets?.(seven);
+    expect(saved).toHaveLength(7);
+    expect(fake.setPresetPages).toEqual([
+      { page: 1, totalPages: 2, count: 6 },
+      { page: 2, totalPages: 2, count: 1 },
+    ]);
+
+    const fetched = await session.queryPresets?.();
+    expect(fetched?.map((p) => p.name)).toEqual(seven.map((p) => p.name));
+
+    // Physical Right -> slot 1, Right -> slot 2, Left -> slot 1
+    fake.sendArrow('right');
+    fake.sendArrow('right');
+    fake.sendArrow('left');
+    const selected = events
+      .filter(
+        (e): e is Extract<ScaleEvent, { kind: 'presetSelected' }> =>
+          e.kind === 'presetSelected'
+      )
+      .map((e) => e.preset.name);
+    expect(selected).toEqual(['Preset 1', 'Preset 2', 'Preset 1']);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(fake.foodPushes.length).toBeGreaterThanOrEqual(1);
+
+    // Offline history (0x4446)
+    const nameBytes = Array.from('Banana', (c) => c.charCodeAt(0));
+    const hist = new Uint8Array(2 + 6 + nameBytes.length + 33 + 6);
+    const view = new DataView(hist.buffer);
+    hist[0] = 1;
+    hist[1] = 1;
+    view.setUint16(2, 9, true);
+    hist[4] = 1000 & 0xff;
+    hist[5] = (1000 >> 8) & 0xff;
+    hist[6] = 0;
+    hist[7] = nameBytes.length;
+    hist.set(nameBytes, 8);
+    const nutOff = 8 + nameBytes.length;
+    hist[nutOff] = 890 & 0xff;
+    hist[nutOff + 1] = (890 >> 8) & 0xff;
+    view.setUint32(nutOff + 33, 1700000500, true);
+    view.setUint16(nutOff + 37, 0x0002, true);
+    fake.setHistoryPayload(hist);
+
+    const records = await session.queryOfflineHistory?.(0);
+    expect(records).toHaveLength(1);
+    expect(records?.[0].name).toBe('Banana');
+    expect(records?.[0].grams).toBeCloseTo(100, 1);
+    expect(records?.[0].caloriesKcal).toBeCloseTo(89, 1);
 
     await session.stop();
   });

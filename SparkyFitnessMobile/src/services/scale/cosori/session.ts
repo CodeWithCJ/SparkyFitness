@@ -1,6 +1,8 @@
 import type {
   ScaleEvent,
   ScaleNutritionProfile,
+  ScaleOfflineRecord,
+  ScalePreset,
   ScaleSession,
   ScaleTransport,
 } from '../ScaleDriver';
@@ -10,8 +12,11 @@ import {
   CMD_KEY_NEGOTIATION,
   CMD_LIVE_MEASUREMENT,
   CMD_QUERY_BATTERY,
+  CMD_QUERY_OFFLINE_HISTORY,
+  CMD_QUERY_PRESETS,
   CMD_QUERY_STATUS,
   CMD_SET_FOOD_CONTEXT,
+  CMD_SET_PRESETS,
   CMD_SET_SAVE_STATE,
   CMD_SET_TIME,
   CMD_UNIT_REPORT,
@@ -29,9 +34,13 @@ import {
   createFrameReader,
   decodeFrame,
   encodeFoodContext,
+  encodeOfflineHistoryRequest,
+  encodePresetsPage,
   parseButtonEvent,
   parseMacReversed,
   parseMeasurement,
+  parseOfflineHistoryPage,
+  parsePresetsPage,
   scaleNutritionForWeight,
 } from './codec';
 import {
@@ -81,6 +90,9 @@ export function createCosoriSession(
   let sessionIv: Uint8Array | null = null;
   let latestWeightGrams = 0;
   let activeProfile: ScaleNutritionProfile | null = null;
+  let presets: ScalePreset[] = [];
+  let activePresetIndex: number | null = null;
+  let presetQueryInFlight = false;
   let lastPushAt = 0;
   let pushTimer: ReturnType<typeof setTimeout> | undefined;
   let pushInFlight = false;
@@ -337,8 +349,44 @@ export function createCosoriSession(
         break;
       case CMD_BUTTON_REPORT: {
         const event = parseButtonEvent(payload);
+        if (event.left || event.right) {
+          if (presets.length === 0) {
+            if (!presetQueryInFlight && ready && !stopped) {
+              presetQueryInFlight = true;
+              void queryPresetsInternal()
+                .catch(() => undefined)
+                .finally(() => {
+                  presetQueryInFlight = false;
+                });
+            }
+          } else if (activeProfile === null || activePresetIndex !== null) {
+            const n = presets.length;
+            if (event.right) {
+              activePresetIndex =
+                activePresetIndex === null ? 0 : (activePresetIndex + 1) % n;
+            } else {
+              activePresetIndex =
+                activePresetIndex === null
+                  ? n - 1
+                  : (activePresetIndex - 1 + n) % n;
+            }
+            const preset = presets[activePresetIndex];
+            const wasActive = activeProfile !== null;
+            activeProfile = preset.profile;
+            if (!wasActive) {
+              void request(CMD_SET_SAVE_STATE, new Uint8Array([0x01]), {
+                timeoutMs: 1000,
+                responseOptional: true,
+              }).catch(() => undefined);
+            }
+            weightDirty = true;
+            void pumpFoodContext();
+            emit({ kind: 'presetSelected', preset });
+          }
+        }
         if (event.tick) {
           const confirmedGrams = latestWeightGrams;
+          activePresetIndex = null;
           if (activeProfile) {
             activeProfile = null;
             clearPushTimer();
@@ -455,6 +503,85 @@ export function createCosoriSession(
     }
   };
 
+  const queryPresetsInternal = async (): Promise<ScalePreset[]> => {
+    if (stopped || !ready) {
+      throw new Error('Cosori scale is not ready');
+    }
+    const all: ScalePreset[] = [];
+    let page = 1;
+    let totalPages = 1;
+    while (page <= totalPages && page <= 20) {
+      const resp = await request(CMD_QUERY_PRESETS, new Uint8Array([page]), {
+        timeoutMs: 3000,
+      });
+      if (resp.length === 0) break;
+      const parsed = parsePresetsPage(resp);
+      all.push(...parsed.presets);
+      totalPages = Math.max(parsed.totalPages, parsed.page);
+      page += 1;
+    }
+    presets = all;
+    return all;
+  };
+
+  const setPresetsInternal = async (
+    inputPresets: readonly ScalePreset[],
+    maxPerPage = 6
+  ): Promise<ScalePreset[]> => {
+    if (stopped || !ready) {
+      throw new Error('Cosori scale is not ready');
+    }
+    const normalized: ScalePreset[] = inputPresets.map((preset, idx) => ({
+      slotId: idx + 1,
+      name: preset.name,
+      referenceWeightGrams: preset.referenceWeightGrams,
+      profile: preset.profile,
+    }));
+
+    const pages: ScalePreset[][] = [];
+    if (normalized.length === 0) {
+      pages.push([]);
+    } else {
+      for (let i = 0; i < normalized.length; i += maxPerPage) {
+        pages.push(normalized.slice(i, i + maxPerPage));
+      }
+    }
+
+    const totalPages = pages.length;
+    for (let i = 0; i < totalPages; i += 1) {
+      const payload = encodePresetsPage(pages[i], i + 1, totalPages);
+      await request(CMD_SET_PRESETS, payload, { timeoutMs: 5000 });
+    }
+    presets = normalized;
+    activePresetIndex = null;
+    return normalized;
+  };
+
+  const queryOfflineHistoryInternal = async (
+    sinceEpoch = 0,
+    maxPages = 20
+  ): Promise<ScaleOfflineRecord[]> => {
+    if (stopped || !ready) {
+      throw new Error('Cosori scale is not ready');
+    }
+    const records: ScaleOfflineRecord[] = [];
+    let page = 1;
+    let totalPages = 1;
+    while (page <= totalPages && page <= maxPages) {
+      const resp = await request(
+        CMD_QUERY_OFFLINE_HISTORY,
+        encodeOfflineHistoryRequest(page, sinceEpoch),
+        { timeoutMs: 3000 }
+      );
+      if (resp.length === 0) break;
+      const parsed = parseOfflineHistoryPage(resp);
+      records.push(...parsed.records);
+      totalPages = Math.max(parsed.totalPages, parsed.page);
+      page += 1;
+    }
+    return records;
+  };
+
   return {
     async start(onEvent) {
       emit = onEvent;
@@ -480,6 +607,7 @@ export function createCosoriSession(
           stopped = true;
           ready = false;
           activeProfile = null;
+          activePresetIndex = null;
           cancelPending('Scale disconnected');
           release();
           emit({ kind: 'disconnected' });
@@ -496,6 +624,7 @@ export function createCosoriSession(
       if (stopped || !ready) return;
       if (!profile) {
         activeProfile = null;
+        activePresetIndex = null;
         clearPushTimer();
         await request(CMD_SET_SAVE_STATE, new Uint8Array([0x00]), {
           timeoutMs: 1500,
@@ -505,6 +634,7 @@ export function createCosoriSession(
       }
       const wasActive = activeProfile !== null;
       activeProfile = profile;
+      activePresetIndex = null;
       if (!wasActive) {
         await request(CMD_SET_SAVE_STATE, new Uint8Array([0x01]), {
           timeoutMs: 1000,
@@ -515,10 +645,23 @@ export function createCosoriSession(
       void pumpFoodContext();
     },
 
+    queryPresets() {
+      return queryPresetsInternal();
+    },
+
+    setPresets(inputPresets) {
+      return setPresetsInternal(inputPresets);
+    },
+
+    queryOfflineHistory(sinceEpoch = 0) {
+      return queryOfflineHistoryInternal(sinceEpoch);
+    },
+
     async stop() {
       if (stopped) return;
       if (activeProfile && ready) {
         activeProfile = null;
+        activePresetIndex = null;
         clearPushTimer();
         await request(CMD_SET_SAVE_STATE, new Uint8Array([0x00]), {
           timeoutMs: 800,
@@ -528,6 +671,7 @@ export function createCosoriSession(
       stopped = true;
       ready = false;
       activeProfile = null;
+      activePresetIndex = null;
       cancelPending('Cosori session stopped');
       release();
     },

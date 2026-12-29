@@ -5,6 +5,8 @@ import type {
   PairedScale,
   ScaleEvent,
   ScaleNutritionProfile,
+  ScaleOfflineRecord,
+  ScalePreset,
 } from './ScaleDriver';
 
 /** How long a new attempt waits for the previous one at the same scale to finish and close. */
@@ -31,6 +33,13 @@ export type ConnectOutcome =
       readonly setNutritionProfile?: (
         profile: ScaleNutritionProfile | null
       ) => Promise<void>;
+      readonly queryPresets?: () => Promise<ScalePreset[]>;
+      readonly setPresets?: (
+        presets: readonly ScalePreset[]
+      ) => Promise<ScalePreset[]>;
+      readonly queryOfflineHistory?: (
+        sinceEpoch?: number
+      ) => Promise<ScaleOfflineRecord[]>;
       close(): Promise<void>;
     }
   | {
@@ -62,9 +71,21 @@ async function openConnection(
     ? (profile: ScaleNutritionProfile | null) =>
         session.setNutritionProfile!(profile)
     : undefined;
+  const queryPresets = session.queryPresets
+    ? () => session.queryPresets!()
+    : undefined;
+  const setPresets = session.setPresets
+    ? (presets: readonly ScalePreset[]) => session.setPresets!(presets)
+    : undefined;
+  const queryOfflineHistory = session.queryOfflineHistory
+    ? (sinceEpoch?: number) => session.queryOfflineHistory!(sinceEpoch)
+    : undefined;
   return {
     kind: 'connected',
     setNutritionProfile,
+    queryPresets,
+    setPresets,
+    queryOfflineHistory,
     close: async () => {
       await session.stop();
       await result.connection.disconnect();
@@ -111,6 +132,9 @@ export async function connectPairedScale(
   return {
     kind: 'connected',
     setNutritionProfile: outcome.setNutritionProfile,
+    queryPresets: outcome.queryPresets,
+    setPresets: outcome.setPresets,
+    queryOfflineHistory: outcome.queryOfflineHistory,
     close: async () => {
       try {
         await outcome.close();

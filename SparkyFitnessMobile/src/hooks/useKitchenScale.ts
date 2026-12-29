@@ -127,6 +127,7 @@ export function useKitchenScale({
           }
           break;
         case 'settled': // the user decides when to keep a weight; see `capture`
+        case 'presetSelected':
           break;
         case 'confirmed':
           dispatch({ type: 'live', grams: event.grams });

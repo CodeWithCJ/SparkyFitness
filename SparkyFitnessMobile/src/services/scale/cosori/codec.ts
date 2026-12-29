@@ -1,4 +1,9 @@
-import type { GattAddress, ScaleNutritionProfile } from '../ScaleDriver';
+import type {
+  GattAddress,
+  ScaleNutritionProfile,
+  ScaleOfflineRecord,
+  ScalePreset,
+} from '../ScaleDriver';
 
 // ---------------------------------------------------------------------------
 // GATT UUIDs & Constants (VeSync VSV3 protocol)
@@ -28,7 +33,10 @@ export const MAX_FOOD_NAME_BYTES = 20;
 
 export const CMD_KEY_NEGOTIATION = 0x4201;
 export const CMD_BIND = 0x4202;
+export const CMD_SET_PRESETS = 0x4440;
+export const CMD_QUERY_PRESETS = 0x4443;
 export const CMD_SET_FOOD_CONTEXT = 0x4444;
+export const CMD_QUERY_OFFLINE_HISTORY = 0x4446;
 export const CMD_BUTTON_REPORT = 0x444a;
 export const CMD_SET_SAVE_STATE = 0x444c;
 export const CMD_SET_TIME = 0xa081;
@@ -558,4 +566,211 @@ export function parseButtonEvent(payload: Uint8Array): CosoriButtonEvent {
     left: payload[1] === 1,
     right: payload[2] === 1,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Built-in / Saved Presets (0x4443 / 0x4440) & Offline History (0x4446)
+// ---------------------------------------------------------------------------
+function readU16Le(data: Uint8Array, offset: number): number {
+  return data[offset] | (data[offset + 1] << 8);
+}
+
+function readU32Le(data: Uint8Array, offset: number): number {
+  return (
+    (data[offset] |
+      (data[offset + 1] << 8) |
+      (data[offset + 2] << 16) |
+      (data[offset + 3] << 24)) >>>
+    0
+  );
+}
+
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function nutritionToProfile100g(
+  name: string,
+  nutrition: NutritionValues,
+  referenceWeightGrams: number
+): ScaleNutritionProfile {
+  const factor = referenceWeightGrams > 0 ? 100 / referenceWeightGrams : 0;
+  return {
+    name,
+    calories100g: round1(nutrition.caloriesKcal * factor),
+    protein100g: round1(nutrition.proteinG * factor),
+    fat100g: round1(nutrition.totalFatG * factor),
+    saturatedFat100g: round1(nutrition.saturatedFatG * factor),
+    transFat100g: round1(nutrition.transFatG * factor),
+    carbs100g: round1(nutrition.totalCarbsG * factor),
+    fiber100g: round1(nutrition.dietaryFiberG * factor),
+    sugars100g: round1(nutrition.sugarsG * factor),
+    cholesterolMg100g: round1(nutrition.cholesterolMg * factor),
+    sodiumMg100g: round1(nutrition.sodiumMg * factor),
+    ironMg100g: round1(nutrition.ironMg * factor),
+  };
+}
+
+export interface ParsedPresetsPage {
+  readonly page: number;
+  readonly totalPages: number;
+  readonly presets: ScalePreset[];
+}
+
+export function parsePresetsPage(payload: Uint8Array): ParsedPresetsPage {
+  if (payload.length < 3) {
+    throw new Error(
+      `0x4443 preset payload too short (${payload.length} bytes)`
+    );
+  }
+  const page = payload[0];
+  const totalPages = payload[1];
+  const count = payload[2];
+  let pos = 3;
+  const presets: ScalePreset[] = [];
+
+  for (let i = 0; i < count; i += 1) {
+    if (pos + 2 > payload.length) {
+      throw new Error('Truncated 0x4443 preset entry header');
+    }
+    const slotId = payload[pos];
+    const nameLen = payload[pos + 1];
+    pos += 2;
+    if (pos + nameLen + 3 + 33 > payload.length) {
+      throw new Error('Truncated 0x4443 preset entry body');
+    }
+    const name = decodeUtf8(payload.subarray(pos, pos + nameLen));
+    pos += nameLen;
+    const referenceWeightGrams = readU24Le(payload, pos) / 10;
+    pos += 3;
+    const nutrition = decodeNutrition(payload.subarray(pos, pos + 33));
+    pos += 33;
+    presets.push({
+      slotId,
+      name,
+      referenceWeightGrams,
+      profile: nutritionToProfile100g(name, nutrition, referenceWeightGrams),
+    });
+  }
+  return { page, totalPages, presets };
+}
+
+export function encodePresetsPage(
+  presets: readonly ScalePreset[],
+  page = 1,
+  totalPages = 1
+): Uint8Array {
+  const parts: Uint8Array[] = [
+    new Uint8Array([page & 0xff, totalPages & 0xff, presets.length & 0xff]),
+  ];
+  let totalLen = 3;
+
+  for (const preset of presets) {
+    const nameBytes = truncateUtf8(preset.name, MAX_FOOD_NAME_BYTES);
+    const header = new Uint8Array(2 + nameBytes.length + 3);
+    header[0] = preset.slotId & 0xff;
+    header[1] = nameBytes.length;
+    header.set(nameBytes, 2);
+    const refTenths = Math.max(0, Math.round(preset.referenceWeightGrams * 10));
+    writeU24Le(header, 2 + nameBytes.length, refTenths);
+
+    const nutritionBlock = encodeNutrition(
+      scaleNutritionForWeight(preset.profile, preset.referenceWeightGrams)
+    );
+    parts.push(header, nutritionBlock);
+    totalLen += header.length + nutritionBlock.length;
+  }
+
+  const out = new Uint8Array(totalLen);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+export function encodeOfflineHistoryRequest(
+  page = 1,
+  sinceEpoch = 0
+): Uint8Array {
+  const out = new Uint8Array(5);
+  out[0] = page & 0xff;
+  const view = new DataView(out.buffer);
+  view.setUint32(1, Math.max(0, Math.trunc(sinceEpoch)) >>> 0, true);
+  return out;
+}
+
+export interface ParsedOfflineHistoryPage {
+  readonly page: number;
+  readonly totalPages: number;
+  readonly records: ScaleOfflineRecord[];
+}
+
+export function parseOfflineHistoryPage(
+  payload: Uint8Array
+): ParsedOfflineHistoryPage {
+  if (payload.length < 2) {
+    throw new Error(
+      `0x4446 offline history payload too short (${payload.length} bytes)`
+    );
+  }
+  const page = payload[0];
+  const totalPages = payload[1];
+  let pos = 2;
+  const records: ScaleOfflineRecord[] = [];
+
+  while (pos < payload.length) {
+    if (pos + 6 > payload.length) {
+      throw new Error('Truncated 0x4446 offline history record header');
+    }
+    const recordId = readU16Le(payload, pos);
+    const weightRaw = readU24Le(payload, pos + 2);
+    const nameLen = payload[pos + 5];
+    pos += 6;
+    if (pos + nameLen + 33 + 6 > payload.length) {
+      throw new Error('Truncated 0x4446 offline history record body');
+    }
+    const name = decodeUtf8(payload.subarray(pos, pos + nameLen));
+    pos += nameLen;
+    const nutrition = decodeNutrition(payload.subarray(pos, pos + 33));
+    pos += 33;
+    const timestamp = readU32Le(payload, pos);
+    const unitCode = readU16Le(payload, pos + 4);
+    pos += 6;
+
+    const unit = WEIGHT_UNIT_CODES[unitCode] ?? `0x${unitCode.toString(16)}`;
+    const divisor =
+      unit === 'g' || unit === 'mL water' || unit === 'mL milk' ? 10 : 100;
+    const value = weightRaw / divisor;
+    let grams = value;
+    if (unit === 'oz') {
+      grams = value * OZ_TO_G;
+    } else if (unit === 'fl oz water' || unit === 'fl oz milk') {
+      grams = value * FL_OZ_TO_G;
+    }
+
+    records.push({
+      key: `${timestamp}:${recordId}`,
+      recordId,
+      name,
+      grams,
+      value,
+      unit,
+      timestamp,
+      caloriesKcal: nutrition.caloriesKcal,
+      proteinG: nutrition.proteinG,
+      fatG: nutrition.totalFatG,
+      saturatedFatG: nutrition.saturatedFatG,
+      transFatG: nutrition.transFatG,
+      carbsG: nutrition.totalCarbsG,
+      fiberG: nutrition.dietaryFiberG,
+      sugarsG: nutrition.sugarsG,
+      cholesterolMg: nutrition.cholesterolMg,
+      sodiumMg: nutrition.sodiumMg,
+      ironMg: nutrition.ironMg,
+    });
+  }
+
+  return { page, totalPages, records };
 }

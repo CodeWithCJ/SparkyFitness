@@ -4,6 +4,7 @@ import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import CosoriScaleToolsSection from '../components/CosoriScaleToolsSection';
 import SettingsRow, { SettingsRowGroup } from '../components/SettingsRow';
 import Switch from '../components/ui/Switch';
 import { useScaleScan } from '../hooks/useScaleScan';
@@ -168,6 +169,10 @@ const KitchenScaleSettingsScreen: React.FC<
               />
             ))}
           </SettingsRowGroup>
+        )}
+
+        {paired?.driverId === 'cosori-vsv3' && (
+          <CosoriScaleToolsSection paired={paired} />
         )}
       </ScrollView>
     </View>
