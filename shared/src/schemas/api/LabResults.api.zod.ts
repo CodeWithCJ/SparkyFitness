@@ -276,7 +276,14 @@ const builtInMarkerKeySchema = z
 export const labMarkerRefSchema = z
   .object({
     marker_key: builtInMarkerKeySchema.nullable().optional(),
-    custom_marker_id: z.string().uuid().nullable().optional(),
+    // Lower case, as the database returns ids, so two spellings of one id
+    // are the same marker.
+    custom_marker_id: z
+      .string()
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .nullable()
+      .optional(),
   })
   .refine(
     (ref) => (ref.marker_key != null) !== (ref.custom_marker_id != null),

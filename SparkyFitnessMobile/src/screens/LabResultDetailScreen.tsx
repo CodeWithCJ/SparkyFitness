@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -66,6 +66,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const markerQuery = labMarkerQueryFromId(markerId);
   const [tool, setTool] = useState<'rename' | 'merge' | null>(null);
   const [moving, setMoving] = useState<LabResultResponse | null>(null);
+  const scrollRef = useRef<ScrollView>(null);
   const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const title =
@@ -226,6 +227,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
     <View className="flex-1 bg-background">
       {header}
       <ScrollView
+        ref={scrollRef}
         className="flex-1 bg-background"
         contentContainerStyle={{
           padding: 16,
@@ -406,7 +408,11 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
                         />
                       </View>
                       <TouchableOpacity
-                        onPress={() => setMoving(result)}
+                        onPress={() => {
+                          setMoving(result);
+                          // The form opens at the top of the page.
+                          scrollRef.current?.scrollTo({ y: 0, animated: true });
+                        }}
                         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                         style={{ marginLeft: 4, marginRight: 8 }}
                         accessibilityRole="button"

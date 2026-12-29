@@ -104,7 +104,11 @@ const LabResultMovePanel: React.FC<LabResultMovePanelProps> = ({
       </Text>
       <TextInput
         value={search}
-        onChangeText={setSearch}
+        onChangeText={(text) => {
+          setSearch(text);
+          // A choice the new search may hide is not kept.
+          setTarget(null);
+        }}
         placeholder={t('labs.move.pick', { defaultValue: 'Choose a marker' })}
         placeholderTextColor={textMuted}
         accessibilityLabel={t('labs.move.to', { defaultValue: 'Move to' })}

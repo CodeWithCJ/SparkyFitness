@@ -31,9 +31,16 @@ const LabMarkerMergePanel: React.FC<LabMarkerMergePanelProps> = ({
   const { t } = useTranslation();
   const merge = useMergeLabMarkers();
   const [targetId, setTargetId] = useState<string | null>(null);
-  const [preview, setPreview] = useState<MergeLabMarkersResponse | null>(null);
+  // A preview with the marker it was made for.
+  const [previewed, setPreviewed] = useState<{
+    targetId: string;
+    data: MergeLabMarkersResponse;
+  } | null>(null);
   const others = markers.filter((m) => m.id !== source.id);
   const target = others.find((m) => m.id === targetId) ?? null;
+  // Shown only for the marker it was made for, so a late answer for an earlier
+  // choice never stands in for the current one.
+  const preview = previewed?.targetId === targetId ? previewed.data : null;
 
   const run = async (dryRun: boolean) => {
     if (!target) return;
@@ -44,7 +51,7 @@ const LabMarkerMergePanel: React.FC<LabMarkerMergePanelProps> = ({
         dry_run: dryRun,
       });
       if (dryRun) {
-        setPreview(summary);
+        setPreviewed({ targetId: target.id, data: summary });
         return;
       }
       Toast.show({
@@ -84,7 +91,7 @@ const LabMarkerMergePanel: React.FC<LabMarkerMergePanelProps> = ({
               key={m.id}
               onPress={() => {
                 setTargetId(m.id);
-                setPreview(null);
+                setPreviewed(null);
               }}
               className={`px-3 py-2.5 flex-row items-center justify-between ${
                 index > 0 ? 'border-t border-border-subtle' : ''
@@ -114,11 +121,11 @@ const LabMarkerMergePanel: React.FC<LabMarkerMergePanelProps> = ({
             <Text key={conflict.unit} className="text-sm text-danger">
               {t('labs.merge.unitConflict', {
                 defaultValue_one:
-                  '{{count}} result is in {{unit}}, another unit. It is not converted and is not plotted with the rest.',
+                  '{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.',
                 defaultValue_other:
-                  '{{count}} results are in {{unit}}, another unit. They are not converted and are not plotted with the rest.',
+                  '{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.',
                 defaultValue:
-                  '{{count}} results are in {{unit}}, another unit. They are not converted and are not plotted with the rest.',
+                  '{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.',
                 count: conflict.count,
                 unit: conflict.unit,
               })}

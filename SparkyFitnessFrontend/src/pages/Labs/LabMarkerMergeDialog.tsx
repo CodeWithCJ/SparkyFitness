@@ -52,7 +52,11 @@ const LabMarkerMergeDialog = ({
   const [sourceIds, setSourceIds] = useState<string[]>(
     initialSource ? [initialSource.id] : []
   );
-  const [preview, setPreview] = useState<MergeLabMarkersResponse | null>(null);
+  // A preview with the selection it was made for.
+  const [previewed, setPreviewed] = useState<{
+    key: string;
+    data: MergeLabMarkersResponse;
+  } | null>(null);
 
   const target = markers.find((m) => m.id === targetId) ?? null;
   const sources = useMemo(
@@ -60,6 +64,13 @@ const LabMarkerMergeDialog = ({
     [markers, sourceIds, targetId]
   );
   const ready = target !== null && sources.length > 0;
+  const selectionKey = JSON.stringify([
+    targetId,
+    sources.map((m) => m.id).sort(),
+  ]);
+  // Shown only for the selection it was made for, so a late answer for an
+  // earlier choice never stands in for the current one.
+  const preview = previewed?.key === selectionKey ? previewed.data : null;
 
   const body = (dryRun: boolean): MergeLabMarkersBody | null =>
     target
@@ -71,7 +82,7 @@ const LabMarkerMergeDialog = ({
       : null;
 
   const toggle = (id: string, on: boolean) => {
-    setPreview(null);
+    setPreviewed(null);
     setSourceIds((ids) =>
       on ? [...ids, id] : ids.filter((other) => other !== id)
     );
@@ -80,8 +91,9 @@ const LabMarkerMergeDialog = ({
   const runPreview = async () => {
     const request = body(true);
     if (!request) return;
+    const key = selectionKey;
     try {
-      setPreview(await merge.mutateAsync(request));
+      setPreviewed({ key, data: await merge.mutateAsync(request) });
     } catch {
       // The mutation shows the error.
     }
@@ -131,7 +143,7 @@ const LabMarkerMergeDialog = ({
               value={targetId}
               onValueChange={(id) => {
                 setTargetId(id);
-                setPreview(null);
+                setPreviewed(null);
               }}
             >
               <SelectTrigger id="lab-merge-target">
@@ -205,9 +217,9 @@ const LabMarkerMergeDialog = ({
                     count: conflict.count,
                     unit: conflict.unit,
                     defaultValue_one:
-                      '{{count}} result is in {{unit}}, another unit. It is not converted and is not plotted with the rest.',
+                      '{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.',
                     defaultValue_other:
-                      '{{count}} results are in {{unit}}, another unit. They are not converted and are not plotted with the rest.',
+                      '{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.',
                   })}
                 </p>
               ))}

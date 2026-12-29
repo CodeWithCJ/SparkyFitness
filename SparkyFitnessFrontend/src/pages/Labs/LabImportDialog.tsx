@@ -382,7 +382,7 @@ const LabImportDialog = ({
               )}
               value={fasting}
               onChange={setFasting}
-              disabled={locked}
+              disabled={frozen}
             />
             {fasting === null && rows?.some((row) => row.fasting !== null) && (
               <p className="text-xs text-muted-foreground">
@@ -525,6 +525,7 @@ const LabImportDialog = ({
                       markers={markers}
                       labels={labels}
                       sex={sex}
+                      aliases={aliasLookups}
                       onCancel={() => setEditing(null)}
                       onApply={(edit, value) => {
                         setEdits((prev) => ({ ...prev, [row.key]: edit }));

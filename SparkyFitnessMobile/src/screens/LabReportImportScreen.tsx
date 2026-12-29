@@ -441,7 +441,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                 defaultValue: 'Were these samples taken fasting?',
               })}
               value={report.fasting}
-              disabled={report.locked}
+              disabled={frozen}
               onChange={(fasting) =>
                 setReport((prev) => (prev ? { ...prev, fasting } : prev))
               }

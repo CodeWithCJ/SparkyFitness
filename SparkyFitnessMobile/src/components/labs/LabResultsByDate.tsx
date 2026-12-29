@@ -12,7 +12,7 @@ import Button from '../ui/Button';
 import Icon from '../Icon';
 import LabStatusBadge from './LabStatusBadge';
 import { useAllLabResults } from '../../hooks/useLabResults';
-import { formatDateLabel } from '../../utils/dateUtils';
+import { formatDateWithYear } from '../../utils/dayLabel';
 import { useLabMarkerLabels } from '../../utils/labMarkerLabels';
 import {
   formatLabRange,
@@ -41,8 +41,7 @@ const LabResultsByDate: React.FC<LabResultsByDateProps> = ({
   labels: namedLabels,
   onOpenMarker,
 }) => {
-  const { t, i18n } = useTranslation();
-  const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
+  const { t } = useTranslation();
   const catalogLabels = useLabMarkerLabels();
   const labels = namedLabels ?? catalogLabels;
   const all = useAllLabResults();
@@ -96,7 +95,7 @@ const LabResultsByDate: React.FC<LabResultsByDateProps> = ({
                   active ? 'text-white font-semibold' : 'text-text-primary'
                 }`}
               >
-                {formatDateLabel(d.date, t, dateLocale)} · {d.results.length}
+                {formatDateWithYear(d.date)} · {d.results.length}
               </Text>
             </Pressable>
           );
