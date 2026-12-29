@@ -48,7 +48,7 @@ const SegmentedControl = <T extends string>({
             />
           )}
           <Text
-            className={`text-sm font-medium ${
+            className={`shrink text-center text-sm font-medium ${
               activeKey === segment.key
                 ? 'text-text-primary'
                 : 'text-text-muted'
