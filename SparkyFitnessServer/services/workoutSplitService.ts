@@ -179,11 +179,7 @@ function runnerPlanRanges(
 }
 
 /** The plan name a phase gets, kept within what a plan file allows. */
-function phasePlanName(
-  planName: string,
-  phaseName: string,
-  part = 1
-): string {
+function phasePlanName(planName: string, phaseName: string, part = 1): string {
   const suffix = `: ${phaseName}${part > 1 ? ` ${part}` : ''}`;
   return `${planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
 }
@@ -250,11 +246,7 @@ async function importRunnerStrength(
         },
         {
           ...request,
-          planName: phasePlanName(
-            request.planName,
-            text[phase].name,
-            part
-          ),
+          planName: phasePlanName(request.planName, text[phase].name, part),
         }
       );
       const result = await importWorkoutProgram(

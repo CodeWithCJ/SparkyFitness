@@ -78,7 +78,8 @@ export function runnerWeekOf(
         other.plannedMinutes === run?.plannedMinutes
     );
     if (run && ties.length === 1) long.add(dayOfWeek(run.day));
-  }  const hard = new Set<number>();
+  }
+  const hard = new Set<number>();
   const easy = new Set<number>();
   for (const run of runs) {
     if (run.demanding) hard.add(dayOfWeek(run.day));
@@ -291,6 +292,7 @@ function hasTrainingDay(
   }
   return false;
 }
+
 /**
  * The program's sessions as done in one phase. Someone who has not lifted yet
  * gets no jumps in the first weeks. Before a race it is half of what came
