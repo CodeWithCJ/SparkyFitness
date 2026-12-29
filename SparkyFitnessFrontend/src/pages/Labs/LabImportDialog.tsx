@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
+  labMarkerAliasLookups,
   planLabImport,
   isDayString,
   todayInZone,
@@ -32,10 +33,13 @@ import { toast } from '@/hooks/use-toast';
 import {
   saveMayHaveLanded,
   useImportLabReport,
+  useLabMarkerAliases,
+  useLabMarkerNames,
   useScanLabReport,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, formatLabRange, labNumber } from './labFormat';
 import LabImportRowEditor, { LabMarkerSourceBadge } from './LabImportRowEditor';
+import { LabFastingBadge, LabFastingControl } from './LabFastingControl';
 import {
   DOCUMENT_ACCEPT,
   DOCUMENT_MAX_FILE_BYTES,
@@ -76,17 +80,28 @@ const LabImportDialog = ({
   const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
   // The row whose form is open.
   const [editing, setEditing] = useState<string | null>(null);
+  const aliases = useLabMarkerAliases();
+  const markerNames = useLabMarkerNames();
+  const aliasLookups = useMemo(
+    () => labMarkerAliasLookups(aliases.data ?? [], markerNames.data ?? []),
+    [aliases.data, markerNames.data]
+  );
   const plannedRows = useMemo(
     () =>
-      results ? planLabImport(results, markers, labels, sex, edits) : null,
-    [results, markers, labels, sex, edits]
+      results
+        ? planLabImport(results, markers, labels, sex, edits, aliasLookups)
+        : null,
+    [results, markers, labels, sex, edits, aliasLookups]
   );
   // Rows the person unticked. A blocked row is left out until a correction
   // unblocks it, its own or another row's, and then counts again.
   const [leftOut, setLeftOut] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [labName, setLabName] = useState('');
+  const [fasting, setFasting] = useState<boolean | null>(null);
   const [date, setDate] = useState(todayInZone(timezone));
+  // The report's date was not read, so the date shown is only today's.
+  const [dateNotRead, setDateNotRead] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
 
   // One key per reviewed report, sent with every try to save it.
@@ -115,6 +130,8 @@ const LabImportDialog = ({
     setLeftOut({});
     setValues({});
     setLabName('');
+    setFasting(null);
+    setDateNotRead(false);
     setFileError(null);
     setLocked(false);
     setSentBody(null);
@@ -166,12 +183,20 @@ const LabImportDialog = ({
         document,
         mimeType,
       });
+      // Read the merged and renamed names now: the lists this render had when
+      // the file was picked may not have loaded yet. A failed read gives none.
+      const [aliasList, nameList] = await Promise.all([
+        aliases.refetch({ cancelRefetch: false }),
+        markerNames.refetch({ cancelRefetch: false }),
+      ]);
       if (stale()) return;
       const planned = planLabImport(
         response.report.results,
         markers,
         labels,
-        sex
+        sex,
+        {},
+        labMarkerAliasLookups(aliasList.data ?? [], nameList.data ?? [])
       );
       setResults(response.report.results);
       setEdits({});
@@ -189,6 +214,8 @@ const LabImportDialog = ({
       );
       setLabName(response.report.lab_name ?? '');
       setDate(response.report.collected_on ?? todayInZone(timezone));
+      setDateNotRead(response.report.collected_on === null);
+      setFasting(response.report.fasting ?? null);
     } catch (err) {
       // Reported here, not by a toast, so a scan the person has moved on from
       // (a newer pick, or the dialog closed) says nothing.
@@ -226,6 +253,7 @@ const LabImportDialog = ({
         labName: labName.trim() || null,
         date,
         values: parsed as Record<string, number>,
+        fasting,
         clientRequestId: requestId ?? undefined,
       });
     const id = selection.current;
@@ -318,8 +346,19 @@ const LabImportDialog = ({
                   type="date"
                   disabled={frozen}
                   value={date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    setDate(e.target.value);
+                    setDateNotRead(false);
+                  }}
                 />
+                {dateNotRead && (
+                  <p role="status" className="text-xs text-amber-600">
+                    {t(
+                      'labs.import.dateNotRead',
+                      'The test date could not be read, so this is today. Check it against your report.'
+                    )}
+                  </p>
+                )}
                 {badDate && (
                   <p role="alert" className="text-xs text-destructive">
                     {t('labs.dateInvalid', 'Enter the date of the test.')}
@@ -335,6 +374,24 @@ const LabImportDialog = ({
                 )}
               </div>
             </div>
+            <LabFastingControl
+              id="import-fasting"
+              label={t(
+                'labs.fasting.reportLabel',
+                'Were these samples taken fasting?'
+              )}
+              value={fasting}
+              onChange={setFasting}
+              disabled={frozen}
+            />
+            {fasting === null && rows?.some((row) => row.fasting !== null) && (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  'labs.fasting.rowHint',
+                  'The report marks some results as fasting or not; they are saved that way. A choice above applies to every result.'
+                )}
+              </p>
+            )}
 
             {locked && requestId && (
               <p role="status" className="text-sm text-muted-foreground">
@@ -394,6 +451,9 @@ const LabImportDialog = ({
                     </button>
                     <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                       <LabMarkerSourceBadge target={row.target} />
+                      {fasting === null && (
+                        <LabFastingBadge fasting={row.fasting} />
+                      )}
                       <span>
                         {formatLabRange(row.range.low, row.range.high, '')}
                       </span>
@@ -465,6 +525,7 @@ const LabImportDialog = ({
                       markers={markers}
                       labels={labels}
                       sex={sex}
+                      aliases={aliasLookups}
                       onCancel={() => setEditing(null)}
                       onApply={(edit, value) => {
                         setEdits((prev) => ({ ...prev, [row.key]: edit }));

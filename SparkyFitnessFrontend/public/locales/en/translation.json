@@ -13728,6 +13728,7 @@
     "markers": {
       "hba1c": "HbA1c",
       "fasting_glucose": "Fasting Glucose",
+      "glucose": "Glucose",
       "total_cholesterol": "Total Cholesterol",
       "hdl": "HDL Cholesterol",
       "ldl": "LDL Cholesterol",
@@ -13849,7 +13850,8 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
+      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
@@ -13875,7 +13877,69 @@
     "historyCutOff": "History shows at most the newest {{count}} results.",
     "dateInvalid": "Enter the date of the test.",
     "refRange": "Ref Range",
-    "testName": "Test Name"
+    "testName": "Test Name",
+    "fasting": {
+      "unknown": "Not recorded",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "reportLabel": "Were these samples taken fasting?",
+      "filter": "Show results",
+      "all": "All",
+      "rowHint": "The report marks some results as fasting or not; they are saved that way. A choice above applies to every result."
+    },
+    "merge": {
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "title": "Merge markers",
+      "description": "Move every result of the ticked markers to the marker you keep. Your own markers that are merged away are deleted, and their names are remembered so later imports use the kept marker.",
+      "keep": "Keep this marker",
+      "pickTarget": "Choose a marker",
+      "sources": "Merge into it",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "previewDeleted_one": "{{count}} marker of your own will be deleted.",
+      "previewDeleted_other": "{{count}} markers of your own will be deleted.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview",
+      "menu": "Merge markers…",
+      "withThis": "Merge this marker into another",
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again."
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker.",
+      "builtinHint": "Only you see this name. Reports that print it are matched to this marker.",
+      "reset": "Use \"{{name}}\""
+    },
+    "byDate": {
+      "pick": "Date of test",
+      "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
+      "none": "No results on this day.",
+      "resultsOn": "Results on {{date}}",
+      "unknownMarker": "Unknown marker"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    },
+    "move": {
+      "done": "Moved to {{name}}",
+      "title": "Move result",
+      "description": "Move {{value}} from {{date}} to another marker. Its unit and range stay as they are.",
+      "to": "Move to",
+      "pick": "Choose a marker",
+      "confirm": "Move",
+      "failed": "Could not move the result."
+    }
   },
   "oralCare": {
     "title": "Oral care",

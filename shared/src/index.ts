@@ -356,6 +356,8 @@ export * from './schemas/database/UserDashboardLayouts.zod.ts';
 export * from './schemas/database/UserMedicationDisplayPreferences.zod.ts';
 export * from './schemas/database/UserMoodDisplayPreferences.zod.ts';
 export * from './schemas/database/UserFastingPreferences.zod.ts';
+export * from './schemas/database/LabMarkerAliases.zod.ts';
+export * from './schemas/database/LabMarkerNames.zod.ts';
 export * from './schemas/database/LabMarkers.zod.ts';
 export * from './schemas/database/LabReports.zod.ts';
 export * from './schemas/database/LabResults.zod.ts';

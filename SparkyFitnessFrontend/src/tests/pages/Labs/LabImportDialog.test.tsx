@@ -797,6 +797,7 @@ describe('LabImportDialog', () => {
     expect(importLabReportBodySchema.safeParse(body).success).toBe(true);
     expect(body.results.at(1)).toEqual({
       marker_key: 'ferritin',
+      explicit_marker: true,
       value_numeric: 80,
       unit: 'ng/mL',
       // The marker's own low bound, as no range was printed.

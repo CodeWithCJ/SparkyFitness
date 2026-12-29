@@ -1,5 +1,6 @@
 import {
   LAB_MARKER_PRESETS,
+  labNameFasting,
   labPresetRange,
   type LabMarkerPreset,
   type LabSex,
@@ -14,8 +15,10 @@ import {
   buildLabPickerOptions,
   labPresetName,
   parseRangeBound,
+  resolveLabMarkerAlias,
   sameLabUnit,
   type LabMarker,
+  type LabMarkerAliasLookup,
   type LabMarkerLabels,
 } from './labResults.ts';
 
@@ -67,7 +70,17 @@ export interface LabImportRow {
   reportRange: RangeBounds | null;
   blocked: LabImportBlock | null;
   warning: LabImportWarning | null;
+  /** Set when the person picked the marker in the review. */
+  explicit?: boolean;
+  /**
+   * Whether the report marks this result as fasting or not (the AI read it, or
+   * the printed name says so); null when it does not say.
+   */
+  fasting: boolean | null;
 }
+
+/** Built-in markers that are fasting by definition. */
+const FASTING_PRESET_KEYS = new Set(['fasting_glucose', 'fasting_insulin']);
 
 const presetByKey = (key: string | null): LabMarkerPreset | undefined =>
   key ? LAB_MARKER_PRESETS.find((p) => p.key === key) : undefined;
@@ -79,7 +92,8 @@ const planRow = (
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edit: LabImportEdit
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasLookup[] = []
 ): LabImportRow & { identity: string } => {
   const reportRange: RangeBounds | null =
     result.ref_low !== null || result.ref_high !== null
@@ -88,18 +102,28 @@ const planRow = (
   const printedUnit = result.unit?.trim() ?? '';
 
   const choice = edit.marker;
+  // A marker picked in the review wins over a name the user merged elsewhere.
+  const alias = choice
+    ? undefined
+    : resolveLabMarkerAlias(aliases, result.name.trim(), result.marker_key);
+  const aliasCustom = alias?.custom_marker_id
+    ? markers.find((m) => m.markerId === alias.custom_marker_id)
+    : undefined;
   const preset = choice
     ? choice.kind === 'builtin'
       ? presetByKey(choice.key)
       : undefined
-    : presetByKey(result.marker_key);
+    : alias
+      ? presetByKey(alias.marker_key ?? null)
+      : presetByKey(result.marker_key);
   const name = (choice?.kind === 'custom' ? choice.name : result.name).trim();
   const custom = preset
     ? undefined
-    : markers.find(
+    : (aliasCustom ??
+      markers.find(
         (m) =>
           m.markerId !== null && m.name.toLowerCase() === name.toLowerCase()
-      );
+      ));
 
   let title: string;
   let target: LabImportRow['target'];
@@ -146,6 +170,7 @@ const planRow = (
   return {
     key,
     identity,
+    ...(choice ? { explicit: true } : {}),
     result,
     title,
     target,
@@ -153,6 +178,17 @@ const planRow = (
     earlierUnit,
     range: edit.range ?? reportRange ?? fallbackRange,
     reportRange,
+    fasting:
+      result.fasting ??
+      labNameFasting(result.name) ??
+      // From the marker the report named, so merging that marker elsewhere
+      // keeps the hint; a marker picked in the review counts as well.
+      (FASTING_PRESET_KEYS.has(result.marker_key ?? '') ||
+      (choice !== undefined &&
+        preset !== undefined &&
+        FASTING_PRESET_KEYS.has(preset.key))
+        ? true
+        : null),
     blocked:
       target.kind === 'custom' &&
       !target.existing &&
@@ -178,14 +214,18 @@ const planRow = (
  * printed, unless they were corrected; with no printed range it takes the
  * marker's own. A second result for a marker already in the report is
  * blocked, and a unit that differs from the marker's earlier results is
- * flagged, not converted.
+ * flagged, not converted. A name or built-in marker the user merged into
+ * another marker (`aliases`) goes to that marker instead; pass
+ * `labMarkerAliasLookups` to include the names the user gave built-in
+ * markers.
  */
 export function planLabImport(
   results: LabReportScanResult[],
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edits: Readonly<Record<string, LabImportEdit>> = {}
+  edits: Readonly<Record<string, LabImportEdit>> = {},
+  aliases: readonly LabMarkerAliasLookup[] = []
 ): LabImportRow[] {
   const seen = new Set<string>();
 
@@ -197,7 +237,8 @@ export function planLabImport(
       markers,
       labels,
       sex,
-      edits[key] ?? {}
+      edits[key] ?? {},
+      aliases
     );
     const duplicate = seen.has(identity);
     seen.add(identity);
@@ -217,7 +258,8 @@ export function previewLabImportRow(
   markers: LabMarker[],
   labels: LabMarkerLabels,
   sex: LabSex | null,
-  edit: LabImportEdit
+  edit: LabImportEdit,
+  aliases: readonly LabMarkerAliasLookup[] = []
 ): LabImportRow {
   const { identity: _identity, ...preview } = planRow(
     row.key,
@@ -225,7 +267,8 @@ export function previewLabImportRow(
     markers,
     labels,
     sex,
-    edit
+    edit,
+    aliases
   );
   return preview;
 }
@@ -301,6 +344,12 @@ export function labImportBody(
     date: string;
     values: Record<string, number>;
     /**
+     * Whether the report's samples were taken fasting; null when not recorded.
+     * A choice made here applies to every row; when it is null or left out,
+     * a row the report marks as fasting is saved as fasting.
+     */
+    fasting?: boolean | null;
+    /**
      * Made once per reviewed report and sent with every try to save it, so a
      * retry after a lost answer gets the saved report back, not a second copy.
      */
@@ -313,14 +362,19 @@ export function labImportBody(
       : {}),
     lab_name: options.labName,
     entry_date: options.date,
+    ...(options.fasting !== undefined ? { fasting: options.fasting } : {}),
     results: rows.map((row) => ({
       ...(row.target.kind === 'builtin'
         ? { marker_key: row.target.preset.key }
         : { marker_name: row.target.name }),
+      ...(row.explicit ? { explicit_marker: true } : {}),
       value_numeric: options.values[row.key] ?? row.result.value,
       unit: row.unit,
       ref_range_low: row.range.low,
       ref_range_high: row.range.high,
+      ...(options.fasting == null && row.fasting !== null
+        ? { fasting: row.fasting }
+        : {}),
     })),
   };
 }

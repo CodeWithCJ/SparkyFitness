@@ -9,6 +9,7 @@ export const getLabMarkerLabels = (t: TFunction): LabMarkerLabels => ({
   fasting_glucose: t('labs.markers.fasting_glucose', {
     defaultValue: 'Fasting Glucose',
   }),
+  glucose: t('labs.markers.glucose', { defaultValue: 'Glucose' }),
   total_cholesterol: t('labs.markers.total_cholesterol', {
     defaultValue: 'Total Cholesterol',
   }),
