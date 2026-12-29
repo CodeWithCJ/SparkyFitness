@@ -206,6 +206,19 @@ export default function CardioEffortForm({
     }
   }
 
+  // A re-seeded distance replaces the text the screen was told about, so it
+  // is told the new text rather than keeping a record of what is gone.
+  const seededSignature = useRef(signature);
+  useEffect(() => {
+    if (seededSignature.current === signature) return;
+    seededSignature.current = signature;
+    if (focusedField !== 'distance') {
+      reportDistanceText.current?.(
+        distanceDisplayText(set?.distance, distanceUnit)
+      );
+    }
+  }, [signature, focusedField, set?.distance, distanceUnit]);
+
   const commitDuration = useCallback(
     (text: string) => {
       if (setId == null) return;
