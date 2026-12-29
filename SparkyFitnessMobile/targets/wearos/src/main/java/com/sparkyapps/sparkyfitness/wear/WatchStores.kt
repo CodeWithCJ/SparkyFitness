@@ -5618,8 +5618,15 @@ class WorkoutSessionStore(private val context: Context) {
     )
   }
 
-  private fun setStepIndex(index: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
-    if (index == 0) {
+  /** keepPart: the same set moved to another place, so its clock runs on. */
+  private fun setStepIndex(
+    index: Int,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+    keepPart: Boolean = false
+  ) {
+    if (keepPart) {
+      // The baseline stays with the set.
+    } else if (index == 0) {
       _partStartSeconds.value = 0
     } else if (index != _stepIndex.value) {
       _partStartSeconds.value = _elapsedSeconds.value
@@ -6517,6 +6524,7 @@ class WorkoutSessionStore(private val context: Context) {
       _prBannerSetId.value = null
       _activePrBanner.value = null
       _stepIndex.value = 0
+      _partStartSeconds.value = 0
       pendingLocalFinish = null
       pendingLocalFinishRef = null
       _localFinishStatus.value = LocalFinishStatus.NONE
@@ -6636,7 +6644,7 @@ class WorkoutSessionStore(private val context: Context) {
           if (firstOpen >= 0) firstOpen else builtSteps.size
         }
       }
-      setStepIndex(nextIdx)
+      setStepIndex(nextIdx, keepPart = keptIdx != null && keptIdx >= 0)
       syncLoggedOrder(builtSteps)
       // Cancel Get Ready if its set was removed or is no longer current.
       val grId = _getReadySetId.value
@@ -8282,6 +8290,7 @@ class WorkoutSessionStore(private val context: Context) {
     _plan.value = null
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _phase.value = Phase.IDLE
@@ -8334,6 +8343,7 @@ class WorkoutSessionStore(private val context: Context) {
     latestArmedAtBySession.clear()
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _elapsedSeconds.value = 0
@@ -8436,6 +8446,7 @@ class WorkoutSessionStore(private val context: Context) {
     _plan.value = null
     _steps.value = emptyList()
     _stepIndex.value = 0
+    _partStartSeconds.value = 0
     _completedSummary.value = null
     _workoutStartedAtMs.value = null
     _phase.value = Phase.IDLE
