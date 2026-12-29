@@ -27,7 +27,7 @@
         # Pin the toolchain used across the Docker images: Node 26 + pnpm 10.x.
         # pnpm 10 is required because the repo still uses the `pnpm` field in
         # package.json (overrides/patchedDependencies), which pnpm 11 ignores.
-        # Work around NixOS/nixpkgs#575657 on aarch64 until upstream fixes V8's missing <climits>.
+        # Work around NixOS/nixpkgs#575657 on aarch64-linux until upstream fixes V8's missing <climits>.
         # nodejs_26 is a symlinkJoin wrapper around nodejs-slim_26, so patch nodejs-slim_26.
         nodejsSlimAarch64 = pkgs.nodejs-slim_26.overrideAttrs (old: {
           postPatch = (old.postPatch or "") + ''
@@ -37,7 +37,7 @@
           '';
         });
         nodejs =
-          if pkgs.stdenv.hostPlatform.isAarch64 then
+          if pkgs.stdenv.hostPlatform.isAarch64 && pkgs.stdenv.hostPlatform.isLinux then
             pkgs.nodejs_26.override { nodejs-slim = nodejsSlimAarch64; }
           else
             pkgs.nodejs_26;
