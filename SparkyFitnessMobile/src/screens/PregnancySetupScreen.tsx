@@ -89,18 +89,20 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
           return true;
         };
         const created = createdRef.current;
+        // The account this setup belongs to, checked after every write.
+        const account = created?.account ?? accountGeneration();
         if (created) {
-          if (stopForAccountChange(created.account)) return;
+          if (stopForAccountChange(account)) return;
           await updatePregnancyAsync({ id: created.id, body, ...target });
-          if (stopForAccountChange(created.account)) return;
+          if (stopForAccountChange(account)) return;
         } else {
-          const account = accountGeneration();
           const saved = await createPregnancyAsync({ body, ...target });
           createdRef.current = saved.id ? { id: saved.id, account } : null;
           if (stopForAccountChange(account)) return;
         }
         if (route.params?.fromPositiveTest) {
           await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);
+          if (stopForAccountChange(account)) return;
         }
         Toast.show({
           type: 'success',

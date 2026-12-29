@@ -177,4 +177,28 @@ describe('PregnancySetupScreen', () => {
       expect.objectContaining({ type: 'success' })
     );
   });
+
+  it('reports no success when the account changes during the mode write', async () => {
+    mockUpdateSettings.mockImplementationOnce(async () => {
+      mockAccount += 1;
+    });
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'The signed-in account changed' })
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' })
+    );
+  });
 });
