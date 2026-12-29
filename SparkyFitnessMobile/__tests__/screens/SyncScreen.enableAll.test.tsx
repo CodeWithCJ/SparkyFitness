@@ -1,3 +1,5 @@
+import { loadLastSyncedTime } from '../../src/services/storage';
+import { fetchHealthDisplayData } from '../../src/services/healthDataDisplay';
 import { writebackAccount } from '../../src/services/shared/writebackAccount';
 import { WRITEBACK_METRICS } from '../../src/WritebackMetrics';
 import React from 'react';
@@ -15,6 +17,7 @@ import { initializeI18n } from '../../src/localization/i18n';
 import {
   loadAllEnabledPermissions,
   refreshEnabledMetricPermissions,
+  refreshSubscriptions,
   loadHealthPreference,
   requestGrantedHealthPermissions,
   saveHealthPreference,
@@ -85,8 +88,12 @@ jest.mock('../../src/services/LogService', () => ({
   addLog: jest.fn(),
 }));
 
+let mockSyncSuccess: (timestamp: string) => void;
 jest.mock('../../src/hooks', () => ({
-  useSyncHealthData: () => ({ mutate: jest.fn(), isPending: false }),
+  useSyncHealthData: ({ onSuccess }: { onSuccess: typeof mockSyncSuccess }) => {
+    mockSyncSuccess = onSuccess;
+    return { mutate: jest.fn(), isPending: false };
+  },
   usePreferences: () => ({ preferences: null }),
 }));
 
@@ -188,6 +195,37 @@ describe('SyncScreen Enable All Health Metrics', () => {
     alertSpy.mockRestore();
   });
 
+  test('shows a new sync time even when the previous timestamp was unavailable', async () => {
+    jest.mocked(loadLastSyncedTime).mockResolvedValueOnce(undefined);
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(screen.queryByText(/Last synced:/i)).toBeNull();
+    await act(async () => {
+      mockSyncSuccess(new Date().toISOString());
+    });
+    expect(screen.getByText(/Last synced:/i)).toBeTruthy();
+  });
+
+  test('reloads the preview on a profile switch even when range and units are unchanged', async () => {
+    const read = jest.mocked(fetchHealthDisplayData);
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(read).toHaveBeenCalled();
+  });
+
+  test('reconciles subscriptions with the verified owner after a partial bulk save', async () => {
+    mockRequestGranted.mockResolvedValue(allPermissions());
+    mockSavePreference.mockRejectedValueOnce(new Error('storage full'));
+    await pressEnableAll();
+    expect(mockSavePreference.mock.calls.length).toBeGreaterThan(1);
+    expect(refreshSubscriptions).toHaveBeenCalledWith(
+      expect.objectContaining({ importKey: expect.any(Function) })
+    );
+  });
   test('warns that date-range removal leaves sync enabled', () => {
     const sheet = screen.UNSAFE_getByType(DateRangeSheet);
     expect(sheet.props.description).toContain(

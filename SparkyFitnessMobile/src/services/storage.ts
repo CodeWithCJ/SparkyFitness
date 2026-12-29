@@ -584,14 +584,14 @@ export const loadTimeRange = async (): Promise<TimeRange | null> => {
 
 export const loadLastSyncedTime = async (
   scope: string
-): Promise<string | null> => {
+): Promise<string | null | undefined> => {
   try {
     const synced = await AsyncStorage.getItem(scope + LAST_SYNCED_TIME_KEY);
     return synced;
   } catch (error) {
     const message = getErrorMessage(error);
     addLog(`[Storage] Failed to retrieve sync time: ${message}`, 'ERROR');
-    return null;
+    return undefined;
   }
 };
 

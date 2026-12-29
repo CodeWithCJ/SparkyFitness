@@ -97,6 +97,7 @@ const runner = (overrides: Partial<BackfillRunner> = {}): BackfillRunner => ({
   lastOutcome: null,
   lastError: undefined,
   frozenSelectionDiffers: false,
+  preferencesUnavailable: false,
   noResumableMetrics: false,
   enabledMetricCount: null,
   estimatedMsRemaining: null,
@@ -412,7 +413,7 @@ describe('ImportHistoryScreen', () => {
     expect(state.startOver).toHaveBeenCalledTimes(1);
   });
 
-  test.each(['interrupted', 'done'] as const)(
+  test.each(['idle', 'interrupted', 'done'] as const)(
     'shows failed verification on the %s screen',
     async (status) => {
       mockUseBackfillRunner.mockReturnValue(
@@ -424,6 +425,19 @@ describe('ImportHistoryScreen', () => {
       );
     }
   );
+
+  test('offers a settings retry instead of treating a failed read as an opt-out', async () => {
+    const state = runner({
+      status: 'interrupted',
+      checkpoint: checkpoint(),
+      preferencesUnavailable: true,
+    });
+    mockUseBackfillRunner.mockReturnValue(state);
+    const view = renderScreen();
+    fireEvent.press(await view.findByText('Retry'));
+    expect(state.start).toHaveBeenCalled();
+    expect(state.startOver).not.toHaveBeenCalled();
+  });
 
   test('interrupted: buttons re-enable when the abandoned run releases the claim', async () => {
     // Backing out mid-run leaves the old run holding the claim until its window

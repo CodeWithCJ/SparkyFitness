@@ -52,12 +52,14 @@ jest.mock('../../src/HealthMetrics', () => ({
     {
       id: 'steps',
       recordType: 'Steps',
+      stateKey: 'isStepsSyncEnabled',
       preferenceKey: 'syncStepsEnabled',
       label: 'Steps',
     },
     {
       id: 'weight',
       recordType: 'Weight',
+      stateKey: 'isWeightSyncEnabled',
       preferenceKey: 'syncWeightEnabled',
       label: 'Weight',
     },
@@ -170,6 +172,27 @@ describe('useBackfillRunner', () => {
     expect(result.current.frozenSelectionDiffers).toBe(false);
   });
 
+  test('preserves the checkpoint on a preference failure and retries without starting a run', async () => {
+    mockLoadCheckpoint.mockResolvedValue(checkpoint());
+    mockLoadHealthPreference.mockRejectedValueOnce(
+      new Error('storage unavailable')
+    );
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() =>
+      expect(result.current.preferencesUnavailable).toBe(true)
+    );
+    expect(mockLoadHealthPreference).toHaveBeenCalledWith(
+      'syncStepsEnabled',
+      'permission'
+    );
+    expect(result.current.noResumableMetrics).toBe(false);
+    expect(result.current.checkpoint).toEqual(checkpoint());
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.enabledMetricCount).toBe(1));
+    expect(result.current.preferencesUnavailable).toBe(false);
+    expect(mockRunBackfill).not.toHaveBeenCalled();
+  });
+
   test('start runs the backfill and settles on the checkpoint-derived state', async () => {
     const { result } = renderHook(() => useBackfillRunner());
     await waitFor(() => expect(result.current.status).toBe('idle'));
@@ -189,6 +212,9 @@ describe('useBackfillRunner', () => {
     const { result } = renderHook(() => useBackfillRunner());
     await waitFor(() => expect(result.current.status).toBe('idle'));
 
+    // The account service becomes unreachable as the run pauses.
+    // The local checkpoint is still available under the original owner.
+    mockGetActiveServerConfig.mockResolvedValue(null);
     mockRunBackfill.mockResolvedValue({
       outcome: 'quota',
       error: 'quota exceeded',

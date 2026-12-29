@@ -101,13 +101,14 @@ export function cancelHealthImports(): void {
   consentGeneration++;
 }
 
-export async function healthImportAccount(): Promise<HealthImport | null> {
+export async function healthImportAccount() {
   const generation = consentGeneration;
   const owner = await verifyAccount();
   if (!owner || generation !== consentGeneration) return null;
   const current = () => generation === consentGeneration && owner.current();
   return {
     ...owner,
+    accountCurrent: owner.current,
     current,
     check: () => {
       if (!current()) throw new Error('Health sync account or consent changed');

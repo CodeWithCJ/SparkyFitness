@@ -28,6 +28,7 @@ import {
   setupBackgroundDeliveryForEnabledMetrics,
   subscribeToEnabledMetricChanges,
   cleanupAllSubscriptions,
+  refreshSubscriptions,
   startObservers,
   stopObservers,
 } from '../../../src/services/healthkit/backgroundDelivery';
@@ -338,4 +339,100 @@ it('recovers from offline startup and replaces both observers and delivery after
   } finally {
     stopObservers();
   }
+});
+
+it('retries incomplete setup when the same profile is verified again', async () => {
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const profile = jest.mocked(apiFetch);
+  profile.mockResolvedValueOnce({ id: 'A' });
+  const owner = await writebackAccount();
+  const key = owner!.importKey('syncStepsEnabled');
+  jest.clearAllMocks();
+  mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
+  mockLoadHealthPreference.mockRejectedValue(new Error('storage unavailable'));
+  try {
+    startObservers(jest.fn(), owner!);
+    await flush();
+    expect(mockSubscribeToChanges).not.toHaveBeenCalled();
+    expect(mockEnableBgDelivery).not.toHaveBeenCalled();
+    expect(mockLoadHealthPreference).toHaveBeenCalledWith(key, 'permission');
+    mockLoadHealthPreference.mockImplementation(
+      async (name: string) => name === key
+    );
+    profile.mockResolvedValueOnce({ id: 'A' });
+    await writebackAccount();
+    await flush();
+    expect(mockSubscribeToChanges).toHaveBeenCalledTimes(1);
+    expect(mockEnableBgDelivery).toHaveBeenCalledTimes(1);
+  } finally {
+    stopObservers();
+    await flush();
+  }
+});
+
+it('uses the verified profile for offline toggles, shared identifiers and bulk reconciliation', async () => {
+  const profile = jest.mocked(apiFetch);
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const owner = {
+    current: () => true,
+    check: () => {},
+    key: (k: string) => k,
+    importKey: (k: string) => 'wb:verified:' + k,
+  };
+  const shared = 'HKQuantityTypeIdentifierBasalEnergyBurned';
+  const enabled = new Set([
+    'wb:verified:syncTotalCaloriesEnabled',
+    'wb:verified:syncStepsEnabled',
+  ]);
+  mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
+  mockLoadHealthPreference.mockImplementation(async (key: string) =>
+    enabled.has(key)
+  );
+  jest.clearAllMocks();
+  try {
+    startObservers(jest.fn(), owner);
+    await flush();
+    expect(profile).not.toHaveBeenCalled();
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      'HKQuantityTypeIdentifierStepCount',
+      expect.anything()
+    );
+    jest.clearAllMocks();
+    refreshSubscriptions(owner, {
+      recordType: 'BasalMetabolicRate',
+      enabled: false,
+    });
+    await flush();
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      shared,
+      expect.anything()
+    );
+    expect(mockDisableBgDelivery).not.toHaveBeenCalledWith(shared);
+    expect(mockSubscribeToChanges).toHaveBeenCalledWith(
+      'HKQuantityTypeIdentifierStepCount',
+      expect.any(Function)
+    );
+    jest.clearAllMocks();
+    enabled.delete('wb:verified:syncTotalCaloriesEnabled');
+    refreshSubscriptions(owner);
+    await flush();
+    expect(mockEnableBgDelivery).toHaveBeenCalledWith(
+      'HKQuantityTypeIdentifierStepCount',
+      expect.anything()
+    );
+    expect(mockEnableBgDelivery).not.toHaveBeenCalledWith(
+      shared,
+      expect.anything()
+    );
+    expect(profile).not.toHaveBeenCalled();
+  } finally {
+    stopObservers();
+    await flush();
+  }
+  jest.clearAllMocks();
+  refreshSubscriptions(owner, { recordType: 'Steps', enabled: true });
+  refreshSubscriptions(owner);
+  await flush();
+  expect(mockEnableBgDelivery).not.toHaveBeenCalled();
+  expect(mockSubscribeToChanges).not.toHaveBeenCalled();
 });

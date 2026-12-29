@@ -151,10 +151,16 @@ export const setupBackgroundDeliveryForEnabledMetrics =
 export const subscribeToEnabledMetricChanges =
   (_onDataAvailable: () => void): (() => void) =>
   () => {};
-export const refreshSubscriptions = (): void => {};
+export const refreshSubscriptions = (
+  _owner: WritebackAccount,
+  _change?: { recordType: string; enabled: boolean }
+): void => {};
 export const cleanupAllSubscriptions = (): void => {};
 export const disableAllBackgroundDelivery = async (): Promise<boolean> => true;
-export const startObservers = (_onDataAvailable: () => void): void => {};
+export const startObservers = (
+  _onDataAvailable: () => void,
+  _owner?: WritebackAccount
+): void => {};
 export const stopObservers = (): void => {};
 
 export const syncHealthData = (

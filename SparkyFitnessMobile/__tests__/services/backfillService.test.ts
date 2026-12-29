@@ -17,6 +17,7 @@ import {
 } from '../../src/services/backfillCheckpoint';
 import { refreshHealthSyncCache } from '../../src/hooks/refreshHealthSyncCache';
 
+let mockImportCurrent = true;
 jest.mock('../../src/services/shared/writebackAccount', () => {
   const resolve = async () => {
     const serverConfig =
@@ -26,7 +27,8 @@ jest.mock('../../src/services/shared/writebackAccount', () => {
         serverConfig,
         key: (name: string) => name || serverConfig.id,
         importKey: (name: string) => name || serverConfig.id,
-        current: () => true,
+        current: () => mockImportCurrent,
+        accountCurrent: () => true,
         check: () => {},
       }
     );
@@ -167,6 +169,7 @@ describe('runBackfill', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockImportCurrent = true;
     jest.useFakeTimers();
     jest.setSystemTime(NOW);
     await AsyncStorage.clear();
@@ -610,6 +613,27 @@ describe('runBackfill', () => {
     const saved = await loadBackfillCheckpoint('server-1');
     expect(saved?.cursor).toBe(AUG_3.toISOString());
   });
+
+  test.each(['collect', 'upload'])(
+    'revoking consent during %s pauses without advancing',
+    async (stage) => {
+      const revoke = async () => {
+        mockImportCurrent = false;
+        throw new Error('aborted');
+      };
+      if (stage === 'collect')
+        engine.collectHealthData.mockImplementationOnce(revoke);
+      else api.syncHealthData.mockImplementationOnce(revoke);
+      const result = await runBackfill(runOpts());
+      expect(result.outcome).toBe('consent-changed');
+      expect((await loadBackfillCheckpoint('server-1'))?.cursor).toBe(
+        AUG_3.toISOString()
+      );
+      expect(api.syncHealthData).toHaveBeenCalledTimes(
+        stage === 'collect' ? 0 : 1
+      );
+    }
+  );
 
   test('a server switch at a window boundary stops without advancing further', async () => {
     storage.getActiveServerConfig

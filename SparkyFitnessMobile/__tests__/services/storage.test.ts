@@ -685,14 +685,14 @@ describe('storage', () => {
       expect(result).toBeNull();
     });
 
-    test("returns null on storage error (doesn't throw)", async () => {
+    test("returns undefined on storage error (doesn't throw)", async () => {
       jest
         .spyOn(AsyncStorage, 'getItem')
         .mockRejectedValueOnce(new Error('Storage error'));
 
       const result = await loadLastSyncedTime('wb:one:');
 
-      expect(result).toBeNull();
+      expect(result).toBeUndefined();
     });
   });
 

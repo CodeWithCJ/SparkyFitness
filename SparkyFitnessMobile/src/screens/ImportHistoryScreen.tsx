@@ -74,6 +74,11 @@ const pausedReasonCopy = (
         defaultValue:
           'The app went to the background during the import. Keep it open and unlocked, then resume.',
       });
+    case 'consent-changed':
+      return t('importHistory.paused.consentChanged', {
+        defaultValue:
+          'Import paused because your sync settings changed. Review your choices before resuming.',
+      });
     case 'server-changed':
       return t('importHistory.paused.serverChanged', {
         defaultValue:
@@ -118,8 +123,14 @@ const idleNoticeCopy = (
           'No metrics are enabled. Turn on the metrics you want under Health Sync first.',
       });
     case 'no-server':
-      return t('importHistory.idle.noServer', {
-        defaultValue: 'No active server is configured.',
+      return t('importHistory.idle.verifyAccount', {
+        defaultValue:
+          'Couldn’t verify the active account. Check your connection and try again.',
+      });
+    case 'consent-changed':
+      return t('importHistory.idle.consentChanged', {
+        defaultValue:
+          'Sync settings changed. Review your choices and start the import again.',
       });
     case 'server-changed':
       return t('importHistory.idle.serverChanged', {
@@ -302,6 +313,7 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
     lastOutcome,
     lastError,
     frozenSelectionDiffers,
+    preferencesUnavailable,
     noResumableMetrics,
     enabledMetricCount,
     estimatedMsRemaining,
@@ -389,6 +401,16 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           </View>
         )}
 
+        {preferencesUnavailable &&
+          status !== 'loading' &&
+          status !== 'done' && (
+            <Text accessibilityRole="alert" className="text-text-warning">
+              {t('syncHealth.readSettings', {
+                defaultValue:
+                  'Couldn’t load your sync settings. Please try again.',
+              })}
+            </Text>
+          )}
         {status === 'idle' && (
           <View>
             <Text className="text-text-primary text-xl py-4 font-semibold">
@@ -446,9 +468,11 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
               disabled={startDisabled}
             >
               <Text className="text-white text-lg font-semibold">
-                {t('importHistory.actions.start', {
-                  defaultValue: 'Start Import',
-                })}
+                {preferencesUnavailable
+                  ? t('common.retry', { defaultValue: 'Retry' })
+                  : t('importHistory.actions.start', {
+                      defaultValue: 'Start Import',
+                    })}
               </Text>
             </Button>
             {syncClaimed && (
@@ -609,9 +633,11 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
               <View className="flex-row items-center gap-2">
                 <Icon name="play" size={18} color="#fff" />
                 <Text className="text-white text-lg font-semibold">
-                  {t('importHistory.actions.resume', {
-                    defaultValue: 'Resume',
-                  })}
+                  {preferencesUnavailable
+                    ? t('common.retry', { defaultValue: 'Retry' })
+                    : t('importHistory.actions.resume', {
+                        defaultValue: 'Resume',
+                      })}
                 </Text>
               </View>
             </Button>

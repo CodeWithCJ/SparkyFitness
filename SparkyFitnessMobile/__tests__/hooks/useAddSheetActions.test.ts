@@ -349,3 +349,45 @@ it('stops Quick Add sync after one failed profile lookup', async () => {
     alert.mockRestore();
   }
 });
+
+it.each(['read failure', 'account change'])(
+  'stops Quick Add on %s and explains why',
+  async (reason) => {
+    jest.clearAllMocks();
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      jest.mocked(initHealthConnect).mockResolvedValueOnce(true);
+      let current = true;
+      jest.mocked(writebackAccount).mockResolvedValueOnce({
+        key: (k) => k,
+        importKey: (k) => 'wb:profile:' + k,
+        current: () => current,
+        check: () => {},
+      });
+      jest
+        .mocked(loadHealthPreference)
+        .mockResolvedValueOnce(true)
+        .mockImplementationOnce(async () => {
+          if (reason === 'read failure') throw new Error('storage unavailable');
+          current = false;
+          return false;
+        });
+      await renderActions().handleSyncHealthData();
+      expect(loadHealthPreference).toHaveBeenCalledWith(
+        expect.stringMatching(/^wb:profile:/),
+        'permission'
+      );
+      expect(syncMutationStub.mutate).not.toHaveBeenCalled();
+      expect(alert).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringContaining(
+          reason === 'read failure'
+            ? 'load your sync settings'
+            : 'sync settings changed'
+        )
+      );
+    } finally {
+      alert.mockRestore();
+    }
+  }
+);

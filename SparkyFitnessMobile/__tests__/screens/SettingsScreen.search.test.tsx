@@ -1,5 +1,7 @@
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { loadLastSyncedTime } from '../../src/services/storage';
+import { notifyAccountChanged } from '../../src/offline/events';
+import { fireEvent, render, act } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { initializeI18n } from '../../src/localization/i18n';
 import SettingsScreen from '../../src/screens/SettingsScreen';
@@ -104,6 +106,16 @@ describe('SettingsScreen search', () => {
     await initializeI18n('en');
   });
 
+  it('only reports Never synced after a successful lookup with no timestamp', async () => {
+    jest.mocked(loadLastSyncedTime).mockResolvedValueOnce(undefined);
+    const view = renderScreen();
+    await act(async () => {});
+    expect(view.queryByText('Never synced')).toBeNull();
+    await act(async () => {
+      notifyAccountChanged();
+    });
+    expect(view.getByText('Never synced')).toBeTruthy();
+  });
   it('opens the screen holding a setting and asks it to show that setting', () => {
     const view = renderScreen();
     search(view, 'keep screen awake');

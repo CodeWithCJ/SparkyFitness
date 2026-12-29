@@ -135,7 +135,11 @@ export const collectSyncStatus = async (
       loadBackgroundSyncEnabled(),
       loadTimeRange(),
     ]);
-  return { lastSyncedTime, backgroundSyncEnabled, configuredTimeRange };
+  return {
+    lastSyncedTime: lastSyncedTime ?? null,
+    backgroundSyncEnabled,
+    configuredTimeRange,
+  };
 };
 
 export const collectLogInfo = async (): Promise<DiagnosticLogInfo> => {

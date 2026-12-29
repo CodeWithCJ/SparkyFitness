@@ -1,7 +1,7 @@
 import { subscribeAccountChanged } from '../offline/events';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HEALTH_METRICS } from '../HealthMetrics';
-import { loadHealthPreference } from '../services/healthConnectService';
+import { loadImportMetricStates } from '../services/shared/importMetricStates';
 import {
   writebackAccount,
   type WritebackAccount,
@@ -34,17 +34,12 @@ const statusFromCheckpoint = (
 const loadEnabledRecordTypes = async (
   owner: WritebackAccount
 ): Promise<Set<string>> => {
-  const enabled = new Set<string>();
-  for (const metric of HEALTH_METRICS) {
-    if (
-      (await loadHealthPreference<boolean>(
-        owner.importKey(metric.preferenceKey)
-      )) === true
-    ) {
-      enabled.add(metric.recordType);
-    }
-  }
-  return enabled;
+  const states = await loadImportMetricStates(owner);
+  return new Set(
+    HEALTH_METRICS.filter((metric) => states[metric.stateKey]).map(
+      (metric) => metric.recordType
+    )
+  );
 };
 
 const recordTypeSetsDiffer = (
@@ -62,6 +57,7 @@ export interface BackfillRunner {
   lastError?: string;
   /** The in-progress checkpoint's frozen metric set no longer matches current toggles. */
   frozenSelectionDiffers: boolean;
+  preferencesUnavailable: boolean;
   noResumableMetrics: boolean;
   /** Metrics currently enabled for sync, deduped by record type to match what a
    *  fresh import would cover; null until loaded. */
@@ -97,21 +93,27 @@ export const useBackfillRunner = (): BackfillRunner => {
   // whose progress was displayed when the action was offered.
   const [owner, setOwner] = useState<WritebackAccount | null>(null);
   const generation = useRef(0);
-  const refreshFromCheckpoint = useCallback(async (token: number) => {
-    const account = await writebackAccount();
-    const loaded = account
-      ? await loadBackfillCheckpoint(account.importKey(''))
-      : null;
-    const current = account
-      ? await loadEnabledRecordTypes(account)
-      : new Set<string>();
-    if (generation.current !== token || (account && !account.current())) return;
-    setOwner(account);
-    setStatus(statusFromCheckpoint(loaded));
-    if (!account) setLastOutcome('no-server');
-    setCheckpoint(loaded);
-    setEnabled(current);
-  }, []);
+  const refreshFromCheckpoint = useCallback(
+    async (token: number, runOwner?: WritebackAccount) => {
+      // A completed run already verified this destination. Its checkpoint is
+      // local and remains readable offline. Every mutation still re-verifies.
+      const account = runOwner ?? (await writebackAccount());
+      const loaded = account
+        ? await loadBackfillCheckpoint(account.importKey(''))
+        : null;
+      const current = account
+        ? await loadEnabledRecordTypes(account).catch(() => null)
+        : null;
+      if (generation.current !== token || (account && !account.current()))
+        return;
+      setOwner(account);
+      setStatus(statusFromCheckpoint(loaded));
+      if (!account) setLastOutcome('no-server');
+      setCheckpoint(loaded);
+      setEnabled(current);
+    },
+    []
+  );
 
   useEffect(() => {
     const invalidate = () => ++generation.current;
@@ -139,7 +141,7 @@ export const useBackfillRunner = (): BackfillRunner => {
 
   const start = useCallback(() => {
     if (runningRef.current) return;
-    if (!owner) {
+    if (!owner || !enabled) {
       setStatus('loading');
       setLastOutcome(null);
       void refreshFromCheckpoint(++generation.current);
@@ -189,10 +191,10 @@ export const useBackfillRunner = (): BackfillRunner => {
       if (generation.current !== token) return;
       setLastOutcome(result.outcome);
       setLastError(result.error);
-      await refreshFromCheckpoint(token);
+      await refreshFromCheckpoint(token, owner);
       if (generation.current === token) runningRef.current = false;
     })();
-  }, [refreshFromCheckpoint, owner]);
+  }, [refreshFromCheckpoint, owner, enabled]);
 
   const cancel = useCallback(() => {
     cancelRef.current = true;
@@ -238,6 +240,7 @@ export const useBackfillRunner = (): BackfillRunner => {
       enabled &&
       recordTypeSetsDiffer(new Set(frozen), enabled)
     ),
+    preferencesUnavailable: !!owner && enabled === null,
     noResumableMetrics: !!(
       frozen &&
       enabled &&

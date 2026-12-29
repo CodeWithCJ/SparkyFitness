@@ -70,6 +70,7 @@ export type BackfillOutcome =
   | 'quota'
   | 'device-locked'
   | 'app-inactive'
+  | 'consent-changed'
   | 'server-changed'
   | 'window-failed'
   | 'upload-failed'
@@ -168,6 +169,10 @@ export const runBackfill = async (
   });
 
   let recordsUploaded = 0;
+  const interrupted = (): BackfillResult => ({
+    outcome: owner.accountCurrent() ? 'consent-changed' : 'server-changed',
+    recordsUploaded,
+  });
 
   try {
     const historyAccessGranted = await ensureHistoryReadPermission();
@@ -236,7 +241,7 @@ export const runBackfill = async (
       )
         enabled.push(metric);
     }
-    if (!owner.current()) return { outcome: 'server-changed', recordsUploaded };
+    if (!owner.current()) return interrupted();
     const metrics = dedupeByRecordType(enabled);
     if (metrics.length === 0) {
       return { outcome: 'no-metrics', recordsUploaded: 0 };
@@ -283,12 +288,10 @@ export const runBackfill = async (
         if (opts.shouldCancel()) {
           return { outcome: 'cancelled', recordsUploaded: 0 };
         }
-        if (!owner.current())
-          return { outcome: 'server-changed', recordsUploaded };
+        if (!owner.current()) return interrupted();
         let result = await probe(metric);
         if (result.error && !isQuotaExceededError(result.error)) {
-          if (!owner.current())
-            return { outcome: 'server-changed', recordsUploaded };
+          if (!owner.current()) return interrupted();
           result = await probe(metric);
         }
         if (result.error) {
@@ -359,7 +362,7 @@ export const runBackfill = async (
       await saveBackfillCheckpoint(configId, checkpoint);
     }
 
-    if (!owner.current()) return { outcome: 'server-changed', recordsUploaded };
+    if (!owner.current()) return interrupted();
     const cp = checkpoint;
     const floor = new Date(cp.floor);
 
@@ -395,12 +398,10 @@ export const runBackfill = async (
       if (opts.shouldCancel()) {
         return { outcome: 'cancelled', recordsUploaded };
       }
-      if (
-        (await getActiveServerConfig())?.id !== owner.serverConfig.id ||
-        !owner.current()
-      ) {
+      if ((await getActiveServerConfig())?.id !== owner.serverConfig.id) {
         return { outcome: 'server-changed', recordsUploaded };
       }
+      if (!owner.current()) return interrupted();
 
       const windowMetrics = metrics.filter((metric) => {
         const earliest = cp.earliestByRecordType[metric.recordType];
@@ -447,6 +448,7 @@ export const runBackfill = async (
       };
 
       let outcomes = await collectWindow();
+      if (!owner.current()) return interrupted();
       let issue = classifyOutcomes(outcomes);
       const timedOut = (list: MetricSyncOutcome[]): boolean =>
         list.some((outcome) => outcome.timedOut === true);
@@ -481,6 +483,7 @@ export const runBackfill = async (
         issue = classifyOutcomes(outcomes);
       }
 
+      if (!owner.current()) return interrupted();
       if (issue?.kind === 'quota') {
         return { outcome: 'quota', error: issue.error, recordsUploaded };
       }
@@ -518,12 +521,10 @@ export const runBackfill = async (
         // window must upload alone — never batched with a non-contiguous one. Recheck
         // the pinned server right before the upload (a switch mid-window would
         // otherwise land this window's data on the wrong server).
-        if (
-          (await getActiveServerConfig())?.id !== owner.serverConfig.id ||
-          !owner.current()
-        ) {
+        if ((await getActiveServerConfig())?.id !== owner.serverConfig.id) {
           return { outcome: 'server-changed', recordsUploaded };
         }
+        if (!owner.current()) return interrupted();
         let uploadSummary: HealthDataSyncSummary | undefined;
         try {
           uploadSummary = await syncHealthData(payload, owner);
@@ -533,6 +534,7 @@ export const runBackfill = async (
             await markEnrichedSessions(telemetry.drainCollected());
           }
         } catch (error) {
+          if (!owner.current()) return interrupted();
           return {
             outcome: 'upload-failed',
             error: getErrorMessage(error),
@@ -552,8 +554,7 @@ export const runBackfill = async (
 
       // Per-record server rejections (recordErrors) never hold the checkpoint;
       // only read errors and thrown uploads do, and both returned above.
-      if (!owner.current())
-        return { outcome: 'server-changed', recordsUploaded };
+      if (!owner.current()) return interrupted();
       await advance(window.start, null);
     }
 
@@ -568,6 +569,7 @@ export const runBackfill = async (
     );
     return { outcome: 'completed', recordsUploaded };
   } catch (error) {
+    if (!owner.current()) return interrupted();
     const message = getErrorMessage(error);
     addLog(
       `[Backfill] History import failed unexpectedly: ${message}`,

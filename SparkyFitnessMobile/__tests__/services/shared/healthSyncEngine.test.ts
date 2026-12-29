@@ -1370,7 +1370,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Active account changed');
+    expect(result.errorCode).toBe('sync-cancelled');
     expect(cancelWaterDeletionRun).toHaveBeenCalledWith(99);
     expect(commitRun).not.toHaveBeenCalled();
     expect(api.syncHealthData).not.toHaveBeenCalled();
@@ -1397,7 +1397,7 @@ describe('telemetry reuse cache commits only on a fully accepted upload', () => 
     );
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('Active account changed while queued');
+    expect(result.errorCode).toBe('sync-cancelled');
     expect(beginRun).not.toHaveBeenCalled();
 
     // Reset mock

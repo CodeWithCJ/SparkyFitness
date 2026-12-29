@@ -52,11 +52,6 @@ import {
   requestGrantedHealthPermissions,
   refreshEnabledMetricPermissions,
   loadAllEnabledPermissions,
-  enableBackgroundDeliveryForMetric,
-  disableBackgroundDeliveryForMetric,
-  setupBackgroundDeliveryForEnabledMetrics,
-  disableAllBackgroundDelivery,
-  cleanupAllSubscriptions,
   refreshSubscriptions,
   startObservers,
   stopObservers,
@@ -281,6 +276,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
   const syncMutation = useSyncHealthData({
     onSuccess: (newLastSyncedTime) => {
       setLastSyncedTime(newLastSyncedTime);
+      setLastSyncedTimeLoaded(true);
     },
   });
 
@@ -385,8 +381,8 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       : null;
     if (request !== initialization.current || (account && !account.current()))
       return;
-    setLastSyncedTime(loadedSyncTime);
-    setLastSyncedTimeLoaded(true);
+    setLastSyncedTime(loadedSyncTime ?? null);
+    setLastSyncedTimeLoaded(account !== null && loadedSyncTime !== undefined);
   }, [t]);
 
   useFocusEffect(
@@ -398,7 +394,9 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         setOwner(undefined);
         setHealthMetricStates({});
         setHealthData({});
+        setHealthDataRefreshKey((key) => key + 1);
         setLastSyncedTime(null);
+        setLastSyncedTimeLoaded(false);
         setWritebackStates({});
         void initialize();
       });
@@ -500,7 +498,7 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
             .finally(() => {
               release();
             });
-        });
+        }, owner ?? undefined);
       }
     } else {
       await stopBackgroundSync();
@@ -582,11 +580,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (!owner.current()) return;
     readEdits.current++;
     setHealthMetricStates((prev) => ({ ...prev, [metric.stateKey]: newValue }));
-    const delivery = newValue
-      ? enableBackgroundDeliveryForMetric
-      : disableBackgroundDeliveryForMetric;
-    delivery(metric.recordType).catch(() => {});
-    refreshSubscriptions();
+    refreshSubscriptions(owner, {
+      recordType: metric.recordType,
+      enabled: newValue,
+    });
     setHealthDataRefreshKey((k) => k + 1);
   };
 
@@ -915,8 +912,6 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         `[SyncScreen] Disabling all ${HEALTH_METRICS.length} metrics`,
         'DEBUG'
       );
-      disableAllBackgroundDelivery().catch(() => {});
-      cleanupAllSubscriptions();
     }
 
     const saved = await Promise.allSettled(
@@ -928,19 +923,14 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
       )
     );
     if (!owner.current()) return;
+    refreshSubscriptions(owner);
+    setHealthDataRefreshKey((k) => k + 1);
     if (saved.some((item) => item.status === 'rejected')) {
       handleImportSaveError();
       return;
     }
     readEdits.current++;
     setHealthMetricStates(newHealthMetricStates);
-
-    if (newValue) {
-      setupBackgroundDeliveryForEnabledMetrics().catch(() => {});
-    }
-
-    refreshSubscriptions();
-    setHealthDataRefreshKey((k) => k + 1);
   };
 
   const handleShareHealthReport = async (): Promise<void> => {

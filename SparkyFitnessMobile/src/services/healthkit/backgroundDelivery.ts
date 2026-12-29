@@ -99,10 +99,11 @@ async function isMetricEnabled(
   if (forceEnabledRecordTypes.has(metric.recordType)) {
     return true;
   }
-  return Boolean(
-    await loadHealthPreference<boolean>(
-      owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey
-    )
+  return (
+    (await loadHealthPreference<boolean>(
+      owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey,
+      'permission'
+    )) === true
   );
 }
 
@@ -119,6 +120,8 @@ let rebuildGeneration = 0;
 // startObservers/stopObservers so in-flight enableBackgroundDelivery
 // calls are discarded after teardown.
 let deliveryGeneration = 0;
+// Retry incomplete local setup on the next successful profile verification.
+let retryRegistration = false;
 
 /**
  * Resolve a metric recordType to the set of real HK identifiers it maps to.
@@ -152,7 +155,8 @@ function resolveHKIdentifiers(recordType: string): string[] {
 }
 
 export async function enableBackgroundDeliveryForMetric(
-  recordType: string
+  recordType: string,
+  owner?: WritebackAccount
 ): Promise<void> {
   const frequency = getBackgroundDeliveryFrequency(recordType);
   if (toUpdateFrequency(frequency) === null) {
@@ -163,10 +167,12 @@ export async function enableBackgroundDeliveryForMetric(
   }
 
   const desiredFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
     forceEnabledRecordTypes: [recordType],
   });
   const identifiers = resolveHKIdentifiers(recordType);
   for (const id of identifiers) {
+    if (owner && !owner.current()) return;
     const desiredFrequency = desiredFrequencies.get(id);
     if (desiredFrequency === undefined) {
       continue;
@@ -188,14 +194,17 @@ export async function enableBackgroundDeliveryForMetric(
 }
 
 export async function disableBackgroundDeliveryForMetric(
-  recordType: string
+  recordType: string,
+  owner?: WritebackAccount
 ): Promise<void> {
   const identifiers = resolveHKIdentifiers(recordType);
   const desiredFrequencies = await getEnabledIdentifierFrequencies({
+    owner,
     forceDisabledRecordTypes: [recordType],
   });
 
   for (const id of identifiers) {
+    if (owner && !owner.current()) return;
     const desiredFrequency = desiredFrequencies.get(id);
     if (desiredFrequency !== undefined) {
       addLog(
@@ -290,9 +299,10 @@ function rebuildSubscriptions(owner?: WritebackAccount): void {
   for (const metric of HEALTH_METRICS) {
     enabledChecks.push(
       loadHealthPreference<boolean>(
-        owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey
+        owner?.importKey(metric.preferenceKey) ?? metric.preferenceKey,
+        'permission'
       ).then((enabled) => {
-        if (!enabled) return;
+        if (enabled !== true) return;
         for (const id of resolveHKIdentifiers(metric.recordType)) {
           identifiersToSubscribe.add(id);
         }
@@ -342,6 +352,7 @@ function rebuildSubscriptions(owner?: WritebackAccount): void {
       }
     })
     .catch((error) => {
+      if (generation === rebuildGeneration) retryRegistration = true;
       const message = getErrorMessage(error);
       addLog(
         `[BackgroundDelivery] Failed to set up subscriptions: ${message}`,
@@ -372,14 +383,37 @@ export function subscribeToEnabledMetricChanges(
 }
 
 /**
- * Rebuild observer subscriptions from current metric preferences.
- * Call this after toggling metrics in Settings so that newly enabled
- * metrics start firing observers, and disabled ones stop.
- * No-op if subscribeToEnabledMetricChanges has not been called yet.
+ * Use the screen's verified profile even when the network has gone away.
+ * Serialize native updates with account resets. A bulk save can partially
+ * succeed in either direction, so rebuild from the persisted settings.
  */
-export function refreshSubscriptions(): void {
-  if (!storedCallback) return;
-  rebuildSubscriptions();
+export function refreshSubscriptions(
+  owner: WritebackAccount,
+  change?: { recordType: string; enabled: boolean }
+): void {
+  if (!storedCallback || !owner.current()) return;
+  rebuildSubscriptions(owner);
+  const generation = deliveryGeneration;
+  deliveryUpdates = deliveryUpdates
+    .then(async () => {
+      if (generation !== deliveryGeneration || !owner.current()) return;
+      if (change) {
+        const update = change.enabled
+          ? enableBackgroundDeliveryForMetric
+          : disableBackgroundDeliveryForMetric;
+        await update(change.recordType, owner);
+      } else {
+        await disableAllBackgroundDelivery();
+        await setupBackgroundDeliveryForEnabledMetrics(generation, owner);
+      }
+    })
+    .catch((error) => {
+      if (generation === deliveryGeneration) retryRegistration = true;
+      addLog(
+        `[BackgroundDelivery] Could not refresh delivery: ${getErrorMessage(error)}`,
+        'ERROR'
+      );
+    });
 }
 
 let stopWatching: (() => void) | undefined;
@@ -404,23 +438,30 @@ function resetObservers() {
     });
 }
 
-export function startObservers(onDataAvailable: () => void): void {
+export function startObservers(
+  onDataAvailable: () => void,
+  verified?: WritebackAccount
+): void {
   stopWatching?.();
   storedCallback = onDataAvailable;
   let active: WritebackAccount | undefined;
   const register = (owner: WritebackAccount) => {
     if (
       !owner.current() ||
-      (active?.current() && owner.importKey('') === active.importKey(''))
+      (!retryRegistration &&
+        active?.current() &&
+        owner.importKey('') === active.importKey(''))
     )
       return;
     if (active) resetObservers();
     active = owner;
+    retryRegistration = false;
     const generation = deliveryGeneration;
     rebuildSubscriptions(owner);
     deliveryUpdates = deliveryUpdates
       .then(() => setupBackgroundDeliveryForEnabledMetrics(generation, owner))
       .catch((error) => {
+        if (generation === deliveryGeneration) retryRegistration = true;
         addLog(
           `[BackgroundDelivery] Failed to setup background delivery: ${getErrorMessage(error)}`,
           'ERROR'
@@ -439,7 +480,10 @@ export function startObservers(onDataAvailable: () => void): void {
     unsubscribe();
     stopVerified();
   };
-  reload();
+  if (verified?.current()) {
+    resetObservers();
+    register(verified);
+  } else reload();
 }
 
 export function stopObservers(): void {

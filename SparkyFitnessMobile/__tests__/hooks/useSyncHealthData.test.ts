@@ -16,7 +16,9 @@ jest.mock('../../src/services/healthConnectService', () => ({
   syncHealthData: jest.fn(),
 }));
 
+let mockConfigGeneration = 0;
 jest.mock('../../src/services/storage', () => ({
+  serverConfigGeneration: () => mockConfigGeneration,
   saveLastSyncedTime: jest.fn(),
 }));
 
@@ -206,6 +208,52 @@ describe('useSyncHealthData', () => {
       });
 
       expect(mockToastShow).not.toHaveBeenCalled();
+    });
+
+    test('keeps the original scoped write private after an account switch', async () => {
+      const onSuccess = jest.fn();
+      mockHealthConnectSyncData.mockResolvedValueOnce({
+        success: true,
+        importScope: 'wb:old:',
+        syncErrors: [],
+      });
+      mockSaveLastSyncedTime.mockImplementationOnce(async () => {
+        mockConfigGeneration++;
+        return '2024-01-15T10:00:00Z';
+      });
+      const { result } = renderHook(() => useSyncHealthData({ onSuccess }), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      await act(async () => {
+        await result.current.mutateAsync(testParams);
+      });
+      expect(mockSaveLastSyncedTime).toHaveBeenCalledWith('wb:old:');
+      expect(onSuccess).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['verification-failed', 'verify the active account'],
+      ['sync-cancelled', 'sync settings changed'],
+    ] as const)('explains %s in the UI', async (errorCode, phrase) => {
+      mockHealthConnectSyncData.mockResolvedValueOnce({
+        success: false,
+        errorCode,
+        syncErrors: [],
+      });
+      const { result } = renderHook(() => useSyncHealthData(), {
+        wrapper: createQueryWrapper(queryClient),
+      });
+      await act(async () => {
+        result.current.mutate(testParams);
+      });
+      await waitFor(() =>
+        expect(mockToastShow).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'error',
+            text2: expect.stringContaining(phrase),
+          })
+        )
+      );
     });
 
     test('calls onSuccess callback with last synced time', async () => {

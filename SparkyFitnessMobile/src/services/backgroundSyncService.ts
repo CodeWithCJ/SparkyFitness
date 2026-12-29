@@ -241,6 +241,14 @@ const runBackgroundSync = async (
   return runSerializedSync(async () => {
     if (!owner.current()) return;
     const lastSyncedTimeStr = await loadLastSyncedTime(owner.importKey(''));
+    // Only a confirmed first sync may fall back to the 24-hour window.
+    if (lastSyncedTimeStr === undefined) {
+      addLog(
+        '[Background Sync] Could not read the sync timestamp. Will retry next cycle.',
+        'WARNING'
+      );
+      return;
+    }
     addLog(
       `[Background Sync] Last synced: ${lastSyncedTimeStr ?? 'never (defaulting to 24h ago)'}`,
       'INFO'

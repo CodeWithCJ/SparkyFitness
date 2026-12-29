@@ -10,11 +10,9 @@ import { promptForActiveWorkoutConflict } from './useStartLiveWorkout';
 import { startGuidedCheckIn } from './useGuidedCheckIn';
 import { loadTimeRange } from '../services/storage';
 import type { TimeRange } from '../services/storage';
-import {
-  initHealthConnect,
-  loadHealthPreference,
-} from '../services/healthConnectService';
-import { HEALTH_METRICS } from '../HealthMetrics';
+import { initHealthConnect } from '../services/healthConnectService';
+import { loadImportMetricStates } from '../services/shared/importMetricStates';
+
 import { isSyncClaimed } from '../services/autoSyncCoordinator';
 import { loadActiveDraft, clearDraft } from '../services/workoutDraftService';
 import { navigationRef as rootNavigationRef } from '../components/ActiveWorkoutBar';
@@ -420,25 +418,41 @@ export function useAddSheetActions({
     const timeRange: TimeRange = loadedTimeRange ?? '3d';
 
     const owner = await writebackAccount();
-    if (!owner) {
+    const report = (message: string) =>
       Alert.alert(
         t('syncHealth.error', { defaultValue: 'Sync Error' }),
-        t('syncScreen.retrySyncAccount', {
+        message
+      );
+    if (!owner) {
+      report(
+        t('syncHealth.verifyAccount', {
           defaultValue:
-            'Unable to load sync settings for this account. Tap to retry.',
+            'Couldn’t verify the active account. Check your connection and try again.',
         })
       );
       return;
     }
-    const healthMetricStates: Record<string, boolean> = {};
-    for (const metric of HEALTH_METRICS) {
-      const enabled = await loadHealthPreference<boolean>(
-        owner.importKey(metric.preferenceKey)
+    let healthMetricStates: Record<string, boolean>;
+    try {
+      healthMetricStates = await loadImportMetricStates(owner);
+    } catch {
+      report(
+        t('syncHealth.readSettings', {
+          defaultValue: 'Couldn’t load your sync settings. Please try again.',
+        })
       );
-      healthMetricStates[metric.stateKey] = enabled === true;
+      return;
     }
-
-    if (owner.current()) syncMutation.mutate({ timeRange, healthMetricStates });
+    if (!owner.current()) {
+      report(
+        t('syncHealth.cancelled', {
+          defaultValue:
+            'Sync stopped because the account or sync settings changed. Start sync again.',
+        })
+      );
+      return;
+    }
+    syncMutation.mutate({ timeRange, healthMetricStates });
   }, [syncMutation, t]);
 
   const handleAddSheetDismissWithoutAction = useCallback(() => {

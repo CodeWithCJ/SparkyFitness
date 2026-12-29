@@ -22,6 +22,13 @@ import {
   recordAutoSyncTime,
 } from '../../src/services/autoSyncCoordinator';
 
+jest.mock('../../src/services/shared/writebackAccount', () => ({
+  writebackAccount: async () => ({
+    current: () => true,
+    importKey: (key: string) => 'profile:' + key,
+  }),
+}));
+
 jest.mock('../../src/services/storage', () => ({
   loadTimeRange: jest.fn(),
   getActiveServerConfig: jest.fn(),
@@ -157,6 +164,23 @@ async function flushAsync() {
 }
 
 describe('useAutoSyncOnOpen cold-start sync', () => {
+  it('releases the claim without starting a partial sync on a preference error', async () => {
+    mockHappyPathServices();
+    mockLoadHealthPreference.mockRejectedValueOnce(
+      new Error('storage unavailable')
+    );
+    const release = jest.fn();
+    mockTryClaimAutoSync.mockReturnValue(release);
+    const syncMutation = buildSyncMutation();
+    renderHook(() => useAutoSyncOnOpen({ initialRoute: 'Tabs', syncMutation }));
+    await waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(mockLoadHealthPreference).toHaveBeenCalledWith(
+      'profile:' + HEALTH_METRICS[0]!.preferenceKey,
+      'permission'
+    );
+    expect(syncMutation.mutate).not.toHaveBeenCalled();
+  });
+
   it('opens the window, claims, and mutates with loaded preferences when on Tabs', async () => {
     mockHappyPathServices();
     const release = jest.fn();

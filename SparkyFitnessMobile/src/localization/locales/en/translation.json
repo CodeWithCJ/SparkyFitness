@@ -3369,6 +3369,9 @@
     "daysToDue_other": "{{count}}d to due date"
   },
   "syncHealth": {
+    "verifyAccount": "Couldn’t verify the active account. Check your connection and try again.",
+    "cancelled": "Sync stopped because the account or sync settings changed. Start sync again.",
+    "readSettings": "Couldn’t load your sync settings. Please try again.",
     "unknownError": "Unknown sync error",
     "syncing": "Syncing health data…",
     "incomplete": "Sync incomplete",
@@ -4962,6 +4965,7 @@
       "quota": "{{source}}'s daily history limit was reached. Your progress has been saved. Resume tomorrow to continue where you left off.",
       "deviceLocked": "Your device locked during the import, so health data became unreadable. Unlock your device and resume.",
       "appInactive": "The app went to the background during the import. Keep it open and unlocked, then resume.",
+      "consentChanged": "Import paused because your sync settings changed. Review your choices before resuming.",
       "serverChanged": "The active server changed during the import. Switch back to that server to resume, or start over to import into this one.",
       "uploadFailed": "Uploading to your server failed{{details}}. Check your connection and resume to retry.",
       "windowFailed": "Reading health data failed{{details}}. Resume to retry from where it stopped.",
@@ -4972,7 +4976,8 @@
     "idle": {
       "noHistory": "No historical data was found in {{source}} for your enabled metrics.",
       "noMetrics": "No metrics are enabled. Turn on the metrics you want under Health Sync first.",
-      "noServer": "No active server is configured.",
+      "verifyAccount": "Couldn’t verify the active account. Check your connection and try again.",
+      "consentChanged": "Sync settings changed. Review your choices and start the import again.",
       "serverChanged": "The active server changed during the import, so it stopped. Start again to import into the current server.",
       "alreadyRunning": "Another sync is running right now. Wait a moment for it to finish, then start the import.",
       "title": "Import your health history",

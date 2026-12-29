@@ -547,7 +547,7 @@ export const runForegroundSync = async (
   if (!verified)
     return {
       success: false,
-      error: 'Unable to verify the health sync account.',
+      errorCode: 'verification-failed',
       syncErrors: [],
     };
   const owner = verified;
@@ -567,7 +567,7 @@ export const runForegroundSync = async (
   if (!owner.current())
     return {
       success: false,
-      error: 'Active account changed before sync.',
+      errorCode: 'sync-cancelled',
       syncErrors: [],
     };
   const windows = buildForegroundWindows(syncDuration);
@@ -593,7 +593,7 @@ export const runForegroundSync = async (
     if (!owner.current() || configId !== initialConfigId) {
       return {
         success: false,
-        error: 'Active account changed while queued; aborted.',
+        errorCode: 'sync-cancelled',
         syncErrors: [],
       };
     }
@@ -662,7 +662,7 @@ export const runForegroundSync = async (
       if (!owner.current())
         return {
           success: false,
-          error: 'Active account changed during sync; aborted.',
+          errorCode: 'sync-cancelled',
           syncErrors,
         };
 
@@ -680,7 +680,7 @@ export const runForegroundSync = async (
       if (!owner.current())
         return {
           success: false,
-          error: 'Active account changed during sync; aborted.',
+          errorCode: 'sync-cancelled',
           syncErrors,
         };
       // Started after the main upload and not awaited: this best-effort phase
@@ -702,7 +702,7 @@ export const runForegroundSync = async (
         provider.cancelWaterDeletionRun?.(runId);
         return {
           success: false,
-          error: 'Active account changed during sync; aborted.',
+          errorCode: 'sync-cancelled',
           syncErrors,
         };
       }

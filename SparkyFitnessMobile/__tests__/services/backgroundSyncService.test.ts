@@ -1424,6 +1424,16 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
+    test('does not replace an unreadable cursor with a first sync window', async () => {
+      storage.loadLastSyncedTime.mockResolvedValueOnce(undefined);
+      healthService.loadHealthPreference.mockResolvedValue(true);
+      await triggerManualSync();
+      expect(storage.loadLastSyncedTime).toHaveBeenCalled();
+      expect(healthService.loadHealthPreference).not.toHaveBeenCalled();
+      expect(api.syncHealthData).not.toHaveBeenCalled();
+      expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+    });
+
     test('a new profile cannot inherit an enabled device switch or another profile’s cursor', async () => {
       const { healthImportAccount } = jest.requireMock(
         '../../src/services/shared/writebackAccount'
