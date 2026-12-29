@@ -437,6 +437,51 @@ describe('DashboardScreen cards', () => {
     setCards('healthTrends', 'askSparky');
   });
 
+  it('inspects every sample chart size without changing the saved Dashboard', async () => {
+    const savedLayout = useAppPreferencesStore.getState().dashboardLayout;
+    renderDashboard();
+
+    fireEvent.press(
+      screen.getByRole('button', { name: 'Inspect cards (dev)' })
+    );
+    fireEvent.press(await screen.findByRole('tab', { name: 'Sample chart' }));
+    const lineChart = await screen.findByRole('switch', { name: 'Line chart' });
+    for (const columns of [2, 3, 4]) {
+      for (const rows of [1, 2, 3]) {
+        expect(
+          screen.getByRole('header', { name: `${columns} × ${rows}` })
+        ).toBeOnTheScreen();
+      }
+    }
+
+    fireEvent(lineChart, 'valueChange', true);
+    expect(
+      screen.getByRole('button', { name: 'Reset preview settings' })
+    ).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('tab', { name: 'Calorie Summary' }));
+    fireEvent.press(screen.getByRole('tab', { name: 'Sample chart' }));
+    expect(
+      screen.getByRole('button', { name: 'Reset preview settings' })
+    ).toBeOnTheScreen();
+    fireEvent.press(screen.getByRole('button', { name: 'Back to Dashboard' }));
+
+    expect(screen.queryByRole('tab', { name: 'Sample chart' })).toBeNull();
+    expect(useAppPreferencesStore.getState().dashboardLayout).toBe(savedLayout);
+  });
+
+  it('does not expose the card inspector in production', () => {
+    const development = global.__DEV__;
+    try {
+      global.__DEV__ = false;
+      renderDashboard();
+      expect(
+        screen.queryByRole('button', { name: 'Inspect cards (dev)' })
+      ).toBeNull();
+    } finally {
+      global.__DEV__ = development;
+    }
+  });
+
   it('offers editing when the only card has no Body Battery or stress readings', () => {
     setCards('bodyBatteryStress');
     renderDashboard();

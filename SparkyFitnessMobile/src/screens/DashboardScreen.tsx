@@ -111,6 +111,14 @@ import { setNativeHeaderDatePickerOptions } from '../utils/nativeHeaderDatePicke
 import type { NativeHeaderNavigation } from '../utils/nativeHeaderItems';
 import { useDashboardCards } from '../hooks/useDashboardCards';
 
+const DashboardCardGallery = __DEV__
+  ? React.lazy(
+      async () =>
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- Defer UI loading in Metro and Jest.
+        require('../components/dashboard/DashboardCardGallery') as typeof import('../components/dashboard/DashboardCardGallery')
+    )
+  : null;
+
 type DashboardScreenProps = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, 'Dashboard'>,
   NativeStackScreenProps<RootStackParamList>
@@ -322,6 +330,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     (state) => state.updateDashboardLayout
   );
   const [selectedPageId, setSelectedPageId] = useState<string>();
+  const [cardGalleryOpen, setCardGalleryOpen] = useState(false);
   const activePage =
     layout.pages.find((page) => page.id === selectedPageId) ??
     layout.pages.find((page) => page.id === openingDashboardPage(layout)) ??
@@ -357,16 +366,41 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   }, []);
   const editPage = (pageId: string) =>
     navigation.navigate('DashboardPageEditor', { pageId });
-  const showPageBar = !viewingFamilyUser && layout.pages.length > 1;
+  const showCardGallery = __DEV__ && cardGalleryOpen && !viewingFamilyUser;
+  const showPageBar =
+    !showCardGallery && !viewingFamilyUser && layout.pages.length > 1;
   const nativePageTopPadding =
     usesNativeTabs && verticalBar ? (showPageBar ? 6 : 12) : 0;
-  const pageBar = showPageBar && (
-    <DashboardPageBar
-      pages={layout.pages}
-      selectedId={activePage.id}
-      onSelect={selectPage}
-      onEdit={editPage}
-    />
+  const pageBar = (
+    <>
+      {showPageBar && (
+        <DashboardPageBar
+          pages={layout.pages}
+          selectedId={activePage.id}
+          onSelect={selectPage}
+          onEdit={editPage}
+        />
+      )}
+      {__DEV__ && !viewingFamilyUser && (
+        <Button
+          accessibilityRole="button"
+          variant="ghost"
+          className="self-start mx-4"
+          onPress={() => {
+            setCardGalleryOpen(!showCardGallery);
+            scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+          }}
+        >
+          {showCardGallery
+            ? t('dashboardCardGallery.exit', {
+                defaultValue: 'Back to Dashboard',
+              })
+            : t('dashboardCardGallery.title', {
+                defaultValue: 'Inspect cards (dev)',
+              })}
+        </Button>
+      )}
+    </>
   );
   const emptyPage = (
     <View className="items-center gap-3 p-4">
@@ -567,14 +601,47 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   };
 
   // Render content based on state
+  const dashboardView = `${selectedDate}|${connectionStatus}|${showCardGallery}`;
   useHideNativeHeaderOnScroll({
     active: usesNativeTabs && !verticalBar,
     enabled: true,
-    view: `${selectedDate}|${connectionStatus}`,
+    view: dashboardView,
   });
-  useShowTabBarOnChange(`${selectedDate}|${connectionStatus}`);
+  useShowTabBarOnChange(dashboardView);
 
   const renderContent = () => {
+    if (showCardGallery && DashboardCardGallery) {
+      return (
+        <ScrollView
+          ref={scrollViewRef}
+          className="flex-1 bg-background"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingTop: nativePageTopPadding,
+            paddingBottom: 80 + activeWorkoutBarPadding,
+          }}
+          onScroll={onTabBarScroll}
+          scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          contentInsetAdjustmentBehavior={
+            usesNativeTabs ? 'automatic' : 'never'
+          }
+          automaticallyAdjustsScrollIndicatorInsets={usesNativeTabs}
+        >
+          {usesNativeTabs && pageBar}
+          <React.Suspense fallback={null}>
+            <DashboardCardGallery
+              date={selectedDate}
+              isConnected={isConnected}
+              isOffline={isOffline}
+              isFeatureOn={isFeatureOn}
+              navigation={navigation}
+            />
+          </React.Suspense>
+        </ScrollView>
+      );
+    }
+
     // The server is away but the phone holds the day: show what it can.
     // Without a saved summary there are no totals: only the water card shows.
     // No server configured
@@ -752,7 +819,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   return (
     <View className="flex-1 bg-background">
       <HydrationReminderReconciler />
-      {!isConnectionLoading && (isConnected || isOffline) ? (
+      {showCardGallery ||
+      (!isConnectionLoading && (isConnected || isOffline)) ? (
         <HideableHeader>
           <DateNavigator
             skipTopInset
@@ -775,7 +843,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           />
         </HideableHeader>
       ) : null}
-      {(isConnected || isOffline) && pageBar}
+      {(showCardGallery || isConnected || isOffline) && pageBar}
       {renderedContent}
       <ActionSheet
         ref={familySheetRef}

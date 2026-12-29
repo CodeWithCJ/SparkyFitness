@@ -15856,6 +15856,19 @@
       "social": "Sees family posts"
     }
   },
+  "dashboardCardGallery": {
+    "title": "Inspect cards (dev)",
+    "exit": "Back to Dashboard",
+    "intrinsicSize": "{{columns}} columns · auto height",
+    "gridSize": "{{columns}} × {{rows}}",
+    "previewSettings": "Preview settings",
+    "resetSettings": "Reset preview settings",
+    "liveData": "Live data",
+    "noLiveCard": "This card is hidden for the selected day or connection.",
+    "dataUnavailable": "Live data is unavailable.",
+    "loading": "Loading card data…",
+    "noSample": "No sample data is available for this card."
+  },
   "dashboardPages": {
     "title": "Dashboard pages",
     "edit": "Edit page",

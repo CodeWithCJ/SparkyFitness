@@ -33,6 +33,7 @@ export default defineDashboardCard({
   isNew: true,
   loadView: loadChart,
   loadPreview: loadChart,
+  loadSample: loadChart,
   settings: {
     schema,
     defaults: { display: 'bars', values: true, labels: true },
