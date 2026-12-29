@@ -165,7 +165,9 @@ function eventValue(goal: AwardEventGoal, f: AchievementDayFacts): number {
     case 'active_minutes':
       return f.minutes;
     case 'distance_km':
-      return f.distanceM / 1000;
+      // Summed in metres: adding kilometres as fractions can fall short of an
+      // exactly reached target.
+      return f.distanceM;
     case 'steps':
       return f.steps;
   }
@@ -182,15 +184,16 @@ export function awardEventProgress(
   event: Pick<AwardEvent, 'starts' | 'ends' | 'goal' | 'target'>,
   facts: AchievementFactsByDay
 ): AwardEventProgress {
+  const scale = event.goal === 'distance_km' ? 1000 : 1;
   let total = 0;
   let completedOn: string | null = null;
   const days = [...facts].sort(([a], [b]) => (a < b ? -1 : 1));
   for (const [on, f] of days) {
     if (on < event.starts || on > event.ends) continue;
     total += eventValue(event.goal, f);
-    if (completedOn === null && total >= event.target) completedOn = on;
+    if (completedOn === null && total >= event.target * scale) completedOn = on;
   }
-  return { progress: Math.floor(total * 10) / 10, completedOn };
+  return { progress: Math.floor((total / scale) * 10) / 10, completedOn };
 }
 
 export type AwardEventState = 'upcoming' | 'running' | 'ended';

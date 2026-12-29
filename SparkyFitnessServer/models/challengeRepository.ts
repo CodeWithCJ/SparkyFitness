@@ -153,6 +153,8 @@ export interface MemberEntryRow {
     set_type: string | null;
     completed_at: string | null;
     started_at: string | null;
+    duration?: number | null;
+    distance?: number | null;
   }> | null;
   /** The grouped session the row belongs to, when it has one. */
   session: {
@@ -1194,7 +1196,8 @@ async function getMemberEntries(
               ${plannedEntryEditedSql('e')} AS edited,
               (SELECT json_agg(json_build_object(
                         'weight', s.weight, 'reps', s.reps, 'set_type', s.set_type,
-                        'completed_at', s.completed_at, 'started_at', s.started_at))
+                        'completed_at', s.completed_at, 'started_at', s.started_at,
+                        'duration', s.duration, 'distance', s.distance))
                  FROM exercise_entry_sets s WHERE s.exercise_entry_id = e.id
                    AND NOT ${supersededSetsSql('e')}) AS sets,
               sessions.session

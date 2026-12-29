@@ -65,6 +65,8 @@ export const LevelPanel: React.FC<{
         </View>
         <Pressable
           className="h-11 w-11 items-center justify-center"
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+          hitSlop={8}
           onPress={onShare}
           accessibilityRole="button"
           accessibilityLabel={t('achievements.shareLevel', {

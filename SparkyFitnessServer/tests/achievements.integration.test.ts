@@ -33,16 +33,19 @@ const connection = {
 async function isDbReachable(): Promise<boolean> {
   if (!process.env.SPARKY_FITNESS_DB_HOST) return false;
   const probe = new pg.Client(connection);
+  const required =
+    process.env.CI === 'true' || process.env.REQUIRE_TEST_DB === '1';
   try {
     await probe.connect();
-  } catch {
+  } catch (error) {
+    if (required) throw error;
     return false;
   }
   try {
     await probe.query('SELECT 1 FROM public.xp_daily LIMIT 0');
     return true;
   } catch (error) {
-    if (process.env.CI === 'true') throw error;
+    if (required) throw error;
     return false;
   } finally {
     await probe.end().catch(() => {});
@@ -433,6 +436,27 @@ describe.skipIf(!reachable)('achievements', () => {
       await Promise.all([a.end(), b.end()]);
     }
     expect(await queued(user)).toEqual([today]);
+  });
+
+  it('queues the ticked days of a routine when it stops being one', async () => {
+    const user = await newUser();
+    const [category] = await system<{ id: string }>(
+      `INSERT INTO custom_categories (user_id, name, measurement_type, frequency, data_type, is_routine)
+       VALUES ($1, 'Stretch', 'yes/no', 'Daily', 'boolean', true) RETURNING id`,
+      [user]
+    );
+    const day = addDays(today, -10);
+    await system(
+      `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_timestamp)
+       VALUES ($1, $2, 'true', $3, now())`,
+      [user, category!.id, day]
+    );
+    await clearQueue();
+    await system(
+      'UPDATE custom_categories SET is_routine = false WHERE id = $1',
+      [category!.id]
+    );
+    expect(await queued(user)).toEqual([day]);
   });
 
   it('queues nothing while switched off and catches up once on again', async () => {

@@ -35,6 +35,9 @@ const Achievements = () => {
   const { data, isLoading, refetch } = useAchievementsOverview(enabled);
   const [shared, setShared] = useState<SharedAward | null>(null);
 
+  // Another account took over: its page does not reopen the last share.
+  if (!data && shared !== null) setShared(null);
+
   const content = () => {
     if (isActingOnBehalf)
       return (

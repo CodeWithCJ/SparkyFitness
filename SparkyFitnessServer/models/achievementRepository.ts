@@ -8,6 +8,10 @@ import type {
   AwardBadgeEvent,
   AwardEvent,
 } from '@workspace/shared';
+import {
+  isFeatureEnabledAnywhere,
+  type FeatureChoices,
+} from '@workspace/shared';
 import { withClient } from '../db/clientScope.js';
 import { getSystemClient } from '../db/poolManager.js';
 import type { DatabaseClient } from '../db/clientScope.js';
@@ -27,6 +31,7 @@ export interface XpProfileRow {
   total_xp: number;
   last_seen_level: number;
   rescore_from: string | null;
+  rescore_reason: string | null;
   /** The account is older than the feature. */
   joined_before: boolean;
   signup_year: number;
@@ -268,7 +273,7 @@ async function ensureProfile(userId: string): Promise<XpProfileRow | null> {
     const { rows } = await client.query<XpProfileRow>(
       `SELECT p.user_id, p.started_at, TO_CHAR(p.start_day, 'YYYY-MM-DD') AS start_day,
               p.total_xp, p.last_seen_level,
-              TO_CHAR(p.rescore_from, 'YYYY-MM-DD') AS rescore_from,
+              TO_CHAR(p.rescore_from, 'YYYY-MM-DD') AS rescore_from, p.rescore_reason,
               u.created_at::timestamptz < p.started_at AS joined_before,
               EXTRACT(YEAR FROM u.created_at)::int AS signup_year
          FROM xp_profile p JOIN "user" u ON u.id = p.user_id
@@ -388,12 +393,17 @@ async function loggedBefore(userId: string, at: Date): Promise<boolean> {
         'sleep_entries',
         'water_intake_entries',
         'mood_entries',
+        'mindfulness_sessions',
       ]
         .map(
           (t) =>
             `EXISTS (SELECT 1 FROM ${t} WHERE user_id = $1 AND created_at < $2)`
         )
-        .join(' OR ')} AS logged`,
+        .join(' OR ')}
+        OR EXISTS (SELECT 1 FROM custom_measurements m
+                     JOIN custom_categories c ON c.id = m.category_id
+                    WHERE m.user_id = $1 AND m.created_at < $2
+                      AND c.is_routine AND m.value = 'true') AS logged`,
       [userId, at]
     );
     return rows[0]?.logged === true;
@@ -645,6 +655,7 @@ export interface PersonResult {
   badgeProgress: Readonly<Record<string, number>>;
   /** The rescore mark this run answered; a newer one stays. */
   rescoredFrom: string | null;
+  rescoreReason: string | null;
 }
 
 /** Saves weeks, badges and the total together. */
@@ -700,8 +711,10 @@ async function savePerson(
       `UPDATE xp_profile
           SET start_day = COALESCE(start_day, $2),
               total_xp = (SELECT COALESCE(SUM(xp + quest_xp), 0) FROM xp_daily WHERE user_id = $1),
-              rescore_from = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date THEN NULL ELSE rescore_from END,
-              rescore_reason = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date THEN NULL ELSE rescore_reason END,
+              rescore_from = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date
+                                   AND rescore_reason IS NOT DISTINCT FROM $5 THEN NULL ELSE rescore_from END,
+              rescore_reason = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date
+                                     AND rescore_reason IS NOT DISTINCT FROM $5 THEN NULL ELSE rescore_reason END,
               badge_progress = $4::jsonb,
               updated_at = now()
         WHERE user_id = $1`,
@@ -710,6 +723,7 @@ async function savePerson(
         result.startDay,
         result.rescoredFrom,
         JSON.stringify(result.badgeProgress),
+        result.rescoreReason,
       ]
     );
   });
@@ -853,16 +867,30 @@ async function leaveLeaderboard(userId: string): Promise<void> {
   );
 }
 
-/** Off on every app takes the person off the board; the row stays. */
-async function setLeaderboardHidden(
-  userId: string,
-  hidden: boolean
-): Promise<void> {
+/**
+ * Off on every app takes the person off the board; the row stays. The choices
+ * row is locked while the board is updated, so two quick switches cannot leave
+ * the older answer behind.
+ */
+async function syncLeaderboardVisibility(userId: string): Promise<void> {
   await withSystem((client) =>
-    client.query(
-      'UPDATE xp_leaderboard_members SET hidden = $2 WHERE user_id = $1 AND hidden <> $2',
-      [userId, hidden]
-    )
+    transactionOn(client, async () => {
+      const { rows } = await client.query<{
+        feature_choices: FeatureChoices | null;
+      }>(
+        'SELECT feature_choices FROM user_preferences WHERE user_id = $1 FOR UPDATE',
+        [userId]
+      );
+      const shown = isFeatureEnabledAnywhere('achievements', {
+        choices: rows[0]?.feature_choices ?? {},
+        // Only the cycle feature reads this.
+        cycleEnabled: null,
+      });
+      await client.query(
+        'UPDATE xp_leaderboard_members SET hidden = $2 WHERE user_id = $1 AND hidden <> $2',
+        [userId, !shown]
+      );
+    })
   );
 }
 
@@ -915,6 +943,6 @@ export default {
   markSeen,
   joinLeaderboard,
   leaveLeaderboard,
-  setLeaderboardHidden,
+  syncLeaderboardVisibility,
   getLeaderboard,
 };

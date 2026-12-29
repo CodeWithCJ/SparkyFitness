@@ -105,17 +105,31 @@ export function achievementEntriesByDay(
   rows: readonly MemberEntryRow[]
 ): Map<string, AchievementEntry[]> {
   const byDay = new Map<string, AchievementEntry[]>();
+  // A workout with any set checked off or started was tracked live, so its
+  // unchecked sets were never lifted and must not count as a best.
+  const tracked = new Set(
+    rows
+      .filter((row) =>
+        (row.sets ?? []).some((s) => s.completed_at || s.started_at)
+      )
+      .map((row) => row.session_id ?? row.id)
+  );
   for (const row of rows) {
     if (row.exercise_name === DAILY_SUMMARY_EXERCISE_NAME) continue;
     if (isPlannedEntryRow(row)) continue;
     const list = byDay.get(row.entry_date) ?? [];
     list.push({
-      entry: toChallengeEntry(row),
+      entry: toChallengeEntry(
+        tracked.has(row.session_id ?? row.id)
+          ? { ...row, sets: (row.sets ?? []).filter((s) => s.completed_at) }
+          : row
+      ),
       sessionId: row.session_id ?? null,
       sets: (row.sets ?? []).map((s) => ({
         setType: s.set_type,
         completed: s.completed_at !== null,
         started: s.started_at !== null,
+        recorded: [s.reps, s.duration, s.distance].some((v) => Number(v) > 0),
       })),
     });
     byDay.set(row.entry_date, list);
@@ -472,6 +486,7 @@ async function settlePerson(
     ),
     badgeProgress: progress,
     rescoredFrom: profile.rescore_from,
+    rescoreReason: profile.rescore_reason,
   };
 }
 
@@ -711,6 +726,8 @@ export async function joinLeaderboard(
       'CHILD_ACCOUNT',
       'A child account cannot join the leaderboard.'
     );
+  // The feature may already be off on every app.
+  await achievementRepository.syncLeaderboardVisibility(userId);
 }
 
 export const leaveLeaderboard = (userId: string): Promise<void> =>

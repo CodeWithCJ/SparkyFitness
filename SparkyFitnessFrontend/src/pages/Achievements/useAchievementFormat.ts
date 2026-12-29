@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { convertMlToSelectedUnit } from '@/utils/nutritionCalculations';
+import { kgToStonesLbs } from '@/utils/unitConversions';
 import type { AchievementFormat } from './achievementCopy';
 
 export function useAchievementFormat(): AchievementFormat {
@@ -21,8 +22,13 @@ export function useAchievementFormat(): AchievementFormat {
       number,
       distance: (km) =>
         `${number(convertDistance(km, 'km', distanceUnit))} ${distanceLabel}`,
-      weight: (kg) =>
-        `${number(convertWeight(kg, 'kg', weightUnit))} ${weightUnit}`,
+      weight: (kg) => {
+        if (weightUnit === 'st_lbs') {
+          const { stones, lbs } = kgToStonesLbs(kg);
+          return `${number(stones)} st ${number(lbs)} lbs`;
+        }
+        return `${number(convertWeight(kg, 'kg', weightUnit))} ${weightUnit}`;
+      },
       pace: (perKm) => {
         const seconds = Math.round(
           (perKm * 60) / convertDistance(1, 'km', distanceUnit)

@@ -1,10 +1,12 @@
 # Achievements
 
-XP, levels and badges for what you already log or sync: workouts, steps, food, water, sleep and routines. You do not press anything. A change usually counts within a minute or two.
+**Automatic.** XP, levels and badges for what you already log or sync: workouts, steps, food, water, sleep and routines. You do not press anything. A change usually counts within a minute or two.
 
-Everyone starts at level 1 on the day the server gets the feature, or on the day they sign up. Older data earns nothing, though your old workouts still count as the mark to beat for records. If you logged before then, you get an **Early Supporter** badge.
+**A fresh start.** Everyone starts at level 1 on the day the server gets the feature, or on the day they sign up. Older data earns nothing, though your old workouts still count as the mark to beat for records. If you logged before then, you get an **Early Supporter** badge.
 
-Achievements are on by default and belong to your own account only. Turn them off under [Features](/features/settings/features-and-tabs); scoring goes on, so you lose nothing.
+**Yours only.** Achievements are on by default. Turn them off under [Features](/features/settings/features-and-tabs); scoring goes on, so you lose nothing.
+
+![The Achievements page](/screenshots/achievements/cards/achievements.png)
 
 ## How XP works
 
@@ -18,11 +20,11 @@ Achievements are on by default and belong to your own account only. Turn them of
 | A routine ticked, a mood logged, mindfulness             | 5 each                                                   |
 | Weekly quests                                            | 50 for 4 active days, 30 for each of two personal quests |
 
-A day earns at most 150 XP, quests not included. Weight change, eating less, fasting length, medication, cycle, symptoms and lab results never earn XP, and missing a day never takes XP away. Level 50 takes several years of regular logging; after it you earn stars.
+**Limits.** A day earns at most 150 XP, quests not included. Weight change, eating less, fasting length, medication, cycle, symptoms and lab results never earn XP, and missing a day never takes XP away. Level 50 takes several years of regular logging; after it you earn stars.
 
 ## The page
 
-On the website open **Achievements** from the top bar or the **+** menu. In the app, open it from **Library** or the Dashboard card.
+**Open it** from the top bar or **+** menu on the website, or from **Library** or the Dashboard card in the app.
 
 | Control          | What it does                                                                                                                   |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -34,8 +36,6 @@ On the website open **Achievements** from the top bar or the **+** menu. In the 
 | **Levels**       | The ranks and how XP is earned                                                                                                 |
 | **Leaderboard**  | Press **Join** and choose a name to be ranked this week and this month. **Leave leaderboard** removes you                      |
 
-## The leaderboard
+**Leaderboard privacy.** Only people who joined see it: your chosen name, level and XP, never your diary. A child account cannot join, and turning Achievements off on both the website and the app hides you until you turn it on again.
 
-Only people who joined can see it. They see your chosen name, level and XP, never your diary. A child account cannot join. Turning Achievements off on both the website and the app also hides you from it until you turn it on again.
-
-A badge earned in the last 48 hours goes away if you delete what earned it; after that it stays.
+**Undoing.** A badge earned in the last 48 hours goes away if you delete what earned it. Early Supporter stays, and so does an event badge once its event has closed.

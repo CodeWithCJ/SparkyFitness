@@ -4,6 +4,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import type {
@@ -13,6 +14,7 @@ import type {
 } from '@workspace/shared';
 import * as achievementsApi from '../services/api/achievementsApi';
 import { ApiError } from '../services/api/errors';
+import { startedOn } from './queryOwner';
 import { useMobileFeatures } from './useMobileFeatures';
 
 /** The server scores a change within a minute or so; what is on screen follows. */
@@ -53,18 +55,34 @@ export function useAchievementsStatus() {
 export const useAchievements = ({
   enabled = true,
   poll = false,
-}: { enabled?: boolean; poll?: boolean } = {}) =>
-  useQuery({
+}: { enabled?: boolean; poll?: boolean } = {}) => {
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: achievementsOverviewQueryKey,
     queryFn: achievementsApi.fetchAchievements,
     refetchInterval: poll ? REFETCH_MS : false,
     enabled,
   });
+  // An admin turned them off while this was on screen: ask again, which hides
+  // the feature and stops the polling.
+  const turnedOff =
+    query.error instanceof ApiError &&
+    query.error.body?.includes('ACHIEVEMENTS_DISABLED') === true;
+  useEffect(() => {
+    if (turnedOff)
+      void queryClient.invalidateQueries({
+        queryKey: [...achievementsQueryKeyRoot, 'status'],
+      });
+  }, [turnedOff, queryClient]);
+  return query;
+};
 
 export const useAchievementHistory = (from: string, to: string) =>
   useQuery({
     queryKey: [...achievementsQueryKeyRoot, 'history', from, to],
     queryFn: () => achievementsApi.fetchAchievementHistory(from, to),
+    // Scoring runs after a diary change, so an open view asks again.
+    refetchInterval: REFETCH_MS,
     staleTime: REFETCH_MS,
   });
 
@@ -72,6 +90,7 @@ export const useAchievementEvents = () =>
   useQuery({
     queryKey: [...achievementsQueryKeyRoot, 'events'],
     queryFn: achievementsApi.fetchAchievementEvents,
+    refetchInterval: REFETCH_MS,
     staleTime: REFETCH_MS,
   });
 
@@ -91,7 +110,9 @@ export function useMarkAchievementsSeen() {
   return useMutation({
     mutationFn: (body: AchievementsSeenBody) =>
       achievementsApi.markAchievementsSeen(body),
-    onSuccess: (_data, seen) =>
+    onMutate: () => startedOn(queryClient, achievementsOverviewQueryKey),
+    onSuccess: (_data, seen, account) => {
+      if (!account?.isCurrent()) return;
       queryClient.setQueryData<AchievementsOverview>(
         achievementsOverviewQueryKey,
         (old) =>
@@ -104,7 +125,8 @@ export function useMarkAchievementsSeen() {
                 : b
             ),
           }
-      ),
+      );
+    },
   });
 }
 
@@ -143,7 +165,9 @@ export function useLeaveAchievementLeaderboard() {
   const onError = useLeaderboardError();
   return useMutation({
     mutationFn: () => achievementsApi.leaveAchievementLeaderboard(),
-    onSuccess: () => {
+    onMutate: () => startedOn(queryClient, achievementsOverviewQueryKey),
+    onSuccess: (_data, _variables, account) => {
+      if (!account?.isCurrent()) return;
       // Back to the Join form before anything refetches: the board refuses
       // people who have left.
       queryClient.setQueryData<AchievementsOverview>(

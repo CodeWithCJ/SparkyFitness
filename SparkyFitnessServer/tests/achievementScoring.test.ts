@@ -7,6 +7,7 @@ import {
   achievementRules,
   achievementWorkouts,
   addDays,
+  awardEventProgress,
   evaluateAchievementBadges,
   nextAchievementStreak,
   NO_ACHIEVEMENT_STREAK,
@@ -79,6 +80,7 @@ const set = (over: Partial<AchievementSet> = {}): AchievementSet => ({
   setType: 'Working Set',
   completed: false,
   started: false,
+  recorded: true,
   ...over,
 });
 const lift = (
@@ -451,5 +453,47 @@ describe('badges', () => {
   it('counts a week once it has four active days', () => {
     const { progress } = badges(past(14, { active: true }));
     expect(progress.active_weeks).toBe(2);
+  });
+});
+
+describe('review regressions', () => {
+  it('reaches a distance target that adds up exactly', () => {
+    const facts = new Map(
+      [1400, 1400, 1400, 800].map((distanceM, i) => [
+        addDays(DAY, i),
+        { ...score({}).facts, distanceM },
+      ])
+    );
+    expect(
+      awardEventProgress(
+        { starts: DAY, ends: addDays(DAY, 6), goal: 'distance_km', target: 5 },
+        facts
+      )
+    ).toEqual({ progress: 5, completedOn: addDays(DAY, 3) });
+  });
+
+  it('does not count a live workout nobody has touched', () => {
+    const untouched = [0, 1, 2].map(() => set({ recorded: false }));
+    expect(
+      achievementWorkouts(
+        [lift({ durationMin: 0, source: 'sparky' }, { sets: untouched })],
+        rules
+      )
+    ).toEqual([]);
+  });
+
+  it('never chains two workouts of one source through a third', () => {
+    const at = (source: string, time: string, durationMin: number) =>
+      lift({ source, time, durationMin });
+    expect(
+      achievementWorkouts(
+        [
+          at('sparky', '18:00', 20),
+          at('garmin', '18:12', 30),
+          at('sparky', '18:24', 40),
+        ],
+        rules
+      )
+    ).toHaveLength(2);
   });
 });

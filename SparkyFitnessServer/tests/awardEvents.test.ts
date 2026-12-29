@@ -156,9 +156,11 @@ describe('refreshAwardEvents', () => {
     await refreshAwardEvents(now);
     vi.mocked(axios.get).mockResolvedValueOnce({ data: '<html>' });
     await refreshAwardEvents(now + 2 * 60 * 60 * 1000);
-    expect(save.mock.calls.every(([, current]) => current === false)).toBe(
-      true
-    );
+    expect(save).toHaveBeenCalledTimes(2);
+    for (const [events, current] of save.mock.calls) {
+      expect(events.length).toBeGreaterThan(0);
+      expect(current).toBe(false);
+    }
   });
 
   it('does nothing while Achievements is off', async () => {

@@ -22,7 +22,12 @@ const AchievementNews: React.FC = () => {
   const announced = useRef('');
 
   useEffect(() => {
-    if (!isAvailable || !data) return;
+    // No data also means the account changed: the next one gets its own news.
+    if (!data) {
+      announced.current = '';
+      return;
+    }
+    if (!isAvailable) return;
     const { level, badges } = unseenAchievements(data);
     if (level === null && badges.length === 0) return;
     const key = JSON.stringify([

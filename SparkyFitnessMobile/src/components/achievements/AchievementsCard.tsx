@@ -35,6 +35,7 @@ const AchievementsCard: React.FC<AchievementsCardProps> = ({ navigation }) => {
   return (
     <Pressable
       className="mb-3 rounded-xl bg-surface p-4 shadow-sm"
+      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
       onPress={() => navigation.navigate('Achievements')}
       accessibilityRole="button"
       testID="achievements-card"

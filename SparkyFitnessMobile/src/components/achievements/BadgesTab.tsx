@@ -32,6 +32,7 @@ const Tile: React.FC<{
 }> = ({ art, name, detail, onPress, children }) => (
   <Pressable
     className="grow basis-[45%] items-center gap-1 rounded-xl bg-surface p-4 shadow-sm"
+    style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
     onPress={onPress}
     accessibilityRole="button"
   >
@@ -102,7 +103,7 @@ const BadgesTab: React.FC<{
               <Text className="text-xs text-text-secondary">
                 {b.next === null
                   ? t('achievements.badges.top', { defaultValue: 'Top tier' })
-                  : `${format.number(b.badge === 'distance' ? b.value : Math.floor(b.value))} / ${badgeAmount(t, b.badge, b.next, format)}`}
+                  : `${b.badge === 'distance' ? format.distance(b.value) : format.number(Math.floor(b.value))} / ${badgeAmount(t, b.badge, b.next, format)}`}
               </Text>
             </Tile>
           ))}

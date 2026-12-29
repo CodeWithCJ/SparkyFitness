@@ -134,6 +134,8 @@ const BadgeSheet: React.FC<{
                   {earned ? (
                     <Pressable
                       className="h-11 w-11 items-center justify-center"
+                      style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+                      hitSlop={8}
                       onPress={() => share(earned)}
                       accessibilityRole="button"
                       accessibilityLabel={t('achievements.shareBadge', {

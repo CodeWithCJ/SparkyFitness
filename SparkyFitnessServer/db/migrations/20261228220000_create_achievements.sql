@@ -165,9 +165,12 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  -- Anything scored may change while it is off, so it all resumes from the
+  -- start day. The time in the reason tells a scoring run that is under way
+  -- that it was switched off again after the run read it.
   UPDATE public.xp_profile
-     SET rescore_from = LEAST(COALESCE(rescore_from, CURRENT_DATE), CURRENT_DATE - 1),
-         rescore_reason = COALESCE(rescore_reason, 'switched_off');
+     SET rescore_from = COALESCE(start_day, CURRENT_DATE - 1),
+         rescore_reason = 'off ' || extract(epoch FROM clock_timestamp())::text;
   RETURN NULL;
 END;
 $$;
@@ -260,6 +263,31 @@ BEGIN
 END;
 $do$;
 
+-- Turning a routine off (or on) changes what its past ticks are worth.
+CREATE OR REPLACE FUNCTION public.queue_xp_days_for_routine() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
+    RETURN NULL;
+  END IF;
+  INSERT INTO public.xp_score_queue (user_id, day)
+  SELECT DISTINCT m.user_id, m.entry_date
+    FROM public.custom_measurements m
+   WHERE m.category_id = NEW.id AND m.value = 'true'
+     AND m.user_id IS NOT NULL AND m.entry_date IS NOT NULL;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS queue_xp_days_routine ON public.custom_categories;
+CREATE TRIGGER queue_xp_days_routine AFTER UPDATE ON public.custom_categories
+    FOR EACH ROW
+    WHEN (OLD.is_routine IS DISTINCT FROM NEW.is_routine)
+    EXECUTE FUNCTION public.queue_xp_days_for_routine();
+
 -- Sets carry no owner or day, so both come from the entry. A set removed with
 -- its entry finds none: the entry's own trigger queued the day.
 CREATE OR REPLACE FUNCTION public.queue_xp_days_for_sets() RETURNS trigger
@@ -287,9 +315,9 @@ BEGIN
       FROM new_rows n
       JOIN old_rows o ON o.id = n.id
       JOIN public.exercise_entries e ON e.id IN (n.exercise_entry_id, o.exercise_entry_id)
-     WHERE ROW(n.exercise_entry_id, n.set_type, n.reps, n.weight, n.completed_at, n.started_at)
+     WHERE ROW(n.exercise_entry_id, n.set_type, n.reps, n.weight, n.completed_at, n.started_at, n.duration, n.distance)
            IS DISTINCT FROM
-           ROW(o.exercise_entry_id, o.set_type, o.reps, o.weight, o.completed_at, o.started_at)
+           ROW(o.exercise_entry_id, o.set_type, o.reps, o.weight, o.completed_at, o.started_at, o.duration, o.distance)
        AND e.entry_date IS NOT NULL;
   END IF;
   RETURN NULL;

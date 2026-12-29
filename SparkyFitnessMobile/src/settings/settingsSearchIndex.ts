@@ -2103,6 +2103,14 @@ export function buildSettingsSearchIndex(
       id: `feature.${key}`,
       title: featureTitles[key],
       path: featuresName,
+      ...(key === 'achievements'
+        ? {
+            keywords: t('settings.search.keywords.featureAchievements', {
+              defaultValue:
+                'xp points levels badges quests streak leaderboard awards',
+            }),
+          }
+        : {}),
       route: 'FeatureSettings' as const,
       settingId: `feature.${key}`,
     })),

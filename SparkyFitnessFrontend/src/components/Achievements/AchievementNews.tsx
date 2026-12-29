@@ -18,12 +18,19 @@ import { earnedTitle } from '@/pages/Achievements/achievementCopy';
 export const AchievementNews = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { data } = useAchievementsOverview(useAchievementsAvailable());
+  const available = useAchievementsAvailable();
+  const { data } = useAchievementsOverview(available);
   const { mutate: markSeen } = useMarkAchievementsSeen();
   const announced = useRef('');
 
   useEffect(() => {
-    if (!data) return;
+    // No data also means the account changed: the next one gets its own news.
+    if (!data) {
+      announced.current = '';
+      return;
+    }
+    // Other screens read the same data while the feature is off here.
+    if (!available) return;
     const { level, badges } = unseenAchievements(data);
     if (level === null && badges.length === 0) return;
     const key = JSON.stringify([
@@ -66,7 +73,7 @@ export const AchievementNews = () => {
       ...(level === null ? {} : { level }),
       badges: badges.map(({ badge, tier }) => ({ badge, tier })),
     });
-  }, [data, markSeen, navigate, t]);
+  }, [available, data, markSeen, navigate, t]);
 
   return null;
 };

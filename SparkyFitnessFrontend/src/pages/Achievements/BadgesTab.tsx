@@ -107,7 +107,7 @@ export const BadgesTab = ({
               <span className="text-xs text-muted-foreground tabular-nums">
                 {b.next === null
                   ? t('achievements.badges.top', 'Top tier')
-                  : `${format.number(b.badge === 'distance' ? b.value : Math.floor(b.value))} / ${badgeAmount(t, b.badge, b.next, format)}`}
+                  : `${b.badge === 'distance' ? format.distance(b.value) : format.number(Math.floor(b.value))} / ${badgeAmount(t, b.badge, b.next, format)}`}
               </span>
             </button>
           ))}

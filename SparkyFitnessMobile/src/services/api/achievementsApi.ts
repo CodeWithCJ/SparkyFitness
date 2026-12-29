@@ -7,7 +7,10 @@ import type {
   AchievementsSeenBody,
 } from '@workspace/shared';
 import { cachedRead } from '../../offline/cachedRead';
+import { getCacheRow, putCacheRows } from '../../offline/cacheStore';
 import { CACHE_COLLECTIONS } from '../../offline/collections';
+import { getOfflineDb } from '../../offline/db';
+import { getActiveServerConfigId } from '../storage';
 import { apiFetch } from './apiClient';
 import { ApiError } from './errors';
 
@@ -85,10 +88,35 @@ export const joinAchievementLeaderboard = (
     operation: 'join leaderboard',
   });
 
-export const leaveAchievementLeaderboard = (): Promise<void> =>
-  apiFetch<void>({
+/** The saved copy must not bring the membership back while offline. */
+async function forgetSavedMembership(): Promise<void> {
+  try {
+    const serverConfigId = await getActiveServerConfigId();
+    if (!serverConfigId) return;
+    const db = await getOfflineDb();
+    const collection = CACHE_COLLECTIONS.achievements;
+    const row = await getCacheRow(db, serverConfigId, collection, 'overview');
+    if (!row) return;
+    await putCacheRows(db, serverConfigId, collection, [
+      {
+        key: 'overview',
+        payload: {
+          ...(row.payload as AchievementsOverview),
+          leaderboard: { joined: false, display_name: null },
+        },
+      },
+    ]);
+  } catch {
+    // Leaving succeeded; the saved copy is only a convenience.
+  }
+}
+
+export const leaveAchievementLeaderboard = async (): Promise<void> => {
+  await apiFetch<void>({
     endpoint: `${BASE}/leaderboard/membership`,
     method: 'DELETE',
     serviceName: SERVICE,
     operation: 'leave leaderboard',
   });
+  await forgetSavedMembership();
+};

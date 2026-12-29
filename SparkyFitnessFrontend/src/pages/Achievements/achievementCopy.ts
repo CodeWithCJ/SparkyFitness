@@ -388,41 +388,47 @@ export function eventAmount(
   };
   switch (goal) {
     case 'active_days':
-      return t(
-        'achievements.eventGoal.activeDays',
-        '{{value}} of {{target}} active days',
-        values
-      );
+      return t('achievements.eventGoal.activeDays', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} active day',
+        defaultValue_other: '{{value}} of {{target}} active days',
+      });
     case 'workouts':
-      return t(
-        'achievements.eventGoal.workouts',
-        '{{value}} of {{target}} workouts',
-        values
-      );
+      return t('achievements.eventGoal.workouts', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} workout',
+        defaultValue_other: '{{value}} of {{target}} workouts',
+      });
     case 'days_logged':
-      return t(
-        'achievements.eventGoal.daysLogged',
-        '{{value}} of {{target}} days with food logged',
-        values
-      );
+      return t('achievements.eventGoal.daysLogged', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} day with food logged',
+        defaultValue_other: '{{value}} of {{target}} days with food logged',
+      });
     case 'sleep_nights':
-      return t(
-        'achievements.eventGoal.sleepNights',
-        '{{value}} of {{target}} nights with enough sleep',
-        values
-      );
+      return t('achievements.eventGoal.sleepNights', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} night with enough sleep',
+        defaultValue_other: '{{value}} of {{target}} nights with enough sleep',
+      });
     case 'active_minutes':
-      return t(
-        'achievements.eventGoal.activeMinutes',
-        '{{value}} of {{target}} workout minutes',
-        values
-      );
+      return t('achievements.eventGoal.activeMinutes', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} workout minute',
+        defaultValue_other: '{{value}} of {{target}} workout minutes',
+      });
     case 'steps':
-      return t(
-        'achievements.eventGoal.steps',
-        '{{value}} of {{target}} steps',
-        values
-      );
+      return t('achievements.eventGoal.steps', {
+        ...values,
+        count: target,
+        defaultValue_one: '{{value}} of {{target}} step',
+        defaultValue_other: '{{value}} of {{target}} steps',
+      });
     default:
       return t('achievements.ofTarget', '{{value}} of {{target}}', values);
   }

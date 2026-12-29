@@ -1,4 +1,6 @@
 import express from 'express';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { getClientIp } from '../../utils/clientIp.js';
 import type { NextFunction, Request, Response } from 'express';
 import {
   achievementHistoryQuerySchema,
@@ -49,6 +51,15 @@ function invalid(res: Response, error: z.ZodError): void {
   });
 }
 
+router.use(
+  rateLimit({
+    windowMs: 60_000,
+    limit: 300,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),
+  })
+);
 router.use(authenticate);
 
 /**

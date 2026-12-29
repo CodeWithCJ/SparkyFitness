@@ -362,7 +362,8 @@
         "guidedRate": "guided speech speed",
         "guidedCountdown": "guided count in",
         "bedtimeReminder": "sleep, wind down, bedtime",
-        "dashboardNutrients": "nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients"
+        "dashboardNutrients": "nutrients card, macros, salt, sodium, sugar, saturated fat, custom nutrients",
+        "featureAchievements": "xp points levels badges quests streak leaderboard awards"
       }
     },
     "rows": {
@@ -16417,12 +16418,18 @@
       "wellbeingDays": "Log mood, mindfulness or a routine on {{number}} days"
     },
     "eventGoal": {
-      "activeDays": "{{value}} of {{target}} active days",
-      "workouts": "{{value}} of {{target}} workouts",
-      "daysLogged": "{{value}} of {{target}} days with food logged",
-      "sleepNights": "{{value}} of {{target}} nights with enough sleep",
-      "activeMinutes": "{{value}} of {{target}} workout minutes",
-      "steps": "{{value}} of {{target}} steps"
+      "activeDays_one": "{{value}} of {{target}} active day",
+      "activeDays_other": "{{value}} of {{target}} active days",
+      "workouts_one": "{{value}} of {{target}} workout",
+      "workouts_other": "{{value}} of {{target}} workouts",
+      "daysLogged_one": "{{value}} of {{target}} day with food logged",
+      "daysLogged_other": "{{value}} of {{target}} days with food logged",
+      "sleepNights_one": "{{value}} of {{target}} night with enough sleep",
+      "sleepNights_other": "{{value}} of {{target}} nights with enough sleep",
+      "activeMinutes_one": "{{value}} of {{target}} workout minute",
+      "activeMinutes_other": "{{value}} of {{target}} workout minutes",
+      "steps_one": "{{value}} of {{target}} step",
+      "steps_other": "{{value}} of {{target}} steps"
     }
   },
   "cycleTests": {

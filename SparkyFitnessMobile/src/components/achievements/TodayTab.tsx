@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import {
   achievementRules,
@@ -24,7 +24,7 @@ import { formatDate } from '../../utils/dateUtils';
 import Icon, { type IconName } from '../Icon';
 import EventBanner from './EventBanner';
 import ProgressLine from './ProgressLine';
-import { Note, Rows, Section } from './Section';
+import { LoadFailed, Note, Rows, Section } from './Section';
 
 const RULE_ICONS: Record<DayPart['rule'], IconName> = {
   workout: 'exercise',
@@ -79,7 +79,7 @@ const XpRow: React.FC<{
       </View>
       <Text
         className={`text-base font-semibold ${
-          earned ? 'text-text-success' : 'text-text-muted'
+          earned ? 'text-icon-success' : 'text-text-muted'
         }`}
       >
         {earned
@@ -127,6 +127,8 @@ const TodayTab: React.FC<{ overview: AchievementsOverview }> = ({
   const canGoBack =
     back < DAYS_BACK && overview.start_day !== null && day > overview.start_day;
   const limit = achievementRules().dailyCap;
+  // An earlier day is unknown, not empty, until the history has answered.
+  const unknown = back > 0 && !history.data;
   return (
     <>
       {(events.data?.events ?? [])
@@ -156,15 +158,23 @@ const TodayTab: React.FC<{ overview: AchievementsOverview }> = ({
             onPress={() => setBack(back - 1)}
           />
           <Text className="flex-1 text-right text-sm text-text-secondary">
-            {t('achievements.today.limit', {
-              defaultValue: '{{xp}} of up to {{limit}} XP',
-              xp: shown?.xp ?? 0,
-              limit,
-            })}
+            {unknown
+              ? null
+              : t('achievements.today.limit', {
+                  defaultValue: '{{xp}} of up to {{limit}} XP',
+                  xp: shown?.xp ?? 0,
+                  limit,
+                })}
           </Text>
         </View>
         <Rows>
-          {shown && (shown.parts.length > 0 || shown.quest_xp > 0) ? (
+          {unknown ? (
+            history.isError ? (
+              <LoadFailed onRetry={() => void history.refetch()} />
+            ) : (
+              <ActivityIndicator className="my-4" />
+            )
+          ) : shown && (shown.parts.length > 0 || shown.quest_xp > 0) ? (
             [
               ...shown.parts.map((part) => (
                 <XpRow

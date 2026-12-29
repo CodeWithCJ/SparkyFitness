@@ -4,7 +4,6 @@ import preferenceRepository, {
 import achievementRepository from '../models/achievementRepository.js';
 import { log } from '../config/logging.js';
 import {
-  isFeatureEnabledAnywhere,
   isValidTimeZone,
   SUPPORTED_TIME_FORMATS,
   MAX_GOAL_MODE_PERCENTAGE,
@@ -845,14 +844,7 @@ async function updateFeatureChoices(
       (patch.web?.achievements !== undefined ||
         patch.mobile?.achievements !== undefined)
     )
-      await achievementRepository.setLeaderboardHidden(
-        userId,
-        !isFeatureEnabledAnywhere('achievements', {
-          choices: result.choices,
-          // Only the cycle feature reads this.
-          cycleEnabled: null,
-        })
-      );
+      await achievementRepository.syncLeaderboardVisibility(userId);
     return result;
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);

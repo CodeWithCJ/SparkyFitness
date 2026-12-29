@@ -21,6 +21,8 @@ export interface AchievementSet {
   setType: string | null;
   completed: boolean;
   started: boolean;
+  /** Has reps, a time or a distance: a live workout's untouched sets have none. */
+  recorded: boolean;
 }
 
 /** One diary row: the shared workout shape plus its session and sets. */
@@ -50,18 +52,20 @@ const minuteOfDay = (time: string | null | undefined): number | null => {
 /**
  * Working sets done. A workout with any set checked off or started was
  * tracked live, so only its checked-off sets count; one typed into the diary
- * carries no set times, so every working set does.
+ * carries no set times, so every working set with something recorded does.
  */
 function completedWorkingSets(rows: readonly AchievementEntry[]): number {
   const sets = rows.flatMap((r) => [...r.sets]);
   const tracked = sets.some((s) => s.completed || s.started);
   return sets.filter(
-    (s) => !isWarmupSetType(s.setType) && (!tracked || s.completed)
+    (s) => !isWarmupSetType(s.setType) && (tracked ? s.completed : s.recorded)
   ).length;
 }
 
 interface Candidate {
   entry: ChallengeEntry;
+  /** The rows' groups this workout was made of, before any merging. */
+  members: ChallengeEntry[];
   sets: number;
   links: Set<string>;
 }
@@ -80,7 +84,8 @@ function toCandidate(
   const recorded = entries.reduce((sum, e) => sum + num(e.durationMin), 0);
   const distance = entries.reduce((sum, e) => sum + num(e.distanceM), 0);
   const times = entries.flatMap((e) => (e.time ? [e.time] : [])).sort();
-  return {
+  const merged: Candidate = {
+    members: [],
     entry: {
       ...longest,
       id,
@@ -94,6 +99,8 @@ function toCandidate(
       entries.flatMap((e) => (e.calorieLinkId ? [e.calorieLinkId] : []))
     ),
   };
+  merged.members = [merged.entry];
+  return merged;
 }
 
 /**
@@ -104,12 +111,18 @@ function toCandidate(
  */
 function sameWorkout(a: Candidate, b: Candidate): boolean {
   if ([...a.links].some((l) => b.links.has(l))) return true;
-  if (!isStrengthEntry(a.entry) || !isStrengthEntry(b.entry)) return false;
-  const sa = normalizeSource(a.entry.source);
-  const sb = normalizeSource(b.entry.source);
+  // Every member against every member, so copies never chain through a
+  // middle one into a group that holds two workouts.
+  return a.members.every((x) => b.members.every((y) => startTogether(x, y)));
+}
+
+function startTogether(a: ChallengeEntry, b: ChallengeEntry): boolean {
+  if (!isStrengthEntry(a) || !isStrengthEntry(b)) return false;
+  const sa = normalizeSource(a.source);
+  const sb = normalizeSource(b.source);
   if (!sa || !sb || sa === sb) return false;
-  const ta = minuteOfDay(a.entry.time);
-  const tb = minuteOfDay(b.entry.time);
+  const ta = minuteOfDay(a.time);
+  const tb = minuteOfDay(b.time);
   return (
     ta !== null &&
     tb !== null &&
@@ -127,6 +140,7 @@ function joinCandidates(a: Candidate, b: Candidate): Candidate {
         Math.max(num(a.entry.distanceM), num(b.entry.distanceM)) || null,
       time: keep.entry.time ?? other.entry.time,
     },
+    members: [...a.members, ...b.members],
     sets: Math.max(a.sets, b.sets),
     links: new Set([...a.links, ...b.links]),
   };
@@ -217,10 +231,23 @@ export function achievementDayMarks(
     have.attempts += 1;
     if (beats(kind, value, have.value)) have.value = value;
   };
+  const byId = new Map(rows.map((r) => [r.entry.id, r.entry]));
   for (const e of mergeChallengeDuplicates(rows.map((r) => r.entry))) {
     const lift = num(e.bestE1rm);
-    if (lift > 0)
-      add('lift', challengeLiftKey(e).slice(0, 200), lift, e.name ?? null);
+    if (lift > 0) {
+      // A watch copy that borrowed the value keeps a generic name, so the
+      // record stays with the row it was lifted on.
+      const own = [e.id, ...(e.mergedFrom?.split(',') ?? [])]
+        .map((id) => byId.get(id))
+        .find((row) => num(row?.bestE1rm) === lift);
+      const source = own ?? e;
+      add(
+        'lift',
+        challengeLiftKey(source).slice(0, 200),
+        lift,
+        source.name ?? null
+      );
+    }
     const sport = challengeActivityKind(e);
     const distance = num(e.distanceM);
     if (!sport || distance <= 0) continue;

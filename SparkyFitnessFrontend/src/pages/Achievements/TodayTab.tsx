@@ -25,6 +25,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { Skeleton } from '@/components/ui/skeleton';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import {
   useAchievementEvents,
@@ -32,6 +33,7 @@ import {
 } from '@/hooks/Achievements/useAchievements';
 import { cn } from '@/lib/utils';
 import { EventBanner } from './EventBanner';
+import { LoadFailed } from './LoadFailed';
 import {
   partDetail,
   questName,
@@ -129,6 +131,8 @@ export const TodayTab = ({ overview }: { overview: AchievementsOverview }) => {
   const canGoBack =
     back < DAYS_BACK && overview.start_day !== null && day > overview.start_day;
   const limit = achievementRules().dailyCap;
+  // An earlier day is unknown, not empty, until the history has answered.
+  const unknown = back > 0 && !history.data;
   return (
     <div className="space-y-5">
       {(events.data?.events ?? [])
@@ -163,16 +167,26 @@ export const TodayTab = ({ overview }: { overview: AchievementsOverview }) => {
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
-          <span className="text-sm text-muted-foreground tabular-nums">
-            {t('achievements.today.limit', '{{xp}} of up to {{limit}} XP', {
-              xp: shown?.xp ?? 0,
-              limit,
-            })}
-          </span>
+          {!unknown && (
+            <span className="text-sm text-muted-foreground tabular-nums">
+              {t('achievements.today.limit', '{{xp}} of up to {{limit}} XP', {
+                xp: shown?.xp ?? 0,
+                limit,
+              })}
+            </span>
+          )}
         </div>
         <Card>
           <CardContent className="px-4 py-1">
-            {shown && (shown.parts.length > 0 || shown.quest_xp > 0) ? (
+            {unknown ? (
+              history.isError ? (
+                <div className="py-4">
+                  <LoadFailed onRetry={() => void history.refetch()} />
+                </div>
+              ) : (
+                <Skeleton className="my-3 h-12 w-full" />
+              )
+            ) : shown && (shown.parts.length > 0 || shown.quest_xp > 0) ? (
               <ul className="divide-y">
                 {shown.parts.map((part) => (
                   <Line

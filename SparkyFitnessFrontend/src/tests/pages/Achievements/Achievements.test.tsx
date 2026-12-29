@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderWithClient } from '@/tests/test-utils';
 import { MemoryRouter } from 'react-router-dom';
 import type {
   AchievementEvents,
@@ -120,15 +120,7 @@ const events: AchievementEvents = {
 };
 
 const renderPage = (ui = <Achievements />) =>
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <MemoryRouter>{ui}</MemoryRouter>
-    </QueryClientProvider>
-  );
+  renderWithClient(<MemoryRouter>{ui}</MemoryRouter>);
 const openTab = async (name: string) =>
   fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
 

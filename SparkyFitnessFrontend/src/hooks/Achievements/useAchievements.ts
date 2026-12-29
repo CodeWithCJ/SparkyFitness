@@ -15,6 +15,7 @@ import { achievementKeys } from '@/api/keys/achievements';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
+import { startedOn } from '@/utils/queryOwner';
 
 /** The server scores a change within a minute or so; an open page follows. */
 const REFETCH_MS = 60 * 1000;
@@ -57,12 +58,15 @@ export const useAchievementHistory = (from: string, to: string) =>
   useQuery({
     queryKey: achievementKeys.history(from, to),
     queryFn: () => achievementsApi.getAchievementHistory(from, to),
+    // Scoring runs after a diary change, so an open view asks again.
+    refetchInterval: REFETCH_MS,
   });
 
 export const useAchievementEvents = () =>
   useQuery({
     queryKey: achievementKeys.events(),
     queryFn: achievementsApi.getAchievementEvents,
+    refetchInterval: REFETCH_MS,
   });
 
 export const useAchievementLeaderboard = (
@@ -78,7 +82,9 @@ export const useMarkAchievementsSeen = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: achievementsApi.markAchievementsSeen,
-    onSuccess: (_data, seen) =>
+    onMutate: () => startedOn(queryClient, achievementKeys.overview()),
+    onSuccess: (_data, seen, account) => {
+      if (!account?.isCurrent()) return;
       queryClient.setQueryData<AchievementsOverview>(
         achievementKeys.overview(),
         (old) =>
@@ -91,7 +97,8 @@ export const useMarkAchievementsSeen = () => {
                 : b
             ),
           }
-      ),
+      );
+    },
     // Announced again next time; nothing the person has to act on.
     meta: { silentError: true },
   });
@@ -130,7 +137,9 @@ export const useLeaveAchievementLeaderboard = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: achievementsApi.leaveAchievementLeaderboard,
-    onSuccess: () => {
+    onMutate: () => startedOn(queryClient, achievementKeys.overview()),
+    onSuccess: (_data, _variables, account) => {
+      if (!account?.isCurrent()) return;
       // Back to the Join form before anything refetches: the board refuses
       // people who have left.
       queryClient.setQueryData<AchievementsOverview>(
