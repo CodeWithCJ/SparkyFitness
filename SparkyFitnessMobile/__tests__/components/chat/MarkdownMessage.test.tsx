@@ -168,3 +168,28 @@ it('draws a table inside a list item', () => {
   const { getByTestId } = render(<MarkdownMessage text={text} />);
   expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
 });
+
+it.each([
+  '> ```\n> code\n\nafter\n<video src="https://e.test/a">',
+  '- ```\n  code\nnext\n<video src="https://e.test/a">',
+  '    ```\n<video src="https://e.test/a">',
+])('escapes a video tag after its fence ended: %s', (text) => {
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+});
+
+it.each([
+  '> ```\n> code\n\nafter\n\n| a |\n|---|',
+  '- ```\n  code\nnext\n\n| a |\n|---|',
+  '    ```\n| a |\n|---|',
+])('finds a table after its fence ended: %s', (text) => {
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
+});
+
+it('keeps a code span that crosses a line break', () => {
+  const text = 'a `x\n<video src="a"> y` b <video src="b">';
+  const expected = 'a `x\n<video src="a"> y` b \\<video src="b">';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toBe(expected);
+});
