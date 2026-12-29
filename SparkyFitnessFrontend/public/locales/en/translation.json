@@ -379,6 +379,7 @@
       "withAction": "{{tool}} ({{action}})",
       "runProgram": "Run program",
       "trainingWeek": "Training week",
+      "season": "Season plan",
       "food": "Food",
       "exercise": "Exercise",
       "checkin": "Check-in",
@@ -1846,8 +1847,8 @@
       "stepCount": "Step {{currentInstructionIndex}} of {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Import FIT Files",
-      "description": "Upload FIT activity files exported from your device or app (up to 10 at a time). Each file becomes a diary entry with heart rate, laps, and other report data. Re-uploading a file updates its entry.",
+      "filesTitle": "Import Workout Files",
+      "filesDescription": "Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.",
       "importButton": "Import {{count}} file(s)",
       "importing": "Importing...",
       "successTitle": "Import complete",
@@ -1862,7 +1863,11 @@
       "detailsColumn": "Details",
       "statusCreated": "Imported",
       "statusUpdated": "Updated",
-      "statusFailed": "Failed"
+      "statusSkipped": "Skipped",
+      "statusFailed": "Failed",
+      "skippedDescription": "{{imported}} imported, {{skipped}} already in your diary.",
+      "alreadyInDiary": "Already in your diary: {{name}}, {{date}} ({{source}}).",
+      "importAnyway": "Import anyway"
     },
     "importHistoryCSV": {
       "fileTooLarge": "The selected file is too large. Please upload a file smaller than 25MB.",
@@ -3306,9 +3311,9 @@
         "description": "Add reusable foods (with servings and nutrition) to your food library.",
         "title": "Food Database (CSV)"
       },
-      "garminFit": {
-        "description": "Import workouts and activity data from binary .fit files.",
-        "title": "Workout Activities (FIT)"
+      "workoutFiles": {
+        "description": "Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.",
+        "title": "Workout Activities (FIT, GPX, TCX)"
       },
       "googleTakeout": {
         "categories": {
@@ -4412,6 +4417,32 @@
       "aiConversions": "AI-assisted unit conversions",
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
+    },
+    "fineli": {
+      "dialogTitle": "Finnish Food Database (Fineli) Import",
+      "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Fineli release has been imported on this instance yet.",
+      "stepOpen": "Open the Fineli open data page.",
+      "stepDownload": "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it.",
+      "stepUpload": "Upload the ZIP here.",
+      "openWebsite": "Open Fineli website",
+      "zipFileLabel": "Fineli ZIP archive",
+      "uploadHelp": "Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.",
+      "clearCatalog": "Delete Fineli Catalog",
+      "confirmDeleteTitle": "Delete the Fineli catalog?",
+      "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Release {{version}}.",
+      "credit": "Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
+    },
+    "matvaretabellen": {
+      "dialogTitle": "Norwegian Food Database (Matvaretabellen) Import",
+      "dialogDescription": "Import or update the Matvaretabellen food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Matvaretabellen catalog?",
+      "confirmDeleteDesc": "This removes the imported Matvaretabellen edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>Matvaretabellen</site>, Norwegian Food Safety Authority. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to carbohydrate."
     }
   },
   "admin": {
@@ -5066,7 +5097,8 @@
     "type": "Type",
     "unit": "Unit",
     "value": "Value",
-    "apply": "Apply"
+    "apply": "Apply",
+    "done": "Done"
   },
   "diary": {
     "customReport": {
@@ -5894,7 +5926,70 @@
     "mindfulnessSection": {
       "hrvMs": "HRV {{hrv_rmssd}} ms"
     },
-    "failedToCalculateBodyFatWithError": "Failed to calculate body fat: {{error}}"
+    "failedToCalculateBodyFatWithError": "Failed to calculate body fat: {{error}}",
+    "bodyScan": {
+      "dayFailed": "Could not check what that day already has.",
+      "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
+      "fileTooLarge": "That file is too large to read (limit 14 MB).",
+      "scanFailed": "Could not read that sheet.",
+      "saved": "Added to {{date}}",
+      "bodyFat": "Body fat",
+      "bodyFatMass": "Body fat mass",
+      "skeletalMuscleMass": "Skeletal muscle mass",
+      "totalBodyWater": "Total body water",
+      "visceralFatLevel": "Visceral fat level",
+      "visceralFatArea": "Visceral fat area",
+      "bmr": "BMR",
+      "fills": "Fills {{name}}",
+      "categoryUnit": "Your \"{{name}}\" measurement cannot take this value. Choose a different one.",
+      "outOfRange": "This number is outside the possible range. Check it and the unit.",
+      "notANumber": "Enter a number to save this.",
+      "aboveWeight": "This is not less than the weight. Check this number.",
+      "fatMismatch": "{{value}} {{unit}} is {{percent}}% of your weight, but the sheet says {{printed}}%. Check this number.",
+      "reviewTitle": "Check the values",
+      "cta": "Scan result sheet",
+      "reviewHint": "Compare them with your sheet. Nothing is saved until you choose Save.",
+      "intro": "Choose an InBody, Tanita or similar result sheet, as a PDF, photo or screenshot. The sheet is sent to your AI provider, including any name, age or ID printed on it. Sparky does not keep the file.",
+      "reading": "Reading your result sheet...",
+      "chooseFile": "Choose a PDF or photo",
+      "aiSettings": "Open AI settings",
+      "zoom": "Zoom the sheet",
+      "sheetAlt": "Your result sheet",
+      "date": "Date of test",
+      "sheetUnit": "Sheet unit",
+      "noDate": "No date was found on the sheet. Check the date above.",
+      "ambiguousDate": "The date on the sheet can be read two ways. Which one is it?",
+      "dateInvalid": "Enter the date of the test.",
+      "dateFuture": "The test date cannot be in the future.",
+      "include": "Include {{name}}",
+      "valueFor": "Value for {{name}}",
+      "existing": "You already logged {{value}} {{unit}} this day. Turn on to replace it.",
+      "alreadySaved": "Already logged this day.",
+      "segmental": "Segmental results are not imported.",
+      "chooseAnother": "Choose a different sheet",
+      "saveFailed": "Could not save these measurements.",
+      "saveCount_one": "Save {{count}} measurement",
+      "saveCount_other": "Save {{count}} measurements",
+      "keptNote_one": "{{count}} value already logged that day was kept.",
+      "keptNote_other": "{{count}} values already logged that day were kept.",
+      "leanBodyMass": "Lean body mass",
+      "dryLeanMass": "Dry lean mass",
+      "intracellularWater": "Intracellular water",
+      "extracellularWater": "Extracellular water",
+      "ecwTbwRatio": "ECW/TBW ratio",
+      "smi": "Skeletal muscle index (SMI)",
+      "sameDestination": "Another value already goes to \"{{name}}\". Choose a different one.",
+      "number": "Numeric",
+      "daily": "Daily",
+      "saveTo": "Save {{name}} to",
+      "createNamed": "New: {{name}}",
+      "toNamed": "Saves to {{name}}",
+      "search": "Search, or type a new name",
+      "createOption": "Create \"{{name}}\"",
+      "selectAll": "Select all",
+      "selectNone": "Select none",
+      "resetSelection": "Reset"
+    }
   },
   "mindfulness": {
     "title": "Mindfulness",
@@ -8807,28 +8902,21 @@
       "congratsTitle": "Congratulations! 🎉",
       "dpo": "Days Past Ovulation (DPO)",
       "fertileWindowChart": "Fertile Window Conception Chance",
-      "hptTestTitle": "Pregnancy Test (HPT)",
       "implantationDesc": "A fertilized egg typically implants 6–12 days after ovulation. During this window, it is common to feel no symptoms at all, or mild cramping and spotting. These can feel identical to regular PMS.",
       "implantationTitle": "Implantation Window",
       "irregularCaveatDesc": "Predictions may be less accurate due to cycle variation. Logging daily BBT and OPK tests will provide the most precise fertile window.",
       "irregularCaveatTitle": "Irregular Cycle Detected",
       "logNegativeHpt": "Log Negative HPT",
       "logPositiveHpt": "Log Positive HPT",
-      "logTestError": "Failed to log your test. Please try again.",
       "noOvulationEstimate": "No ovulation estimate available yet. Keep logging to predict.",
-      "opkTestTitle": "Ovulation Test (OPK / LH Surge)",
       "ovulationEstimateBasis": " based on ",
       "ovulationEstimateDetail": "Ovulation is estimated on ",
       "pregnancyModeStubDesc": "Pregnancy Mode is coming soon in Phase 4! We will transition your stats then.",
       "pregnancyModeStubTitle": "Pregnancy Mode",
       "startPregnancyMode": "Start Pregnancy Mode",
       "testCountdown": "Testing is most accurate starting at 10 DPO (in {{n}} days). Try to wait to avoid disappointment or faint line confusion.",
-      "testDeleted": "Test Deleted",
-      "testDeletedDesc": "Removed test entry.",
       "testLogged": "Test Logged",
       "testLoggedDesc": "Successfully logged your test result.",
-      "testLoggingTitle": "Ovulation & Pregnancy Tests",
-      "testLogsHistory": "This Cycle's Test Logs",
       "testReady": "You have reached {{dpo}} DPO! A pregnancy test logged now is highly accurate. Use first morning urine for the best concentration.",
       "twoWeekWaitTitle": "Two-Week Wait (TWW)",
       "ovulationIsEstimatedOnBased": "Ovulation is estimated on <strong>{{ovulationDate}}</strong> based on <span>{{basis}}</span>."
@@ -8866,6 +8954,41 @@
       "energyLevel": "Energy level",
       "displayNameCapacityMlml": "{{displayName}} (<span>{{capacityMl}}</span>ml)",
       "energy": "Energy: {{energy}}"
+    },
+    "tests": {
+      "title": "Tests",
+      "addTitle": "Add test",
+      "editTitle": "Edit test",
+      "empty": "No tests logged.",
+      "earlierCycle": "Earlier this cycle ({{total}})",
+      "earlier": "Earlier tests ({{total}})",
+      "ovulation": "Ovulation",
+      "ovulationLh": "Ovulation (LH)",
+      "pregnancy": "Pregnancy",
+      "resultLabel": "Result",
+      "result": {
+        "negative": "Negative",
+        "low": "Low",
+        "high": "High",
+        "peak": "Peak",
+        "invalid": "Invalid",
+        "faint": "Faint",
+        "positive": "Positive"
+      },
+      "peakHint": "Peak = positive (LH surge)",
+      "date": "Date",
+      "time": "Time",
+      "ratio": "T/C ratio (optional)",
+      "ratioError": "Enter a number from 0 to 10.",
+      "ratioValue": "T/C {{ratio}}",
+      "note": "Note",
+      "disclaimer": "For tracking only. Results and estimates may not be accurate. This is not a diagnosis or a method of birth control. Talk with your healthcare provider.",
+      "positiveTitle": "Positive pregnancy test logged",
+      "positiveConfirm": "Confirm the result with your healthcare provider.",
+      "startPregnancy": "Start pregnancy tracking",
+      "notNow": "Not now",
+      "loadError": "Could not load tests.",
+      "switchMode": "Switch to pregnancy mode"
     }
   },
   "healthDataImport": {
@@ -9844,7 +9967,10 @@
     "distance2": "Distance ({{distanceUnit}})",
     "durationClock": "Duration (m:ss)",
     "durationClockPlaceholder": "m:ss",
-    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})"
+    "distanceSet": "Distance set {{setNumber}} ({{distanceUnit}})",
+    "targetPace": "Target pace (m:ss /{{unit}})",
+    "targetRpe": "Target RPE",
+    "rpeSet": "RPE set {{setNumber}}"
   },
   "food": {
     "imagesLabel": "Images",
@@ -10263,6 +10389,14 @@
       "min": "{{durationMinutes}} min"
     },
     "cardio": {
+      "zone2Trend": {
+        "title": "Running in Zone 2, last 12 weeks",
+        "split": "{{inZone}}% in Zone 2, {{above}}% above, {{below}}% below",
+        "latest": "Week of {{week}}: {{split}}",
+        "runs_one": "{{count}} run",
+        "runs_other": "{{count}} runs",
+        "note": "Running laps only, against your current Zone 2 ({{lower}} to {{upper}} bpm). Runs without labelled laps are left out."
+      },
       "paceByZone": {
         "title": "Pace by Heart Rate Zone",
         "subtitle": "Your average pace each month at the same effort. Labelled warm-up, recovery and cool-down laps are left out.",
@@ -11273,7 +11407,8 @@
       "failedToLoadCorrelations": "Failed to load correlations.",
       "couldNotExportYourData": "Could not export your data.",
       "failedToLoadDisplayPreferences": "Failed to load display preferences.",
-      "couldNotSaveDisplayPreferences": "Could not save display preferences."
+      "couldNotSaveDisplayPreferences": "Could not save display preferences.",
+      "couldNotSaveTestEntry": "Could not save test entry."
     },
     "useGenericHealth": {
       "failedToLoadHealthMetric": "Failed to load health metric samples.",
@@ -11385,6 +11520,16 @@
       "updatedOfFoodS": "Updated {{updated}} of {{total}} food(s).",
       "syncFailed": "Sync failed",
       "couldNotSyncAllergensPlease": "Could not sync allergens. Please try again."
+    },
+    "useFineli": {
+      "fineliImport": "Fineli Import",
+      "catalogDeleted": "Fineli Catalog Deleted",
+      "catalogRemoved": "The Fineli catalog was removed from this instance."
+    },
+    "useMatvaretabellen": {
+      "import": "Matvaretabellen Import",
+      "catalogDeleted": "Matvaretabellen Catalog Deleted",
+      "catalogRemoved": "The Matvaretabellen catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -11806,18 +11951,7 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness Logo"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Pregnancy (HPT)",
-      "negative": "Negative",
-      "lowLH": "Low LH",
-      "highLH": "High LH",
-      "peakSurge": "Peak Surge",
-      "faintLine": "Faint Line",
-      "positive": "Positive ✓"
-    }
-  },
+  "ttc": {},
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Failed to load component",
@@ -11935,6 +12069,30 @@
     }
   },
   "dailyScores": {
+    "strainComparison": {
+      "select": "Compare with Strain",
+      "title": "Morning recovery and daily Strain",
+      "dailyStrain": "Daily Strain",
+      "scale": "Both scores use a 0–100 scale and are calculated separately.",
+      "rangeLimit": "Choose 7 or 30 days to compare with Strain.",
+      "noRecovery": "No morning recovery scores for this period.",
+      "noStrain": "No daily Strain scores for this period.",
+      "loading": "Loading daily Strain…",
+      "loadFailed": "Could not load daily Strain.",
+      "refreshFailed": "Could not refresh daily Strain.",
+      "day": "Day"
+    },
+    "vitalTrend": {
+      "chooseMetric": "Choose history metric",
+      "latestInPeriod": "Latest readings in this period",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Latest reading · {{date}}",
+      "measuredOn": "Measured {{date}}",
+      "dayAverages": "Previous day averages · shown by recovery date",
+      "nightMeasurements": "Night measurements",
+      "personalRange": "Personal range",
+      "empty": "No comparable readings for this period."
+    },
     "scoreStages": {
       "recovery": {
         "stage1": "Rest up",
@@ -11970,6 +12128,7 @@
       "learningShort": "Building baseline",
       "loadFailed": "Could not load morning recovery",
       "details": "Morning recovery details",
+      "scaleShort": "Around 50 is normal for you.",
       "scaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
       "saved": "Saved morning score",
       "savedAt": "Morning score saved at {{time}}",
@@ -12145,11 +12304,14 @@
     },
     "trend": {
       "title": "History",
+      "viewHistory": "View history",
       "rangeLabel": "Days shown",
       "sevenDays": "7 days",
       "thirtyDays": "30 days",
       "loadFailed": "Could not load your score history.",
-      "empty": "No scores for this period yet."
+      "refreshFailed": "Could not refresh the history. Showing the last loaded data.",
+      "empty": "No scores for this period yet.",
+      "showDailyValues": "Show daily values"
     }
   },
   "runEstimates": {
@@ -12424,6 +12586,88 @@
     }
   },
   "trainingPrograms": {
+    "season": {
+      "heading": "Season plan: {{race}} on {{date}}",
+      "title": "Season plan",
+      "intro": "Training for a race? Sparky works back from race day and lines up the programs that get you there, one after the other.",
+      "plan": "Plan a season",
+      "titles": {
+        "plan": "{{label}} race plan",
+        "easy": "Easy run",
+        "long": "Long run",
+        "tempo": "Tempo run",
+        "intervals": "Intervals",
+        "shakeout": "Shake-out run",
+        "race": "Race day: {{label}}"
+      },
+      "status": {
+        "current": "Now",
+        "done": "Done",
+        "skipped": "Skipped",
+        "next": "Next"
+      },
+      "over": "Race day has passed. Plan a new season when you are ready.",
+      "lastBlock": "This is the last block. Good luck on race day!",
+      "ready": "It is time for the next block: {{name}}.",
+      "upcoming": "The next block is planned for {{date}}. You can start it sooner.",
+      "liftingFailed": "The block has started, but your lifting days could not be changed. Set them in your workout plan.",
+      "dates": "{{start}} to {{end}}",
+      "running": "Running: {{days}}",
+      "lifting": "Lifting: {{days}}",
+      "runDays": "Run days",
+      "liftingDays": "Lifting days",
+      "start": "Start {{name}}",
+      "skip": "Skip this block",
+      "planAgain": "Plan again",
+      "remove": "Remove",
+      "startTitle": "Start {{name}}?",
+      "startReplaces": "It starts today and takes the place of the program you are following. Your place in that one is not kept.",
+      "startMessage": "It starts today and becomes the program you follow.",
+      "startConfirm": "Start",
+      "removeTitle": "Remove your season plan?",
+      "removeMessage": "The blocks still to come are gone. The program you are following keeps running.",
+      "form": {
+        "distance": "Race",
+        "raceDay": "Race day",
+        "level": "How much you run now",
+        "runDaysHint": "The weekday of your race is always added, so your long runs land on it.",
+        "liftingDaysHint": "Set on {{plan}} when a block starts. After saving you can pick other days for each block.",
+        "noDay": "Pick your race day.",
+        "tooFewDays": "Pick at least two days to run.",
+        "tooShort": "There is not enough time to get ready: this race takes at least {{weeks}} weeks from where you are. The earliest race day is {{date}}.",
+        "block": "{{start}} to {{end}} · {{weeks}} weeks · {{days}}",
+        "replaces": "Saving replaces your season plan. The program you are following keeps running until you start a block.",
+        "save": "Save season plan",
+        "suggested": "Back to the suggested plan"
+      },
+      "distance": {
+        "5k": "5K",
+        "10k": "10K",
+        "half": "Half marathon",
+        "marathon": "Marathon"
+      },
+      "level": {
+        "new": "New to running",
+        "some": "A little: 30 minutes at a time",
+        "regular": "Regularly: every week, up to 10K",
+        "experienced": "A lot: longer distances too"
+      },
+      "loadError": "Could not load your season plan.",
+      "saveError": "Could not change your season plan. Please try again.",
+      "programOption": "{{name}} · {{days}} days a week · {{weeks}} weeks",
+      "addProgram": "Add a program",
+      "gap": "Nothing planned from {{start}} · {{weeks}} weeks",
+      "change": "Change",
+      "changeBlock": "Change {{name}}",
+      "closeBlock": "Close {{name}}",
+      "program": "Program",
+      "firstDay": "First day",
+      "doesNotFit": "That does not fit. Every block needs at least two days to run, and enough weeks before the race.",
+      "removeBlock": "Remove this block",
+      "editBlocks": "Change blocks",
+      "runDaysOf": "Run days of {{name}}",
+      "liftingDaysOf": "Lifting days of {{name}}"
+    },
     "banner": {
       "garminError": "Could not send the workout to Garmin Connect.",
       "garminNothing": "No workout to send",
@@ -13484,7 +13728,9 @@
     "rangeFromReport": "Use the range printed on your report. It is saved with this result.",
     "import": {
       "blocked": {
-        "duplicate": "Already included from this report."
+        "duplicate": "Already included from this report.",
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it.",
+        "unitTooLong": "This unit is too long. Shorten it to 40 characters or fewer."
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
@@ -13511,14 +13757,20 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
       "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice.",
-      "scanTookTooLong": "The scan took too long. Try again."
+      "scanTookTooLong": "The scan took too long. Try again.",
+      "builtInMarker": "Built-in",
+      "ownMarker": "Your marker",
+      "editRow": "Edit {{name}}",
+      "marker": "Marker",
+      "readAs": "On the report: {{text}}",
+      "valueInvalid": "Enter the result as a number."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",
@@ -14807,7 +15059,8 @@
     },
     "goal": {
       "muscle": "Build muscle",
-      "strength": "Gain strength"
+      "strength": "Gain strength",
+      "running": "Strength for running"
     },
     "import": {
       "activate": "Make it my active plan",
@@ -14850,7 +15103,9 @@
       "upper_a": "Upper A",
       "upper_b": "Upper B",
       "workout_a": "Workout A",
-      "workout_b": "Workout B"
+      "workout_b": "Workout B",
+      "runner_a": "Strength A",
+      "runner_b": "Strength B"
     },
     "splits": {
       "body_part_5": {
@@ -14900,16 +15155,66 @@
       "upper_lower_4_home": {
         "description": "Upper body and lower body, four days a week. Needs dumbbells, a bench and a pull-up bar.",
         "name": "Upper / lower, 4 days"
+      },
+      "runner_strength_2": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables."
+      },
+      "runner_strength_2_garage": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step."
+      },
+      "runner_strength_2_home": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step."
       }
     },
     "target": {
       "hold": "{{sets}} x {{seconds}} s",
-      "reps": "{{sets}} x {{reps}}"
+      "reps": "{{sets}} x {{reps}}",
+      "repsEachSide": "{{sets}} x {{reps}} each side",
+      "holdEachSide": "{{sets}} x {{seconds}} s each side"
     },
     "venue": {
       "garage": "Garage gym",
       "gym": "Gym",
       "home": "At home"
+    },
+    "runner": {
+      "daysFit": "Picked to suit your runs: never on your long run or the day before it.",
+      "daysOne": "Only one session fits beside your runs, so one is suggested.",
+      "daysNone": "No session fits beside your runs. Pick the days that suit you best.",
+      "daysNoRuns": "You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.",
+      "daysUnknown": "Your runs could not be checked. Leave the days empty to have them picked when you add the program.",
+      "newToLifting": "I am new to lifting",
+      "newToLiftingHint": "Leaves out jumps for the first three weeks.",
+      "message": "This adds its exercises to your library and a dated plan for each part below, with its own presets. You set your starting weights as you log your first workout.",
+      "schedule": "How it runs",
+      "from": "{{phase}}: from {{start}}",
+      "range": "{{phase}}: {{start}} to {{end}}",
+      "raceWeek": "No strength in race week. Your race is on {{date}}.",
+      "afterRace": "Your race on {{date}} is within three weeks, so the program starts after it.",
+      "raceLater": "If you set or move a race later, add the program again to ease off before it.",
+      "phase": {
+        "learn": {
+          "name": "First weeks",
+          "note": "Light sets of 8 to learn the lifts. Every set should feel easy."
+        },
+        "build": {
+          "name": "Full program",
+          "note": "Heavy for few reps. Stop each set with about 2 reps left."
+        },
+        "taper": {
+          "name": "Before the race",
+          "note": "One session a week with half the sets."
+        }
+      },
+      "hint": {
+        "title": "Add strength for runners",
+        "text": "Two short sessions a week, placed around your runs.",
+        "open": "See the program",
+        "dismiss": "Hide this suggestion"
+      }
     }
   },
   "workoutPrograms": {
@@ -14973,7 +15278,7 @@
       "flow": "spotting, light, medium or heavy. yes means medium.",
       "symptoms": "Names such as cramps or headache, split by ;",
       "moods": "Names such as happy or sad, split by ;",
-      "ovulation_test": "negative, low, high or peak.",
+      "ovulation_test": "negative, low, high, peak or invalid.",
       "pregnancy_test": "negative, faint or positive.",
       "intercourse": "protected, unprotected or yes.",
       "notes": "Any text."
@@ -15957,5 +16262,14 @@
     "chooseDetail": "Turn on what you want to share.",
     "showAll": "Show all",
     "postDetails": "Post diary details"
+  },
+  "cardioTargets": {
+    "target": "Target: {{targets}}",
+    "plannedActual": "Planned → actual",
+    "notLogged": "not logged",
+    "distance": "Distance",
+    "duration": "Time",
+    "pace": "Pace",
+    "rpe": "RPE"
   }
 }

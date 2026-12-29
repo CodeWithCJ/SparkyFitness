@@ -51,6 +51,7 @@ const defaultProps = {
   boneMassKg: '',
   bodyWaterPercentage: '',
   bmr: '',
+  selectedDate: '2026-01-02',
   customCategories: [],
   customNotes: {},
   customPlaceholders: {},

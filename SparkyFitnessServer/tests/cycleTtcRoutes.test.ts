@@ -134,4 +134,56 @@ describe('Cycle TTC Routes', () => {
       '2026-03-10'
     );
   });
+
+  const entryId = '550e8400-e29b-41d4-a716-446655440001';
+  const body = {
+    entry_date: '2026-03-12',
+    tested_at: '2026-03-12T19:15:00.000Z',
+    test_type: 'opk',
+    result: 'invalid',
+    tc_ratio: 1.2,
+    notes: 'darker line',
+  };
+
+  it('PUT /tests/:id replaces the entry for the signed-in user', async () => {
+    vi.mocked(cycleRepository.updateTestEntry).mockResolvedValue({
+      id: entryId,
+      ...body,
+    });
+
+    const res = await request(app)
+      .put(`/api/v2/cycle/tests/${entryId}`)
+      .send(body);
+
+    expect(res.statusCode).toBe(200);
+    expect(cycleRepository.updateTestEntry).toHaveBeenCalledWith(
+      'testUser',
+      entryId,
+      body
+    );
+  });
+
+  it('PUT /tests/:id returns 404 for an entry that is not theirs', async () => {
+    vi.mocked(cycleRepository.updateTestEntry).mockResolvedValue(null);
+
+    const res = await request(app)
+      .put(`/api/v2/cycle/tests/${entryId}`)
+      .send(body);
+
+    expect(res.statusCode).toBe(404);
+  });
+
+  it.each([
+    ['a pregnancy result on an ovulation test', { result: 'faint' }],
+    ['a ratio above the limit', { tc_ratio: 11 }],
+    ['a ratio on a pregnancy test', { test_type: 'hpt', result: 'positive' }],
+    ['a time without a zone', { tested_at: '2026-03-12 19:15' }],
+  ])('rejects %s', async (_label, change) => {
+    const res = await request(app)
+      .post('/api/v2/cycle/tests')
+      .send({ ...body, ...change });
+
+    expect(res.statusCode).toBe(400);
+    expect(cycleRepository.createTestEntry).not.toHaveBeenCalled();
+  });
 });

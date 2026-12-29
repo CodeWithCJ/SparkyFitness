@@ -39,6 +39,7 @@ export const MCP_TOOL_READ_ACCESS: Readonly<Record<string, ToolReadAccess>> = {
   ],
   sparky_manage_run_program: ['get_run_program', 'get_fitness_tests'],
   sparky_plan_training_week: ['suggest_training_week'],
+  sparky_plan_season: ['get_season_plan', 'preview_season_plan'],
   sparky_manage_workout_splits: [
     'list_workout_splits',
     'get_workout_split',

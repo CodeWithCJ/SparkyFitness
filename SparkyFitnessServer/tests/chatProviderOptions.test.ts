@@ -358,3 +358,46 @@ describe('OpenRouter prompt caching', () => {
     }
   });
 });
+
+describe('OpenRouter app name', () => {
+  const policy = { allowPrivateNetwork: true, reason: 'admin' } as const;
+
+  async function captureHeaders(service_type: string) {
+    const recorded: Headers[] = [];
+    const recording = createRecordingFetch([]);
+    const recordHeaders: typeof fetch = (input, init) => {
+      recorded.push(new Headers(init?.headers));
+      return recording(input, init);
+    };
+    vi.stubGlobal('fetch', recordHeaders);
+    try {
+      await generateText({
+        model: createChatModelInstance(
+          { service_type, api_key: 'test-key' },
+          'openai/gpt-5.5',
+          policy
+        ),
+        prompt: 'Hello',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(recorded).toHaveLength(1);
+    return recorded[0];
+  }
+
+  it('sends the same app headers as the other AI features', async () => {
+    const headers = await captureHeaders('openrouter');
+    expect(headers.get('HTTP-Referer')).toBe(
+      'https://github.com/CodeWithCJ/SparkyFitness'
+    );
+    expect(headers.get('X-Title')).toBe('Sparky Fitness');
+    expect(headers.get('Authorization')).toBe('Bearer test-key');
+  });
+
+  it('does not send them to other providers', async () => {
+    const headers = await captureHeaders('groq');
+    expect(headers.has('HTTP-Referer')).toBe(false);
+    expect(headers.has('X-Title')).toBe(false);
+  });
+});

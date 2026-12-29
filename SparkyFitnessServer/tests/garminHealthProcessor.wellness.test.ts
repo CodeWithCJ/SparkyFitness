@@ -413,6 +413,7 @@ describe('processGarminHealthAndWellnessData - blood pressure', () => {
     timestamp: Date;
     systolic_mmhg: number | null;
     diastolic_mmhg: number | null;
+    pulse_bpm: number | null;
   }
   const storedVitals = (): VitalsRow[] =>
     (bulkUpsertVitals.mock.calls[0]?.[2] as VitalsRow[]) ?? [];
@@ -442,6 +443,31 @@ describe('processGarminHealthAndWellnessData - blood pressure', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ systolic_mmhg: 120, diastolic_mmhg: 80 });
     expect(rows[0].timestamp.toISOString()).toBe('2026-08-01T14:30:00.000Z');
+  });
+
+  it('stores the pulse of a reading that has one (#4700)', async () => {
+    await processGarminHealthAndWellnessData(
+      'user-1',
+      'user-1',
+      {
+        blood_pressure: [
+          {
+            date: '2026-08-01',
+            value: '120/80, 62 bpm',
+            timestamp: '2026-08-01 14:30:00.0',
+          },
+          {
+            date: '2026-08-01',
+            value: '123/81',
+            timestamp: '2026-08-01 15:00:00.0',
+          },
+        ],
+      },
+      '2026-08-01',
+      '2026-08-01'
+    );
+
+    expect(storedVitals().map((row) => row.pulse_bpm)).toEqual([62, null]);
   });
 
   it('keeps same-day readings distinct and falls back to noon without a timestamp', async () => {

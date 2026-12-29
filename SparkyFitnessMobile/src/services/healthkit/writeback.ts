@@ -1,6 +1,8 @@
 import { loadActiveWritebackMetrics } from '../shared/healthPermissionSets';
 import {
-  retryBodyWrites,
+  prepareBodyRetries,
+  loadBodyRows,
+  type BodyWritebackScope,
   type WritebackOutcome,
 } from '../shared/bodyWritebackRecovery';
 import {
@@ -31,10 +33,7 @@ import {
 } from '../shared/writebackAccount';
 import { addLog } from '../LogService';
 import { fetchDailySummary } from '../api/dailySummaryApi';
-import {
-  fetchMeasurementsRange,
-  fetchWaterIntakeLog,
-} from '../api/measurementsApi';
+import { fetchWaterIntakeLog } from '../api/measurementsApi';
 import { fetchOralCareSessions } from '../api/oralCareApi';
 import { isSparkyOralCareProvider } from '@workspace/shared';
 import { resolveCollapsedFoodEntries } from '../../utils/loggedMealCollapse';
@@ -69,10 +68,7 @@ import {
   writeExerciseForDate,
 } from './exerciseWriteback';
 import { loadExerciseWritebackContext } from '../shared/exerciseWritebackContext';
-import {
-  BODY_WRITEBACK_METADATA_KEY,
-  checkInRowsByDate,
-} from '../shared/bodyWriteback';
+import { BODY_WRITEBACK_METADATA_KEY } from '../shared/bodyWriteback';
 import {
   HEALTHKIT_BODY_IDENTIFIERS,
   bodyIdentifierFor,
@@ -632,8 +628,9 @@ const writableMetrics = (metrics: WritebackMetric[]): WritebackMetric[] =>
 const runWritebackPhase = async (
   account: WritebackAccount,
   dates: string[],
-  retryMetrics?: Set<string>
+  scope: BodyWritebackScope = 'targeted'
 ): Promise<WritebackOutcome> => {
+  const retryMetrics = typeof scope === 'object' ? scope.metrics : undefined;
   const { active, failed: settingsFailed } = await loadActiveWritebackMetrics(
     account,
     loadHealthPreference,
@@ -678,9 +675,7 @@ const runWritebackPhase = async (
   let failed = settingsFailed;
   if (bodyMetrics.length > 0 && dates.length > 0) {
     try {
-      checkIns = checkInRowsByDate(
-        await fetchMeasurementsRange(dates[0], dates[dates.length - 1])
-      );
+      checkIns = await loadBodyRows(scope, dates);
     } catch (error) {
       failed = true;
       addLog(
@@ -688,6 +683,18 @@ const runWritebackPhase = async (
         'ERROR'
       );
     }
+  }
+  let recover: (() => Promise<WritebackOutcome>) | undefined;
+  if (typeof scope !== 'object' && bodyMetrics.length && account.current()) {
+    recover = await prepareBodyRetries(
+      account,
+      HEALTH_PREFERENCE_PREFIX,
+      dates,
+      bodyMetrics.map((m) => m.id).filter(isHealthKitBodyMetric),
+      (day, retryScope) => runWritebackPhase(account, [day], retryScope),
+      loadHealthPreference,
+      scope === 'sync' ? checkIns : null
+    );
   }
 
   // One worker per date. The metrics within a date stay sequential (they write distinct
@@ -735,7 +742,7 @@ const runWritebackPhase = async (
             checkIns.get(date),
             version,
             new Date(),
-            retryMetrics ? metric.preferenceKey : undefined
+            metric.preferenceKey
           );
         } catch (error) {
           failed = true;
@@ -795,16 +802,8 @@ const runWritebackPhase = async (
   };
 
   await runTasksInBatches(dates, WRITEBACK_DATE_CONCURRENCY, writeForDate);
-  // Only the outer window scans for pending days. A failed day must not
-  // prevent the other days from running or let the cursor advance.
-  if (!retryMetrics && bodyMetrics.length && account.current()) {
-    const recovered = await retryBodyWrites(
-      account,
-      HEALTH_PREFERENCE_PREFIX,
-      dates,
-      bodyMetrics.map((m) => m.id),
-      (day, metrics) => runWritebackPhase(account, [day], metrics)
-    );
+  if (recover && account.current()) {
+    const recovered = await recover();
     if (recovered !== 'complete') return recovered;
   }
   return failed ? 'failed' : 'complete';
@@ -825,7 +824,7 @@ export const runWriteback = () =>
     );
     if (
       account.current() &&
-      (await runWritebackPhase(account, dates)) === 'complete' &&
+      (await runWritebackPhase(account, dates, 'sync')) === 'complete' &&
       account.current()
     )
       await saveLastWritebackTime(account.key(''));

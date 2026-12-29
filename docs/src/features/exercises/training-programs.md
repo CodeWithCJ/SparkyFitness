@@ -28,6 +28,8 @@ If you already have a program, choosing a different one asks first. Switching st
 
 The programs you made in the mobile app appear under **Your plans** and start the same way. Creating and editing your own plans, and the race plan builder, are in the mobile app only for now.
 
+Training for a race further away? A [season plan](/features/exercises/season-plan) lines up several programs that lead to it.
+
 ## Riding programs
 
 | Program         | Length                  | Longest ride |
@@ -50,6 +52,12 @@ Once a program is running, the top of the page shows the program card:
 - **Skip** moves on without doing the workout. **Start over** goes back to the first workout.
 - **Choose a different workout** jumps to any workout, to repeat one or start further in. Finished workouts are ticked.
 - The switch at the top turns the program on or off. Off keeps your place but stops the Diary offering workouts.
+
+### Strength beside your runs
+
+![The Add strength for runners line](/screenshots/exercises/cards/runner-strength-hint.png)
+
+While you follow a run program, a line under the card suggests **Add strength for runners**: two short lifting sessions a week placed around your runs. **See the program** (on mobile, the line itself) opens the [strength programs for runners](/features/exercises/workout-programs#strength-for-runners). The line goes away once you open or hide it.
 
 ### Schedule
 

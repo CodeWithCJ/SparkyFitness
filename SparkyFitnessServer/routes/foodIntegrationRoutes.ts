@@ -38,7 +38,8 @@ import {
   cnfBulkImportRequestSchema,
   livsmedelsverketBulkImportRequestSchema,
   blsBulkImportRequestSchema,
-  blsCatalogDeleteRequestSchema,
+  fineliBulkImportRequestSchema,
+  matvaretabellenBulkImportRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -51,6 +52,18 @@ import {
   deleteBlsCatalog,
   OFFICIAL_BLS_ARCHIVE_URL,
 } from '../services/blsBulkImportService.js';
+import {
+  startFineliImport,
+  getFineliCatalogStatus,
+  deleteFineliCatalog,
+} from '../services/fineliBulkImportService.js';
+import {
+  startMatvaretabellenImport,
+  getMatvaretabellenCatalogStatus,
+  deleteMatvaretabellenCatalog,
+  MATVARETABELLEN_API_URL,
+} from '../services/matvaretabellenBulkImportService.js';
+import { registerCatalogAdminRoutes } from './foodCatalogAdminRoutes.js';
 
 const cnfUpload = multer({
   storage: multer.memoryStorage(),
@@ -60,6 +73,12 @@ const cnfUpload = multer({
 const blsUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 50 * 1024 * 1024 },
+});
+
+// The Fineli packages are about 2 MB, within the proxy's default body limit.
+const fineliUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
 });
 
 const router = express.Router();
@@ -1311,74 +1330,28 @@ router.delete(
  *       409:
  *         description: A BLS import is already running (the catalog lock is shared across admins)
  */
-router.post(
-  '/bls/bulk-import',
-  authenticate,
-  isAdmin,
-  blsUpload.single('file'),
-  async (req, res, next) => {
-    try {
-      // The signed-in administrator, not the profile they may be acting in
-      // (`req.userId`): the import can create the instance-wide BLS provider
-      // row, and that row must belong to an admin account. isAdmin has already
-      // refused a request with no authenticated user.
-      const userId = req.authenticatedUserId;
-      if (!userId) {
-        return res.status(401).json({ error: 'Authentication required.' });
-      }
-
-      // The strict schema refuses a `url` field: the server only downloads the
-      // official release, so no caller chooses what it fetches.
-      const validation = blsBulkImportRequestSchema.safeParse(req.body ?? {});
-
-      if (!validation.success) {
-        return res.status(400).json({
-          error: 'Invalid request body',
-          details: validation.error.issues,
-        });
-      }
-
-      const runWait = req.query.wait === 'true';
-
-      const uploadedFile = (req as unknown as { file?: { buffer: Buffer } })
-        .file;
-
-      const started = await startBlsImport(
-        userId,
-        uploadedFile?.buffer
-          ? { zip: uploadedFile.buffer }
-          : { url: OFFICIAL_BLS_ARCHIVE_URL }
-      );
-      if (!started) {
-        return res.status(409).json({
-          error: 'A BLS import is already running.',
-        });
-      }
-
-      if (runWait) {
-        const status = await started.done;
-        return res.json({
-          message: 'Bulk import completed successfully',
-          ...status,
-        });
-      }
-
-      trackBackgroundWork(started.done).catch((err) => {
-        log('error', `Background BLS import failed for user ${userId}:`, err);
+registerCatalogAdminRoutes(router, {
+  path: 'bls',
+  label: 'BLS',
+  upload: blsUpload,
+  readSource: (req, res, file) => {
+    // The strict schema refuses a `url` field: the server only downloads the
+    // official release, so no caller chooses what it fetches.
+    const validation = blsBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
       });
-
-      return res.status(202).json({
-        message: 'Bulk import started',
-        // The admitted run's own status. A second read here could fail after
-        // the job is already running (an error for an import that started),
-        // or describe another administrator's later run.
-        status: started.status,
-      });
-    } catch (error) {
-      next(error);
+      return null;
     }
-  }
-);
+    return file ? { zip: file } : { url: OFFICIAL_BLS_ARCHIVE_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startBlsImport(userId, archive),
+  getCatalogStatus: (userId) => getBlsCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteBlsCatalog(userId, releaseId),
+});
 
 /**
  * @swagger
@@ -1393,14 +1366,6 @@ router.post(
  *       200:
  *         description: Current bulk import status and catalog summary
  */
-router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
-  try {
-    res.json(await getBlsCatalogStatus(req.userId));
-  } catch (error) {
-    next(error);
-  }
-});
-
 /**
  * @swagger
  * /foods/bls:
@@ -1423,37 +1388,169 @@ router.get('/bls/status', authenticate, isAdmin, async (req, res, next) => {
  *       409:
  *         description: A BLS import is currently running, or the live release is not the one named by releaseId
  */
-router.delete('/bls', authenticate, isAdmin, async (req, res, next) => {
-  try {
-    const validation = blsCatalogDeleteRequestSchema.safeParse(req.query);
+/**
+ * @swagger
+ * /foods/fineli/bulk-import:
+ *   post:
+ *     summary: Import an uploaded Fineli (Finnish food database) package into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         multipart/form-data:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               file:
+ *                 type: string
+ *                 format: binary
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       400:
+ *         description: No file was uploaded
+ *       409:
+ *         description: A Fineli import is already running
+ * /foods/fineli/status:
+ *   get:
+ *     summary: Get the Fineli import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/fineli:
+ *   delete:
+ *     summary: Delete the Fineli catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'fineli',
+  label: 'Fineli',
+  upload: fineliUpload,
+  readSource: (req, res, file) => {
+    const validation = fineliBulkImportRequestSchema.safeParse(req.body ?? {});
     if (!validation.success) {
-      return res.status(400).json({
-        error: 'Invalid request',
+      res.status(400).json({
+        error: 'Invalid request body',
         details: validation.error.issues,
       });
+      return null;
     }
-    const result = await deleteBlsCatalog(
-      req.userId,
-      validation.data.releaseId
+    // fineli.fi refuses automated downloads, so the file is always uploaded.
+    if (!file) {
+      res.status(400).json({ error: 'Upload a Fineli ZIP file.' });
+      return null;
+    }
+    return { zip: file };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startFineliImport(userId, archive),
+  getCatalogStatus: (userId) => getFineliCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteFineliCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/matvaretabellen/bulk-import:
+ *   post:
+ *     summary: Download Matvaretabellen (the Norwegian food composition table) into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Matvaretabellen import is already running
+ * /foods/matvaretabellen/status:
+ *   get:
+ *     summary: Get the Matvaretabellen import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/matvaretabellen:
+ *   delete:
+ *     summary: Delete the Matvaretabellen catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'matvaretabellen',
+  label: 'Matvaretabellen',
+  readSource: (req, res) => {
+    const validation = matvaretabellenBulkImportRequestSchema.safeParse(
+      req.body ?? {}
     );
-    if ('busy' in result) {
-      return res.status(409).json({
-        error: 'A BLS import is currently running. Try again when it finishes.',
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
       });
+      return null;
     }
-    if ('changed' in result) {
-      return res.status(409).json({
-        error:
-          'The BLS catalog is not the release you confirmed (it was replaced, or no releaseId was given). Reload the status and confirm again.',
-      });
-    }
-    res.json({
-      message: `Deleted the BLS catalog (${result.deletedCount} foods).`,
-      ...result,
-    });
-  } catch (error) {
-    next(error);
-  }
+    return { url: MATVARETABELLEN_API_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startMatvaretabellenImport(userId, archive),
+  getCatalogStatus: (userId) => getMatvaretabellenCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) =>
+    deleteMatvaretabellenCatalog(userId, releaseId),
 });
 
 /**

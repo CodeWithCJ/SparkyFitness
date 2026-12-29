@@ -408,6 +408,54 @@ describe('workoutPlayback utils', () => {
     expect(payload.exercises?.[0]?.sets?.[0]?.distance).toBe(5.2);
   });
 
+  it('keeps what a preset planned next to what was done (#4344)', () => {
+    const presetWith = (targets: Record<string, number | null>) =>
+      ({
+        ...createPresetFixture(),
+        exercises: [
+          {
+            exercise_id: 'exercise-3',
+            exercise_name: 'Treadmill Run',
+            modality: 'duration_distance',
+            sets: [
+              { set_number: 1, duration: 720, distance: 2.414, ...targets },
+            ],
+          },
+        ],
+      }) as unknown as WorkoutPreset;
+    const planned = { duration: 720, distance: 2.414, pace: 298.258, rpe: 8 };
+
+    const draft = createWorkoutPlaybackDraftFromPreset(
+      presetWith({ target_pace: 298.258, target_rpe: 8 }),
+      '2026-04-27'
+    );
+    const ran = [0, 1].reduce(
+      (current, setIndex) =>
+        toggleWorkoutSetCompletion(current, { exerciseIndex: 0, setIndex }),
+      updateWorkoutSetAtPointer(
+        addWorkoutSetToExercise(draft, 0),
+        { exerciseIndex: 0, setIndex: 0 },
+        { duration: 700 }
+      )
+    );
+    const sets = buildPresetSessionCreateRequestFromDraft(ran, 'UTC')
+      .exercises?.[0]?.sets;
+    expect(sets?.[0]).toMatchObject({ duration: 700, planned });
+    // An added set was never planned.
+    expect(sets?.[1]).not.toHaveProperty('planned');
+
+    // A server without targets refuses the key, so it is not sent there.
+    const older = toggleWorkoutSetCompletion(
+      createWorkoutPlaybackDraftFromPreset(presetWith({}), '2026-04-27'),
+      { exerciseIndex: 0, setIndex: 0 }
+    );
+    expect(older.exercises[0]?.sets).toHaveLength(1);
+    expect(
+      buildPresetSessionCreateRequestFromDraft(older, 'UTC').exercises?.[0]
+        ?.sets?.[0]
+    ).not.toHaveProperty('planned');
+  });
+
   it('stamps completed_at on toggle-on and clears it on toggle-off', () => {
     const initialDraft = createWorkoutPlaybackDraftFromPreset(
       createPresetFixture(),

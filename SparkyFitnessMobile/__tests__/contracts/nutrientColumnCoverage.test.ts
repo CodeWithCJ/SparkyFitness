@@ -96,7 +96,7 @@ const DELIBERATE_OMISSIONS: Omission[] = [
     file: /^services\/onDeviceLabelScan\.ts$/,
     columns: TRACKED_COLUMNS,
     reason:
-      'The on-device model does not extract caffeine, water or alcohol; the result sets them to null once, and the range checks only cover fields the model returns.',
+      'The on-device model does not extract caffeine, water or alcohol; the result sets caffeine and water to null once and works alcohol out from the strength in the label text, and the range checks only cover fields the model returns.',
   },
   {
     file: /^components\/FoodForm\.tsx$/,

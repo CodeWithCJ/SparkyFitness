@@ -30,7 +30,11 @@ The morning ring uses the last night's sleep and compares its HRV and resting he
 
 The overview groups the three rings above the available vital readings. Wider web widgets also show a short breakdown below the rings. Open a score for its full breakdown and history. In the breakdown, select a contribution to read how it was worked out.
 
-The Recovery details show HRV, resting heart rate, wrist temperature, breathing rate and blood oxygen. The personal range describes your recent readings. It is specific to the source and measurement type, and appears when enough comparable history is available. Garmin reports only how far your skin temperature was from usual, so a Garmin night shows that difference, for example +0.5 °C. It does not affect the score.
+Below the Morning Recovery score, you can see HRV, resting heart rate, wrist temperature, breathing rate and blood oxygen. The personal range describes your recent readings. It is specific to the source and measurement type, and appears when enough comparable history is available. Garmin reports how far skin temperature was from usual, so a Garmin night shows that difference, for example +0.5 °C. It does not affect the score.
+
+In the Recovery history, each measurement shows its latest available value in the selected period. Select a measurement to see its trend and personal range. The chart follows the latest reading’s source and measurement type. Other dates appear as gaps. For saved mornings, the chart uses the recorded morning measurements. The wrist temperature chart uses absolute readings. Garmin’s difference stays with the daily readings. The web shows 7, 30 and 90 days, and the mobile app shows 7 and 30 days.
+
+Choose **Compare with Strain** to view morning Recovery and daily Strain for the same dates over 7 or 30 days. Both use a 0–100 scale and describe different things: Recovery is relative to your usual morning measurements, and Strain reflects the load recorded for that day. A gap means no score was available. Open the daily values to read both scores for each date.
 
 Breathing rate and blood oxygen use night measurements when available. For Apple Health, a missing night measurement can use the average from the previous completed calendar day. The diary labels these as daily averages. They are compared with earlier daily averages and have one quarter of the night measurement's weight. The morning score keeps the inputs it was fixed with. A daily average that arrives later can be shown separately.
 
@@ -95,7 +99,7 @@ Recovery, strain and sleep sit beside a training-load card that compares this we
 
 ## API and upgrading
 
-Morning recovery and its history use `GET /api/reports/recovery-v4`. Strain, Sleep and the weekly recovery trend use `GET /api/reports/daily-scores`. The Strain and Sleep charts use the daily-scores range endpoint (at most 31 days). The sleep-quality score is worked out when the night is saved.
+Morning recovery and its history use `GET /api/reports/recovery-v4`. Strain, Sleep and the weekly recovery trend use `GET /api/reports/daily-scores`. The Strain and Sleep charts, and the Strain line in the morning recovery comparison, use the daily-scores range endpoint (at most 31 days). The sleep-quality score is worked out when the night is saved.
 
 ## What it is not
 

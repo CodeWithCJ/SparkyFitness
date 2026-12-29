@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { TrainingWeekMove } from '@workspace/shared';
+import { nullFrom } from './common.js';
 import { confirmedSchema, weekdaySchema } from './runProgram.js';
 
 export const TRAINING_PLANNER_ACTIONS = [
@@ -11,7 +12,12 @@ const planIdSchema = z.coerce.number().int().positive();
 
 export const trainingWeekMovesSchema = z
   .array(
-    z.object({ from: weekdaySchema, to: weekdaySchema.nullable() }).strict()
+    z
+      .object({
+        from: weekdaySchema,
+        to: z.preprocess(nullFrom('drop'), weekdaySchema.nullable()),
+      })
+      .strict()
   )
   .min(1)
   .max(7);
@@ -48,12 +54,12 @@ export const planTrainingWeekInput = z.object({
     .array(
       z.object({
         from: z.union([z.string(), z.number()]),
-        to: z.union([z.string(), z.number()]).nullable(),
+        to: z.union([z.string(), z.number()]).nullable().optional(),
       })
     )
     .optional()
     .describe(
-      'The changes exactly as suggested: weekdays as names like "fri" or 0 (Sunday) to 6. "to" is null for a day that is dropped.'
+      'The changes exactly as suggested: weekdays as names like "fri" or 0 (Sunday) to 6. "to" is null, or "drop", for a day that is dropped.'
     ),
   confirmed: z.boolean().optional(),
 });

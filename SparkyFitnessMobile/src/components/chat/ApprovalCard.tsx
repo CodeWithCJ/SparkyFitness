@@ -25,6 +25,7 @@ import {
 } from '@workspace/shared';
 import Button from '../ui/Button';
 import Icon from '../Icon';
+import { syncAfterAssistantChange } from '../../services/runProgramService';
 import { approvalDescription } from './approvalDescription';
 
 export default function ApprovalCard({
@@ -85,6 +86,17 @@ export default function ApprovalCard({
       defaultValue: 'Nothing was changed.',
     }),
   };
+  // An approved change of the program or the season has gone through: refresh
+  // what the screens are built from, as ToolCallCard does for a call that
+  // needs no approval.
+  const finishedRunProgramCall =
+    (part.toolName === 'sparky_manage_run_program' ||
+      part.toolName === 'sparky_plan_season') &&
+    state.status === 'done' &&
+    part.approval?.approved === true;
+  useEffect(() => {
+    if (finishedRunProgramCall) syncAfterAssistantChange(part.toolCallId);
+  }, [finishedRunProgramCall, part.toolCallId]);
   useEffect(() => {
     if (state.pending)
       AccessibilityInfo.announceForAccessibility(

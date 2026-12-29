@@ -86,6 +86,11 @@ import {
   type CustomRow,
   type CustomOp,
 } from '../utils/customMeasurementsForm';
+import {
+  customEntriesInShownUnit,
+  customOpsInStoredUnit,
+  isKgCategoryShownInLbs,
+} from '../utils/customWeightUnits';
 import { isAutoHealthSyncCustomCategoryName } from '../utils/autoHealthSyncCategories';
 import type { RootStackScreenProps } from '../types/navigation';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -314,7 +319,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     refetch: refetchCustomCategories,
   } = useCustomCategories();
   const {
-    data: customMeasurements,
+    data: storedCustomMeasurements,
     isLoading: isCustomMeasurementsLoading,
     isError: isCustomMeasurementsError,
     refetch: refetchCustomEntries,
@@ -323,7 +328,7 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   // eligible category so an account without custom measurements pays nothing.
   // The failure flag is surfaced in the UI because a failed lookup and "this
   // category has no earlier value" otherwise look identical on screen.
-  const { data: latestManualCustomEntries, isError: isCustomHintError } =
+  const { data: storedLatestManualCustomEntries, isError: isCustomHintError } =
     useLatestManualCustomEntriesOnOrBefore(selectedDate, {
       enabled: (customCategories ?? []).some(isDailyCustomCategory),
     });
@@ -372,6 +377,25 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
   const selectedDayValues = useMemo(
     () => selectedDayDisplayValues(measurements, units),
     [measurements, units]
+  );
+  // Kg categories are shown in the account's weight unit; saves convert back.
+  const customMeasurements = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedCustomMeasurements,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedCustomMeasurements, dailyCustomCategories, weightMode]
+  );
+  const latestManualCustomEntries = useMemo(
+    () =>
+      customEntriesInShownUnit(
+        storedLatestManualCustomEntries,
+        dailyCustomCategories,
+        weightMode
+      ),
+    [storedLatestManualCustomEntries, dailyCustomCategories, weightMode]
   );
   const customHints = useMemo(
     () =>
@@ -1124,7 +1148,11 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
       },
     });
     if (!customResult.ok) return;
-    const customOps = customResult.operations;
+    const customOps = customOpsInStoredUnit(
+      customResult.operations,
+      shownCustomCategories,
+      weightMode
+    );
 
     if (!hasAnyField && customOps.length === 0) {
       // With nothing to send, the check-in moves on rather than stopping on
@@ -1443,7 +1471,10 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
     cat: NonNullable<typeof customCategories>[number]
   ) => {
     const label = cat.display_name ?? cat.name;
-    const suffix = cat.measurement_type ? ` (${cat.measurement_type})` : '';
+    const unit = isKgCategoryShownInLbs(cat, weightMode)
+      ? 'lbs'
+      : cat.measurement_type;
+    const suffix = unit ? ` (${unit})` : '';
     const isBoolean = cat.data_type === 'boolean';
     const isNumeric = cat.data_type === 'numeric' || cat.data_type == null;
     const catForm = customForm[cat.id] ?? { rows: [], deleted: [] };
@@ -1615,6 +1646,33 @@ const MeasurementsAddScreen: React.FC<Props> = ({ navigation, route }) => {
               color={accentPrimary}
               weight="medium"
             />
+          </TouchableOpacity>
+        )}
+
+        {!guidedCheckIn && (
+          <TouchableOpacity
+            onPress={() =>
+              navigation.navigate('BodyCompositionScan', { date: selectedDate })
+            }
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            className="bg-surface rounded-xl px-4 py-3 mb-4 flex-row items-center gap-3"
+          >
+            <Icon name="document-text" size={24} color={accentPrimary} />
+            <View className="flex-1">
+              <Text className="text-accent-primary text-base font-medium">
+                {t('measurements.bodyScan.cta', {
+                  defaultValue: 'Scan a result sheet',
+                })}
+              </Text>
+              <Text className="text-text-muted text-xs mt-0.5">
+                {t('measurements.bodyScan.ctaHint', {
+                  defaultValue:
+                    'Fill these fields from an InBody, Tanita or similar printout',
+                })}
+              </Text>
+            </View>
+            <Icon name="chevron-forward" size={14} color={accentPrimary} />
           </TouchableOpacity>
         )}
 

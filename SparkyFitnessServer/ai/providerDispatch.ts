@@ -14,6 +14,7 @@ import {
   getOpenAiCompatibleBaseUrl,
   getPerplexityPreset,
   OPENCODE_GO_USER_AGENT,
+  OPENROUTER_APP_HEADERS,
 } from './config.js';
 import {
   createGuardedDispatcher,
@@ -803,10 +804,7 @@ function buildOpenAiFamilyRequest(ctx: BuildContext): BuiltRequest {
     url: openAiFamilyUrl(ctx.provider),
     headers: {
       'Content-Type': 'application/json',
-      ...(ctx.provider.service_type === 'openrouter' && {
-        'HTTP-Referer': 'https://sparky-fitness.com',
-        'X-Title': 'Sparky Fitness',
-      }),
+      ...(ctx.provider.service_type === 'openrouter' && OPENROUTER_APP_HEADERS),
       // Local/self-hosted types may have no key; send the chat path's `no-key`
       // sentinel so a keyless server sees the same header from both paths.
       Authorization: `Bearer ${ctx.provider.api_key || 'no-key'}`,

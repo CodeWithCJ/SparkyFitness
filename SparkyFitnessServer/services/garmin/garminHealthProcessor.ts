@@ -1004,6 +1004,7 @@ export async function processGarminHealthAndWellnessData(
         timestamp: Date;
         systolic_mmhg: number | null;
         diastolic_mmhg: number | null;
+        pulse_bpm: number | null;
         source_provider: string;
         device_name: string;
       }> = [];
@@ -1026,6 +1027,7 @@ export async function processGarminHealthAndWellnessData(
           timestamp,
           systolic_mmhg: reading.systolic,
           diastolic_mmhg: reading.diastolic,
+          pulse_bpm: reading.pulse,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });
