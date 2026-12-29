@@ -6,6 +6,7 @@ import { log } from '../config/logging.js';
 import sleepRepository from '../models/sleepRepository.js';
 import activityDetailsRepository from '../models/activityDetailsRepository.js';
 import {
+  processWithingsActivity,
   processWithingsHeartData,
   processWithingsMeasures,
   processWithingsSleepData,
@@ -424,22 +425,55 @@ describe('Withings blood pressure (#3844)', () => {
     );
   });
 
-  it('labels a category that mixes units with no single unit', async () => {
-    // Metabolism holds basal metabolic rate (kcal) and metabolic age (years).
+  // Every daily metric of one measure group, each with its own value (#4699).
+  const DAILY_METRICS: [type: number, category: string, unit: string][] = [
+    [130, 'Atrial Fibrillation Result', 'boolean'],
+    [135, 'QRS Interval Duration', 'ms'],
+    [136, 'PR Interval Duration', 'ms'],
+    [137, 'QT Interval Duration', 'ms'],
+    [138, 'Corrected QT Interval Duration', 'ms'],
+    [139, 'Atrial Fibrillation PPG', 'boolean'],
+    [167, 'Nerve Health Score', 'µS'],
+    [168, 'Extracellular Water', 'kg'],
+    [169, 'Intracellular Water', 'kg'],
+    [173, 'Fat Free Mass Segments', 'kg'],
+    [174, 'Fat Mass Segments', 'kg'],
+    [175, 'Muscle Mass Segments', 'kg'],
+    [226, 'Basal Metabolic Rate', 'kcal'],
+    [227, 'Metabolic Age', 'years'],
+    [229, 'Electrochemical Skin Conductance', 'µS'],
+  ];
+
+  it('keeps every daily metric in a category of its own, with its unit', async () => {
     await processWithingsMeasures(UID, CID, [
       {
         category: 1,
         date: timestamp,
-        measures: [{ type: 227, value: 35, unit: 0 }],
+        measures: DAILY_METRICS.map(([type]) => ({
+          type,
+          value: type,
+          unit: 0,
+        })),
       },
     ] as Parameters<typeof processWithingsMeasures>[2]);
+    await processWithingsActivity(UID, CID, [
+      { date: '2026-01-15', totalcalories: 2300 },
+    ]);
 
-    expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: 'Metabolism',
-        measurement_type: 'health',
-      })
-    );
+    expect(storedValues()).toEqual({
+      ...Object.fromEntries(
+        DAILY_METRICS.map(([type, category]) => [`cat-${category}`, type])
+      ),
+      'cat-Daily Calories': 2300,
+    });
+    for (const [, name, unit] of [
+      ...DAILY_METRICS,
+      [0, 'Daily Calories', 'kcal'] as const,
+    ]) {
+      expect(measurementRepository.createCustomCategory).toHaveBeenCalledWith(
+        expect.objectContaining({ name, measurement_type: unit })
+      );
+    }
   });
 
   it('keeps both values from the heart API (BPM Core)', async () => {
