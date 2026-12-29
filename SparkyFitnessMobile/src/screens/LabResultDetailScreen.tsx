@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  type ScrollViewInstance,
   Text,
   TouchableOpacity,
   View,
@@ -67,7 +68,7 @@ const LabResultDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const markerQuery = labMarkerQueryFromId(markerId);
   const [tool, setTool] = useState<'rename' | 'merge' | null>(null);
   const [moving, setMoving] = useState<LabResultResponse | null>(null);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [fastingFilter, setFastingFilter] = useState<LabFastingFilter>('all');
 
   const title =

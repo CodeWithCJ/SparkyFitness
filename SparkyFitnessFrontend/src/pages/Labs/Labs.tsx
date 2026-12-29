@@ -230,9 +230,7 @@ const Labs = () => {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onSelect={() => setMerge({ source: selected })}
-              >
+              <DropdownMenuItem onSelect={() => setMerge({ source: selected })}>
                 <Merge className="mr-2 h-4 w-4" />
                 {t('labs.merge.menu', 'Merge markers…')}
               </DropdownMenuItem>
