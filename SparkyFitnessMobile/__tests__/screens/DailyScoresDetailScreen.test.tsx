@@ -382,6 +382,24 @@ describe('DailyScoresDetailScreen', () => {
       history.getByText('Could not load your score history.')
     ).toBeTruthy();
     expect(history.queryByRole('alert')).toBeNull();
+
+    const refreshed: ReturnType<typeof useMorningRecovery> = {
+      ...recent,
+      dataUpdatedAt: 300,
+      rows: recent.rows?.map((row) => ({
+        ...row,
+        score: 42,
+        nightInputs: undefined,
+        morning: { state: 'historical', score: null, fixedAt: null },
+      })),
+    };
+    recoveryQuery.mockImplementation((_day, days) =>
+      days === 7 ? refreshed : expanded
+    );
+    rerender(<DailyScoresDetailScreen {...detail.props} />);
+    expect(screen.getByText('42')).toBeTruthy();
+    expect(screen.queryByText('45')).toBeNull();
+    expect(hrvSelector()).toHaveAccessibilityValue({ text: 'No data' });
   });
 
   it('switches to Strain and Sleep tabs', () => {

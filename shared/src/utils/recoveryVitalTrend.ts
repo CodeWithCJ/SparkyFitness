@@ -92,3 +92,22 @@ export function recoveryVitalTrend(
     domain: [low - padding, high + padding] as [number, number],
   };
 }
+
+/** A newer row can remove a saved morning, so keep its score and inputs together. */
+export function latestRecoveryRowsByDate<Row extends { date: string }>(
+  ranges: readonly {
+    rows?: readonly Row[];
+    dataUpdatedAt: number;
+  }[]
+) {
+  const latest = new Map<string, Row>();
+  const newestFirst = [...ranges].sort(
+    (a, b) => b.dataUpdatedAt - a.dataUpdatedAt
+  );
+  for (const { rows } of newestFirst) {
+    for (const row of rows ?? []) {
+      if (!latest.has(row.date)) latest.set(row.date, row);
+    }
+  }
+  return latest;
+}

@@ -13,6 +13,7 @@ import {
 import { useCSSVariable } from 'uniwind';
 import {
   READINESS_WEIGHTS,
+  latestRecoveryRowsByDate,
   sourceDisplayName,
   type RecoveryScore,
 } from '@workspace/shared';
@@ -331,32 +332,24 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
         morning
       )
   );
-  const expandedDay =
-    morning.isFuture || morning.isUnsupported
-      ? undefined
-      : expandedMorning.rows?.find((row) => row.date === date);
-  const currentDay =
-    expandedDay &&
-    (!recentDay || expandedMorning.dataUpdatedAt > morning.dataUpdatedAt)
-      ? expandedDay
-      : recentDay;
-  const recentSnapshot =
-    recentDay?.morning.state === 'fixed' ? recentDay.morning : undefined;
-  const expandedSnapshot =
-    expandedDay?.morning.state === 'fixed' ? expandedDay.morning : undefined;
-  const fixedMorning =
-    expandedSnapshot &&
-    (!recentSnapshot ||
-      (expandedSnapshot.fixedAt ?? '') > (recentSnapshot.fixedAt ?? ''))
-      ? expandedSnapshot
-      : recentSnapshot;
-  const morningDay = useMemo(
+  const latest = useMemo(
     () =>
-      currentDay && fixedMorning && currentDay.morning !== fixedMorning
-        ? { ...currentDay, morning: fixedMorning }
-        : currentDay,
-    [currentDay, fixedMorning]
+      latestRecoveryRowsByDate([
+        { rows: morning.rows, dataUpdatedAt: morning.dataUpdatedAt },
+        {
+          rows: expandedMorning.rows,
+          dataUpdatedAt: expandedMorning.dataUpdatedAt,
+        },
+      ]),
+    [
+      morning.rows,
+      morning.dataUpdatedAt,
+      expandedMorning.rows,
+      expandedMorning.dataUpdatedAt,
+    ]
   );
+  const morningDay =
+    morning.isFuture || morning.isUnsupported ? undefined : latest.get(date);
   const useLegacyRecovery = shouldShowWeeklyRecovery(
     scores?.recovery.score ?? null,
     morningDay,
@@ -368,11 +361,8 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const useMorningTrend = tab === 'recovery' && !useLegacyRecovery;
   const morningHistory = trendRange === '7d' ? morning : expandedMorning;
   const morningRows = useMemo(
-    () =>
-      morningHistory.rows?.map((row) =>
-        row.date === date ? (morningDay ?? row) : row
-      ),
-    [date, morningDay, morningHistory.rows]
+    () => morningHistory.rows?.map((row) => latest.get(row.date) ?? row),
+    [latest, morningHistory.rows]
   );
   const snapshot =
     morningDay?.morning.state === 'fixed'
