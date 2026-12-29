@@ -156,10 +156,10 @@ function SleepSnapshotView({
   const locale = useAppLocale();
   const { wide, tall, expanded } = useCardLayout(size);
   const [awake, rem, light, deep, muted, good, caution] = useCSSVariable([
-    '--color-icon-warning',
-    '--color-hydration',
-    '--color-cat-blue',
+    '--color-cat-orange',
     '--color-cat-violet',
+    '--color-cat-blue',
+    '--color-cat-teal',
     '--color-text-muted',
     '--color-icon-success',
     '--color-icon-warning',
