@@ -60,7 +60,10 @@ function readCaffeine(text: string): LabelCaffeine & { stated: boolean } {
     for (const match of text.matchAll(pattern)) {
       const mg = parseAmount(match[1] ?? '');
       if (mg > MAX_LABEL_CAFFEINE_MG) continue;
-      const rest = text.slice(match.index + match[0].length);
+      // A bracket closing the amount, as in "Caffeine (32 mg) per 100 ml", is skipped.
+      const rest = text
+        .slice(match.index + match[0].length)
+        .replace(/^[^\S\r\n]*\)/, '');
       const volume = PER_VOLUME.exec(rest);
       if (volume) {
         // On a drink's label an ounce beside caffeine is a fluid ounce.

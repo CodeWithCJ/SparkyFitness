@@ -991,6 +991,13 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
   );
 }
 
+/** Whether the label's text prints a serving of this size and unit. */
+function printsServing(text: string, size: number, unit: string): boolean {
+  const amount = String(size).replace('.', '[.,]');
+  const name = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\d.,])${amount}\\s*${name}\\b`, 'i').test(text);
+}
+
 export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   const rawUnit = (r.serving_unit ?? '').trim().toLowerCase();
   const normalizedUnit = normalizeUnitToken(rawUnit);
@@ -1032,6 +1039,8 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
     if (
       caffeineStatedPerServing(text) &&
       printed &&
+      r.serving_size &&
+      printsServing(text, r.serving_size, rawUnit) &&
       caffeine.caffeine_mg_per_100ml === null
     ) {
       caffeine.caffeine_mg_per_100ml =

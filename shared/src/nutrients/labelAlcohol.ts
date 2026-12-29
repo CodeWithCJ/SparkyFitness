@@ -40,9 +40,10 @@ export function abvFromLabelText(text: string): number | null {
 }
 
 const VOLUME_TO_ML: readonly [RegExp, number][] = [
-  [/^(?:ml|milliliters?|millilitres?)$/, 1],
+  [/^(?:mls?|milliliters?|millilitres?)$/, 1],
   [/^(?:cl|centiliters?|centilitres?)$/, 10],
   [/^(?:dl|deciliters?|decilitres?)$/, 100],
+  [/^(?:l|lit(?:er|re)s?)$/, 1000],
 ];
 
 /** A serving in a spelled-out, centi- or decilitre unit as ml; else as given. */

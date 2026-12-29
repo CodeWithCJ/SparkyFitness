@@ -68,6 +68,8 @@ describe('labelAlcoholGrams', () => {
     ['millilitres', 330],
     ['cl', 33],
     ['dl', 3.3],
+    ['mls', 330],
+    ['litres', 0.33],
   ])('reads a serving in %s', (serving_unit, serving_size) => {
     expect(
       labelAlcoholGrams({ ...beer, serving_size, serving_unit })

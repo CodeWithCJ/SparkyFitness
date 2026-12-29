@@ -15,6 +15,8 @@ describe('caffeineFromLabelText', () => {
     ['Caffeine 160 mg per 16 fl. oz', null, 33.8],
     ['Caffeine 32 mg (per 100 ml)', null, 32],
     ['Caffeine 80 mg (per serving)', 80, null],
+    ['Caffeine (32 mg) per 100 ml', null, 32],
+    ['Caffeine (80 mg) per serving', 80, null],
     ['Caffeine 80 mg', 80, null],
     ['Caffeine: 80mg per serving (32 mg/100 ml caffeine)', 80, null],
     ['Contains 160 mg of caffeine', 160, null],
@@ -81,6 +83,7 @@ describe('labelCaffeineMg', () => {
 
   it.each([
     ['milliliters', 250],
+    ['mls', 250],
     ['cl', 25],
     ['dl', 2.5],
   ])('reads a serving in %s', (serving_unit, serving_size) => {
@@ -123,8 +126,11 @@ describe('labelWaterMl', () => {
 
   it.each([
     ['milliliters', 330],
+    ['mls', 330],
     ['cl', 33],
     ['dl', 3.3],
+    ['litre', 0.33],
+    ['liters', 0.33],
   ])('reads a serving in %s', (serving_unit, serving_size) => {
     expect(labelWaterMl({ ...drink, serving_size, serving_unit })).toBe(330);
   });
