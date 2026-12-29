@@ -224,7 +224,8 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             ratings.map((c) => (
               <View key={c.id} className="gap-0.5">
                 <Text className="text-xs text-text-muted">
-                  {formatDateWithYear(c.entry_date)} · {momentLabel(t, c.moment)}
+                  {formatDateWithYear(c.entry_date)} ·{' '}
+                  {momentLabel(t, c.moment)}
                 </Text>
                 <Bar
                   label={t('injuries.pain', { defaultValue: 'Pain' })}

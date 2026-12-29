@@ -110,7 +110,9 @@ const InjuriesScreen: React.FC<Props> = ({ navigation }) => {
                       ? ` · ${t('injuries.lastRating', {
                           defaultValue: 'Last {{pain}} of 10 on {{date}}',
                           pain: injury.latest_checkin.pain,
-                          date: formatDateWithYear(injury.latest_checkin.entry_date),
+                          date: formatDateWithYear(
+                            injury.latest_checkin.entry_date
+                          ),
                         })}`
                       : ''}
                   </Text>
