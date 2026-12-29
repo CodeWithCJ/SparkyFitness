@@ -21,3 +21,27 @@ it('drops an edit once its stored value changes', () => {
   rerender({ values: { muscle: '31' } });
   expect(result.current[0]).toEqual({ muscle: '31' });
 });
+
+it('keeps what was typed while the earlier value was being saved', () => {
+  const { result, rerender } = render({ muscle: '30.1' });
+  act(() => result.current[1]((prev) => ({ ...prev, muscle: '30.50' })));
+  act(() => result.current[2]());
+  act(() => result.current[1]((prev) => ({ ...prev, muscle: '30.7' })));
+  rerender({ values: { muscle: '30.5' } });
+  expect(result.current[0]).toEqual({ muscle: '30.7' });
+});
+
+it('keeps what was typed while the day was loading', () => {
+  const { result, rerender } = renderHook(
+    ({ values, isLoaded }) => useFieldDrafts(values, '2025-05-02', isLoaded),
+    {
+      initialProps: {
+        values: {} as Record<string, string>,
+        isLoaded: false,
+      },
+    }
+  );
+  act(() => result.current[1]((prev) => ({ ...prev, muscle: '30.7' })));
+  rerender({ values: { muscle: '30.1' }, isLoaded: true });
+  expect(result.current[0]).toEqual({ muscle: '30.7' });
+});
