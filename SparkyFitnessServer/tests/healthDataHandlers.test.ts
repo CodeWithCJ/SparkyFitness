@@ -899,6 +899,70 @@ describe('bodyWaterMassHandler.handleBatch', () => {
     });
   });
 
+  describe('with more than one weight on the day (#4701)', () => {
+    const at = (time: string) => ({
+      source: 'Health Connect',
+      timestamp: `2026-08-03T${time}:00Z`,
+    });
+    const morning = { type: 'weight', value: 80, ...at('07:10') };
+    const water = { type: 'BodyWaterMass', value: 40, ...at('07:10') };
+    const evening = { type: 'weight', value: 82, ...at('18:20') };
+    const convert = async (...entries: Record<string, unknown>[]) => {
+      // The day keeps the evening weight.
+      writeWithKeptWeight(82);
+      await bodyWaterMassHandler.handleBatch!(
+        entries.map((entry) => prepared(entry)),
+        ctx
+      );
+      return converted;
+    };
+    const fromMatch = [{ body_water_percentage: 50 }];
+    const fromKept = [{ body_water_percentage: 48.78 }];
+
+    it('uses the weight of the same weigh-in, in any order', async () => {
+      expect(await convert(morning, water, evening)).toEqual(fromMatch);
+      expect(await convert(evening, morning, water)).toEqual(fromMatch);
+      expect(await convert(water, evening, morning)).toEqual(fromMatch);
+    });
+
+    it('matches the same instant written in another time zone', async () => {
+      expect(
+        await convert(
+          { ...morning, timestamp: '2026-08-03T09:10:00+02:00' },
+          water,
+          evening
+        )
+      ).toEqual(fromMatch);
+    });
+
+    it('uses the weight the day keeps when none matches', async () => {
+      for (const other of [
+        { ...morning, source: 'Withings' },
+        { ...morning, timestamp: '2026-08-03T07:11:00Z' },
+        { ...morning, timestamp: undefined },
+        { ...morning, value: 'abc' },
+      ]) {
+        expect(await convert(other, water, evening)).toEqual(fromKept);
+      }
+    });
+
+    it('does not take a bare day for an instant', async () => {
+      const day = { timestamp: '2026-08-03' };
+      expect(
+        await convert({ ...morning, ...day }, { ...water, ...day }, evening)
+      ).toEqual(fromKept);
+    });
+
+    it('uses the weight the day keeps when one weigh-in has two weights', async () => {
+      const second = { ...morning, value: 79 };
+      expect(await convert(morning, second, water, evening)).toEqual(fromKept);
+      // The same reading sent twice is still one weight.
+      expect(await convert(morning, morning, water, evening)).toEqual(
+        fromMatch
+      );
+    });
+  });
+
   it('skips the record when there is no weight on that day', async () => {
     writeWithKeptWeight(undefined);
 

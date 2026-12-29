@@ -766,10 +766,11 @@ function checkInEntrySource(entry: {
 }
 
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. The bulk
-// write calls this under its lock with the weight the day will keep. Without a
-// weight for that day the record is skipped rather than estimated from another
-// day.
+// while check_in_measurements stores it as body_water_percentage. The weight is
+// the one of the same weigh-in when the batch has it (see weightsByWeighIn),
+// else the one the day will keep, which the bulk write passes in under its
+// lock. Without a weight for that day the record is skipped rather than
+// estimated from another day.
 function bodyWaterFromWeight(
   type: string,
   massKg: number,
@@ -796,6 +797,47 @@ function bodyWaterFromWeight(
     };
   }
   return { measurements: { body_water_percentage: percentage } };
+}
+
+/**
+ * Names one weigh-in: the source and the instant it gave for the reading. Null
+ * when the record carries no instant of its own (none, or a bare day).
+ */
+function weighInKey(
+  source: string,
+  parsedDate: string,
+  timestamp: unknown
+): string | null {
+  if (typeof timestamp !== 'string' || isDayString(timestamp)) return null;
+  const instant = Date.parse(timestamp);
+  return Number.isFinite(instant)
+    ? JSON.stringify([source, parsedDate, instant])
+    : null;
+}
+
+/**
+ * The weight of each weigh-in in the batch, so a body water mass is divided by
+ * the weight it was measured with and not by another one of that day (#4701).
+ * Null where one weigh-in came with different weights: neither can be picked.
+ */
+function weightsByWeighIn(
+  entries: PreparedHealthEntry[]
+): Map<string, number | null> {
+  const weights = new Map<string, number | null>();
+  for (const { entry, parsedDate } of entries) {
+    if ((TYPE_ALIASES[entry?.type] ?? entry?.type) !== 'weight') continue;
+    const entrySource = checkInEntrySource(entry);
+    if ('error' in entrySource) continue;
+    const key = weighInKey(entrySource.source, parsedDate, entry.timestamp);
+    if (key === null) continue;
+    const prepared = prepareCheckInMeasurement(entry);
+    if ('error' in prepared) continue;
+    const weight = Number(prepared.measurements.weight);
+    if (!(weight > 0)) continue;
+    const known = weights.get(key);
+    weights.set(key, known === undefined || known === weight ? weight : null);
+  }
+  return weights;
 }
 
 // Shared batched write for the check-in family (steps/weight/body_fat/height):
@@ -895,6 +937,8 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
   }
 
+  const weighIns = weightsByWeighIn(entries);
+
   for (let i = 0; i < entries.length; i++) {
     const entrySource = checkInEntrySource(entries[i].entry);
     if ('error' in entrySource) {
@@ -911,13 +955,23 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
         };
         continue;
       }
+      const weighIn = weighInKey(
+        entrySource.source,
+        parsedDate,
+        entry.timestamp
+      );
+      const ownWeight = weighIn === null ? undefined : weighIns.get(weighIn);
       writes.push({
         index: i,
         entryDate: parsedDate,
         measurements: {},
         source: entrySource.source,
-        fromWeight: (weight) => {
-          const converted = bodyWaterFromWeight(entry.type, massKg, weight);
+        fromWeight: (keptWeight) => {
+          const converted = bodyWaterFromWeight(
+            entry.type,
+            massKg,
+            ownWeight ?? keptWeight
+          );
           if ('measurements' in converted) return converted.measurements;
           if (converted.outcome.status === 'skipped') {
             log(
