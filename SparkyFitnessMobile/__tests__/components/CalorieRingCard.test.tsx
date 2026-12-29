@@ -59,6 +59,29 @@ it.each([
     expect(screen.getByTestId('calorie-progress-ring')).toHaveStyle({
       width: size,
     });
+    expect(screen.getByText('Consumed')).toBeOnTheScreen();
+    expect(screen.getByText('Burned')).toBeOnTheScreen();
+
+    const card = screen.toJSON();
+    const layout = Array.isArray(card) ? undefined : card?.children?.[0];
+    const stacked = size === 60;
+    const sections = typeof layout === 'object' ? layout.children : undefined;
+    expect(layout).toMatchObject({
+      props: {
+        className: stacked
+          ? expect.not.stringMatching(/\bflex-row\b/)
+          : expect.stringMatching(/\bflex-row\b/),
+      },
+    });
+    const ringSection = expect.stringContaining('calorie-progress-ring');
+    const consumedSection = expect.stringContaining('"Consumed"');
+    const burnedSection = expect.stringContaining('"Burned"');
+
+    expect(sections?.map((section) => JSON.stringify(section))).toEqual(
+      stacked
+        ? [ringSection, consumedSection, burnedSection]
+        : [consumedSection, ringSection, burnedSection]
+    );
     expect(screen.getByText('4,289')).toBeOnTheScreen();
     expect(screen.getByText('of 8,368 kJ')).toBeOnTheScreen();
     expect(screen.getByText('4,184')).toBeOnTheScreen();
