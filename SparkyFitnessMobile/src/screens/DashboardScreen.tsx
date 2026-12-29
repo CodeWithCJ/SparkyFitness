@@ -335,7 +335,8 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     layout.pages.find((page) => page.id === selectedPageId) ??
     layout.pages.find((page) => page.id === openingDashboardPage(layout)) ??
     layout.pages[0];
-  const { isEnabled: isFeatureOn } = useMobileFeatures();
+  const { isEnabled: isFeatureOn, isExplicitlyOn } = useMobileFeatures();
+  const routinesExplicitlyOn = isExplicitlyOn('routines');
   const activeCards = activePage.cards.filter(
     (card) =>
       !viewingFamilyUser &&
@@ -443,6 +444,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
     isConnected,
     isOffline,
     isFeatureOn,
+    routinesExplicitlyOn,
     navigation,
     keepWaterContainersLoaded: true,
   });
@@ -635,6 +637,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               isConnected={isConnected}
               isOffline={isOffline}
               isFeatureOn={isFeatureOn}
+              routinesExplicitlyOn={routinesExplicitlyOn}
               navigation={navigation}
             />
           </React.Suspense>

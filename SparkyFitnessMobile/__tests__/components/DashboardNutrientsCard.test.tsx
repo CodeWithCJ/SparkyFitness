@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import DashboardNutrientsCard from '../../src/components/DashboardNutrientsCard';
@@ -52,6 +53,44 @@ describe('DashboardNutrientsCard', () => {
   beforeAll(async () => {
     await initializeI18n('en');
   });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    ['default text on a phone', 360, 304, 1, 'w-[48%]'],
+    ['first larger text on a phone', 360, 304, 1.15, 'w-[48%]'],
+    ['larger text on a phone', 360, 304, 1.3, 'w-full'],
+    ['maximum Android text', 360, 304, 3.2, 'w-full'],
+    ['maximum iOS text', 402, 346, 3.571, 'w-full'],
+    ['larger text in a narrow card', 1024, 288, 1.3, 'w-full'],
+    ['larger text in a wide card', 1024, 680, 1.3, 'w-[48%]'],
+  ])(
+    'adapts the nutrient grid for %s',
+    (_, width, gridWidth, fontScale, widthClass) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 800,
+        scale: 3,
+        fontScale,
+      });
+
+      renderCard(['protein', 'carbs']);
+      fireEvent(screen.getByTestId('dashboard-nutrients-grid'), 'layout', {
+        nativeEvent: { layout: { width: gridWidth } },
+      });
+
+      expect(
+        screen.getByTestId('dashboard-nutrient-protein').props.className
+      ).toContain(widthClass);
+      expect(
+        screen.getByTestId('dashboard-nutrient-carbs').props.className
+      ).toContain(widthClass);
+      expect(screen.getByText('82g / 120g')).toBeOnTheScreen();
+      expect(screen.getByText('200g / 250g')).toBeOnTheScreen();
+    }
+  );
 
   it('shows exactly the picked nutrients, in the picked order', () => {
     renderCard(['sugars', 'Choline', 'protein', 'salt_g']);

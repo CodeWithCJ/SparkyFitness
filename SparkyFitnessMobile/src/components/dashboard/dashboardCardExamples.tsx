@@ -53,15 +53,18 @@ function NutrientsExample() {
 
   return (
     <DashboardNutrientsFrame>
-      {values.map(({ key, ...values }) => (
-        <MacroCard
-          key={key}
-          {...values}
-          label={getNutrientLabel(t, key)}
-          overfillColor={overfill}
-          unit="g"
-        />
-      ))}
+      {(widthClassName) =>
+        values.map(({ key, ...values }) => (
+          <MacroCard
+            key={key}
+            {...values}
+            widthClassName={widthClassName}
+            label={getNutrientLabel(t, key)}
+            overfillColor={overfill}
+            unit="g"
+          />
+        ))
+      }
     </DashboardNutrientsFrame>
   );
 }

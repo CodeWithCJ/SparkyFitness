@@ -37,6 +37,7 @@ import { CofidCredit } from './CofidCredit';
 import { FridaCredit } from './FridaCredit';
 import { AusnutCredit } from './AusnutCredit';
 import { CiqualCredit } from './CiqualCredit';
+import { OpenNutritionCredit } from './OpenNutritionCredit';
 
 interface EditProviderFormProps {
   provider: ExternalDataProvider;
@@ -1731,6 +1732,14 @@ export const EditProviderForm = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <CiqualCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'opennutrition' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <OpenNutritionCredit />
           </p>
         </div>
       )}

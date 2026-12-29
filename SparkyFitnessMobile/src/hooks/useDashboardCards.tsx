@@ -87,6 +87,7 @@ export function useDashboardCards({
   isConnected,
   isOffline,
   isFeatureOn,
+  routinesExplicitlyOn = false,
   navigation,
   keepWaterContainersLoaded = false,
 }: {
@@ -95,6 +96,7 @@ export function useDashboardCards({
   isConnected: boolean;
   isOffline: boolean;
   isFeatureOn: (feature: FeatureKey) => boolean;
+  routinesExplicitlyOn?: boolean;
   navigation: DashboardNavigation;
   keepWaterContainersLoaded?: boolean;
 }) {
@@ -296,14 +298,15 @@ export function useDashboardCards({
   const newestCoachId = [...(coachUnread?.by_coach ?? [])].sort((a, b) =>
     b.latest_at.localeCompare(a.latest_at)
   )[0]?.coach_id;
-  // The same day query the card reads: with no routines the card draws
-  // nothing, so it is left out of the grid rather than leaving an empty cell.
-  const routinesCardShown = hasCard('routines');
+  // An empty routines card offers setup after the person explicitly enables Routines.
+  const routinesCardShown = hasCard('routines') && isFeatureOn('routines');
   const { data: dashboardRoutines } = useRoutinesForDay(
     selectedDate,
     routinesCardShown
   );
   const hasDashboardRoutines = (dashboardRoutines?.routines.length ?? 0) > 0;
+  const showRoutinesSetup =
+    dashboardRoutines?.routines.length === 0 && routinesExplicitlyOn;
   // The card's day is fetched only while the card can show.
   const { sessions: mindfulSessions, totalMindfulMinutes } = useMindfulnessDay(
     selectedDate,
@@ -715,11 +718,21 @@ export function useDashboardCards({
           />
         );
       case 'routines':
-        return hasDashboardRoutines ? (
+        return routinesCardShown &&
+          (hasDashboardRoutines || showRoutinesSetup) ? (
           <RoutinesCard
             key="routines"
             variant="card"
             selectedDate={selectedDate}
+            onEdit={() => navigation.navigate('CustomCategories')}
+            onSetUp={
+              showRoutinesSetup
+                ? () =>
+                    navigation.navigate('CustomCategoryEdit', {
+                      asRoutine: true,
+                    })
+                : undefined
+            }
           />
         ) : null;
       case 'challenges':

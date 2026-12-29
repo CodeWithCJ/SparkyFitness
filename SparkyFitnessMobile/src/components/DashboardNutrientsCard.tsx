@@ -74,56 +74,59 @@ const DashboardNutrientsCard: React.FC<DashboardNutrientsCardProps> = ({
 
   return (
     <DashboardNutrientsFrame onPressDetails={onOpenDetails}>
-      {items.map(({ key, label, unit, consumed, goal }) => {
-        const isNetCarbs = key === 'carbs' && showNetCarbs;
-        return (
-          <MacroCard
-            key={key}
-            testID={`dashboard-nutrient-${key}`}
-            label={
-              isNetCarbs
-                ? t('nutrients.netCarbs', {
-                    context: 'short',
-                    defaultValue: 'Net Carbs',
-                  })
-                : label
-            }
-            consumed={
-              isNetCarbs
-                ? getNetCarbsValue(consumed, summary.fiber.consumed)
-                : consumed
-            }
-            goal={
-              isNetCarbs && goal !== undefined
-                ? toDisplayCarbs(
-                    goal,
-                    summary.fiber.goal ?? 0,
-                    'excluding_fiber'
-                  )
-                : goal
-            }
-            color={macroColors[key] ?? accentColor}
-            overfillColor={overfillColor}
-            unit={unit}
-            note={
-              key === 'protein' || key === 'carbs' || key === 'fat'
-                ? fromExerciseNote(summary.exerciseMacroAdded?.[key], t)
-                : undefined
-            }
-            // Trends hold total carbs, so a net carbs card opens them under
-            // their own name and goal.
-            onPress={() =>
-              onOpenNutrient({
-                nutrientKey: key,
-                nutrientLabel: label,
-                unit,
-                goal,
-                initialDay: summary.date,
-              })
-            }
-          />
-        );
-      })}
+      {(widthClassName) =>
+        items.map(({ key, label, unit, consumed, goal }) => {
+          const isNetCarbs = key === 'carbs' && showNetCarbs;
+          return (
+            <MacroCard
+              key={key}
+              widthClassName={widthClassName}
+              testID={`dashboard-nutrient-${key}`}
+              label={
+                isNetCarbs
+                  ? t('nutrients.netCarbs', {
+                      context: 'short',
+                      defaultValue: 'Net Carbs',
+                    })
+                  : label
+              }
+              consumed={
+                isNetCarbs
+                  ? getNetCarbsValue(consumed, summary.fiber.consumed)
+                  : consumed
+              }
+              goal={
+                isNetCarbs && goal !== undefined
+                  ? toDisplayCarbs(
+                      goal,
+                      summary.fiber.goal ?? 0,
+                      'excluding_fiber'
+                    )
+                  : goal
+              }
+              color={macroColors[key] ?? accentColor}
+              overfillColor={overfillColor}
+              unit={unit}
+              note={
+                key === 'protein' || key === 'carbs' || key === 'fat'
+                  ? fromExerciseNote(summary.exerciseMacroAdded?.[key], t)
+                  : undefined
+              }
+              // Trends hold total carbs, so a net carbs card opens them under
+              // their own name and goal.
+              onPress={() =>
+                onOpenNutrient({
+                  nutrientKey: key,
+                  nutrientLabel: label,
+                  unit,
+                  goal,
+                  initialDay: summary.date,
+                })
+              }
+            />
+          );
+        })
+      }
     </DashboardNutrientsFrame>
   );
 };

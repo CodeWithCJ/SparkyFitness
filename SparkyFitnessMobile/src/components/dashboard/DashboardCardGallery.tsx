@@ -31,6 +31,7 @@ type GalleryProps = {
   isConnected: boolean;
   isOffline: boolean;
   isFeatureOn: (feature: FeatureKey) => boolean;
+  routinesExplicitlyOn: boolean;
   navigation: DashboardNavigation;
 };
 
@@ -107,6 +108,7 @@ function LiveCardSizes({
   isConnected,
   isOffline,
   isFeatureOn,
+  routinesExplicitlyOn,
   navigation,
 }: GalleryProps & { cards: DashboardCardInstance[] }) {
   const { t } = useTranslation();
@@ -123,6 +125,7 @@ function LiveCardSizes({
     isConnected,
     isOffline,
     isFeatureOn,
+    routinesExplicitlyOn,
     navigation,
   });
   let status = t('dashboardCardGallery.noLiveCard', {
