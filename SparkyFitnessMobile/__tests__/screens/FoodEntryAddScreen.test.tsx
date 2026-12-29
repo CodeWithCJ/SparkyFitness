@@ -1,6 +1,13 @@
 import React, { type ComponentProps } from 'react';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { Keyboard, Platform } from 'react-native';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
+import { Dimensions, Keyboard, Platform } from 'react-native';
+import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
@@ -42,6 +49,15 @@ import type {
   RootStackScreenProps,
 } from '../../src/types/navigation';
 import { useDiaryDateStore } from '../../src/stores/diaryDateStore';
+
+jest.mock('../../src/components/LiveDailyTotalsStrip', () => {
+  const { View } = require('react-native');
+  return {
+    __esModule: true,
+    ...jest.requireActual('../../src/components/LiveDailyTotalsStrip'),
+    default: () => <View testID="test-live-daily-totals" />,
+  };
+});
 
 jest.mock('../../src/hooks/useRecipeImport', () => ({
   ...jest.requireActual('../../src/hooks/useRecipeImport'),
@@ -620,6 +636,33 @@ describe('FoodEntryAddScreen', () => {
       invalidateCache: mockInvalidateMealCache,
     }));
   });
+
+  it.each([
+    [1, false],
+    [3.571, true],
+  ])(
+    'keeps the quantity scroll area usable at font scale %s',
+    (fontScale, withinScroll) => {
+      const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width: 402,
+        height: 874,
+        scale: 3,
+        fontScale,
+      });
+
+      try {
+        const screen = renderScreen({ item: baseLocalItem });
+        expect(screen.getAllByTestId('test-live-daily-totals')).toHaveLength(1);
+        const scrollView = screen.UNSAFE_getByType(KeyboardAwareScrollView);
+        const totals = within(scrollView).queryByTestId(
+          'test-live-daily-totals'
+        );
+        expect(totals !== null).toBe(withinScroll);
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
 
   it('opens the exact missing-nutrition Mealie recipe as an ingredient meal without logging food', () => {
     const screen = renderScreen({

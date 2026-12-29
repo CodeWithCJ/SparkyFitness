@@ -1,6 +1,7 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, within } from '@testing-library/react-native';
 import LiveDailyTotalsStrip from '../../src/components/LiveDailyTotalsStrip';
 import {
   useAppPreferencesStore,
@@ -78,7 +79,7 @@ function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
 
 function renderStrip(ui: React.ReactElement) {
   const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
   return render(
     <QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>
@@ -109,6 +110,44 @@ describe('LiveDailyTotalsStrip', () => {
     expect(getByText('42/70g')).toBeTruthy();
     expect(getByText('16/30g')).toBeTruthy();
   });
+
+  it.each([
+    { fontScale: 1, expectedWidth: 'flex-1' },
+    { fontScale: 3.2, expectedWidth: 'w-1/2' },
+  ])(
+    'keeps totals and macros readable at font scale $fontScale',
+    async ({ fontScale, expectedWidth }) => {
+      const dimensions = { width: 360, height: 800, scale: 3, fontScale };
+      const getDimensions = jest
+        .spyOn(Dimensions, 'get')
+        .mockReturnValue(dimensions);
+      try {
+        const { findByTestId, getByTestId } = renderStrip(
+          <LiveDailyTotalsStrip date="2026-12-04" delta={{ calories: 350 }} />
+        );
+
+        await findByTestId('live-daily-totals-strip');
+        const secondaryCalories = getByTestId(
+          'live-daily-totals-secondary-calories'
+        );
+        expect(secondaryCalories.parent?.parent?.props.className).toContain(
+          'flex-wrap'
+        );
+        expect(secondaryCalories).toHaveTextContent('650 left');
+
+        const carbs = getByTestId('live-daily-totals-macro-carbs');
+        expect(carbs.props.className).toContain(expectedWidth);
+        expect(
+          within(carbs).getByText('Carbs').props.numberOfLines
+        ).toBeUndefined();
+        expect(
+          within(carbs).getByText('100/220g').props.numberOfLines
+        ).toBeUndefined();
+      } finally {
+        getDimensions.mockRestore();
+      }
+    }
+  );
 
   it('toggles between Consumed and Remaining modes on press', async () => {
     const { findByTestId, getByTestId, getByText } = renderStrip(
@@ -148,7 +187,7 @@ describe('LiveDailyTotalsStrip', () => {
 
   it('returns null when disabled via prop or store preference', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
     });
     const { queryByTestId, rerender } = render(
       <QueryClientProvider client={queryClient}>

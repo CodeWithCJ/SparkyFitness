@@ -22,6 +22,7 @@ import {
   Keyboard,
   Platform,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
 import Toast from 'react-native-toast-message';
 import {
@@ -58,7 +59,9 @@ import {
   FoodNutritionHeader,
   FoodNutrientBreakdown,
 } from '../components/FoodNutritionSummary';
-import LiveDailyTotalsStrip from '../components/LiveDailyTotalsStrip';
+import LiveDailyTotalsStrip, {
+  shouldWrapLiveDailyTotals,
+} from '../components/LiveDailyTotalsStrip';
 import { fetchGoalsRange } from '../services/api/goalsApi';
 import {
   setPendingMealIngredientSelection,
@@ -545,6 +548,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
 }) => {
   const { item, date: initialDate } = route.params;
   const { t } = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  const scrollDailyTotals = shouldWrapLiveDailyTotals(width, fontScale);
   const pickerMode = route.params?.pickerMode ?? 'log-entry';
   const returnDepth = route.params?.returnDepth ?? 1;
   const ingredientIndex = route.params?.ingredientIndex;
@@ -3239,16 +3244,18 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     [displayValues, servings]
   );
 
+  const dailyTotals = !isSelectionMode && (
+    <LiveDailyTotalsStrip
+      date={selectedDate}
+      delta={liveDailyDelta}
+      showNetCarbs={showNetCarbs}
+    />
+  );
+
   return (
     <View className="flex-1 bg-background">
       {header}
-      {!isFoodSelectionMode(pickerMode) && !isRecipeImportSelection && (
-        <LiveDailyTotalsStrip
-          date={selectedDate}
-          delta={liveDailyDelta}
-          showNetCarbs={showNetCarbs}
-        />
-      )}
+      {!scrollDailyTotals && dailyTotals}
 
       <KeyboardAwareScrollView
         className="flex-1"
@@ -3260,6 +3267,9 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           quantityFieldFocused && !quantityLocked ? quantityBarHeight + 16 : 0
         }
       >
+        {scrollDailyTotals && dailyTotals && (
+          <View className="-mx-4 -mt-4">{dailyTotals}</View>
+        )}
         {recipeImportTarget && (
           <Text className="text-text-secondary">
             {t('recipeImport.amountRequired', {

@@ -2,7 +2,13 @@ import React, { useContext } from 'react';
 import { NavigationContext } from '@react-navigation/native';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { TouchableOpacity, View, Text, ActivityIndicator } from 'react-native';
+import {
+  TouchableOpacity,
+  View,
+  Text,
+  ActivityIndicator,
+  useWindowDimensions,
+} from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { toDisplayCarbs, type LiveNutritionDelta } from '@workspace/shared';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -19,6 +25,11 @@ interface LiveDailyTotalsStripProps {
   showNetCarbs?: boolean;
   enabled?: boolean;
 }
+
+const MIN_FOUR_COLUMN_WIDTH = 280;
+
+export const shouldWrapLiveDailyTotals = (width: number, fontScale: number) =>
+  (width - 32) / fontScale < MIN_FOUR_COLUMN_WIDTH;
 
 const FocusRefetcher: React.FC<{ refetch: () => void; enabled: boolean }> = ({
   refetch,
@@ -43,6 +54,9 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
   enabled = true,
 }) => {
   const { t } = useTranslation();
+  const { width, fontScale } = useWindowDimensions();
+  // Allow for the strip's horizontal padding before comparing text-scaled space.
+  const useTwoColumns = shouldWrapLiveDailyTotals(width, fontScale);
   const energyUnit = useEnergyUnit();
   const displayMode = useAppPreferencesStore(
     (s) => s.liveDailyTotalsDisplayMode
@@ -175,9 +189,9 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
         })}
         className="bg-surface border-b border-border px-4 py-2"
       >
-        <View className="flex-row items-baseline justify-between">
-          <View className="flex-row items-baseline gap-1.5 flex-shrink">
-            <Text className="text-xs font-semibold text-text-secondary">
+        <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <View className="max-w-full flex-row flex-wrap items-baseline gap-x-1.5">
+            <Text className="max-w-full text-xs font-semibold text-text-secondary">
               {isRemainingMode
                 ? t('liveDailyTotals.dayRemaining', {
                     defaultValue: 'Remaining',
@@ -189,7 +203,7 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
             {isRemainingMode ? (
               <Text
                 testID="live-daily-totals-calories"
-                className={`text-sm font-bold ${
+                className={`max-w-full text-sm font-bold ${
                   remaining < 0 ? 'text-error' : 'text-text-primary'
                 }`}
               >
@@ -203,7 +217,7 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
             ) : (
               <Text
                 testID="live-daily-totals-calories"
-                className="text-sm font-bold text-text-primary"
+                className="max-w-full text-sm font-bold text-text-primary"
               >
                 {formatEnergyNumber(eaten, energyUnit)}
                 {hasGoal && (
@@ -225,7 +239,7 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
           {hasGoal && (
             <Text
               testID="live-daily-totals-secondary-calories"
-              className={`text-xs font-semibold ${
+              className={`max-w-full text-xs font-semibold ${
                 !isRemainingMode && remaining < 0
                   ? 'text-error'
                   : 'text-text-secondary'
@@ -257,7 +271,9 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
           </View>
         )}
 
-        <View className={`flex-row justify-between ${hasGoal ? '' : 'mt-1.5'}`}>
+        <View
+          className={`flex-row flex-wrap justify-between gap-y-2 ${hasGoal ? '' : 'mt-1.5'}`}
+        >
           {macroItems.map((macro) => {
             const hasMacroGoal = macro.goal > 0;
             const showMacroRemaining =
@@ -293,28 +309,24 @@ const LiveDailyTotalsStripInner: React.FC<LiveDailyTotalsStripProps> = ({
             return (
               <View
                 key={macro.key}
-                className="flex-1 items-center"
+                className={`min-w-0 items-center ${useTwoColumns ? 'w-1/2 px-1' : 'flex-1'}`}
                 testID={`live-daily-totals-macro-${macro.key}`}
               >
-                <View className="flex-row items-center gap-1">
+                <View className="max-w-full flex-row items-center gap-1">
                   {macro.color ? (
                     <View
-                      className="w-1.5 h-1.5 rounded-full"
+                      className="w-1.5 h-1.5 shrink-0 rounded-full"
                       style={{ backgroundColor: macro.color }}
                     />
                   ) : null}
-                  <Text
-                    className="text-[11px] text-text-muted"
-                    numberOfLines={1}
-                  >
+                  <Text className="shrink text-center text-[11px] text-text-muted">
                     {macro.label}
                   </Text>
                 </View>
                 <Text
-                  className={`text-xs font-semibold ${
+                  className={`text-center text-xs font-semibold ${
                     isOver ? 'text-error' : 'text-text-primary'
                   }`}
-                  numberOfLines={1}
                 >
                   {valueText}
                 </Text>
