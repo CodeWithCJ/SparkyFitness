@@ -78,6 +78,8 @@ const ADD_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   ],
   sparky_manage_habits: ['log_habit'],
   sparky_manage_meal_plans: ['duplicate_meal_plan'],
+  // Setting goals asks only when it clears one (clearsRunningGoals).
+  sparky_manage_run_program: ['create_own_run_program', 'set_running_goals'],
   sparky_manage_medications: [
     'log',
     'log_injection',
@@ -337,6 +339,29 @@ describe('override cards', () => {
     await run({ action: 'create_workout_plan' });
     expect(execute).toHaveBeenLastCalledWith(
       { action: 'create_workout_plan' },
+      {}
+    );
+  });
+
+  it('passes confirmed=true to the approved training and run program changes', async () => {
+    const { tools, execute, run } = toolSet('sparky_manage_run_program');
+    confirmApprovedCalls(tools, 'always_ask');
+    for (const input of [
+      { action: 'update_own_run_program', program_id: 'p' },
+      { action: 'delete_own_run_program', program_id: 'p' },
+      { action: 'set_running_goals', race_date: null },
+    ]) {
+      await run(input);
+      expect(execute).toHaveBeenLastCalledWith(
+        { ...input, confirmed: true },
+        {}
+      );
+    }
+    const planner = toolSet('sparky_plan_training_week');
+    confirmApprovedCalls(planner.tools);
+    await planner.run({ action: 'undo_training_week', plan_id: 'p' });
+    expect(planner.execute).toHaveBeenLastCalledWith(
+      { action: 'undo_training_week', plan_id: 'p', confirmed: true },
       {}
     );
   });

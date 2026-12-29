@@ -13,6 +13,7 @@ import { actorUserIdFor } from '../../db/poolManager.js';
 import {
   createCustomRunProgram,
   CustomRunProgramLimitError,
+  CustomRunProgramStaleError,
   deleteCustomRunProgram,
   getRunProgram,
   listCustomRunPrograms,
@@ -30,6 +31,8 @@ export type OwnRunProgramInput = Extract<
   ManageRunProgramInput,
   { action: `${string}_own_run_program${string}` }
 >;
+const STALE_PROGRAM =
+  'That program was saved since it was read. Nothing was changed. Call get_own_run_program again.';
 type ProgramWorkout = CustomRunProgramInput['workouts'][number];
 type Activity = CustomRunProgramInput['activity'];
 
@@ -238,9 +241,7 @@ export async function manageOwnRunPrograms(
   }
 
   if (args.program_version !== program.updated_at) {
-    return ERRORS.VALIDATION(
-      'That program was saved since it was read. Nothing was changed. Call get_own_run_program again.'
-    );
+    return ERRORS.VALIDATION(STALE_PROGRAM);
   }
   const activity = args.activity ?? program.activity;
   const current: ProgramWorkout[] = program.workouts.map(({ title, plan }) => ({
@@ -273,12 +274,21 @@ export async function manageOwnRunPrograms(
       } Afterwards "${input.data.name}" (recorded as a ${activity}) is:\n${describeWorkouts(input.data.workouts)}\n`
     );
   }
-  const updated = await updateCustomRunProgram(
-    userId,
-    program.id,
-    input.data,
-    actor
-  );
+  let updated: Awaited<ReturnType<typeof updateCustomRunProgram>>;
+  try {
+    updated = await updateCustomRunProgram(
+      userId,
+      program.id,
+      input.data,
+      actor,
+      args.program_version
+    );
+  } catch (error) {
+    if (error instanceof CustomRunProgramStaleError) {
+      return ERRORS.VALIDATION(STALE_PROGRAM);
+    }
+    throw error;
+  }
   return updated
     ? `${formatConfirmation('Program changed.')}\n\n${describeProgram(updated)}`
     : ERRORS.VALIDATION('That program was deleted. Nothing was changed.');

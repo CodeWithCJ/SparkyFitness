@@ -125,15 +125,25 @@ function describeCalendar(calendar: TrainingCalendarResponse): string {
               : (item.label ?? 'workout');
           return `- ${item.sport}: ${name}${minutes(item.plannedMinutes)} (${item.status})`;
         }),
+      // A completion matched to a workout planned for another day is shown on
+      // the day it was done, as the app's day marks do.
       ...calendar.completed
-        .filter((item) => item.day === day && !item.plannedItemId)
+        .filter(
+          (item) =>
+            item.day === day &&
+            (!item.plannedItemId ||
+              !calendar.planned.some(
+                (planned) =>
+                  planned.day === day && planned.id === item.plannedItemId
+              ))
+        )
         .map(
           (item) =>
             `- ${item.sport}: ${item.name ?? 'workout'}${minutes(item.minutes)}${
               item.distanceKm
                 ? `, ${Number(item.distanceKm.toFixed(2))} km`
                 : ''
-            } (done, not planned)`
+            } (done${item.plannedItemId ? '' : ', not planned'})`
         ),
     ];
     lines.push(

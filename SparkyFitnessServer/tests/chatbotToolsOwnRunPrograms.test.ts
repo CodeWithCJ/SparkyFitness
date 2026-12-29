@@ -14,6 +14,7 @@ vi.mock('../models/runProgramRepository.js', () => ({
   ...mocks,
   adjustRunProgram: vi.fn(),
   CustomRunProgramLimitError: class extends Error {},
+  CustomRunProgramStaleError: class extends Error {},
   InvalidRunProgramScheduleError: class extends Error {},
   UnknownRunProgramError: class extends Error {},
 }));
@@ -32,6 +33,7 @@ vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 import type { CustomRunProgramInput } from '@workspace/shared';
 import {
   CustomRunProgramLimitError,
+  CustomRunProgramStaleError,
   UnknownRunProgramError,
 } from '../models/runProgramRepository.js';
 import { InvalidRunGoalsError } from '../models/runGoalRepository.js';
@@ -202,6 +204,20 @@ describe("the person's own run programs", () => {
       await run({ ...update, program_version: 'older', confirmed: true })
     ).toContain('saved since it was read');
     expect(mocks.updateCustomRunProgram).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not overwrite a program saved while the change was being made', async () => {
+    mocks.updateCustomRunProgram.mockRejectedValue(
+      new CustomRunProgramStaleError()
+    );
+    const edit = {
+      action: 'update_own_run_program',
+      program_id: `custom:${ID}`,
+      program_version: VERSION,
+      edits: [{ number: 1 }],
+      confirmed: true,
+    };
+    expect(await run(edit)).toContain('saved since it was read');
   });
 
   it('deletes one only when confirmed', async () => {
