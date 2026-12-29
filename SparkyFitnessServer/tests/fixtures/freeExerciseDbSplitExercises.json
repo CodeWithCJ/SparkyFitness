@@ -11,7 +11,13 @@
   "Barbell_Hip_Thrust": {
     "equipment": "barbell"
   },
+  "Barbell_Seated_Calf_Raise": {
+    "equipment": "barbell"
+  },
   "Barbell_Squat": {
+    "equipment": "barbell"
+  },
+  "Barbell_Step_Ups": {
     "equipment": "barbell"
   },
   "Bent_Over_Barbell_Row": {
@@ -59,6 +65,9 @@
   "Dumbbell_Lunges": {
     "equipment": "dumbbell"
   },
+  "Dumbbell_Seated_One-Leg_Calf_Raise": {
+    "equipment": "dumbbell"
+  },
   "Dumbbell_Shoulder_Press": {
     "equipment": "dumbbell"
   },
@@ -73,6 +82,9 @@
   },
   "Face_Pull": {
     "equipment": "cable"
+  },
+  "Fast_Skipping": {
+    "equipment": "body only"
   },
   "Front_Barbell_Squat": {
     "equipment": "barbell"
@@ -125,8 +137,14 @@
   "Seated_Cable_Rows": {
     "equipment": "cable"
   },
+  "Seated_Calf_Raise": {
+    "equipment": "machine"
+  },
   "Seated_Leg_Curl": {
     "equipment": "machine"
+  },
+  "Side_Bridge": {
+    "equipment": "body only"
   },
   "Side_Lateral_Raise": {
     "equipment": "dumbbell"
