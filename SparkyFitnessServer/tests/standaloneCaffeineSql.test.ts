@@ -16,6 +16,10 @@ describe('standaloneCaffeineSql', () => {
     expect(sql).toContain('fe.custom_nutrients IS NULL');
   });
 
+  it('leaves an entry the user wrote a note on in the diary', () => {
+    expect(sql).toContain("NULLIF(TRIM(fe.notes), '') IS NULL");
+  });
+
   it('requires every other nutrient to be absent', () => {
     for (const field of [...FOOD_VARIANT_NUTRIENT_FIELDS, 'water_ml']) {
       if (field === 'caffeine_mg') continue;
@@ -35,7 +39,7 @@ describe('standaloneCaffeineSql', () => {
     ['compareRepository', 1],
     ['dailyCompletenessRepository', 1],
     ['engagementRepository', 1],
-    ['coachRepository', 4],
+    ['coachRepository', 3],
     ['symptomContextRepository', 1],
     ['mealCopyRepository', 1],
     ['yearInReviewRepository', 2],
