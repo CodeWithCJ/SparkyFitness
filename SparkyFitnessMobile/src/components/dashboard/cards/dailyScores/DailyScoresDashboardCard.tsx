@@ -34,6 +34,7 @@ import {
 import type { DashboardCardProps } from '../defineDashboardCard';
 
 interface DailyScoresViewProps {
+  showTitle?: boolean;
   scores: DailyScoresResponse;
   morning: ReturnType<typeof useMorningRecovery>;
   onPressDetails?: (tone?: DailyScoreTone) => void;
@@ -44,6 +45,7 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
   scores,
   morning,
   onPressDetails,
+  showTitle = true,
 }) => {
   const { t } = useTranslation();
   const accentPrimary = useCSSVariable('--color-accent-primary') as string;
@@ -123,13 +125,15 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
       }
       className="mb-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2"
     >
-      <View className="flex-row items-center justify-between gap-2">
-        <Text
-          className="min-w-0 flex-1 text-base font-semibold text-text-primary"
-          accessibilityRole="header"
-        >
-          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
-        </Text>
+      <View className="flex-row items-center justify-end gap-2">
+        {showTitle && (
+          <Text
+            className="min-w-0 flex-1 text-base font-semibold text-text-primary"
+            accessibilityRole="header"
+          >
+            {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+          </Text>
+        )}
         <TouchableOpacity
           testID="daily-scores-open-details"
           activeOpacity={0.7}
@@ -270,13 +274,12 @@ export const DailyScoresView: React.FC<DailyScoresViewProps> = ({
  * shows, so going back a day there shows that day's scores. A failed first
  * request says so; while it loads nothing is drawn, so the card does not flash.
  */
-const DailyScoresDashboardCard: React.FC<DashboardCardProps> = ({
-  date,
-  navigation,
-}) => {
+const DailyScoresDashboardCard: React.FC<
+  DashboardCardProps<{ showTitle: boolean } | undefined>
+> = ({ date, navigation, isConnected, settings }) => {
   const { t } = useTranslation();
-  const { scores, isError } = useDailyScores(date, true);
-  const morning = useMorningRecovery(date, 7, true);
+  const { scores, isError } = useDailyScores(date, isConnected);
+  const morning = useMorningRecovery(date, 7, isConnected);
 
   if (!scores && isError) {
     return (
@@ -284,9 +287,11 @@ const DailyScoresDashboardCard: React.FC<DashboardCardProps> = ({
         testID="daily-scores-dashboard-card-error"
         className="bg-surface rounded-xl p-4 mb-3 shadow-sm"
       >
-        <Text className="font-bold text-text-secondary">
-          {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
-        </Text>
+        {settings?.showTitle !== false && (
+          <Text className="font-bold text-text-secondary">
+            {t('dailyScores.title', { defaultValue: 'Daily Scores' })}
+          </Text>
+        )}
         <Text className="text-text-secondary text-sm mt-1">
           {t('dailyScores.loadFailed', {
             defaultValue: 'Could not load your daily scores.',
@@ -300,6 +305,7 @@ const DailyScoresDashboardCard: React.FC<DashboardCardProps> = ({
     <DailyScoresView
       scores={scores}
       morning={morning}
+      showTitle={settings?.showTitle}
       onPressDetails={
         navigation
           ? (initialTab) =>

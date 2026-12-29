@@ -12,6 +12,7 @@ import {
   dashboardIconSchema,
   dashboardPositionSchema,
   HOME_ICON,
+  normalizeDailyScoresCard,
   type DashboardLayout,
   type DashboardPage,
 } from './dashboardLayout';
@@ -20,7 +21,7 @@ import { newUuid } from './ids';
 export const DASHBOARD_BACKUP_LIMIT = 4 * 1024 * 1024;
 const IMAGE_LIMIT = 128 * 1024;
 const format = 'sparky-dashboard';
-const backupVersion = z.union([z.literal(1), z.literal(2)]);
+const backupVersion = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const identifier = z.string().regex(/^[a-zA-Z0-9-]{1,80}$/);
 const backupCard = dashboardPositionSchema.extend({
   cardKey: z.string().min(1).max(80),
@@ -141,14 +142,17 @@ export function parseDashboardBackup(json: string): DashboardImport {
     }
     const cardKeys = new Set<string>();
     const cards: DashboardPage['cards'] = [];
+    const hasResizableScores = page.cards.some(
+      ({ cardKey }) => cardKey === 'dailyScoresV2'
+    );
     for (const [index, card] of page.cards.entries()) {
       if (cardKeys.has(card.cardKey)) throw new DashboardBackupError('invalid');
       cardKeys.add(card.cardKey);
-      if (!DASHBOARD_CARD_KEYS.includes(card.cardKey as DashboardCardKey)) {
+      const { cardKey, settings, ...position } = normalizeDailyScoresCard(card);
+      if (!DASHBOARD_CARD_KEYS.includes(cardKey as DashboardCardKey)) {
         skippedCards++;
         continue;
       }
-      const { cardKey, settings, ...position } = card;
       const key = cardKey as DashboardCardKey;
       const definition = dashboardCardDefinition(key);
       const validated = definition.parseSettings?.(settings);
@@ -164,6 +168,7 @@ export function parseDashboardBackup(json: string): DashboardImport {
         !canPlace(instance, cards)
       )
         throw new DashboardBackupError('invalid');
+      if (hasResizableScores && card.cardKey === 'dailyScores') continue;
       if (definition.singlePage) singlePageKeys.add(key);
       cards.push(instance);
     }
@@ -245,9 +250,13 @@ export async function serializeDashboardBackup(
   const json = JSON.stringify({
     format,
     version: pages.some(({ cards }) =>
-      cards.some(({ cardKey }) => cardKey === 'dailyScoresV2')
+      cards.some(
+        ({ cardKey, columnSpan, rowSpan, settings }) =>
+          cardKey === 'dailyScores' &&
+          (columnSpan !== 4 || rowSpan !== 1 || settings !== undefined)
+      )
     )
-      ? 2
+      ? 3
       : 1,
     pages,
     images,

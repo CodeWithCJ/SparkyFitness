@@ -8,8 +8,9 @@ import weeklyTraining from '../components/dashboard/cards/weeklyTraining';
 import muscleMap from '../components/dashboard/cards/muscleMap';
 import trainingReadiness from '../components/dashboard/cards/trainingReadiness';
 import liveWorkoutHeartRate from '../components/dashboard/cards/liveWorkoutHeartRate';
-import dailyScoresV2 from '../components/dashboard/cards/dailyScoresV2';
-import dailyScores from '../components/dashboard/cards/dailyScores';
+import dailyScores, {
+  isDailyScoresOverviewSize,
+} from '../components/dashboard/cards/dailyScores';
 import bodyBatteryStress from '../components/dashboard/cards/bodyBatteryStress';
 import sampleChart from '../components/dashboard/cards/sampleChart';
 import type {
@@ -316,7 +317,6 @@ const catalog = [
   muscleMap,
   trainingReadiness,
   liveWorkoutHeartRate,
-  dailyScoresV2,
   { ...sampleChart, developmentOnly: true },
 ] as const satisfies readonly CatalogEntry[];
 
@@ -372,4 +372,13 @@ if (definitions.size !== catalog.length)
 
 export function dashboardCardDefinition(key: DashboardInstanceKey) {
   return definitions.get(key)!;
+}
+
+export function usesIntrinsicDashboardHeight(
+  card: DashboardSize & { cardKey: DashboardInstanceKey }
+) {
+  return (
+    dashboardCardDefinition(card.cardKey).heightMode === 'intrinsic' ||
+    (card.cardKey === 'dailyScores' && isDailyScoresOverviewSize(card))
+  );
 }

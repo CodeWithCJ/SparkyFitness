@@ -134,7 +134,7 @@ describe('Dashboard layout backups', () => {
     [
       'newer version',
       (raw) => {
-        raw.version = 3;
+        raw.version = 4;
       },
       'version',
     ],
@@ -323,18 +323,18 @@ describe('Dashboard score card backup versions', () => {
     ]);
   });
 
-  it('exports v2 when both Daily Scores cards share a page and preserves per-page settings', async () => {
+  it('consolidates v2 score cards and exports the unified card settings in v3', async () => {
     const layout = defaultDashboardLayout();
     const legacy = newDashboardCard('dailyScores', 0);
     const resizable = {
-      ...newDashboardCard('dailyScoresV2', 4),
+      ...newDashboardCard('dailyScores', 4, { columnSpan: 2, rowSpan: 2 }),
       settings: { showTitle: true, primary: 'sleep', days: '30' },
     };
     const second = {
-      ...newDashboardCard('dailyScoresV2', 8),
+      ...newDashboardCard('dailyScores', 8, { columnSpan: 3, rowSpan: 3 }),
       settings: { showTitle: false, primary: 'strain', days: '7' },
     };
-    layout.pages[0]!.cards = [legacy, resizable];
+    layout.pages[0]!.cards = [resizable];
     layout.pages.push({
       id: 'second',
       name: 'Training',
@@ -347,12 +347,18 @@ describe('Dashboard score card backup versions', () => {
       'Home',
       async () => ''
     );
-    expect(JSON.parse(json).version).toBe(2);
-    const parsed = parseDashboardBackup(json);
-    expect(parsed.pages[0]?.cards).toEqual([
-      { ...legacy, id: 'home-0' },
-      { ...resizable, id: 'home-1' },
+    const raw = JSON.parse(json);
+    expect(raw.version).toBe(3);
+    expect(parseDashboardBackup(json).pages[0]?.cards).toEqual([
+      { ...resizable, id: 'home-0' },
     ]);
+
+    raw.version = 2;
+    raw.pages[0].cards[0].cardKey = 'dailyScoresV2';
+    raw.pages[0].cards.unshift(legacy);
+    raw.pages[1].cards[0].cardKey = 'dailyScoresV2';
+    const parsed = parseDashboardBackup(JSON.stringify(raw));
+    expect(parsed.pages[0]?.cards).toEqual([{ ...resizable, id: 'home-1' }]);
     expect(parsed.pages[1]?.cards[0]).toEqual({ ...second, id: 'second-0' });
     expect(
       applyDashboardImport(layout, parsed, 'replace', new Map()).version

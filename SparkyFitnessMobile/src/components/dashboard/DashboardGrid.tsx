@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { View, type LayoutRectangle, type ViewProps } from 'react-native';
-import { dashboardCardDefinition } from '../../constants/dashboardCards';
+import { usesIntrinsicDashboardHeight } from '../../constants/dashboardCards';
 import {
   DASHBOARD_COLUMNS,
   DASHBOARD_ROW_HEIGHT,
@@ -100,16 +100,12 @@ export default function DashboardGrid({
         />
       );
     }
-    if (dashboardCardDefinition(card.cardKey).heightMode === 'intrinsic') {
+    if (usesIntrinsicDashboardHeight(card)) {
       const row: { card: DashboardCardInstance; node: ReactNode }[] = [];
       let nextRow = card.row;
       while (index < sorted.length) {
         const item = sorted[index];
-        if (
-          item.row !== nextRow ||
-          dashboardCardDefinition(item.cardKey).heightMode !== 'intrinsic'
-        )
-          break;
+        if (item.row !== nextRow || !usesIntrinsicDashboardHeight(item)) break;
         const node = renderCard(item);
         if (node != null) {
           content = true;
@@ -147,11 +143,7 @@ export default function DashboardGrid({
     const items: ReactNode[] = [];
     while (index < sorted.length) {
       const item = sorted[index];
-      if (
-        item.row >= end ||
-        dashboardCardDefinition(item.cardKey).heightMode !== 'grid'
-      )
-        break;
+      if (item.row >= end || usesIntrinsicDashboardHeight(item)) break;
       end = Math.max(end, item.row + item.rowSpan);
       const node = renderCard(item);
       if (node != null) content = true;

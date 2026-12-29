@@ -415,6 +415,21 @@ const storedLayout = z.object({
   isCustomized: z.boolean().catch(true),
 });
 
+export function normalizeDailyScoresCard<
+  T extends { cardKey: string; settings?: unknown },
+>(card: T) {
+  if (card.cardKey !== 'dailyScoresV2') return card;
+  return {
+    ...card,
+    cardKey: 'dailyScores',
+    settings: card.settings ?? {
+      showTitle: false,
+      primary: 'recovery',
+      days: '7',
+    },
+  };
+}
+
 export function reconcileDashboardLayout(value: unknown): DashboardLayout {
   const result = storedLayout.safeParse(value);
   if (!result.success) return defaultDashboardLayout();
@@ -428,10 +443,18 @@ export function reconcileDashboardLayout(value: unknown): DashboardLayout {
     const cards: DashboardCardInstance[] = [];
     const displaced: DashboardCardInstance[] = [];
     const used = new Set<DashboardInstanceKey>();
-    for (const entry of page.data.cards) {
+    const storedCards = page.data.cards.flatMap((entry) => {
       const card = storedCard.safeParse(entry);
-      if (!card.success) continue;
-      const key = card.data.cardKey as DashboardInstanceKey;
+      return card.success ? [card.data] : [];
+    });
+    const hasResizableScores = storedCards.some(
+      (card) => card.cardKey === 'dailyScoresV2'
+    );
+    for (const card of storedCards) {
+      if (hasResizableScores && card.cardKey === 'dailyScores') continue;
+      const { id, settings, cardKey, ...position } =
+        normalizeDailyScoresCard(card);
+      const key = cardKey as DashboardInstanceKey;
       if (
         !DASHBOARD_INSTANCE_KEYS.includes(key) ||
         used.has(key) ||
@@ -439,7 +462,6 @@ export function reconcileDashboardLayout(value: unknown): DashboardLayout {
       )
         continue;
       used.add(key);
-      const { id, settings, ...position } = card.data;
       const definition = dashboardCardDefinition(key);
       if (definition.singlePage) singlePageKeys.add(key);
       const parsed = definition.parseSettings?.(settings);

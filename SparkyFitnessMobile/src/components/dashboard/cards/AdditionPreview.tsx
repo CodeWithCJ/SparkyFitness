@@ -5,7 +5,7 @@ import { useCSSVariable } from 'uniwind';
 type PreviewCard =
   | 'activityHeart'
   | 'bodyComposition'
-  | 'dailyScoresV2'
+  | 'dailyScores'
   | 'goalProgress'
   | 'liveWorkoutHeartRate'
   | 'muscleMap'
@@ -284,7 +284,7 @@ function artwork(key: PreviewCard, settings: PreviewSettings, c: Colors) {
       return activityHeart(settings, c);
     case 'bodyComposition':
       return bodyComposition(settings, c);
-    case 'dailyScoresV2':
+    case 'dailyScores':
       return dailyScores(settings, c);
     case 'goalProgress': {
       const color =

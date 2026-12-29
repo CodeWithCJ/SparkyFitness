@@ -437,14 +437,34 @@ describe('appPreferencesStore', () => {
         icon: { type: 'symbol', name: 'fitness' },
         cards: [
           {
-            ...newDashboardCard('dailyScoresV2'),
+            ...newDashboardCard('dailyScores', 2, {
+              columnSpan: 2,
+              rowSpan: 2,
+            }),
             settings: { showTitle: false, primary: 'sleep', days: '30' },
           },
         ],
       });
       await AsyncStorage.setItem(
         '@SparkyFitness/app-preferences',
-        JSON.stringify({ version: 3, state: { dashboardLayout: layout } })
+        JSON.stringify({
+          version: 3,
+          state: {
+            dashboardLayout: {
+              ...layout,
+              pages: [
+                layout.pages[0],
+                {
+                  ...layout.pages[1],
+                  cards: [
+                    newDashboardCard('dailyScores'),
+                    { ...layout.pages[1].cards[0], cardKey: 'dailyScoresV2' },
+                  ],
+                },
+              ],
+            },
+          },
+        })
       );
       await useAppPreferencesStore.persist.rehydrate();
       const { dashboardLayout } = useAppPreferencesStore.getState();

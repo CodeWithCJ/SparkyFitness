@@ -25,7 +25,10 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { getLongPressTimeout } from '../../../modules/touch-settings';
-import { dashboardCardDefinition } from '../../constants/dashboardCards';
+import {
+  dashboardCardDefinition,
+  usesIntrinsicDashboardHeight,
+} from '../../constants/dashboardCards';
 import { fireLongPressHaptic } from '../../services/haptics';
 import {
   DASHBOARD_COLUMNS,
@@ -474,8 +477,7 @@ export default function DashboardCanvas({
   ]) as [string, string];
   useEffect(() => () => clearInterval(timer.current), []);
   const snap = (current: Drag) => {
-    const intrinsic =
-      dashboardCardDefinition(current.card.cardKey).heightMode === 'intrinsic';
+    const intrinsic = usesIntrinsicDashboardHeight(current.card);
     const dy = current.dy + scrollY.current - current.initialScroll;
     const candidate = snapDashboardCard(
       current.card,
@@ -650,6 +652,8 @@ export default function DashboardCanvas({
   };
   const renderPreview = useCallback(
     (card: DashboardCardInstance) => {
+      if (card.cardKey === 'dailyScores' && usesIntrinsicDashboardHeight(card))
+        return renderDashboardCardExample(card, date);
       const { Sample, resolveSettings } = dashboardCardDefinition(card.cardKey);
       if (!Sample) return renderCard(card);
       return (

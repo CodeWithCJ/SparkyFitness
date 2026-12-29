@@ -10,7 +10,7 @@ import type { DailyScoresResponse } from '@workspace/shared';
 import DailyScoresDashboardCard, {
   DailyScoresView,
 } from '../../src/components/dashboard/cards/dailyScores/DailyScoresDashboardCard';
-import { Dimensions, View } from 'react-native';
+import { Dimensions } from 'react-native';
 import { useDailyScoresRange } from '../../src/hooks/useDailyScoresRange';
 import { useDailyScores } from '../../src/hooks/useDailyScores';
 import { useMorningRecovery } from '../../src/hooks/useMorningRecovery';
@@ -1032,7 +1032,7 @@ describe('DailyScoresDashboardCard', () => {
   });
 });
 
-it('renders both score card keys on the same day and opens the same detail from each', async () => {
+it('resizes the same Daily Scores card to show a selected score and trend', async () => {
   jest
     .mocked(useDailyScores)
     .mockReturnValue({ scores: scores(), isLoading: false, isError: false });
@@ -1041,35 +1041,29 @@ it('renders both score card keys on the same day and opens the same detail from 
     .mockReturnValue({ days: undefined, isLoading: false, isError: false });
   const date = '2026-11-02';
   const navigate = jest.fn();
-  const navigation = { navigate };
-  await renderAsync(
-    <View>
-      <DashboardCardHost
-        card={newDashboardCard('dailyScores')}
-        date={date}
-        isConnected
-        navigation={navigation}
-      />
-      <DashboardCardHost
-        card={{
-          ...newDashboardCard('dailyScoresV2'),
-          settings: { showTitle: false, primary: 'sleep', days: '30' },
-        }}
-        date={date}
-        isConnected
-        navigation={navigation}
-      />
-    </View>
+  const card = newDashboardCard('dailyScores');
+  const host = (instance: typeof card) => (
+    <DashboardCardHost
+      card={instance}
+      date={date}
+      isConnected
+      navigation={{ navigate }}
+    />
   );
-  expect(screen.queryByText('Daily Scores (Resizable)')).toBeNull();
-  expect(screen.getAllByText('84')).toHaveLength(2);
-  expect(useDailyScoresRange).toHaveBeenCalledWith(date, 30, false);
-  fireEvent.press(screen.getByTestId('daily-scores-open-details'));
-  fireEvent.press(
-    screen.getByRole('button', { name: 'Daily Scores (Resizable)' })
+  const view = await renderAsync(host(card));
+  expect(screen.getByTestId('daily-scores-dashboard-card')).toBeOnTheScreen();
+
+  await view.rerenderAsync(
+    host({
+      ...card,
+      columnSpan: 2,
+      rowSpan: 3,
+      settings: { showTitle: false, primary: 'sleep', days: '30' },
+    })
   );
-  expect(navigate.mock.calls).toEqual([
-    ['DailyScoresDetail', { date }],
-    ['DailyScoresDetail', { date }],
-  ]);
+  expect(screen.queryByTestId('daily-scores-dashboard-card')).toBeNull();
+  expect(screen.getByText('84')).toBeOnTheScreen();
+  expect(useDailyScoresRange).toHaveBeenCalledWith(date, 30, true);
+  fireEvent.press(screen.getByRole('button', { name: 'Daily Scores' }));
+  expect(navigate).toHaveBeenCalledWith('DailyScoresDetail', { date });
 });

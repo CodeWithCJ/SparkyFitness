@@ -91,11 +91,11 @@ Open **Settings → App Settings → Dashboard** to manage your pages. Edit a pa
 | Muscle Map | Working sets by primary muscle. Tap the card to open Exercise Statistics. |
 | Training Readiness | Today's recovery signals and training guidance |
 | Live Workout Heart Rate | Current workout heart rate and zone |
-| Daily Scores (Resizable) | Recovery, Strain and Sleep with a trend at larger sizes |
+| Daily Scores | Recovery, Strain and Sleep with a trend at larger sizes |
 
-Use **Card settings** to change what an added card shows, including its **Show title** switch. Drag its resize handle to see more detail. The Training Calendar shows a month when it fills four columns and four rows. You can add **Daily Scores** and **Daily Scores (Resizable)** to the same page. Both open the score details for the selected day.
+Use **Card settings** to change what an added card shows, including its **Show title** switch. Drag its resize handle to see more detail. The Training Calendar shows a month when it fills four columns and four rows. **Daily Scores** opens the score details for the selected day.
 
-**Back up your layout.** Use **Export layout** to save your pages and their card settings. **Import layout** can add those pages or replace the current layout. Backups that include **Daily Scores (Resizable)** use version 2 and require an app version that supports it. Other layouts export as version 1. Older apps skip individual cards they don't recognize in a version 1 backup.
+**Back up your layout.** Use **Export layout** to save your pages and their card settings. **Import layout** can add those pages or replace the current layout. Backups with a resized **Daily Scores** card or custom score settings use version 3 and require an app version that supports it. Other layouts export as version 1. Older apps skip individual cards they don't recognize in a version 1 backup.
 
 ## Watch apps
 

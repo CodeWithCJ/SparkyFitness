@@ -398,6 +398,13 @@ export function renderDashboardCardExample(
     case 'dailyScores':
       return (
         <DailyScoresView
+          showTitle={
+            (
+              dashboardCardDefinition('dailyScores').resolveSettings?.(
+                card.settings
+              ) as { showTitle: boolean } | undefined
+            )?.showTitle
+          }
           morning={{
             dataUpdatedAt: 0,
             isFuture: false,

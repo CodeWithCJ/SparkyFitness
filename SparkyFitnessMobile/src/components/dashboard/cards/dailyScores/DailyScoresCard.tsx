@@ -34,9 +34,18 @@ import type {
   DashboardCardProps,
   DashboardSampleProps,
 } from '../defineDashboardCard';
-import { title, type Settings } from './index';
+import DailyScoresDashboardCard from './DailyScoresDashboardCard';
+import { isDailyScoresOverviewSize, title, type Settings } from './index';
 
-export default function DailyScoresV2Card({
+export default function DailyScoresCard(props: DashboardCardProps<Settings>) {
+  return isDailyScoresOverviewSize(props.size) ? (
+    <DailyScoresDashboardCard {...props} />
+  ) : (
+    <DailyScoresGridCard {...props} />
+  );
+}
+
+function DailyScoresGridCard({
   date,
   settings,
   size,

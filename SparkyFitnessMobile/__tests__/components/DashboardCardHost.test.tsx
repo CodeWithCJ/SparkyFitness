@@ -195,7 +195,7 @@ it('renders an Activity Heart thumbnail and applies the instance display setting
 it.each([
   ['activityHeart', '7,842'],
   ['bodyComposition', '22.8%'],
-  ['dailyScoresV2', '82'],
+  ['dailyScores', '82'],
   ['goalProgress', '1,640 kcal'],
   ['liveWorkoutHeartRate', '148'],
   ['muscleMap', 'Working sets · last 7 days'],
