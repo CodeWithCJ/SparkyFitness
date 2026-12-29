@@ -59,9 +59,12 @@ describe('measurementRepository custom metric entry_timestamp defaulting', () =>
       'UTC'
     );
 
-    expect(mockClient.query).toHaveBeenCalledTimes(1);
     const calls = mockClient.query.mock.calls as unknown as QueryTuple[];
-    const [query, values] = calls[0]!;
+    const insertCall = calls.find((c) =>
+      c[0].includes('INSERT INTO custom_measurements')
+    );
+    expect(insertCall).toBeDefined();
+    const [query, values] = insertCall!;
     expect(query).toContain('INSERT INTO custom_measurements');
     expect(values).toBeDefined();
 

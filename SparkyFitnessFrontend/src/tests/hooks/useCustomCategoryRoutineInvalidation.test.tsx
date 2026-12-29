@@ -11,6 +11,8 @@ import {
   updateCategory,
   deleteCategory,
 } from '@/api/Settings/customCategoryService';
+import { checkInKeys } from '@/api/keys/checkin';
+import { reportKeys } from '@/api/keys/reports';
 import { routinesKeys } from '@/api/keys/routines';
 
 jest.mock('@/api/Settings/customCategoryService', () => ({
@@ -56,7 +58,11 @@ test('category create, update and delete invalidate routine queries', async () =
   expect(client.getQueryState(createdKey)?.isInvalidated).toBe(true);
 
   const updatedKey = routinesKeys.day('2026-12-02');
+  const recentCustomKey = checkInKeys.recentCustom();
+  const reportKey = reportKeys.all;
   client.setQueryData(updatedKey, { date: '2026-12-02', routines: [] });
+  client.setQueryData(recentCustomKey, []);
+  client.setQueryData(reportKey, {});
   await act(async () => {
     await result.current.update.mutateAsync({
       categoryId: 'c1',
@@ -64,6 +70,8 @@ test('category create, update and delete invalidate routine queries', async () =
     });
   });
   expect(client.getQueryState(updatedKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(recentCustomKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(reportKey)?.isInvalidated).toBe(true);
 
   const deletedKey = routinesKeys.day('2026-12-03');
   client.setQueryData(deletedKey, { date: '2026-12-03', routines: [] });

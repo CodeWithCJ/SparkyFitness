@@ -13,7 +13,12 @@ import type {
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
-import { convertCustomMeasurement } from '../utils/customMeasurementUnits.js';
+import {
+  canonicalEditTargetUnit,
+  convertCustomMeasurement,
+  isAmbiguousLegacyWebUnit,
+  isValidNumericMeasurementValue,
+} from '../utils/customMeasurementUnits.js';
 import foodRepository from './foodMisc.js';
 import preferenceRepository from './preferenceRepository.js';
 import {
@@ -1203,16 +1208,31 @@ async function updateCustomCategory(
 ) {
   const hasUnitChange = typeof updateData.measurement_type === 'string';
   const update = async (client: DatabaseClient) => {
+    let persistedMeasurementType = updateData.measurement_type;
     if (hasUnitChange) {
+      await lockCustomCategoryUnitsWithClient(client, userId, [id], true);
       const category = await client.query(
         'SELECT measurement_type, data_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
         [id, userId]
       );
       if (!category.rows.length) return undefined;
-      const oldUnit = String(category.rows[0].measurement_type ?? '');
-      const dataType = String(category.rows[0].data_type ?? 'numeric');
-      const newUnit = updateData.measurement_type!;
-      if (oldUnit.trim().toLowerCase() !== newUnit.trim().toLowerCase()) {
+      const oldRawUnit = String(category.rows[0].measurement_type ?? '');
+      const dataType = String(
+        updateData.data_type ?? category.rows[0].data_type ?? 'numeric'
+      );
+      const requestedNewUnit = updateData.measurement_type!;
+      if (
+        oldRawUnit.trim().toLowerCase() ===
+        requestedNewUnit.trim().toLowerCase()
+      ) {
+        // Unchanged unit (e.g. display-name edit): preserve stored unit verbatim.
+        persistedMeasurementType = oldRawUnit;
+      } else {
+        const targetUnit =
+          dataType === 'numeric'
+            ? canonicalEditTargetUnit(requestedNewUnit)
+            : requestedNewUnit;
+        persistedMeasurementType = targetUnit;
         // Lock existing measurement rows so a concurrent writer cannot commit
         // between reading old values and writing converted ones.
         const entries = await client.query(
@@ -1222,43 +1242,51 @@ async function updateCustomCategory(
         const nonEmpty = entries.rows.filter(
           (row) => String(row.value ?? '').trim() !== ''
         );
-        const numericRe = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
         const numeric = nonEmpty.filter((row) =>
-          numericRe.test(String(row.value).trim())
+          isValidNumericMeasurementValue(row.value)
         );
         if (dataType === 'numeric' && numeric.length !== nonEmpty.length) {
           throw new ValidationError(
             'Cannot change measurement unit because one or more readings are not valid numbers.'
           );
         }
-        if (
-          numeric.length > 0 &&
-          convertCustomMeasurement(0, oldUnit, newUnit) === null
-        ) {
+        if (numeric.length > 0 && isAmbiguousLegacyWebUnit(oldRawUnit)) {
           throw new ValidationError(
-            `Cannot change measurement unit from "${oldUnit}" to "${newUnit}" while numeric readings exist.`
+            `Cannot safely convert existing readings from legacy "${oldRawUnit}" to "${requestedNewUnit}" because historical entries may mix metric and imperial units.`
           );
         }
-        const convertedValues = numeric.map((row) => {
-          const converted = convertCustomMeasurement(
-            Number(row.value),
-            oldUnit,
-            newUnit
-          );
-          if (converted === null || !Number.isFinite(converted)) {
+        if (
+          oldRawUnit.trim().toLowerCase() !== targetUnit.trim().toLowerCase()
+        ) {
+          if (
+            numeric.length > 0 &&
+            convertCustomMeasurement(0, oldRawUnit, targetUnit) === null
+          ) {
             throw new ValidationError(
-              'Cannot safely convert the category readings.'
+              `Cannot change measurement unit from "${oldRawUnit}" to "${requestedNewUnit}" while numeric readings exist.`
             );
           }
-          return String(converted);
-        });
-        if (numeric.length) {
-          const result = await client.query(
-            'UPDATE custom_measurements cm SET value = v.value FROM unnest($1::uuid[], $2::text[]) AS v(id, value) WHERE cm.id = v.id AND cm.user_id = $3',
-            [numeric.map((row) => row.id), convertedValues, userId]
-          );
-          if (result.rowCount !== numeric.length)
-            throw new Error('Not allowed to change these measurements.');
+          const convertedValues = numeric.map((row) => {
+            const converted = convertCustomMeasurement(
+              Number(row.value),
+              oldRawUnit,
+              targetUnit
+            );
+            if (converted === null || !Number.isFinite(converted)) {
+              throw new ValidationError(
+                'Cannot safely convert the category readings.'
+              );
+            }
+            return String(converted);
+          });
+          if (numeric.length) {
+            const result = await client.query(
+              'UPDATE custom_measurements cm SET value = v.value FROM unnest($1::uuid[], $2::text[]) AS v(id, value) WHERE cm.id = v.id AND cm.user_id = $3',
+              [numeric.map((row) => row.id), convertedValues, userId]
+            );
+            if (result.rowCount !== numeric.length)
+              throw new Error('Not allowed to change these measurements.');
+          }
         }
       }
     }
@@ -1266,7 +1294,7 @@ async function updateCustomCategory(
       updateData.name,
       updateData.display_name,
       updateData.frequency,
-      updateData.measurement_type,
+      persistedMeasurementType,
       updateData.data_type,
       actingUserId,
       id,
@@ -1592,6 +1620,29 @@ async function getCustomMeasurementsByDateRange(
  * category legitimately share a day. Locks are taken in one fixed order so
  * two overlapping batches cannot deadlock.
  */
+async function lockCustomCategoryUnitsWithClient(
+  client: DatabaseClient,
+  userId: string,
+  categoryIds: string[],
+  exclusive: boolean
+): Promise<void> {
+  if (categoryIds.length === 0) return;
+  const lockFn = exclusive
+    ? 'pg_advisory_xact_lock'
+    : 'pg_advisory_xact_lock_shared';
+  await client.query(
+    `SELECT ${lockFn}(lock_key)
+     FROM (
+       SELECT DISTINCT hashtext(
+                'custom-category-unit:' || $1::text || ':' || category_id::text
+              ) AS lock_key
+       FROM unnest($2::uuid[]) AS slot(category_id)
+       ORDER BY lock_key
+     ) ordered`,
+    [userId, categoryIds]
+  );
+}
+
 async function lockCustomMeasurementDaysWithClient(
   client: PoolClient,
   userId: string,
@@ -1774,37 +1825,70 @@ async function upsertCustomMeasurement(
   frequency?: string | null,
   source = 'manual',
   userTimezone?: string | null,
-  incomingUnit?: string
+  incomingUnit?: string,
+  expectedCategoryUnit?: string
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction =
-    incomingUnit !== undefined ||
-    (frequency !== 'Unlimited' && frequency !== 'All');
   try {
-    if (inTransaction) await client.query('BEGIN');
-    if (
-      incomingUnit !== undefined &&
-      typeof value === 'number' &&
-      Number.isFinite(value)
-    ) {
+    await client.query('BEGIN');
+    await lockCustomCategoryUnitsWithClient(
+      client,
+      userId,
+      [categoryId],
+      false
+    );
+    if (incomingUnit !== undefined || expectedCategoryUnit !== undefined) {
       const category = await client.query(
-        'SELECT measurement_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+        'SELECT measurement_type, data_type FROM custom_categories WHERE id = $1 AND user_id = $2',
         [categoryId, userId]
       );
       const storedUnit = category.rows.length
         ? String(category.rows[0].measurement_type ?? '')
         : '';
-      // Legacy mixed-unit categories store 'health' as a placeholder marker;
-      // preserve existing imports into them unchanged instead of rejecting.
-      if (storedUnit.trim().toLowerCase() !== 'health') {
-        const converted = category.rows.length
-          ? convertCustomMeasurement(value, incomingUnit, storedUnit)
-          : null;
-        if (converted === null || !Number.isFinite(converted)) {
+      const dataType = category.rows.length
+        ? String(category.rows[0].data_type ?? 'numeric')
+        : 'numeric';
+      if (
+        expectedCategoryUnit !== undefined &&
+        category.rows.length > 0 &&
+        storedUnit.trim().toLowerCase() !==
+          expectedCategoryUnit.trim().toLowerCase()
+      ) {
+        throw new ValidationError(
+          'Category measurement unit changed; please refresh and save again.'
+        );
+      }
+      if (
+        dataType === 'numeric' &&
+        incomingUnit === undefined &&
+        String(value ?? '').trim() !== '' &&
+        !isValidNumericMeasurementValue(value)
+      ) {
+        throw new ValidationError(
+          'Value must be a valid number for a numeric category.'
+        );
+      }
+      if (incomingUnit !== undefined && typeof value === 'number') {
+        if (!Number.isFinite(value)) {
           await client.query('COMMIT');
           return null;
         }
-        value = converted;
+        // Legacy mixed-unit categories store 'health' as a placeholder marker;
+        // preserve existing imports into them unchanged instead of rejecting.
+        if (storedUnit.trim().toLowerCase() !== 'health') {
+          if (isAmbiguousLegacyWebUnit(storedUnit)) {
+            await client.query('COMMIT');
+            return null;
+          }
+          const converted = category.rows.length
+            ? convertCustomMeasurement(value, incomingUnit, storedUnit)
+            : null;
+          if (converted === null || !Number.isFinite(converted)) {
+            await client.query('COMMIT');
+            return null;
+          }
+          value = converted;
+        }
       }
     }
     const row = await upsertCustomMeasurementWithClient(
@@ -1821,10 +1905,10 @@ async function upsertCustomMeasurement(
       source,
       userTimezone
     );
-    if (inTransaction) await client.query('COMMIT');
+    await client.query('COMMIT');
     return row;
   } catch (error) {
-    if (inTransaction) await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch(() => {});
     throw error;
   } finally {
     client.release();
@@ -1841,6 +1925,8 @@ export interface BulkCustomMeasurementInputRow {
   frequency: string;
   source?: string | null;
   userTimezone?: string | null;
+  incomingUnit?: string;
+  expectedCategoryUnit?: string;
 }
 
 /**
@@ -1868,9 +1954,102 @@ async function bulkUpsertCustomMeasurements(
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
   try {
     await client.query('BEGIN');
+    await lockCustomCategoryUnitsWithClient(
+      client,
+      userId,
+      rows.map((row) => row.categoryId),
+      false
+    );
+    const hasUnitCheckedRows = rows.some(
+      (row) =>
+        row.incomingUnit !== undefined || row.expectedCategoryUnit !== undefined
+    );
+    const categoryMetaById = new Map<
+      string,
+      { measurement_type: string; data_type: string }
+    >();
+    if (hasUnitCheckedRows) {
+      const checkedIds = [
+        ...new Set(
+          rows
+            .filter(
+              (row) =>
+                row.incomingUnit !== undefined ||
+                row.expectedCategoryUnit !== undefined
+            )
+            .map((row) => row.categoryId)
+        ),
+      ];
+      const catResult = await client.query(
+        'SELECT id, measurement_type, data_type FROM custom_categories WHERE user_id = $1 AND id = ANY($2::uuid[])',
+        [userId, checkedIds]
+      );
+      for (const catRow of catResult.rows) {
+        categoryMetaById.set(String(catRow.id), {
+          measurement_type: String(catRow.measurement_type ?? ''),
+          data_type: String(catRow.data_type ?? 'numeric'),
+        });
+      }
+    }
+    const skippedIndexes = new Set<number>();
     // Normalize entry_hour and entry_timestamp for 'Daily' frequency to
     // prevent duplicates (identical to upsertCustomMeasurement).
-    const prepared = rows.map((row) => {
+    const prepared = rows.map((row, idx) => {
+      let resolvedValue = row.value;
+      if (
+        row.incomingUnit !== undefined ||
+        row.expectedCategoryUnit !== undefined
+      ) {
+        const meta = categoryMetaById.get(row.categoryId);
+        const storedUnit = meta?.measurement_type ?? '';
+        const dataType = meta?.data_type ?? 'numeric';
+        if (
+          row.expectedCategoryUnit !== undefined &&
+          meta !== undefined &&
+          storedUnit.trim().toLowerCase() !==
+            row.expectedCategoryUnit.trim().toLowerCase()
+        ) {
+          throw new ValidationError(
+            'Category measurement unit changed; please refresh and save again.'
+          );
+        }
+        if (
+          dataType === 'numeric' &&
+          row.incomingUnit === undefined &&
+          String(resolvedValue ?? '').trim() !== '' &&
+          !isValidNumericMeasurementValue(resolvedValue)
+        ) {
+          throw new ValidationError(
+            'Value must be a valid number for a numeric category.'
+          );
+        }
+        if (
+          row.incomingUnit !== undefined &&
+          typeof resolvedValue === 'number'
+        ) {
+          if (!Number.isFinite(resolvedValue)) {
+            skippedIndexes.add(idx);
+          } else if (storedUnit.trim().toLowerCase() !== 'health') {
+            if (isAmbiguousLegacyWebUnit(storedUnit)) {
+              skippedIndexes.add(idx);
+            } else {
+              const converted =
+                meta !== undefined
+                  ? convertCustomMeasurement(
+                      resolvedValue,
+                      row.incomingUnit,
+                      storedUnit
+                    )
+                  : null;
+              if (converted === null || !Number.isFinite(converted)) {
+                skippedIndexes.add(idx);
+              } else {
+                resolvedValue = converted;
+              }
+            }
+          }
+        }
+      }
       let normalizedEntryHour = row.entryHour;
       let normalizedEntryTimestamp = row.entryTimestamp;
       if (row.frequency === 'Daily') {
@@ -1904,6 +2083,7 @@ async function bulkUpsertCustomMeasurements(
       }
       return {
         ...row,
+        value: resolvedValue,
         source: row.source === undefined ? 'manual' : row.source,
         entryHour: normalizedEntryHour,
         entryTimestamp: normalizedEntryTimestamp,
@@ -1918,6 +2098,7 @@ async function bulkUpsertCustomMeasurements(
     const keyByIndex: (string | null)[] = new Array(rows.length).fill(null);
     const winnerByKey = new Map<string, number>();
     for (let i = 0; i < prepared.length; i++) {
+      if (skippedIndexes.has(i)) continue;
       const row = prepared[i];
       if (row.frequency === 'Unlimited' || row.frequency === 'All') {
         alwaysInsertIndexes.push(i);
@@ -2049,9 +2230,11 @@ async function bulkUpsertCustomMeasurements(
         writtenByInput[insertIndexes[k]] = insertResult.rows[k];
       }
     }
-    // Deduped-away rows share their winner's written row.
+    // Deduped-away rows share their winner's written row; unit-skipped rows return null.
     for (let i = 0; i < rows.length; i++) {
-      if (writtenByInput[i] === undefined && keyByIndex[i] !== null) {
+      if (skippedIndexes.has(i)) {
+        writtenByInput[i] = null as unknown as Record<string, unknown>;
+      } else if (writtenByInput[i] === undefined && keyByIndex[i] !== null) {
         writtenByInput[i] = writtenByInput[winnerByKey.get(keyByIndex[i]!)!];
       }
     }

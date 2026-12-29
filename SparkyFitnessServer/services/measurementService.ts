@@ -1,6 +1,7 @@
 import { log } from '../config/logging.js';
 import { restoreRememberedCalorieLinks } from './exerciseCalorieLinkService.js';
 import { CustomCategoryExistsError, ValidationError } from '../utils/errors.js';
+import { isValidNumericMeasurementValue } from '../utils/customMeasurementUnits.js';
 import { withTransaction, type TransactionClient } from '../db/clientScope.js';
 import measurementRepository, {
   WATER_ENTRY_CLIENT_ID_INDEX,
@@ -2301,6 +2302,7 @@ interface UpsertCustomMeasurementPayload {
   notes?: string | null;
   source?: string;
   timezone?: string | null;
+  expected_unit?: string;
 }
 
 async function upsertCustomMeasurementEntry(
@@ -2322,8 +2324,13 @@ async function upsertCustomMeasurementEntry(
     const categories =
       await measurementRepository.getCustomCategories(authenticatedUserId);
     const category = categories.find(
-      (cat: { id: string; frequency: string; name?: string }) =>
-        cat.id === category_id
+      (cat: {
+        id: string;
+        frequency: string;
+        name?: string;
+        measurement_type?: string;
+        data_type?: string;
+      }) => cat.id === category_id
     );
     if (!category) {
       throw new Error(`Custom category with ID ${category_id} not found.`);
@@ -2337,10 +2344,21 @@ async function upsertCustomMeasurementEntry(
         'Forbidden: You do not have permission to modify this custom category.'
       );
     }
+    if (
+      category.data_type === 'numeric' &&
+      String(value ?? '').trim() !== '' &&
+      !isValidNumericMeasurementValue(value)
+    ) {
+      throw new ValidationError(
+        'Value must be a valid number for a numeric category.'
+      );
+    }
     const userTimezone =
       payload.timezone && isValidTimeZone(payload.timezone)
         ? payload.timezone
         : await loadUserTimezone(authenticatedUserId);
+    const expectedCategoryUnit =
+      payload.expected_unit ?? category.measurement_type;
     const result = await measurementRepository.upsertCustomMeasurement(
       authenticatedUserId,
       actingUserId,
@@ -2352,7 +2370,9 @@ async function upsertCustomMeasurementEntry(
       notes,
       category.frequency, // Pass the frequency to the repository
       source, // Pass the source to the repository
-      userTimezone
+      userTimezone,
+      undefined,
+      expectedCategoryUnit
     );
     return result;
   } catch (error) {

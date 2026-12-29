@@ -1026,15 +1026,27 @@ export const formatCustomChartData = (
     from: MeasurementUnit,
     to: MeasurementUnit
   ) => number,
-  defaultMeasurementUnit: MeasurementUnit
+  defaultMeasurementUnit: MeasurementUnit,
+  convertWeight?: (val: number, from: WeightUnit, to: WeightUnit) => number,
+  defaultWeightUnit?: WeightUnit
 ) => {
   debug(
     loggingLevel,
     `Reports: Formatting custom chart data for category: ${category.name} (${category.frequency})`
   );
-  const isConvertibleMeasurement = ['kg', 'lbs', 'cm', 'inches'].includes(
-    category.measurement_type.toLowerCase()
-  );
+  const unitLower = category.measurement_type.toLowerCase();
+  const isConvertibleWeight = ['kg', 'lbs', 'st_lbs'].includes(unitLower);
+  const isConvertibleLength = [
+    'cm',
+    'inches',
+    'ft_in',
+    'length',
+    'distance',
+  ].includes(unitLower);
+  const targetWeightUnit: WeightUnit =
+    defaultWeightUnit === 'st_lbs' ? 'lbs' : (defaultWeightUnit ?? 'kg');
+  const targetLengthUnit: MeasurementUnit =
+    defaultMeasurementUnit === 'ft_in' ? 'inches' : defaultMeasurementUnit;
 
   const convertValue = (value: string | number) => {
     const numericValue = typeof value === 'string' ? parseFloat(value) : value;
@@ -1045,12 +1057,20 @@ export const formatCustomChartData = (
       );
       return null;
     }
-    if (isConvertibleMeasurement) {
-      // Assuming custom measurements are stored in 'cm' if they are convertible
+    if (isConvertibleWeight) {
+      if (!convertWeight || !defaultWeightUnit) return numericValue;
+      const converted = convertWeight(numericValue, 'kg', targetWeightUnit);
+      debug(
+        loggingLevel,
+        `Reports: Converted weight value from ${numericValue} to ${converted} for category.`
+      );
+      return converted;
+    }
+    if (isConvertibleLength) {
       const converted = convertMeasurement(
         numericValue,
         'cm',
-        defaultMeasurementUnit
+        targetLengthUnit
       );
       debug(
         loggingLevel,

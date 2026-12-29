@@ -774,12 +774,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
           const isHourly = category.frequency === 'Hourly';
 
-          const customMeasurementData: UpdateCustomMeasurementsRequest = {
+          const customMeasurementData: UpdateCustomMeasurementsRequest & {
+            expected_unit?: string;
+          } = {
             category_id: categoryId,
             notes: customNotes[categoryId] || '',
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
+            expected_unit: category.measurement_type,
           };
 
           if (category.data_type === 'numeric') {

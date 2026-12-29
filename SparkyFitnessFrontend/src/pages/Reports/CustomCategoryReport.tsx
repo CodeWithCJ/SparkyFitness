@@ -63,6 +63,8 @@ export default function CustomMeasurementChart({
 }: CustomMeasurementChartProps) {
   const { t } = useTranslation();
   const {
+    weightUnit: defaultWeightUnit,
+    convertWeight,
     measurementUnit: defaultMeasurementUnit,
     convertMeasurement,
     loggingLevel,
@@ -89,7 +91,25 @@ export default function CustomMeasurementChart({
     category.display_name,
     t
   );
-  const categoryUnit = healthMetricUnitLabel(category.measurement_type, t);
+  const unitLower = category.measurement_type.toLowerCase();
+  const isConvertibleWeight = ['kg', 'lbs', 'st_lbs'].includes(unitLower);
+  const isConvertibleLength = [
+    'cm',
+    'inches',
+    'ft_in',
+    'length',
+    'distance',
+  ].includes(unitLower);
+  const resolvedDisplayUnit = isConvertibleWeight
+    ? defaultWeightUnit === 'st_lbs'
+      ? 'lbs'
+      : defaultWeightUnit
+    : isConvertibleLength
+      ? defaultMeasurementUnit === 'ft_in'
+        ? 'inches'
+        : defaultMeasurementUnit
+      : category.measurement_type;
+  const categoryUnit = healthMetricUnitLabel(resolvedDisplayUnit, t);
 
   const chartData = useMemo(
     () =>
@@ -100,7 +120,9 @@ export default function CustomMeasurementChart({
             data,
             loggingLevel,
             convertMeasurement,
-            defaultMeasurementUnit
+            defaultMeasurementUnit,
+            convertWeight,
+            defaultWeightUnit
           ),
           chartScaleMode
         ),
@@ -113,6 +135,8 @@ export default function CustomMeasurementChart({
       loggingLevel,
       convertMeasurement,
       defaultMeasurementUnit,
+      convertWeight,
+      defaultWeightUnit,
       chartScaleMode,
     ]
   );
@@ -126,11 +150,7 @@ export default function CustomMeasurementChart({
     [sources]
   );
 
-  const displayTitle =
-    category.measurement_type.toLowerCase() === 'length' ||
-    category.measurement_type.toLowerCase() === 'distance'
-      ? `${categoryLabel} (${defaultMeasurementUnit})`
-      : `${categoryLabel} (${categoryUnit})`;
+  const displayTitle = `${categoryLabel} (${categoryUnit})`;
 
   return (
     <ZoomableChart
@@ -202,12 +222,7 @@ export default function CustomMeasurementChart({
                     content={({ active, payload, label }) => {
                       if (active && payload && payload.length) {
                         const dataPoint = payload[0]?.payload;
-                        const unit =
-                          category.measurement_type.toLowerCase() ===
-                            'length' ||
-                          category.measurement_type.toLowerCase() === 'distance'
-                            ? defaultMeasurementUnit
-                            : category.measurement_type;
+                        const unit = resolvedDisplayUnit;
                         const numericValue = Number(dataPoint?.value);
                         const trendValue = dataPoint?.trend;
                         const sourceName = readingSourceName(dataPoint?.source);

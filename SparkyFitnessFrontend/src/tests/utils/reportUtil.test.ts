@@ -535,4 +535,44 @@ describe('formatCustomChartData', () => {
       { date: '2026-03-02', value: 13, notes: null, source: 'manual' },
     ]);
   });
+
+  it('converts kg categories using weight conversion instead of length conversion', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const convertWeight = jest.fn((v: number) => v * 2.20462);
+    const points = formatCustomChartData(
+      {
+        id: 'cat-mass',
+        name: 'Fat Free Mass',
+        measurement_type: 'kg',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 60, 'Withings')],
+      'ERROR',
+      convertMeasurement,
+      'inches',
+      convertWeight,
+      'lbs'
+    );
+    expect(convertMeasurement).not.toHaveBeenCalled();
+    expect(convertWeight).toHaveBeenCalledWith(60, 'kg', 'lbs');
+    expect(points[0].value).toBeCloseTo(132.277, 2);
+  });
+
+  it('converts length categories to inches when preference is ft_in', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const points = formatCustomChartData(
+      {
+        id: 'cat-len',
+        name: 'Stride',
+        measurement_type: 'length',
+        frequency: 'Daily',
+      } as unknown as CustomCategoriesResponse,
+      [reading('2026-03-01', '2026-03-01T08:00:00Z', 100, 'manual')],
+      'ERROR',
+      convertMeasurement,
+      'ft_in'
+    );
+    expect(convertMeasurement).toHaveBeenCalledWith(100, 'cm', 'inches');
+    expect(points[0].value).toBeCloseTo(39.37, 2);
+  });
 });
