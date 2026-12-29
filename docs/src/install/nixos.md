@@ -71,6 +71,20 @@ also used to provision the local PostgreSQL owner role.
 
 ## 3. Build and switch
 
+Prebuilt binaries for `x86_64-linux` and `aarch64-linux` are published to
+Cachix on each release. `flake.nix` declares `nixConfig` for it (used when you
+accept the prompt or pass `--accept-flake-config`), or you can trust the cache
+permanently in your NixOS configuration:
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://sparkyfitness.cachix.org" ];
+  extra-trusted-public-keys = [
+    "sparkyfitness.cachix.org-1:NNzR7kHLT63PSP8zabIqT7IZhPwewwkNs4vGcVdqITs="
+  ];
+};
+```
+
 ```bash
 sudo nixos-rebuild switch --flake .#myhost
 ```

@@ -17,6 +17,20 @@ This directory contains a Nix flake and a NixOS module for running SparkyFitness
 
 ## Building
 
+Prebuilt binaries for `x86_64-linux` and `aarch64-linux` are pushed to
+[Cachix](https://app.cachix.org/cache/sparkyfitness) on each release. `flake.nix`
+sets `nixConfig` for it, or you can configure it in `/etc/nixos/configuration.nix`
+(or `~/.config/nix/nix.conf`):
+
+```nix
+nix.settings = {
+  extra-substituters = [ "https://sparkyfitness.cachix.org" ];
+  extra-trusted-public-keys = [
+    "sparkyfitness.cachix.org-1:NNzR7kHLT63PSP8zabIqT7IZhPwewwkNs4vGcVdqITs="
+  ];
+};
+```
+
 ```bash
 nix build .#sparkyfitness-server
 nix build .#sparkyfitness-frontend
