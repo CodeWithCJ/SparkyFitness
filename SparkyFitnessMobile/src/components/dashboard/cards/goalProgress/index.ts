@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import type { TFunction } from 'i18next';
-import { nutrientGoalPreferencesQueryKey } from '../../../../hooks/useGoals';
-import { dailySummaryRootQueryKey } from '../../../../hooks/queryKeys';
+import {
+  dailySummaryRootQueryKey,
+  nutrientGoalPreferencesQueryKey,
+} from '../../../../hooks/queryKeys';
 
 import { loadAdditionEditor, loadAdditionPreview } from '../additionResources';
 import { additionLabels } from '../additionLabels';
