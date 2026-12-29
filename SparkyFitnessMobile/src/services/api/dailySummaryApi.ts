@@ -17,6 +17,7 @@ import type {
   AdjustedGoals,
   CalorieCyclingDay,
   LactationEnergy,
+  WorkoutRefuelDay,
   MacroGrams,
 } from '@workspace/shared';
 
@@ -40,6 +41,8 @@ export interface DailySummaryApiResponse {
   breastfeeding?: LactationEnergy;
   /** Macro grams that came from exercise (#1955); absent when none. */
   exerciseMacroAdded?: MacroGrams;
+  /** What the day's workouts added to an adaptive goal; absent when nothing. */
+  workoutRefuel?: WorkoutRefuelDay;
 }
 
 export const fetchDailySummary = (

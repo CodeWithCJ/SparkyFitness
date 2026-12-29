@@ -223,6 +223,7 @@ describe('dailySummaryService', () => {
       breastfeeding_baby_birth_date: null,
       breastfeeding_kcal_override: null,
       calorie_burn_dedup_mode: 'off',
+      workout_refuel_percentage: 0,
     };
     vi.mocked(
       calorieRuleHistoryRepository.getCalorieRuleHistory

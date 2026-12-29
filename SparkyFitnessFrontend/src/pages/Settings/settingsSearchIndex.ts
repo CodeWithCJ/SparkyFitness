@@ -607,6 +607,16 @@ export function buildSettingsSearchIndex(
         ),
       ],
       [
+        'workout-refuel',
+        t('calculationSettings.workoutRefuel.title', 'Workout refuel'),
+      ],
+      [
+        'workout-refuel-percentage',
+        t('calculationSettings.workoutRefuel.amount', 'How much to add back'),
+        undefined,
+        'workout-refuel',
+      ],
+      [
         'adjust-macros-with-exercise',
         t(
           'calculationSettings.adjustMacrosWithExercise',
