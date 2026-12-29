@@ -28,15 +28,17 @@
         # pnpm 10 is required because the repo still uses the `pnpm` field in
         # package.json (overrides/patchedDependencies), which pnpm 11 ignores.
         # Work around NixOS/nixpkgs#575657 on aarch64 until upstream fixes V8's missing <climits>.
+        # nodejs_26 is a symlinkJoin wrapper around nodejs-slim_26, so patch nodejs-slim_26.
+        nodejsSlimAarch64 = pkgs.nodejs-slim_26.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            if ! grep -q '<climits>' deps/v8/src/base/memcopy.h; then
+              sed -i '1i #include <climits>' deps/v8/src/base/memcopy.h
+            fi
+          '';
+        });
         nodejs =
           if pkgs.stdenv.hostPlatform.isAarch64 then
-            pkgs.nodejs_26.overrideAttrs (old: {
-              postPatch = (old.postPatch or "") + ''
-                if ! grep -q '<climits>' deps/v8/src/base/memcopy.h; then
-                  sed -i '1i #include <climits>' deps/v8/src/base/memcopy.h
-                fi
-              '';
-            })
+            pkgs.nodejs_26.override { nodejs-slim = nodejsSlimAarch64; }
           else
             pkgs.nodejs_26;
         # nixpkgs keeps `pnpm_10` frozen at 10.34.0 (insecure) on some releases and ships the maintained
