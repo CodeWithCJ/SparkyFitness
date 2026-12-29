@@ -222,6 +222,21 @@ function LabResultsFeatureRow() {
   );
 }
 
+function InjuriesFeatureRow() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRow
+      feature="injuries"
+      icon={webTabIcon('injuries')}
+      label={choiceFeatureLabel(t, 'injuries')}
+      description={t(
+        'settings.features.injuries.description',
+        'Follow an injury with 0 to 10 pain ratings beside your running and lifting.'
+      )}
+    />
+  );
+}
+
 function ImmunizationsFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -427,6 +442,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRow />;
     case 'labResults':
       return <LabResultsFeatureRow />;
+    case 'injuries':
+      return <InjuriesFeatureRow />;
     case 'immunizations':
       return <ImmunizationsFeatureRow />;
     case 'bloodPressure':

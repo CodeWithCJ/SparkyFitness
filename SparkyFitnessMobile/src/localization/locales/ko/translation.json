@@ -8718,7 +8718,6 @@
   "activityAdd": {
     "fields": {
       "activity": "활동",
-      "duration": "시간 (분)",
       "distance": "거리 ({{unit}})",
       "caloriesWithUnit": "칼로리 ({{unit}})",
       "avgHeartRate": "평균 심박수 (bpm)",
@@ -8740,7 +8739,6 @@
       "useToday": "오늘 날짜 사용",
       "editActivityName": "활동 이름 편집",
       "selectExercise": "운동 종목 선택",
-      "duration": "시간(분)",
       "distance": "거리({{unit}})",
       "calories": "칼로리",
       "avgHeartRate": "분당 평균 심박수",
@@ -9232,7 +9230,6 @@
   "diarySelection": {
     "count_other": "{{count}}명 선택됨",
     "deleteConfirm_other": "선택한 기록 {{count}}개를 삭제할까요?",
-    "deleteFailed": "일부 기록을 삭제하지 못했어요",
     "move": "이동",
     "moveFailed": "기록을 이동하지 못했어요",
     "moveMeal": "식사 이동",
@@ -9269,9 +9266,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} 운동 강도",
-    "duration": "시간 (분)",
     "distance": "거리 ({{unit}})",
-    "durationHint": "{{name}} 시간(분)",
     "distanceHint": "{{name}} 거리({{unit}})",
     "markIncomplete": "{{name}} 미완료로 표시",
     "complete": "{{name}} 완료",

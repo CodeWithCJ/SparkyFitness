@@ -47,6 +47,7 @@ jobs:
         shell: bash
         run: |
           paths=$(nix build \
+            --accept-flake-config \
             .#sparkyfitness-server \
             .#sparkyfitness-frontend \
             .#sparkyfitness-garmin \

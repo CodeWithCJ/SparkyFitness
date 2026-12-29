@@ -58,6 +58,9 @@ jest.mock('@/hooks/CheckIn/useRoutines', () => ({
   useRoutinesForDay: () => ({ data: { routines: [] } }),
   useSetRoutineDone: () => ({ mutate: jest.fn() }),
 }));
+jest.mock('@/hooks/Injuries/useInjuries', () => ({
+  useInjuries: () => ({ data: [] }),
+}));
 jest.mock('@/hooks/Diary/useDailyProgress', () => ({
   useDailySummary: () => ({
     data: {

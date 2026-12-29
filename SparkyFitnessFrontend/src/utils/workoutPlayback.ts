@@ -8,6 +8,7 @@ import {
   liveExerciseConfigFromPreset,
   makeDefaultStartSet,
   progressionIncrementKgFor,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   resolveLiveSetTargets,
   setsDurationMinutes,
@@ -171,6 +172,7 @@ export type WorkoutSetEditableField =
   | 'weight'
   | 'duration'
   | 'distance'
+  | 'rpe'
   | 'rest_time'
   | 'set_type'
   | 'notes'
@@ -647,6 +649,13 @@ export function createWorkoutPlaybackDraftFromPreset(
               rest_time: set.rest_time ?? DEFAULT_REST_SECONDS,
               notes: set.notes ?? null,
               rpe: set.rpe ?? null,
+              planned: plannedTargetsFromTemplate(
+                set,
+                resolveExerciseModality(
+                  exercise.modality ?? exercise.exercise?.modality,
+                  exercise.category ?? exercise.exercise?.category
+                )
+              ),
               completed: false,
               completed_at: null,
             };
@@ -1629,6 +1638,7 @@ function buildSessionExercisesFromDraft(
           rir: toNullableNumber(set.rir),
           // Sent only for a set that has one, as older servers refuse the key.
           ...(set.side ? { side: set.side } : {}),
+          ...(set.planned ? { planned: set.planned } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
           // Sent only for a set that has one, as older servers refuse the key.
@@ -1788,6 +1798,7 @@ export function createWorkoutPlaybackDraftFromSession(
     sets: (exercise.sets ?? []).map((set, setIndex) => ({
       id: set.id,
       side: set.side ?? null,
+      planned: set.planned ?? null,
       set_number: set.set_number ?? setIndex + 1,
       set_type: set.set_type ?? 'Working Set',
       reps: set.reps ?? null,

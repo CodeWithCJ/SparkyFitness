@@ -714,7 +714,8 @@
     "labs": "檢驗結果",
     "challenges": "挑戰",
     "immunizations": "疫苗接種",
-    "journal": "日誌"
+    "journal": "日誌",
+    "social": "社交功能"
   },
   "nutrition": {
     "calories": "熱量",
@@ -2006,7 +2007,13 @@
       "deleteRule": "刪除存取規則",
       "canManageSymptoms": "可以管理症狀",
       "canManageSymptomsHelp": "容許受託人代您記錄同編輯症狀、發作、誘因、治療方法同相片，月經週期同懷孕相關症狀永遠唔會分享，日誌記錄會被封鎖.",
-      "managesSymptoms": "管理緊症狀"
+      "managesSymptoms": "管理緊症狀",
+      "statusAccepted": "等你處理",
+      "acceptHint": "要等對方接受先可以存取。對方登入時會見到要求.",
+      "coachPreset": "教練預設：僅報告，3 個月",
+      "confirm": "確認 {{email}}",
+      "canViewSocial": "可見我標記為家庭嘅社交貼文",
+      "seesSocial": "可見家庭貼文"
     },
     "customCategories": {
       "title": "自訂體測分類",
@@ -2129,7 +2136,8 @@
         "oura": "Oura 開發者入口網站",
         "googlehealth": "Google Cloud 控制台",
         "polar": "Polar AccessLink 管理後台",
-        "huawei": "HUAWEI Developers 控制台"
+        "huawei": "HUAWEI Developers 控制台",
+        "dexcom": "Dexcom 開發者入口"
       },
       "coros": {
         "regionLabel": "COROS 地區",
@@ -2722,7 +2730,8 @@
       "adaptivePlausibilityBandHint": "💡 自適應模式下，呢個設定公式基準，同每個完整估算嘅 ±{{band}} {{unit}} 合理範圍。顯示嘅估算會逐步變，證據過時就會慢慢返去公式基準，所以低估活動量會拖住佢.",
       "dynamicGoalAdaptiveMethod": "<span>動態目標：</span>用自適應計算方法，您嘅目標係由飲食記錄同體重趨勢推算，所以已經包含您平時嘅活動量，「剩餘」即係目標減已食。喺下面開啟<span>另外計算活動熱量</span>，就會將每日嘅步數同運動加返落一個本來唔計呢啲嘅基線.",
       "adaptiveFallbackActivityLevel": "喺自適應夠 {{days}} 日飲食記錄之前，您嘅基線係 BMR × 呢個活動級別，之後才套用目標模式；您嘅運動唔會另外加上去。請揀一個已包含您運動量嘅級別.",
-      "adaptiveFallbackActivitySeparated": "喺自適應夠 {{days}} 日飲食記錄之前，您嘅基線係 BMR × 呢個活動級別，之後才套用目標模式。呢個級別只描述步數同運動以外嘅活動，因為呢兩樣會另外計算."
+      "adaptiveFallbackActivitySeparated": "喺自適應夠 {{days}} 日飲食記錄之前，您嘅基線係 BMR × 呢個活動級別，之後才套用目標模式。呢個級別只描述步數同運動以外嘅活動，因為呢兩樣會另外計算.",
+      "safetyFloorChild": "子帳戶會一直保留標準安全下限."
     },
     "mfa": {
       "confirmPassword": "輸入密碼以繼續",
@@ -2742,7 +2751,8 @@
       "verificationCode": "驗證代碼",
       "verify": "驗證並啟用",
       "passwordSsoHint": "用 SSO 登入就留空.",
-      "emailUnavailable": "電郵驗證碼不可用：此伺服器無法發送電郵，管理員需設定電郵主機、使用者名稱同密碼。"
+      "emailUnavailable": "電郵驗證碼不可用：此伺服器無法發送電郵，管理員需設定電郵主機、使用者名稱同密碼。",
+      "recoveryCodesMoved": "喺「帳戶安全」中建立復原碼，咁即使遺失驗證器都可以登入."
     },
     "passkey": {
       "add": "加密鑰",
@@ -3052,7 +3062,10 @@
       "theCanadianNutrientFileCNF3": "加拿大營養檔案（CNF）包含加拿大衞生部喺 <site>加拿大政府開放資料授權</site> 下發布嘅資料。免費、公開，唔需要憑證。支援語言係 <strong>英文（en）</strong> 同 <strong2>法文（fr）</strong2>.",
       "forMoreDetailsSeeThe3": "詳情請睇 <site>加拿大營養檔案（加拿大衞生部）</site> 官方入口.",
       "theFreeExerciseDBProvider3": "Free Exercise DB 提供者係公開、免費，唔需要憑證。佢會直接由 <site>GitHub 上 yuhonas/free-exercise-db</site> 嘅社群儲存庫拎動作資料.",
-      "theWgerProviderIsPublic3": "wger 提供者係公開、免費，唔需要憑證。佢會直接由官方 <site>wger 專案網站</site> 拎運動同動作資料."
+      "theWgerProviderIsPublic3": "wger 提供者係公開、免費，唔需要憑證。佢會直接由官方 <site>wger 專案網站</site> 拎運動同動作資料.",
+      "enterDexcomClientID": "輸入 Dexcom 用戶端 ID",
+      "enterDexcomClientSecret": "輸入 Dexcom 用戶端密鑰",
+      "dexcomIntegrationUsesOAuth2You2": "Dexcom 整合使用 OAuth2。新增供應商後，會轉跳至 Dexcom 授權存取。<br/>喺你的 <link>Dexcom 開發者入口</link>，必須將重新導向 URI 設定為："
     },
     "externalProviderList": {
       "dragToReorderProvider": "拖嚟拖去排序提供方",
@@ -3450,6 +3463,19 @@
       "seasonal": {
         "title": "季節效果",
         "description": "聖誕節前後落雪、新年放煙花，仲有喺日誌期間顯示嘅年度回顧."
+      },
+      "recipeBook": {
+        "label": "食譜書",
+        "discardChanges": "捨棄食譜更改",
+        "paused": "食譜書已關閉。重新開啟即可繼續草稿.",
+        "description": "顯示食譜詳情、篩選、烹調步驟，以及由連結、文字或相片匯入。關閉後，已儲存餐食仍可使用."
+      },
+      "social": {
+        "description": "一個動態，你可以同追隨者、家人或伺服器內所有人分享貼文、餐食同訓練。關閉後會隱藏動態，但貼文會保留."
+      },
+      "repCounting": {
+        "description": "由影片教識你自己嘅動作，讓 App 用嚟計數。測試版.",
+        "title": "次數計算"
       }
     },
     "foodProviders": {
@@ -3579,6 +3605,111 @@
       },
       "loadError": "載入唔到呢個對話設定.",
       "saveError": "儲存唔到呢個對話設定."
+    },
+    "search": {
+      "placeholder": "搜尋設定",
+      "clear": "清除搜尋",
+      "noResults": "搵唔到設定",
+      "avatar": "個人頭像",
+      "keywords": {
+        "dateOfBirth": "年齡、出生日期",
+        "language": "翻譯、語系",
+        "weightUnit": "公斤、磅、公制",
+        "measurementUnit": "厘米、英寸、公制",
+        "distanceUnit": "公里、英里",
+        "glucoseUnit": "毫克/分升、毫摩爾/升、血糖",
+        "temperatureUnit": "攝氏、華氏",
+        "energyUnit": "千卡、千焦、熱量",
+        "alcohol": "酒精",
+        "bedtime": "睡眠",
+        "features": "關閉、隱藏、啟用、斷食、藥物、週期、正念、口腔護理",
+        "tabs": "導航、選單",
+        "familyAccess": "分享、委派、權限",
+        "accountHistory": "活動、審計、登入",
+        "recovery": "信任聯絡人、忘記密碼",
+        "dataExport": "下載、備份、CSV",
+        "email": "更改電郵",
+        "mfa": "兩步驗證、雙重認證、驗證器、復原碼",
+        "customMeals": "餐食分類、餐食類型",
+        "calorieAdjustment": "運動熱量",
+        "goalMode": "減脂、增肌、維持、減重",
+        "water": "補水、飲水",
+        "customCategories": "量測、習慣、常規",
+        "providers": "整合、同步、Garmin、Fitbit、Withings、Oura、Open Food Facts、USDA",
+        "aiService": "OpenAI、Gemini、Claude、模型",
+        "apiKeys": "權杖",
+        "developer": "API 文件、Swagger",
+        "negativeAdjustment": "負數、赤字",
+        "externalBmr": "智能體重秤、裝置、基礎代謝率",
+        "weighInMacros": "每公斤蛋白質、體重",
+        "calorieThreshold": "早餐、咖啡、小食",
+        "preEndAlert": "提醒、通知",
+        "mealDuration": "進食時間",
+        "fertileWindow": "排卵",
+        "variation": "更換動作",
+        "chatModel": "啟用 AI 服務",
+        "visionModel": "相片、標籤掃描",
+        "zoneDisplay": "每分鐘心跳、百分比",
+        "dataImport": "CSV、FIT、Flo、日誌、運動",
+        "allergens": "過敏、Open Food Facts",
+        "calculationMethod": "自適應 TDEE、公式",
+        "customPercentage": "赤字、盈餘",
+        "weeklyWeight": "減重、增重、每週",
+        "calorieCycling": "訓練日、休息日",
+        "exerciseSplit": "蛋白質、碳水化合物、脂肪",
+        "breastfeeding": "哺乳、泌乳",
+        "conditions": "多囊卵巢綜合症、子宮內膜異位症",
+        "coachTone": "個性、風格",
+        "checkInTimes": "時間表、時間、通知",
+        "pauseCoaches": "生病、旅行、靜音",
+        "coachList": "恢復、營養、睡眠、訓練、習慣",
+        "offContributions": "貢獻",
+        "chatWrite": "確認更改、權限",
+        "voiceInput": "麥克風、語音",
+        "voiceRecognition": "語音轉文字",
+        "clearHistory": "刪除訊息",
+        "tokenStats": "費用",
+        "sourceRanking": "量測優先次序、重複、首選來源"
+      },
+      "calorieThreshold": "熱量門檻",
+      "zoneDisplay": "區間顯示",
+      "customAllergen": "自訂過敏原",
+      "energyUnit": "能量單位",
+      "customPercentage": "自訂目標百分比",
+      "weeklyWeightGoal": "每週體重目標",
+      "calorieCycling": "熱量循環",
+      "activitySeparate": "分開計算活動熱量",
+      "exerciseSplit": "運動熱量宏量營養分配",
+      "breastfeeding": "哺乳熱量",
+      "barcodeFallback": "Open Food Facts 條碼後備查詢",
+      "offLanguage": "Open Food Facts 產品語言",
+      "chatWriteMode": "聊天發送權限",
+      "voiceInput": "語音輸入",
+      "voiceRecognition": "語音辨識",
+      "voiceModel": "語音模型",
+      "autoClearHistory": "自動清除聊天記錄",
+      "aiConversions": "AI 輔助單位換算",
+      "tokenStats": "顯示代幣用量"
+    },
+    "measurementSources": {
+      "title": "量測來源",
+      "description": "開啟排名後，若兩個來源記錄相同身體量測或每日活動熱量，會保留較高數值；你自己輸入嘅資料永遠優先。步數無論如何都保留最高總數.",
+      "rank": "排列來源優先次序",
+      "unranked": "尚未排名",
+      "off": "關閉：保留最後同步嘅來源.",
+      "moveUp": "將 {{source}} 上移",
+      "moveDown": "將 {{source}} 下移",
+      "saved": "來源順序已儲存.",
+      "failedToLoad": "無法載入量測來源.",
+      "failedToSave": "無法儲存來源順序."
+    },
+    "dexcomRegion": {
+      "label": "地區",
+      "us": "美國",
+      "eu": "歐洲",
+      "jp": "日本",
+      "sandbox": "沙盒（測試資料）",
+      "help": "選擇你的 Dexcom 帳戶所屬地區。美國嘅 Dexcom 資料會延遲一小時，其他地區延遲三小時."
     }
   },
   "admin": {
@@ -3797,7 +3928,13 @@
       "bulkDeleteConfirm": "刪除 {{count}} 個用戶同佢哋所有資料？刪咗就還原唔到。您自己嘅帳戶唔受影響.",
       "disable": "停用",
       "enable": "啟用",
-      "unknownUser": "用戶"
+      "unknownUser": "用戶",
+      "inviteLabel": "透過電郵邀請某人",
+      "invite": "邀請",
+      "inviteLink": "未設定電郵，請自行發送此連結。連結只可使用一次，有效期 7 日.",
+      "inviteExpires": "於 {{date}} 到期",
+      "revokeInvite": "撤銷",
+      "childAccount": "子帳戶"
     },
     "globalProviderSettings": {
       "globalDataProviders": "全域數據提供方",
@@ -3822,7 +3959,8 @@
     "challenges": {
       "title": "挑戰",
       "label": "允許呢個伺服器上嘅挑戰同群組排行榜",
-      "help": "用戶可以發起挑戰、用邀請碼邀請其他人，並互相睇到對方嘅分數，但永遠睇唔到對方嘅日記。關閉之後，挑戰會隱藏、計分會停止，但唔會刪除任何資料."
+      "help": "用戶可以發起挑戰、用邀請碼邀請其他人，並互相睇到對方嘅分數，但永遠睇唔到對方嘅日記。關閉之後，挑戰會隱藏、計分會停止，但唔會刪除任何資料.",
+      "description": "開啟或關閉挑戰同群組排行榜."
     },
     "customFoodSource": {
       "title": "自訂食材來源",
@@ -3877,6 +4015,26 @@
       "saveError": "儲存唔到自訂食材來源.",
       "deleteSuccess": "自訂食材來源已移除.",
       "deleteError": "移除唔到自訂食材來源."
+    },
+    "childAccounts": {
+      "title": "子帳戶",
+      "label": "允許新增子帳戶",
+      "help": "預設關閉。關閉後會停止新增子帳戶同家長；現有子帳戶及其家長仍可使用。接受兒童帳戶可能令伺服器營運者承擔法律責任，例如 COPPA 或 GDPR."
+    },
+    "social": {
+      "enable": "允許此伺服器使用社交功能",
+      "contact": "報告聯絡人",
+      "words": "封鎖詞，每行一個",
+      "reports": "打開報告",
+      "reportedPhoto": "已舉報相片",
+      "noReports": "沒有待處理報告.",
+      "hide": "隱藏內容",
+      "resolve": "標記為已解決",
+      "dismiss": "關閉",
+      "title": "社交功能",
+      "contactHelp": "電郵地址或姓名。用戶加入社交功能時會連同社群規則一併見到，方便知道遇到問題時聯絡邊個.",
+      "description": "開啟或關閉社交功能、封鎖詞語同處理舉報.",
+      "openReports_other": "{{count}} 個待處理報告"
     }
   },
   "goals": {
@@ -6421,7 +6579,8 @@
     "boneMass2": "骨量（{{weightUnit}}）",
     "bmr2": "BMR（{{energyUnitString}}）",
     "value": "數值（{{value}}）",
-    "rawSeriesValue": "數值"
+    "rawSeriesValue": "數值",
+    "actualRestS": "實際休息（秒）"
   },
   "moodReports": {
     "title": "心情走勢報告",
@@ -7338,7 +7497,9 @@
       "mindfulness": "呼吸同冥想",
       "offInMobileApp": "手機 App 目前關閉",
       "offOnWebsite": "網站目前關閉",
-      "skip": "跳過呢步"
+      "skip": "跳過呢步",
+      "recipeBook": "食譜同烹調步驟",
+      "social": "與此伺服器嘅人分享餐食同訓練"
     }
   },
   "cycle": {
@@ -8352,7 +8513,8 @@
       "title": "設定兩步驗證登入",
       "description": "您的伺服器要求每個帳戶使用兩步驗證登入。請在下面設定驗證器應用程式或電郵驗證碼以繼續。",
       "signOut": "登出",
-      "continue": "繼續"
+      "continue": "繼續",
+      "doneCreateCodes": "兩步驗證已開啟。按「繼續」，然後喺「設定 → 帳戶安全」建立復原碼."
     }
   },
   "copied": "已複製！",
@@ -8387,7 +8549,7 @@
   "error": "錯誤",
   "familyAccess": {
     "createError": "授予家庭存取失敗",
-    "createSuccess": "家庭存取授予成功",
+    "createSuccess": "家庭存取授予成功.",
     "deleteError": "移除家庭存取失敗",
     "deleteSuccess": "家庭存取移除成功",
     "toggleError": "更新存取狀態失敗",
@@ -8669,6 +8831,13 @@
       "cancelled": "Huawei 授權已取消.",
       "missingAuthorizationCodeInCallback": "Huawei 冇授權個 App。檢查下你喺 HUAWEI Developers 嘅 App 係咪已經批核指南列出嘅所有權限.",
       "huaweiOAuthError": "Huawei Health OAuth 錯誤"
+    },
+    "dexcomLinkError": "無法連結 Dexcom 帳戶.",
+    "dexcomLinkSuccess": "Dexcom 帳戶已成功連結！",
+    "dexcomCallback": {
+      "cancelled": "Dexcom 授權已取消.",
+      "dexcomOAuthError": "Dexcom OAuth 錯誤",
+      "missingAuthorizationCodeInCallback": "回調中缺少授權碼."
     }
   },
   "mealCreation": {
@@ -10136,7 +10305,8 @@
       "rest_other": "休息，{{count}} 秒.",
       "intervalRest": "休息.",
       "nextUp": "下一個：{{name}}.",
-      "workoutComplete": "訓練完成."
+      "workoutComplete": "訓練完成.",
+      "watchCounts": "你的手錶會建議次數."
     },
     "card": {
       "badge": "引導",
@@ -14257,7 +14427,9 @@
     "toDate": "複製餐食到指定日期",
     "refreshDiary": "再複製之前，重新載入你嘅日誌.",
     "result": "已複製餐次：{{copied}} · 已略過空白餐次：{{skipped}}",
-    "uncertain": "未能確認複製。睇一睇日誌，或者重試原本嗰次複製."
+    "uncertain": "未能確認複製。睇一睇日誌，或者重試原本嗰次複製.",
+    "updateTitle": "需要更新伺服器",
+    "updateServer": "請將伺服器更新至 v1.14.1 或以上版本，先可以複製餐食."
   },
   "mealTypes": {
     "defaultLabel": "{{name}}（預設）",
@@ -14330,5 +14502,432 @@
     "hoursMinutes": "{{hours}} 小時 {{minutes}} 分",
     "sleepLabel": "平均睡眠",
     "view": "查看"
+  },
+  "social": {
+    "card": {
+      "protein": "蛋白質",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "distance": "距離",
+      "time": "時間",
+      "pace": "配速",
+      "volume": "音量",
+      "heartRate": "平均心率 {{bpm}} bpm",
+      "exercise": "運動",
+      "bodyWeight": "體重",
+      "route": "路線",
+      "hoursMinutes": "{{hours}} 小時 {{minutes}} 分鐘",
+      "minutes": "{{minutes}} 分鐘",
+      "exercises": "運動",
+      "record": "個人紀錄",
+      "records_other": "{{count}} 項個人紀錄"
+    },
+    "composer": {
+      "repostTitle": "轉發",
+      "title": "新貼文",
+      "post": "貼文",
+      "removePlace": "移除地點",
+      "removePhoto": "移除相片",
+      "photo": "相片",
+      "checkIn": "打卡",
+      "pictureMissing": "已發布，但日誌相片無法複製，所以未包含在內.",
+      "pictureCount": "每篇貼文最多可加 {{max}} 張圖片.",
+      "editTitle": "編輯貼文",
+      "description": "撰寫貼文並選擇可見對象.",
+      "audience": "邊個可以睇到",
+      "text": "貼文內容",
+      "placeholder": "表現如何？輸入 @ 可提及某人.",
+      "place": "地點",
+      "placeHint": "你當時喺邊？",
+      "altText": "相片描述",
+      "removeCard": "移除",
+      "emoji": "表情符號",
+      "diary": "由日誌",
+      "code": "代碼",
+      "link": "連結",
+      "linkAddress": "網址",
+      "addLink": "新增連結",
+      "pictureType": "圖片須為 JPEG、PNG、GIF 或 WebP 格式.",
+      "pictureSize": "每張圖片最大 10 MB.",
+      "pictureHint": "你亦可以貼上圖片或將圖片拖到這裡."
+    },
+    "report": {
+      "sent": "已向管理員提交舉報.",
+      "title": "舉報",
+      "spam": "垃圾訊息",
+      "harassment": "騷擾或欺凌",
+      "hate": "仇恨言論",
+      "violence": "暴力或威脅",
+      "sexual": "色情內容",
+      "selfHarm": "自傷或飲食失調",
+      "other": "其他事項",
+      "description": "伺服器管理員會審核舉報，不會告知被舉報者是誰舉報.",
+      "details": "詳情（可選）",
+      "send": "提交舉報"
+    },
+    "deleteTitle": "刪除呢篇貼文？",
+    "deleteDescription": "留言、讚好同圖片都會一併刪除.",
+    "block": "封鎖 {{name}}",
+    "postMenu": "貼文選項",
+    "hidden": "已被管理員隱藏",
+    "unavailable": "此貼文無法使用.",
+    "like": "讚好",
+    "comments": "留言",
+    "repost": "轉發",
+    "save": "儲存貼文",
+    "audience": {
+      "public": "所有人",
+      "followers": "追隨者",
+      "family": "家庭",
+      "private": "只係我",
+      "publicHint": "此伺服器任何人",
+      "followersHint": "你已接受嘅人",
+      "familyHint": "你已授予家庭貼文存取權嘅人",
+      "privateHint": "沒有其他人"
+    },
+    "notification": {
+      "followRequest": "要求追隨你",
+      "follow": "開始追隨你",
+      "followAccepted": "已接受你的追隨要求",
+      "postLike": "讚好你的貼文",
+      "commentLike": "讚好你的留言",
+      "comment": "留言咗你的貼文",
+      "reply": "回覆咗你的留言",
+      "mention": "提及你",
+      "repost": "轉發咗你的貼文"
+    },
+    "errors": {
+      "handleTaken": "呢個帳號名稱已被使用.",
+      "blockedWord": "此文字包含伺服器不允許嘅詞語.",
+      "rateLimited": "短時間內次數太多，請稍後再試.",
+      "photoTimeout": "處理圖片耗時太長，請再試.",
+      "generic": "出咗問題，請再試.",
+      "tooMany": "每篇貼文最多可加 10 張圖片同 4 則日誌.",
+      "threadFull": "此貼文已達留言上限.",
+      "childAudience": "此帳戶可與家庭分享，或將貼文設為私人.",
+      "childFollow": "子帳戶沒有追隨者.",
+      "cannotRepost": "此貼文不能轉發.",
+      "invalidPhoto": "最多使用 10 張 JPEG、PNG、GIF 或 WebP 圖片，每張不超過 10 MB.",
+      "emptyPost": "貼文內容空白.",
+      "notFound": "此功能已不再提供.",
+      "postChanged": "你打開後此貼文已被更改。請關閉視窗再重新編輯."
+    },
+    "prompt": "分享訓練、餐食或想法",
+    "notifications": "通知",
+    "empty": {
+      "following": "呢度暫時冇內容。寫篇貼文，或搵人追隨.",
+      "everyone": "只有分享給所有人嘅貼文會顯示喺這裡。你發文時可選擇邊個可以睇到.",
+      "saved": "你儲存嘅貼文會顯示喺這裡.",
+      "author": "沒有可顯示嘅貼文.",
+      "liked": "你讚好嘅貼文會顯示喺這裡.",
+      "commented": "你留言嘅貼文會顯示喺這裡."
+    },
+    "accept": "接受",
+    "decline": "拒絕",
+    "unblock": "解除封鎖",
+    "follow": "追隨",
+    "requested": "已要求",
+    "unfollow": "取消追隨",
+    "people": "人",
+    "followers": "追隨者",
+    "following": "追隨中",
+    "blocked": "已封鎖",
+    "reply": "回覆",
+    "writeComment": "寫留言",
+    "send": "發送",
+    "rules": {
+      "respect": "請友善對待他人，禁止騷擾或仇恨言論.",
+      "content": "不得包含色情、暴力或違法內容，亦不得發放垃圾訊息.",
+      "health": "不得宣揚不安全節食或自傷行為.",
+      "privacy": "只可發布已同意被拍攝嘅人的照片.",
+      "title": "社群規則",
+      "contact": "報告聯絡人：{{contact}}",
+      "accept": "我接受呢啲規則"
+    },
+    "join": {
+      "title": "加入社交功能",
+      "description": "與此伺服器嘅人分享訓練同餐食。加入前其他人搵唔到你，你的日誌會保持私隱.",
+      "button": "加入社交功能"
+    },
+    "profile": {
+      "name": "顯示名稱",
+      "handle": "帳號名稱",
+      "handleHint": "3 至 30 個字母、數字或底線.",
+      "edit": "編輯個人檔案",
+      "bio": "簡介",
+      "openFollow": "允許其他人無需先經我批准即可追隨",
+      "hideNutrition": "喺其他人嘅貼文隱藏熱量同營養素",
+      "posts": "貼文",
+      "liked": "已讚好",
+      "commented": "已留言",
+      "onlyYou": "只有你可以睇到呢個清單."
+    },
+    "feedFailed": "無法載入貼文.",
+    "disabled": "此伺服器已關閉社交功能.",
+    "yourProfile": "你的個人檔案",
+    "saved": "已儲存",
+    "loadFailed": "無法載入呢項內容.",
+    "muted": "已靜音",
+    "unmute": "取消靜音",
+    "edited": "已編輯",
+    "cancelEdit": "取消編輯",
+    "cancelReply": "取消回覆",
+    "share": {
+      "nutrition": "熱量同營養素",
+      "photo": "相片",
+      "items": "當中包含什麼",
+      "sets": "動作同最佳組",
+      "route": "路線（末端已截短）",
+      "calories": "熱量",
+      "heartRate": "心率",
+      "notes": "訓練備註",
+      "macros": "營養素",
+      "exercise": "運動時間",
+      "bodyWeight": "體重",
+      "title": "其他人見到嘅內容"
+    },
+    "picker": {
+      "title": "由日誌加入",
+      "description": "貼文會保留副本，之後修改日誌不會改動貼文.",
+      "date": "日",
+      "failed": "無法載入你的日誌.",
+      "empty": "當日沒有記錄.",
+      "day": "我嘅一日",
+      "shareDay": "分享當日摘要"
+    },
+    "loadMore": "顯示更多",
+    "noNotifications": "沒有新內容.",
+    "remove": "移除",
+    "search": "按姓名或帳號名稱搵人",
+    "noPeople": "搵唔到.",
+    "requests": "追隨要求",
+    "openPhoto": "打開相片",
+    "photo": "相片",
+    "seeLess": "收合",
+    "seeMore": "顯示更多",
+    "mute": "靜音 {{name}}",
+    "blockDescription": "你哋喺社交功能都唔會見到對方.",
+    "blockConfirm": "封鎖",
+    "leave": "離開社交功能",
+    "leaveTitle": "離開社交功能？",
+    "leaveDescription": "你的個人檔案、貼文、相片、留言同讚好會被刪除，而且無法復原.",
+    "shareToSocial": "分享至社交功能",
+    "ownOnly": "社交功能只適用於你自己嘅帳戶.",
+    "findPeople": "搵人",
+    "emoji": {
+      "search": "搜尋表情符號",
+      "none": "搵唔到表情符號.",
+      "smileys": "表情",
+      "gestures": "手同心形",
+      "activity": "運動",
+      "food": "食物同飲品",
+      "nature": "自然",
+      "objects": "物件"
+    },
+    "feedEnd": "呢度嘅內容你都睇晒.",
+    "suggestions": "此伺服器嘅使用者",
+    "nobodyElse": "暫時冇其他人加入。用戶加入社交功能後就會出現喺這裡.",
+    "followerCount_other": "追隨者",
+    "postCount_other": "貼文"
+  },
+  "repCounting": {
+    "review": {
+      "tooFew": "至少要清楚偵測到 5 次",
+      "tooSmall": "該關節幾乎冇郁動",
+      "add": "增加一次",
+      "remove": "減少一次",
+      "trueCount": "你完成嘅次數",
+      "mismatch": "你完成咗 {{done}} 次，但有 {{marked}} 次被標記。請增加或移除標記.",
+      "save": "儲存為我的指引",
+      "adjust": "調整",
+      "saveFailed": "無法儲存指引",
+      "position": "影片中的位置",
+      "joint": "關節",
+      "side": "側面",
+      "angle": "拍攝角度",
+      "counted": "我哋數到 {{count}} 次，啱唔啱？"
+    },
+    "joint": {
+      "knee": "膝蓋",
+      "hip": "髖部",
+      "elbow": "手肘",
+      "shoulder": "肩膊"
+    },
+    "side": {
+      "clearer": "較清晰嘅一側",
+      "left": "已離開",
+      "right": "右側"
+    },
+    "view": {
+      "front": "正面",
+      "diagonal": "斜向",
+      "side": "側面"
+    },
+    "video": {
+      "reading": "讀取影片中… {{percent}}%",
+      "tooBig": "請選擇小於 500 MB 嘅影片.",
+      "noPerson": "影片中搵唔到人.",
+      "tooLong": "將影片剪至 2 分鐘.",
+      "cannotOpen": "此瀏覽器無法開啟此影片，請使用 App 或 MP4 檔.",
+      "failed": "此瀏覽器無法讀取該影片.",
+      "choose": "約 10 次動作嘅影片"
+    },
+    "guide": {
+      "reset": "還原預設值",
+      "title": "動作指引",
+      "titleFor": "{{name}} 嘅動作指引",
+      "privacyWeb": "你的影片只會留喺此瀏覽器，不會上傳或保留。請只使用你有權使用嘅影片.",
+      "saved": "正在使用已儲存嘅動作指引.",
+      "summary": "已從 {{count}} 次動作學習。關節：{{joint}}。拍攝角度：{{view}}."
+    },
+    "export": {
+      "title": "匯出記錄"
+    }
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "已發送要求.",
+      "started": "已開始，已通知對方.",
+      "codesTitle": "復原碼",
+      "codesHelp": "每個代碼只可使用一次：用於兩步驗證，或重設遺忘密碼。用代碼重設密碼會令其餘代碼失效，新代碼會取代舊代碼.",
+      "remaining": "未使用代碼：{{count}}",
+      "shownOnce": "請立即複製。之後唔會再顯示.",
+      "copy": "複製",
+      "newCodes": "建立新代碼",
+      "contactTitle": "信任聯絡人",
+      "contactHelp": "最多三人。任何一人都可為你開始密碼重設；等待期過後會取得連結，除非你取消。對方可能接管你的帳戶，所以必須選擇完全信任嘅人；教練並非合適人選。呢種方式下，佢哋不會看到你的資料.",
+      "pending": "待處理",
+      "remove": "移除",
+      "email": "對方電郵",
+      "waitLabel": "等待期",
+      "days": "{{count}} 日",
+      "ask": "問佢哋",
+      "trustedBy": "信任你的人",
+      "startConfirm": "為 {{name}} 開始重設密碼？只可在對方要求時這樣做.",
+      "start": "開始重設",
+      "availableAt": "連結於 {{date}} 可用",
+      "getLink": "取得連結",
+      "linkHelp": "將此連結發給對方。連結只可使用一次，有效期 24 小時.",
+      "cancelled": "重設已取消.",
+      "code": "復原碼",
+      "useCode": "用此代碼重設",
+      "useEmail": "改為發送連結到我嘅電郵",
+      "haveCode": "我有復原碼",
+      "waitSaved": "等待期已儲存.",
+      "waitFor": "{{email}} 嘅等待期"
+    },
+    "confirm": {
+      "title": "確認係你本人",
+      "description": "輸入密碼。如果你使用單一登入，請留空；你必須喺過去 15 分鐘內登入過.",
+      "password": "密碼",
+      "continue": "繼續"
+    },
+    "banner": {
+      "reset": "{{name}} 已為你的帳戶開始重設密碼。除非你取消，否則對方會喺 {{date}} 取得連結.",
+      "cancelReset": "取消重設",
+      "requests": "等待你回覆嘅要求：{{count}}",
+      "review": "檢視"
+    },
+    "requests": {
+      "share": "{{name}}（{{email}}）想同你分享資料.",
+      "parent": "有人邀請你擔任 {{name}}（{{email}}）嘅家長。喺對方滿 18 歲前，你可以查看同管理其資料.",
+      "recoveryContact": "{{name}}（{{email}}）請你擔任信任聯絡人，喺對方被鎖定時協助重新登入.",
+      "title": "等待你回覆",
+      "accept": "接受",
+      "decline": "拒絕",
+      "needsConfirmation": "已接受。對方確認係你之後就會開始.",
+      "permissions": "你會得到：{{list}}",
+      "until": "截止日期：{{date}}",
+      "noEnd": "沒有結束日期"
+    },
+    "child": {
+      "verifyNotice": "已發送驗證電郵。確認後即可使用.",
+      "addTitle": "新增子帳戶",
+      "addHelp": "適用於未滿 18 歲人士。喺佢哋 18 歲生日前，你可以查看同管理其資料；佢哋可使用你的食物同運動庫。熱量目標按成人設計，兒童目標應諮詢醫生.",
+      "name": "名稱",
+      "email": "電郵",
+      "password": "密碼",
+      "dob": "出生日期",
+      "fasting": "開啟斷食",
+      "coaches": "開啟 AI 教練",
+      "create": "建立帳戶",
+      "parentAsked": "已發送要求.",
+      "addingOff": "此伺服器已關閉新增家長功能.",
+      "dobSaved": "出生日期已儲存.",
+      "passwordSaved": "密碼已更改.",
+      "shareAsked": "已發送要求.",
+      "until": "家長存取於 {{date}} 結束",
+      "leaveLast": "你係最後一位家長。如果你離開，此帳戶會變成一般帳戶，冇家長可以查看。確定繼續？",
+      "leaveConfirm": "停止擔任此帳戶嘅家長？",
+      "leave": "離開",
+      "parents": "家長",
+      "pending": "待處理",
+      "secondParent": "第二位家長電郵",
+      "addParent": "新增",
+      "shares": "亦分享畀",
+      "removeShare": "移除",
+      "shareEmail": "用於分享報告嘅電郵",
+      "addShare": "分享",
+      "newPassword": "為對方設定新密碼",
+      "setPassword": "設定密碼",
+      "title": "子帳戶",
+      "youAreChild": "呢個係子帳戶。你滿 18 歲前，家長可以查看同管理；只有佢哋可以新增分享設定.",
+      "parentName": "家長：{{name}}",
+      "add": "新增子帳戶",
+      "requestParent": "呢個係你自己嘅帳戶，而你未滿 18 歲？請叫家長管理",
+      "ask": "詢問",
+      "toConfirm": "等你確認",
+      "confirm": "確認"
+    },
+    "history": {
+      "opened": "已開啟你的帳戶",
+      "adminSignedIn": "管理員以你嘅身份登入",
+      "status": "已啟用或停用你的帳戶",
+      "role": "已更改角色",
+      "name": "已更改姓名",
+      "passwordEmail": "已向你發送密碼重設電郵",
+      "mfa": "重設兩步驗證登入",
+      "sampleDataAdded": "已用範例資料取代你的資料",
+      "sampleDataRemoved": "已移除你的資料",
+      "parentConfirmed": "已確認家長",
+      "contactConfirmed": "已確認信任聯絡人",
+      "contactWaitChanged": "已更改等待期",
+      "shareRequested": "要求分享資料",
+      "shareUpdated": "已更改分享規則",
+      "shareRemoved": "已移除分享規則",
+      "shareAccepted": "已接受分享要求",
+      "shareDeclined": "已拒絕分享要求",
+      "shareConfirmed": "已確認對方",
+      "childCreated": "已建立此帳戶",
+      "parentInvited": "已邀請家長",
+      "parentAccepted": "成為你嘅家長",
+      "parentDeclined": "拒絕成為你嘅家長",
+      "parentLeft": "已不再是你的家長",
+      "dob": "已更改出生日期",
+      "password": "設定新密碼",
+      "codes": "已建立復原碼",
+      "codeUsed": "已使用復原碼",
+      "contactChosen": "已選擇聯絡人",
+      "contactRemoved": "已移除聯絡人",
+      "contactAccepted": "同意成為你嘅信任聯絡人",
+      "contactDeclined": "拒絕成為你嘅信任聯絡人",
+      "resetStarted": "已開始重設",
+      "resetCancelled": "已取消重設",
+      "resetLink": "已取得重設連結",
+      "empty": "暫無內容可顯示.",
+      "other": "已更改你的帳戶",
+      "by": "作者：{{name}}",
+      "description": "邊個對你的帳戶做過什麼",
+      "title": "帳戶記錄"
+    },
+    "invite": {
+      "title": "設定你的帳戶",
+      "invalid": "此邀請連結已失效，請重新索取.",
+      "verify": "帳戶已建立。請查收電郵驗證地址，然後登入.",
+      "done": "帳戶已建立，可以登入."
+    }
+  },
+  "foodUnit": {
+    "loggedAs": "會記錄為 {{amount}} {{unit}}。只有食物擁有者可以加入單位."
   }
 }

@@ -542,15 +542,20 @@ const garminMeasurementMapping: GarminMeasurementMappingRecord = {
 
 // routes.py sends each blood pressure reading as "systolic/diastolic" or
 // "systolic/diastolic, pulse bpm".
-const GARMIN_BLOOD_PRESSURE_PATTERN = /^(\d+)\/(\d+)/;
+const GARMIN_BLOOD_PRESSURE_PATTERN =
+  /^(\d+)\/(\d+)(?:\s*,\s*(\d+(?:\.\d+)?)\s*bpm)?/i;
 
 export function parseGarminBloodPressure(
   value: unknown
-): { systolic: number; diastolic: number } | null {
+): { systolic: number; diastolic: number; pulse: number | null } | null {
   if (typeof value !== 'string') return null;
   const match = GARMIN_BLOOD_PRESSURE_PATTERN.exec(value.trim());
   if (!match) return null;
-  return { systolic: Number(match[1]), diastolic: Number(match[2]) };
+  return {
+    systolic: Number(match[1]),
+    diastolic: Number(match[2]),
+    pulse: match[3] === undefined ? null : Number(match[3]),
+  };
 }
 
 /**

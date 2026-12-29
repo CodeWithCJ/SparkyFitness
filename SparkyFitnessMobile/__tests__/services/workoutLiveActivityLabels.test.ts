@@ -143,9 +143,10 @@ describe('workoutLiveActivityLabels', () => {
     });
 
     it('falls back to English for unsupported languages and missing values', () => {
-      // `sv` and `ta` have Weblate directories but are not in the registry.
-      expect(resolveWorkoutLiveActivityLocale('sv')).toBe('en');
-      expect(resolveWorkoutLiveActivityLocale('ta-IN')).toBe('en');
+      expect(resolveWorkoutLiveActivityLocale('sv')).toBe('sv');
+      expect(resolveWorkoutLiveActivityLocale('ta-IN')).toBe('ta');
+      expect(resolveWorkoutLiveActivityLocale('xx')).toBe('en');
+      expect(resolveWorkoutLiveActivityLocale('xx-XX')).toBe('en');
       expect(resolveWorkoutLiveActivityLocale(null)).toBe('en');
       expect(resolveWorkoutLiveActivityLocale(undefined)).toBe('en');
       expect(resolveWorkoutLiveActivityLocale('')).toBe('en');
@@ -155,7 +156,7 @@ describe('workoutLiveActivityLabels', () => {
       for (const locale of Object.keys(registry.locales)) {
         expect(isWorkoutLiveActivityLocale(locale)).toBe(true);
       }
-      expect(isWorkoutLiveActivityLocale('sv')).toBe(false);
+      expect(isWorkoutLiveActivityLocale('xx')).toBe(false);
       expect(isWorkoutLiveActivityLocale(null)).toBe(false);
       expect(isWorkoutLiveActivityLocale(undefined)).toBe(false);
     });

@@ -35,6 +35,7 @@ import {
   glucoseSamplesQueryKeyRoot,
   glucoseContextQueryKeyRoot,
   dailyScoresRootQueryKey,
+  zone2TrendRootQueryKey,
 } from '../../hooks/queryKeys';
 import {
   syncAllDayHeartRate,
@@ -776,6 +777,13 @@ export const runForegroundSync = async (
               });
             }
           }
+          // This phase finishes after the main sync's cache refresh, and the
+          // Zone 2 trend reads these readings for runs without a track. An
+          // emptied window clears stored ones with no samples sent, so refresh
+          // whatever the upload count says.
+          void queryClient.invalidateQueries({
+            queryKey: zone2TrendRootQueryKey,
+          });
           if (heartRate.samplesUploaded > 0) {
             addLog(
               `${opts.logTag} Uploaded ${heartRate.samplesUploaded} all-day heart rate readings`,

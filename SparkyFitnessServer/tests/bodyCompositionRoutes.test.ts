@@ -9,6 +9,9 @@ const permissions = vi.hoisted((): string[] => []);
 vi.mock('../services/bodyCompositionImportService.js', () => ({
   importBodyComposition: vi.fn().mockResolvedValue({ saved: [], kept: [] }),
 }));
+vi.mock('../services/AdaptiveTdeeService.js', () => ({
+  clearUserTdeeCache: vi.fn(),
+}));
 vi.mock('../services/bodyCompositionScanService.js', () => ({
   scanBodyCompositionSheet: vi.fn(),
 }));
@@ -48,6 +51,7 @@ vi.mock('../middleware/checkPermissionMiddleware.js', () => ({
 }));
 
 import routes from '../routes/v2/bodyCompositionRoutes.js';
+import { clearUserTdeeCache } from '../services/AdaptiveTdeeService.js';
 import { importBodyComposition } from '../services/bodyCompositionImportService.js';
 import { scanBodyCompositionSheet } from '../services/bodyCompositionScanService.js';
 
@@ -98,5 +102,13 @@ describe('body composition routes', () => {
       .post('/api/v2/body-composition/scan')
       .send({ document: 'x', mime_type: 'image/png' })
       .expect(422);
+  });
+
+  it('clears the adaptive TDEE cache after an import', async () => {
+    const res = await request(app)
+      .post('/api/v2/body-composition/import')
+      .send(body('2025-05-02'));
+    expect(res.status).toBe(200);
+    expect(clearUserTdeeCache).toHaveBeenCalledWith('owner');
   });
 });

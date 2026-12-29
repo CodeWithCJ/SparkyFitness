@@ -233,6 +233,19 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
     return field === 'visceral_fat_area' ? 'cm²' : '';
   };
 
+  // Beside any other note: a replacement is never offered without it.
+  const existingNote = (row: BodyScanRow): string | null =>
+    row.existing === null || row.blocked
+      ? null
+      : t('measurements.bodyScan.existing', {
+          defaultValue:
+            'You already logged {{value}} {{unit}} this day. Turn on to replace it.',
+          value: formatLocalizedNumber(row.existing, {
+            maximumFractionDigits: 3,
+          }),
+          unit: unitOf(row.field),
+        });
+
   const note = (row: BodyScanRow): string | null => {
     if (row.blocked === 'same_destination') {
       return t('measurements.bodyScan.sameDestination', {
@@ -281,16 +294,6 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
           { maximumFractionDigits: 1 }
         ),
         printed: rows.find((r) => r.field === 'body_fat_percentage')?.text,
-      });
-    }
-    if (row.existing !== null) {
-      return t('measurements.bodyScan.existing', {
-        defaultValue:
-          'You already logged {{value}} {{unit}} this day. Turn on to replace it.',
-        value: formatLocalizedNumber(row.existing, {
-          maximumFractionDigits: 3,
-        }),
-        unit: unitOf(row.field),
       });
     }
     return null;
@@ -742,6 +745,7 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
             <View className="bg-surface rounded-xl overflow-hidden">
               {rows.map((row, index) => {
                 const message = note(row);
+                const existing = existingNote(row);
                 return (
                   <View
                     key={row.field}
@@ -817,6 +821,11 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
                     {message && (
                       <Text className="text-xs text-warning mt-1">
                         {message}
+                      </Text>
+                    )}
+                    {existing && (
+                      <Text className="text-xs text-warning mt-1">
+                        {existing}
                       </Text>
                     )}
                   </View>

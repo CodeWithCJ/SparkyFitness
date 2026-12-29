@@ -5886,7 +5886,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Активность",
-      "duration": "Продолжительность (мин.)",
       "distance": "Расстояние ({{unit}})",
       "avgHeartRate": "Средняя частота сердечных сокращений (ударов в минуту)",
       "notes": "Заметки",
@@ -5908,7 +5907,6 @@
       "useToday": "Использовать для сегодняшнего дня",
       "editActivityName": "Редактировать название активности",
       "selectExercise": "Выберите упражнение",
-      "duration": "Продолжительность в минутах",
       "distance": "Расстояние в {{unit}}",
       "calories": "Калории",
       "avgHeartRate": "Средняя частота сердечных сокращений в минуту",
@@ -6474,9 +6472,7 @@
   },
   "cardioEffort": {
     "effort": "Уровень нагрузки {{name}}",
-    "duration": "Продолжительность (мин.)",
     "distance": "Расстояние ({{unit}})",
-    "durationHint": "Продолжительность в минутах для {{name}}",
     "distanceHint": "Расстояние в {{unit}} для {{name}}",
     "markIncomplete": "Отметить {{name}} как незавершенную",
     "complete": "Завершить {{name}}",
@@ -13459,7 +13455,6 @@
     "deleteConfirm_other": "Delete {{count}} selected entries?",
     "deleteConfirm_few": "Удалить {{count}} выбранные записи?",
     "deleteConfirm_many": "Удалить {{count}} выбранных записей?",
-    "deleteFailed": "Не удалось удалить некоторые записи",
     "move": "Переместить",
     "moveFailed": "Не удалось переместить записи",
     "moveMeal": "Переместить приём пищи",

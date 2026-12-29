@@ -13,6 +13,7 @@ import {
   Trophy,
   Utensils,
   UsersRound,
+  Bandage,
 } from 'lucide-react';
 import {
   WEB_HIDEABLE_TAB_IDS,
@@ -54,6 +55,7 @@ const MODULE_TABS: readonly ModuleTabDefinition[] = [
     inPlusMenu: true,
     feature: 'immunizations',
   },
+  { id: 'injuries', path: '/injuries', inPlusMenu: true, feature: 'injuries' },
   { id: 'reports', path: '/reports', inPlusMenu: false },
   { id: 'foods', path: '/foods', inPlusMenu: true },
   { id: 'exercises', path: '/exercises', inPlusMenu: true },
@@ -68,6 +70,7 @@ const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
   medications: Pill,
   labs: FlaskConical,
   immunizations: Syringe,
+  injuries: Bandage,
   reports: BarChart3,
   foods: Utensils,
   exercises: Dumbbell,
@@ -90,6 +93,8 @@ export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
       return t('nav.labs', 'Lab results');
     case 'immunizations':
       return t('nav.immunizations', 'Immunizations');
+    case 'injuries':
+      return t('injuries.title', 'Injuries');
     case 'reports':
       return t('nav.reports', 'Reports');
     case 'foods':
@@ -121,6 +126,8 @@ export function choiceFeatureLabel(
       return webTabLabel(t, 'labs');
     case 'immunizations':
       return webTabLabel(t, 'immunizations');
+    case 'injuries':
+      return webTabLabel(t, 'injuries');
     case 'bloodPressure':
       return t('checkIn.tabs.bloodPressure', 'Blood pressure');
     case 'oralCare':

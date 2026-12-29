@@ -367,3 +367,31 @@ export const powerCurveResponseSchema = z.object({
 });
 
 export type PowerCurveResponse = z.infer<typeof powerCurveResponseSchema>;
+
+/** Query of GET /api/exercise-stats/zone2-trend. */
+export const zone2TrendQuerySchema = z.object({
+  userId: z.string().uuid().optional(),
+  /** Weeks covered, the current one included. */
+  weeks: z.coerce.number().int().min(4).max(26).default(12),
+  /** 0 = Sunday to 6 = Saturday. */
+  weekStartsOn: z.coerce.number().int().min(0).max(6).default(1),
+});
+
+export const zone2TrendWeekSchema = z.object({
+  weekStart: z.string(), // YYYY-MM-DD
+  /** Runs with labelled laps and enough heart rate to measure. */
+  runs: z.number().int(),
+  /** Whole percents of the week's running time, adding up to 100; null with no runs. */
+  inZonePercent: z.number().int().nullable(),
+  abovePercent: z.number().int().nullable(),
+  belowPercent: z.number().int().nullable(),
+});
+export type Zone2TrendWeek = z.infer<typeof zone2TrendWeekSchema>;
+
+export const zone2TrendResponseSchema = z.object({
+  /** Today's zone 2, used for every week; null without zones of the person's own. */
+  range: z.object({ lowerBpm: z.number(), upperBpm: z.number() }).nullable(),
+  /** Oldest first, weeks without runs included. */
+  weeks: z.array(zone2TrendWeekSchema),
+});
+export type Zone2TrendResponse = z.infer<typeof zone2TrendResponseSchema>;

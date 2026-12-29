@@ -37,6 +37,7 @@ let mockCalorieBurnDedupMode: 'off' | 'prefer_wearable' | 'prefer_sparky' =
 const mockSplit = [0, 100, 0];
 let mockBreastfeedingMode = 'off';
 let mockBabyBirthDate: string | null = null;
+const mockWorkoutRefuel = 0;
 let mockCyclingMode = 'off';
 let mockCyclingOffsets = [0, 0, 0, 0, 0, 0, 0];
 let mockCalorieCycling: unknown = undefined;
@@ -82,6 +83,7 @@ jest.mock('@/contexts/PreferencesContext', () => ({
     exerciseMacroSplitMode: 'goal',
     exerciseMacroSplit: mockSplit,
     calorieBurnDedupMode: mockCalorieBurnDedupMode,
+    workoutRefuelPercentage: mockWorkoutRefuel,
     breastfeedingMode: mockBreastfeedingMode,
     breastfeedingBabyBirthDate: mockBabyBirthDate,
     breastfeedingKcalOverride: null,
@@ -1075,4 +1077,24 @@ describe('DailyProgress fat-loss estimate (#1992)', () => {
     );
     expect(screen.queryByTestId('daily-fat-loss-estimate')).toBeNull();
   });
+});
+
+it('offers workout refuel for an Adaptive goal and saves 50% when turned on', async () => {
+  mockMode = 'adaptive';
+  render(<CalculationSettings />);
+  expect(screen.getByTestId('workout-refuel-effect')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('switch', { name: 'Workout refuel' }));
+  fireEvent.click(screen.getByRole('button', { name: /Save Preferences/ }));
+  await waitFor(() =>
+    expect(mockSave).toHaveBeenCalledWith(
+      expect.objectContaining({ workoutRefuelPercentage: 50 })
+    )
+  );
+});
+
+it('says workout refuel does nothing with a Percentage goal', () => {
+  mockMode = 'percentage';
+  mockMethod = 'manual';
+  render(<CalculationSettings />);
+  expect(screen.getByTestId('workout-refuel-status')).toBeInTheDocument();
 });

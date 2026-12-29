@@ -42,7 +42,7 @@ describe('getProviderDisplayName', () => {
 
 describe('FOOD_PROVIDER_TYPES', () => {
   it('covers the active backend providers without legacy nutritionix', () => {
-    expect(FOOD_PROVIDER_TYPES).toHaveLength(17);
+    expect(FOOD_PROVIDER_TYPES).toHaveLength(21);
     expect(FOOD_PROVIDER_TYPES).not.toContain('nutritionix');
     expect(FOOD_PROVIDER_TYPES).toContain('openfoodfacts');
     expect(FOOD_PROVIDER_TYPES).toContain('usda');
@@ -51,6 +51,10 @@ describe('FOOD_PROVIDER_TYPES', () => {
     expect(FOOD_PROVIDER_TYPES).toContain('bls');
     expect(FOOD_PROVIDER_TYPES).toContain('fineli');
     expect(FOOD_PROVIDER_TYPES).toContain('matvaretabellen');
+    expect(FOOD_PROVIDER_TYPES).toContain('cofid');
+    expect(FOOD_PROVIDER_TYPES).toContain('frida');
+    expect(FOOD_PROVIDER_TYPES).toContain('ausnut');
+    expect(FOOD_PROVIDER_TYPES).toContain('ciqual');
     expect(FOOD_PROVIDER_TYPES).toContain('cooktool');
     expect(FOOD_PROVIDER_TYPES).toContain('nutrientgraph');
     expect(FOOD_PROVIDER_TYPES).toContain('food-info');

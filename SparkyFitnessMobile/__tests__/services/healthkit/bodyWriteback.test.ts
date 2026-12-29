@@ -278,3 +278,25 @@ it.each(['missing UUID', 'failed persistence'])(
     expect(store[tracked]).toEqual(['u1']);
   }
 );
+
+it.each([undefined, -1, Number.NaN])(
+  'leaves missing or invalid weight (%s) and existing ownership untouched',
+  async (weight) => {
+    const write = () =>
+      writeBodyMetricForDate(
+        account,
+        'weight',
+        DATE,
+        row({ weight }),
+        1,
+        AFTER
+      );
+    await write();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+    store['writebackBodyWeightSig:' + DATE] = '80.0000@1';
+    store['writebackBodyWeightUuids:' + DATE] = ['original'];
+    await write();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  }
+);

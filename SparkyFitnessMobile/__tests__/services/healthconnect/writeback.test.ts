@@ -1,3 +1,5 @@
+import { verifyConsentRetry } from '../../helpers/verifyConsentRetry';
+import { addDays } from '../../../src/utils/dateUtils';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -212,6 +214,24 @@ describe('writebackPhase', () => {
     expect(mockInsert).toHaveBeenCalledTimes(1);
   });
 
+  it('holds the cursor but still exports hydration when the retry index is unreadable', async () => {
+    prefs({ writebackHydrationEnabled: true, writebackWeightEnabled: true });
+    mockGranted.mockResolvedValue([
+      { recordType: 'Weight', accessType: 'write' },
+      { recordType: 'Hydration', accessType: 'write' },
+    ]);
+    (fetchMeasurementsRange as jest.Mock).mockResolvedValue([]);
+    mockSummary.mockResolvedValue({ foodEntries: [], waterIntake: 500 });
+    mockWaterLog.mockResolvedValue([manualLogEntry(500)]);
+    jest
+      .mocked(AsyncStorage.getAllKeys)
+      .mockRejectedValueOnce(new Error('unavailable'));
+    await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
+    expect(mockInsert.mock.calls.map((c) => c[0][0].recordType)).toEqual([
+      'Hydration',
+    ]);
+  });
+
   it('writes one Hydration record per manually-logged drink at its real timestamp (#1939)', async () => {
     prefs({ writebackHydrationEnabled: true });
     mockSummary.mockResolvedValue({ foodEntries: [], waterIntake: 500 });
@@ -358,6 +378,228 @@ describe('runWriteback (cursor)', () => {
       .mock.calls.filter(([, status]) => status === 'WARNING')
       .map(([message]) => message);
 
+  it('retries an untracked day-seven reading once after a final consent read error', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthconnect/preferences'
+    );
+    mockGranted.mockResolvedValue([
+      { recordType: 'Weight', accessType: 'write' },
+    ]);
+    mockInsert.mockResolvedValue(['weight-id']);
+    try {
+      await verifyConsentRetry(
+        runWriteback,
+        real,
+        mockLoadPref,
+        mockSavePref,
+        fetchMeasurementsRange as jest.Mock,
+        loadLastWritebackTime,
+        mockSaveCursor,
+        mockInsert
+      );
+    } finally {
+      prefs({});
+    }
+  });
+  it.each(['known empty', 'untracked'])(
+    'retries a day-seven arrival exactly once after a failed duplicate check (%s)',
+    async (baseline) => {
+      const real = jest.requireActual<
+        typeof import('../../../src/services/healthconnect/preferences')
+      >('../../../src/services/healthconnect/preferences');
+      const previous = AppState.currentState;
+      AppState.currentState = 'active';
+      jest.useFakeTimers({ now: new Date(2026, 11, 27, 14) });
+      mockScope = 'wb:owner:';
+      try {
+        await AsyncStorage.clear();
+        mockLoadPref.mockImplementation(real.loadHealthPreference);
+        mockSavePref.mockImplementation(real.saveHealthPreference);
+        mockGranted.mockResolvedValue([
+          { recordType: 'Weight', accessType: 'read' },
+          { recordType: 'Weight', accessType: 'write' },
+        ]);
+        await real.saveHealthPreference(
+          mockScope + 'writebackWeightEnabled',
+          true
+        );
+        const day = '2026-12-20';
+        const signature = mockScope + 'writebackBodyWeightSig:' + day;
+        if (baseline === 'known empty') {
+          // The planner normally reserves a known arrival before the writer
+          // runs. Simulate that one lookup failing while individual keys work.
+          await real.saveHealthPreference(signature, 'none');
+          jest
+            .mocked(AsyncStorage.getAllKeys)
+            .mockRejectedValueOnce(new Error('index unavailable'));
+        }
+        loadLastWritebackTime.mockResolvedValue(
+          new Date(2026, 11, 21, 14).toISOString()
+        );
+        const range = fetchMeasurementsRange as jest.Mock;
+        range.mockImplementation(async (start: string) =>
+          start === day ? [{ entry_date: day, weight: 82.47 }] : []
+        );
+        jest
+          .mocked(readRecords)
+          .mockRejectedValueOnce(new Error('read failed'));
+        mockInsert.mockResolvedValue(['weight-id']);
+        await runWriteback();
+        expect(readRecords).toHaveBeenCalledTimes(1);
+        expect(mockInsert).not.toHaveBeenCalled();
+        expect(mockSaveCursor).not.toHaveBeenCalled();
+        expect(await real.loadHealthPreference(signature)).toBe('');
+
+        // Holding the cursor alone cannot reach this day after midnight.
+        jest.setSystemTime(new Date(2026, 11, 28, 14));
+        await runWriteback();
+        await runWriteback();
+        expect(readRecords).toHaveBeenCalledTimes(2);
+        expect(range).toHaveBeenCalledWith(day, day);
+        expect(mockInsert).toHaveBeenCalledTimes(1);
+        expect(mockInsert.mock.calls[0][0][0].weight.value).toBe(82.47);
+      } finally {
+        AppState.currentState = previous;
+        mockScope = '';
+        jest.useRealTimers();
+        await AsyncStorage.clear();
+        prefs({});
+        loadLastWritebackTime.mockResolvedValue(null);
+      }
+    }
+  );
+
+  it.each([21, 27])(
+    'reserves day-seven arrivals before a quota stop with last sync Dec %i',
+    async (lastSync) => {
+      const real = jest.requireActual(
+        '../../../src/services/healthconnect/preferences'
+      );
+      jest.useFakeTimers({ now: new Date(2026, 11, lastSync, 14) });
+      mockScope = 'wb:owner:';
+      try {
+        await AsyncStorage.clear();
+        mockLoadPref.mockImplementation(real.loadHealthPreference);
+        mockSavePref.mockImplementation(real.saveHealthPreference);
+        mockGranted.mockResolvedValue([
+          { recordType: 'BodyFat', accessType: 'write' },
+          { recordType: 'Weight', accessType: 'write' },
+        ]);
+        await real.saveHealthPreference(
+          mockScope + 'writebackWeightEnabled',
+          true
+        );
+        await real.saveHealthPreference(
+          mockScope + 'writebackBodyFatEnabled',
+          true
+        );
+        const range = fetchMeasurementsRange as jest.Mock;
+        const late = '2026-12-20';
+        const now = '2026-12-27';
+        const previous = loadLastWritebackTime;
+        previous.mockResolvedValue(new Date().toISOString());
+        range.mockResolvedValue([]);
+        mockInsert.mockResolvedValue(['mock-id']);
+        await runWriteback();
+        // With a six-day gap, day seven is part of the ordinary pass.
+        // Weight exhausts the quota before BodyFat can run in either case.
+        jest.setSystemTime(new Date(2026, 11, 27, 14));
+        const sig = mockScope + 'writebackBodyBodyFatSig:' + late;
+        expect(await real.loadHealthPreference(sig)).toBe('none');
+        range.mockResolvedValue([
+          { entry_date: late, weight: 82.47, body_fat_percentage: 21 },
+          { entry_date: now, weight: 87 },
+        ]);
+
+        mockInsert.mockRejectedValueOnce(new Error('quota'));
+        jest
+          .requireMock('../../../src/services/healthconnect/index')
+          .isQuotaExceededError.mockReturnValueOnce(true);
+        await runWriteback();
+        expect(mockInsert.mock.calls[0][0][0].weight.value).toBe(
+          lastSync === 21 ? 82.47 : 87
+        );
+        expect(await real.loadHealthPreference(sig)).toBe('');
+        jest.setSystemTime(new Date(2026, 11, 28, 14));
+        range.mockImplementation(async (start: string) =>
+          start === late
+            ? [{ entry_date: late, weight: 82.47, body_fat_percentage: 21 }]
+            : [{ entry_date: now, weight: 87 }]
+        );
+        await runWriteback();
+        expect(
+          mockInsert.mock.calls.filter((c) => c[0][0].recordType === 'BodyFat')
+        ).toHaveLength(1);
+        expect(
+          mockInsert.mock.calls
+            .slice(1)
+            .some((c) => c[0][0].weight?.value === 82.47)
+        ).toBe(true);
+      } finally {
+        mockScope = '';
+        jest.useRealTimers();
+        await AsyncStorage.clear();
+        prefs({});
+        loadLastWritebackTime.mockResolvedValue(null);
+      }
+    }
+  );
+  it.each([24, 27])(
+    'respects opt-out during discovery with last sync Dec %i',
+    async (lastSync) => {
+      const real = jest.requireActual(
+        '../../../src/services/healthconnect/preferences'
+      );
+      const { resetEmptyBodyDays } = jest.requireActual(
+        '../../../src/services/shared/writebackAccount'
+      );
+      jest.useFakeTimers({ now: new Date(2026, 11, lastSync, 14) });
+      mockScope = 'wb:owner:';
+      try {
+        await AsyncStorage.clear();
+        mockLoadPref.mockImplementation(real.loadHealthPreference);
+        mockSavePref.mockImplementation(real.saveHealthPreference);
+        mockGranted.mockResolvedValue([
+          { recordType: 'Weight', accessType: 'read' },
+          { recordType: 'Weight', accessType: 'write' },
+        ]);
+        const enabled = mockScope + 'writebackWeightEnabled';
+        await real.saveHealthPreference(enabled, true);
+        const range = fetchMeasurementsRange as jest.Mock;
+        const late = '2026-12-23';
+        loadLastWritebackTime.mockResolvedValue(new Date().toISOString());
+        range.mockResolvedValue([]);
+        mockInsert.mockResolvedValue(['mock-id']);
+        await runWriteback();
+        jest.setSystemTime(new Date(2026, 11, 27, 14));
+        const sig = mockScope + 'writebackBodyWeightSig:' + late;
+        expect(await real.loadHealthPreference(sig)).toBe('none');
+        range.mockImplementationOnce(async () => {
+          await real.saveHealthPreference(enabled, false);
+          return [{ entry_date: late, weight: 82.47 }];
+        });
+        await runWriteback();
+        expect(await real.loadHealthPreference(sig)).toBe('none');
+        expect(mockInsert).not.toHaveBeenCalled();
+        loadLastWritebackTime.mockResolvedValue(new Date().toISOString());
+        range.mockResolvedValue([{ entry_date: late, weight: 79.83 }]);
+        await resetEmptyBodyDays(
+          { check: () => {}, key: (k: string) => mockScope + k },
+          '@HealthConnect',
+          'weight'
+        );
+        await real.saveHealthPreference(enabled, true);
+        await runWriteback();
+        expect(mockInsert).not.toHaveBeenCalled();
+      } finally {
+        mockScope = '';
+        jest.useRealTimers();
+        await AsyncStorage.clear();
+        prefs({});
+        loadLastWritebackTime.mockResolvedValue(null);
+      }
+    }
+  );
   it('advances the cursor after a completed run', async () => {
     prefs({ writebackNutritionEnabled: true });
     await runWriteback();
@@ -379,6 +621,13 @@ describe('runWriteback (cursor)', () => {
     ]);
     let reads = 0;
     mockLoadPref.mockImplementation(async (key: string, mode?: string) => {
+      // The ordinary days are already up to date, so the second permission
+      // read belongs to the first recovery day, not a new ordinary write.
+      if (
+        key.startsWith('writebackBodyWeightSig:') &&
+        !days.includes(key.slice(-10))
+      )
+        return 'none';
       if (key === 'writebackWeightEnabled' && ++reads === 2) {
         // Only strict preference reads distinguish a storage error from a missing switch.
         if (mode === 'permission') throw new Error('storage unavailable');
@@ -739,9 +988,8 @@ describe('runWriteback (cursor)', () => {
       );
       expect(mockInsert).not.toHaveBeenCalled();
       expect(mockDelete).not.toHaveBeenCalled();
-      // A first export has no prior signature to defer. Interrupted writes stay pending.
-      expect(await real.loadHealthPreference(signature(current))).toBeNull();
-      for (const day of older)
+      // The first reading and the older interrupted writes all need retries.
+      for (const day of [current, ...older])
         expect(await real.loadHealthPreference(signature(day))).toBe('');
 
       AppState.currentState = 'active';
@@ -797,6 +1045,79 @@ describe('runWriteback (cursor)', () => {
     }
   });
 
+  it('exports a backdated first arrival once, only for the active account and metric', async () => {
+    const real = jest.requireActual(
+      '../../../src/services/healthconnect/preferences'
+    );
+    const day = '2026-12-23';
+    const range = fetchMeasurementsRange as jest.Mock;
+    const previous = AppState.currentState;
+    AppState.currentState = 'active';
+    jest.useFakeTimers({ now: new Date(2026, 11, 27, 14) });
+    mockScope = 'wb:owner:';
+    try {
+      await AsyncStorage.clear();
+      mockLoadPref.mockImplementation(real.loadHealthPreference);
+      mockSavePref.mockImplementation(real.saveHealthPreference);
+      mockGranted.mockResolvedValue([
+        { recordType: 'Weight', accessType: 'write' },
+        { recordType: 'Weight', accessType: 'read' },
+        { recordType: 'Height', accessType: 'write' },
+      ]);
+      await real.saveHealthPreference(
+        mockScope + 'writebackWeightEnabled',
+        true
+      );
+      await real.saveHealthPreference(
+        mockScope + 'writebackHeightEnabled',
+        true
+      );
+      // The first run sees an existing height, and the weight field is empty.
+      range.mockResolvedValue([{ entry_date: day, height: 182, weight: null }]);
+      await runWriteback();
+      expect(range).toHaveBeenCalledWith('2026-12-20', '2026-12-27');
+      expect(mockInsert).not.toHaveBeenCalled();
+      expect(mockSaveCursor).toHaveBeenCalledTimes(1);
+      loadLastWritebackTime.mockResolvedValue(new Date().toISOString());
+      range.mockResolvedValue([
+        { entry_date: day, height: 183, weight: 82.47 },
+      ]);
+      mockScope = 'wb:other:';
+      await real.saveHealthPreference(
+        mockScope + 'writebackWeightEnabled',
+        true
+      );
+      await runWriteback();
+      expect(mockInsert).not.toHaveBeenCalled();
+      mockScope = 'wb:owner:';
+      await runWriteback();
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(mockInsert.mock.calls[0][0][0]).toMatchObject({
+        recordType: 'Weight',
+        weight: { value: 82.47, unit: 'kilograms' },
+        time: new Date(2026, 11, 23, 12).toISOString(),
+      });
+      await runWriteback();
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+      expect(readRecords).toHaveBeenCalledTimes(1);
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(range).toHaveBeenCalledTimes(4);
+      expect(mockSummary).not.toHaveBeenCalled();
+      await expect(
+        removeWrittenData({ from: day, to: day })
+      ).resolves.toMatchObject({ ok: true });
+      await runWriteback();
+      expect(mockInsert).toHaveBeenCalledTimes(1);
+    } finally {
+      AppState.currentState = previous;
+      loadLastWritebackTime.mockResolvedValue(null);
+      mockScope = '';
+      jest.useRealTimers();
+      await AsyncStorage.clear();
+      prefs({});
+    }
+  });
+
   it('does not advance the cursor when a native body replacement fails', async () => {
     prefs({ writebackWeightEnabled: true });
     mockGranted.mockResolvedValue([
@@ -804,7 +1125,9 @@ describe('runWriteback (cursor)', () => {
       { recordType: 'Nutrition', accessType: 'write' },
     ]);
     (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(
-      async (start: string) => [{ entry_date: start, weight: 80 }]
+      async (_start: string, end: string) => [
+        { entry_date: addDays(end, -1), weight: 80 },
+      ]
     );
     mockInsert.mockRejectedValueOnce(new Error('write failed'));
     await runWriteback();
@@ -922,7 +1245,9 @@ describe('runWriteback (cursor)', () => {
           { recordType: 'Weight', accessType: 'write' },
         ]);
         (fetchMeasurementsRange as jest.Mock).mockImplementationOnce(
-          async (from: string) => [{ entry_date: from, weight: 80 }]
+          async (_start: string, end: string) => [
+            { entry_date: addDays(end, -1), weight: 80 },
+          ]
         );
         const failure = new Error(`${operation} failed`);
         if (operation === 'native read') {
@@ -965,7 +1290,12 @@ describe('runWriteback (cursor)', () => {
       await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
       expect(warnings()[0]).toContain('read permission unavailable');
       expect(mockInsert).not.toHaveBeenCalled();
-      expect(mockSavePref).not.toHaveBeenCalled();
+      // Read access disappeared, but export consent remains enabled. Only
+      // the pending marker may be stored, never a completed signature.
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(mockSavePref.mock.calls).toEqual([
+        ['writebackBodyWeightSig:2026-06-01', ''],
+      ]);
     } finally {
       AppState.currentState = previous;
     }

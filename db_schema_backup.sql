@@ -349,11 +349,7 @@ BEGIN
     p_admin_user_id, 'NIH Dietary Supplement Label Database', 'dsld', TRUE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE;
 
-  -- German Nutrient Database (BLS). A file import has nothing to search
-  -- until data goes live, so it ships disabled; the first completed import
-  -- activates the row (services/blsBulkImportService.ts). On a name conflict only an
-  -- existing BLS row is made public: an unrelated provider the administrator
-  -- keeps under the same name stays private.
+  -- German Nutrient Database (BLS)
   INSERT INTO public.external_data_providers (
     user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
   ) VALUES (
@@ -361,8 +357,7 @@ BEGIN
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'bls';
 
-  -- Finnish Food Composition Database (Fineli). Ships disabled like the BLS:
-  -- the first completed import turns it on.
+  -- Finnish Food Composition Database (Fineli)
   INSERT INTO public.external_data_providers (
     user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
   ) VALUES (
@@ -370,14 +365,45 @@ BEGIN
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'fineli';
 
-  -- Norwegian Food Composition Table (Matvaretabellen). Ships disabled like the BLS:
-  -- the first completed import turns it on.
+  -- Norwegian Food Composition Table (Matvaretabellen)
   INSERT INTO public.external_data_providers (
     user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
   ) VALUES (
     p_admin_user_id, 'Norwegian Food Composition Table (Matvaretabellen)', 'matvaretabellen', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'matvaretabellen';
+
+  -- UK Composition of Foods (CoFID)
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'UK Composition of Foods (CoFID)', 'cofid', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'cofid';
+
+  -- Danish Food Composition Database (Frida)
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'Danish Food Composition Database (Frida)', 'frida', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'frida';
+
+  -- Australian Food and Nutrient Database (AUSNUT)
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'Australian Food and Nutrient Database (AUSNUT)', 'ausnut', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'ausnut';
+
+  -- French Food Composition Table (Ciqual)
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'ciqual';
 END;
 $$;
 
@@ -1604,11 +1630,32 @@ $$;
 
 CREATE FUNCTION public.record_calorie_rule_change() RETURNS trigger
     LANGUAGE plpgsql
-    AS $$
+    AS $_$
 DECLARE
   zone TEXT;
+  rule_columns TEXT;
+  rule_values TEXT;
+  rule_updates TEXT;
+  changed BOOLEAN;
   prior_preferences public.user_preferences%ROWTYPE;
+  new_preferences public.user_preferences%ROWTYPE;
 BEGIN
+  SELECT
+    string_agg(format('%I', h.attname), ', ' ORDER BY h.attnum),
+    string_agg(format('($1).%I', h.attname), ', ' ORDER BY h.attnum),
+    string_agg(format('%1$I = EXCLUDED.%1$I', h.attname), ', ' ORDER BY h.attnum)
+  INTO rule_columns, rule_values, rule_updates
+  FROM pg_attribute h
+  JOIN pg_attribute p
+    ON p.attrelid = 'public.user_preferences'::regclass
+   AND p.attname = h.attname
+   AND p.attnum > 0 AND NOT p.attisdropped
+  WHERE h.attrelid = 'public.user_calorie_rule_history'::regclass
+    AND h.attnum > 0 AND NOT h.attisdropped
+    AND h.attname NOT IN ('id', 'user_id', 'effective_date', 'created_at', 'updated_at');
+
+  new_preferences := NEW;
+
   IF TG_OP = 'INSERT' THEN
     -- Recreated preferences must replace the latest recorded settings. An
     -- initially enabled opt-in also needs an off baseline for past days.
@@ -1618,6 +1665,7 @@ BEGIN
        AND NEW.exercise_macro_split_mode = 'goal'
        AND NEW.breastfeeding_mode = 'off'
        AND NEW.calorie_burn_dedup_mode = 'off'
+       AND NEW.workout_refuel_percentage = 0
        AND NOT EXISTS (
          SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = NEW.user_id
        ) THEN
@@ -1631,36 +1679,28 @@ BEGIN
     prior_preferences.exercise_macro_split_mode := 'goal';
     prior_preferences.breastfeeding_mode := 'off';
     prior_preferences.calorie_burn_dedup_mode := 'off';
+    prior_preferences.workout_refuel_percentage := 0;
   ELSE
     prior_preferences := OLD;
+    EXECUTE format(
+      'SELECT ROW(%s) IS DISTINCT FROM ROW(%s)',
+      rule_values, replace(rule_values, '($1).', '($2).')
+    ) INTO changed USING prior_preferences, new_preferences;
+    IF NOT changed THEN
+      RETURN NULL;
+    END IF;
   END IF;
 
   -- Keep the rules before the first change. Even an initially enabled opt-in
   -- starts today; it must not change targets for earlier diary dates.
-  INSERT INTO public.user_calorie_rule_history (
-      user_id, effective_date,
-      goal_mode, goal_mode_calculation_method, goal_mode_custom_percentage,
-      goal_mode_weekly_change_kg, calorie_goal_adjustment_mode, exercise_calorie_percentage,
-      tdee_allow_negative_adjustment, calorie_safety_floor_mode,
-      calorie_safety_floor_value, adaptive_activity_separate, bmr_algorithm,
-      activity_level, use_external_bmr, include_bmr_in_net_calories, adjust_macros_with_exercise,
-      auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets,
-      exercise_macro_split_mode, exercise_macro_split, breastfeeding_mode,
-      breastfeeding_baby_birth_date, breastfeeding_kcal_override, calorie_burn_dedup_mode
-    )
-    SELECT
-      prior_preferences.user_id, '-infinity',
-      prior_preferences.goal_mode, prior_preferences.goal_mode_calculation_method, prior_preferences.goal_mode_custom_percentage,
-      prior_preferences.goal_mode_weekly_change_kg, prior_preferences.calorie_goal_adjustment_mode, prior_preferences.exercise_calorie_percentage,
-      prior_preferences.tdee_allow_negative_adjustment, prior_preferences.calorie_safety_floor_mode,
-      prior_preferences.calorie_safety_floor_value, prior_preferences.adaptive_activity_separate, prior_preferences.bmr_algorithm,
-      prior_preferences.activity_level, prior_preferences.use_external_bmr, prior_preferences.include_bmr_in_net_calories, prior_preferences.adjust_macros_with_exercise,
-      prior_preferences.auto_update_macros_with_weigh_in, prior_preferences.calorie_cycling_mode, prior_preferences.calorie_cycling_offsets,
-      prior_preferences.exercise_macro_split_mode, prior_preferences.exercise_macro_split, prior_preferences.breastfeeding_mode,
-      prior_preferences.breastfeeding_baby_birth_date, prior_preferences.breastfeeding_kcal_override, prior_preferences.calorie_burn_dedup_mode
-    WHERE NOT EXISTS (
-      SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = prior_preferences.user_id
-    );
+  EXECUTE format(
+    'INSERT INTO public.user_calorie_rule_history (user_id, effective_date, %s)
+     SELECT ($1).user_id, ''-infinity'', %s
+     WHERE NOT EXISTS (
+       SELECT 1 FROM public.user_calorie_rule_history WHERE user_id = ($1).user_id
+     )',
+    rule_columns, rule_values
+  ) USING prior_preferences;
 
   -- An unknown zone would make AT TIME ZONE fail the whole preference update.
   -- Case-insensitive, because the server accepts any casing Intl accepts.
@@ -1672,58 +1712,16 @@ BEGIN
 
   -- A change applies from today in the user's zone; a second change on the
   -- same day replaces the first.
-  INSERT INTO public.user_calorie_rule_history (
-    user_id, effective_date,
-    goal_mode, goal_mode_calculation_method, goal_mode_custom_percentage,
-    goal_mode_weekly_change_kg, calorie_goal_adjustment_mode, exercise_calorie_percentage,
-    tdee_allow_negative_adjustment, calorie_safety_floor_mode,
-    calorie_safety_floor_value, adaptive_activity_separate, bmr_algorithm,
-    activity_level, use_external_bmr, include_bmr_in_net_calories, adjust_macros_with_exercise,
-    auto_update_macros_with_weigh_in, calorie_cycling_mode, calorie_cycling_offsets,
-    exercise_macro_split_mode, exercise_macro_split, breastfeeding_mode,
-    breastfeeding_baby_birth_date, breastfeeding_kcal_override, calorie_burn_dedup_mode
-  )
-  VALUES (
-    NEW.user_id, (now() AT TIME ZONE zone)::date,
-    NEW.goal_mode, NEW.goal_mode_calculation_method, NEW.goal_mode_custom_percentage,
-    NEW.goal_mode_weekly_change_kg, NEW.calorie_goal_adjustment_mode, NEW.exercise_calorie_percentage,
-    NEW.tdee_allow_negative_adjustment, NEW.calorie_safety_floor_mode,
-    NEW.calorie_safety_floor_value, NEW.adaptive_activity_separate, NEW.bmr_algorithm,
-    NEW.activity_level, NEW.use_external_bmr, NEW.include_bmr_in_net_calories, NEW.adjust_macros_with_exercise,
-    NEW.auto_update_macros_with_weigh_in, NEW.calorie_cycling_mode, NEW.calorie_cycling_offsets,
-    NEW.exercise_macro_split_mode, NEW.exercise_macro_split, NEW.breastfeeding_mode,
-    NEW.breastfeeding_baby_birth_date, NEW.breastfeeding_kcal_override, NEW.calorie_burn_dedup_mode
-  )
-  ON CONFLICT (user_id, effective_date) DO UPDATE SET
-    goal_mode = EXCLUDED.goal_mode,
-    goal_mode_calculation_method = EXCLUDED.goal_mode_calculation_method,
-    goal_mode_custom_percentage = EXCLUDED.goal_mode_custom_percentage,
-    goal_mode_weekly_change_kg = EXCLUDED.goal_mode_weekly_change_kg,
-    calorie_goal_adjustment_mode = EXCLUDED.calorie_goal_adjustment_mode,
-    exercise_calorie_percentage = EXCLUDED.exercise_calorie_percentage,
-    tdee_allow_negative_adjustment = EXCLUDED.tdee_allow_negative_adjustment,
-    calorie_safety_floor_mode = EXCLUDED.calorie_safety_floor_mode,
-    calorie_safety_floor_value = EXCLUDED.calorie_safety_floor_value,
-    adaptive_activity_separate = EXCLUDED.adaptive_activity_separate,
-    bmr_algorithm = EXCLUDED.bmr_algorithm,
-    activity_level = EXCLUDED.activity_level,
-    use_external_bmr = EXCLUDED.use_external_bmr,
-    include_bmr_in_net_calories = EXCLUDED.include_bmr_in_net_calories,
-    adjust_macros_with_exercise = EXCLUDED.adjust_macros_with_exercise,
-    auto_update_macros_with_weigh_in = EXCLUDED.auto_update_macros_with_weigh_in,
-    calorie_cycling_mode = EXCLUDED.calorie_cycling_mode,
-    calorie_cycling_offsets = EXCLUDED.calorie_cycling_offsets,
-    exercise_macro_split_mode = EXCLUDED.exercise_macro_split_mode,
-    exercise_macro_split = EXCLUDED.exercise_macro_split,
-    breastfeeding_mode = EXCLUDED.breastfeeding_mode,
-    breastfeeding_baby_birth_date = EXCLUDED.breastfeeding_baby_birth_date,
-    breastfeeding_kcal_override = EXCLUDED.breastfeeding_kcal_override,
-    calorie_burn_dedup_mode = EXCLUDED.calorie_burn_dedup_mode,
-    updated_at = now();
+  EXECUTE format(
+    'INSERT INTO public.user_calorie_rule_history (user_id, effective_date, %s)
+     SELECT ($1).user_id, $2, %s
+     ON CONFLICT (user_id, effective_date) DO UPDATE SET %s, updated_at = now()',
+    rule_columns, rule_values, rule_updates
+  ) USING new_preferences, (now() AT TIME ZONE zone)::date;
 
   RETURN NULL;
 END;
-$$;
+$_$;
 
 
 --
@@ -3569,7 +3567,8 @@ CREATE TABLE public.exercise_entry_sets (
     distance numeric,
     rir numeric(3,1),
     started_at timestamp with time zone,
-    side text
+    side text,
+    planned jsonb
 );
 
 
@@ -3613,6 +3612,13 @@ COMMENT ON COLUMN public.exercise_entry_sets.started_at IS 'Client-recorded mome
 --
 
 COMMENT ON COLUMN public.exercise_entry_sets.side IS 'Side the set was performed on: left or right. NULL = both sides together (bilateral).';
+
+
+--
+-- Name: COLUMN exercise_entry_sets.planned; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercise_entry_sets.planned IS 'The template''s targets when the workout was started: {duration (s), distance (km), pace (s/km), rpe}. NULL = no plan.';
 
 
 --
@@ -4726,6 +4732,45 @@ CREATE TABLE public.injection_entries (
 --
 
 COMMENT ON COLUMN public.injection_entries.client_id IS 'Client-minted idempotency key from the mobile offline queue. NULL for entries not created through a replayable client.';
+
+
+--
+-- Name: injuries; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.injuries (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    area character varying(30) NOT NULL,
+    side character varying(10) NOT NULL,
+    started_on date NOT NULL,
+    recovered_on date,
+    feeling character varying(200),
+    note text,
+    advice text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT injuries_dates_check CHECK (((recovered_on IS NULL) OR (recovered_on >= started_on))),
+    CONSTRAINT injuries_side_check CHECK (((side)::text = ANY ((ARRAY['left'::character varying, 'right'::character varying, 'both'::character varying, 'none'::character varying])::text[])))
+);
+
+
+--
+-- Name: injury_checkins; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.injury_checkins (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    injury_id uuid NOT NULL,
+    moment character varying(20) NOT NULL,
+    pain smallint NOT NULL,
+    entry_date date NOT NULL,
+    checked_at timestamp with time zone DEFAULT now() NOT NULL,
+    exercise_entry_id uuid,
+    CONSTRAINT injury_checkins_moment_check CHECK (((moment)::text = ANY ((ARRAY['during'::character varying, 'after'::character varying, 'nextMorning'::character varying, 'other'::character varying])::text[]))),
+    CONSTRAINT injury_checkins_pain_check CHECK (((pain >= 0) AND (pain <= 10)))
+);
 
 
 --
@@ -6952,12 +6997,14 @@ CREATE TABLE public.user_calorie_rule_history (
     breastfeeding_baby_birth_date date,
     breastfeeding_kcal_override smallint,
     calorie_burn_dedup_mode text DEFAULT 'off'::text NOT NULL,
+    workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
     CONSTRAINT user_calorie_rule_history_breastfeeding_birth_date_check CHECK (((breastfeeding_baby_birth_date IS NULL) OR (breastfeeding_baby_birth_date >= '2000-01-01'::date))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_kcal_override_check CHECK (((breastfeeding_kcal_override IS NULL) OR ((breastfeeding_kcal_override >= 0) AND (breastfeeding_kcal_override <= 1500)))),
     CONSTRAINT user_calorie_rule_history_breastfeeding_mode_check CHECK ((breastfeeding_mode = ANY (ARRAY['off'::text, 'exclusive'::text, 'partial'::text]))),
     CONSTRAINT user_calorie_rule_history_calorie_burn_dedup_mode_check CHECK ((calorie_burn_dedup_mode = ANY (ARRAY['off'::text, 'prefer_wearable'::text, 'prefer_sparky'::text]))),
     CONSTRAINT user_calorie_rule_history_exercise_macro_split_check CHECK (((cardinality(exercise_macro_split) = 3) AND (0 <= ALL (exercise_macro_split)) AND (100 >= ALL (exercise_macro_split)) AND (((exercise_macro_split[1] + exercise_macro_split[2]) + exercise_macro_split[3]) = 100))),
-    CONSTRAINT user_calorie_rule_history_exercise_macro_split_mode_check CHECK ((exercise_macro_split_mode = ANY (ARRAY['goal'::text, 'custom'::text])))
+    CONSTRAINT user_calorie_rule_history_exercise_macro_split_mode_check CHECK ((exercise_macro_split_mode = ANY (ARRAY['goal'::text, 'custom'::text]))),
+    CONSTRAINT user_calorie_rule_history_workout_refuel_percentage_check CHECK (((workout_refuel_percentage >= 0) AND (workout_refuel_percentage <= 100)))
 );
 
 
@@ -7472,6 +7519,7 @@ CREATE TABLE public.user_preferences (
     chat_write_mode text DEFAULT 'ask_for_edit_delete'::text NOT NULL,
     measurement_source_priority text[] DEFAULT '{}'::text[] NOT NULL,
     cycling_ftp_watts integer,
+    workout_refuel_percentage smallint DEFAULT 0 NOT NULL,
     CONSTRAINT check_energy_unit CHECK (((energy_unit)::text = ANY ((ARRAY['kcal'::character varying, 'kJ'::character varying])::text[]))),
     CONSTRAINT chk_user_preferences_glucose_unit CHECK ((default_glucose_unit = ANY (ARRAY['mmol/L'::text, 'mg/dL'::text]))),
     CONSTRAINT chk_user_preferences_oral_care_daily_target CHECK (((oral_care_daily_target >= 1) AND (oral_care_daily_target <= 6))),
@@ -7515,7 +7563,8 @@ CREATE TABLE public.user_preferences (
     CONSTRAINT user_preferences_weekly_alcohol_limit_positive CHECK (((weekly_alcohol_limit_g IS NULL) OR (weekly_alcohol_limit_g > (0)::numeric))),
     CONSTRAINT user_preferences_weekly_weight_goal_range CHECK ((((goal_mode_weekly_change_kg >= ('-2'::integer)::double precision) AND (goal_mode_weekly_change_kg <= (2)::double precision)) AND (abs(((goal_mode_weekly_change_kg * (1000)::double precision) - round((goal_mode_weekly_change_kg * (1000)::double precision)))) < (0.000001)::double precision))),
     CONSTRAINT user_preferences_weight_trend_ema_alpha_check CHECK (((weight_trend_ema_alpha >= (0.05)::double precision) AND (weight_trend_ema_alpha <= (0.5)::double precision))),
-    CONSTRAINT user_preferences_weight_trend_smoothing_check CHECK ((weight_trend_smoothing = ANY (ARRAY['sma'::text, 'ema'::text])))
+    CONSTRAINT user_preferences_weight_trend_smoothing_check CHECK ((weight_trend_smoothing = ANY (ARRAY['sma'::text, 'ema'::text]))),
+    CONSTRAINT user_preferences_workout_refuel_percentage_check CHECK (((workout_refuel_percentage >= 0) AND (workout_refuel_percentage <= 100)))
 );
 
 
@@ -8243,7 +8292,9 @@ CREATE TABLE public.workout_plan_assignment_sets (
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    distance numeric
+    distance numeric,
+    target_pace numeric,
+    target_rpe numeric(3,1)
 );
 
 
@@ -8252,6 +8303,20 @@ CREATE TABLE public.workout_plan_assignment_sets (
 --
 
 COMMENT ON COLUMN public.workout_plan_assignment_sets.distance IS 'Target distance in km; meaningful on duration_distance and weight_distance sets.';
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.target_pace; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.target_pace IS 'Target pace of a cardio set in seconds per km.';
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.target_rpe; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.target_rpe IS 'Target effort (RPE 1-10) of a cardio set.';
 
 
 --
@@ -8373,8 +8438,24 @@ CREATE TABLE public.workout_preset_exercise_sets (
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    distance numeric
+    distance numeric,
+    target_pace numeric,
+    target_rpe numeric(3,1)
 );
+
+
+--
+-- Name: COLUMN workout_preset_exercise_sets.target_pace; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercise_sets.target_pace IS 'Target pace of a cardio set in seconds per km.';
+
+
+--
+-- Name: COLUMN workout_preset_exercise_sets.target_rpe; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercise_sets.target_rpe IS 'Target effort (RPE 1-10) of a cardio set.';
 
 
 --
@@ -9552,6 +9633,30 @@ ALTER TABLE ONLY public.immunizations
 
 ALTER TABLE ONLY public.injection_entries
     ADD CONSTRAINT injection_entries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: injuries injuries_id_user_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injuries
+    ADD CONSTRAINT injuries_id_user_key UNIQUE (id, user_id);
+
+
+--
+-- Name: injuries injuries_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injuries
+    ADD CONSTRAINT injuries_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: injury_checkins injury_checkins_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injury_checkins
+    ADD CONSTRAINT injury_checkins_pkey PRIMARY KEY (id);
 
 
 --
@@ -10819,6 +10924,22 @@ ALTER TABLE ONLY public.workout_plan_assignment_sets
 
 
 --
+-- Name: workout_plan_assignment_sets workout_plan_assignment_sets_target_pace_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_plan_assignment_sets
+    ADD CONSTRAINT workout_plan_assignment_sets_target_pace_check CHECK ((target_pace > (0)::numeric)) NOT VALID;
+
+
+--
+-- Name: workout_plan_assignment_sets workout_plan_assignment_sets_target_rpe_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_plan_assignment_sets
+    ADD CONSTRAINT workout_plan_assignment_sets_target_rpe_check CHECK (((target_rpe >= (1)::numeric) AND (target_rpe <= (10)::numeric))) NOT VALID;
+
+
+--
 -- Name: workout_plan_template_assignments workout_plan_template_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10840,6 +10961,22 @@ ALTER TABLE ONLY public.workout_plan_templates
 
 ALTER TABLE ONLY public.workout_preset_exercise_sets
     ADD CONSTRAINT workout_preset_exercise_sets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workout_preset_exercise_sets workout_preset_exercise_sets_target_pace_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_preset_exercise_sets
+    ADD CONSTRAINT workout_preset_exercise_sets_target_pace_check CHECK ((target_pace > (0)::numeric)) NOT VALID;
+
+
+--
+-- Name: workout_preset_exercise_sets workout_preset_exercise_sets_target_rpe_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_preset_exercise_sets
+    ADD CONSTRAINT workout_preset_exercise_sets_target_rpe_check CHECK (((target_rpe >= (1)::numeric) AND (target_rpe <= (10)::numeric))) NOT VALID;
 
 
 --
@@ -11677,6 +11814,27 @@ CREATE UNIQUE INDEX idx_injection_entries_user_client_id ON public.injection_ent
 --
 
 CREATE INDEX idx_injection_entries_user_id ON public.injection_entries USING btree (user_id);
+
+
+--
+-- Name: idx_injuries_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_injuries_user_id ON public.injuries USING btree (user_id);
+
+
+--
+-- Name: idx_injury_checkins_injury; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_injury_checkins_injury ON public.injury_checkins USING btree (injury_id, entry_date);
+
+
+--
+-- Name: idx_injury_checkins_user_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_injury_checkins_user_id ON public.injury_checkins USING btree (user_id);
 
 
 --
@@ -12709,6 +12867,13 @@ CREATE UNIQUE INDEX uq_coach_nudges_entry ON public.coach_nudges USING btree (us
 
 
 --
+-- Name: uq_external_data_providers_global_ausnut; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_ausnut ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'ausnut'::text));
+
+
+--
 -- Name: uq_external_data_providers_global_bls; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12716,10 +12881,31 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 
 
 --
+-- Name: uq_external_data_providers_global_ciqual; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_ciqual ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'ciqual'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_cofid; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_cofid ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'cofid'::text));
+
+
+--
 -- Name: uq_external_data_providers_global_fineli; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX uq_external_data_providers_global_fineli ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'fineli'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_frida; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_frida ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'frida'::text));
 
 
 --
@@ -12985,7 +13171,7 @@ CREATE TRIGGER queue_challenge_scores_update AFTER UPDATE ON public.exercise_ent
 -- Name: user_preferences record_calorie_rule_change; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER record_calorie_rule_change AFTER UPDATE ON public.user_preferences FOR EACH ROW WHEN ((((((((((((((((((((((((((old.goal_mode)::text IS DISTINCT FROM (new.goal_mode)::text) OR ((old.goal_mode_calculation_method)::text IS DISTINCT FROM (new.goal_mode_calculation_method)::text)) OR (old.goal_mode_custom_percentage IS DISTINCT FROM new.goal_mode_custom_percentage)) OR (old.goal_mode_weekly_change_kg IS DISTINCT FROM new.goal_mode_weekly_change_kg)) OR (old.calorie_goal_adjustment_mode IS DISTINCT FROM new.calorie_goal_adjustment_mode)) OR (old.exercise_calorie_percentage IS DISTINCT FROM new.exercise_calorie_percentage)) OR (old.tdee_allow_negative_adjustment IS DISTINCT FROM new.tdee_allow_negative_adjustment)) OR (old.calorie_safety_floor_mode IS DISTINCT FROM new.calorie_safety_floor_mode)) OR (old.calorie_safety_floor_value IS DISTINCT FROM new.calorie_safety_floor_value)) OR (old.adaptive_activity_separate IS DISTINCT FROM new.adaptive_activity_separate)) OR (old.bmr_algorithm IS DISTINCT FROM new.bmr_algorithm)) OR ((old.activity_level)::text IS DISTINCT FROM (new.activity_level)::text)) OR (old.use_external_bmr IS DISTINCT FROM new.use_external_bmr)) OR (old.include_bmr_in_net_calories IS DISTINCT FROM new.include_bmr_in_net_calories)) OR (old.adjust_macros_with_exercise IS DISTINCT FROM new.adjust_macros_with_exercise)) OR (old.auto_update_macros_with_weigh_in IS DISTINCT FROM new.auto_update_macros_with_weigh_in)) OR (old.calorie_cycling_mode IS DISTINCT FROM new.calorie_cycling_mode)) OR (old.calorie_cycling_offsets IS DISTINCT FROM new.calorie_cycling_offsets)) OR (old.exercise_macro_split_mode IS DISTINCT FROM new.exercise_macro_split_mode)) OR (old.exercise_macro_split IS DISTINCT FROM new.exercise_macro_split)) OR (old.breastfeeding_mode IS DISTINCT FROM new.breastfeeding_mode)) OR (old.breastfeeding_baby_birth_date IS DISTINCT FROM new.breastfeeding_baby_birth_date)) OR (old.breastfeeding_kcal_override IS DISTINCT FROM new.breastfeeding_kcal_override)) OR (old.calorie_burn_dedup_mode IS DISTINCT FROM new.calorie_burn_dedup_mode))) EXECUTE FUNCTION public.record_calorie_rule_change();
+CREATE TRIGGER record_calorie_rule_change AFTER UPDATE ON public.user_preferences FOR EACH ROW EXECUTE FUNCTION public.record_calorie_rule_change();
 
 
 --
@@ -14580,6 +14766,38 @@ ALTER TABLE ONLY public.injection_entries
 
 ALTER TABLE ONLY public.injection_entries
     ADD CONSTRAINT injection_entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: injuries injuries_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injuries
+    ADD CONSTRAINT injuries_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: injury_checkins injury_checkins_exercise_entry_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injury_checkins
+    ADD CONSTRAINT injury_checkins_exercise_entry_id_fkey FOREIGN KEY (exercise_entry_id) REFERENCES public.exercise_entries(id) ON DELETE SET NULL;
+
+
+--
+-- Name: injury_checkins injury_checkins_injury_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injury_checkins
+    ADD CONSTRAINT injury_checkins_injury_fkey FOREIGN KEY (injury_id, user_id) REFERENCES public.injuries(id, user_id) ON DELETE CASCADE;
+
+
+--
+-- Name: injury_checkins injury_checkins_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.injury_checkins
+    ADD CONSTRAINT injury_checkins_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -17058,6 +17276,18 @@ ALTER TABLE public.immunizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.injection_entries ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: injuries; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.injuries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: injury_checkins; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.injury_checkins ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: external_data_providers insert_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -18147,6 +18377,20 @@ CREATE POLICY owner_policy ON public.garmin_weight_pushes USING ((user_id = publ
 --
 
 CREATE POLICY owner_policy ON public.health_appointments USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: injuries owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.injuries USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
+-- Name: injury_checkins owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.injury_checkins USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
 
 
 --
@@ -20890,6 +21134,20 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.immunizations TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.injection_entries TO sparky_app;
+
+
+--
+-- Name: TABLE injuries; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.injuries TO sparky_app;
+
+
+--
+-- Name: TABLE injury_checkins; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.injury_checkins TO sparky_app;
 
 
 --

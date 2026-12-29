@@ -11,6 +11,7 @@ import {
   uuidSchema,
   withDayNote,
 } from './common.js';
+import { cardioTargetFields } from './exercise.js';
 
 // workout_plan_templates.id is a SERIAL PRIMARY KEY (integer), so plan_id must be
 // a positive integer, not a UUID. z.coerce accepts the numeric string the model
@@ -64,6 +65,7 @@ export const workoutPlanSetSchema = z
       .min(0)
       .optional()
       .describe('Distance in km — cardio sets'),
+    ...cardioTargetFields,
     rest_time: z.coerce
       .number()
       .int()
