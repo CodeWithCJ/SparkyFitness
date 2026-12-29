@@ -1,5 +1,6 @@
 import React, { type ComponentProps } from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Keyboard, Platform } from 'react-native';
 import {
   findHeaderItemByAccessibilityLabel,
   pressActionByAccessibilityLabel,
@@ -5212,6 +5213,86 @@ describe('FoodEntryAddScreen', () => {
       expect(screen.getByTestId('quantity-input').props.value).toBe('1+');
       fireEvent.press(screen.getByLabelText('Divide'));
       expect(screen.getByTestId('quantity-input').props.value).toBe('1+/');
+    });
+
+    it.each([
+      ['2 + 3/2', '3.5'],
+      ['1,5', '1,5'],
+      ['1 / 100000000', '1 / 100000000'],
+      ['1 +', '1 +'],
+    ])(
+      'closes the keyboard without saving when confirming quantity %s',
+      (entered, expected) => {
+        mockUseRealStepperInput = true;
+        const dismiss = jest
+          .spyOn(Keyboard, 'dismiss')
+          .mockImplementation(() => {});
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, entered);
+
+          fireEvent.press(screen.getByText('Done'));
+
+          expect(dismiss).toHaveBeenCalledTimes(1);
+          expect(screen.queryByTestId('quantity-operator-chips')).toBeNull();
+          expect(screen.getByTestId('quantity-input').props.value).toBe(
+            expected
+          );
+          expect(mockAddEntry).not.toHaveBeenCalled();
+          expect(screen.UNSAFE_getByType(FooterSaveBar).props.disabled).toBe(
+            entered === '1 +'
+          );
+        } finally {
+          dismiss.mockRestore();
+        }
+      }
+    );
+
+    it('keeps the decimal comma when confirming a calculated quantity', async () => {
+      mockUseRealStepperInput = true;
+      await i18n.changeLanguage('de');
+      try {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        fireEvent(input, 'focus');
+        fireEvent.changeText(input, '1,5 + 2');
+        fireEvent.press(screen.getByText(catalogText('de', 'common.done')));
+        expect(screen.getByTestId('quantity-input').props.value).toBe('3,5');
+        expect(mockAddEntry).not.toHaveBeenCalled();
+      } finally {
+        await act(() => i18n.changeLanguage('en'));
+      }
+    });
+
+    it('dismisses Android Done without saving the entered food', () => {
+      mockUseRealStepperInput = true;
+      const platform = jest.replaceProperty(Platform, 'OS', 'android');
+      const dismiss = jest
+        .spyOn(Keyboard, 'dismiss')
+        .mockImplementation(() => {});
+      try {
+        const screen = renderScreen({ item: baseLocalItem });
+        const input = screen.getByTestId('quantity-input');
+        expect(input.props.returnKeyType).toBe('done');
+        fireEvent(input, 'focus');
+        fireEvent.changeText(input, '2 + 3/2');
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
+
+        fireEvent(input, 'submitEditing', { nativeEvent: { text: '2 + 3/2' } });
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('quantity-operator-chips')).toBeNull();
+        expect(screen.getByTestId('quantity-input').props.value).toBe('3.5');
+        expect(mockAddEntry).not.toHaveBeenCalled();
+
+        fireEvent(screen.getByTestId('quantity-input'), 'focus');
+        expect(screen.getByTestId('quantity-operator-chips')).toBeTruthy();
+      } finally {
+        dismiss.mockRestore();
+        platform.restore();
+      }
     });
 
     it('still parses a plain number (regression)', () => {
