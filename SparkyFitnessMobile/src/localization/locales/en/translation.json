@@ -13613,7 +13613,7 @@
       "takePhoto": "Take a photo",
       "tooLarge": "That PDF is too large to read (limit 14 MB).",
       "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
-      "editHint": "Check the values against your report. Tap a value to correct it. Each result is saved with the unit and reference range the report printed.",
+      "editHint": "Check the values against your report. Tap a value to correct it, or tap a name to change its marker, unit or range. Each result is saved with the unit and reference range the report printed.",
       "valueFor": "Result for {{name}}",
       "deleteTitle": "Delete imported results",
       "deleteMessage": "Delete every result that was imported from a report, and any marker of your own left empty? Results you entered yourself are kept.",
