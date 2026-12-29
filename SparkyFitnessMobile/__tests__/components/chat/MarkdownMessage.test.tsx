@@ -212,3 +212,26 @@ it('does not open a backtick fence with a backtick in its info string', () => {
   const { getByTestId } = render(<MarkdownMessage text={text} />);
   expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
 });
+
+it('keeps a code span that holds a tag only starting like video', () => {
+  const text = 'a `x\n<videogame> y`';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toBe(text);
+});
+
+it('escapes a video tag after a tab-indented fence marker', () => {
+  const text = '\t```\n<video src="a">';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+});
+
+it('finds a table after a tab-indented fence marker', () => {
+  const text = '\t```\n| a |\n|---|';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
+});
+it('escapes a video block in nested containers inside a code span', () => {
+  const text = 'a `x\n- > <video src="a"> y`';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+});

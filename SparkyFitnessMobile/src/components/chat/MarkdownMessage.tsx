@@ -80,7 +80,7 @@ const QUOTE_PREFIX = /^(?: {0,3}> ?)*/;
 const ONE_QUOTE = /^ {0,3}> ?/;
 const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const FENCE = /^(`{3,}|~{3,})/;
-const VIDEO_BLOCK = /^<video/i;
+const VIDEO_BLOCK = /^<video(?=[\s/>]|$)/i;
 
 type PreparedMarkdown = { markdown: string; hasTable: boolean };
 type OpenFence = {
@@ -103,8 +103,32 @@ function stripQuotes(line: string, count: number): string {
   return text;
 }
 
+/** Width of the leading whitespace in columns, a tab going to the next four. */
 function indentOf(text: string): number {
-  return text.length - text.trimStart().length;
+  let column = 0;
+  for (const char of text) {
+    if (char === ' ') {
+      column += 1;
+    } else if (char === '\t') {
+      column += 4 - (column % 4);
+    } else {
+      break;
+    }
+  }
+  return column;
+}
+
+/** The text of a line once all its quote and list markers are off. */
+function stripContainers(line: string): string {
+  let text = line;
+  for (let i = 0; i < 32; i++) {
+    const match = ONE_QUOTE.exec(text) ?? LIST_MARKER.exec(text);
+    if (!match) {
+      break;
+    }
+    text = text.slice(match[0].length);
+  }
+  return text.trimStart();
 }
 
 /**
@@ -171,7 +195,7 @@ function scanMarkdown(source: string): PreparedMarkdown {
       inList = true;
       listIndent = marker[0].length;
     }
-    const relative = marker ? rest.length - inner.length : lead - listIndent;
+    const relative = marker ? indentOf(rest) : lead - listIndent;
     const found = relative <= 3 ? FENCE.exec(inner) : null;
     // A backtick fence cannot have a backtick in its info string.
     const opens =
@@ -201,7 +225,7 @@ function scanMarkdown(source: string): PreparedMarkdown {
     }
     // A `<video` at the start of a line is a block of its own to the native
     // parser, which interrupts any open code span.
-    if (blank || VIDEO_BLOCK.test(inner)) {
+    if (blank || VIDEO_BLOCK.test(stripContainers(line))) {
       span.ticks = 0;
     }
     header = blank ? null : inner;
