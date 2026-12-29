@@ -26,6 +26,7 @@ import type {
   SharedPregnancy,
   PregnancyPrefill,
   TrainerOptions,
+  WorkoutSplitGoal,
   WorkoutFormat,
   WorkoutProgramFile,
   SocialPost,
@@ -162,10 +163,15 @@ export type RootStackParamList = {
   WorkoutPlanDetail: { template: WorkoutPlanTemplate };
   RunPrograms: undefined;
   FuelingPlan: undefined;
-  WorkoutSplits: undefined;
+  WorkoutSplits: { goal?: WorkoutSplitGoal } | undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
-  WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
+  WorkoutSplitImport: {
+    splitId: string;
+    trainer?: TrainerOptions;
+    /** For a runner's program: the finder's answer on lifting experience. */
+    newToLifting?: boolean;
+  };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
   /** Every built-in program to look through without changing the current one. */

@@ -24,6 +24,10 @@ export interface WorkoutPlanAssignmentSetInput {
   duration?: number | null;
   /** Target distance in km (#4344). */
   distance?: number | null;
+  /** Target pace of a cardio set, seconds per km (#4344). */
+  target_pace?: number | null;
+  /** Target effort of a cardio set, RPE 1-10 (#4344). */
+  target_rpe?: number | null;
   rest_time?: number | null;
   notes?: string | null;
 }
@@ -160,11 +164,13 @@ async function createWorkoutPlanTemplate(
             set.weight,
             set.duration,
             set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -185,7 +191,7 @@ async function createWorkoutPlanTemplate(
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -235,7 +241,7 @@ async function getWorkoutPlanTemplatesByUserId(
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -279,7 +285,7 @@ async function getWorkoutPlanTemplateById(
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -410,11 +416,13 @@ async function updateWorkoutPlanTemplateWithClient(
             set.weight,
             set.duration,
             set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -444,11 +452,13 @@ async function updateWorkoutPlanTemplateWithClient(
             set.weight,
             set.duration,
             set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -469,7 +479,7 @@ async function updateWorkoutPlanTemplateWithClient(
                               (
                                   SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                   FROM (
-                                      SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.rest_time, wpas.notes
+                                      SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                       FROM workout_plan_assignment_sets wpas
                                       WHERE wpas.assignment_id = a.id
                                   ) AS set_data
@@ -586,7 +596,7 @@ async function getActiveWorkoutPlanForDate(
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data

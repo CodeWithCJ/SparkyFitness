@@ -121,6 +121,7 @@ describe('Dashboard layout', () => {
       'mindfulness',
       'labResults',
       'challenges',
+      'shareLoggingStreak',
     ];
     expect(defaults.pages[0].cards.map(({ cardKey }) => cardKey)).toEqual(
       previousHomeOrder
@@ -128,25 +129,31 @@ describe('Dashboard layout', () => {
     expect(
       migrateDashboardLayout({
         dashboardCardOrder: [
-          ...previousHomeOrder.slice(0, -2),
+          ...previousHomeOrder.slice(0, -3),
           'oralCare',
           'routines',
-          ...previousHomeOrder.slice(-2),
+          ...previousHomeOrder.slice(-3, -1),
         ],
       })
     ).toEqual(defaults);
   });
 
-  it('preserves a legacy all-hidden layout for explicit editing', () => {
+  it('preserves the share action when all legacy card switches were off', () => {
     const state = Object.fromEntries(
-      DASHBOARD_CARD_KEYS.map((key) => [
-        key === 'askSparky' ? 'askSparkyVisible' : key + 'CardVisible',
-        false,
-      ])
+      DASHBOARD_CARD_KEYS.filter((key) => key !== 'shareLoggingStreak').map(
+        (key) => [
+          key === 'askSparky' ? 'askSparkyVisible' : key + 'CardVisible',
+          false,
+        ]
+      )
     );
     const migrated = migrateDashboardLayout(state);
     expect(migrated.isCustomized).toBe(true);
-    expect(reconcileDashboardLayout(migrated).pages[0].cards).toEqual([]);
+    expect(
+      reconcileDashboardLayout(migrated).pages[0].cards.map(
+        ({ cardKey }) => cardKey
+      )
+    ).toEqual(['shareLoggingStreak']);
   });
 
   it('recovers malformed icons and overlaps while holding on to valid coordinates', () => {

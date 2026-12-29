@@ -294,6 +294,18 @@ const catalog = [
     preview: 'trophy',
     defaultVisible: true,
   },
+  {
+    key: 'shareLoggingStreak',
+    title: (t) =>
+      t('share.shareStreak', { defaultValue: 'Share logging streak' }),
+    description: (t) =>
+      t('dashboardSettings.shareLoggingStreakSubtitle', {
+        defaultValue: 'Create a picture or text with your food logging streak',
+      }),
+    category: 'general',
+    preview: 'share',
+    defaultVisible: true,
+  },
   activityHeart,
   bodyComposition,
   goalProgress,

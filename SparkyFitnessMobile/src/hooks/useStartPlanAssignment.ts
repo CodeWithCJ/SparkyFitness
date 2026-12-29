@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import {
   isCardioModality,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   type PresetSessionExerciseRequest,
 } from '@workspace/shared';
@@ -94,6 +95,7 @@ export function useStartPlanAssignment(
                           : (set.rest_time ?? null),
                         notes: set.notes ?? null,
                         rpe: null,
+                        planned: plannedTargetsFromTemplate(set, modality),
                         completed_at: null,
                       })),
               });
@@ -126,6 +128,7 @@ export function useStartPlanAssignment(
                       : (set.rest_time ?? null),
                     notes: set.notes ?? null,
                     rpe: null,
+                    planned: plannedTargetsFromTemplate(set, modality),
                     completed_at: null,
                   })),
           });

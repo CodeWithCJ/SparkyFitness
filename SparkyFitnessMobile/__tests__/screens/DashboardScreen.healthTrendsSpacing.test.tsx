@@ -389,8 +389,8 @@ describe('DashboardScreen cards', () => {
     expect(screen.getByRole('button', { name: 'Edit page' })).toBeOnTheScreen();
   });
 
-  it('shares the logging streak even on a page with no cards', () => {
-    setCards();
+  it('opens the share screen from the logging streak card', () => {
+    setCards('shareLoggingStreak');
     renderDashboard();
 
     fireEvent.press(
@@ -399,6 +399,15 @@ describe('DashboardScreen cards', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('ShareCard', {
       request: { kind: 'streak' },
     });
+  });
+
+  it('hides the logging streak action when the page has no share card', () => {
+    setCards();
+    renderDashboard();
+
+    expect(
+      screen.queryByRole('button', { name: 'Share logging streak' })
+    ).toBeNull();
   });
 
   it.each([
@@ -659,7 +668,7 @@ describe('DashboardScreen cards', () => {
     ).toBe(true);
   });
 
-  it('offers editing from a legacy all-hidden Dashboard', () => {
+  it('offers editing from an empty Dashboard page', () => {
     setCards();
     renderDashboard();
     expect(screen.queryAllByRole('tab')).toHaveLength(0);

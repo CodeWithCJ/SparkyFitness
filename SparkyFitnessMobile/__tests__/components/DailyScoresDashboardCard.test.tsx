@@ -61,6 +61,7 @@ const legacyMorning = {
   rows: undefined,
   isLoading: false,
   isError: false,
+  dataUpdatedAt: 0,
   isUnsupported: true,
 };
 
@@ -250,6 +251,7 @@ describe('DailyScoresView', () => {
         onPressDetails={jest.fn()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -294,6 +296,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -445,6 +448,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -469,6 +473,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -531,6 +536,7 @@ describe('DailyScoresView', () => {
           })}
           morning={{
             ...legacyMorning,
+            dataUpdatedAt: 0,
             isUnsupported: false,
             rows: [
               {
@@ -581,6 +587,7 @@ describe('DailyScoresView', () => {
           )}
           morning={{
             ...legacyMorning,
+            dataUpdatedAt: 0,
             isUnsupported: false,
             rows: [
               {
@@ -625,6 +632,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -655,6 +663,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           rows: [
             {
@@ -806,6 +815,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           isError: true,
           rows: [
@@ -846,6 +856,7 @@ describe('DailyScoresView', () => {
         scores={scores()}
         morning={{
           ...legacyMorning,
+          dataUpdatedAt: 0,
           isUnsupported: false,
           isError: true,
           rows: [
@@ -929,6 +940,7 @@ describe('DailyScoresDashboardCard', () => {
     jest.mocked(useMorningRecovery).mockReturnValue({
       ...legacyMorning,
       isFuture: true,
+      dataUpdatedAt: 0,
       isUnsupported: false,
       rows: [
         {

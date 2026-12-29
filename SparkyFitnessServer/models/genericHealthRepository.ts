@@ -261,9 +261,9 @@ export async function upsertHealthMetricSamplesWithClient(
 // 2. Vitals Entries
 
 /**
- * A device glitch (systolic 310, diastolic 4) would hit the table's range
- * check and abort the rest of a provider's batch, so the impossible value is
- * dropped with a warning and the rest of the row is kept.
+ * A device glitch (systolic 310, diastolic 4, pulse 0) would hit the table's
+ * range checks and abort the rest of a provider's batch, so the impossible
+ * value is dropped with a warning and the rest of the row is kept.
  */
 function withoutImpossibleBloodPressure(
   entry: VitalsEntriesInitializer
@@ -274,15 +274,28 @@ function withoutImpossibleBloodPressure(
     typeof systolic === 'number' && (systolic < 30 || systolic > 300);
   const diastolicBad =
     typeof diastolic === 'number' && (diastolic < 10 || diastolic > 200);
-  if (!systolicBad && !diastolicBad) return entry;
-  log(
-    'warn',
-    `vitals: dropped an impossible blood pressure value (${systolic}/${diastolic}) from ${entry.source_provider}.`
-  );
+  const pulse = entry.pulse_bpm;
+  const pulseBad =
+    typeof pulse === 'number' &&
+    !(Math.round(pulse) >= 25 && Math.round(pulse) <= 250);
+  if (!systolicBad && !diastolicBad && !pulseBad) return entry;
+  if (systolicBad || diastolicBad) {
+    log(
+      'warn',
+      `vitals: dropped an impossible blood pressure value (${systolic}/${diastolic}) from ${entry.source_provider}.`
+    );
+  }
+  if (pulseBad) {
+    log(
+      'warn',
+      `vitals: dropped an impossible pulse (${pulse}) from ${entry.source_provider}.`
+    );
+  }
   return {
     ...entry,
     systolic_mmhg: systolicBad ? null : systolic,
     diastolic_mmhg: diastolicBad ? null : diastolic,
+    pulse_bpm: pulseBad ? null : pulse,
   };
 }
 

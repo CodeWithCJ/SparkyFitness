@@ -34,6 +34,7 @@ import OralCareCard from '../components/oralCare/OralCareCard';
 import RoutinesCard from '../components/RoutinesCard';
 import { useRoutinesForDay } from '../hooks/useRoutines';
 import ChallengesCard from '../components/challenges/ChallengesCard';
+import ShareRow from '../components/share/ShareRow';
 import ProgressPhotosCard from '../components/ProgressPhotosCard';
 import TrainingLoadDashboardCard from '../components/TrainingLoadDashboardCard';
 import SegmentedControl, { type Segment } from '../components/SegmentedControl';
@@ -422,6 +423,15 @@ export function useDashboardCards({
       );
     }
     switch (card.cardKey) {
+      case 'shareLoggingStreak':
+        return (
+          <ShareRow
+            request={{ kind: 'streak' }}
+            label={t('share.shareStreak', {
+              defaultValue: 'Share logging streak',
+            })}
+          />
+        );
       case 'bodyBatteryStress':
         return bodyBatteryDay ? (
           <BodyBatteryStressView

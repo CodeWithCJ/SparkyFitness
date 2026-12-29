@@ -50,6 +50,7 @@ function buildSummary(overrides: Partial<DailySummary> = {}): DailySummary {
     },
     customNutrientTotals: {},
     customNutrientGoals: {},
+    goals: {} as DailySummary['goals'],
     ...overrides,
   };
 }
@@ -458,5 +459,50 @@ describe('DiaryCalorieMacroSummary', () => {
       customNutrients: [],
     });
     expect(queryByText('Omega-3')).toBeNull();
+  });
+
+  it('shows the day amount and goal of a pinned built-in nutrient (#4581)', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: true,
+    });
+    const { getByText, queryByText } = renderWidget({
+      customNutrientKeys: ['caffeine_mg', 'alcohol_g', 'Creatine'],
+      customNutrients: [
+        { id: '1', name: 'Creatine', unit: 'g' },
+      ] as UserCustomNutrient[],
+      summary: buildSummary({
+        foodEntries: [
+          { quantity: 2, serving_size: 1, caffeine_mg: 75 },
+          { quantity: 500, serving_size: 250, alcohol_g: 16 },
+        ] as DailySummary['foodEntries'],
+        goals: { caffeine_mg: 400 } as DailySummary['goals'],
+        customNutrientTotals: { Creatine: 5 },
+      }),
+    });
+    expect(getByText('150mg / 400mg')).toBeTruthy();
+    expect(getByText('32g')).toBeTruthy();
+    expect(getByText('5g')).toBeTruthy();
+    expect(queryByText('0mg')).toBeNull();
+  });
+
+  it('counts supplement doses in pinned nutrients and the full breakdown alike', () => {
+    useAppPreferencesStore.setState({
+      diarySummaryVisible: true,
+      diarySummaryExpanded: true,
+    });
+    const { getAllByText, getByText } = renderWidget({
+      customNutrientKeys: ['caffeine_mg'],
+      summary: buildSummary({
+        foodEntries: [
+          { quantity: 1, serving_size: 1, caffeine_mg: 80 },
+        ] as DailySummary['foodEntries'],
+        supplementTotals: {
+          caffeine_mg: 100,
+        } as DailySummary['supplementTotals'],
+      }),
+    });
+    fireEvent.press(getByText('Show full nutrient breakdown'));
+    expect(getAllByText('180mg')).toHaveLength(2);
   });
 });

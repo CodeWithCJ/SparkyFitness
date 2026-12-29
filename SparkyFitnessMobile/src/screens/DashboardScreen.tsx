@@ -1,5 +1,4 @@
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import ShareRow from '../components/share/ShareRow';
 import type { CompositeScreenProps } from '@react-navigation/native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -704,12 +703,6 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           renderCard={(card) =>
             hasCard(card.cardKey) ? renderCard(card) : null
           }
-        />
-        <ShareRow
-          request={{ kind: 'streak' }}
-          label={t('share.shareStreak', {
-            defaultValue: 'Share logging streak',
-          })}
         />
       </ScrollView>
     );

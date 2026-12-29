@@ -122,3 +122,46 @@ describe('CardioLog', () => {
     expect(duration).toHaveValue('7:30');
   });
 });
+
+describe('CardioLog in a template (#4344)', () => {
+  const renderTemplate = (distanceUnit: 'km' | 'miles') => {
+    const onTargetPaceChange = jest.fn();
+    const onTargetRpeChange = jest.fn();
+    render(
+      <CardioLog
+        simplified
+        durationMinutes=""
+        distance=""
+        caloriesBurned=""
+        avgHeartRate=""
+        rpe=""
+        distanceUnit={distanceUnit}
+        onDurationChange={() => {}}
+        onDistanceChange={() => {}}
+        onCaloriesChange={() => {}}
+        onAvgHeartRateChange={() => {}}
+        onRpeChange={() => {}}
+        onTargetPaceChange={onTargetPaceChange}
+        onTargetRpeChange={onTargetRpeChange}
+      />
+    );
+    return { onTargetPaceChange, onTargetRpeChange };
+  };
+
+  it('stores a pace per mile in seconds per km', () => {
+    const { onTargetPaceChange } = renderTemplate('miles');
+    const pace = inputFor(/Target pace/);
+    fireEvent.change(pace, { target: { value: '8:00' } });
+    fireEvent.blur(pace);
+    expect(onTargetPaceChange.mock.lastCall[0]).toBeCloseTo(298.26, 1);
+  });
+
+  it('takes an RPE from 1 to 10 only', () => {
+    const { onTargetRpeChange } = renderTemplate('km');
+    const rpe = inputFor(/Target RPE/);
+    fireEvent.change(rpe, { target: { value: '8' } });
+    expect(onTargetRpeChange).toHaveBeenLastCalledWith(8);
+    fireEvent.change(rpe, { target: { value: '80' } });
+    expect(onTargetRpeChange).toHaveBeenCalledTimes(1);
+  });
+});

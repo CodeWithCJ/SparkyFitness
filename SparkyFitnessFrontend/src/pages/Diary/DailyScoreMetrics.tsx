@@ -17,7 +17,7 @@ export function DailyScoreMetricList({
         'grid',
         compact
           ? 'grid-cols-3 gap-x-1 gap-y-2'
-          : 'grid-cols-1 gap-2 @min-[29rem]/vitals:grid-cols-2',
+          : 'grid-cols-2 gap-x-4 gap-y-1 @min-[31rem]/vitals:grid-cols-3',
         className
       )}
     >
@@ -51,10 +51,8 @@ export function DailyScoreMetric({
   return (
     <div
       className={cn(
-        'min-w-0 gap-1',
-        compact
-          ? 'row-span-2 grid grid-rows-subgrid px-1 text-center'
-          : 'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-b border-border/70 py-2'
+        'row-span-2 grid min-w-0 grid-rows-subgrid gap-1',
+        compact ? 'px-1 text-center' : 'border-b border-border/70 py-2'
       )}
     >
       <dt
@@ -87,11 +85,8 @@ export function DailyScoreMetric({
         <p
           className={cn(
             'wrap-anywhere tabular-nums',
-            missing
-              ? 'text-xs text-muted-foreground'
-              : compact
-                ? 'text-xs font-semibold'
-                : 'text-base font-semibold'
+            compact ? 'text-xs' : 'text-base',
+            missing ? 'text-muted-foreground' : 'font-semibold'
           )}
         >
           {compact && shortValue ? (

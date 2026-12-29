@@ -396,6 +396,7 @@ export function renderDashboardCardExample(
       return (
         <DailyScoresView
           morning={{
+            dataUpdatedAt: 0,
             isFuture: false,
             isLoading: false,
             isError: false,

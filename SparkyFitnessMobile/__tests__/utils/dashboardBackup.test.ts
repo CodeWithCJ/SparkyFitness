@@ -298,7 +298,7 @@ describe('Dashboard layout backups', () => {
 });
 
 describe('Dashboard score card backup versions', () => {
-  it('exports v1 with the original Daily Scores and compatible opt-in cards', async () => {
+  it('round-trips the logging streak action and other compatible cards in v1', async () => {
     const layout = defaultDashboardLayout();
     const legacy = newDashboardCard('dailyScores', 2);
     const goal = {
@@ -306,7 +306,8 @@ describe('Dashboard score card backup versions', () => {
       settings: { showTitle: false, metric: 'protein' },
     };
     const battery = newDashboardCard('bodyBatteryStress', 3);
-    layout.pages[0]!.cards = [legacy, battery, goal];
+    const streak = newDashboardCard('shareLoggingStreak', 6);
+    layout.pages[0]!.cards = [legacy, battery, goal, streak];
 
     const { json } = await serializeDashboardBackup(
       layout,
@@ -318,6 +319,7 @@ describe('Dashboard score card backup versions', () => {
       { ...legacy, id: 'home-0' },
       { ...battery, id: 'home-1' },
       { ...goal, id: 'home-2' },
+      { ...streak, id: 'home-3' },
     ]);
   });
 

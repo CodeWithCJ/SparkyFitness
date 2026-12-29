@@ -315,7 +315,7 @@ export function defaultDashboardLayout(): DashboardLayout {
   };
 }
 
-// These are the defaults from the last release with global card switches.
+// The previous default Home order, including the share action below the cards.
 const legacyOrder = [
   'calorieRing',
   'dailyScores',
@@ -339,6 +339,7 @@ const legacyOrder = [
   'routines',
   'labResults',
   'challenges',
+  'shareLoggingStreak',
 ] as const;
 const legacyVisible = (key: (typeof legacyOrder)[number]) =>
   key !== 'oralCare' && key !== 'routines';
@@ -362,6 +363,7 @@ export function migrateDashboardLayout(
     ...legacyOrder.filter((key) => !order.includes(key)),
   ];
   const visible = (key: (typeof legacyOrder)[number]) => {
+    if (key === 'shareLoggingStreak') return true;
     const value =
       state[key === 'askSparky' ? 'askSparkyVisible' : key + 'CardVisible'];
     return typeof value === 'boolean' ? value : legacyVisible(key);

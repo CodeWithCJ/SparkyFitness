@@ -182,3 +182,90 @@ test('saving an edited plan keeps the preset and adds the exercise with its set'
     '979bd8db-4607-4fac-8deb-39e6de45cbfe'
   );
 });
+
+test('a cardio exercise has duration, distance, pace and RPE per set (#4344)', async () => {
+  const cardioPlan = {
+    ...template,
+    assignments: [
+      {
+        id: 2,
+        template_id: 1,
+        day_of_week: 1,
+        session_index: null,
+        sort_order: 0,
+        workout_preset_id: null,
+        exercise_id: 'run-1',
+        exercise_name: 'Run',
+        modality: 'duration_distance',
+        distance_unit: 'miles',
+        sets: [
+          {
+            id: 11,
+            set_number: 1,
+            set_type: null,
+            reps: null,
+            weight: null,
+            duration: 600,
+            distance: null,
+            target_pace: null,
+            target_rpe: 6,
+            rest_time: 0,
+            notes: null,
+          },
+        ],
+      },
+    ],
+  } as unknown as WorkoutPlanTemplate;
+  const { getByLabelText, getAllByLabelText, queryByPlaceholderText } = render(
+    <QueryClientProvider client={queryClient}>
+      <SafeAreaProvider initialMetrics={{ insets, frame }}>
+        <WorkoutPlanFormScreen
+          navigation={mockNavigation}
+          route={{
+            key: 'form-key',
+            name: 'WorkoutPlanForm' as const,
+            params: { template: cardioPlan },
+          }}
+        />
+      </SafeAreaProvider>
+    </QueryClientProvider>
+  );
+  expect(queryByPlaceholderText('Reps')).toBeNull();
+
+  // The exercise's own unit wins over the account's km.
+  fireEvent.changeText(
+    getByLabelText('Duration in minutes and seconds for Run'),
+    '1200'
+  );
+  fireEvent.changeText(getByLabelText('Distance in mi for Run'), '1.5');
+  fireEvent.changeText(
+    getByLabelText('Target pace in minutes and seconds per mi for Run'),
+    '800'
+  );
+  fireEvent.changeText(getByLabelText('Target RPE from 1 to 10 for Run'), '8');
+
+  // A second set gets fields of its own.
+  fireEvent.press(getByLabelText('Add set'));
+  fireEvent.changeText(
+    getByLabelText('Target RPE from 1 to 10 for Run, Set 2'),
+    '9'
+  );
+  expect(getAllByLabelText(/^Remove set/)).toHaveLength(2);
+
+  (
+    mockHeaderOptions as { right?: { onPress?: () => void } }
+  ).right?.onPress?.();
+  await waitFor(() => expect(updateWorkoutPlanAsync).toHaveBeenCalled());
+
+  const [assignment] = updateWorkoutPlanAsync.mock.calls[0][0].assignments;
+  expect(assignment.sets).toHaveLength(2);
+  expect(assignment.sets[0]).toMatchObject({
+    duration: 720,
+    distance: 2.414,
+    target_rpe: 8,
+  });
+  expect(assignment.sets[0].target_pace).toBeCloseTo(298.26, 1);
+  expect(assignment.sets[1]).toMatchObject({ target_rpe: 9 });
+  // Only there to choose the fields, never part of the plan.
+  expect(assignment).not.toHaveProperty('modality');
+});
