@@ -906,11 +906,10 @@ async function upsertCustomMeasurementLogic(
       );
     }
   }
-  // Upsert the custom measurement entry. Only enforce unit conversion when the
-  // category has a single defined unit (leaving legacy mixed 'health' categories
-  // untouched).
-  const expectedUnit =
-    typeof value === 'number' ? CATEGORY_UNITS.get(categoryName) : undefined;
+  // Upsert the custom measurement entry. Pass the metric's unit for numeric
+  // readings so physical-unit categories convert or reject mismatches, while
+  // legacy 'health' categories continue storing values unchanged.
+  const expectedUnit = typeof value === 'number' ? unit : undefined;
   const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,

@@ -32,7 +32,14 @@ describe('Withings custom category unit changes', () => {
       if (sql.startsWith('SELECT id, name, display_name'))
         return { rows: [category] };
       if (sql.startsWith('SELECT measurement_type'))
-        return { rows: [{ measurement_type: category.measurement_type }] };
+        return {
+          rows: [
+            {
+              measurement_type: category.measurement_type,
+              data_type: 'numeric',
+            },
+          ],
+        };
       if (sql.startsWith('SELECT id, value FROM custom_measurements'))
         return { rows: rows.map(({ id, value }) => ({ id, value })) };
       if (sql.startsWith('UPDATE custom_measurements cm')) {
@@ -130,5 +137,21 @@ describe('Withings custom category unit changes', () => {
     expect(convertCustomMeasurement(32, '\u00b0F', '\u00b0C')).toBe(0);
     expect(convertCustomMeasurement(100, 'C', 'F')).toBe(212);
     expect(convertCustomMeasurement(1, 'kg', 'ms')).toBeNull();
+  });
+  it('preserves imports into legacy health categories without skipping', async () => {
+    category.measurement_type = 'health';
+    await importMass(60, 1750000000);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].value).toBe('60');
+  });
+  it('rejects unit edit when a numeric category contains an unparseable value', async () => {
+    rows = [{ id: 'bad-1', value: '1,234', date: '2025-06-15' }];
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        measurement_type: 'lb',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(category.measurement_type).toBe('kg');
+    expect(rows[0].value).toBe('1,234');
   });
 });

@@ -1205,22 +1205,32 @@ async function updateCustomCategory(
   const update = async (client: DatabaseClient) => {
     if (hasUnitChange) {
       const category = await client.query(
-        'SELECT measurement_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        'SELECT measurement_type, data_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
         [id, userId]
       );
       if (!category.rows.length) return undefined;
       const oldUnit = String(category.rows[0].measurement_type ?? '');
+      const dataType = String(category.rows[0].data_type ?? 'numeric');
       const newUnit = updateData.measurement_type!;
       if (oldUnit.trim().toLowerCase() !== newUnit.trim().toLowerCase()) {
+        // Lock existing measurement rows so a concurrent writer cannot commit
+        // between reading old values and writing converted ones.
         const entries = await client.query(
-          'SELECT id, value FROM custom_measurements WHERE user_id = $1 AND category_id = $2',
+          'SELECT id, value FROM custom_measurements WHERE user_id = $1 AND category_id = $2 ORDER BY id FOR UPDATE',
           [userId, id]
         );
-        const numeric = entries.rows.filter((row) =>
-          /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(
-            String(row.value).trim()
-          )
+        const nonEmpty = entries.rows.filter(
+          (row) => String(row.value ?? '').trim() !== ''
         );
+        const numericRe = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+        const numeric = nonEmpty.filter((row) =>
+          numericRe.test(String(row.value).trim())
+        );
+        if (dataType === 'numeric' && numeric.length !== nonEmpty.length) {
+          throw new ValidationError(
+            'Cannot change measurement unit because one or more readings are not valid numbers.'
+          );
+        }
         if (
           numeric.length > 0 &&
           convertCustomMeasurement(0, oldUnit, newUnit) === null
@@ -1781,18 +1791,21 @@ async function upsertCustomMeasurement(
         'SELECT measurement_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
         [categoryId, userId]
       );
-      const converted = category.rows.length
-        ? convertCustomMeasurement(
-            value,
-            incomingUnit,
-            String(category.rows[0].measurement_type ?? '')
-          )
-        : null;
-      if (converted === null || !Number.isFinite(converted)) {
-        await client.query('COMMIT');
-        return null;
+      const storedUnit = category.rows.length
+        ? String(category.rows[0].measurement_type ?? '')
+        : '';
+      // Legacy mixed-unit categories store 'health' as a placeholder marker;
+      // preserve existing imports into them unchanged instead of rejecting.
+      if (storedUnit.trim().toLowerCase() !== 'health') {
+        const converted = category.rows.length
+          ? convertCustomMeasurement(value, incomingUnit, storedUnit)
+          : null;
+        if (converted === null || !Number.isFinite(converted)) {
+          await client.query('COMMIT');
+          return null;
+        }
+        value = converted;
       }
-      value = converted;
     }
     const row = await upsertCustomMeasurementWithClient(
       client,
