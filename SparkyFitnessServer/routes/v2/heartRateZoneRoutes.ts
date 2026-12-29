@@ -1,5 +1,8 @@
 import express from 'express';
-import { updateHeartRateZonesBodySchema } from '@workspace/shared';
+import {
+  GARMIN_PROVIDER_TYPES,
+  updateHeartRateZonesBodySchema,
+} from '@workspace/shared';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import heartRateZoneService from '../../services/heartRateZoneService.js';
@@ -75,9 +78,9 @@ router.get('/', async (req, res, next) => {
 router.get('/garmin', async (req, res, next) => {
   try {
     const provider =
-      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
         req.userId,
-        'garmin'
+        GARMIN_PROVIDER_TYPES
       );
     if (!provider || provider.user_id !== req.userId) {
       return res

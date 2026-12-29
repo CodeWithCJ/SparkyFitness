@@ -1,11 +1,15 @@
 import { getClient } from '../db/poolManager.js';
 import { encrypt, decrypt, ENCRYPTION_KEY } from '../security/encryption.js';
-import { GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPES,
+} from '@workspace/shared';
 
 /**
- * The person's Garmin connection, whichever way it was made. Both kinds are
- * the one row named 'garmin' (unique per user), so connecting one way
- * replaces the other.
+ * The person's Garmin connection, whichever way it was made. Both kinds share
+ * one Garmin provider row per user (regardless of its display name), so
+ * connecting one way replaces the other.
  */
 export interface GarminConnection {
   providerType: string;
@@ -84,8 +88,10 @@ export async function getGarminConnection(
     const result = await client.query(
       `SELECT ${CONNECTION_COLUMNS}
        FROM external_data_providers
-       WHERE user_id = $1 AND provider_name = 'garmin' AND is_active = TRUE`,
-      [userId]
+       WHERE user_id = $1 AND provider_type = ANY($2::text[]) AND is_active = TRUE
+       ORDER BY updated_at DESC NULLS LAST, created_at DESC
+       LIMIT 1`,
+      [userId, [...GARMIN_PROVIDER_TYPES]]
     );
     const rows = result.rows as ConnectionRow[];
     return rows[0] ? toConnection(rows[0]) : null;
@@ -121,15 +127,17 @@ export async function refreshPersonalApiToken(
     await client.query('BEGIN');
     try {
       const result = await client.query(
-        `SELECT ${CONNECTION_COLUMNS}
+        `SELECT id, ${CONNECTION_COLUMNS}
          FROM external_data_providers
-         WHERE user_id = $1 AND provider_name = 'garmin'
-           AND provider_type = $2 AND is_active = TRUE
+         WHERE user_id = $1 AND provider_type = $2 AND is_active = TRUE
+         ORDER BY updated_at DESC NULLS LAST, created_at DESC
+         LIMIT 1
          FOR UPDATE`,
         [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
       );
-      const rows = result.rows as ConnectionRow[];
+      const rows = result.rows as Array<ConnectionRow & { id: string }>;
       if (!rows[0]) return null;
+      const rowId = rows[0].id;
       const connection = await toConnection(rows[0]);
       let token: PersonalApiToken | null;
       try {
@@ -142,8 +150,8 @@ export async function refreshPersonalApiToken(
             `UPDATE external_data_providers
              SET encrypted_access_token = NULL, access_token_iv = NULL,
                  access_token_tag = NULL, token_expires_at = NULL, updated_at = NOW()
-             WHERE user_id = $1 AND provider_name = 'garmin' AND provider_type = $2`,
-            [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
+             WHERE user_id = $1 AND id = $2 AND provider_type = $3`,
+            [userId, rowId, GARMIN_PERSONAL_PROVIDER_TYPE]
           );
         }
         throw error;
@@ -161,13 +169,14 @@ export async function refreshPersonalApiToken(
         `UPDATE external_data_providers
          SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
              token_expires_at = $4, updated_at = NOW()
-         WHERE user_id = $5 AND provider_name = 'garmin' AND provider_type = $6`,
+         WHERE user_id = $5 AND id = $6 AND provider_type = $7`,
         [
           encrypted.encryptedText,
           encrypted.iv,
           encrypted.tag,
           token.expiresAt,
           userId,
+          rowId,
           GARMIN_PERSONAL_PROVIDER_TYPE,
         ]
       );
@@ -213,30 +222,65 @@ export async function saveGarminPersonalApiConnection(
       userId,
     ]);
     const { rows } = await client.query(
-      `INSERT INTO external_data_providers (
-         provider_name, provider_type, user_id, is_active, base_url, is_public,
-         encrypted_app_key, app_key_iv, app_key_tag,
-         encrypted_access_token, access_token_iv, access_token_tag,
-         token_expires_at, external_user_id, sync_frequency, created_at, updated_at
-       ) VALUES ('garmin', $1, $2, TRUE, 'https://connect.garmin.com', FALSE,
-         $3, $4, $5, $6, $7, $8, $9, $10, 'manual', NOW(), NOW())
-       ON CONFLICT (user_id, provider_name) DO UPDATE SET
-         provider_type = EXCLUDED.provider_type,
-         is_active = TRUE,
-         encrypted_app_key = EXCLUDED.encrypted_app_key,
-         app_key_iv = EXCLUDED.app_key_iv,
-         app_key_tag = EXCLUDED.app_key_tag,
-         encrypted_access_token = EXCLUDED.encrypted_access_token,
-         access_token_iv = EXCLUDED.access_token_iv,
-         access_token_tag = EXCLUDED.access_token_tag,
-         token_expires_at = EXCLUDED.token_expires_at,
-         encrypted_garth_dump = NULL,
-         garth_dump_iv = NULL,
-         garth_dump_tag = NULL,
-         updated_at = NOW()
-       RETURNING id, provider_name, provider_type, user_id, is_active,
-                 base_url, is_public, sync_frequency, sort_order,
-                 token_expires_at, external_user_id, created_at, updated_at`,
+      `WITH existing AS (
+         SELECT id
+         FROM external_data_providers
+         WHERE user_id = $2 AND provider_type IN ('garmin', 'garmin_personal')
+         ORDER BY is_active DESC, updated_at DESC NULLS LAST, created_at DESC
+         LIMIT 1
+         FOR UPDATE
+       ),
+       updated AS (
+         UPDATE external_data_providers
+         SET provider_type = $1,
+             is_active = TRUE,
+             encrypted_app_key = $3,
+             app_key_iv = $4,
+             app_key_tag = $5,
+             encrypted_access_token = $6,
+             access_token_iv = $7,
+             access_token_tag = $8,
+             token_expires_at = $9,
+             encrypted_garth_dump = NULL,
+             garth_dump_iv = NULL,
+             garth_dump_tag = NULL,
+             updated_at = NOW()
+         WHERE id IN (SELECT id FROM existing)
+         RETURNING id, provider_name, provider_type, user_id, is_active,
+                   base_url, is_public, sync_frequency, sort_order,
+                   token_expires_at, external_user_id, created_at, updated_at
+       ),
+       inserted AS (
+         INSERT INTO external_data_providers (
+           provider_name, provider_type, user_id, is_active, base_url, is_public,
+           encrypted_app_key, app_key_iv, app_key_tag,
+           encrypted_access_token, access_token_iv, access_token_tag,
+           token_expires_at, external_user_id, sync_frequency, created_at, updated_at
+         )
+         SELECT 'garmin', $1, $2, TRUE, 'https://connect.garmin.com', FALSE,
+                $3, $4, $5, $6, $7, $8, $9, $10, 'manual', NOW(), NOW()
+         WHERE NOT EXISTS (SELECT 1 FROM updated)
+         ON CONFLICT (user_id, provider_name) DO UPDATE SET
+           provider_type = EXCLUDED.provider_type,
+           is_active = TRUE,
+           encrypted_app_key = EXCLUDED.encrypted_app_key,
+           app_key_iv = EXCLUDED.app_key_iv,
+           app_key_tag = EXCLUDED.app_key_tag,
+           encrypted_access_token = EXCLUDED.encrypted_access_token,
+           access_token_iv = EXCLUDED.access_token_iv,
+           access_token_tag = EXCLUDED.access_token_tag,
+           token_expires_at = EXCLUDED.token_expires_at,
+           encrypted_garth_dump = NULL,
+           garth_dump_iv = NULL,
+           garth_dump_tag = NULL,
+           updated_at = NOW()
+         RETURNING id, provider_name, provider_type, user_id, is_active,
+                   base_url, is_public, sync_frequency, sort_order,
+                   token_expires_at, external_user_id, created_at, updated_at
+       )
+       SELECT * FROM updated
+       UNION ALL
+       SELECT * FROM inserted`,
       [
         GARMIN_PERSONAL_PROVIDER_TYPE,
         userId,
@@ -273,9 +317,8 @@ export async function clearGarminPersonalApiCredentials(userId: string) {
        SET encrypted_app_key = NULL, app_key_iv = NULL, app_key_tag = NULL,
            encrypted_access_token = NULL, access_token_iv = NULL,
            access_token_tag = NULL
-       WHERE user_id = $1 AND provider_name = 'garmin'
-         AND provider_type <> $2`,
-      [userId, GARMIN_PERSONAL_PROVIDER_TYPE]
+       WHERE user_id = $1 AND provider_type = $2`,
+      [userId, GARMIN_PROVIDER_TYPE]
     );
   } finally {
     client.release();

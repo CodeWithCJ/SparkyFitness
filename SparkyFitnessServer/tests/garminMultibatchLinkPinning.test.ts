@@ -27,7 +27,7 @@ vi.mock('../security/encryption.js', () => ({
 }));
 vi.mock('../models/externalProviderRepository.js', () => ({
   default: {
-    getExternalDataProviderByUserIdAndProviderName: vi.fn(),
+    getExternalDataProviderByUserIdAndProviderTypes: vi.fn(),
     getExternalDataProvidersByUserId: vi.fn(),
     pinOwnGarminProviderSnapshot: vi.fn(),
     replaceGarminTokensIfUnchanged: vi.fn(),
@@ -151,7 +151,7 @@ describe('multi-batch Garmin workout push link pinning', () => {
       async () => [...extraRows, ...(activeRow ? [activeRow] : [])] as never
     );
     vi.mocked(
-      externalProviderRepository.getExternalDataProviderByUserIdAndProviderName
+      externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes
     ).mockImplementation(async () => activeRow as never);
     vi.mocked(getGarminConnection).mockImplementation(async () =>
       activeRow?.garth_dump

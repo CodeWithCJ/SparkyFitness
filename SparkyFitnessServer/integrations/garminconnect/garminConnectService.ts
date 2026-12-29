@@ -22,7 +22,12 @@ import {
   sealGarminMfaState,
   type GarminMfaState,
 } from './garminMfaState.js';
-import { addDays, GARMIN_PERSONAL_PROVIDER_TYPE } from '@workspace/shared';
+import {
+  addDays,
+  GARMIN_PERSONAL_PROVIDER_TYPE,
+  GARMIN_PROVIDER_TYPES,
+  isGarminProviderType,
+} from '@workspace/shared';
 import { expandPersonalApiActivities } from './garminPersonalActivityFiles.js';
 import {
   clearGarminPersonalApiCredentials,
@@ -301,13 +306,13 @@ async function handleGarminTokens(
     // id so an in-place relink never collides with a previous link's pin.
     const tokens = await prepareGarminTokens(userId, tokensObj, randomUUID());
     const provider =
-      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+      await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
         userId,
-        'garmin'
+        GARMIN_PROVIDER_TYPES
       );
 
     const updateData = {
-      provider_name: 'garmin',
+      provider_name: provider?.provider_name || 'garmin',
       provider_type: 'garmin',
       user_id: userId,
       is_active: true,
@@ -540,9 +545,9 @@ function getGarminDateChunks(
  */
 async function getDecryptedGarminTokens(userId: string): Promise<string> {
   const provider =
-    await externalProviderRepository.getExternalDataProviderByUserIdAndProviderName(
+    await externalProviderRepository.getExternalDataProviderByUserIdAndProviderTypes(
       userId,
-      'garmin'
+      GARMIN_PROVIDER_TYPES
     );
   if (provider?.provider_type === GARMIN_PERSONAL_PROVIDER_TYPE) {
     throw Object.assign(
@@ -759,10 +764,14 @@ async function getOwnGarminProviderSnapshot(
     (p: {
       id?: string;
       provider_name: string;
+      provider_type?: string;
       user_id: string;
       external_user_id?: string | null;
       garth_dump?: string | null;
-    }) => p.provider_name === 'garmin' && String(p.user_id) === String(userId)
+    }) =>
+      (isGarminProviderType(p.provider_type) ||
+        (p.provider_type === undefined && p.provider_name === 'garmin')) &&
+      String(p.user_id) === String(userId)
   );
   if (!provider) {
     return null;
