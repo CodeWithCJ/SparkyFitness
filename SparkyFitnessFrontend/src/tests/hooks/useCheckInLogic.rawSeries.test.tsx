@@ -219,7 +219,7 @@ describe('useCheckInLogic with a raw data series', () => {
     const earlier = mockExistingCustom;
     mockExistingCustom = [
       { id: 'h1', category_id: 'cat-floss', value: 'true', notes: '' },
-      { id: 'h2', category_id: 'cat-floss', value: 'false', notes: '' },
+      { id: 'h2', category_id: 'cat-floss', value: 'true', notes: '' },
     ];
     mockDeleteCustom.mockClear();
     const { result } = renderCheckIn();
@@ -228,6 +228,11 @@ describe('useCheckInLogic with a raw data series', () => {
     await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
 
     expect(mockDeleteCustom.mock.calls).toEqual([['h2']]);
+    // The other entry holds the same answer: it shows again and a second
+    // Save leaves it alone.
+    expect(result.current.customValues['cat-floss']).toBe('true');
+    await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
+    expect(mockDeleteCustom).toHaveBeenCalledTimes(1);
     mockExistingCustom = earlier;
   });
 

@@ -377,11 +377,8 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
 
   const isCustomLoaded =
     existingCustom !== undefined && customCategories.length > 0;
-  const [customValues, setCustomValues, markValuesSent] = useFieldDrafts(
-    derivedCustomValues,
-    selectedDate,
-    isCustomLoaded
-  );
+  const [customValues, setCustomValues, markValuesSent, dropSentValue] =
+    useFieldDrafts(derivedCustomValues, selectedDate, isCustomLoaded);
   const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
     derivedCustomNotes,
     selectedDate,
@@ -803,9 +800,13 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             // the one the form shows, the last read, is removed.
             const shown =
               category.frequency === 'Daily' ? entries : entries.slice(-1);
-            return Promise.all(
+            await Promise.all(
               shown.map((entry) => deleteCustomMeasurement(entry.id))
             );
+            // The entry shown next may hold the same answer, which would
+            // leave the field cleared and delete it on the next Save.
+            dropSentValue(categoryId);
+            return;
           }
           if (!inputValue && !note) return;
 
