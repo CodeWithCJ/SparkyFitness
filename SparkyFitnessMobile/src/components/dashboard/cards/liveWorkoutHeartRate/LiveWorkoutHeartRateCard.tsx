@@ -162,6 +162,11 @@ export default function LiveWorkoutHeartRateCard({
                 day: 'numeric',
                 hour: 'numeric',
                 minute: '2-digit',
+                ...(preferences?.time_format === 'HH:mm'
+                  ? { hourCycle: 'h23' }
+                  : preferences?.time_format
+                    ? { hour12: true }
+                    : {}),
               }).format(new Date(latest.t)),
             })
           : showLatest

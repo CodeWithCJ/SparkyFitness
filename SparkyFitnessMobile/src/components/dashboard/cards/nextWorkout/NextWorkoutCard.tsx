@@ -67,14 +67,9 @@ export default function NextWorkoutCard({
   const past = date < today;
   const { data, isLoading, isError } = useTrainingCalendar(
     date,
-    past ? date : addDays(date, 28),
-    isConnected
+    past ? date : addDays(date, 28)
   );
-  const upcoming = useTrainingCalendar(
-    today,
-    addDays(today, 28),
-    past && isConnected
-  );
+  const upcoming = useTrainingCalendar(today, addDays(today, 28), past);
   const calendarToday = data?.today ?? upcoming.data?.today ?? today;
   const sport = (item: PlannedItem | CompletedItem) =>
     settings.sport === 'all' || item.sport === settings.sport;
@@ -175,20 +170,23 @@ export default function NextWorkoutCard({
     const status = slot ? slot.status : logged.plannedItemId ? 'done' : 'extra';
     const [, planId, , sessionIndex] =
       slot?.source === 'workoutPlan' ? slot.id.split(':') : [];
+    const slotSessionIndex = Number(sessionIndex);
     const plan = workoutPlans.find(
       (candidate) => String(candidate.id) === planId
     );
-    const candidates =
-      plan?.schedule_type === 'sequential'
-        ? (plan.next_assignments ??
-          (plan.next_assignment ? [plan.next_assignment] : []))
-        : plan?.assignments;
+    const sequential = plan?.schedule_type === 'sequential';
+    const candidates = sequential
+      ? (plan.next_assignments ??
+        (plan.next_assignment ? [plan.next_assignment] : []))
+      : plan?.assignments;
     const assignments =
       candidates?.filter(
         (assignment) =>
-          (plan?.schedule_type === 'sequential' ||
-            assignment.day_of_week === dayOfWeek(item.day)) &&
-          (assignment.session_index ?? 0) === Number(sessionIndex)
+          (sequential || assignment.day_of_week === dayOfWeek(item.day)) &&
+          // The calendar can encode an unindexed sequential session as 0 or 1.
+          (sequential && assignment.session_index == null
+            ? slotSessionIndex === 0 || slotSessionIndex === 1
+            : (assignment.session_index ?? 0) === slotSessionIndex)
       ) ?? [];
     const firstAssignment = assignments[0];
     const slotCompletion =

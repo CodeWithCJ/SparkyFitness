@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { TFunction } from 'i18next';
 import {
+  runProgramQueryKey,
   workoutPlansRootQueryKey,
   trainingCalendarRootQueryKey,
 } from '../../../../hooks/queryKeys';
@@ -42,7 +43,11 @@ export default defineDashboardCard({
   maxSize: { columnSpan: 4, rowSpan: 3 },
   heightMode: 'grid',
   offline: true,
-  refreshKeys: () => [trainingCalendarRootQueryKey, workoutPlansRootQueryKey],
+  refreshKeys: () => [
+    trainingCalendarRootQueryKey,
+    workoutPlansRootQueryKey,
+    runProgramQueryKey,
+  ],
 
   settings: {
     schema,

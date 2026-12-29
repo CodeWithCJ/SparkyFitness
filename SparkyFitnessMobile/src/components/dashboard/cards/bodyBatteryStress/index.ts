@@ -1,4 +1,7 @@
-import { bodyBatteryStressRootQueryKey } from '../../../../hooks/queryKeys';
+import {
+  bodyBatteryStressRootQueryKey,
+  dailySummaryQueryKey,
+} from '../../../../hooks/queryKeys';
 import { defineDashboardCard } from '../defineDashboardCard';
 
 export default defineDashboardCard({
@@ -18,5 +21,8 @@ export default defineDashboardCard({
   loadView: async () =>
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- Defer UI loading in Metro and Jest.
     require('../../../BodyBatteryStressCard') as typeof import('../../../BodyBatteryStressCard'),
-  refreshKeys: () => [bodyBatteryStressRootQueryKey],
+  refreshKeys: ({ date }) => [
+    bodyBatteryStressRootQueryKey,
+    dailySummaryQueryKey(date),
+  ],
 });
