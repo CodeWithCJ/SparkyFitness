@@ -146,6 +146,14 @@ export default function CardioEffortForm({
   const distanceLabel = setDistanceUnitLabel(distanceUnit);
 
   const setId = set != null ? String(set.id) : null;
+  // The typed distance text goes with the form: when it unmounts, such as on a
+  // change of weekday, the field shows the stored value again, so the screen
+  // must not keep a record of text nobody can see.
+  const reportDistanceText = useRef(onDistanceText);
+  useEffect(() => {
+    reportDistanceText.current = onDistanceText;
+  });
+  useEffect(() => () => reportDistanceText.current?.(''), []);
   const [durationDraft, setDurationDraft] = useState(() =>
     durationDisplayText(set?.duration)
   );

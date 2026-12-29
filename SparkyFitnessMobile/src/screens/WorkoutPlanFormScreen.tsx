@@ -268,10 +268,26 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
 
   const removeSet = useCallback(
     (key: string, setIndex: number) => {
-      clearRawSetInputs(key);
+      // Other text is dropped with the removal, but a distance that did not
+      // parse stays on screen, so it moves to its set's new place.
+      const prefix = key + ':';
+      setRawSetInputs((current) => {
+        const next: Record<string, string> = {};
+        for (const [inputKey, text] of Object.entries(current)) {
+          if (!inputKey.startsWith(prefix)) {
+            next[inputKey] = text;
+            continue;
+          }
+          const [index, field] = inputKey.slice(prefix.length).split(':');
+          const at = Number(index);
+          if (field !== 'distance' || at === setIndex) continue;
+          next[rawSetKey(key, at > setIndex ? at - 1 : at, 'distance')] = text;
+        }
+        return next;
+      });
       setDraft((current) => removeDraftSet(current, key, setIndex));
     },
-    [clearRawSetInputs]
+    []
   );
 
   const changeSetNumber = useCallback(
