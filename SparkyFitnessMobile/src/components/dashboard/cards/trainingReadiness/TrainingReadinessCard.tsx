@@ -165,7 +165,7 @@ function ReadinessView({
               <Caption>{today}</Caption>
               <Headline>
                 {number(readiness.score)}
-                <Text className="text-xs"> /100</Text>
+                <Text className="text-xs text-text-secondary"> /100</Text>
               </Headline>
             </View>
           </View>

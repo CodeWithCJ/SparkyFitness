@@ -165,11 +165,12 @@ export function Headline({
   color?: string;
   compact?: boolean;
 }) {
+  const textColor = useCSSVariable('--color-text-primary') as string;
   return (
     <Text
-      className="font-bold text-text-primary"
+      className="font-bold"
       style={{
-        color,
+        color: color ?? textColor,
         fontSize: compact ? 19 : 26,
         fontVariant: ['tabular-nums'],
       }}

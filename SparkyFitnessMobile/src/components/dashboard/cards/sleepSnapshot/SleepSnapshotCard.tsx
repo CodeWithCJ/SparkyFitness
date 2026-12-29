@@ -206,7 +206,7 @@ function SleepSnapshotView({
       >
         <Headline color={scoreColor} compact={durationFirst}>
           {number(score)}
-          <Text className="text-xs"> /100</Text>
+          <Text className="text-xs text-text-secondary"> /100</Text>
         </Headline>
         <Caption>{sleepScoreCaption(entry, t)}</Caption>
       </View>

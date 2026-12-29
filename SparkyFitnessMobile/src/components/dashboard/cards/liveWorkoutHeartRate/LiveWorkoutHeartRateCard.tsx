@@ -326,7 +326,7 @@ function HeartRateView({
               {bpm != null && (
                 <Headline color={color} compact={size.rowSpan === 1}>
                   {number(bpm)}{' '}
-                  <Text className="text-xs">
+                  <Text className="text-xs text-text-secondary">
                     {t('activeWorkout.exercise.heartRateUnit', {
                       defaultValue: 'bpm',
                     })}

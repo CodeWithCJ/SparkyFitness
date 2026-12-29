@@ -6,11 +6,15 @@ import {
   within,
 } from '@testing-library/react-native';
 import { ScrollView, Text, View } from 'react-native';
+import { useCSSVariable } from 'uniwind';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import DashboardCardHost from '../../src/components/dashboard/DashboardCardHost';
 import DashboardCardSettings from '../../src/components/dashboard/DashboardCardSettings';
 import DashboardCardPreview from '../../src/components/dashboard/DashboardCardPreview';
-import { AdditionCard } from '../../src/components/dashboard/cards/AdditionCard';
+import {
+  AdditionCard,
+  Headline,
+} from '../../src/components/dashboard/cards/AdditionCard';
 import { initializeI18n } from '../../src/localization/i18n';
 import {
   HOME_ICON,
@@ -73,6 +77,13 @@ it('fits overflowing addition card content and restores its size when the card g
 
   fireEvent(card, 'layout', layout(184));
   expect(content).toHaveStyle({ transform: [{ scale: 1 }] });
+});
+
+it('uses the themed text color for an untinted card headline', async () => {
+  jest.mocked(useCSSVariable).mockReturnValueOnce('#ebedf0');
+  await renderAsync(<Headline>82</Headline>);
+  expect(useCSSVariable).toHaveBeenCalledWith('--color-text-primary');
+  expect(screen.getByText('82')).toHaveStyle({ color: '#ebedf0' });
 });
 
 it('applies edits to the live card and preview independently of another copy', async () => {
