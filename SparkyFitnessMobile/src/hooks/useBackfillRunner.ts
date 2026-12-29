@@ -53,7 +53,7 @@ export interface BackfillRunner {
   status: BackfillRunnerStatus;
   progress: BackfillProgress | null;
   checkpoint: BackfillCheckpoint | null;
-  lastOutcome: BackfillOutcome | null;
+  lastOutcome: BackfillOutcome | 'clear-failed' | null;
   lastError?: string;
   /** The in-progress checkpoint's frozen metric set no longer matches current toggles. */
   frozenSelectionDiffers: boolean;
@@ -69,8 +69,8 @@ export interface BackfillRunner {
   start: () => void;
   /** Stops at the next window boundary; the in-flight window finishes and is kept. */
   cancel: () => void;
-  /** Clears the checkpoint and returns to idle; the next start() runs fresh with
-   *  the currently enabled metrics. */
+  /** Returns to idle only after clearing the checkpoint. A failed reset
+   *  leaves the saved progress available for another attempt. */
   startOver: () => void;
 }
 
@@ -78,7 +78,8 @@ export const useBackfillRunner = (): BackfillRunner => {
   const [status, setStatus] = useState<BackfillRunnerStatus>('loading');
   const [progress, setProgress] = useState<BackfillProgress | null>(null);
   const [checkpoint, setCheckpoint] = useState<BackfillCheckpoint | null>(null);
-  const [lastOutcome, setLastOutcome] = useState<BackfillOutcome | null>(null);
+  const [lastOutcome, setLastOutcome] =
+    useState<BackfillRunner['lastOutcome']>(null);
   const [lastError, setLastError] = useState<string | undefined>(undefined);
   const [enabled, setEnabled] = useState<Set<string> | null>(null);
   const [estimatedMsRemaining, setEstimatedMsRemaining] = useState<
@@ -234,8 +235,13 @@ export const useBackfillRunner = (): BackfillRunner => {
           setLastOutcome(verified ? 'server-changed' : 'no-server');
           return;
         }
-        await clearBackfillCheckpoint(scope);
+        const cleared = await clearBackfillCheckpoint(scope);
         if (generation.current !== token || !owner.current()) return;
+        if (!cleared) {
+          setLastOutcome('clear-failed');
+          setLastError(undefined);
+          return;
+        }
         setCheckpoint(null);
         setProgress(null);
         setLastOutcome(null);

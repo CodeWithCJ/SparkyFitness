@@ -4970,6 +4970,7 @@
       "uploadFailed": "Uploading to your server failed{{details}}. Check your connection and resume to retry.",
       "windowFailed": "Reading health data failed{{details}}. Resume to retry from where it stopped.",
       "verifyAccount": "Couldn’t verify the active account. Check your connection and account, then try again. Your progress is saved.",
+      "clearFailed": "Couldn’t clear your saved import progress. Tap Start Over to try again.",
       "noOverlap": "None of the metrics from this import are enabled. Turn one back on in Health Sync to resume, or choose Start Over to use your current selection.",
       "alreadyRunningResume": "Another sync is running right now. Wait a moment for it to finish, then resume."
     },
