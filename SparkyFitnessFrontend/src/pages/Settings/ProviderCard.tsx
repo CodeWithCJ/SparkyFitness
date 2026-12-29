@@ -38,10 +38,22 @@ import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDi
 import { BlsBulkImportDialog } from './BlsBulkImportDialog';
 import { FineliBulkImportDialog } from './FineliBulkImportDialog';
 import { MatvaretabellenBulkImportDialog } from './MatvaretabellenBulkImportDialog';
+import { CofidBulkImportDialog } from './CofidBulkImportDialog';
+import { FridaBulkImportDialog } from './FridaBulkImportDialog';
+import { AusnutBulkImportDialog } from './AusnutBulkImportDialog';
+import { CiqualBulkImportDialog } from './CiqualBulkImportDialog';
 import { FineliCredit } from './FineliCredit';
 import { MatvaretabellenCredit } from './MatvaretabellenCredit';
+import { CofidCredit } from './CofidCredit';
+import { FridaCredit } from './FridaCredit';
+import { AusnutCredit } from './AusnutCredit';
+import { CiqualCredit } from './CiqualCredit';
 import { useFineliStatusQuery } from '@/hooks/Foods/useFineli';
 import { useMatvaretabellenStatusQuery } from '@/hooks/Foods/useMatvaretabellen';
+import { useCofidStatusQuery } from '@/hooks/Foods/useCofid';
+import { useFridaStatusQuery } from '@/hooks/Foods/useFrida';
+import { useAusnutStatusQuery } from '@/hooks/Foods/useAusnut';
+import { useCiqualStatusQuery } from '@/hooks/Foods/useCiqual';
 import { Trans } from 'react-i18next';
 
 import {
@@ -186,6 +198,22 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Matvaretabellen website',
     url: 'https://www.matvaretabellen.no/en/',
   },
+  cofid: {
+    label: 'GOV.UK CoFID page',
+    url: 'https://www.gov.uk/government/publications/composition-of-foods-integrated-dataset-cofid',
+  },
+  frida: {
+    label: 'Frida website',
+    url: 'https://frida.fooddata.dk/',
+  },
+  ausnut: {
+    label: 'FSANZ AUSNUT page',
+    url: 'https://www.foodstandards.gov.au/science-data/food-nutrient-databases/ausnut/data-files',
+  },
+  ciqual: {
+    label: 'ANSES Ciqual website',
+    url: 'https://ciqual.anses.fr/',
+  },
 };
 
 export const ProviderCard = ({
@@ -222,6 +250,26 @@ export const ProviderCard = ({
   const { data: matvaretabellenStatus } = useMatvaretabellenStatusQuery({
     enabled: isMatvaretabellen && isAdminMode,
   });
+  const [isCofidDialogOpen, setIsCofidDialogOpen] = useState(false);
+  const isCofid = provider.provider_type === 'cofid';
+  const { data: cofidStatus } = useCofidStatusQuery({
+    enabled: isCofid && isAdminMode,
+  });
+  const [isFridaDialogOpen, setIsFridaDialogOpen] = useState(false);
+  const isFrida = provider.provider_type === 'frida';
+  const { data: fridaStatus } = useFridaStatusQuery({
+    enabled: isFrida && isAdminMode,
+  });
+  const [isAusnutDialogOpen, setIsAusnutDialogOpen] = useState(false);
+  const isAusnut = provider.provider_type === 'ausnut';
+  const { data: ausnutStatus } = useAusnutStatusQuery({
+    enabled: isAusnut && isAdminMode,
+  });
+  const [isCiqualDialogOpen, setIsCiqualDialogOpen] = useState(false);
+  const isCiqual = provider.provider_type === 'ciqual';
+  const { data: ciqualStatus } = useCiqualStatusQuery({
+    enabled: isCiqual && isAdminMode,
+  });
   // The mass-imported catalogs share their import button and progress.
   const catalog = isBls
     ? { status: blsStatus, openDialog: () => setIsBlsDialogOpen(true) }
@@ -232,7 +280,27 @@ export const ProviderCard = ({
             status: matvaretabellenStatus,
             openDialog: () => setIsMatvaretabellenDialogOpen(true),
           }
-        : null;
+        : isCofid
+          ? {
+              status: cofidStatus,
+              openDialog: () => setIsCofidDialogOpen(true),
+            }
+          : isFrida
+            ? {
+                status: fridaStatus,
+                openDialog: () => setIsFridaDialogOpen(true),
+              }
+            : isAusnut
+              ? {
+                  status: ausnutStatus,
+                  openDialog: () => setIsAusnutDialogOpen(true),
+                }
+              : isCiqual
+                ? {
+                    status: ciqualStatus,
+                    openDialog: () => setIsCiqualDialogOpen(true),
+                  }
+                : null;
   const catalogImport = catalog?.status?.import;
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
@@ -1185,6 +1253,30 @@ export const ProviderCard = ({
           </p>
         )}
 
+        {isCofid && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <CofidCredit version={cofidStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isFrida && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <FridaCredit version={fridaStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isAusnut && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <AusnutCredit version={ausnutStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isCiqual && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <CiqualCredit version={ciqualStatus?.catalog?.version} />
+          </p>
+        )}
+
         {catalog && (
           <>
             {catalogImport?.isRunning && (
@@ -1593,6 +1685,34 @@ export const ProviderCard = ({
         <MatvaretabellenBulkImportDialog
           open={isMatvaretabellenDialogOpen}
           onOpenChange={setIsMatvaretabellenDialogOpen}
+        />
+      )}
+
+      {isCofid && isAdminMode && (
+        <CofidBulkImportDialog
+          open={isCofidDialogOpen}
+          onOpenChange={setIsCofidDialogOpen}
+        />
+      )}
+
+      {isFrida && isAdminMode && (
+        <FridaBulkImportDialog
+          open={isFridaDialogOpen}
+          onOpenChange={setIsFridaDialogOpen}
+        />
+      )}
+
+      {isAusnut && isAdminMode && (
+        <AusnutBulkImportDialog
+          open={isAusnutDialogOpen}
+          onOpenChange={setIsAusnutDialogOpen}
+        />
+      )}
+
+      {isCiqual && isAdminMode && (
+        <CiqualBulkImportDialog
+          open={isCiqualDialogOpen}
+          onOpenChange={setIsCiqualDialogOpen}
         />
       )}
     </div>
