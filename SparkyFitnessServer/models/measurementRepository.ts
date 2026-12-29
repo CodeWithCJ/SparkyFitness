@@ -106,6 +106,7 @@ const CHECK_IN_COLUMN_TYPES: Record<string, string> = {
   muscle_mass_kg: 'numeric',
   bone_mass_kg: 'numeric',
   body_water_percentage: 'numeric',
+  body_water_mass_kg: 'numeric',
   bmr: 'numeric',
   resting_heart_rate: 'integer',
 };
@@ -120,6 +121,38 @@ const LATEST_CHECK_IN_ROWS_SQL = ALLOWED_CHECK_IN_COLUMNS.map(
 ).join(', ');
 
 /**
+ * The mass belongs to the water reading, never to a later weight. An unchanged
+ * percentage echoed by a manual form is still the old reading. Prefer a
+ * weight supplied with the reading. Otherwise estimate the mass once from
+ * the weight this day will keep, while the check-in lock is held.
+ */
+function waterMassForReading(
+  reading: Record<string, unknown>,
+  source: string,
+  previous?: Record<string, unknown>,
+  dailyWeight: unknown = previous?.weight
+): number | null {
+  const percentage = reading.body_water_percentage;
+  if (percentage === null || percentage === undefined) return null;
+  if (
+    isUserOriginatedSource(source) &&
+    previous?.body_water_percentage !== null &&
+    previous?.body_water_percentage !== undefined &&
+    Number(previous.body_water_percentage) === Number(percentage)
+  ) {
+    return previous.body_water_mass_kg === null ||
+      previous.body_water_mass_kg === undefined
+      ? null
+      : Number(previous.body_water_mass_kg);
+  }
+  // An explicit clear must not reuse the weight being removed.
+  const weight = Number(
+    reading.weight === undefined ? dailyWeight : reading.weight
+  );
+  return weight > 0 ? (Number(percentage) * weight) / 100 : null;
+}
+
+/**
  * The source rows for values just written to one check-in. A form saves every
  * field it shows, so a value the person did not change keeps the source it had:
  * only what they typed becomes theirs. A cleared value loses its source.
@@ -132,6 +165,8 @@ function checkInSourceWrites(
 ): CheckInSourceWrite[] {
   return Object.entries(written).flatMap(
     ([field, value]): CheckInSourceWrite[] => {
+      // Mass always follows the percentage's source and ranking.
+      if (field === 'body_water_mass_kg') return [];
       if (value === null || value === undefined) {
         return [{ checkInId, field, source: null }];
       }
@@ -140,8 +175,14 @@ function checkInSourceWrites(
         previous !== null &&
         previous !== undefined &&
         Number(previous) === Number(value);
+      // An explicitly supplied mass can change even at the same percentage.
+      // A form echo keeps the original mass and therefore its source too.
+      const changedMass =
+        field === 'body_water_percentage' &&
+        written.body_water_mass_kg !== before?.body_water_mass_kg;
       const source = sourceOf(field);
-      if (unchanged && isUserOriginatedSource(source)) return [];
+      if (unchanged && !changedMass && isUserOriginatedSource(source))
+        return [];
       return [{ checkInId, field, source }];
     }
   );
@@ -478,6 +519,14 @@ async function upsertCheckInMeasurementsWithClient(
       return existing;
     }
   }
+  if (measurementKeys.includes('body_water_percentage')) {
+    filteredMeasurements.body_water_mass_kg = waterMassForReading(
+      filteredMeasurements,
+      source,
+      existing
+    );
+    measurementKeys.push('body_water_mass_kg');
+  }
   if (existing) {
     const id = existing.id;
     const fields = measurementKeys
@@ -580,6 +629,8 @@ export interface CheckInWrite {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   measurements: Record<string, any>;
   source: string;
+  /** Water mass in kg supplied directly or derived from a matched weight. */
+  bodyWaterMassKg?: number;
   /**
    * Values that depend on the day's weight, worked out under the write's lock
    * from the weight the day will keep (undefined when it has none). Null when
@@ -673,6 +724,7 @@ async function bulkUpsertCheckInMeasurements(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const mergedByDate = new Map<string, Record<string, any>>();
     const sourcesByDate = new Map<string, Record<string, string>>();
+    const waterByDate = new Map<string, CheckInWrite>();
     // The fields each entry brought that no higher source has won (so far).
     const standingFields = entries.map(() => new Set<string>());
     const seenSources = new Set<string>();
@@ -728,6 +780,7 @@ async function bulkUpsertCheckInMeasurements(
         ) {
           continue;
         }
+        if (key === 'body_water_percentage') waterByDate.set(entryDate, entry);
         merged[key] = filteredMeasurements[key];
         sources[key] = source;
       }
@@ -779,6 +832,35 @@ async function bulkUpsertCheckInMeasurements(
         }
         writableDates = writableDates.filter(hasMeasurements);
       }
+      // Apply this only after ranking. A rejected water reading must not
+      // replace the stored mass, even if the new weight wins.
+      for (const [date, reading] of waterByDate) {
+        const values = mergedByDate.get(date)!;
+        if (
+          values.body_water_percentage === undefined ||
+          values.body_water_percentage === null
+        )
+          continue;
+        values.body_water_mass_kg =
+          reading.bodyWaterMassKg ??
+          waterMassForReading(
+            reading.measurements,
+            reading.source,
+            existingByDate.get(date),
+            values.weight
+          );
+      }
+      // Keep the old mass only on days that received no water reading.
+      // A new percentage with no usable weight must clear a stale mass.
+      const mergeColumn = (column: string, incoming: string) => {
+        if (column === 'steps')
+          return `steps = GREATEST(${incoming}.steps, cm.steps)`;
+        if (column === 'body_water_mass_kg') {
+          return `body_water_mass_kg = CASE WHEN ${incoming}.body_water_percentage IS NULL
+            THEN cm.body_water_mass_kg ELSE ${incoming}.body_water_mass_kg END`;
+        }
+        return `${column} = COALESCE(${incoming}.${column}, cm.${column})`;
+      };
       const updateDates = writableDates.filter((date) =>
         existingByDate.has(date)
       );
@@ -799,11 +881,7 @@ async function bulkUpsertCheckInMeasurements(
           ),
         ];
         const setClauses = updateColumns
-          .map((column) =>
-            column === 'steps'
-              ? 'steps = GREATEST(u.steps, cm.steps)'
-              : `${column} = COALESCE(u.${column}, cm.${column})`
-          )
+          .map((column) => mergeColumn(column, 'u'))
           .join(', ');
         const unnestParams = updateColumns
           .map(
@@ -850,11 +928,7 @@ async function bulkUpsertCheckInMeasurements(
         // A concurrent write may have created a day since the lookup; merge
         // into it exactly as the batch UPDATE above does.
         const conflictUpdates = insertColumns
-          .map((column) =>
-            column === 'steps'
-              ? 'steps = GREATEST(EXCLUDED.steps, cm.steps)'
-              : `${column} = COALESCE(EXCLUDED.${column}, cm.${column})`
-          )
+          .map((column) => mergeColumn(column, 'EXCLUDED'))
           .join(', ');
         const insertResult = await client.query(
           format(
@@ -1036,6 +1110,12 @@ async function updateCheckInMeasurements(
       );
       if (!before.rows[0]) return null;
 
+      if (fields.some(([key]) => key === 'body_water_percentage')) {
+        fields.push([
+          'body_water_mass_kg',
+          waterMassForReading(updateData, source, before.rows[0]),
+        ]);
+      }
       const assignments = fields.map(([key], i) => `${key} = $${i + 5}`);
       const result = await client.query(
         `UPDATE check_in_measurements

@@ -1781,6 +1781,13 @@ const options = {
             muscle_mass_kg: { type: 'number', nullable: true },
             bone_mass_kg: { type: 'number', nullable: true },
             body_water_percentage: { type: 'number', nullable: true },
+            body_water_mass_kg: {
+              type: 'number',
+              nullable: true,
+              readOnly: true,
+              description:
+                'Water mass in kg, measured or calculated when the percentage was saved.',
+            },
             bmr: {
               type: 'number',
               nullable: true,

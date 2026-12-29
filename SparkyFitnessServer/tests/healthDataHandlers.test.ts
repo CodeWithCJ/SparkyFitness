@@ -892,6 +892,7 @@ describe('bodyWaterMassHandler.handleBatch', () => {
 
     expect(outcomes.map((o) => o.status)).toEqual(['success', 'success']);
     expect(converted).toEqual([{ body_water_percentage: 56.25 }]);
+    expect(writtenRows()[0].bodyWaterMassKg).toBe(45);
     expect(writtenRows()[1]).toEqual({
       entryDate: '2026-08-03',
       measurements: { weight: 80 },
