@@ -1,7 +1,7 @@
 ---
 id: 20261228-2027-polish-and-priorities
 active: false
-**title: ✨ Starting 2027: Focusing on Polish, Stability & Community Priorities**
+title: ✨ Starting 2027 — Focusing on Polish, Stability & Community Priorities
 ---
 
 **Starting in 2027**, we're shifting our focus toward **improving existing features**—making the UI cleaner, user navigation smoother, and everyday workflows better—rather than adding lots of new features.
