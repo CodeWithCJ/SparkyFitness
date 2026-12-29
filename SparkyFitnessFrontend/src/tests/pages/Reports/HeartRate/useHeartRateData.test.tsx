@@ -109,3 +109,77 @@ describe('useHeartRateData with several sources on one day', () => {
     expect(data.relevantWorkouts.map((w) => w.id)).toEqual(['entry-1']);
   });
 });
+
+describe('useHeartRateData with a grouped workout', () => {
+  const sessionEntry = (over: Record<string, unknown>) =>
+    ({
+      entry_date: DAY,
+      entry_time: '18:00',
+      duration_minutes: 0,
+      exercise_preset_entry_id: 'session-1',
+      exercise_preset_entry_name: 'Upper Body A',
+      ...over,
+    }) as unknown as DailyExerciseEntry;
+  const latPulldown = sessionEntry({
+    id: 'entry-1',
+    duration_minutes: 60,
+    avg_heart_rate: 115,
+    exercises: { name: 'Lat Pulldown' },
+  });
+  const curl = sessionEntry({ id: 'entry-2', exercises: { name: 'Curl' } });
+  const readings = [
+    row('healthconnect', [
+      { t: `${DAY}T18:00:00Z`, bpm: 100 },
+      { t: `${DAY}T18:30:00Z`, bpm: 120 },
+    ]),
+  ];
+  const listed = (data: ReturnType<typeof render>) =>
+    data.relevantWorkouts.map((w) => [w.id, data.workoutNameById.get(w.id)]);
+
+  it('lists an imported session once, under the workout name', () => {
+    const data = render(readings, [curl, latPulldown]);
+
+    expect(listed(data)).toEqual([['entry-1', 'Upper Body A']]);
+    expect(data.dayWorkoutBands.map((b) => b.name)).toEqual(['Upper Body A']);
+  });
+
+  it('keeps one entry when the session has no duration or heart rate', () => {
+    const data = render(readings, [
+      curl,
+      sessionEntry({ id: 'entry-3', exercises: { name: 'Row' } }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-2', 'Upper Body A']]);
+  });
+
+  it('keeps exercise names when several exercises have their own heart rate', () => {
+    const data = render(readings, [
+      latPulldown,
+      sessionEntry({
+        id: 'entry-4',
+        duration_minutes: 10,
+        avg_heart_rate: 130,
+        exercises: { name: 'Bench Press' },
+      }),
+    ]);
+
+    expect(listed(data)).toEqual([
+      ['entry-1', 'Lat Pulldown'],
+      ['entry-4', 'Bench Press'],
+    ]);
+  });
+
+  it('names a workout outside a session after its exercise', () => {
+    const data = render(readings, [
+      sessionEntry({
+        id: 'entry-5',
+        avg_heart_rate: 140,
+        exercise_preset_entry_id: null,
+        exercise_preset_entry_name: null,
+        exercises: { name: 'Run' },
+      }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-5', 'Run']]);
+  });
+});
