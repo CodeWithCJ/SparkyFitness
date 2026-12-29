@@ -26,7 +26,7 @@ interface DashboardNutrientsCardProps {
   onOpenNutrient: (params: RootStackParamList['NutrientTrends']) => void;
 }
 
-const MIN_TWO_COLUMN_WIDTH = 300;
+const MIN_TWO_COLUMN_WIDTH = 260;
 // The Dashboard and the card add 16 dp and 12 dp of padding on each side.
 const HORIZONTAL_PADDING = 2 * (16 + 12);
 

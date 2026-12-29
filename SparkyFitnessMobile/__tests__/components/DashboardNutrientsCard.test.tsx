@@ -60,6 +60,8 @@ describe('DashboardNutrientsCard', () => {
 
   it.each([
     ['default text on a phone', 360, 304, 1, 'w-[48%]'],
+    ['first larger text on a phone', 360, 304, 1.15, 'w-[48%]'],
+    ['larger text on a phone', 360, 304, 1.3, 'w-full'],
     ['maximum Android text', 360, 304, 3.2, 'w-full'],
     ['maximum iOS text', 402, 346, 3.571, 'w-full'],
     ['larger text in a narrow card', 1024, 288, 1.3, 'w-full'],
