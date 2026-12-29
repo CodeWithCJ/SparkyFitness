@@ -492,7 +492,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
           Promise.all([refetchCustomNutrients(), refetchNutrientPrefs()]),
         hasCard('caffeine') && refetchCaffeine(),
         hasCard('bloodAlcohol') && invalidate(bloodAlcoholRootQueryKey),
-        dependencies.has('water') && invalidate(waterContainersQueryKey),
+        (isConnected || isOffline) && invalidate(waterContainersQueryKey),
         hasCard('fasting') && invalidate(fastingRootQueryKey),
         hasCard('medications') && invalidate(medicationsRootQueryKey),
         hasCard('mindfulness') && invalidate(['mindfulness']),

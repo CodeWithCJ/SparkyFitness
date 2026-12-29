@@ -927,7 +927,7 @@ describe('DashboardScreen pull to refresh', () => {
       await refresh.props.onRefresh();
     });
 
-    expect(invalidate).not.toHaveBeenCalledWith(
+    expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: waterContainersQueryKey })
     );
     expect(invalidate).toHaveBeenCalledWith(
