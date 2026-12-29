@@ -16,6 +16,7 @@ import * as achievementsApi from '../services/api/achievementsApi';
 import { ApiError } from '../services/api/errors';
 import { startedOn } from './queryOwner';
 import { useMobileFeatures } from './useMobileFeatures';
+import { socialQueryKeys } from './useSocial';
 
 /** The server scores a change within a minute or so; what is on screen follows. */
 const REFETCH_MS = 60_000;
@@ -133,6 +134,13 @@ export function useMarkAchievementsSeen() {
 const refresh = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: achievementsQueryKeyRoot });
 
+/** Social's join form is prefilled with the leaderboard handle. */
+const refreshMembership = (queryClient: QueryClient) =>
+  Promise.all([
+    refresh(queryClient),
+    queryClient.invalidateQueries({ queryKey: socialQueryKeys.status }),
+  ]);
+
 function useLeaderboardError() {
   const { t } = useTranslation();
   const text = (body: string) => {
@@ -165,7 +173,7 @@ export function useJoinAchievementLeaderboard() {
   return useMutation({
     mutationFn: (handle: string | undefined) =>
       achievementsApi.joinAchievementLeaderboard(handle),
-    onSuccess: () => refresh(queryClient),
+    onSuccess: () => refreshMembership(queryClient),
     onError,
   });
 }
@@ -191,7 +199,7 @@ export function useLeaveAchievementLeaderboard() {
       queryClient.removeQueries({
         queryKey: [...achievementsQueryKeyRoot, 'leaderboard'],
       });
-      return refresh(queryClient);
+      return refreshMembership(queryClient);
     },
     onError,
   });

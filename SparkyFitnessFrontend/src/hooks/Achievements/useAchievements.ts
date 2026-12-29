@@ -13,6 +13,7 @@ import type {
 import { HttpApiError } from '@/api/api';
 import * as achievementsApi from '@/api/Achievements/achievementsApi';
 import { achievementKeys } from '@/api/keys/achievements';
+import { socialKeys } from '@/api/keys/social';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useWebFeatures } from '@/hooks/Settings/useWebFeatures';
 import { toast } from '@/hooks/use-toast';
@@ -122,6 +123,13 @@ export const useMarkAchievementsSeen = () => {
 const refresh = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: achievementKeys.scored() });
 
+/** Social's join form is prefilled with the leaderboard handle. */
+const refreshMembership = (queryClient: QueryClient) =>
+  Promise.all([
+    refresh(queryClient),
+    queryClient.invalidateQueries({ queryKey: socialKeys.status() }),
+  ]);
+
 const leaderboardErrorText = (code: string | undefined) => {
   if (code === 'CHILD_ACCOUNT')
     return i18n.t(
@@ -157,7 +165,7 @@ export const useJoinAchievementLeaderboard = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: achievementsApi.joinAchievementLeaderboard,
-    onSuccess: () => refresh(queryClient),
+    onSuccess: () => refreshMembership(queryClient),
     onError: toastLeaderboardError,
     meta: { silentError: true },
   });
@@ -181,7 +189,7 @@ export const useLeaveAchievementLeaderboard = () => {
           }
       );
       queryClient.removeQueries({ queryKey: achievementKeys.leaderboards() });
-      return refresh(queryClient);
+      return refreshMembership(queryClient);
     },
     onError: toastLeaderboardError,
     meta: { silentError: true },
