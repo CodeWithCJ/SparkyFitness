@@ -89,6 +89,8 @@ export interface UserPreferences {
   exercise_macro_split_mode?: ExerciseMacroSplitMode;
   /** Protein, carbs and fat percentages of the custom split. */
   exercise_macro_split?: number[];
+  /** Percentage of logged workouts added to an adaptive goal; 0 is off. */
+  workout_refuel_percentage?: number;
   /** Extra calories while breastfeeding (#1929). */
   breastfeeding_mode?: BreastfeedingMode;
   breastfeeding_baby_birth_date?: string | null;

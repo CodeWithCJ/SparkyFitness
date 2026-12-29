@@ -25,6 +25,7 @@ import BloodAlcoholCard from '../components/BloodAlcoholCard';
 import Icon from '../components/Icon';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { breastfeedingLabel } from '../utils/breastfeedingLabel';
+import { workoutRefuelLabel } from '../utils/workoutRefuelLabel';
 import MedicationsCard from '../components/MedicationsCard';
 import { MindfulnessCard } from '../components/mindfulness/MindfulnessCard';
 import SymptomsCard from '../components/SymptomsCard';
@@ -314,6 +315,14 @@ export function useDashboardCards({
     deleteSession: deleteMindfulSession,
   } = useMindfulnessMutations(selectedDate);
 
+  const calorieGoalNote = (daySummary: DailySummary) =>
+    [
+      breastfeedingLabel(daySummary.breastfeeding, energyUnit, t),
+      workoutRefuelLabel(daySummary.workoutRefuel, energyUnit, t),
+    ]
+      .filter(Boolean)
+      .join(' · ') || null;
+
   // The hydration card, shared by the full Dashboard and the one shown with the
   // server away. The history screen reads the server, so it is not offered
   // offline.
@@ -386,11 +395,7 @@ export function useDashboardCards({
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
-            note={breastfeedingLabel(
-              offlineSummary.breastfeeding,
-              energyUnit,
-              t
-            )}
+            note={calorieGoalNote(offlineSummary)}
           />
         ) : null;
       case 'hydration':
@@ -461,7 +466,7 @@ export function useDashboardCards({
             calorieGoal={eaten + remaining}
             remainingCalories={remaining}
             progressPercent={progress / 100}
-            note={breastfeedingLabel(summary.breastfeeding, energyUnit, t)}
+            note={calorieGoalNote(summary)}
           />
         ) : null;
       }

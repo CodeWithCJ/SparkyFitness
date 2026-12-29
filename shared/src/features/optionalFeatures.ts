@@ -96,6 +96,8 @@ export const OPTIONAL_FEATURES = {
   oralCare: { group: 'health', defaultEnabled: true, storage: 'choices' },
   routines: { group: 'health', defaultEnabled: true, storage: 'choices' },
   symptoms: { group: 'health', defaultEnabled: true, storage: 'choices' },
+  // Injuries and pain ratings. Hides UI only; it deletes nothing.
+  injuries: { group: 'health', defaultEnabled: true, storage: 'choices' },
   fasting: { group: 'nutrition', defaultEnabled: true, storage: 'choices' },
   mindfulness: { group: 'wellbeing', defaultEnabled: true, storage: 'choices' },
   aiCoaches: {

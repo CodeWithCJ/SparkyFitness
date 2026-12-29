@@ -20,6 +20,7 @@ import WeeklyWeightGoalFields from '../components/WeeklyWeightGoalFields';
 import CalorieCyclingCard from '../components/CalorieCyclingCard';
 import BreastfeedingCard from '../components/BreastfeedingCard';
 import ExerciseMacroSplitFields from '../components/ExerciseMacroSplitFields';
+import WorkoutRefuelFields from '../components/WorkoutRefuelFields';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import Switch from '../components/ui/Switch';
 import { usePreferences } from '../hooks/usePreferences';
@@ -78,6 +79,7 @@ function normalizePreferences(prefs: UserPreferences | undefined) {
     exerciseMacroSplit: prefs?.exercise_macro_split ?? [
       ...DEFAULT_EXERCISE_MACRO_SPLIT,
     ],
+    workoutRefuelPercentage: prefs?.workout_refuel_percentage ?? 0,
     breastfeedingMode: prefs?.breastfeeding_mode ?? 'off',
     breastfeedingBabyBirthDate: prefs?.breastfeeding_baby_birth_date ?? null,
     breastfeedingKcalOverride: prefs?.breastfeeding_kcal_override ?? null,
@@ -794,6 +796,17 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           className="bg-surface rounded-xl p-4 mb-4 shadow-sm"
           layout={optionsLayout}
         >
+          <View className="mb-4">
+            <WorkoutRefuelFields
+              rules={preferences ?? {}}
+              percentage={normalized.workoutRefuelPercentage}
+              weightUnit={preferences?.default_weight_unit}
+              energyUnit={normalized.energyUnit}
+              onSave={(percentage) =>
+                mutation.mutate({ workout_refuel_percentage: percentage })
+              }
+            />
+          </View>
           <View className="mb-4">
             <SettingsTarget id="exerciseMacros">
               <View className="flex-row items-center justify-between gap-3">

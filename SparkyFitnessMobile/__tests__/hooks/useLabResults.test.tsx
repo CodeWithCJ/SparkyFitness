@@ -70,6 +70,30 @@ describe('useSaveLabResult', () => {
     });
   });
 
+  it('sends the fasting flag when it is recorded, and leaves it out when not', async () => {
+    const { result } = renderSave();
+
+    result.current.mutate({
+      ...base,
+      fasting: false,
+      target: { markerKey: 'hba1c' },
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(createLabResult).toHaveBeenLastCalledWith(
+      expect.objectContaining({ fasting: false })
+    );
+
+    result.current.mutate({
+      ...base,
+      fasting: null,
+      target: { markerKey: 'hba1c' },
+    });
+    await waitFor(() => expect(createLabResult).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(createLabResult).mock.calls[1]?.[0]).not.toHaveProperty(
+      'fasting'
+    );
+  });
+
   it('saves straight to one of the user markers', async () => {
     const { result } = renderSave();
 

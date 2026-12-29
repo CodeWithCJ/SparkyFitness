@@ -222,6 +222,7 @@ describe('FeatureSettingsScreen', () => {
       'feature-row-oralCare',
       'feature-row-routines',
       'feature-row-symptoms',
+      'feature-row-injuries',
       'feature-row-fasting',
       'feature-row-recipeBook',
       'feature-row-recipesTab',

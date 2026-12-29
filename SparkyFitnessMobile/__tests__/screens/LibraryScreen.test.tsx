@@ -451,6 +451,7 @@ describe('LibraryScreen', () => {
         'bloodPressure',
         'labResults',
         'immunizations',
+        'injuries',
       ]);
       const screen = renderScreen();
       expect(screen.queryByText('Health')).toBeNull();

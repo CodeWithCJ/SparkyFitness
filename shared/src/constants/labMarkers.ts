@@ -40,14 +40,33 @@ export const LAB_MARKER_PRESETS: readonly LabMarkerPreset[] = [
     refRangeLow: 70,
     refRangeHigh: 99,
     aliases: [
-      'glucose',
       'glucose, fasting',
+      'fasting glucose',
+      'fasting blood glucose',
       'fasting blood sugar',
       'fbs',
       'đường huyết đói',
       'đường máu đói',
       'glucose máu đói',
       'glucose đói',
+    ],
+  },
+  {
+    // Glucose without a fasting state of its own: the result's fasting flag
+    // says whether it was taken fasting.
+    key: 'glucose',
+    displayName: 'Glucose',
+    unit: 'mg/dL',
+    refRangeLow: 70,
+    refRangeHigh: 99,
+    aliases: [
+      'glucose, serum',
+      'glucose, plasma',
+      'serum glucose',
+      'plasma glucose',
+      'blood glucose',
+      'blood sugar',
+      'glu',
     ],
   },
   {
@@ -915,6 +934,8 @@ export function labRangeStatus(
 /**
  * Lowercases a printed marker name and strips diacritics so Vietnamese names
  * match with or without diacritics. `đ` is its own letter, not an accented `d`.
+ * Hyphens and runs of spaces count alike, so "LDL-CHOLESTEROL" is LDL
+ * Cholesterol.
  */
 export function foldLabMarkerName(name: string): string {
   return name
@@ -922,10 +943,12 @@ export function foldLabMarkerName(name: string): string {
     .toLowerCase()
     .replaceAll('đ', 'd')
     .normalize('NFD')
-    .replace(/\p{M}+/gu, '');
+    .replace(/\p{M}+/gu, '')
+    .replace(/[\s\u2010-\u2015-]+/g, ' ')
+    .trim();
 }
 
-/** Finds the preset a printed marker name refers to (case- and diacritic-insensitive). */
+/** Finds the preset a printed marker name refers to (case-, diacritic- and hyphen-insensitive). */
 export function findLabMarkerPreset(name: string): LabMarkerPreset | undefined {
   const needle = foldLabMarkerName(name);
   return LAB_MARKER_PRESETS.find(
@@ -934,4 +957,15 @@ export function findLabMarkerPreset(name: string): LabMarkerPreset | undefined {
       foldLabMarkerName(p.displayName) === needle ||
       p.aliases.some((alias) => foldLabMarkerName(alias) === needle)
   );
+}
+
+/**
+ * What a printed marker name says about fasting: true for "Glucose, Fasting",
+ * "Fasting Insulin" or a leading "F " flag as some labs print ("F CHOLESTEROL,
+ * TOTAL"), false for "Glucose, Non-Fasting", null when it does not say.
+ */
+export function labNameFasting(name: string): boolean | null {
+  const text = foldLabMarkerName(name);
+  if (/\b(?:non ?|not )fasting\b/.test(text)) return false;
+  return /\bfasting\b/.test(text) || /^f \S/.test(text) ? true : null;
 }

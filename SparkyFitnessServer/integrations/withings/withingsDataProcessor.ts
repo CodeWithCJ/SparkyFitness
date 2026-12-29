@@ -86,7 +86,7 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Body Temperature',
     unit: 'celsius',
     type: 'custom_measurement',
-    categoryName: 'Body Temperature',
+    categoryName: 'Temperature',
     frequency: 'Daily',
   },
   54: {
@@ -155,42 +155,42 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Atrial Fibrillation Result',
     unit: 'boolean',
     type: 'custom_measurement',
-    categoryName: 'Heart Health',
+    categoryName: 'Atrial Fibrillation Result',
     frequency: 'Daily',
   },
   135: {
     name: 'QRS Interval Duration',
     unit: 'ms',
     type: 'custom_measurement',
-    categoryName: 'ECG Metrics',
+    categoryName: 'QRS Interval Duration',
     frequency: 'Daily',
   },
   136: {
     name: 'PR Interval Duration',
     unit: 'ms',
     type: 'custom_measurement',
-    categoryName: 'ECG Metrics',
+    categoryName: 'PR Interval Duration',
     frequency: 'Daily',
   },
   137: {
     name: 'QT Interval Duration',
     unit: 'ms',
     type: 'custom_measurement',
-    categoryName: 'ECG Metrics',
+    categoryName: 'QT Interval Duration',
     frequency: 'Daily',
   },
   138: {
     name: 'Corrected QT Interval Duration',
     unit: 'ms',
     type: 'custom_measurement',
-    categoryName: 'ECG Metrics',
+    categoryName: 'Corrected QT Interval Duration',
     frequency: 'Daily',
   },
   139: {
     name: 'Atrial Fibrillation PPG',
     unit: 'boolean',
     type: 'custom_measurement',
-    categoryName: 'Heart Health',
+    categoryName: 'Atrial Fibrillation PPG',
     frequency: 'Daily',
   },
   155: {
@@ -204,21 +204,21 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Nerve Health Score',
     unit: 'µS',
     type: 'custom_measurement',
-    categoryName: 'Nerve Health',
+    categoryName: 'Nerve Health Score',
     frequency: 'Daily',
   },
   168: {
     name: 'Extracellular Water',
     unit: 'kg',
     type: 'custom_measurement',
-    categoryName: 'Body Water Breakdown',
+    categoryName: 'Extracellular Water',
     frequency: 'Daily',
   },
   169: {
     name: 'Intracellular Water',
     unit: 'kg',
     type: 'custom_measurement',
-    categoryName: 'Body Water Breakdown',
+    categoryName: 'Intracellular Water',
     frequency: 'Daily',
   },
   170: {
@@ -232,21 +232,21 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Fat Free Mass Segments',
     unit: 'kg',
     type: 'custom_measurement',
-    categoryName: 'Segmental Body Comp',
+    categoryName: 'Fat Free Mass Segments',
     frequency: 'Daily',
   },
   174: {
     name: 'Fat Mass Segments',
     unit: 'kg',
     type: 'custom_measurement',
-    categoryName: 'Segmental Body Comp',
+    categoryName: 'Fat Mass Segments',
     frequency: 'Daily',
   },
   175: {
     name: 'Muscle Mass Segments',
     unit: 'kg',
     type: 'custom_measurement',
-    categoryName: 'Segmental Body Comp',
+    categoryName: 'Muscle Mass Segments',
     frequency: 'Daily',
   },
   196: {
@@ -260,21 +260,21 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Basal Metabolic Rate',
     unit: 'kcal',
     type: 'custom_measurement',
-    categoryName: 'Metabolism',
+    categoryName: 'Basal Metabolic Rate',
     frequency: 'Daily',
   },
   227: {
     name: 'Metabolic Age',
     unit: 'years',
     type: 'custom_measurement',
-    categoryName: 'Metabolism',
+    categoryName: 'Metabolic Age',
     frequency: 'Daily',
   },
   229: {
     name: 'Electrochemical Skin Conductance',
     unit: 'µS',
     type: 'custom_measurement',
-    categoryName: 'Nerve Health',
+    categoryName: 'Electrochemical Skin Conductance',
     frequency: 'Daily',
   },
   // Heart data (from /v2/heart API)
@@ -282,7 +282,7 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Resting Heart Rate',
     unit: 'bpm',
     type: 'custom_measurement',
-    categoryName: 'Heart Rate',
+    categoryName: 'Resting Heart Rate',
     frequency: 'Hourly',
   },
   // Sleep data (from /v2/sleep API)
@@ -290,21 +290,21 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Total Sleep Duration',
     unit: 'seconds',
     type: 'custom_measurement',
-    categoryName: 'Sleep Metrics',
+    categoryName: 'Total Sleep Duration',
     frequency: 'Daily',
   },
   wake_up_count: {
     name: 'Wake Up Count',
     unit: 'count',
     type: 'custom_measurement',
-    categoryName: 'Sleep Metrics',
+    categoryName: 'Wake Up Count',
     frequency: 'Daily',
   },
   sleep_score: {
     name: 'Sleep Score',
     unit: 'score',
     type: 'custom_measurement',
-    categoryName: 'Sleep Metrics',
+    categoryName: 'Sleep Score',
     frequency: 'Daily',
   },
   // ECG / Afib (from heart series)
@@ -312,32 +312,11 @@ const WITHINGS_METRIC_MAPPING = {
     name: 'Atrial Fibrillation Result',
     unit: 'boolean',
     type: 'custom_measurement',
-    categoryName: 'Heart Health',
+    categoryName: 'ECG Atrial Fibrillation Result',
     frequency: 'Daily',
   },
 };
 
-// The unit of each category when every metric stored in it uses the same one.
-// Categories that mix units (Metabolism holds kcal and years, Sleep Metrics a
-// count, a score and seconds) are left out, so a new one is labelled 'health'
-// instead of the unit of whichever metric happened to create it.
-const CATEGORY_UNITS: ReadonlyMap<string, string> = (() => {
-  const units = new Map<string, Set<string>>();
-  for (const info of Object.values(WITHINGS_METRIC_MAPPING) as {
-    categoryName?: string;
-    unit?: string;
-  }[]) {
-    if (!info.categoryName || !info.unit) continue;
-    const seen = units.get(info.categoryName) ?? new Set<string>();
-    seen.add(info.unit);
-    units.set(info.categoryName, seen);
-  }
-  return new Map(
-    [...units]
-      .filter(([, seen]) => seen.size === 1)
-      .map(([name, seen]) => [name, [...seen][0]])
-  );
-})();
 async function processWithingsMeasures(
   userId: string,
   createdByUserId: string,
@@ -863,6 +842,7 @@ async function upsertCustomMeasurementLogic(
   const {
     categoryName,
     value,
+    unit,
     entryDate,
     entryHour,
     entryTimestamp,
@@ -882,7 +862,7 @@ async function upsertCustomMeasurementLogic(
       display_name: displayName ?? null,
       frequency: frequency, // 'Daily', 'Hourly', 'All', 'Unlimited'
       // The UI shows measurement_type as the unit (mmHg, bpm, kg, ...).
-      measurement_type: CATEGORY_UNITS.get(categoryName) ?? 'health',
+      measurement_type: unit,
       data_type: typeof value === 'number' ? 'numeric' : 'text',
       created_by_user_id: createdByUserId,
     };
@@ -955,7 +935,7 @@ async function processWithingsActivity(
         userId,
         createdByUserId,
         {
-          categoryName: 'Metabolism',
+          categoryName: 'Total Calories',
           // @ts-expect-error TS(2339): Property 'totalcalories' does not exist on type 'n... Remove this comment to see the full error message
           value: activity.totalcalories,
           unit: 'kcal',

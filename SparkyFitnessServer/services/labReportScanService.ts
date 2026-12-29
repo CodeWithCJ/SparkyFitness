@@ -4,6 +4,7 @@ import {
 } from './documentScanService.js';
 import {
   findLabMarkerPreset,
+  isDayString,
   labReportExtractionSchema,
   type LabReportExtraction,
   type LabReportScanResult,
@@ -15,11 +16,13 @@ const LAB_REPORT_PROMPT =
   'Read this lab report and return a JSON object with these fields: ' +
   'lab_name (string, the lab or clinic that ran the tests), ' +
   'collected_on (string YYYY-MM-DD, the date the sample was COLLECTED, not the date it was reported or printed; null when not shown), ' +
+  'fasting (boolean, true when the report says the patient was fasting, e.g. "Fasting: Yes" or "Fasting: Y", false when it says not fasting, e.g. "Fasting: No" or "Non-fasting"; null when it does not say), ' +
   'results (array, one entry for every test line that has a NUMERIC result, in the order printed). ' +
   'Each result has name (string, the test name as printed, without the value), ' +
   'value (number, the result), unit (string, as printed, e.g. "mg/dL", "%", "ng/mL"), ' +
   'ref_low (number, the lower bound of the printed reference range), ' +
-  'ref_high (number, the upper bound of the printed reference range). ' +
+  'ref_high (number, the upper bound of the printed reference range), ' +
+  'fasting (boolean, true when the report marks this test as fasting, e.g. "Glucose, Fasting" or an "F" fasting flag beside it, false when it marks it non-fasting or random; null otherwise). ' +
   'For a range written "<200" use ref_low null and ref_high 200; for ">40" use ref_low 40 and ref_high null; ' +
   'for "4.0 - 5.6" use ref_low 4.0 and ref_high 5.6. ' +
   'Use the reference range printed on the report, never one from your own knowledge: use null when none is printed. ' +
@@ -78,11 +81,49 @@ function asNumber(value: unknown): number | null {
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** A yes/no the model may write as a boolean, a word or a letter; null when unsure. */
+function asFasting(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value;
+  const text = asText(value)?.toLowerCase();
+  if (!text) return null;
+  if (['true', 'yes', 'y', 'fasting'].includes(text)) return true;
+  if (
+    ['false', 'no', 'n', 'non-fasting', 'nonfasting', 'random'].includes(text)
+  )
+    return false;
+  return null;
+}
+
+const calendarDay = (year: number, month: number, day: number) => {
+  const text = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return isDayString(text) ? text : null;
+};
+
+/**
+ * The collection date as `YYYY-MM-DD`. Models often copy the date as printed
+ * instead of converting it, so a numeric date with the year last is read when
+ * only one order is possible ("12/20/2026" and "20/12/2026", but not
+ * "04/05/2026", which could be April or May). Null when unsure: the person is
+ * then asked for the date.
+ */
 function asDate(value: unknown): string | null {
   const text = asText(value);
-  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
-  const parsed = new Date(`${text}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime()) ? null : text;
+  if (!text) return null;
+  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]\d{1,2}:.*)?$/.exec(
+    text
+  );
+  if (iso) return calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const printed = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?:,? \d{1,2}:.*)?$/.exec(
+    text
+  );
+  if (!printed) return null;
+  const [first, second, year] = [printed[1], printed[3], printed[4]].map(
+    Number
+  ) as [number, number, number];
+  const monthFirst = calendarDay(year, first, second);
+  const dayFirst = calendarDay(year, second, first);
+  if (monthFirst && dayFirst && monthFirst !== dayFirst) return null;
+  return monthFirst ?? dayFirst;
 }
 
 /**
@@ -108,13 +149,21 @@ export function normalizeLabReport(raw: unknown): LabReportExtraction | null {
         high = null;
       }
       return [
-        { name, value, unit: asText(item.unit), ref_low: low, ref_high: high },
+        {
+          name,
+          value,
+          unit: asText(item.unit),
+          ref_low: low,
+          ref_high: high,
+          fasting: asFasting(item.fasting),
+        },
       ];
     }
   );
   const parsed = labReportExtractionSchema.safeParse({
     lab_name: asText(source.lab_name),
     collected_on: asDate(source.collected_on),
+    fasting: asFasting(source.fasting),
     results,
   });
   return parsed.success && parsed.data.results.length > 0 ? parsed.data : null;

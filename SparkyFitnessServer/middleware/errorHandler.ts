@@ -28,6 +28,14 @@ const uniqueViolationMessages: Record<string, string> = {
     'The Finnish Food Composition Database (Fineli) provider already exists. Use its card to turn it on or off.',
   uq_external_data_providers_global_matvaretabellen:
     'The Norwegian Food Composition Table (Matvaretabellen) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_cofid:
+    'The UK Composition of Foods (CoFID) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_frida:
+    'The Danish Food Composition Database (Frida) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_ausnut:
+    'The Australian Food and Nutrient Database (AUSNUT) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_ciqual:
+    'The French Food Composition Table (Ciqual) provider already exists. Use its card to turn it on or off.',
 };
 
 interface ErrorFields {

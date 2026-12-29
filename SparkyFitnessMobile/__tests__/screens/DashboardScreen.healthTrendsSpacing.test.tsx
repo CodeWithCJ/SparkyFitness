@@ -230,10 +230,12 @@ jest.mock('../../src/hooks', () => ({
 }));
 
 jest.mock('../../src/components/CalorieRingCard', () => {
-  const { View } = require('react-native');
+  const { Text, View } = require('react-native');
   return {
     __esModule: true,
-    default: () => <View testID="calorie-ring-card" />,
+    default: ({ note }: { note?: string | null }) => (
+      <View testID="calorie-ring-card">{note && <Text>{note}</Text>}</View>
+    ),
   };
 });
 // Shown only from Dec 26 to Jan 15; it has its own tests.
@@ -372,6 +374,57 @@ function setCards(...keys: DashboardInstanceKey[]) {
     ],
   }));
 }
+
+describe('DashboardScreen calorie goal note', () => {
+  it.each(['connected', 'unreachable'])(
+    'shows breastfeeding and workout refueling when the server is %s',
+    (status) => {
+      __resetAppPreferencesStoreForTests();
+      setCards('calorieRing');
+      (useServerConnection as jest.Mock).withImplementation(
+        () => ({
+          isConnected: status === 'connected',
+          isLoading: false,
+          status,
+          refetch: jest.fn(),
+        }),
+        () => {
+          (useDailySummary as jest.Mock).withImplementation(
+            () => ({
+              summary: {
+                ...summary,
+                breastfeeding: {
+                  status: 'added',
+                  calculatedKcal: 400,
+                  addedKcal: 400,
+                  source: 'calculated',
+                  stage: 'months0to6',
+                },
+                workoutRefuel: {
+                  percentage: 50,
+                  workoutKcal: 400,
+                  addedKcal: 200,
+                },
+              } satisfies DailySummary,
+              isLoading: false,
+              isError: false,
+              refetch: jest.fn(),
+            }),
+            () => {
+              renderDashboard();
+
+              expect(
+                screen.getByText(
+                  '+400 kcal breastfeeding · +200 kcal from your workouts'
+                )
+              ).toBeOnTheScreen();
+            }
+          );
+        }
+      );
+    }
+  );
+});
 
 describe('DashboardScreen cards', () => {
   beforeEach(() => {

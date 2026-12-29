@@ -40,6 +40,10 @@ import {
   blsBulkImportRequestSchema,
   fineliBulkImportRequestSchema,
   matvaretabellenBulkImportRequestSchema,
+  cofidBulkImportRequestSchema,
+  fridaBulkImportRequestSchema,
+  ausnutBulkImportRequestSchema,
+  ciqualBulkImportRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -63,6 +67,30 @@ import {
   deleteMatvaretabellenCatalog,
   MATVARETABELLEN_API_URL,
 } from '../services/matvaretabellenBulkImportService.js';
+import {
+  OFFICIAL_COFID_XLSX_URL,
+  startCofidImport,
+  getCofidCatalogStatus,
+  deleteCofidCatalog,
+} from '../services/cofidBulkImportService.js';
+import {
+  OFFICIAL_FRIDA_XLSX_URL,
+  startFridaImport,
+  getFridaCatalogStatus,
+  deleteFridaCatalog,
+} from '../services/fridaBulkImportService.js';
+import {
+  OFFICIAL_AUSNUT_PROFILES_URL,
+  startAusnutImport,
+  getAusnutCatalogStatus,
+  deleteAusnutCatalog,
+} from '../services/ausnutBulkImportService.js';
+import {
+  OFFICIAL_CIQUAL_XML_ZIP_URL,
+  startCiqualImport,
+  getCiqualCatalogStatus,
+  deleteCiqualCatalog,
+} from '../services/ciqualBulkImportService.js';
 import { registerCatalogAdminRoutes } from './foodCatalogAdminRoutes.js';
 
 const cnfUpload = multer({
@@ -79,6 +107,31 @@ const blsUpload = multer({
 const fineliUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+const matvaretabellenUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
+const cofidUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 32 * 1024 * 1024 },
+});
+
+const fridaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
+const ausnutUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 32 * 1024 * 1024 },
+});
+
+const ciqualUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
 });
 
 const router = express.Router();
@@ -1533,7 +1586,8 @@ registerCatalogAdminRoutes(router, {
 registerCatalogAdminRoutes(router, {
   path: 'matvaretabellen',
   label: 'Matvaretabellen',
-  readSource: (req, res) => {
+  upload: matvaretabellenUpload,
+  readSource: (req, res, file) => {
     const validation = matvaretabellenBulkImportRequestSchema.safeParse(
       req.body ?? {}
     );
@@ -1544,13 +1598,302 @@ registerCatalogAdminRoutes(router, {
       });
       return null;
     }
-    return { url: MATVARETABELLEN_API_URL };
+    return file ? { zip: file } : { url: MATVARETABELLEN_API_URL };
   },
   // Wrapped so the imports are read per request, not at load time.
   startImport: (userId, archive) => startMatvaretabellenImport(userId, archive),
   getCatalogStatus: (userId) => getMatvaretabellenCatalogStatus(userId),
   deleteCatalog: (userId, releaseId) =>
     deleteMatvaretabellenCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/cofid/bulk-import:
+ *   post:
+ *     summary: Download or upload the UK CoFID dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A CoFID import is already running
+ * /foods/cofid/status:
+ *   get:
+ *     summary: Get the CoFID import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/cofid:
+ *   delete:
+ *     summary: Delete the CoFID catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'cofid',
+  label: 'CoFID',
+  upload: cofidUpload,
+  readSource: (req, res, file) => {
+    const validation = cofidBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_COFID_XLSX_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, source) => startCofidImport(userId, source),
+  getCatalogStatus: (userId) => getCofidCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteCofidCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/frida/bulk-import:
+ *   post:
+ *     summary: Download or upload the DTU Frida dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Frida import is already running
+ * /foods/frida/status:
+ *   get:
+ *     summary: Get the Frida import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/frida:
+ *   delete:
+ *     summary: Delete the Frida catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'frida',
+  label: 'Frida',
+  upload: fridaUpload,
+  readSource: (req, res, file) => {
+    const validation = fridaBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_FRIDA_XLSX_URL };
+  },
+  startImport: (userId, source) => startFridaImport(userId, source),
+  getCatalogStatus: (userId) => getFridaCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteFridaCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/ausnut/bulk-import:
+ *   post:
+ *     summary: Download or upload the AUSNUT 2023 dataset into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: An AUSNUT import is already running
+ * /foods/ausnut/status:
+ *   get:
+ *     summary: Get the AUSNUT import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ausnut:
+ *   delete:
+ *     summary: Delete the AUSNUT catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'ausnut',
+  label: 'AUSNUT',
+  upload: ausnutUpload,
+  readSource: (req, res, file) => {
+    const validation = ausnutBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_AUSNUT_PROFILES_URL };
+  },
+  startImport: (userId, source) => startAusnutImport(userId, source),
+  getCatalogStatus: (userId) => getAusnutCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteAusnutCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/ciqual/bulk-import:
+ *   post:
+ *     summary: Download or upload the ANSES Ciqual XML archive into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Ciqual import is already running
+ * /foods/ciqual/status:
+ *   get:
+ *     summary: Get the Ciqual import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/ciqual:
+ *   delete:
+ *     summary: Delete the Ciqual catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'ciqual',
+  label: 'Ciqual',
+  upload: ciqualUpload,
+  readSource: (req, res, file) => {
+    const validation = ciqualBulkImportRequestSchema.safeParse(req.body ?? {});
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return file ? { zip: file } : { url: OFFICIAL_CIQUAL_XML_ZIP_URL };
+  },
+  startImport: (userId, source) => startCiqualImport(userId, source),
+  getCatalogStatus: (userId) => getCiqualCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) => deleteCiqualCatalog(userId, releaseId),
 });
 
 /**

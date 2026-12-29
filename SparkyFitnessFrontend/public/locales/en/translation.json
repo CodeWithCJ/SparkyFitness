@@ -1331,6 +1331,14 @@
     "autoCalculateApplySelected": "Auto-calculate Selected ({{count}})"
   },
   "calculationSettings": {
+    "workoutRefuel": {
+      "title": "Workout refuel",
+      "hint": "Adds part of the day's logged workouts to your calorie goal, as carbs. Your watch's all-day active calories are not counted. Changes apply from today; earlier days keep their setting.",
+      "amount": "How much to add back",
+      "effect": "Example: with {{workouts}} workouts of {{workout}} a week, {{percentage}}% adds {{added}} on each workout day. Eating it means losing about {{rate}} {{rateUnit}} less a week.",
+      "unavailable": "This does nothing with your current settings. It works with Adaptive goals; Dynamic, Percentage and Device goals already add activity, and Fixed goals stay the same.",
+      "pausedCycling": "Paused while calorie cycling is on, because cycling already gives some days more."
+    },
     "calorieBurnDedupMode": "Calorie burn deduplication",
     "calorieBurnDedupModeHint": "When the same workout is logged here and synced from a watch or health app, count only the chosen source. Off adds both.",
     "calorieBurnDedupModeOff": "Off",
@@ -4263,6 +4271,9 @@
       "repCounting": {
         "description": "Teach your own movement from a video, for the app to count reps with. Beta.",
         "title": "Rep counting"
+      },
+      "injuries": {
+        "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
       }
     },
     "foodLogging": {
@@ -4437,12 +4448,68 @@
     "matvaretabellen": {
       "dialogTitle": "Norwegian Food Database (Matvaretabellen) Import",
       "dialogDescription": "Import or update the Matvaretabellen food catalog on this instance so it can be searched like any other food provider.",
-      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.",
+      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no, or upload a ZIP archive below.",
+      "openApiLink": "Matvaretabellen API Files",
+      "zipFileLabel": "Matvaretabellen ZIP archive",
+      "uploadHelp": "Upload a ZIP containing foods-nb.json, foods-en.json, nutrients-nb.json, and nutrients-en.json.",
       "clearCatalog": "Delete Catalog",
       "confirmDeleteTitle": "Delete the Matvaretabellen catalog?",
       "confirmDeleteDesc": "This removes the imported Matvaretabellen edition from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Edition {{version}}.",
       "credit": "Food data: <site>Matvaretabellen</site>, Norwegian Food Safety Authority. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to carbohydrate."
+    },
+    "cofid": {
+      "uploadSource": "Upload local XLSX file",
+      "dialogTitle": "UK Composition of Foods (CoFID) Import",
+      "dialogDescription": "Import or update the UK CoFID food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No CoFID edition has been imported on this instance yet. Start Import downloads the current workbook from GOV.UK, or upload the .xlsx file below.",
+      "downloadFileLink": "Download Official CoFID XLSX (4.6 MB)",
+      "xlsxFileLabel": "CoFID XLSX workbook",
+      "uploadHelp": "Select the official CoFID .xlsx workbook downloaded from GOV.UK.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the CoFID catalog?",
+      "confirmDeleteDesc": "This removes the imported CoFID edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>McCance and Widdowson's Composition of Foods Integrated Dataset (CoFID)</site>, Public Health England / Quadram Institute. Contains public sector information licensed under the <licence>Open Government Licence v3.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "frida": {
+      "dialogTitle": "Danish Food Composition Database (Frida) Import",
+      "dialogDescription": "Import or update the DTU Frida food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Frida version has been imported on this instance yet. Start Import downloads the dataset from DTU Data, or upload the .xlsx file below.",
+      "downloadFileLink": "Download Official Frida XLSX (12.6 MB)",
+      "xlsxFileLabel": "Frida XLSX dataset",
+      "uploadHelp": "Select the official Frida .xlsx dataset downloaded from DTU Data.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Frida catalog?",
+      "confirmDeleteDesc": "This removes the imported Frida version from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Version {{version}}.",
+      "credit": "Food data: <site>Frida Food Data</site>, National Food Institute, Technical University of Denmark (DTU). Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "ausnut": {
+      "dialogTitle": "Australian Food and Nutrient Database (AUSNUT) Import",
+      "dialogDescription": "Import or update the AUSNUT 2023 food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No AUSNUT edition has been imported on this instance yet. Start Import downloads the nutrient profiles and food measures from foodstandards.gov.au, or upload the profiles .xlsx file below.",
+      "downloadFileLink": "Download Official AUSNUT XLSX (1.5 MB)",
+      "xlsxFileLabel": "AUSNUT Food nutrient profiles XLSX",
+      "uploadHelp": "Select the official AUSNUT 2023 Food nutrient profiles .xlsx file from foodstandards.gov.au.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the AUSNUT catalog?",
+      "confirmDeleteDesc": "This removes the imported AUSNUT edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>AUSNUT</site>, Food Standards Australia New Zealand (FSANZ). Licensed under <licence>Creative Commons Attribution 3.0 Australia (CC BY 3.0 AU)</licence>. Adapted for SparkyFitness: energy converted from kJ to kcal, trans fat from mg to g, and fibre added to available carbohydrate."
+    },
+    "ciqual": {
+      "dialogTitle": "French Food Composition Table (Ciqual) Import",
+      "dialogDescription": "Import or update the ANSES Ciqual food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Ciqual edition has been imported on this instance yet. Start Import downloads the official XML ZIP archive, or upload the XML ZIP file below.",
+      "downloadFileLink": "Download Official Ciqual XML ZIP (7.1 MB)",
+      "zipFileLabel": "Ciqual XML ZIP archive",
+      "uploadHelp": "Select a Ciqual XML ZIP archive containing alim_*.xml, const_*.xml, and compo_*.xml.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Ciqual catalog?",
+      "confirmDeleteDesc": "This removes the imported Ciqual edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>Table de composition nutritionnelle des aliments Ciqual</site>, ANSES. Licensed under <licence>Etalab Open Licence 2.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
     }
   },
   "admin": {
@@ -5593,6 +5660,10 @@
       "added": "+{{amount}} {{unit}} breastfeeding",
       "included": "Breastfeeding: included in measured expenditure",
       "stepLabel": "Breastfeeding:"
+    },
+    "workoutRefuel": {
+      "added": "+{{amount}} {{unit}} from your workouts",
+      "stepLabel": "Workout refuel ({{percentage}}% of {{workout}} {{unit}}):"
     },
     "fromExercise": "+{{grams}} g from exercise"
   },
@@ -8360,7 +8431,8 @@
       "offInMobileApp": "Currently off in the mobile app",
       "offOnWebsite": "Currently off on the website",
       "skip": "Skip this step",
-      "social": "Share meals and workouts with people on this server"
+      "social": "Share meals and workouts with people on this server",
+      "injuries": "Injuries and how they feel"
     },
     "foodSources": {
       "title": "Connect food databases",
@@ -11530,6 +11602,26 @@
       "import": "Matvaretabellen Import",
       "catalogDeleted": "Matvaretabellen Catalog Deleted",
       "catalogRemoved": "The Matvaretabellen catalog was removed from this instance."
+    },
+    "useCofid": {
+      "import": "CoFID Import",
+      "catalogDeleted": "CoFID Catalog Deleted",
+      "catalogRemoved": "The CoFID catalog was removed from this instance."
+    },
+    "useFrida": {
+      "import": "Frida Import",
+      "catalogDeleted": "Frida Catalog Deleted",
+      "catalogRemoved": "The Frida catalog was removed from this instance."
+    },
+    "useAusnut": {
+      "import": "AUSNUT Import",
+      "catalogDeleted": "AUSNUT Catalog Deleted",
+      "catalogRemoved": "The AUSNUT catalog was removed from this instance."
+    },
+    "useCiqual": {
+      "import": "Ciqual Import",
+      "catalogDeleted": "Ciqual Catalog Deleted",
+      "catalogRemoved": "The Ciqual catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -13636,6 +13728,7 @@
     "markers": {
       "hba1c": "HbA1c",
       "fasting_glucose": "Fasting Glucose",
+      "glucose": "Glucose",
       "total_cholesterol": "Total Cholesterol",
       "hdl": "HDL Cholesterol",
       "ldl": "LDL Cholesterol",
@@ -13757,7 +13850,8 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "dateNotRead": "The test date could not be read, so this is today. Check it against your report.",
+      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
@@ -13783,7 +13877,69 @@
     "historyCutOff": "History shows at most the newest {{count}} results.",
     "dateInvalid": "Enter the date of the test.",
     "refRange": "Ref Range",
-    "testName": "Test Name"
+    "testName": "Test Name",
+    "fasting": {
+      "unknown": "Not recorded",
+      "yes": "Fasting",
+      "no": "Not fasting",
+      "label": "Taken fasting?",
+      "reportLabel": "Were these samples taken fasting?",
+      "filter": "Show results",
+      "all": "All",
+      "rowHint": "The report marks some results as fasting or not; they are saved that way. A choice above applies to every result."
+    },
+    "merge": {
+      "done_one": "Moved {{count}} result to {{name}}",
+      "done_other": "Moved {{count}} results to {{name}}",
+      "title": "Merge markers",
+      "description": "Move every result of the ticked markers to the marker you keep. Your own markers that are merged away are deleted, and their names are remembered so later imports use the kept marker.",
+      "keep": "Keep this marker",
+      "pickTarget": "Choose a marker",
+      "sources": "Merge into it",
+      "previewMoved_one": "{{count}} result will move to {{name}}.",
+      "previewMoved_other": "{{count}} results will move to {{name}}.",
+      "previewDeleted_one": "{{count}} marker of your own will be deleted.",
+      "previewDeleted_other": "{{count}} markers of your own will be deleted.",
+      "unitConflict_one": "{{count}} result is in {{unit}}, another unit. It is not converted, and the chart shows one unit at a time.",
+      "unitConflict_other": "{{count}} results are in {{unit}}, another unit. They are not converted, and the chart shows one unit at a time.",
+      "sameDay": "These days will have more than one result: {{days}}. You can delete the extra ones afterwards.",
+      "cannotUndo": "This cannot be undone.",
+      "confirm": "Merge",
+      "preview": "Preview",
+      "menu": "Merge markers…",
+      "withThis": "Merge this marker into another",
+      "failed": "The merge may not have finished. Your markers were refreshed; check them before trying again."
+    },
+    "rename": {
+      "title": "Rename marker",
+      "name": "Name",
+      "taken": "You already have a marker with that name.",
+      "mergeInstead": "Merge them instead",
+      "failed": "Could not rename the marker.",
+      "builtinHint": "Only you see this name. Reports that print it are matched to this marker.",
+      "reset": "Use \"{{name}}\""
+    },
+    "byDate": {
+      "pick": "Date of test",
+      "days": "Days with results",
+      "limit": "Showing your newest 5,000 results. Older days are not listed.",
+      "none": "No results on this day.",
+      "resultsOn": "Results on {{date}}",
+      "unknownMarker": "Unknown marker"
+    },
+    "view": {
+      "byMarker": "By marker",
+      "byDate": "By date"
+    },
+    "move": {
+      "done": "Moved to {{name}}",
+      "title": "Move result",
+      "description": "Move {{value}} from {{date}} to another marker. Its unit and range stay as they are.",
+      "to": "Move to",
+      "pick": "Choose a marker",
+      "confirm": "Move",
+      "failed": "Could not move the result."
+    }
   },
   "oralCare": {
     "title": "Oral care",
@@ -16061,6 +16217,97 @@
     "export": {
       "title": "Export recording"
     }
+  },
+  "injuries": {
+    "safety": {
+      "title": "See a doctor first if you have any of:",
+      "disclaimer": "This records what you log. It does not diagnose, and it never says you are fit to train."
+    },
+    "edit": "Edit injury",
+    "add": "Add injury",
+    "private": "Only you can see this.",
+    "fields": {
+      "area": "Area",
+      "side": "Side",
+      "started": "Started on",
+      "feeling": "What it feels like (optional)",
+      "advice": "Advice from a professional (optional)",
+      "note": "Note (optional)"
+    },
+    "howWas": "How was your {{injury}}?",
+    "rate": "Pain {{pain}} of 10",
+    "scaleHint": "0 is no pain, 10 is the worst.",
+    "saved": "Saved: {{pain}} of 10",
+    "range": "{{from}} to {{to}}",
+    "since": "Since {{date}}",
+    "markRecovered": "Mark as recovered",
+    "reopen": "Reopen",
+    "delete": "Delete injury",
+    "adviceTitle": "Advice you were given",
+    "overTime": "Pain and training",
+    "noRatings": "No ratings yet.",
+    "painChart": "Pain, 0 to 10",
+    "pain": "Pain",
+    "runChart": "Running per week ({{unit}})",
+    "liftChart": "Lifting sets per week",
+    "sets": "Sets",
+    "togetherNote": "Shown side by side. A change in pain and training in the same week happened together; that does not show one caused the other.",
+    "ratings": "Ratings",
+    "outOfTen": "{{pain}} of 10",
+    "deleteRating": "Delete rating",
+    "deleteConfirm": "This removes the injury and all its ratings.",
+    "loadFailed": "Could not load your injuries.",
+    "title": "Injuries",
+    "ownerOnly": "Injuries are private to the person who logged them.",
+    "empty": "No injuries recorded. Add one to follow how it feels over time.",
+    "lastRating": "Last {{pain}} of 10 on {{date}}",
+    "status": {
+      "open": "Open",
+      "recovered": "Recovered"
+    },
+    "area": {
+      "neck": "Neck",
+      "shoulder": "Shoulder",
+      "elbow": "Elbow",
+      "wrist": "Wrist",
+      "hand": "Hand",
+      "upperBack": "Upper back",
+      "lowerBack": "Lower back",
+      "chest": "Chest",
+      "abdomen": "Abdomen",
+      "hip": "Hip",
+      "groin": "Groin",
+      "glute": "Glute",
+      "quadriceps": "Quadriceps",
+      "hamstring": "Hamstring",
+      "knee": "Knee",
+      "shin": "Shin",
+      "calf": "Calf",
+      "achilles": "Achilles",
+      "ankle": "Ankle",
+      "foot": "Foot",
+      "other": "Other"
+    },
+    "side": {
+      "left": "Left",
+      "right": "Right",
+      "both": "Both"
+    },
+    "moment": {
+      "during": "During training",
+      "after": "After training",
+      "nextMorning": "Next morning",
+      "other": "Other time"
+    },
+    "warning": {
+      "fever": "Fever",
+      "suddenSwelling": "Sudden swelling",
+      "numbness": "Numbness",
+      "bonePain": "Pain in the bone",
+      "cannotBearWeight": "Being unable to bear weight"
+    },
+    "saveFailed": "Could not save",
+    "view": "View"
   },
   "mealPlanner": {
     "title": "Meal planner",

@@ -251,6 +251,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     journal_entry_photos: 'owner',
     journal_user_settings: 'owner',
     shopping_list_items: 'owner',
+    injuries: 'owner',
+    injury_checkins: 'owner',
     // diary
     exercise_entries: 'diary',
     exercise_preset_entries: 'diary',
@@ -288,6 +290,8 @@ describe.runIf(RUN)('RLS permission matrix', () => {
     health_metric_samples: 'checkin',
     immunizations: 'checkin',
     lab_markers: 'checkin',
+    lab_marker_aliases: 'checkin',
+    lab_marker_names: 'checkin',
     lab_reports: 'checkin',
     lab_results: 'checkin',
     mindfulness_sessions: 'checkin',

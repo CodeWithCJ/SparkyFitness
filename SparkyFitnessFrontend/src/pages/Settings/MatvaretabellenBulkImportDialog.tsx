@@ -1,3 +1,4 @@
+import { Download } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import {
   useMatvaretabellenStatusQuery,
@@ -30,7 +31,7 @@ export function MatvaretabellenBulkImportDialog({
       data={data}
       idPrefix="matvaretabellen"
       hasOfficialDownload
-      onStartImport={() => startImport()}
+      onStartImport={(file) => startImport(file ? { file } : undefined)}
       isStartingImport={isStartingImport}
       onDeleteCatalog={deleteCatalog}
       isDeletingCatalog={isDeletingCatalog}
@@ -45,8 +46,37 @@ export function MatvaretabellenBulkImportDialog({
         ),
         noCatalog: t(
           'settings.matvaretabellen.noCatalog',
-          'No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.'
+          'No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no, or upload a ZIP archive below.'
         ),
+        upload: {
+          intro: (
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {t('settings.bls.needArchive', "Don't have the file?")}
+              </span>
+              <a
+                href="https://www.matvaretabellen.no/en/api/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline font-medium"
+              >
+                <Download className="h-3 w-3" />
+                {t(
+                  'settings.matvaretabellen.openApiLink',
+                  'Matvaretabellen API Files'
+                )}
+              </a>
+            </div>
+          ),
+          fileLabel: t(
+            'settings.matvaretabellen.zipFileLabel',
+            'Matvaretabellen ZIP archive'
+          ),
+          help: t(
+            'settings.matvaretabellen.uploadHelp',
+            'Upload a ZIP containing foods-nb.json, foods-en.json, nutrients-nb.json, and nutrients-en.json.'
+          ),
+        },
         licenceNotice: (
           <MatvaretabellenCredit version={data?.catalog?.version} />
         ),
