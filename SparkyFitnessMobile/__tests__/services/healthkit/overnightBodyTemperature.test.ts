@@ -156,4 +156,67 @@ describe('overnightBodyTemperatures', () => {
     );
     expect(result.map((r) => r.value)).toEqual([35.2]);
   });
+
+  test('dates nights by wake_time in record_timezone even when device-local entry_date shifted (#4713)', () => {
+    // Synced later from Honolulu (UTC-10), where both London mornings fall on
+    // device-local 2024-01-14 (00:30 HST and 20:00 HST).
+    const jan14London = session(
+      '2024-01-14',
+      '2024-01-14T02:30:00.000Z',
+      '2024-01-14T10:30:00.000Z',
+      8 * 3600,
+      { record_timezone: 'UTC' }
+    );
+    const jan15London = session(
+      '2024-01-14',
+      '2024-01-14T22:00:00.000Z',
+      '2024-01-15T06:00:00.000Z',
+      8 * 3600,
+      { record_timezone: 'UTC' }
+    );
+
+    const result = overnightBodyTemperatures(
+      [jan14London, jan15London],
+      [
+        at('2024-01-14T05:00:00.000Z', 36.1),
+        at('2024-01-15T02:00:00.000Z', 36.4),
+      ]
+    );
+
+    expect(result).toEqual([
+      {
+        value: 36.1,
+        date: '2024-01-14',
+        timestamp: '2024-01-14T10:30:00.000Z',
+        site: 'body',
+        record_timezone: 'UTC',
+      },
+      {
+        value: 36.4,
+        date: '2024-01-15',
+        timestamp: '2024-01-15T06:00:00.000Z',
+        site: 'body',
+        record_timezone: 'UTC',
+      },
+    ]);
+  });
+
+  test('falls back safely to entry_date when record_timezone is absent or invalid', () => {
+    const invalidTzSession = session(
+      '2024-01-15',
+      '2024-01-14T22:00:00.000Z',
+      '2024-01-15T06:00:00.000Z',
+      8 * 3600,
+      { record_timezone: 'Not/A_Real_Zone' }
+    );
+
+    const result = overnightBodyTemperatures(
+      [invalidTzSession],
+      [at('2024-01-15T02:00:00.000Z', 36.3)]
+    );
+
+    expect(result).toHaveLength(1);
+    expect(result[0].date).toBe('2024-01-15');
+    expect(result[0].value).toBe(36.3);
+  });
 });

@@ -1875,6 +1875,72 @@ describe('readHealthRecords', () => {
       });
     });
 
+    test('OvernightBodyTemperature keeps the recorded wake day across device timezones and falls back when HKTimeZone is invalid (#4713)', async () => {
+      await initHealthConnect();
+      // 2024-01-15T04:00:00Z is Jan 15 in London/UTC, while Jan 14 in New York,
+      // Los Angeles, and Honolulu.
+      mockQueryCategorySamples.mockResolvedValue([
+        {
+          startDate: '2024-01-14T20:00:00Z',
+          endDate: '2024-01-15T04:00:00Z',
+          value: 'ASLEEP',
+          metadataTimeZone: 'Europe/London',
+        },
+      ]);
+      mockQueryQuantitySamples.mockResolvedValue([
+        ring('2024-01-15T01:00:00Z', 36.5, 'com.ring'),
+      ]);
+
+      const raw = await readHealthRecords(
+        'OvernightBodyTemperature',
+        new Date('2024-01-15T00:00:00Z'),
+        new Date('2024-01-15T23:59:59Z')
+      );
+      const records = transformHealthRecords(raw, {
+        recordType: 'OvernightBodyTemperature',
+        unit: 'celsius',
+        type: 'skin_temperature',
+      }) as TransformedRecord[];
+
+      expect(records).toHaveLength(1);
+      expect(records[0]).toMatchObject({
+        type: 'skin_temperature',
+        value: 36.5,
+        site: 'body',
+        date: '2024-01-15',
+        record_timezone: 'Europe/London',
+        timestamp: expect.stringMatching(/^2024-01-15T04:00:00/),
+      });
+
+      // Fallback when HKTimeZone is invalid: does not throw and uses local wake date.
+      mockQueryCategorySamples.mockResolvedValue([
+        {
+          startDate: '2024-01-14T20:00:00Z',
+          endDate: '2024-01-15T04:00:00Z',
+          value: 'ASLEEP',
+          metadata: { HKTimeZone: 'Invalid/Zone' },
+        },
+      ]);
+      const fallbackRaw = await readHealthRecords(
+        'OvernightBodyTemperature',
+        new Date('2024-01-15T00:00:00Z'),
+        new Date('2024-01-15T23:59:59Z')
+      );
+      const fallbackRecords = transformHealthRecords(fallbackRaw, {
+        recordType: 'OvernightBodyTemperature',
+        unit: 'celsius',
+        type: 'skin_temperature',
+      }) as TransformedRecord[];
+
+      expect(fallbackRecords).toHaveLength(1);
+      expect(fallbackRecords[0]).toMatchObject({
+        type: 'skin_temperature',
+        value: 36.5,
+        site: 'body',
+        date: toLocalDateString(new Date('2024-01-15T04:00:00Z')),
+      });
+    });
+
     test('OvernightBodyTemperature sends nothing for a night that ended before the window', async () => {
       await initHealthConnect();
       mockQueryCategorySamples.mockResolvedValue([
