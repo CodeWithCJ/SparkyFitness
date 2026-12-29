@@ -23,12 +23,15 @@ import {
 } from '../../services/googleTakeoutIngestionService.js';
 import { ValidationError } from '../../utils/errors.js';
 
-export const GOOGLE_TAKEOUT_RATE_LIMIT_MAX = 20;
+// The web importer sends one preview and one import request per 7.5 MB batch, so
+// a 12-year archive needs about 300 requests in one run.
+export const GOOGLE_TAKEOUT_RATE_LIMIT_MAX = 600;
+export const GOOGLE_TAKEOUT_IP_RATE_LIMIT_MAX = 1200;
 export const GOOGLE_TAKEOUT_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 
 const googleTakeoutIpRateLimiter = rateLimit({
   windowMs: GOOGLE_TAKEOUT_RATE_LIMIT_WINDOW_MS,
-  limit: 60,
+  limit: GOOGLE_TAKEOUT_IP_RATE_LIMIT_MAX,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
   keyGenerator: (req) => ipKeyGenerator(getClientIp(req)),

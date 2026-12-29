@@ -88,6 +88,28 @@ afterEach(() => {
 });
 
 describe('Recovery V4 morning results', () => {
+  it('sends the skin temperature difference to the owner without scoring or saving it', async () => {
+    const before = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    mockNights[0]!.skinTempDeviationC = 0.5;
+    const report = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    const row = recoveryV4ResponseSchema.parse(report).rows.at(-1);
+    expect(row?.skinTempDeviationC).toBe(0.5);
+    expect(row?.score).toBe(before?.rows.at(-1)?.score);
+
+    await finalizeNativeRecoveryV4(owner, today);
+    expect(savedPoint).toBeDefined();
+    expect(JSON.stringify(savedPoint)).not.toContain('skinTemp');
+    // A morning saved earlier still shows it.
+    const saved = await getNativeRecoveryV4(owner, 7, today, readOptions);
+    expect(saved?.rows.at(-1)).toMatchObject({
+      skinTempDeviationC: 0.5,
+      morning: { state: 'fixed' },
+    });
+
+    const delegate = await getNativeRecoveryV4(owner, 7, today);
+    expect(delegate?.rows.at(-1)).not.toHaveProperty('skinTempDeviationC');
+  });
+
   it('does not save a morning when reading the account timezone fails', async () => {
     vi.mocked(loadUserTimezoneWithClient).mockRejectedValueOnce(
       new Error('Database unavailable')

@@ -150,7 +150,7 @@ async function saveRunProgram(
   }
 }
 
-type Client = Awaited<ReturnType<typeof getClient>>;
+export type Client = Awaited<ReturnType<typeof getClient>>;
 
 /** What a program is seeded from: a built-in definition or one of the person's own. */
 interface ProgramTemplate {
@@ -191,7 +191,8 @@ async function loadTemplate(
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function upsertRunProgramWith(
+/** The same on a client the caller holds, inside its transaction. */
+export async function upsertRunProgramWith(
   client: Client,
   userId: string,
   body: UpsertRunProgramBody
@@ -501,6 +502,37 @@ export async function listCustomRunPrograms(
   }
 }
 
+/** Saves one inside the caller's transaction. */
+export async function createCustomRunProgramWith(
+  client: Client,
+  userId: string,
+  input: CustomRunProgramInput
+): Promise<CustomRunProgramResponse> {
+  // Serialize one person's creates so two at once cannot both pass the
+  // limit check.
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+    `custom_run_programs:${userId}`,
+  ]);
+  const count = await client.query(
+    'SELECT COUNT(*)::int AS n FROM custom_run_programs WHERE user_id = $1',
+    [userId]
+  );
+  if (count.rows[0].n >= MAX_CUSTOM_PROGRAMS) {
+    throw new CustomRunProgramLimitError();
+  }
+  const result = await client.query(
+    `INSERT INTO custom_run_programs (user_id, name, activity, workouts)
+     VALUES ($1, $2, $3, $4::jsonb) RETURNING *`,
+    [
+      userId,
+      input.name,
+      input.activity,
+      JSON.stringify(numberCustomWorkouts(input.workouts)),
+    ]
+  );
+  return mapCustomRow(result.rows[0]);
+}
+
 export async function createCustomRunProgram(
   userId: string,
   input: CustomRunProgramInput,
@@ -509,31 +541,9 @@ export async function createCustomRunProgram(
   const client = await getClient(userId, authenticatedUserId);
   try {
     await client.query('BEGIN');
-    // Serialize one person's creates so two at once cannot both pass the
-    // limit check.
-    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
-      `custom_run_programs:${userId}`,
-    ]);
-    const count = await client.query(
-      'SELECT COUNT(*)::int AS n FROM custom_run_programs WHERE user_id = $1',
-      [userId]
-    );
-    if (count.rows[0].n >= MAX_CUSTOM_PROGRAMS) {
-      await client.query('ROLLBACK');
-      throw new CustomRunProgramLimitError();
-    }
-    const result = await client.query(
-      `INSERT INTO custom_run_programs (user_id, name, activity, workouts)
-       VALUES ($1, $2, $3, $4::jsonb) RETURNING *`,
-      [
-        userId,
-        input.name,
-        input.activity,
-        JSON.stringify(numberCustomWorkouts(input.workouts)),
-      ]
-    );
+    const created = await createCustomRunProgramWith(client, userId, input);
     await client.query('COMMIT');
-    return mapCustomRow(result.rows[0]);
+    return created;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;

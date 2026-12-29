@@ -70,9 +70,11 @@ export * from './schemas/api/LabResults.api.zod.ts';
 export * from './schemas/api/calendarDay.zod.ts';
 export * from './schemas/api/Immunizations.api.zod.ts';
 export * from './schemas/api/ImmunizationScan.api.zod.ts';
+export * from './schemas/api/BodyCompositionScan.api.zod.ts';
 export * from './utils/immunizationImport.ts';
 export * from './utils/immunizations.ts';
 export * from './schemas/api/ClinicalRecords.api.zod.ts';
+export * from './mindfulness/breathPatterns.ts';
 export * from './schemas/api/Mindfulness.api.zod.ts';
 export * from './schemas/api/OralCare.api.zod.ts';
 export * from './constants/foodLoggingPreferences.ts';
@@ -83,6 +85,7 @@ export * from './schemas/api/Mood.api.zod.ts';
 export * from './schemas/api/RunProgram.api.zod.ts';
 export * from './schemas/api/FitnessTest.api.zod.ts';
 export * from './schemas/api/RunGoals.api.zod.ts';
+export * from './schemas/api/SeasonPlan.api.zod.ts';
 export * from './schemas/api/Bikes.api.zod.ts';
 export * from './schemas/api/GoalWeight.api.zod.ts';
 export * from './schemas/api/Shoes.api.zod.ts';
@@ -224,12 +227,15 @@ export * from './constants/importLimits.ts';
 export * from './utils/bloodPressure.ts';
 export * from './utils/labResults.ts';
 export * from './utils/labReportImport.ts';
+export * from './utils/bodyCompositionScan.ts';
 export * from './utils/noteImages.ts';
 export * from './utils/markdownToolbar.ts';
 export * from './nutrients/micronutrientCatalog.ts';
 export * from './nutrients/drinkPresetCatalog.ts';
 export * from './nutrients/macroPickerFields.ts';
 export * from './nutrients/alcoholUnits.ts';
+export * from './nutrients/labelAlcohol.ts';
+export * from './nutrients/labelDrinkAmounts.ts';
 export * from './nutrients/alcoholKinetics.ts';
 export * from './nutrients/caffeineKinetics.ts';
 export * from './utils/curveSampling.ts';
@@ -312,6 +318,7 @@ export * from './cycle/pregnancyContent.ts';
 export * from './cycle/correlations.ts';
 export * from './cycle/content.ts';
 export * from './cycle/import.ts';
+export * from './cycle/testEntries.ts';
 export * from './mood/index.ts';
 export * from './mood/checkins.ts';
 
@@ -353,6 +360,7 @@ export * from './schemas/database/LabReports.zod.ts';
 export * from './schemas/database/LabResults.zod.ts';
 export * from './schemas/database/Immunizations.zod.ts';
 export * from './schemas/database/MindfulnessSessions.zod.ts';
+export * from './schemas/database/BreathingPatterns.zod.ts';
 export * from './schemas/database/OralCareSessions.zod.ts';
 export * from './schemas/database/Challenges.zod.ts';
 export * from './schemas/database/ChallengeMembers.zod.ts';
@@ -363,6 +371,7 @@ export * from './schemas/database/ChallengeRuleChanges.zod.ts';
 export * from './schemas/database/ChallengeScoreQueue.zod.ts';
 export * from './schemas/database/RunPrograms.zod.ts';
 export * from './schemas/database/RunGoals.zod.ts';
+export * from './schemas/database/TrainingBlocks.zod.ts';
 export * from './schemas/database/GarminWeightPushes.zod.ts';
 export * from './schemas/database/ShoppingListItems.zod.ts';
 export * from './schemas/database/GarminWaterPushes.zod.ts';
@@ -405,6 +414,7 @@ export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
 export * from './utils/exerciseUnits.ts';
 export * from './utils/minutesSeconds.ts';
+export * from './utils/cardioTargets.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';
@@ -441,12 +451,14 @@ export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
 export * from './utils/runnerRoutines.ts';
 export * from './utils/workoutTrainer.ts';
+export * from './utils/runnerStrength.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
 export * from './utils/weeklyGoalPlans.ts';
 export * from './utils/runProgramActions.ts';
 export * from './utils/racePlan.ts';
+export * from './utils/seasonPlan.ts';
 export * from './utils/fitnessTest.ts';
 export * from './constants/corosSportTypes.ts';
 export * from './constants/huaweiSportTypes.ts';
@@ -520,6 +532,7 @@ export * from './utils/journalText.ts';
 export * from './schemas/api/BarcodeLookup.api.zod.ts';
 export * from './schemas/api/FoodPhotoLookup.api.zod.ts';
 export * from './schemas/api/CycleImport.api.zod.ts';
+export * from './schemas/api/CycleTest.api.zod.ts';
 export * from './utils/barcode.ts';
 export * from './utils/barcodeNutrition.ts';
 export * from './utils/runGoals.ts';
@@ -631,3 +644,12 @@ export {
   type NativeRecoveryNight,
   type NativeRecoveryPoint,
 } from './utils/recoveryV4Native.ts';
+
+export {
+  latestRecoveryRowsByDate,
+  recoveryVitalTrend,
+  recoveryVitalUnits,
+  type RecoveryVital,
+} from './utils/recoveryVitalTrend.ts';
+
+export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';

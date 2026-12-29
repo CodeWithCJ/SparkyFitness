@@ -11,12 +11,14 @@ type SegmentedControlProps<T extends string> = {
   segments: Segment<T>[];
   activeKey: T;
   onSelect: (key: T) => void;
+  comfortable?: boolean;
 };
 
 const SegmentedControl = <T extends string>({
   segments,
   activeKey,
   onSelect,
+  comfortable = false,
 }: SegmentedControlProps<T>) => (
   <View>
     <View className="flex-row bg-raised p-1 rounded-lg">
@@ -26,7 +28,7 @@ const SegmentedControl = <T extends string>({
           onPress={() => onSelect(segment.key)}
           className={`flex-1 flex-row py-2 rounded-md items-center ${
             activeKey === segment.key ? 'bg-surface' : ''
-          } justify-center gap-1.5`}
+          } justify-center gap-1.5 ${comfortable ? 'min-h-11' : ''}`}
           style={
             activeKey === segment.key && segment.color
               ? { borderWidth: 1.5, borderColor: segment.color }
@@ -48,10 +50,12 @@ const SegmentedControl = <T extends string>({
             />
           )}
           <Text
-            className={`text-sm font-medium ${
+            className={`shrink text-center text-sm font-medium ${
               activeKey === segment.key
                 ? 'text-text-primary'
-                : 'text-text-muted'
+                : comfortable
+                  ? 'text-text-secondary'
+                  : 'text-text-muted'
             }`}
           >
             {segment.label}

@@ -61,9 +61,11 @@ BEGIN
     'meal_types',
     'mood_entries',
     'mindfulness_sessions',
+    'breathing_patterns',
     'oral_care_sessions',
     'run_programs',
     'run_goals',
+    'training_blocks',
     'shoes',
     'bikes',
     'bike_components',
@@ -1097,6 +1099,7 @@ SELECT create_owner_policy('pregnancy_checklist_state');
 SELECT create_owner_policy('health_appointments');
 SELECT create_owner_policy('run_programs');
 SELECT create_owner_policy('run_goals');
+SELECT create_owner_policy('training_blocks');
 SELECT create_owner_policy('custom_run_programs');
 -- Running fitness tests (5K, 30-minute run, Cooper) and the paces they gave: personal training data, owner-only.
 SELECT create_owner_policy('fitness_tests');
@@ -1117,6 +1120,7 @@ SELECT create_owner_policy('garmin_water_pushes');
 -- consistency (a delegate managing the owner's check-in sees the owner's moods).
 SELECT create_checkin_policy('user_custom_moods');
 SELECT create_checkin_policy('mindfulness_sessions');
+SELECT create_checkin_policy('breathing_patterns');
 -- Oral care (brushing, flossing, ...) is check-in data like mindfulness (#1862).
 SELECT create_checkin_policy('oral_care_sessions');
 -- Lab results are check-in data. Built-in markers live in @workspace/shared; only a

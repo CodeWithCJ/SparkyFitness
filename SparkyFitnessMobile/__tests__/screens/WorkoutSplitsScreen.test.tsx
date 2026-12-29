@@ -19,16 +19,16 @@ jest.mock('../../src/hooks/useScreenHeader', () => ({
 }));
 
 const navigate = jest.fn();
-const props = () =>
+const props = (params?: { goal: 'running' }) =>
   ({
     navigation: { navigate, goBack: jest.fn() },
-    route: { key: 'WorkoutSplits', name: 'WorkoutSplits' },
+    route: { key: 'WorkoutSplits', name: 'WorkoutSplits', params },
   }) as unknown as React.ComponentProps<typeof WorkoutSplitsScreen>;
 
-const renderScreen = () =>
+const renderScreen = (params?: { goal: 'running' }) =>
   render(
     <SafeAreaProvider initialMetrics={metrics}>
-      <WorkoutSplitsScreen {...props()} />
+      <WorkoutSplitsScreen {...props(params)} />
     </SafeAreaProvider>
   );
 
@@ -58,6 +58,7 @@ describe('WorkoutSplitsScreen', () => {
       'workout-split-full_body_3_home',
       'workout-split-upper_lower_4_home',
       'workout-split-push_pull_legs_3_home',
+      'workout-split-runner_strength_2_home',
     ]);
 
     choose('venue', 'Garage gym');
@@ -96,6 +97,15 @@ describe('WorkoutSplitsScreen', () => {
     expect(navigate).toHaveBeenCalledWith('WorkoutSplitImport', {
       splitId: 'linear_5x5',
     });
+  });
+
+  it('opens on the running programs from the run programs screen', () => {
+    renderScreen({ goal: 'running' });
+    expect(shownIds()).toEqual([
+      'workout-split-runner_strength_2',
+      'workout-split-runner_strength_2_garage',
+      'workout-split-runner_strength_2_home',
+    ]);
   });
 
   it('opens the program finder', () => {

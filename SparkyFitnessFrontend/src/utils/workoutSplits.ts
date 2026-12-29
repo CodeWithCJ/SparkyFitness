@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next';
 import type {
+  RunnerDaysNote,
+  RunnerPhaseKind,
   TrainerFocus,
   WorkoutSplitExercise,
   WorkoutSplitGoal,
@@ -30,10 +32,16 @@ export const levelLabel = (t: TFunction, level: WorkoutSplitLevel): string =>
     ? t('workoutSplits.level.beginner', 'Beginner')
     : t('workoutSplits.level.intermediate', 'Intermediate');
 
-export const goalLabel = (t: TFunction, goal: WorkoutSplitGoal): string =>
-  goal === 'muscle'
-    ? t('workoutSplits.goal.muscle', 'Build muscle')
-    : t('workoutSplits.goal.strength', 'Gain strength');
+export const goalLabel = (t: TFunction, goal: WorkoutSplitGoal): string => {
+  switch (goal) {
+    case 'muscle':
+      return t('workoutSplits.goal.muscle', 'Build muscle');
+    case 'strength':
+      return t('workoutSplits.goal.strength', 'Gain strength');
+    case 'running':
+      return t('workoutSplits.goal.running', 'Strength for running');
+  }
+};
 
 export const venueLabel = (t: TFunction, venue: WorkoutSplitVenue): string => {
   switch (venue) {
@@ -56,19 +64,27 @@ export const exerciseTarget = (
   exercise: WorkoutSplitExercise
 ): string => {
   if (exercise.durationSeconds !== undefined) {
-    return t('workoutSplits.target.hold', '{{sets}} x {{seconds}} s', {
-      sets: exercise.sets,
-      seconds: exercise.durationSeconds,
-    });
+    const hold = { sets: exercise.sets, seconds: exercise.durationSeconds };
+    return exercise.eachSide
+      ? t(
+          'workoutSplits.target.holdEachSide',
+          '{{sets}} x {{seconds}} s each side',
+          hold
+        )
+      : t('workoutSplits.target.hold', '{{sets}} x {{seconds}} s', hold);
   }
   const reps =
     exercise.repGoal !== undefined
       ? `${exercise.reps}-${exercise.repGoal}`
       : String(exercise.reps);
-  return t('workoutSplits.target.reps', '{{sets}} x {{reps}}', {
-    sets: exercise.sets,
-    reps,
-  });
+  const target = { sets: exercise.sets, reps };
+  return exercise.eachSide
+    ? t(
+        'workoutSplits.target.repsEachSide',
+        '{{sets}} x {{reps}} each side',
+        target
+      )
+    : t('workoutSplits.target.reps', '{{sets}} x {{reps}}', target);
 };
 
 export const focusLabel = (t: TFunction, focus: TrainerFocus): string => {
@@ -85,3 +101,56 @@ export const focusLabel = (t: TFunction, focus: TrainerFocus): string => {
       return t('workoutSplits.focus.legs', 'Legs');
   }
 };
+
+/** The days suggested beside someone's runs, in words. */
+export const runnerDaysText = (t: TFunction, note: RunnerDaysNote): string => {
+  switch (note) {
+    case 'fit':
+      return t(
+        'workoutSplits.runner.daysFit',
+        'Picked to suit your runs: never on your long run or the day before it.'
+      );
+    case 'one':
+      return t(
+        'workoutSplits.runner.daysOne',
+        'Only one session fits beside your runs, so one is suggested.'
+      );
+    case 'none':
+      return t(
+        'workoutSplits.runner.daysNone',
+        'No session fits beside your runs. Pick the days that suit you best.'
+      );
+    case 'noRuns':
+      return t(
+        'workoutSplits.runner.daysNoRuns',
+        'You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.'
+      );
+  }
+};
+
+/** The parts of a runner's program; saved with the plans it makes. */
+export const runnerPhaseTexts = (
+  t: TFunction
+): Record<RunnerPhaseKind, { name: string; note: string }> => ({
+  learn: {
+    name: t('workoutSplits.runner.phase.learn.name', 'First weeks'),
+    note: t(
+      'workoutSplits.runner.phase.learn.note',
+      'Light sets of 8 to learn the lifts. Every set should feel easy.'
+    ),
+  },
+  build: {
+    name: t('workoutSplits.runner.phase.build.name', 'Full program'),
+    note: t(
+      'workoutSplits.runner.phase.build.note',
+      'Heavy for few reps. Stop each set with about 2 reps left.'
+    ),
+  },
+  taper: {
+    name: t('workoutSplits.runner.phase.taper.name', 'Before the race'),
+    note: t(
+      'workoutSplits.runner.phase.taper.note',
+      'One session a week with half the sets.'
+    ),
+  },
+});

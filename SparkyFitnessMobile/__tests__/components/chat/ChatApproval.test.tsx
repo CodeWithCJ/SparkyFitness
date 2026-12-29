@@ -53,6 +53,9 @@ jest.mock('@assistant-ui/react-native', () => ({
   useAuiState: (selector: (s: typeof mockState) => unknown) =>
     selector(mockState),
 }));
+jest.mock('../../../src/services/runProgramService', () => ({
+  syncAfterAssistantChange: jest.fn(),
+}));
 jest.mock('../../../src/services/api/chatApi', () => ({
   deleteChatMessage: jest.fn(),
 }));

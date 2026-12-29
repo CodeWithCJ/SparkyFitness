@@ -205,9 +205,9 @@ export const requestHealthPermissions = async (
   }
 };
 
-// Health Connect's history read permission ("Allow access to all past data"). The
-// runtime grant is required to read records older than 30 days; without it reads
-// silently cap at the 30-day window, which the history-import probes then reflect.
+// Without history access, other apps' data is visible starting 30 days
+// before the first health permission grant. Losing every grant can reset
+// that boundary, and a range read can silently omit earlier records.
 const HISTORY_READ_PERMISSION = {
   accessType: 'read',
   recordType: 'ReadHealthDataHistory',
@@ -223,7 +223,7 @@ const isHistoryReadGrant = (permission: {
 /**
  * Ensures the history read permission is granted, requesting it if not. Returns
  * whether it is granted; callers treat a decline as informational (probes then
- * naturally cap the reachable floor at ~30 days), never as a hard failure.
+ * reflect the earliest readable record), never as a hard failure.
  */
 export const ensureHistoryReadPermission = async (): Promise<boolean> => {
   try {

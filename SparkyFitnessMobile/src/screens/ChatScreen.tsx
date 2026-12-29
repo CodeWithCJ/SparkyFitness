@@ -224,6 +224,7 @@ function useSparkyChatRuntime({
   );
   const { begin, finish, handleError, stop } = useChatTurnRecovery(
     serverConfig,
+    coachId,
     initialMessages ?? [],
     settledTurnId,
     onRecovered,
@@ -1646,6 +1647,11 @@ export default function ChatScreen({
     /** The thread it was recovered in; another thread starts afresh. */
     coachId: string | null;
   }>();
+  // Dropped when the thread changes: coming back loads the history again, and
+  // by then this one may lack what was said since.
+  if (restoredHistory && restoredHistory.coachId !== coachId) {
+    setRestoredHistory(undefined);
+  }
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [running, setRunning] = useState(false);
   // Remounting ChatThread by key resets the in-memory runtime (it ignores
@@ -1677,13 +1683,20 @@ export default function ChatScreen({
       activeComposer.current = undefined;
     };
   }, []);
+  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const onRecovered = useCallback(
     (messages: NonNullable<InitialMessages>, turnId: string) => {
       recoveryDraft.current = activeComposer.current?.getState();
       setRestoredHistory({ messages, turnId, coachId });
       setThreadKey((k) => k + 1);
+      // The recovered history is on screen now, with any message that came in
+      // since the thread was opened.
+      const newestId = messages.at(-1)?.id;
+      if (coachId && newestId) {
+        markCoachRead({ coachId, upToMessageId: newestId });
+      }
     },
-    [coachId]
+    [coachId, markCoachRead]
   );
   // Kept across reopening the chat so session-affine providers keep their
   // session; rotated when the history is cleared or the provider changes.
@@ -1738,7 +1751,6 @@ export default function ChatScreen({
   }, []);
 
   // Clearing needs only an authenticated server, not an active AI provider.
-  const { mutate: markCoachRead } = useMarkCoachThreadRead();
   const {
     data: historyData,
     isLoading: loadingHistory,
@@ -1748,10 +1760,7 @@ export default function ChatScreen({
     coachId,
   });
 
-  // A turn recovered in another thread is not this one's history.
-  const restoredHere =
-    restoredHistory?.coachId === coachId ? restoredHistory : undefined;
-  const initialMessages = restoredHere?.messages ?? historyData ?? [];
+  const initialMessages = restoredHistory?.messages ?? historyData ?? [];
 
   const serviceConfigId = setting?.id ?? null;
   // Without a provider a coach's messages can still be read, not answered.
@@ -1951,7 +1960,7 @@ export default function ChatScreen({
             timeFormat={preferences?.time_format}
             serverConfig={serverConfig}
             onRecovered={onRecovered}
-            settledTurnId={restoredHere?.turnId}
+            settledTurnId={restoredHistory?.turnId}
             serviceConfigId={serviceConfigId}
             voiceServiceConfigId={preferences?.active_voice_ai_service_id}
             voiceInputEnabled={

@@ -63,6 +63,11 @@ const TOOL_DISPLAY: Record<string, ToolDisplay> = {
     defaultLabel: '',
     icon: 'exercise',
   },
+  sparky_plan_season: {
+    labelKey: 'chat.tools.season',
+    defaultLabel: '',
+    icon: 'exercise',
+  },
   sparky_manage_goals: {
     labelKey: 'chat.tools.goals',
     defaultLabel: '',

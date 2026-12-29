@@ -25,6 +25,8 @@ import {
   useSaveRunProgramMutation,
 } from '@/hooks/Exercises/useRunProgram';
 
+import SeasonPlanCard from './SeasonPlanCard';
+import RunnerStrengthHint from './RunnerStrengthHint';
 import StartProgramDialog from './StartProgramDialog';
 import TrainingProgramCalendar from './TrainingProgramCalendar';
 import TrainingProgramCard from './TrainingProgramCard';
@@ -155,6 +157,9 @@ const TrainingPrograms = () => {
                   save.mutate(scheduleBody(program, { endDay }))
                 }
               />
+              {program.enabled && status.program.activity === 'run' ? (
+                <RunnerStrengthHint />
+              ) : null}
               <TrainingProgramCalendar
                 program={program}
                 status={status}
@@ -164,18 +169,25 @@ const TrainingPrograms = () => {
                   save.mutate(setPositionBody(program, next))
                 }
               />
-              <div className="pt-2">
-                <h2 className="text-lg font-semibold">
-                  {t('trainingPrograms.page.allPrograms', 'All programs')}
-                </h2>
-                <p className="text-sm text-muted-foreground">
-                  {t(
-                    'trainingPrograms.page.browseIntro',
-                    'Browsing a program below never changes the one you are following.'
-                  )}
-                </p>
-              </div>
             </>
+          ) : null}
+          {/* One card at one place, so starting the first block keeps it. */}
+          <SeasonPlanCard
+            program={program && status ? program : null}
+            today={today}
+          />
+          {program && status ? (
+            <div className="pt-2">
+              <h2 className="text-lg font-semibold">
+                {t('trainingPrograms.page.allPrograms', 'All programs')}
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  'trainingPrograms.page.browseIntro',
+                  'Browsing a program below never changes the one you are following.'
+                )}
+              </p>
+            </div>
           ) : null}
           <TrainingProgramPicker
             storedProgramId={program?.program_id ?? null}

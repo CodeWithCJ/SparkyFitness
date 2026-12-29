@@ -1,6 +1,13 @@
 {
   description = "SparkyFitness - self-hosted nutrition and fitness tracker";
 
+  nixConfig = {
+    extra-substituters = [ "https://sparkyfitness.cachix.org" ];
+    extra-trusted-public-keys = [
+      "sparkyfitness.cachix.org-1:NNzR7kHLT63PSP8zabIqT7IZhPwewwkNs4vGcVdqITs="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
@@ -20,7 +27,20 @@
         # Pin the toolchain used across the Docker images: Node 26 + pnpm 10.x.
         # pnpm 10 is required because the repo still uses the `pnpm` field in
         # package.json (overrides/patchedDependencies), which pnpm 11 ignores.
-        nodejs = pkgs.nodejs_26;
+        # Work around NixOS/nixpkgs#575657 on aarch64-linux until upstream fixes V8's missing <climits>.
+        # nodejs_26 is a symlinkJoin wrapper around nodejs-slim_26, so patch nodejs-slim_26.
+        nodejsSlimAarch64 = pkgs.nodejs-slim_26.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            if ! grep -q '<climits>' deps/v8/src/base/memcopy.h; then
+              sed -i '1i #include <climits>' deps/v8/src/base/memcopy.h
+            fi
+          '';
+        });
+        nodejs =
+          if pkgs.stdenv.hostPlatform.isAarch64 && pkgs.stdenv.hostPlatform.isLinux then
+            pkgs.nodejs_26.override { nodejs-slim = nodejsSlimAarch64; }
+          else
+            pkgs.nodejs_26;
         # nixpkgs keeps `pnpm_10` frozen at 10.34.0 (insecure) on some releases and ships the maintained
         # 10.x as `pnpm_10_latest`; nixos-unstable made `pnpm_10` the maintained one and dropped the alias.
         pnpm = pkgs.pnpm_10_latest or pkgs.pnpm_10;

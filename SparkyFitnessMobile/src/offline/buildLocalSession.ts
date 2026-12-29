@@ -93,6 +93,7 @@ export function buildLocalSession(
         rpe: set.rpe ?? null,
         rir: set.rir ?? null,
         distance: set.distance ?? null,
+        ...(set.planned ? { planned: set.planned } : {}),
         completed_at: set.completed_at ?? null,
         is_pr: set.is_pr ?? false,
       })),

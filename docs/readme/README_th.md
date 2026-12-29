@@ -106,7 +106,7 @@ SparkyFitness เชื่อมต่อกับแพลตฟอร์มภ
 
 ### ฐานข้อมูลอาหารและโภชนาการ
 
-แอปมีผู้ให้บริการ 13 ราย ได้แก่ฐานข้อมูลด้านล่าง (ยกเว้น Nutritionix) รวมถึง Mealie และ Tandoor ในส่วนตัวจัดการสูตรอาหาร
+แอปมีผู้ให้บริการ 16 ราย ได้แก่ฐานข้อมูลด้านล่าง (ยกเว้น Nutritionix) รวมถึง Mealie และ Tandoor ในส่วนตัวจัดการสูตรอาหาร
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ SparkyFitness เชื่อมต่อกับแพลตฟอร์มภ
 - **NutrientGraph** (ฐานข้อมูลกราฟหลายภาษาที่มีชุดข้อมูล USDA และ CIQUAL ของฝรั่งเศส)
 - **food-info.org** (แผงองค์ประกอบอาหาร)
 - **FatSecret**
-- **Nutritionix** (รุ่นเก่า ยังค้นหาได้ในที่ที่ตั้งค่าผู้ให้บริการ Nutritionix ที่ใช้งานอยู่ไว้แล้ว และไม่นับรวมใน 13 ราย)
+- **Nutritionix** (รุ่นเก่า ยังค้นหาได้ในที่ที่ตั้งค่าผู้ให้บริการ Nutritionix ที่ใช้งานอยู่ไว้แล้ว และไม่นับรวมใน 16 ราย)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (ใช้ API ที่ไม่เป็นทางการ)
 

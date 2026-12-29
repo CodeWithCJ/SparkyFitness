@@ -1,5 +1,6 @@
 import { subscribeAccountChanged } from '../offline/events';
 import {
+  resetEmptyBodyDays,
   writebackAccount,
   type WritebackAccount,
 } from '../services/shared/writebackAccount';
@@ -66,7 +67,10 @@ import {
   stopBackgroundSync,
   performBackgroundSync,
 } from '../services/backgroundSyncService';
-import { removeWrittenData } from '../services/writeback';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  removeWrittenData,
+} from '../services/writeback';
 import DateRangeSheet, {
   type DateRangeSheetRef,
 } from '../components/DateRangeSheet';
@@ -606,6 +610,10 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
     if (!owner?.current()) return;
     const persist = async (value: boolean) => {
       try {
+        if (value && metric.category === 'Body Measurements') {
+          await resetEmptyBodyDays(owner, HEALTH_PREFERENCE_PREFIX, metric.id);
+          if (!owner.current()) return false;
+        }
         await saveHealthPreference(owner.key(metric.preferenceKey), value);
         return owner.current();
       } catch {
