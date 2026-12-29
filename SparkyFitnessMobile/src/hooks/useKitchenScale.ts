@@ -7,7 +7,10 @@ import {
   type FollowMode,
 } from '../services/scale/quantityFollower';
 import { connectPairedScale } from '../services/scale/scaleConnection';
-import type { ScaleEvent } from '../services/scale/ScaleDriver';
+import type {
+  ScaleEvent,
+  ScaleNutritionProfile,
+} from '../services/scale/ScaleDriver';
 import { useScaleStore } from '../stores/scaleStore';
 
 /** Live readings stream at about 3.8 Hz; the UI does not need every one. */
@@ -37,6 +40,10 @@ export interface UseKitchenScaleOptions {
   servingUnit: string;
   /** Receives a quantity expressed in `servingUnit` whenever the scale drives the field. */
   onQuantity: (quantity: number) => void;
+  /** Optional per-100g macros pushed to two-way nutrition scales while open. */
+  nutritionProfile?: ScaleNutritionProfile | null;
+  /** Optional callback fired when a scale's physical confirm/tick button is pressed. */
+  onConfirm?: (grams: number) => void;
 }
 
 export interface KitchenScale {
@@ -58,6 +65,8 @@ export interface KitchenScale {
 export function useKitchenScale({
   servingUnit,
   onQuantity,
+  nutritionProfile = null,
+  onConfirm,
 }: UseKitchenScaleOptions): KitchenScale {
   const paired = useScaleStore((state) => state.paired);
   const enabled = useScaleStore((state) => state.enabled);
@@ -72,10 +81,21 @@ export function useKitchenScale({
     attemptResult?.key === attemptKey ? attemptResult.status : 'connecting';
   const autoRetries = useRef(0);
   const onQuantityRef = useRef(onQuantity);
+  const onConfirmRef = useRef(onConfirm);
+  const nutritionProfileRef = useRef<ScaleNutritionProfile | null>(
+    nutritionProfile
+  );
+  const setNutritionProfileRef = useRef<
+    ((profile: ScaleNutritionProfile | null) => Promise<void>) | undefined
+  >(undefined);
 
   useEffect(() => {
     onQuantityRef.current = onQuantity;
+    onConfirmRef.current = onConfirm;
+    nutritionProfileRef.current = nutritionProfile;
   });
+
+  const nutritionKey = nutritionProfile ? JSON.stringify(nutritionProfile) : '';
 
   useEffect(() => {
     if (!paired || !enabled) return undefined;
@@ -108,6 +128,11 @@ export function useKitchenScale({
           break;
         case 'settled': // the user decides when to keep a weight; see `capture`
           break;
+        case 'confirmed':
+          dispatch({ type: 'live', grams: event.grams });
+          dispatch({ type: 'capture' });
+          onConfirmRef.current?.(event.grams);
+          break;
         case 'status':
           // Status indications repeat while tared; the rising edge is the press.
           if (event.tareActive && !tareActive) dispatch({ type: 'tare' });
@@ -136,15 +161,29 @@ export function useKitchenScale({
         return;
       }
       close = outcome.close;
+      setNutritionProfileRef.current = outcome.setNutritionProfile;
       setAttemptResult({ key: attemptKey, status: 'ready' });
+      if (outcome.setNutritionProfile && nutritionProfileRef.current) {
+        void outcome
+          .setNutritionProfile(nutritionProfileRef.current)
+          .catch(() => undefined);
+      }
     });
 
     return () => {
       cancelled = true;
+      setNutritionProfileRef.current = undefined;
       if (throttle !== undefined) clearTimeout(throttle);
       if (close) void close();
     };
   }, [paired, enabled, attemptKey]);
+
+  useEffect(() => {
+    if (connectionStatus !== 'ready' || !setNutritionProfileRef.current) return;
+    void setNutritionProfileRef
+      .current(nutritionProfileRef.current)
+      .catch(() => undefined);
+  }, [connectionStatus, nutritionKey]);
 
   const unitSupported = gramsToQuantity(0, servingUnit) !== null;
 

@@ -40,7 +40,8 @@ const KitchenScaleSettingsScreen: React.FC<
         defaultValue: 'Scanning. Wake your scale by pressing its button.',
       })
     : t('kitchenScale.scanSubtitle', {
-        defaultValue: 'Supported: Renpho Calibra+. Close the Renpho app first.',
+        defaultValue:
+          'Supported: Renpho Calibra+, Cosori Nutrition Scale. Close the vendor app first.',
       });
 
   return (
@@ -161,6 +162,7 @@ const KitchenScaleSettingsScreen: React.FC<
                     driverId: result.driverId,
                     deviceId: result.advertisement.deviceId,
                     name: result.advertisement.name ?? result.displayName,
+                    driverMetadata: result.driverMetadata,
                   });
                 }}
               />

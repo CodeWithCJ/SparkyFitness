@@ -896,6 +896,7 @@ jest.mock('react-native-ble-plx', () => {
     connectToDevice: jest.fn(),
     cancelDeviceConnection: jest.fn(async () => undefined),
     writeCharacteristicWithResponseForDevice: jest.fn(async () => undefined),
+    writeCharacteristicWithoutResponseForDevice: jest.fn(async () => undefined),
     monitorCharacteristicForDevice: jest.fn(() => ({ remove: jest.fn() })),
     onDeviceDisconnected: jest.fn(() => ({ remove: jest.fn() })),
   };

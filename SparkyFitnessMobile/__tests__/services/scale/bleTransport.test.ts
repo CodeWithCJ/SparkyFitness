@@ -122,6 +122,7 @@ describe('bleTransport', () => {
         deviceId: 'AA',
         name: 'R-MSK03',
         serviceUuids: [],
+        manufacturerData: null,
       });
       expect(onError).toHaveBeenCalledWith('scan failed');
       stop();

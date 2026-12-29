@@ -1,7 +1,11 @@
 import { addLog } from '../LogService';
 import { connectScale, ensureBluetoothAccess } from './bleTransport';
 import { getDriverById } from './scaleRegistry';
-import type { PairedScale, ScaleEvent } from './ScaleDriver';
+import type {
+  PairedScale,
+  ScaleEvent,
+  ScaleNutritionProfile,
+} from './ScaleDriver';
 
 /** How long a new attempt waits for the previous one at the same scale to finish and close. */
 const PREVIOUS_ATTEMPT_WAIT_MS = 5000;
@@ -22,7 +26,13 @@ async function waitForPrevious(
 }
 
 export type ConnectOutcome =
-  | { readonly kind: 'connected'; close(): Promise<void> }
+  | {
+      readonly kind: 'connected';
+      readonly setNutritionProfile?: (
+        profile: ScaleNutritionProfile | null
+      ) => Promise<void>;
+      close(): Promise<void>;
+    }
   | {
       readonly kind: 'failed';
       readonly reason: 'bluetooth-off' | 'permission-denied' | 'not-found';
@@ -46,10 +56,15 @@ async function openConnection(
     return { kind: 'failed', reason: 'not-found' };
   }
 
-  const session = driver.openSession(result.connection.transport);
+  const session = driver.openSession(result.connection.transport, paired);
   await session.start(onEvent);
+  const setNutritionProfile = session.setNutritionProfile
+    ? (profile: ScaleNutritionProfile | null) =>
+        session.setNutritionProfile!(profile)
+    : undefined;
   return {
     kind: 'connected',
+    setNutritionProfile,
     close: async () => {
       await session.stop();
       await result.connection.disconnect();
@@ -95,6 +110,7 @@ export async function connectPairedScale(
   }
   return {
     kind: 'connected',
+    setNutritionProfile: outcome.setNutritionProfile,
     close: async () => {
       try {
         await outcome.close();

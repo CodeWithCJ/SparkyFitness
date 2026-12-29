@@ -10,6 +10,22 @@ export interface ScaleAdvertisement {
   readonly deviceId: string;
   readonly name: string | null;
   readonly serviceUuids: readonly string[];
+  readonly manufacturerData?: Uint8Array | null;
+}
+
+export interface ScaleNutritionProfile {
+  readonly name: string;
+  readonly calories100g: number;
+  readonly protein100g: number;
+  readonly fat100g: number;
+  readonly saturatedFat100g: number;
+  readonly transFat100g: number;
+  readonly carbs100g: number;
+  readonly fiber100g: number;
+  readonly sugars100g: number;
+  readonly cholesterolMg100g: number;
+  readonly sodiumMg100g: number;
+  readonly ironMg100g: number;
 }
 
 export type ScaleDisplayUnit = 'g' | 'oz' | 'ml' | 'unknown';
@@ -17,6 +33,7 @@ export type ScaleDisplayUnit = 'g' | 'oz' | 'ml' | 'unknown';
 export type ScaleEvent =
   | { readonly kind: 'live'; readonly grams: number }
   | { readonly kind: 'settled'; readonly grams: number }
+  | { readonly kind: 'confirmed'; readonly grams: number }
   | {
       readonly kind: 'status';
       readonly tareActive: boolean;
@@ -26,6 +43,7 @@ export type ScaleEvent =
 
 export interface ScaleTransport {
   write(address: GattAddress, bytes: Uint8Array): Promise<void>;
+  writeWithoutResponse?(address: GattAddress, bytes: Uint8Array): Promise<void>;
   subscribe(
     address: GattAddress,
     onValue: (bytes: Uint8Array) => void
@@ -35,6 +53,7 @@ export interface ScaleTransport {
 
 export interface ScaleSession {
   start(onEvent: (event: ScaleEvent) => void): Promise<void>;
+  setNutritionProfile?(profile: ScaleNutritionProfile | null): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -42,11 +61,15 @@ export interface ScaleDriver {
   readonly id: string;
   readonly displayName: string;
   matches(advertisement: ScaleAdvertisement): boolean;
-  openSession(transport: ScaleTransport): ScaleSession;
+  extractMetadata?(
+    advertisement: ScaleAdvertisement
+  ): Readonly<Record<string, string>> | undefined;
+  openSession(transport: ScaleTransport, paired?: PairedScale): ScaleSession;
 }
 
 export interface PairedScale {
   readonly driverId: string;
   readonly deviceId: string;
   readonly name: string;
+  readonly driverMetadata?: Readonly<Record<string, string>>;
 }

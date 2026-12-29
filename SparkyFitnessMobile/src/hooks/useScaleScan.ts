@@ -13,6 +13,7 @@ export interface ScanResult {
   advertisement: ScaleAdvertisement;
   driverId: string;
   displayName: string;
+  driverMetadata?: Readonly<Record<string, string>>;
 }
 
 export interface ScaleScan {
@@ -63,6 +64,7 @@ export function useScaleScan(): ScaleScan {
                   advertisement,
                   driverId: driver.id,
                   displayName: driver.displayName,
+                  driverMetadata: driver.extractMetadata?.(advertisement),
                 },
               ]
         );

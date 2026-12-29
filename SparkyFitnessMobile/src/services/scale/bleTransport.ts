@@ -111,6 +111,9 @@ export function startScaleScan(
         deviceId: device.id,
         name: device.name ?? device.localName,
         serviceUuids: device.serviceUUIDs ?? [],
+        manufacturerData: device.manufacturerData
+          ? base64ToBytes(device.manufacturerData)
+          : null,
       });
     })
     .catch((error: unknown) => onError(errorMessage(error)));
@@ -126,6 +129,17 @@ function createTransport(
   return {
     async write(address: GattAddress, bytes: Uint8Array): Promise<void> {
       await manager.writeCharacteristicWithResponseForDevice(
+        deviceId,
+        address.service,
+        address.characteristic,
+        bytesToBase64(bytes)
+      );
+    },
+    async writeWithoutResponse(
+      address: GattAddress,
+      bytes: Uint8Array
+    ): Promise<void> {
+      await manager.writeCharacteristicWithoutResponseForDevice(
         deviceId,
         address.service,
         address.characteristic,
@@ -157,6 +171,33 @@ function createTransport(
   };
 }
 
+function waitForDeviceScan(
+  manager: BleManager,
+  deviceId: string,
+  timeoutMs: number
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (found: boolean): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void manager.stopDeviceScan();
+      resolve(found);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    manager
+      .startDeviceScan(null, { allowDuplicates: false }, (error, device) => {
+        if (error) {
+          finish(false);
+          return;
+        }
+        if (device?.id === deviceId) finish(true);
+      })
+      .catch(() => finish(false));
+  });
+}
+
 export async function connectScale(deviceId: string): Promise<ConnectResult> {
   const manager = getManager();
   try {
@@ -165,6 +206,30 @@ export async function connectScale(deviceId: string): Promise<ConnectResult> {
     });
     await device.discoverAllServicesAndCharacteristics();
   } catch (error) {
+    if (Platform.OS === 'ios') {
+      const seen = await waitForDeviceScan(manager, deviceId, 4000);
+      if (seen) {
+        try {
+          const device = await manager.connectToDevice(deviceId, {
+            timeout: CONNECT_TIMEOUT_MS,
+          });
+          await device.discoverAllServicesAndCharacteristics();
+          return {
+            kind: 'connected',
+            connection: {
+              transport: createTransport(manager, deviceId),
+              disconnect: async () => {
+                await manager
+                  .cancelDeviceConnection(deviceId)
+                  .catch(() => undefined);
+              },
+            },
+          };
+        } catch (retryError) {
+          return { kind: 'failed', message: errorMessage(retryError) };
+        }
+      }
+    }
     return { kind: 'failed', message: errorMessage(error) };
   }
   return {

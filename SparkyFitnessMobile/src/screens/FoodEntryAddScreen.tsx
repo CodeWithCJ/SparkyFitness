@@ -16,6 +16,8 @@ import { useTranslation } from 'react-i18next';
 import { formatLocalizedNumber } from '../localization';
 import KitchenScaleChip from '../components/KitchenScaleChip';
 import { useKitchenScale } from '../hooks/useKitchenScale';
+import { gramsToQuantity } from '../services/scale/massUnits';
+import type { ScaleNutritionProfile } from '../services/scale/ScaleDriver';
 import {
   View,
   Text,
@@ -1469,13 +1471,49 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     !isMealItem &&
     isCookedWeightUnit(displayValues.servingUnit);
   const quantityLocked = cookedSectionShown && cookedEnabled;
+  const scaleSubmitRef = useRef<(() => void) | null>(null);
+  const scaleNutritionProfile = useMemo<ScaleNutritionProfile | null>(() => {
+    if (quantityLocked || !(displayValues.servingSize > 0)) return null;
+    const unitNorm = (displayValues.servingUnit || '').trim().toLowerCase();
+    const unitsPer100g =
+      gramsToQuantity(100, unitNorm) ??
+      (/^ml$|^millilit/.test(unitNorm) ? 100 : null);
+    if (unitsPer100g === null) return null;
+    const factor = unitsPer100g / displayValues.servingSize;
+    return {
+      name: activeItem.name || 'Food',
+      calories100g: (displayValues.calories || 0) * factor,
+      protein100g: (displayValues.protein || 0) * factor,
+      fat100g: (displayValues.fat || 0) * factor,
+      saturatedFat100g: (displayValues.saturatedFat || 0) * factor,
+      transFat100g: (displayValues.transFat || 0) * factor,
+      carbs100g: (displayValues.carbs || 0) * factor,
+      fiber100g: (displayValues.fiber || 0) * factor,
+      sugars100g: (displayValues.sugars || 0) * factor,
+      cholesterolMg100g: (displayValues.cholesterol || 0) * factor,
+      sodiumMg100g: (displayValues.sodium || 0) * factor,
+      ironMg100g: (displayValues.iron || 0) * factor,
+    };
+  }, [activeItem.name, displayValues, quantityLocked]);
   const kitchenScale = useKitchenScale({
     servingUnit: displayValues.servingUnit,
+    nutritionProfile: scaleNutritionProfile,
     onQuantity: (scaleQuantity) => {
       // "Weighed it cooked" calculates the raw quantity itself.
       if (quantityLocked) return;
       setQuantityEdited(true);
       setQuantityText(formatServingSizeDisplay(scaleQuantity));
+    },
+    onConfirm: (grams) => {
+      if (quantityLocked || grams < 1) return;
+      const converted = gramsToQuantity(grams, displayValues.servingUnit);
+      if (converted !== null) {
+        setQuantityEdited(true);
+        setQuantityText(formatServingSizeDisplay(converted));
+      }
+      setTimeout(() => {
+        scaleSubmitRef.current?.();
+      }, 0);
     },
   });
 
@@ -3265,6 +3303,86 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     />
   );
 
+  const handleSubmitEntry = () => {
+    if (
+      isActionPending ||
+      !recipeSelectionAvailable ||
+      (!isSelectionMode && !effectiveMealId) ||
+      quantity <= 0 ||
+      (quantityLocked && !cookedResult) ||
+      mealWeightIncomplete
+    ) {
+      return;
+    }
+    if (isSelectionMode) {
+      void handleSelectionAdd();
+      return;
+    }
+
+    if (!effectiveMealId) return;
+
+    if (activeItem.source === 'meal') {
+      addMeal(buildFoodEntryMealPayload());
+      return;
+    }
+    if (
+      activeItem.source === 'local' &&
+      selectedVariantOverride?.id === FORM_DRAFT_UNIT_ID &&
+      pendingVariantToPersist &&
+      !adjustedValues
+    ) {
+      void addConvertedUnitEntry(pendingVariantToPersist);
+      return;
+    }
+    // Build independent payloads at submit, not from a later render.
+    const equivalents = pendingEquivalentsRef.current;
+    const deferredEquivalents = equivalents?.length
+      ? {
+          deferredEquivalentVariants: equivalents.map((eq) =>
+            buildCreateFoodVariantInput({
+              ...displayVariantNutrition,
+              serving_size: eq.serving_size,
+              serving_unit: eq.serving_unit,
+              custom_nutrients:
+                selectedCustomNutrients == null
+                  ? undefined
+                  : { ...selectedCustomNutrients },
+            })
+          ),
+        }
+      : {};
+    if (activeItem.source === 'external' && pendingVariantToPersist) {
+      void addEntryAsync({
+        ...deferredEquivalents,
+        saveFoodPayload: buildSaveFoodPayload(),
+        saveThenCreateVariantPayload: buildCreateFoodVariantInput(
+          pendingVariantToPersist
+        ),
+        ...(activeItem.externalVariants
+          ? { externalVariants: activeItem.externalVariants }
+          : {}),
+        createEntryPayload: buildFoodEntryPayload(),
+        ...entryPhotoInput(),
+      }).catch(() => undefined);
+      return;
+    }
+
+    const saveFoodPayload =
+      activeItem.source === 'external' ? buildSaveFoodPayload() : undefined;
+    addEntry({
+      ...deferredEquivalents,
+      saveFoodPayload,
+      ...(activeItem.source === 'external'
+        ? { externalVariants: activeItem.externalVariants }
+        : {}),
+      createEntryPayload: buildFoodEntryPayload(),
+      ...entryPhotoInput(),
+    });
+  };
+  useEffect(() => {
+    scaleSubmitRef.current = handleSubmitEntry;
+  });
+
   return (
     <View className="flex-1 bg-background">
       {header}
@@ -3995,75 +4113,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           (quantityLocked && !cookedResult) ||
           mealWeightIncomplete
         }
-        onPress={() => {
-          if (isSelectionMode) {
-            void handleSelectionAdd();
-            return;
-          }
-
-          if (!effectiveMealId) return;
-
-          if (activeItem.source === 'meal') {
-            if (quantity <= 0 || mealWeightIncomplete) return;
-            addMeal(buildFoodEntryMealPayload());
-            return;
-          }
-          if (
-            activeItem.source === 'local' &&
-            selectedVariantOverride?.id === FORM_DRAFT_UNIT_ID &&
-            pendingVariantToPersist &&
-            !adjustedValues
-          ) {
-            void addConvertedUnitEntry(pendingVariantToPersist);
-            return;
-          }
-          // Build independent payloads at submit, not from a later render.
-          const equivalents = pendingEquivalentsRef.current;
-          const deferredEquivalents = equivalents?.length
-            ? {
-                deferredEquivalentVariants: equivalents.map((eq) =>
-                  buildCreateFoodVariantInput({
-                    ...displayVariantNutrition,
-                    serving_size: eq.serving_size,
-                    serving_unit: eq.serving_unit,
-                    custom_nutrients:
-                      selectedCustomNutrients == null
-                        ? undefined
-                        : { ...selectedCustomNutrients },
-                  })
-                ),
-              }
-            : {};
-          if (activeItem.source === 'external' && pendingVariantToPersist) {
-            void addEntryAsync({
-              ...deferredEquivalents,
-              saveFoodPayload: buildSaveFoodPayload(),
-              saveThenCreateVariantPayload: buildCreateFoodVariantInput(
-                pendingVariantToPersist
-              ),
-              ...(activeItem.externalVariants
-                ? { externalVariants: activeItem.externalVariants }
-                : {}),
-              createEntryPayload: buildFoodEntryPayload(),
-              ...entryPhotoInput(),
-            }).catch(() => undefined);
-            return;
-          }
-
-          const saveFoodPayload =
-            activeItem.source === 'external'
-              ? buildSaveFoodPayload()
-              : undefined;
-          addEntry({
-            ...deferredEquivalents,
-            saveFoodPayload,
-            ...(activeItem.source === 'external'
-              ? { externalVariants: activeItem.externalVariants }
-              : {}),
-            createEntryPayload: buildFoodEntryPayload(),
-            ...entryPhotoInput(),
-          });
-        }}
+        onPress={handleSubmitEntry}
       />
 
       <FoodUnitAmountSheet

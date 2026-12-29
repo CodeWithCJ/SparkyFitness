@@ -1,0 +1,278 @@
+import {
+  CMD_BIND,
+  CMD_BUTTON_REPORT,
+  CMD_KEY_NEGOTIATION,
+  CMD_LIVE_MEASUREMENT,
+  CMD_QUERY_BATTERY,
+  CMD_QUERY_STATUS,
+  CMD_SET_FOOD_CONTEXT,
+  CMD_SET_SAVE_STATE,
+  CMD_SET_TIME,
+  FLAGS_PUSH,
+  FLAGS_RESPONSE,
+  buildFrame,
+  createFrameReader,
+  decodeFoodContext,
+  decodeFrame,
+  parseMacReversed,
+} from '../../../../src/services/scale/cosori/codec';
+import {
+  aes128CbcDecrypt,
+  aes128CbcEncrypt,
+  deriveK1,
+  modPow,
+} from '../../../../src/services/scale/cosori/crypto';
+import { cosoriDriver } from '../../../../src/services/scale/cosori/driver';
+import { createCosoriSession } from '../../../../src/services/scale/cosori/session';
+import type {
+  GattAddress,
+  ScaleEvent,
+  ScaleTransport,
+} from '../../../../src/services/scale/ScaleDriver';
+
+const MAC = 'AA:BB:CC:DD:EE:FF';
+const MAC_REV = parseMacReversed(MAC);
+
+function createFakeCosoriTransport(
+  options: { dropFirstKeyReq?: boolean } = {}
+) {
+  const rxReader = createFrameReader();
+  let notifyHandler: ((bytes: Uint8Array) => void) | null = null;
+  let disconnectHandler: (() => void) | null = null;
+  let k1: Uint8Array | null = null;
+  let iv: Uint8Array | null = null;
+  let keyAttempts = 0;
+  const maxChunkSeen: number[] = [];
+  const commandsSeen: number[] = [];
+  const foodPushes: { name: string; calories: number }[] = [];
+
+  const emitFromScale = (bytes: Uint8Array): void => {
+    setTimeout(() => notifyHandler?.(bytes), 0);
+  };
+
+  const handleOutbound = (bytes: Uint8Array): void => {
+    maxChunkSeen.push(bytes.length);
+    for (const raw of rxReader(bytes)) {
+      const frame = decodeFrame(raw);
+      commandsSeen.push(frame.command);
+
+      if (frame.command === CMD_KEY_NEGOTIATION) {
+        keyAttempts += 1;
+        if (options.dropFirstKeyReq && keyAttempts === 1) return;
+        const pos = 6 + frame.payload[5];
+        const prime = frame.payload[pos] | (frame.payload[pos + 1] << 8);
+        const base = frame.payload[pos + 2];
+        const clientPub =
+          frame.payload[pos + 3] | (frame.payload[pos + 4] << 8);
+        const devPriv = 7;
+        const devPub = modPow(base, devPriv, prime);
+        const shared = modPow(clientPub, devPriv, prime);
+        k1 = deriveK1(shared, MAC_REV);
+        const respPayload = new Uint8Array(2 + MAC_REV.length + 2);
+        respPayload[0] = 0;
+        respPayload[1] = MAC_REV.length;
+        respPayload.set(MAC_REV, 2);
+        respPayload[2 + MAC_REV.length] = devPub & 0xff;
+        respPayload[3 + MAC_REV.length] = (devPub >> 8) & 0xff;
+        emitFromScale(
+          buildFrame({
+            command: CMD_KEY_NEGOTIATION,
+            sequence: frame.sequence,
+            payload: respPayload,
+            keyType: 0,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
+      if (frame.command === CMD_BIND && k1) {
+        const pt = aes128CbcDecrypt(k1, new Uint8Array(16), frame.payload);
+        const macLen = pt[0];
+        const ivLen = pt[1 + macLen];
+        iv = pt.slice(2 + macLen, 2 + macLen + ivLen);
+        emitFromScale(
+          buildFrame({
+            command: CMD_BIND,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, new Uint8Array([0])),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
+      if (!k1 || !iv) continue;
+
+      if (frame.command === CMD_SET_FOOD_CONTEXT) {
+        const pt = aes128CbcDecrypt(k1, iv, frame.payload);
+        const decoded = decodeFoodContext(pt);
+        foodPushes.push({
+          name: decoded.name,
+          calories: decoded.nutrition.caloriesKcal,
+        });
+        emitFromScale(
+          buildFrame({
+            command: CMD_SET_FOOD_CONTEXT,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, new Uint8Array([0])),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+        continue;
+      }
+
+      if (
+        frame.command === CMD_QUERY_STATUS ||
+        frame.command === CMD_SET_TIME ||
+        frame.command === CMD_QUERY_BATTERY ||
+        frame.command === CMD_SET_SAVE_STATE
+      ) {
+        const reply =
+          frame.command === CMD_QUERY_STATUS
+            ? new Uint8Array([0, 0, 0, 0, 2, 0, 1])
+            : frame.command === CMD_QUERY_BATTERY
+              ? new Uint8Array([72])
+              : new Uint8Array([0]);
+        emitFromScale(
+          buildFrame({
+            command: frame.command,
+            sequence: frame.sequence,
+            payload: aes128CbcEncrypt(k1, iv, reply),
+            keyType: 1,
+            flags: FLAGS_RESPONSE,
+          })
+        );
+      }
+    }
+  };
+
+  const transport: ScaleTransport = {
+    async write(_addr: GattAddress, bytes: Uint8Array) {
+      handleOutbound(bytes);
+    },
+    async writeWithoutResponse(_addr: GattAddress, bytes: Uint8Array) {
+      handleOutbound(bytes);
+    },
+    subscribe(_addr: GattAddress, onValue: (bytes: Uint8Array) => void) {
+      notifyHandler = onValue;
+      return () => {
+        notifyHandler = null;
+      };
+    },
+    onDisconnected(handler: () => void) {
+      disconnectHandler = handler;
+      return () => {
+        disconnectHandler = null;
+      };
+    },
+  };
+
+  return {
+    transport,
+    maxChunkSeen,
+    commandsSeen,
+    foodPushes,
+    getKeyAttempts: () => keyAttempts,
+    sendWeight: (grams: number, stable: boolean) => {
+      if (!k1 || !iv) return;
+      const raw = Math.round(Math.abs(grams) * 10);
+      const pt = new Uint8Array([
+        grams < 0 ? 1 : 0,
+        raw & 0xff,
+        (raw >> 8) & 0xff,
+        (raw >> 16) & 0xff,
+        0x02,
+        0x00,
+        stable ? 1 : 0,
+      ]);
+      notifyHandler?.(
+        buildFrame({
+          command: CMD_LIVE_MEASUREMENT,
+          sequence: 9,
+          payload: aes128CbcEncrypt(k1, iv, pt),
+          keyType: 1,
+          flags: FLAGS_PUSH,
+        })
+      );
+    },
+    sendTick: () => {
+      if (!k1 || !iv) return;
+      notifyHandler?.(
+        buildFrame({
+          command: CMD_BUTTON_REPORT,
+          sequence: 10,
+          payload: aes128CbcEncrypt(k1, iv, new Uint8Array([1, 0, 0])),
+          keyType: 1,
+          flags: FLAGS_PUSH,
+        })
+      );
+    },
+    triggerDisconnect: () => disconnectHandler?.(),
+  };
+}
+
+describe('cosoriDriver matching and metadata', () => {
+  it('matches Cosori ads and extracts MAC from manufacturer data', () => {
+    const mfg = new Uint8Array([
+      0xd0, 0x06, 0x32, 0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x00,
+    ]);
+    const ad = {
+      deviceId: '11111111-2222-3333-4444-555555555555',
+      name: 'COSORI Nutrition Scale',
+      serviceUuids: ['0000fff0-0000-1000-8000-00805f9b34fb'],
+      manufacturerData: mfg,
+    };
+    expect(cosoriDriver.matches(ad)).toBe(true);
+    expect(cosoriDriver.extractMetadata?.(ad)).toEqual({ macAddress: MAC });
+    expect(
+      cosoriDriver.matches({
+        deviceId: 'AA:BB:CC:DD:EE:00',
+        name: 'R-MSK03',
+        serviceUuids: ['00001a10-0000-1000-8000-00805f9b34fb'],
+      })
+    ).toBe(false);
+  });
+});
+
+describe('createCosoriSession', () => {
+  it('chunks writes to 20B, retries lost 0x4201, pushes macros, and confirms on tick', async () => {
+    const fake = createFakeCosoriTransport({ dropFirstKeyReq: true });
+    const events: ScaleEvent[] = [];
+    const session = createCosoriSession(fake.transport, { macAddress: MAC });
+
+    await session.start((ev) => events.push(ev));
+    expect(fake.getKeyAttempts()).toBe(2);
+    expect(fake.maxChunkSeen.every((len) => len <= 20)).toBe(true);
+
+    fake.sendWeight(50, true);
+    expect(events).toContainEqual({ kind: 'live', grams: 50 });
+    expect(events).toContainEqual({ kind: 'settled', grams: 50 });
+
+    await session.setNutritionProfile?.({
+      name: 'Oat Drink',
+      calories100g: 60,
+      protein100g: 1,
+      fat100g: 3,
+      saturatedFat100g: 0.4,
+      transFat100g: 0,
+      carbs100g: 7,
+      fiber100g: 0.7,
+      sugars100g: 3.3,
+      cholesterolMg100g: 0,
+      sodiumMg100g: 36,
+      ironMg100g: 0,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(fake.foodPushes.length).toBeGreaterThanOrEqual(1);
+    expect(fake.foodPushes[0].name).toBe('Oat Drink');
+    expect(fake.foodPushes[0].calories).toBeCloseTo(30, 1);
+
+    fake.sendTick();
+    expect(events).toContainEqual({ kind: 'confirmed', grams: 50 });
+
+    await session.stop();
+  });
+});
