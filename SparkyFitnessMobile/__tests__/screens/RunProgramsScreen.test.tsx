@@ -141,7 +141,10 @@ describe('RunProgramsScreen', () => {
     jest.mocked(useFitnessTests).mockReturnValue(fitnessTestsHook([]));
     jest.clearAllMocks();
     // The saved race lives in a persisted global store; start each test clean.
-    useAppPreferencesStore.setState({ paceReferenceRace: null });
+    useAppPreferencesStore.setState({
+      paceReferenceRace: null,
+      runnerStrengthHintSeen: false,
+    });
     jest.mocked(useCustomRunPrograms).mockReturnValue({
       programs: [],
       loaded: true,
@@ -329,6 +332,31 @@ describe('RunProgramsScreen', () => {
     fireEvent.press(screen.getByTestId('run-program-catch-up-button'));
     await act(async () => {});
     expect(setProgramPosition).toHaveBeenCalledWith(4);
+  });
+
+  it('suggests strength to a runner once, not to a walker', () => {
+    const following = (programId: string) =>
+      mockedUse.mockReturnValue({
+        status: programStatus({ programId, next: 2 })!,
+        enabled: true,
+        lastAdjustment: null,
+        schedule: { days: [], startDay: null, endDay: null },
+        doneDay: null,
+        loaded: true,
+      });
+    following('walkFit');
+    const walker = renderScreen(RunProgramsProps());
+    expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
+    walker.unmount();
+
+    following('beginner5k');
+    const props = RunProgramsProps();
+    renderScreen(props);
+    fireEvent.press(screen.getByText('Add strength for runners'));
+    expect(props.navigation.navigate).toHaveBeenCalledWith('WorkoutSplits', {
+      goal: 'running',
+    });
+    expect(screen.queryByTestId('runner-strength-hint')).toBeNull();
   });
 
   it("shows the program being followed and starts today's workout from Record", () => {
