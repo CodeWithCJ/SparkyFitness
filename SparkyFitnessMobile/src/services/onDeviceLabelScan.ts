@@ -1004,9 +1004,11 @@ function volumeInMl(size: number, unit: string): number | null {
 function printsServing(text: string, size: number, unit: string): boolean {
   const wanted = volumeInMl(size, unit);
   if (wanted === null) return false;
-  const printed = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([a-z]+)/gi;
+  // The unit is a word, or "fl oz" / "fl. oz".
+  const printed = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([a-z]+(?:\.?\s*oz)?)/gi;
   for (const [, amount = '', name = ''] of text.matchAll(printed)) {
-    const ml = volumeInMl(Number(amount.replace(',', '.')), name);
+    const unit = name.replace('.', '');
+    const ml = volumeInMl(Number(amount.replace(',', '.')), unit);
     if (ml !== null && Math.abs(ml - wanted) <= wanted * 0.005) return true;
   }
   return false;
