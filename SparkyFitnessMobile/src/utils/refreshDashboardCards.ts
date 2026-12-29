@@ -12,9 +12,10 @@ import {
 export function refreshDashboardCards(
   cards: readonly DashboardCardInstance[],
   date: string,
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  sharedKeys: readonly QueryKey[] = []
 ) {
-  const keys = new Map<string, QueryKey>();
+  const keys = new Map(sharedKeys.map((key) => [hashKey(key), key]));
   const callbacks = cards.flatMap((card) => {
     const { refreshKeys, refresh } = dashboardCardDefinition(card.cardKey);
     const context = dashboardCardContext(card, date, true);

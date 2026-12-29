@@ -32,6 +32,7 @@ import DashboardScreen from '../../src/screens/DashboardScreen';
 import {
   cycleSettingsQueryKey,
   cyclesQueryKey,
+  dailySummaryQueryKey,
   pregnancyCurrentQueryKey,
   pregnancyOverviewQueryKey,
   serverConnectionQueryKey,
@@ -43,6 +44,7 @@ import {
 } from '../../src/stores/appPreferencesStore';
 import type { DailySummary } from '../../src/types/dailySummary';
 import type { UserPreferences } from '../../src/types/preferences';
+import { getTodayDate } from '../../src/utils/dateUtils';
 
 // Inlined rather than imported from `@workspace/shared`'s `EMPTY_SUPPLEMENT_TOTALS`:
 // babel-plugin-jest-hoist moves the `jest.mock('../../src/hooks', ...)` call below in this
@@ -933,6 +935,44 @@ describe('DashboardScreen pull to refresh', () => {
     __resetAppPreferencesStoreForTests();
     setCards('healthTrends', 'cycle');
   });
+
+  it.each([
+    ['askSparky', 'past', false],
+    ['calorieRing', 'today', false],
+    ['calorieRing', 'past', true],
+    ['bodyBatteryStress', 'today', false],
+  ] as const)(
+    'refreshes the summary queries once on a %s page showing %s',
+    async (card, day, refreshPastDay) => {
+      const today = getTodayDate();
+      const past = '2024-06-15';
+      const previousDate = useDiaryDateStore.getState().selectedDate;
+      useDiaryDateStore
+        .getState()
+        .setSelectedDate(day === 'today' ? today : past);
+      setCards(card);
+      const queryClient = createQueryClient();
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      const view = renderDashboard(queryClient);
+
+      try {
+        await act(async () => {
+          await view.UNSAFE_getByType(RefreshControl).props.onRefresh();
+        });
+
+        const refreshedSummaries = invalidate.mock.calls
+          .map(([filters]) => filters?.queryKey)
+          .filter((key) => key?.[0] === 'dailySummary');
+        expect(refreshedSummaries).toEqual([
+          dailySummaryQueryKey(today),
+          ...(refreshPastDay ? [dailySummaryQueryKey(past)] : []),
+        ]);
+      } finally {
+        view.unmount();
+        useDiaryDateStore.getState().setSelectedDate(previousDate);
+      }
+    }
+  );
 
   it('reloads the cycle settings and what the cycle card shows', async () => {
     const queryClient = createQueryClient();

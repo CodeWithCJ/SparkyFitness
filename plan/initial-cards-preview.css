@@ -143,7 +143,7 @@ main { max-width: 1170px; margin: auto; padding: 24px 20px; display: grid; grid-
 .status { display: flex; justify-content: space-between; padding: 12px 24px 3px; font-weight: 650; font-size: 12px; }
 .phone-title { font-weight: 750; font-size: 24px; margin: 5px 16px 8px; letter-spacing: -.025em; }
 .date-pill { margin: 0 auto 14px; padding: 5px 14px; width: max-content; border-radius: 999px; background: var(--surface); color: var(--text-secondary); font-weight: 650; }
-.grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); grid-auto-rows: 88px; grid-auto-flow: dense; gap: 8px; margin: 0 16px 16px; }
+.grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); grid-auto-rows: 96px; grid-auto-flow: dense; gap: 8px; margin: 0 16px 16px; }
 .card { grid-column: span var(--cols); grid-row: span var(--rows); border-radius: 16px; padding: 14px; min-width: 0; background: var(--surface); display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 3px #14203915; }
 [data-theme="dark"] .card, [data-theme="amoled"] .card { box-shadow: none; }
 .grid .selected { outline: 2px solid var(--accent-primary); outline-offset: -2px; }

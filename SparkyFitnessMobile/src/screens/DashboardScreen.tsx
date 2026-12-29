@@ -83,6 +83,7 @@ import {
   checkInPhotosRootQueryKey,
   externalProvidersQueryKey,
   bloodAlcoholRootQueryKey,
+  dailySummaryQueryKey,
 } from '../hooks/queryKeys';
 import { refreshCycleSettings } from '../hooks/useCycleSettings';
 import { useDateColumnCollapsed } from '../hooks/useDateColumnCollapsed';
@@ -472,9 +473,16 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         )
       );
     try {
+      const summaryKeys = [dailySummaryQueryKey(today)];
+      if (needSummary) summaryKeys.push(dailySummaryQueryKey(selectedDate));
       await Promise.all([
-        refetchRequiredQueries(),
-        refreshDashboardCards(activeCards, selectedDate, queryClient),
+        needPreferences && refetchPreferences(),
+        refreshDashboardCards(
+          activeCards,
+          selectedDate,
+          queryClient,
+          summaryKeys
+        ),
         invalidate(
           familyUsersQueryKey,
           accountRequestsQueryKey,

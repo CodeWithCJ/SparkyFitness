@@ -281,7 +281,10 @@ function AskSparkyExample() {
   );
 }
 
-/** Values here are display props only. Real cards and their queries never read them. */
+/**
+ * Examples use sample diary data. Cycle still respects discreet mode, and
+ * Caffeine and Blood Alcohol still use the account's display preferences.
+ */
 export function renderDashboardCardExample(
   card: DashboardCardInstance,
   date: string

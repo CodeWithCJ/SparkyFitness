@@ -244,7 +244,11 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     selectionActions.current = diarySelection;
   }, [diarySelection]);
   useEffect(
-    () => navigation.addListener('blur', cancelSelection),
+    () =>
+      navigation.addListener('blur', () => {
+        cancelSelection();
+        useDiaryDateStore.getState().clearSectionRequest();
+      }),
     [navigation, cancelSelection]
   );
 
