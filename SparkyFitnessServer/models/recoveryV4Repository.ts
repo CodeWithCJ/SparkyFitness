@@ -486,19 +486,47 @@ function googleHealthSkinTemperatureDeviation(
   return values.size === 1 ? [...values][0] : undefined;
 }
 
+/**
+ * Health Connect samples for a night include timed samples from adjacent
+ * calendar-day buckets so readings within the ±2h sleep boundary (such as a
+ * 00:30 record after a 23:30 wake) still match. Untimed samples stay scoped to
+ * `date` only.
+ */
+function healthConnectSamplesForNight(
+  bySourceAndDate: Map<string, unknown[]>,
+  date: string
+): unknown[] | undefined {
+  const sameDay = bySourceAndDate.get(`health connect:${date}`);
+  const prevDay = bySourceAndDate.get(`health connect:${addDays(date, -1)}`);
+  const nextDay = bySourceAndDate.get(`health connect:${addDays(date, 1)}`);
+  const adjacentTimed = [...(prevDay ?? []), ...(nextDay ?? [])].filter(
+    (sample) =>
+      sample !== null &&
+      typeof sample === 'object' &&
+      typeof (sample as Record<string, unknown>).t === 'string' &&
+      Number.isFinite(
+        Date.parse((sample as Record<string, unknown>).t as string)
+      )
+  );
+  if (!sameDay?.length && !adjacentTimed.length) return undefined;
+  return [...(sameDay ?? []), ...adjacentTimed];
+}
+
 function nightSkinTemperature(
   bySourceAndDate: Map<string, unknown[]>,
   row: SleepRow
 ): { value: number | null; site: string | null } {
   const source = normalizeSkinTempSource(row.source);
-  const samples = bySourceAndDate.get(`${source}:${row.date}`);
   if (source === 'healthkit') {
+    const samples = bySourceAndDate.get(`${source}:${row.date}`);
     return { value: healthKitWristTemperature(samples, row), site: null };
   }
   if (source === 'google health') {
+    const samples = bySourceAndDate.get(`${source}:${row.date}`);
     return { value: googleHealthSkinTemperature(samples, row), site: null };
   }
   if (source === 'health connect') {
+    const samples = healthConnectSamplesForNight(bySourceAndDate, row.date);
     const reading = healthConnectSkinTemperatureReading(
       samples,
       row,
@@ -514,11 +542,12 @@ function nightSkinTemperatureDeviation(
   row: SleepRow
 ): number | undefined {
   const source = normalizeSkinTempSource(row.source);
-  const samples = bySourceAndDate.get(`${source}:${row.date}`);
   if (source === 'google health') {
+    const samples = bySourceAndDate.get(`${source}:${row.date}`);
     return googleHealthSkinTemperatureDeviation(samples, row);
   }
   if (source === 'health connect') {
+    const samples = healthConnectSamplesForNight(bySourceAndDate, row.date);
     return healthConnectSkinTemperatureReading(
       samples,
       row,
@@ -724,7 +753,7 @@ export async function getRecoveryV4Nights(
     }>(
       `SELECT entry_date AS date, source_provider, samples
        FROM health_metric_samples
-       WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date
+       WHERE user_id = $1 AND entry_date BETWEEN $2::date - 1 AND $3::date + 1
          AND metric = 'skin_temperature'
          AND LOWER(source_provider) IN ('healthkit', 'google health', 'health_connect', 'health connect')`,
       [userId, start, end]

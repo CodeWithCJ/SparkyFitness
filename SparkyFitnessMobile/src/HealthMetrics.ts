@@ -352,7 +352,12 @@ const ALL_HEALTH_METRICS: HealthMetric[] = [
     recordType: 'SkinTemperature',
     unit: 'celsius',
     icon: require('../assets/icons/health-metrics/body_temperature.png'),
-    permissions: [{ accessType: 'read', recordType: 'SkinTemperature' }],
+    // Clips multi-hour SkinTemperature deltas to overlapping sleep sessions so
+    // daytime readings never contaminate overnight temperature.
+    permissions: [
+      { accessType: 'read', recordType: 'SkinTemperature' },
+      { accessType: 'read', recordType: 'SleepSession' },
+    ],
     type: 'skin_temperature',
     platforms: ['android'],
     category: 'Vitals',

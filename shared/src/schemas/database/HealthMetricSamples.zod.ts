@@ -91,6 +91,7 @@ export const skinTemperatureSampleSchema = baseSampleSchema.extend({
   celsius: z.number().optional(),
   temperature_celsius: z.number().optional(),
   deviation_celsius: z.number().optional(),
+  source_id: z.string().max(256).optional(),
 });
 
 /**

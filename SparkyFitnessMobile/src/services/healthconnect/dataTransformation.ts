@@ -923,6 +923,37 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
         : toLocalDateString(instant);
     if (!date) return;
 
+    // SkinTemperatureMeasurementLocation: 1 = FINGER, 2 = TOE, 3 = WRIST, 0 = UNKNOWN
+    const site: TransformedSkinTemperatureRecord['site'] =
+      rec.measurementLocation === 3
+        ? 'wrist'
+        : rec.measurementLocation === 1
+          ? 'finger'
+          : rec.measurementLocation === 2
+            ? 'toe'
+            : undefined;
+
+    const rawId = (rec.metadata as { id?: unknown } | undefined)?.id;
+    const sourceId =
+      typeof rawId === 'string' && rawId.trim().length > 0
+        ? rawId.trim().slice(0, 256)
+        : undefined;
+
+    if (rec._reconcileRemoval === true) {
+      output.push({
+        type: metricConfig.type as 'skin_temperature',
+        source: HEALTH_CONNECT_SOURCE,
+        date,
+        unit: metricConfig.unit,
+        timestamp: new Date(instant).toISOString(),
+        remove: true,
+        ...(site ? { site } : {}),
+        ...(sourceId ? { source_id: sourceId } : {}),
+        ...tzMeta,
+      });
+      return;
+    }
+
     const baselineObj = rec.baseline as
       { inCelsius?: unknown; inFahrenheit?: unknown } | undefined;
     const rawBaseline =
@@ -973,15 +1004,17 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
 
     if (value === undefined && deviation === undefined) return;
 
-    // SkinTemperatureMeasurementLocation: 1 = FINGER, 2 = TOE, 3 = WRIST, 0 = UNKNOWN
-    const site =
-      rec.measurementLocation === 3
-        ? 'wrist'
-        : rec.measurementLocation === 1
-          ? 'finger'
-          : rec.measurementLocation === 2
-            ? 'toe'
-            : undefined;
+    const replacedTimestamp =
+      typeof rec.replaced_timestamp === 'string' &&
+      Number.isFinite(Date.parse(rec.replaced_timestamp))
+        ? new Date(rec.replaced_timestamp).toISOString()
+        : undefined;
+    const replacedDate =
+      replacedTimestamp &&
+      typeof rec.replaced_date === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rec.replaced_date)
+        ? rec.replaced_date
+        : undefined;
 
     const transformed: TransformedSkinTemperatureRecord = {
       type: metricConfig.type as 'skin_temperature',
@@ -992,6 +1025,9 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
       ...(value !== undefined ? { value } : {}),
       ...(deviation !== undefined ? { deviation } : {}),
       ...(site ? { site } : {}),
+      ...(sourceId ? { source_id: sourceId } : {}),
+      ...(replacedTimestamp ? { replaced_timestamp: replacedTimestamp } : {}),
+      ...(replacedDate ? { replaced_date: replacedDate } : {}),
       ...tzMeta,
     };
     output.push(transformed);

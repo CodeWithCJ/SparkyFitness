@@ -34,6 +34,7 @@ import {
   type SyncedBloodPressureReading,
 } from './bloodPressureSyncService.js';
 import {
+  addDays,
   computeTimeInZones,
   bucketsFromAppleWorkoutZones,
   appleWorkoutZonesFromWire,
@@ -3465,10 +3466,84 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
     site: SkinTemperatureSite | undefined;
     indexes: number[];
     samples: FlatHealthSample[];
+    replaceByDay: Map<string, Set<number>>;
+    replaceSourceIdsByDay: Map<string, Set<string>>;
   }
   const byProvider = new Map<string, SiteGroup>();
 
+  const registerSourceIdCleanup = (
+    group: SiteGroup,
+    sourceId: string,
+    anchorDay: string
+  ) => {
+    for (const day of [
+      addDays(anchorDay, -1),
+      anchorDay,
+      addDays(anchorDay, 1),
+    ]) {
+      const set = group.replaceSourceIdsByDay.get(day) ?? new Set<string>();
+      set.add(sourceId);
+      group.replaceSourceIdsByDay.set(day, set);
+    }
+  };
+
   entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
+    const timestamp = new Date(entryTimestamp);
+    if (!Number.isFinite(timestamp.getTime())) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+    // A site the server does not know is refused rather than dropped: written
+    // without one, the merge would treat it as an older reading.
+    if (
+      entry.site !== undefined &&
+      entry.site !== null &&
+      !isSkinTemperatureSite(entry.site)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature site: ${String(entry.site)}`,
+      };
+      return;
+    }
+
+    const sourceId =
+      typeof entry.source_id === 'string' && entry.source_id.trim().length > 0
+        ? entry.source_id.trim().slice(0, 256)
+        : undefined;
+    const provider = normalizeHealthSourceProvider(entry.source);
+    const site = isSkinTemperatureSite(entry.site) ? entry.site : undefined;
+    const key = `${provider}|${site ?? ''}`;
+    const getGroup = (): SiteGroup => {
+      const existing = byProvider.get(key);
+      if (existing) return existing;
+      const created: SiteGroup = {
+        provider,
+        site,
+        indexes: [],
+        samples: [],
+        replaceByDay: new Map(),
+        replaceSourceIdsByDay: new Map(),
+      };
+      byProvider.set(key, created);
+      return created;
+    };
+
+    if (entry.remove === true) {
+      const group = getGroup();
+      group.indexes.push(i);
+      const set = group.replaceByDay.get(parsedDate) ?? new Set<number>();
+      set.add(timestamp.getTime());
+      group.replaceByDay.set(parsedDate, set);
+      if (sourceId) {
+        registerSourceIdCleanup(group, sourceId, parsedDate);
+      }
+      return;
+    }
+
     const hasValue = entry.value !== undefined && entry.value !== null;
     const celsius = hasValue ? parseDailySummaryReading(entry.value) : null;
     if (
@@ -3502,39 +3577,15 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
       return;
     }
 
-    const timestamp = new Date(entryTimestamp);
-    if (
-      (celsius === null && deviation === null) ||
-      !Number.isFinite(timestamp.getTime())
-    ) {
+    if (celsius === null && deviation === null) {
       outcomes[i] = {
         status: 'error',
         error: `Invalid skin temperature value: ${String(entry.value)}`,
       };
       return;
     }
-    // A site the server does not know is refused rather than dropped: written
-    // without one, the merge would treat it as an older reading.
-    if (
-      entry.site !== undefined &&
-      entry.site !== null &&
-      !isSkinTemperatureSite(entry.site)
-    ) {
-      outcomes[i] = {
-        status: 'error',
-        error: `Invalid skin temperature site: ${String(entry.site)}`,
-      };
-      return;
-    }
-    const provider = normalizeHealthSourceProvider(entry.source);
-    const site = isSkinTemperatureSite(entry.site) ? entry.site : undefined;
-    const key = `${provider}|${site ?? ''}`;
-    const group: SiteGroup = byProvider.get(key) ?? {
-      provider,
-      site,
-      indexes: [],
-      samples: [],
-    };
+
+    const group = getGroup();
     group.indexes.push(i);
     group.samples.push({
       entry_date: parsedDate,
@@ -3546,12 +3597,43 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
       // Wrist and overnight body temperature both come from one source, so the
       // site keeps their baselines apart.
       ...(site ? { site } : {}),
+      ...(sourceId ? { source_id: sourceId } : {}),
       device_name: typeof entry.source === 'string' ? entry.source : null,
     });
-    byProvider.set(key, group);
+    if (sourceId) {
+      registerSourceIdCleanup(group, sourceId, parsedDate);
+    }
+    if (typeof entry.replaced_timestamp === 'string') {
+      const replacedMs = Date.parse(entry.replaced_timestamp);
+      if (Number.isFinite(replacedMs)) {
+        const replacedDate =
+          typeof entry.replaced_date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(entry.replaced_date) &&
+          Number.isFinite(Date.parse(`${entry.replaced_date}T00:00:00Z`)) &&
+          new Date(`${entry.replaced_date}T00:00:00Z`)
+            .toISOString()
+            .slice(0, 10) === entry.replaced_date
+            ? entry.replaced_date
+            : parsedDate;
+        if (replacedMs !== timestamp.getTime() || replacedDate !== parsedDate) {
+          const set = group.replaceByDay.get(replacedDate) ?? new Set<number>();
+          set.add(replacedMs);
+          group.replaceByDay.set(replacedDate, set);
+        }
+        if (sourceId && replacedDate !== parsedDate) {
+          registerSourceIdCleanup(group, sourceId, replacedDate);
+        }
+      }
+    }
   });
 
-  for (const { provider, site, ...group } of byProvider.values()) {
+  for (const {
+    provider,
+    site,
+    replaceByDay,
+    replaceSourceIdsByDay,
+    ...group
+  } of byProvider.values()) {
     try {
       await upsertSamplesByDay(
         ctx.userId,
@@ -3563,8 +3645,14 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
           // One row per (user, metric, day, provider): replace only the span
           // these readings cover, so a re-sync does not duplicate a night.
           mode: 'merge',
-          window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+          ...(group.samples.length > 0
+            ? {
+                window: minMax(group.samples.map((s) => s.timestamp.getTime())),
+              }
+            : {}),
           ...(site ? { site } : {}),
+          ...(replaceByDay.size > 0 ? { replaceByDay } : {}),
+          ...(replaceSourceIdsByDay.size > 0 ? { replaceSourceIdsByDay } : {}),
         }
       );
       for (const i of group.indexes) {

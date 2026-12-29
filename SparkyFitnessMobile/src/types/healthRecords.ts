@@ -427,6 +427,10 @@ export interface TransformedSkinTemperatureRecord extends RecordTimezoneMetadata
   value?: number;
   deviation?: number;
   site?: SkinTemperatureSite;
+  source_id?: string;
+  remove?: boolean;
+  replaced_timestamp?: string;
+  replaced_date?: string;
 }
 
 /** Union type for all possible transform outputs */

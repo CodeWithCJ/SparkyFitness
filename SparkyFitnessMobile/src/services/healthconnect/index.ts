@@ -2426,11 +2426,13 @@ export const enrichSleepSessions = async (
 };
 
 /**
- * Clips multi-hour or full-day Health Connect `SkinTemperature` records to the
- * overlapping sleep session when `SleepSession` read permission is granted, so
- * daytime deltas never contaminate an overnight temperature deviation. Records
- * already confined to sleep, or when no sleep session overlaps, pass through
- * unchanged.
+ * Clips Health Connect `SkinTemperature` records with deltas to the
+ * overlapping sleep night cluster so daytime deltas never contaminate an
+ * overnight temperature deviation. Records with deltas are skipped when
+ * `SleepSession` read permission is not granted or no sleep session overlaps
+ * them; transient `SleepSession` read failures propagate so the sync engine
+ * holds its checkpoint and retries instead of silently dropping records.
+ * Baseline-only records without deltas pass through unchanged.
  */
 export const clipSkinTemperatureToSleep = async (
   records: unknown[],
@@ -2439,117 +2441,243 @@ export const clipSkinTemperatureToSleep = async (
   void telemetry;
   if (records.length === 0) return records;
 
-  try {
-    const parsed = records.map((record) => {
-      const rec = record as {
-        startTime?: unknown;
-        endTime?: unknown;
-        deltas?: unknown;
-      };
-      const startMs =
-        typeof rec.startTime === 'string' ? Date.parse(rec.startTime) : NaN;
-      const endMs =
-        typeof rec.endTime === 'string' ? Date.parse(rec.endTime) : NaN;
-      const hasDeltas = Array.isArray(rec.deltas) && rec.deltas.length > 0;
-      return Number.isFinite(startMs) &&
-        Number.isFinite(endMs) &&
-        endMs > startMs &&
-        hasDeltas
-        ? { startMs, endMs }
-        : null;
-    });
-    const valid = parsed.filter(
-      (p): p is { startMs: number; endMs: number } => p !== null
-    );
-    if (valid.length === 0) return records;
+  const hasRecordDeltas = (record: unknown): boolean => {
+    const rec = record as { deltas?: unknown };
+    return Array.isArray(rec?.deltas) && rec.deltas.length > 0;
+  };
+  const parsed = records.map((record) => {
+    const rec = record as {
+      startTime?: unknown;
+      endTime?: unknown;
+    };
+    const startMs =
+      typeof rec.startTime === 'string' ? Date.parse(rec.startTime) : NaN;
+    const endMs =
+      typeof rec.endTime === 'string' ? Date.parse(rec.endTime) : NaN;
+    return Number.isFinite(startMs) &&
+      Number.isFinite(endMs) &&
+      endMs > startMs &&
+      hasRecordDeltas(record)
+      ? { startMs, endMs }
+      : null;
+  });
+  const withoutDeltas = () => records.filter((r) => !hasRecordDeltas(r));
 
-    let granted: ReadonlySet<string> = new Set();
-    try {
-      granted = new Set(
-        (await getGrantedPermissions())
-          .filter((p) => p.accessType === 'read')
-          .map((p) => p.recordType)
-      );
-    } catch {
-      return records;
-    }
-    if (!granted.has('SleepSession')) return records;
+  const valid = parsed.filter(
+    (p): p is { startMs: number; endMs: number } => p !== null
+  );
+  if (valid.length === 0) return records;
 
-    const minStartMs = Math.min(...valid.map((v) => v.startMs));
-    const maxEndMs = Math.max(...valid.map((v) => v.endMs));
-    const padMs = 12 * 60 * 60 * 1000;
-    const sleepRecords = await readOptionalSleepBiometric(
+  const granted = new Set(
+    (await getGrantedPermissions())
+      .filter((p) => p.accessType === 'read')
+      .map((p) => p.recordType)
+  );
+  if (!granted.has('SleepSession')) return withoutDeltas();
+
+  const minStartMs = Math.min(...valid.map((v) => v.startMs));
+  const maxEndMs = Math.max(...valid.map((v) => v.endMs));
+  const padMs = 12 * 60 * 60 * 1000;
+  const sleepResult = await withTimeout(
+    readHealthRecordsOnce(
       'SleepSession',
-      granted,
       new Date(minStartMs - padMs),
       new Date(maxEndMs + padMs)
+    ),
+    SLEEP_BIOMETRICS_TIMEOUT_MS,
+    'SkinTemperature sleep-window read'
+  );
+  if (sleepResult.error) {
+    throw new Error(
+      `SkinTemperature sleep-window read failed: ${sleepResult.error}`
     );
-    const sleepWindows = sleepRecords.flatMap((s) => {
-      const w = sleepEnrichmentWindow(s);
-      const rec = s as { endTime?: unknown; endZoneOffset?: HCZoneOffset };
-      return w && typeof rec.endTime === 'string'
-        ? [{ ...w, endTime: rec.endTime, endZoneOffset: rec.endZoneOffset }]
-        : [];
-    });
-    if (sleepWindows.length === 0) return records;
-
-    return records.flatMap((record, i) => {
-      const span = parsed[i];
-      if (!span) return [record];
-      const overlapping = sleepWindows
-        .filter((w) => w.startMs < span.endMs && w.endMs > span.startMs)
-        .sort((a, b) => {
-          const overlapA =
-            Math.min(a.endMs, span.endMs) - Math.max(a.startMs, span.startMs);
-          const overlapB =
-            Math.min(b.endMs, span.endMs) - Math.max(b.startMs, span.startMs);
-          return overlapB - overlapA || b.asleepMs - a.asleepMs;
-        });
-      const rec = record as Record<string, unknown> & {
-        deltas: { time?: unknown; delta?: unknown }[];
-      };
-      const overlappingWithDeltas = overlapping.map((w) => ({
-        sleep: w,
-        inSleepDeltas: rec.deltas.filter((d) => {
-          const ms = typeof d?.time === 'string' ? Date.parse(d.time) : NaN;
-          return Number.isFinite(ms) && ms >= w.startMs && ms <= w.endMs;
-        }),
-      }));
-      const matched =
-        overlappingWithDeltas.find((entry) => entry.inSleepDeltas.length > 0) ??
-        overlappingWithDeltas[0];
-      if (!matched) return [record];
-      const { sleep, inSleepDeltas } = matched;
-      const extendsOutsideSleep =
-        span.startMs < sleep.startMs - 2 * 60 * 60 * 1000 ||
-        span.endMs > sleep.endMs + 2 * 60 * 60 * 1000;
-      if (inSleepDeltas.length === 0) {
-        // A wide record containing only daytime deltas should not manufacture
-        // an overnight reading from baseline alone.
-        return extendsOutsideSleep ? [] : [record];
-      }
-      if (!extendsOutsideSleep) {
-        return [{ ...rec, deltas: inSleepDeltas }];
-      }
-      const clipped: Record<string, unknown> = {
-        ...rec,
-        deltas: inSleepDeltas,
-        endTime: sleep.endTime,
-      };
-      if (sleep.endZoneOffset) {
-        clipped.endZoneOffset = sleep.endZoneOffset;
-      } else {
-        delete clipped.endZoneOffset;
-      }
-      return [clipped];
-    });
-  } catch (error) {
-    addLog(
-      `[HealthConnectService] SkinTemperature sleep-window clipping skipped: ${getErrorMessage(error)}`,
-      'DEBUG'
-    );
-    return records;
   }
+  const sleepRecords = sleepResult.records;
+  const validOffset = (
+    o: HCZoneOffset | undefined
+  ): HCZoneOffset | undefined =>
+    typeof o?.totalSeconds === 'number' && Number.isFinite(o.totalSeconds)
+      ? o
+      : undefined;
+
+  interface SleepClipBlock extends SleepEnrichmentWindow {
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+  }
+  interface SleepNightCluster {
+    startMs: number;
+    endMs: number;
+    endTime: string;
+    endZoneOffset?: HCZoneOffset;
+    startZoneOffset?: HCZoneOffset;
+    asleepMs: number;
+    blocks: { startMs: number; endMs: number }[];
+  }
+
+  const rawSleepBlocks: SleepClipBlock[] = sleepRecords.flatMap((s) => {
+    const w = sleepEnrichmentWindow(s);
+    const rec = s as {
+      endTime?: unknown;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+    };
+    return w && typeof rec.endTime === 'string'
+      ? [
+          {
+            ...w,
+            endTime: rec.endTime,
+            endZoneOffset: validOffset(rec.endZoneOffset),
+            startZoneOffset: validOffset(rec.startZoneOffset),
+          },
+        ]
+      : [];
+  });
+  const toReconcileRemoval = (record: unknown) => ({
+    ...(record as Record<string, unknown>),
+    _reconcileRemoval: true,
+  });
+  if (rawSleepBlocks.length === 0) {
+    return records.map((record, i) =>
+      parsed[i] !== null ? toReconcileRemoval(record) : record
+    );
+  }
+
+  // Group sleep blocks belonging to the same night (same wake day with
+  // gaps <= 2h, matching Recovery V4's mainNight clustering) while keeping
+  // different nights and daytime naps separate.
+  const twoHoursMs = 2 * 60 * 60 * 1000;
+  const blocksByWakeDay = new Map<string, SleepClipBlock[]>();
+  for (const block of rawSleepBlocks) {
+    const list = blocksByWakeDay.get(block.wakeDay);
+    if (list) list.push(block);
+    else blocksByWakeDay.set(block.wakeDay, [block]);
+  }
+  const sleepClusters: SleepNightCluster[] = [];
+  for (const dayBlocks of blocksByWakeDay.values()) {
+    dayBlocks.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs);
+    let current: SleepNightCluster | null = null;
+    for (const block of dayBlocks) {
+      if (!current || block.startMs > current.endMs + twoHoursMs) {
+        current = {
+          startMs: block.startMs,
+          endMs: block.endMs,
+          endTime: block.endTime,
+          endZoneOffset: block.endZoneOffset,
+          startZoneOffset: block.startZoneOffset,
+          asleepMs: block.asleepMs,
+          blocks: [{ startMs: block.startMs, endMs: block.endMs }],
+        };
+        sleepClusters.push(current);
+      } else {
+        const last = current.blocks[current.blocks.length - 1];
+        if (block.startMs <= last.endMs) {
+          last.endMs = Math.max(last.endMs, block.endMs);
+        } else {
+          current.blocks.push({ startMs: block.startMs, endMs: block.endMs });
+        }
+        current.asleepMs += block.asleepMs;
+        if (block.endMs > current.endMs) {
+          current.endMs = block.endMs;
+          current.endTime = block.endTime;
+          current.endZoneOffset = block.endZoneOffset;
+          current.startZoneOffset = block.startZoneOffset;
+        } else if (block.endMs === current.endMs) {
+          current.endZoneOffset ??= block.endZoneOffset;
+          current.startZoneOffset ??= block.startZoneOffset;
+        }
+      }
+    }
+  }
+
+  return records.flatMap((record, i) => {
+    const span = parsed[i];
+    if (!span) return [record];
+    const overlapping = sleepClusters
+      .map((cluster) => ({
+        cluster,
+        overlapMs: cluster.blocks.reduce(
+          (sum, b) =>
+            sum +
+            Math.max(
+              0,
+              Math.min(b.endMs, span.endMs) - Math.max(b.startMs, span.startMs)
+            ),
+          0
+        ),
+      }))
+      .filter((entry) => entry.overlapMs > 0)
+      .sort(
+        (a, b) =>
+          b.overlapMs - a.overlapMs || b.cluster.asleepMs - a.cluster.asleepMs
+      );
+    const rec = record as Record<string, unknown> & {
+      endTime?: string;
+      time?: string;
+      zoneOffset?: HCZoneOffset;
+      endZoneOffset?: HCZoneOffset;
+      startZoneOffset?: HCZoneOffset;
+      deltas: { time?: unknown; delta?: unknown }[];
+    };
+    const overlappingWithDeltas = overlapping.map(({ cluster }) => ({
+      sleep: cluster,
+      inSleepDeltas: rec.deltas.filter((d) => {
+        const ms = typeof d?.time === 'string' ? Date.parse(d.time) : NaN;
+        return (
+          Number.isFinite(ms) &&
+          cluster.blocks.some((b) => ms >= b.startMs && ms <= b.endMs)
+        );
+      }),
+    }));
+    const matched =
+      overlappingWithDeltas.find((entry) => entry.inSleepDeltas.length > 0) ??
+      overlappingWithDeltas[0];
+    if (!matched) return [toReconcileRemoval(rec)];
+    const { sleep, inSleepDeltas } = matched;
+    if (inSleepDeltas.length === 0) {
+      // Delta-bearing records whose deltas all fall outside sleep blocks
+      // (daytime or awake gaps) emit a deletion-only reconciliation record
+      // so any previously uploaded sample for this record is cleaned up.
+      return [toReconcileRemoval(rec)];
+    }
+    const extendsOutsideSleep =
+      span.startMs < sleep.startMs - twoHoursMs ||
+      span.endMs > sleep.endMs + twoHoursMs;
+    if (!extendsOutsideSleep) {
+      return [{ ...rec, deltas: inSleepDeltas }];
+    }
+    const clipped: Record<string, unknown> = {
+      ...rec,
+      deltas: inSleepDeltas,
+      endTime: sleep.endTime,
+    };
+    const origOffset =
+      (typeof rec.time === 'string'
+        ? validOffset(rec.zoneOffset)
+        : undefined) ??
+      validOffset(rec.endZoneOffset) ??
+      validOffset(rec.startZoneOffset);
+    const sleepOffset = sleep.endZoneOffset ?? sleep.startZoneOffset;
+    const origDate =
+      typeof rec.endTime === 'string'
+        ? dayAtRecordOffset(rec.endTime, origOffset)
+        : undefined;
+    const newDate = dayAtRecordOffset(sleep.endTime, sleepOffset);
+    if (
+      typeof rec.endTime === 'string' &&
+      (span.endMs !== sleep.endMs || (origDate && origDate !== newDate))
+    ) {
+      clipped.replaced_timestamp = new Date(span.endMs).toISOString();
+      if (origDate) clipped.replaced_date = origDate;
+    }
+    delete clipped.endZoneOffset;
+    delete clipped.startZoneOffset;
+    delete clipped.zoneOffset;
+    if (sleepOffset) {
+      clipped.endZoneOffset = sleepOffset;
+    }
+    return [clipped];
+  });
 };
 
 /**

@@ -1561,6 +1561,71 @@ describe('skinTemperatureHandler', () => {
     expect(upsertSamplesByDay).not.toHaveBeenCalled();
   });
 
+  it('forwards replaced_timestamp, replaced_date, source_id, and deletion-only reconciliation', async () => {
+    const outcome = await handler.handle(
+      {
+        type: 'skin_temperature',
+        value: 34.0,
+        deviation: 0,
+        site: 'wrist',
+        source: 'Health Connect',
+        source_id: 'hc-temp-1',
+        replaced_timestamp: '2026-08-22T23:00:00.000Z',
+        replaced_date: '2026-08-22',
+      },
+      ctx
+    );
+
+    expect(outcome.status).toBe('success');
+    expect(upsertSamplesByDay).toHaveBeenCalledWith(
+      'user-1',
+      'actor-1',
+      'skin_temperature',
+      'health_connect',
+      [expect.objectContaining({ source_id: 'hc-temp-1' })],
+      expect.objectContaining({
+        mode: 'merge',
+        site: 'wrist',
+        replaceByDay: new Map([
+          ['2026-08-22', new Set([Date.parse('2026-08-22T23:00:00.000Z')])],
+        ]),
+        replaceSourceIdsByDay: expect.any(Map),
+      })
+    );
+
+    vi.mocked(upsertSamplesByDay).mockClear();
+    const removed = await handler.handle(
+      {
+        type: 'skin_temperature',
+        remove: true,
+        site: 'wrist',
+        source: 'Health Connect',
+        source_id: 'hc-gap-1',
+      },
+      ctx
+    );
+    expect(removed.status).toBe('success');
+    expect(upsertSamplesByDay).toHaveBeenCalledWith(
+      'user-1',
+      'actor-1',
+      'skin_temperature',
+      'health_connect',
+      [],
+      expect.objectContaining({
+        mode: 'merge',
+        site: 'wrist',
+        replaceByDay: new Map([
+          ['2026-08-23', new Set([Date.parse(ctx.entryTimestamp)])],
+        ]),
+        replaceSourceIdsByDay: new Map([
+          ['2026-08-22', new Set(['hc-gap-1'])],
+          ['2026-08-23', new Set(['hc-gap-1'])],
+          ['2026-08-24', new Set(['hc-gap-1'])],
+        ]),
+      })
+    );
+  });
+
   it('reports an error when the write fails', async () => {
     vi.mocked(upsertSamplesByDay).mockRejectedValue(new Error('db down'));
 
