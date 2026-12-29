@@ -333,31 +333,47 @@ export async function addInjuryCheckin(
   authenticatedUserId?: string
 ): Promise<InjuryCheckin | null> {
   return withClient(userId, authenticatedUserId, async (client) => {
-    const injury = await readInjury(client, userId, injuryId);
-    if (!injury) return null;
-    if (injury.recovered_on !== null) throw new InjuryRecoveredError();
-    if (body.exercise_entry_id) {
-      const entry = await client.query(
-        'SELECT 1 FROM exercise_entries WHERE user_id = $1 AND id = $2',
-        [userId, body.exercise_entry_id]
+    // The injury row is locked while it is checked and the rating inserted, so
+    // a recovery cannot commit in between. Other ratings share the lock.
+    await client.query('BEGIN');
+    try {
+      const locked = await client.query(
+        'SELECT 1 FROM injuries WHERE user_id = $1 AND id = $2 FOR SHARE',
+        [userId, injuryId]
       );
-      if (entry.rows.length === 0) throw new InjuryEntryNotFoundError();
+      if (locked.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return null;
+      }
+      const injury = (await readInjury(client, userId, injuryId))!;
+      if (injury.recovered_on !== null) throw new InjuryRecoveredError();
+      if (body.exercise_entry_id) {
+        const entry = await client.query(
+          'SELECT 1 FROM exercise_entries WHERE user_id = $1 AND id = $2',
+          [userId, body.exercise_entry_id]
+        );
+        if (entry.rows.length === 0) throw new InjuryEntryNotFoundError();
+      }
+      const result = await client.query<CheckinRow>(
+        `INSERT INTO injury_checkins AS c
+           (user_id, injury_id, moment, pain, entry_date, exercise_entry_id)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING ${CHECKIN_COLUMNS}`,
+        [
+          userId,
+          injuryId,
+          body.moment,
+          body.pain,
+          body.entry_date,
+          body.exercise_entry_id ?? null,
+        ]
+      );
+      await client.query('COMMIT');
+      return toCheckin(result.rows[0]!);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     }
-    const result = await client.query<CheckinRow>(
-      `INSERT INTO injury_checkins AS c
-         (user_id, injury_id, moment, pain, entry_date, exercise_entry_id)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING ${CHECKIN_COLUMNS}`,
-      [
-        userId,
-        injuryId,
-        body.moment,
-        body.pain,
-        body.entry_date,
-        body.exercise_entry_id ?? null,
-      ]
-    );
-    return toCheckin(result.rows[0]!);
   });
 }
 
