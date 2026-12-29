@@ -136,7 +136,7 @@ describe('Withings custom category unit changes (#4703)', () => {
       'user',
       { measurement_type: 'lb' }
     );
-    expect(updated.measurement_type).toBe('lb');
+    expect(updated?.measurement_type).toBe('lb');
     expect(category.measurement_type).toBe('lb');
     expect(Number(rows[0].value)).toBeCloseTo(132.277, 2);
 
@@ -155,7 +155,7 @@ describe('Withings custom category unit changes (#4703)', () => {
         'user',
         { measurement_type: alias }
       );
-      expect(updated.measurement_type).toBe('kg');
+      expect(updated?.measurement_type).toBe('kg');
       expect(category.measurement_type).toBe('kg');
       expect(Number(rows[0].value)).toBe(60);
 
@@ -219,7 +219,7 @@ describe('Withings custom category unit changes (#4703)', () => {
         'user',
         { display_name: 'Renamed Mass', measurement_type: existingUnit }
       );
-      expect(updated.measurement_type).toBe(existingUnit);
+      expect(updated?.measurement_type).toBe(existingUnit);
       expect(rows[0].value).toBe('150');
     }
   );
