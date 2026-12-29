@@ -699,7 +699,14 @@ async function updateWorkoutPreset(
             );
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const setsValues = exercise.sets.map((set: any) => {
-              const kept = storedTargets[index]?.get(set.set_number);
+              // An omitted target is kept only when the sets are the ones that
+              // were stored. After sets were added or removed, set numbers no
+              // longer say which stored set is which, so none is carried over.
+              const keepTargets =
+                storedTargets[index]?.size === exercise.sets.length;
+              const kept = keepTargets
+                ? storedTargets[index]?.get(set.set_number)
+                : undefined;
               return [
                 newExerciseId,
                 set.set_number,
