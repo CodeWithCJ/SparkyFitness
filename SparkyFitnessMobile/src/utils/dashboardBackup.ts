@@ -12,7 +12,6 @@ import {
   dashboardIconSchema,
   dashboardPositionSchema,
   HOME_ICON,
-  overlaps,
   type DashboardLayout,
   type DashboardPage,
 } from './dashboardLayout';
@@ -127,16 +126,23 @@ export function parseDashboardBackup(json: string): DashboardImport {
     pageIds.add(page.id);
     if (page.icon.type === 'image' && !Object.hasOwn(images, page.icon.id))
       throw new DashboardBackupError('invalid');
+    // Check each column in row order, including cards this app cannot render.
+    const columnEnds = Array<number>(DASHBOARD_COLUMNS).fill(0);
+    for (const card of [...page.cards].sort((a, b) => a.row - b.row)) {
+      const right = card.column + card.columnSpan;
+      const bottom = card.row + card.rowSpan;
+      if (right > DASHBOARD_COLUMNS || !Number.isSafeInteger(bottom))
+        throw new DashboardBackupError('invalid');
+      for (let column = card.column; column < right; column++) {
+        if (card.row < columnEnds[column])
+          throw new DashboardBackupError('invalid');
+        columnEnds[column] = bottom;
+      }
+    }
     const cardKeys = new Set<string>();
     const cards: DashboardPage['cards'] = [];
     for (const [index, card] of page.cards.entries()) {
-      if (
-        cardKeys.has(card.cardKey) ||
-        card.column + card.columnSpan > DASHBOARD_COLUMNS ||
-        !Number.isSafeInteger(card.row + card.rowSpan) ||
-        page.cards.slice(0, index).some((earlier) => overlaps(card, earlier))
-      )
-        throw new DashboardBackupError('invalid');
+      if (cardKeys.has(card.cardKey)) throw new DashboardBackupError('invalid');
       cardKeys.add(card.cardKey);
       if (!DASHBOARD_CARD_KEYS.includes(card.cardKey as DashboardCardKey)) {
         skippedCards++;
