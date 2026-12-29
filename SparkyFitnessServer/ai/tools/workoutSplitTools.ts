@@ -219,9 +219,12 @@ Adding needs confirmed=true after the user has agreed. Ask their goal, experienc
                   focus: args.focus,
                 }
               : undefined;
-          if (trainer && !splitFitsVenue(split, trainer.venue)) {
+          // A runner's program is not fitted to a session length, but a venue
+          // the user named is still checked.
+          const venue = trainer?.venue ?? (forRunner ? args.venue : undefined);
+          if (venue !== undefined && !splitFitsVenue(split, venue)) {
             return ERRORS.VALIDATION(
-              `${humanize(split.id)} needs more equipment than "${trainer.venue}" has. Pick a program that fits where the user trains.`
+              `${humanize(split.id)} needs more equipment than "${venue}" has. Pick a program that fits where the user trains.`
             );
           }
           const program = trainer ? applyTrainerOptions(split, trainer) : split;

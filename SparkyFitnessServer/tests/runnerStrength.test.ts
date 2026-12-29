@@ -87,6 +87,7 @@ describe('the finder', () => {
 });
 
 describe('runnerWeekOf', () => {
+
   it('sorts the weekdays by their run', () => {
     // 2027-01-05 is a Tuesday.
     const slots = [
@@ -194,6 +195,19 @@ describe('runnerStrengthPhases', () => {
       expect(result.phases.map((p) => p.kind)).toEqual(['learn', 'build']);
     }
   );
+
+  it('stays with the easy sets when no session falls in the build phase', () => {
+    // The build phase is Monday 25 January alone: no Tuesday or Thursday in it.
+    const { phases } = runnerStrengthPhases('2027-01-04', '2027-02-16');
+    expect(phases.map((p) => p.kind)).toEqual(['learn', 'build', 'taper']);
+    expect(runnerPhaseSessions(gym, 'taper', phases, true, [2, 4])).toEqual(
+      runnerPhaseSessions(gym, 'taper', phases.slice(0, 1), true)
+    );
+    // With a day in it, the build phase counts as it did before.
+    expect(runnerPhaseSessions(gym, 'taper', phases, true, [1, 4])).toEqual(
+      runnerPhaseSessions(gym, 'taper', phases, true)
+    );
+  });
 
   it('never goes heavy when the race ends the first weeks early', () => {
     const { phases } = runnerStrengthPhases('2027-01-04', '2027-02-05');

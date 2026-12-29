@@ -45,7 +45,7 @@ const ImportWorkoutSplitDialog = ({
   onImport,
 }: ImportWorkoutSplitDialogProps) => (
   <Dialog open={split !== null} onOpenChange={(open) => !open && onCancel()}>
-    <DialogContent>
+    <DialogContent className="max-h-[90vh] overflow-y-auto">
       {split ? (
         // Keyed so the form starts fresh (name, switch, tick) for each split.
         <ImportForm

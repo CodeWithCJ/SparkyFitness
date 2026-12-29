@@ -42,13 +42,17 @@ export async function loadRunnerSchedule(
   const today = todayInZone(timezone);
   // Without run days only the next run has a day, which says nothing about
   // the weeks to come.
+  const programInput = program && toProgramInput(program, []);
+  // Every workout still to come, not the calendar's display limit, so the
+  // last long run is found however long the program is.
   const slots =
-    program && program.run_days.length > 0
+    programInput && program.run_days.length > 0
       ? programSlots(
-          toProgramInput(program, []),
+          programInput,
           today,
           today,
-          addDays(today, LOOK_AHEAD_DAYS)
+          addDays(today, LOOK_AHEAD_DAYS),
+          programInput.total
         )
       : [];
   const week = runnerWeekOf(slots, firstDayOfWeek);
