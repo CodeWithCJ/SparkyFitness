@@ -235,3 +235,17 @@ it('escapes a video block in nested containers inside a code span', () => {
   const { getByTestId } = render(<MarkdownMessage text={text} />);
   expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
 });
+
+it.each(['>\t<video src="a">', '> >\t<video src="a">'])(
+  'escapes a video tag after a quote marker and a tab: %s',
+  (text) => {
+    const { getByTestId } = render(<MarkdownMessage text={text} />);
+    expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+  }
+);
+
+it('finds a table after a quote marker and a tab', () => {
+  const text = '>\t| a |\n>\t|---|';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
+});
