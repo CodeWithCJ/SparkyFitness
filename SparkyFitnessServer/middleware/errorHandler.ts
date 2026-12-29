@@ -88,7 +88,11 @@ const errorHandler = (
     'Internal Server Error';
   let code = typeof error.code === 'string' ? error.code : undefined;
 
-  if (
+  if (error.name === 'MulterError' && error.code === 'LIMIT_FILE_SIZE') {
+    statusCode = 413;
+    code = 'FILE_TOO_LARGE';
+    message = 'Uploaded file is too large.';
+  } else if (
     error.name === 'PayloadTooLargeError' ||
     error.type === 'entity.too.large' ||
     statusCode === 413
