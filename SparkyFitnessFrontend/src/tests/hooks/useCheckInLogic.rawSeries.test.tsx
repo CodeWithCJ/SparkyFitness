@@ -224,7 +224,11 @@ describe('useCheckInLogic with a raw data series', () => {
     mockDeleteCustom.mockClear();
     const { result } = renderCheckIn();
 
-    act(() => result.current.setCustomValues({ 'cat-floss': '' }));
+    mockSaveCustom.mockClear();
+    act(() => {
+      result.current.setCustomValues({ 'cat-floss': '' });
+      result.current.setCustomNotes({ 'cat-floss': 'after lunch' });
+    });
     await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
 
     expect(mockDeleteCustom.mock.calls).toEqual([['h2']]);
@@ -233,6 +237,7 @@ describe('useCheckInLogic with a raw data series', () => {
     expect(result.current.customValues['cat-floss']).toBe('true');
     await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
     expect(mockDeleteCustom).toHaveBeenCalledTimes(1);
+    expect(mockSaveCustom).not.toHaveBeenCalled();
     mockExistingCustom = earlier;
   });
 

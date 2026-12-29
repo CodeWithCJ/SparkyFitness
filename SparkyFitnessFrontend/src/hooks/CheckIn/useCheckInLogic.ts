@@ -379,11 +379,8 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     existingCustom !== undefined && customCategories.length > 0;
   const [customValues, setCustomValues, markValuesSent, dropSentValue] =
     useFieldDrafts(derivedCustomValues, selectedDate, isCustomLoaded);
-  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
-    derivedCustomNotes,
-    selectedDate,
-    isCustomLoaded
-  );
+  const [customNotes, setCustomNotes, markNotesSent, dropSentNote] =
+    useFieldDrafts(derivedCustomNotes, selectedDate, isCustomLoaded);
 
   // What a save still running reads for the fields that were not edited, per
   // day so that opening another one meanwhile changes nothing.
@@ -803,9 +800,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             await Promise.all(
               shown.map((entry) => deleteCustomMeasurement(entry.id))
             );
-            // The entry shown next may hold the same answer, which would
-            // leave the field cleared and delete it on the next Save.
-            dropSentValue(categoryId);
+            // An entry left behind may hold the same answer or note, which
+            // would keep the drafts and send them again on the next Save.
+            // With none left, the drafts stay until the day is read again, so
+            // the old answer does not flash back.
+            if (entries.length > shown.length) {
+              dropSentValue(categoryId);
+              dropSentNote(categoryId);
+            }
             return;
           }
           if (!inputValue && !note) return;
