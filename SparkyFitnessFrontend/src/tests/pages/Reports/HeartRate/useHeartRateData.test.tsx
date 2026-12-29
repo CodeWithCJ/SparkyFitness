@@ -111,8 +111,10 @@ describe('useHeartRateData with several sources on one day', () => {
 });
 
 describe('useHeartRateData with a grouped workout', () => {
-  const sessionEntry = (over: Record<string, unknown>) =>
+  const sessionEntry = (exercise: string, over: Record<string, unknown>) =>
     ({
+      exercise_name: exercise,
+      exercises: { name: exercise },
       entry_date: DAY,
       entry_time: '18:00',
       duration_minutes: 0,
@@ -120,17 +122,18 @@ describe('useHeartRateData with a grouped workout', () => {
       exercise_preset_entry_name: 'Upper Body A',
       ...over,
     }) as unknown as DailyExerciseEntry;
-  const latPulldown = sessionEntry({
+  const latPulldown = sessionEntry('Lat Pulldown', {
     id: 'entry-1',
     duration_minutes: 60,
     avg_heart_rate: 115,
-    exercises: { name: 'Lat Pulldown' },
   });
-  const curl = sessionEntry({ id: 'entry-2', exercises: { name: 'Curl' } });
+  const curl = sessionEntry('Curl', { id: 'entry-2' });
+  // Untagged, so only the clock window links them; the window is browser time.
+  const at = (time: string) => new Date(`${DAY}T${time}:00`).toISOString();
   const readings = [
     row('healthconnect', [
-      { t: `${DAY}T18:00:00Z`, bpm: 100 },
-      { t: `${DAY}T18:30:00Z`, bpm: 120 },
+      { t: at('18:00'), bpm: 100 },
+      { t: at('18:30'), bpm: 120 },
     ]),
   ];
   const listed = (data: ReturnType<typeof render>) =>
@@ -146,7 +149,7 @@ describe('useHeartRateData with a grouped workout', () => {
   it('keeps one entry when the session has no duration or heart rate', () => {
     const data = render(readings, [
       curl,
-      sessionEntry({ id: 'entry-3', exercises: { name: 'Row' } }),
+      sessionEntry('Row', { id: 'entry-3' }),
     ]);
 
     expect(listed(data)).toEqual([['entry-2', 'Upper Body A']]);
@@ -155,11 +158,10 @@ describe('useHeartRateData with a grouped workout', () => {
   it('keeps exercise names when several exercises have their own heart rate', () => {
     const data = render(readings, [
       latPulldown,
-      sessionEntry({
+      sessionEntry('Bench Press', {
         id: 'entry-4',
         duration_minutes: 10,
         avg_heart_rate: 130,
-        exercises: { name: 'Bench Press' },
       }),
     ]);
 
@@ -171,12 +173,11 @@ describe('useHeartRateData with a grouped workout', () => {
 
   it('names a workout outside a session after its exercise', () => {
     const data = render(readings, [
-      sessionEntry({
+      sessionEntry('Run', {
         id: 'entry-5',
         avg_heart_rate: 140,
         exercise_preset_entry_id: null,
         exercise_preset_entry_name: null,
-        exercises: { name: 'Run' },
       }),
     ]);
 
