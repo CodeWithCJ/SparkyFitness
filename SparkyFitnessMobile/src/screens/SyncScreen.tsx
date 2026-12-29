@@ -1042,14 +1042,19 @@ const SyncScreen: React.FC<SyncScreenProps> = ({ navigation }) => {
         // Unreadable cache: fall through to a normal sync rather than
         // blocking the button on a diagnostic question.
       }
-      if (owner && !owner.current()) return;
+      if (owner && !owner.current()) {
+        // A failed credential save can invalidate the owner without an account
+        // change event. Reload and require a fresh press for the verified profile.
+        void initialize();
+        return;
+      }
       if (!canForce) {
         runSync(false);
         return;
       }
       syncChoiceSheetRef.current?.present();
     })();
-  }, [syncMutation.isPending, runSync, owner]);
+  }, [syncMutation.isPending, runSync, owner, initialize]);
 
   const header = useScreenHeader({
     title: t('syncScreen.title', { defaultValue: 'Health Data Sync' }),
