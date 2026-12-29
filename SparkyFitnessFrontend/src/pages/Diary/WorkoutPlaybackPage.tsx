@@ -72,7 +72,13 @@ import {
 import WorkoutPlaybackDialogs from './WorkoutPlaybackDialogs';
 import WorkoutPlaybackExercisesList from './WorkoutPlaybackExercisesList';
 import WorkoutPlaybackSplitClock from './WorkoutPlaybackSplitClock';
-import { draftSplitSummary, isSplitClockOn } from '@/utils/workoutSplitClock';
+import {
+  draftSplitSummary,
+  isSplitClockOn,
+  isWaitingForStart,
+  splitOriginMs,
+  tapSplit,
+} from '@/utils/workoutSplitClock';
 import WorkoutPlaybackIntervalHud from './WorkoutPlaybackIntervalHud';
 import WorkoutPlaybackGuidedCard from './WorkoutPlaybackGuidedCard';
 import WorkoutPlaybackFinishDialog, {
@@ -575,6 +581,21 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
           currentDraft.exercises[pointer.exerciseIndex]?.sets[pointer.setIndex];
         if (!set || set.completed) {
           return currentDraft;
+        }
+
+        // With the split clock on, only the part under way can end, and it ends
+        // the way the large button ends it, so its start is stamped too.
+        if (isSplitClockOn(currentDraft)) {
+          const current = getCurrentWorkoutSetPointer(currentDraft);
+          if (
+            splitOriginMs(currentDraft) == null ||
+            isWaitingForStart(currentDraft) ||
+            current?.exerciseIndex !== pointer.exerciseIndex ||
+            current.setIndex !== pointer.setIndex
+          ) {
+            return currentDraft;
+          }
+          return tapSplit(currentDraft, Date.now());
         }
 
         let nextDraft = setWorkoutPlaybackPointer(currentDraft, pointer);

@@ -60,6 +60,11 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
 
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   const splitClockEnabled = useActiveWorkoutStore((s) => s.splitClockEnabled);
+  // A part finished with the clock off has no start to time it from, so the
+  // clock cannot be turned on afterwards.
+  const splitStartedLate = useActiveWorkoutStore(
+    (s) => !s.splitClockEnabled && Object.keys(s.completedSetIds).length > 0
+  );
   const setSplitClockEnabled = useActiveWorkoutStore(
     (s) => s.setSplitClockEnabled
   );
@@ -348,6 +353,9 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
       : (phase?.round ?? 1);
   const totalRounds = phase?.totalRounds;
 
+  const showSplitToggle =
+    workoutFormat === 'for_time' && !isIntervalPaused && !splitStartedLate;
+
   const roundLabel = totalRounds
     ? t('interval.roundOfTotal', {
         defaultValue: 'Round {{current}} of {{total}}',
@@ -402,7 +410,7 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
               />
             </Pressable>
           )}
-          {workoutFormat === 'for_time' && !isIntervalPaused && (
+          {showSplitToggle && (
             <Pressable
               testID="split-clock-toggle"
               accessibilityRole="switch"

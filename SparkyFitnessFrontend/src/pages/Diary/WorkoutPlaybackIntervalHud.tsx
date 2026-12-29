@@ -227,7 +227,9 @@ export default function WorkoutPlaybackIntervalHud({
         }
       }
 
-      if (guidedEnabled) {
+      // The split clock hides this clock and its voice control, so it stays
+      // silent too.
+      if (guidedEnabled && !hideClock) {
         speakGuided(
           renderGuidedCues(
             buildGuidedIntervalPhaseCues(phase, intervalPhases, getGuidedStep),
@@ -263,6 +265,7 @@ export default function WorkoutPlaybackIntervalHud({
     intervalPhases,
     onCompletePhaseWork,
     guidedEnabled,
+    hideClock,
     getGuidedStep,
     t,
     i18n.language,

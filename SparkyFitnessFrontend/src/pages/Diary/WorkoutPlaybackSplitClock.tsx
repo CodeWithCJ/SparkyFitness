@@ -59,6 +59,9 @@ export default function WorkoutPlaybackSplitClock({
   const current = parts[index];
   const next = parts[index + 1];
   const waiting = isWaitingForStart(draft);
+  // A part finished with the clock off has no start to time it from, so the
+  // clock cannot be turned on afterwards.
+  const lateStart = !on && parts.some((p) => p.endedAtMs != null);
   const previousEnd = index > 0 ? parts[index - 1]!.endedAtMs : origin;
   const partStart = waiting
     ? previousEnd
@@ -95,6 +98,7 @@ export default function WorkoutPlaybackSplitClock({
         {t('splitClock.title', 'Split clock')}
         <Switch
           checked={on}
+          disabled={lateStart}
           onCheckedChange={(checked) =>
             updateDraft((d) => ({ ...d, split_clock: checked }))
           }
