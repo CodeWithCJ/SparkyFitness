@@ -796,10 +796,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           // A cleared Yes / No answer is removed: the server takes no empty value.
           if (category.data_type === 'boolean' && !inputValue) {
             if (!derivedCustomValues[categoryId]) return;
+            const entries = (existingCustom ?? []).filter(
+              (entry) => entry.category_id === categoryId
+            );
+            // A category with several entries a day keeps the others: only
+            // the one the form shows, the last read, is removed.
+            const shown =
+              category.frequency === 'Daily' ? entries : entries.slice(-1);
             return Promise.all(
-              (existingCustom ?? [])
-                .filter((entry) => entry.category_id === categoryId)
-                .map((entry) => deleteCustomMeasurement(entry.id))
+              shown.map((entry) => deleteCustomMeasurement(entry.id))
             );
           }
           if (!inputValue && !note) return;

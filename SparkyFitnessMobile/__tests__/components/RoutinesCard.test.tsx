@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  act,
 } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { RoutineItem, RoutinesResponse } from '@workspace/shared';
@@ -60,11 +61,12 @@ function renderCard(onSetUp?: () => void) {
   client.setQueryData(serverConfigsQueryKey, {
     activeConfig: { id: 'server-1', url: 'https://example.test' },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <RoutinesCard selectedDate="2026-12-20" onSetUp={onSetUp} />
     </QueryClientProvider>
   );
+  return { ...view, client };
 }
 
 describe('RoutinesCard', () => {
@@ -167,9 +169,14 @@ describe('RoutinesCard', () => {
 
   it('draws nothing with no routines and no setup action', async () => {
     mockFetch.mockResolvedValue(response([]));
-    renderCard();
+    const { client } = renderCard();
 
-    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    // Wait for the empty answer itself, not just for the request to start.
+    await waitFor(() => {
+      expect(mockFetch).toHaveBeenCalled();
+      expect(client.isFetching()).toBe(0);
+    });
+    await act(async () => {});
     expect(screen.queryByTestId('routines-setup-card')).toBeNull();
   });
 });

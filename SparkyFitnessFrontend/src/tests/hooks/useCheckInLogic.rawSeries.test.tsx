@@ -101,6 +101,7 @@ const mockReadDay = jest.fn().mockResolvedValue(null);
 const mockUpdateField = jest.fn();
 const mockSave = jest.fn();
 const mockSaveCustom = jest.fn();
+const mockDeleteCustom = jest.fn();
 let mockFasts: Record<string, unknown>[] = [];
 let mockRecentStandard: Record<string, unknown>[] = [];
 const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
@@ -152,7 +153,10 @@ jest.mock('@/api/Admin/userManagementService', () => ({
 }));
 jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
   useCustomCategories: () => ({ data: mockCustomCategories }),
-  useDeleteCustomMeasurementMutation: () => mutation(),
+  useDeleteCustomMeasurementMutation: () => ({
+    ...mutation(),
+    mutateAsync: mockDeleteCustom,
+  }),
   useCheckInMeasurementsForDate: jest.requireActual(
     '@/hooks/CheckIn/useCheckIn'
   ).useCheckInMeasurementsForDate,
@@ -202,6 +206,29 @@ function renderCheckIn(row?: object) {
 describe('useCheckInLogic with a raw data series', () => {
   beforeEach(() => {
     mockCustomCategories = allCategories;
+  });
+
+  it('clearing an hourly Yes / No answer removes only the one shown', async () => {
+    const flossed = {
+      ...moodCategory,
+      id: 'cat-floss',
+      data_type: 'boolean',
+      frequency: 'Hourly',
+    };
+    mockCustomCategories = [flossed];
+    const earlier = mockExistingCustom;
+    mockExistingCustom = [
+      { id: 'h1', category_id: 'cat-floss', value: 'true', notes: '' },
+      { id: 'h2', category_id: 'cat-floss', value: 'false', notes: '' },
+    ];
+    mockDeleteCustom.mockClear();
+    const { result } = renderCheckIn();
+
+    act(() => result.current.setCustomValues({ 'cat-floss': '' }));
+    await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
+
+    expect(mockDeleteCustom.mock.calls).toEqual([['h2']]);
+    mockExistingCustom = earlier;
   });
 
   it('does not offer the series category as a check-in field', () => {
