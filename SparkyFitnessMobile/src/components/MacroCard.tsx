@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Pressable } from 'react-native';
 import Animated, {
   useSharedValue,
   useDerivedValue,
@@ -10,8 +10,10 @@ import Animated, {
 import { useIsFocused } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
-import { formatLocalizedNumber } from '../localization';
-import { formatNutrientGoalProgress } from '../utils/nutrientLocalization';
+import {
+  formatNutrientAmount,
+  formatNutrientGoalProgress,
+} from '../utils/nutrientLocalization';
 
 interface MacroCardProps {
   label: string;
@@ -26,6 +28,9 @@ interface MacroCardProps {
   compact?: boolean;
   /** Overrides the default 2-column `w-[48%]` container width. */
   widthClassName?: string;
+  /** Makes the whole card a button. */
+  onPress?: () => void;
+  testID?: string;
 }
 
 const MacroCard: React.FC<MacroCardProps> = ({
@@ -38,6 +43,8 @@ const MacroCard: React.FC<MacroCardProps> = ({
   note,
   compact = false,
   widthClassName = 'w-[48%]',
+  onPress,
+  testID,
 }) => {
   const { t } = useTranslation();
   const [barWidth, setBarWidth] = useState(0);
@@ -91,8 +98,8 @@ const MacroCard: React.FC<MacroCardProps> = ({
     width: overflowWidth.value,
   }));
 
-  return (
-    <View className={`${widthClassName} p-1`}>
+  const content = (
+    <>
       <Text
         className={`mb-1 font-medium text-text-primary ${
           compact ? 'text-xs' : 'text-sm'
@@ -106,9 +113,9 @@ const MacroCard: React.FC<MacroCardProps> = ({
             compact ? 'text-[11px]' : 'text-xs'
           }`}
         >
-          {formatLocalizedNumber(Math.round(consumed))}
+          {formatNutrientAmount(consumed)}
           {unit}
-          {hasGoal && ` / ${formatLocalizedNumber(Math.round(goal))}${unit}`}
+          {hasGoal && ` / ${formatNutrientAmount(goal)}${unit}`}
         </Text>
         {hasGoal && (
           <Text
@@ -168,7 +175,23 @@ const MacroCard: React.FC<MacroCardProps> = ({
           )}
         </View>
       )}
-    </View>
+    </>
+  );
+
+  if (!onPress) {
+    return <View className={`${widthClassName} p-1`}>{content}</View>;
+  }
+
+  return (
+    <Pressable
+      className={`${widthClassName} p-1`}
+      onPress={onPress}
+      accessibilityRole="button"
+      testID={testID}
+      style={({ pressed }) => (pressed ? { opacity: 0.7 } : null)}
+    >
+      {content}
+    </Pressable>
   );
 };
 

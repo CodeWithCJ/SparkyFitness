@@ -4,14 +4,14 @@ The Measurements tab of [Check-In](/features/check-in). Everything here becomes 
 
 ![The Daily Check-In form](/screenshots/check-in/check-in-form.png)
 
-| Field | What goes in it |
-| --- | --- |
-| Weight, Height | Your weight and height, in your units |
-| Steps | The day's step count, when nothing else supplies it |
-| Neck, Waist, Hips | Tape measurements |
-| Body Fat % | Typed, or worked out by **Calculate** |
-| Muscle Mass, Bone Mass, Body Water % | Values from a body-composition scale |
-| BMR (kcal) | A measured resting rate, if you have one |
+| Field                                | What goes in it                                     |
+| ------------------------------------ | --------------------------------------------------- |
+| Weight, Height                       | Your weight and height, in your units               |
+| Steps                                | The day's step count, when nothing else supplies it |
+| Neck, Waist, Hips                    | Tape measurements                                   |
+| Body Fat %                           | Typed, or worked out by **Calculate**               |
+| Muscle Mass, Bone Mass, Body Water % | Values from a body-composition scale                |
+| BMR (kcal)                           | A measured resting rate, if you have one            |
 
 1. Open **Check-In** and stay on **Measurements**.
 2. Type what you measured. You do not need every field.
@@ -21,16 +21,36 @@ If it does not work, a value you typed is missing from **Recent Measurements**, 
 
 **Use last** fills an empty field with your last value. **Calculate** estimates body fat with the formula you picked in [Calculation Settings](/features/settings/calculation-settings#_2-body-fat-algorithms) and puts it in the field; nothing is kept until you save. A value you typed always counts. **Use Recent** fills only the empty fields, with your last value up to that day.
 
+## Scan a result sheet
+
+If you get an InBody, Tanita or similar printout, your AI provider can read it for you. It needs an [AI service](/features/ai-assistant) that reads images. On the web press **Scan result sheet** on Daily Check-In; in the mobile app press **Scan a result sheet** above the measurement fields. Choose a PDF, photo or screenshot, check the values against the sheet, then save.
+
+![Choosing a result sheet in the mobile app](/screenshots/check-in/cards/body-scan-pick.png)
+
+| Control                          | What it does                                                                                                                                                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Date of test                     | The day the values are saved on. It comes from the sheet. If the date can be read two ways, such as 05.02, you pick one                                                                                                     |
+| Sheet unit                       | kg or lb. Change it if it was read wrong                                                                                                                                                                                    |
+| Value boxes                      | Correct any number. Nothing is saved until you press Save                                                                                                                                                                   |
+| Include switch or box            | Leave a value out. A day that already has a value keeps it unless you turn the row on to replace it                                                                                                                         |
+| Select all / Select none / Reset | Tick every value, untick them all, or go back to how they started. **Select all** never replaces a value the day already has                                                                                                |
+| New: … / Saves to …              | Under a value that is not a built-in field. Search your own measurements and pick one, or type a name to create a new one. A measurement with the usual name is found by itself; a differently named one you pick each time |
+
+Weight, body fat % and BMR fill the usual fields. Everything else is saved in your own categories, created the first time. Lean body mass, dry lean mass, intracellular and extracellular water, ECW/TBW and SMI are read too but start switched off; one you already keep a measurement for starts on. A warning under a number means it does not agree with the rest of the sheet; check it. Segmental (arm, leg, trunk) results are not imported.
+
+> [!NOTE]
+> The sheet is sent to your AI provider, including any name, age or ID printed on it. SparkyFitness does not keep the file.
+
 ## Derived indices
 
 On the web, the box under the fields works these out as you type. An empty field uses your last recorded value up to that day. Nothing here is saved.
 
-| Row | What it shows |
-| --- | --- |
-| BMI | Weight against height, with the adult category. The category is left out under 18, and until pregnancy is ruled out |
-| Waist-to-height ratio | Next to the 0.50 reference |
-| Waist-to-hip ratio | Next to the reference for your sex |
-| Relative Fat Mass | A body fat estimate from height and waist alone |
+| Row                               | What it shows                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BMI                               | Weight against height, with the adult category. The category is left out under 18, and until pregnancy is ruled out                                                             |
+| Waist-to-height ratio             | Next to the 0.50 reference                                                                                                                                                      |
+| Waist-to-hip ratio                | Next to the reference for your sex                                                                                                                                              |
+| Relative Fat Mass                 | A body fat estimate from height and waist alone                                                                                                                                 |
 | Body Fat % (Navy or BMI estimate) | The same number **Calculate** gives with **Use Recent** on. A day that already has a typed or synced body fat shows a note instead, because calculations use the recorded value |
 
 The tick boxes choose which rows you see. The body fat estimates are left out under 18. [Reports](/features/reports#measurements) can chart all five.
@@ -41,7 +61,7 @@ A number you add from a custom category can carry a short note too, such as whic
 
 **Settings → Wellness → Custom Categories** adds a category with a name, a unit and a type (number or text). Each one appears here with its own input, and a number category gets a chart in Reports. A text category, or a category whose unit is JSON, gets no chart.
 
-**Raw Stress Data** is written by the health sync to hold a day's stress readings. It is not a field for you: the form leaves it out, and a stray manual copy shows in **Recent Measurements** as *Data series* so you can delete it.
+**Raw Stress Data** is written by the health sync to hold a day's stress readings. It is not a field for you: the form leaves it out, and a stray manual copy shows in **Recent Measurements** as _Data series_ so you can delete it.
 
 ## Recent measurements
 
@@ -51,10 +71,10 @@ The list under the form holds your latest weight, body measurements and custom v
 
 A day holds one value per field. When more than one app or device sends it, the last one to sync is kept. To choose instead, use the **Measurement Sources** card in **Settings → Developer & Integrations → Food & Exercise Data Providers**:
 
-| Control | What it does |
-| --- | --- |
-| **Rank sources** | Turns the ranking on or off. Off keeps the last value to sync |
-| Arrows | Move a source up or down. A lower source no longer replaces a higher one's value for the day |
+| Control          | What it does                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| **Rank sources** | Turns the ranking on or off. Off keeps the last value to sync                                |
+| Arrows           | Move a source up or down. A lower source no longer replaces a higher one's value for the day |
 
 The card appears once two sources have sent body measurements or daily Active Calories, even if one has since replaced the other's values. With ranking on, a value you enter or change yourself always comes first; with it off, a later sync can replace it. Saving a value without changing it does not make it yours: it keeps the source it had, so a sync from that source or a higher one can still replace it. A synced Active Calories total you edit keeps its source in the same way. Steps keep the day's highest total either way. The ranking applies from then on; values already stored do not change.
 

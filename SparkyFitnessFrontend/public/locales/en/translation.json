@@ -378,6 +378,8 @@
       "outsideNamed": "{{server}}: {{tool}}",
       "withAction": "{{tool}} ({{action}})",
       "runProgram": "Run program",
+      "trainingWeek": "Training week",
+      "season": "Season plan",
       "food": "Food",
       "exercise": "Exercise",
       "checkin": "Check-in",
@@ -1306,6 +1308,7 @@
     "transFat": "Trans Fat",
     "cholesterol": "Cholesterol",
     "sodium": "Sodium",
+    "salt": "Salt",
     "potassium": "Potassium",
     "dietaryFiber": "Dietary Fiber",
     "fiber": "Fiber",
@@ -2984,6 +2987,8 @@
         "aiAssistedConversionsDescription": "Convert cross-category food units (e.g. cup → g) with AI inside the unit picker.",
         "showTokenStats": "Show token usage",
         "showTokenStatsDescription": "Display per-message token counts in the chat.",
+        "showMessageTimestamps": "Show message timestamps",
+        "showMessageTimestampsDescription": "Display the date and time on Sparky chat and coach messages.",
         "autoClearHistory": "Auto Clear Chat History",
         "autoClearHistoryDescription": "Controls how chat history is preserved for AI context",
         "saveChatPreferences": "Save Chat Preferences",
@@ -4382,6 +4387,7 @@
         "voiceRecognition": "transcription",
         "clearHistory": "delete messages",
         "tokenStats": "cost",
+        "messageTimestamps": "date, time, clock, coach",
         "sourceRanking": "measurement priority, duplicate, preferred source"
       },
       "placeholder": "Search settings",
@@ -4405,7 +4411,24 @@
       "voiceModel": "Voice model",
       "autoClearHistory": "Auto clear chat history",
       "aiConversions": "AI-assisted unit conversions",
-      "tokenStats": "Show token usage"
+      "tokenStats": "Show token usage",
+      "messageTimestamps": "Show message timestamps"
+    },
+    "fineli": {
+      "dialogTitle": "Finnish Food Database (Fineli) Import",
+      "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Fineli release has been imported on this instance yet.",
+      "stepOpen": "Open the Fineli open data page.",
+      "stepDownload": "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it.",
+      "stepUpload": "Upload the ZIP here.",
+      "openWebsite": "Open Fineli website",
+      "zipFileLabel": "Fineli ZIP archive",
+      "uploadHelp": "Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.",
+      "clearCatalog": "Delete Fineli Catalog",
+      "confirmDeleteTitle": "Delete the Fineli catalog?",
+      "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Release {{version}}.",
+      "credit": "Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
     }
   },
   "admin": {
@@ -5060,7 +5083,8 @@
     "type": "Type",
     "unit": "Unit",
     "value": "Value",
-    "apply": "Apply"
+    "apply": "Apply",
+    "done": "Done"
   },
   "diary": {
     "customReport": {
@@ -5888,7 +5912,70 @@
     "mindfulnessSection": {
       "hrvMs": "HRV {{hrv_rmssd}} ms"
     },
-    "failedToCalculateBodyFatWithError": "Failed to calculate body fat: {{error}}"
+    "failedToCalculateBodyFatWithError": "Failed to calculate body fat: {{error}}",
+    "bodyScan": {
+      "dayFailed": "Could not check what that day already has.",
+      "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
+      "fileTooLarge": "That file is too large to read (limit 14 MB).",
+      "scanFailed": "Could not read that sheet.",
+      "saved": "Added to {{date}}",
+      "bodyFat": "Body fat",
+      "bodyFatMass": "Body fat mass",
+      "skeletalMuscleMass": "Skeletal muscle mass",
+      "totalBodyWater": "Total body water",
+      "visceralFatLevel": "Visceral fat level",
+      "visceralFatArea": "Visceral fat area",
+      "bmr": "BMR",
+      "fills": "Fills {{name}}",
+      "categoryUnit": "Your \"{{name}}\" measurement cannot take this value. Choose a different one.",
+      "outOfRange": "This number is outside the possible range. Check it and the unit.",
+      "notANumber": "Enter a number to save this.",
+      "aboveWeight": "This is not less than the weight. Check this number.",
+      "fatMismatch": "{{value}} {{unit}} is {{percent}}% of your weight, but the sheet says {{printed}}%. Check this number.",
+      "reviewTitle": "Check the values",
+      "cta": "Scan result sheet",
+      "reviewHint": "Compare them with your sheet. Nothing is saved until you choose Save.",
+      "intro": "Choose an InBody, Tanita or similar result sheet, as a PDF, photo or screenshot. The sheet is sent to your AI provider, including any name, age or ID printed on it. Sparky does not keep the file.",
+      "reading": "Reading your result sheet...",
+      "chooseFile": "Choose a PDF or photo",
+      "aiSettings": "Open AI settings",
+      "zoom": "Zoom the sheet",
+      "sheetAlt": "Your result sheet",
+      "date": "Date of test",
+      "sheetUnit": "Sheet unit",
+      "noDate": "No date was found on the sheet. Check the date above.",
+      "ambiguousDate": "The date on the sheet can be read two ways. Which one is it?",
+      "dateInvalid": "Enter the date of the test.",
+      "dateFuture": "The test date cannot be in the future.",
+      "include": "Include {{name}}",
+      "valueFor": "Value for {{name}}",
+      "existing": "You already logged {{value}} {{unit}} this day. Turn on to replace it.",
+      "alreadySaved": "Already logged this day.",
+      "segmental": "Segmental results are not imported.",
+      "chooseAnother": "Choose a different sheet",
+      "saveFailed": "Could not save these measurements.",
+      "saveCount_one": "Save {{count}} measurement",
+      "saveCount_other": "Save {{count}} measurements",
+      "keptNote_one": "{{count}} value already logged that day was kept.",
+      "keptNote_other": "{{count}} values already logged that day were kept.",
+      "leanBodyMass": "Lean body mass",
+      "dryLeanMass": "Dry lean mass",
+      "intracellularWater": "Intracellular water",
+      "extracellularWater": "Extracellular water",
+      "ecwTbwRatio": "ECW/TBW ratio",
+      "smi": "Skeletal muscle index (SMI)",
+      "sameDestination": "Another value already goes to \"{{name}}\". Choose a different one.",
+      "number": "Numeric",
+      "daily": "Daily",
+      "saveTo": "Save {{name}} to",
+      "createNamed": "New: {{name}}",
+      "toNamed": "Saves to {{name}}",
+      "search": "Search, or type a new name",
+      "createOption": "Create \"{{name}}\"",
+      "selectAll": "Select all",
+      "selectNone": "Select none",
+      "resetSelection": "Reset"
+    }
   },
   "mindfulness": {
     "title": "Mindfulness",
@@ -5909,6 +5996,25 @@
       "relaxDesc": "Deep Calm & Sleep Prep",
       "coherenceName": "Coherent Resonance",
       "coherenceDesc": "HRV Maximization",
+      "extendedExhaleName": "Extended Exhale",
+      "extendedExhaleDesc": "Longer breath out, no holds",
+      "customName": "Custom",
+      "customDesc": "Your own seconds for each step",
+      "savedDesc": "Saved pattern",
+      "holdAfterInhale": "Hold after inhale",
+      "holdAfterExhale": "Hold after exhale",
+      "stepSeconds": "{{step}} (sec)",
+      "customHint": "Whole seconds: 1 to {{max}} to breathe in and out, 0 to {{max}} to hold.",
+      "patternName": "Pattern name",
+      "patternNamePlaceholder": "e.g. Evening breathing",
+      "savePattern": "Save pattern",
+      "saveHint": "Saving under a name you already use replaces that pattern.",
+      "editPattern": "Edit pattern",
+      "deletePattern": "Delete pattern",
+      "deletePatternTitle": "Delete “{{name}}”?",
+      "deletePatternDescription": "Sessions you already logged with it stay as they are.",
+      "saveError": "Could not save the pattern.",
+      "deleteError": "Could not delete the pattern.",
       "inhale": "Inhale",
       "hold": "Hold",
       "exhale": "Exhale",
@@ -6243,6 +6349,7 @@
     "loadMealError": "Failed to load meal for editing.",
     "loadingIngredients": "Loading meal ingredients…",
     "retryLoad": "Retry loading meal",
+    "templateYieldLoadError": "Could not load recipe yield. Retry before updating this entry.",
     "successTitle": "Success",
     "foodAddedToMeal": "{{foodName}} added to meal.",
     "removedTitle": "Removed",
@@ -6327,7 +6434,11 @@
     "defaultServingSize2": "Default Serving Size ({{servingUnit}})",
     "totalDishAmount2": "Total Dish Amount ({{servingUnit}})",
     "quantityConsumed": "Quantity Consumed ({{servingUnit}})",
-    "macroGrams": "{{value}} g"
+    "macroGrams": "{{value}} g",
+    "useIngredientSum": "Use ingredient sum ({{weight}} {{unit}})",
+    "useRecipeWeight": "Use recipe weight ({{weight}} {{unit}})",
+    "estimatedWeightTotal": "Estimated weight: ~{{total}} {{unit}} total",
+    "estimatedWeightPerServing": "Estimated weight: ~{{total}} {{unit}} total · ~{{perServing}} {{unit}} / serving"
   },
   "mealPlanCalendar": {
     "title": "Meal Plan",
@@ -6441,6 +6552,11 @@
     "rampPlaceholder": "Off",
     "rampHint": "Each working set after the first pre-fills this much heavier in the same workout; use a negative number to ramp down. Warm-up and drop sets are skipped."
   },
+  "planTrainingDays": {
+    "label": "Training days (optional)",
+    "set": "Coming sessions show on these days in the training calendar. A session you miss stays next.",
+    "hint": "Pick the days you plan to train to see coming sessions in the training calendar."
+  },
   "addWorkoutPlanDialog": {
     "editTitle": "Edit Workout Plan",
     "addTitle": "Add New Workout Plan",
@@ -6502,6 +6618,9 @@
     "sessionNamePlaceholder": "Custom name (e.g., Push Day, Legs)"
   },
   "reports": {
+    "appleHealthNight": {
+      "title": "Apple Health · Overnight"
+    },
     "weightTrend": "Trend",
     "weightTrendSummary": "Trend {{weight}}",
     "weightPlateau": {
@@ -6883,7 +7002,9 @@
       "avgHRBpm": "Avg HR (bpm)",
       "maxHRBpm": "Max HR (bpm)",
       "avgCadenceSpm": "Avg Cadence (spm)",
-      "maxCadenceSpm": "Max Cadence (spm)"
+      "maxCadenceSpm": "Max Cadence (spm)",
+      "avgCadenceRpm": "Avg Cadence (rpm)",
+      "maxCadenceRpm": "Max Cadence (rpm)"
     },
     "noMapDataAvailable": "No map data available.",
     "activityReport": {
@@ -6931,6 +7052,28 @@
       "groundContactMs": "Ground Contact Time (ms)",
       "verticalOscillationMm": "Vertical Oscillation (mm)",
       "strideLengthCm": "Stride Length (cm)",
+      "ridePower": {
+        "test": {
+          "title": "20-minute test",
+          "result": "Best 20 minutes of this ride: {{best}} W, which suggests a threshold power of {{watts}} W.",
+          "current": "This is your threshold power now.",
+          "use": "Use {{watts}} W",
+          "how": "How to do the test",
+          "needs": "This app cannot read a power meter itself. Record the ride on a watch or bike computer that does, then sync it.",
+          "warmUp": "Warm up: 15 to 20 minutes of easy riding, with a few short efforts.",
+          "effort": "Ride 20 minutes as hard as you can hold evenly, without stopping.",
+          "coolDown": "Cool down: 10 minutes or more of easy riding."
+        },
+        "title": "Cycling Power",
+        "intensity": "Intensity",
+        "wattsPerKg": "Average W/kg",
+        "threshold": "Threshold power (FTP)",
+        "setThreshold": "Set my threshold power",
+        "changeThreshold": "Change my threshold power",
+        "zonesBasisSet": "Zones from your threshold power of {{watts}} W.",
+        "zonesBasis": "Zones from a threshold power of {{watts}} W, estimated as 95% of your best 20 minutes in the last 90 days (ridden {{date}}).",
+        "noThreshold": "Power zones need your threshold power. Set it, or record a ride with 20 minutes of power."
+      },
       "runPower": {
         "title": "Running Power",
         "average": "Average",
@@ -6985,6 +7128,7 @@
       "timeInZoneSLabel": "Time in Zone (s)",
       "avgMovingPace": "Avg Moving Pace",
       "runningPace": "Running Pace",
+      "zone2Share": "While running: {{inZone}}% in Zone 2 ({{lower}} to {{upper}} bpm), {{above}}% above it and {{below}}% below it.",
       "caloriesBreakdown": "Active / Resting",
       "elapsedTime": "Elapsed Time",
       "elevationRange": "Min / Max Elev",
@@ -6992,7 +7136,8 @@
       "weather": "Weather",
       "hrZonesMethod": "Zones: {{method}}. Changing your zone settings does not change past workouts.",
       "hrZonesMixed": "Zones were worked out with more than one method. Changing your zone settings does not change past workouts.",
-      "hrZonesDevice": "Zones set by your watch or device."
+      "hrZonesDevice": "Zones set by your watch or device.",
+      "rideCadenceRpm": "Cadence (rpm)"
     },
     "bodyBattery": "Body Battery",
     "charged": "Charged",
@@ -10199,6 +10344,18 @@
       "min": "{{durationMinutes}} min"
     },
     "cardio": {
+      "paceByZone": {
+        "title": "Pace by Heart Rate Zone",
+        "subtitle": "Your average pace each month at the same effort. Labelled warm-up, recovery and cool-down laps are left out.",
+        "zone2": "Zone 2 Easy Aerobic",
+        "zone3": "Zone 3 Tempo",
+        "faster_one": "Getting faster at the same effort ({{change}} over {{count}} month)",
+        "faster_other": "Getting faster at the same effort ({{change}} over {{count}} months)",
+        "slower_one": "Slower at the same effort ({{change}} over {{count}} month)",
+        "slower_other": "Slower at the same effort ({{change}} over {{count}} months)",
+        "steady_one": "Steady over {{count}} month",
+        "steady_other": "Steady over {{count}} months"
+      },
       "trends": {
         "title": "Running, last 12 weeks",
         "thisWeek": "This week",
@@ -11309,6 +11466,11 @@
       "updatedOfFoodS": "Updated {{updated}} of {{total}} food(s).",
       "syncFailed": "Sync failed",
       "couldNotSyncAllergensPlease": "Could not sync allergens. Please try again."
+    },
+    "useFineli": {
+      "fineliImport": "Fineli Import",
+      "catalogDeleted": "Fineli Catalog Deleted",
+      "catalogRemoved": "The Fineli catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -11677,6 +11839,11 @@
     "sendMessage": "Send message",
     "stopGenerating": "Stop generating",
     "thisSession": "this session",
+    "timestamp": {
+      "today": "Today, {{time}}",
+      "yesterday": "Yesterday, {{time}}",
+      "date": "{{date}}, {{time}}"
+    },
     "tokenUsage": {
       "total": "{{value}} total",
       "cached": "{{value}} cached",
@@ -11780,24 +11947,26 @@
     }
   },
   "fitnessFatigue": {
-    "title": "Readiness and Form",
-    "subtitleRecovery": "How recovered you look today: overnight HRV and resting heart rate over the last 7 nights against your usual, and recent sleep. Training form is shown below but not scored.",
+    "trendTitle": "7-night recovery trend and training form",
+    "trendDescription": "Compares overnight HRV, resting heart rate and sleep over the last 7 nights with your usual range.",
+    "trendLevel": {
+      "high": "High 7-night score",
+      "moderate": "Moderate 7-night score",
+      "low": "Low 7-night score"
+    },
+    "trendWarning": {
+      "respiration": "Your breathing rate last night was well above your usual. This limits the 7-night score.",
+      "skinTemperature": "Your skin temperature has been well above your usual two nights running. This limits the 7-night score."
+    },
+    "trendWarningDisclaimer": "It is not a diagnosis.",
     "loadFailed": "Failed to load readiness and form.",
-    "outOf": "readiness out of 100",
     "fitness": "Fitness",
     "fatigue": "Fatigue",
     "form": "Form",
     "chartLabel": "Form over the last four weeks",
     "level": {
-      "high": "Ready for a hard session.",
-      "moderate": "Fine for a normal session, but not your hardest.",
-      "low": "Not recovered. An easy day or rest is the better call.",
       "noVitals": "Recovery needs overnight HRV or resting heart rate from a watch or ring. Sync one to see your score.",
       "learningUsual": "Learning your usual range. Keep wearing your watch or ring at night: a score appears after 14 nights, with at least 3 of the last 7."
-    },
-    "warning": {
-      "respiration": "Your breathing rate last night was well above your usual. This caps today's score; it is not a diagnosis.",
-      "skinTemperature": "Your skin temperature has been well above your usual two nights running. This caps today's score; it is not a diagnosis."
     },
     "overreaching": "HRV is above and resting heart rate below your usual while training is heavy. That can also be a sign of overreaching, so a high score is not an all-clear.",
     "learningShort": "Learning",
@@ -11820,13 +11989,139 @@
       "lastNight": "last night {{value}} {{unit}}"
     }
   },
+  "bodyBatteryStress": {
+    "title": "Body Battery & Stress",
+    "chart": "Body Battery and stress through the day",
+    "hoursMinutes": "{{hours}}h {{minutes}}m",
+    "minutes": "{{minutes}}m",
+    "bodyBattery": "Body Battery",
+    "stress": "Stress",
+    "asOf": "At {{time}}",
+    "dayPeak": "The day's peak",
+    "chargedDrained": "+{{charged}} / -{{drained}}",
+    "dayAverage": "Average for the day",
+    "max": "Max {{value}}",
+    "factors": "What changed it",
+    "event": {
+      "sleep": "Sleep",
+      "nap": "Nap",
+      "workout": "Workout"
+    },
+    "level": {
+      "low": "Low",
+      "moderate": "Moderate",
+      "good": "Good",
+      "excellent": "Excellent"
+    },
+    "band": {
+      "rest": "Rest",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    }
+  },
   "dailyScores": {
+    "scoreStages": {
+      "recovery": {
+        "stage1": "Rest up",
+        "stage2": "Take it easy",
+        "stage3": "Steady",
+        "stage4": "Well recovered",
+        "stage5": "Ready to go"
+      },
+      "sleep": {
+        "stage1": "Very poor",
+        "stage2": "Poor",
+        "stage3": "Fair",
+        "stage4": "Solid night",
+        "stage5": "Restorative"
+      }
+    },
+    "stageOutOfFive": "Level {{stage}} of 5",
+    "detailsShort": "Details",
+    "vitalsTitle": "Vitals",
+    "overviewSleepMinutes": "{{value}} min",
+    "summaryCardio": "Cardio",
+    "summaryStrength": "Strength",
+    "summaryDaily": "Daily activity",
+    "summaryDuration": "Duration",
+    "summaryRhythm": "Rhythm",
+    "summaryAwake": "Awake",
+    "summaryPoints": "{{value}} pts",
     "title": "Daily scores",
+    "morningRecovery": {
+      "title": "Morning recovery",
+      "provisional": "Provisional",
+      "unavailable": "Morning score pending",
+      "learningShort": "Building baseline",
+      "loadFailed": "Could not load morning recovery",
+      "details": "Morning recovery details",
+      "scaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
+      "saved": "Saved morning score",
+      "savedAt": "Morning score saved at {{time}}",
+      "fromLatestData": "Calculated from latest data",
+      "sleepSource": "Sleep source",
+      "sleepEnd": "Sleep ended",
+      "measurements": "Night measurements",
+      "vitals": "Recovery vitals",
+      "restingPulseShort": "Resting HR",
+      "sleepDurationCompact": "{{hours}}h {{minutes}}m",
+      "wristShort": "Wrist temp.",
+      "respiration": "Breathing rate",
+      "respirationShort": "Breathing",
+      "oxygen": "Blood oxygen",
+      "rangeIn": "In range",
+      "rangeBelow": "Below range",
+      "rangeAbove": "Above range",
+      "rangeUnavailable": "No comparison yet",
+      "vsUsual": "Compared with your usual",
+      "vsUsualShort": "vs usual",
+      "dailyAverage": "Day average · {{date}}",
+      "dailyAverageShort": "Day avg.",
+      "lateAverage": "Shown separately from the saved morning inputs.",
+      "currentReference": "Current reference range",
+      "laterSync": "Later sleep updates would give {{score}}. Your morning score is saved."
+    },
+    "recoveryV4": {
+      "days": "{{count}} days",
+      "provisional": "Provisional morning recovery. It can change as sleep data syncs.",
+      "chart": "Morning recovery history, 0 to 100",
+      "heart": "Heart score",
+      "sleepDeduction": "Sleep deduction",
+      "vitalDeduction": "Vitals deduction",
+      "checkIn": "Check-in contribution",
+      "learning": "Building your personal reference ({{count}} nights).",
+      "missing": "Missing data: {{metrics}}",
+      "fields": {
+        "sleep": "Sleep",
+        "hrv": "Heart rate variability",
+        "rhr": "Resting heart rate",
+        "reference": "Reference nights",
+        "recentNights": "Recent nights",
+        "wrist": "Wrist temperature",
+        "resp": "Breathing rate",
+        "spo2": "Blood oxygen",
+        "sleepGoal": "Sleep goal",
+        "checkIn": "Check-in"
+      }
+    },
+    "weeklyRecovery": {
+      "level": {
+        "high": "High",
+        "moderate": "Moderate",
+        "low": "Low"
+      },
+      "title": "Recovery over the last 7 nights",
+      "description": "This compares the last seven nights with your usual range. It provides context for your morning score.",
+      "outOf100": "Seven-night score · out of 100",
+      "shortTitle": "7-night score"
+    },
     "loadFailed": "Failed to load daily scores.",
     "recovery": "Recovery",
     "strain": "Strain",
     "sleep": "Sleep",
     "dialogHint": "A closer look at today's contributors. Every score is relative to your own recent history.",
+    "breakdownDescription": "Review the measurements and contributions behind each daily score.",
     "illness": "A normal score does not rule out illness, and a low one does not diagnose it. If how you feel disagrees, go by how you feel.",
     "learning": "Learning",
     "learningRange": "Learning your usual range. A score appears after 14 nights of watch or ring data.",
@@ -11867,6 +12162,10 @@
     "sleepSparkyOwn": "Sparky's own score, since your source gave none",
     "sparkyScoredIt": "How Sparky scored the night: {{score}}",
     "weight": "{{percent}}% weight",
+    "componentScore": "{{score}} / 100",
+    "accessibleScore": "{{score}} out of 100. {{status}}",
+    "sparkySleepContributors": "Sparky sleep breakdown",
+    "sleepDeviceShort": "Device score",
     "chip": {
       "learning": "Learning",
       "noData": "No data",
@@ -12105,7 +12404,194 @@
       "preview_other": "{{weights}} {{unit}} · {{count}} weights"
     }
   },
+  "trainingCalendar": {
+    "title": "Training calendar",
+    "back": "Exercises",
+    "intro": "Your training program and workout plans on one calendar, next to what you did.",
+    "entry": {
+      "description": "See your runs and lifting sessions together, what you did, and which days work against each other.",
+      "open": "Open training calendar"
+    },
+    "loadFailed": "Could not load your training calendar.",
+    "retry": "Try again",
+    "nothing": "Nothing planned or logged.",
+    "completed": "Completed",
+    "minutes": "{{minutes}} min",
+    "km": "km",
+    "miles": "mi",
+    "programWorkout": "{{name}} · workout {{number}}",
+    "workoutPlanFallback": "Workout plan",
+    "status": {
+      "done": "Done",
+      "partial": "Partly done",
+      "missed": "Missed",
+      "upcoming": "Upcoming",
+      "extra": "Not planned"
+    },
+    "sport": {
+      "running": "Running",
+      "cycling": "Cycling",
+      "walking": "Walking",
+      "cardio": "Cardio",
+      "strength": "Strength",
+      "other": "Other"
+    },
+    "tips": {
+      "legsOnLongRun": {
+        "title": "Heavy legs on a long run day",
+        "detail": "{{first}} has both a heavy leg day and your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeLongRun": {
+        "title": "Heavy legs before a long run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is your long run. Moving the leg day leaves fresher legs for the run."
+      },
+      "legsBeforeHardRun": {
+        "title": "Heavy legs close to a hard run",
+        "detail": "{{first}} is a heavy leg day and {{last}} is a hard run. More space helps, and so does doing both on the same day."
+      },
+      "demandingDays": {
+        "title": "Demanding days in a row",
+        "detail": "Every day from {{first}} to {{last}} has a long run, a hard run or heavy legs. An easier day in between helps you recover."
+      },
+      "noRestDay": {
+        "title": "No rest day this week",
+        "detail": "Every day from {{first}} to {{last}} has a session planned. A day off helps you recover."
+      },
+      "dismiss": "Hide tips like this",
+      "restore": "Show hidden tips"
+    },
+    "betterWeek": {
+      "title": "Some days work against each other",
+      "intro": "Sparky can look for better lifting days in the next four weeks. Your runs stay where they are.",
+      "suggest": "Suggest a better week",
+      "loading": "Trying other lifting days...",
+      "previewTitle": "A better week for {{plan}}",
+      "fewerTitle": "Or lift one day less a week",
+      "fewerOnlyTitle": "Lift one day less a week in {{plan}}",
+      "clashes": "Clashes in the next four weeks: {{before}} now, {{after}} after.",
+      "day": "Day",
+      "now": "Now",
+      "after": "After",
+      "nothing": "Rest",
+      "run": {
+        "longRun": "Long run",
+        "hardRun": "Hard run",
+        "run": "Run"
+      },
+      "change": {
+        "move": "Move {{from}} to {{to}}",
+        "drop": "No lifting on {{from}}"
+      },
+      "reason": {
+        "legsOnLongRun": "Keeps heavy legs off the day of a long run.",
+        "legsBeforeLongRun": "Keeps heavy legs off the day before a long run.",
+        "legsBeforeHardRun": "Leaves more time between heavy legs and a hard run.",
+        "demandingDays": "Breaks up demanding days in a row.",
+        "noRestDay": "Leaves a rest day in the week.",
+        "room": "Makes room for the other changes."
+      },
+      "keeps": "Exercises, sets and weights stay the same.",
+      "pastWeeks": "Past weeks on this calendar will show the new days too.",
+      "rotates": "This plan runs its sessions in order, so each one lands on different weekdays over time.",
+      "apply": "Apply",
+      "notNow": "Not now",
+      "applied": "Your lifting days have changed.",
+      "undone": "Your lifting days are back as they were.",
+      "regenerationFailed": "Some planned Diary entries could not be updated. Save the plan again to fix that.",
+      "undo": "Undo",
+      "done": "Done",
+      "noPlan": "You have no active workout plan, so there are no lifting days to move.",
+      "clear": "Nothing clashes in the next four weeks.",
+      "noBetter": "No other lifting days would be better.",
+      "tryRunDays": "No other lifting days would be better. Different run days might help: you can change them in your training program.",
+      "noTrainingDays": "Choose the training days of {{plan}} first, so there are days to move.",
+      "changed": "Your training has changed since. Look for a better week again.",
+      "failed": "That did not work. Please try again."
+    }
+  },
   "trainingPrograms": {
+    "season": {
+      "heading": "Season plan: {{race}} on {{date}}",
+      "title": "Season plan",
+      "intro": "Training for a race? Sparky works back from race day and lines up the programs that get you there, one after the other.",
+      "plan": "Plan a season",
+      "titles": {
+        "plan": "{{label}} race plan",
+        "easy": "Easy run",
+        "long": "Long run",
+        "tempo": "Tempo run",
+        "intervals": "Intervals",
+        "shakeout": "Shake-out run",
+        "race": "Race day: {{label}}"
+      },
+      "status": {
+        "current": "Now",
+        "done": "Done",
+        "skipped": "Skipped",
+        "next": "Next"
+      },
+      "over": "Race day has passed. Plan a new season when you are ready.",
+      "lastBlock": "This is the last block. Good luck on race day!",
+      "ready": "It is time for the next block: {{name}}.",
+      "upcoming": "The next block is planned for {{date}}. You can start it sooner.",
+      "liftingFailed": "The block has started, but your lifting days could not be changed. Set them in your workout plan.",
+      "dates": "{{start}} to {{end}}",
+      "running": "Running: {{days}}",
+      "lifting": "Lifting: {{days}}",
+      "runDays": "Run days",
+      "liftingDays": "Lifting days",
+      "start": "Start {{name}}",
+      "skip": "Skip this block",
+      "planAgain": "Plan again",
+      "remove": "Remove",
+      "startTitle": "Start {{name}}?",
+      "startReplaces": "It starts today and takes the place of the program you are following. Your place in that one is not kept.",
+      "startMessage": "It starts today and becomes the program you follow.",
+      "startConfirm": "Start",
+      "removeTitle": "Remove your season plan?",
+      "removeMessage": "The blocks still to come are gone. The program you are following keeps running.",
+      "form": {
+        "distance": "Race",
+        "raceDay": "Race day",
+        "level": "How much you run now",
+        "runDaysHint": "The weekday of your race is always added, so your long runs land on it.",
+        "liftingDaysHint": "Set on {{plan}} when a block starts. After saving you can pick other days for each block.",
+        "noDay": "Pick your race day.",
+        "tooFewDays": "Pick at least two days to run.",
+        "tooShort": "There is not enough time to get ready: this race takes at least {{weeks}} weeks from where you are. The earliest race day is {{date}}.",
+        "block": "{{start}} to {{end}} · {{weeks}} weeks · {{days}}",
+        "replaces": "Saving replaces your season plan. The program you are following keeps running until you start a block.",
+        "save": "Save season plan",
+        "suggested": "Back to the suggested plan"
+      },
+      "distance": {
+        "5k": "5K",
+        "10k": "10K",
+        "half": "Half marathon",
+        "marathon": "Marathon"
+      },
+      "level": {
+        "new": "New to running",
+        "some": "A little: 30 minutes at a time",
+        "regular": "Regularly: every week, up to 10K",
+        "experienced": "A lot: longer distances too"
+      },
+      "loadError": "Could not load your season plan.",
+      "saveError": "Could not change your season plan. Please try again.",
+      "programOption": "{{name}} · {{days}} days a week · {{weeks}} weeks",
+      "addProgram": "Add a program",
+      "gap": "Nothing planned from {{start}} · {{weeks}} weeks",
+      "change": "Change",
+      "changeBlock": "Change {{name}}",
+      "closeBlock": "Close {{name}}",
+      "program": "Program",
+      "firstDay": "First day",
+      "doesNotFit": "That does not fit. Every block needs at least two days to run, and enough weeks before the race.",
+      "removeBlock": "Remove this block",
+      "editBlocks": "Change blocks",
+      "runDaysOf": "Run days of {{name}}",
+      "liftingDaysOf": "Lifting days of {{name}}"
+    },
     "banner": {
       "garminError": "Could not send the workout to Garmin Connect.",
       "garminNothing": "No workout to send",
@@ -12162,7 +12648,11 @@
       "cutOff_one": "{{count}} workout does not fit before your goal date.",
       "cutOff_other": "{{count}} workouts do not fit before your goal date.",
       "showAll_one": "Show {{count}}",
-      "showAll_other": "Show all {{count}}"
+      "showAll_other": "Show all {{count}}",
+      "noDaysRide_one": "{{count}} workout left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.",
+      "noDaysRide_other": "{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.",
+      "tooFarRide_one": "You are too far behind to catch up by skipping: {{count}} workout will not fit. Add ride days or move your goal date.",
+      "tooFarRide_other": "You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date."
     },
     "card": {
       "actionsHint": "Skip moves on without doing this workout. Start over goes back to the first workout.",
@@ -12198,7 +12688,16 @@
       "switchHint": "Follow a plan that builds up week by week.",
       "title": "Training program",
       "use": "Use a training program",
-      "week": "Week {{week}}"
+      "week": "Week {{week}}",
+      "pickRide": "Ride {{number}}",
+      "stepTargetWatts": "Heart rate zone {{zone}} · {{min}}–{{max}} W",
+      "stepTarget": "Heart rate zone {{zone}}",
+      "rideDays": "Ride days",
+      "stepWarmup": "Warm up",
+      "stepCooldown": "Cool down",
+      "stepEasy": "Easy",
+      "stepTempo": "Tempo",
+      "stepHard": "Hard"
     },
     "custom": {
       "intro": "Plans you wrote or built in the mobile app. Start one to follow it like any program.",
@@ -12237,7 +12736,9 @@
       "hideWeeks": "Hide the weeks",
       "week": "Week {{week}}",
       "workoutRun": "Run {{number}} · {{total}} min, {{effort}} min of effort",
-      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk"
+      "workoutWalk": "Walk {{number}} · {{total}} min, {{effort}} min brisk",
+      "outlineRide": "Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.",
+      "workoutRide": "Ride {{number}} · {{total}} min"
     },
     "programs": {
       "advancedMarathon": {
@@ -12344,6 +12845,16 @@
         "description": "Zone 2 base: ten weeks, four easy runs a week held to your Zone 2 heart rate (or the talk test), building time in zone with a long run of up to 70 minutes. For when you can run 30 minutes.",
         "name": "Zone 2 base (4 runs a week)",
         "structure": "Each week has two short runs, a middle run and a long run, all easy and held to Zone 2. Time in zone grows from 130 to 190 minutes a week, the long run from 40 to 70 minutes, and weeks 4 and 8 are lighter. Weeks 6, 7 and 9 end the first run with four relaxed strides. The middle run of weeks 4, 8 and 10 is a zone check."
+      },
+      "startRiding": {
+        "name": "Start riding",
+        "description": "Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.",
+        "structure": "Each week has a short easy ride, a ride with a few tempo efforts and a longer easy ride. The longest ride grows from 35 to 60 minutes, and week 4 is lighter."
+      },
+      "buildEndurance": {
+        "name": "Build endurance",
+        "description": "Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.",
+        "structure": "Each week has an easy ride, a ride with tempo or harder efforts and a long easy ride. The long ride grows from 70 minutes to two hours, weeks 4 and 8 are lighter, and weeks 5 to 7 use harder efforts."
       }
     },
     "start": {
@@ -12362,10 +12873,75 @@
       "label": "{{name}} · {{workout}}",
       "number": "Workout {{number}}",
       "titleRun": "Week {{week}}, run {{run}}",
-      "titleWalk": "Week {{week}}, walk {{walk}}"
+      "titleWalk": "Week {{week}}, walk {{walk}}",
+      "titleRide": "Week {{week}}, ride {{ride}}"
     }
   },
   "compareReport": {
+    "insights": {
+      "title": "What affects me",
+      "back": "Back to What affects me",
+      "caveat": "These go together. That does not mean one causes the other.",
+      "nothing": "Nothing stands out in the last 90 days.",
+      "keepLogging": "Keep logging your sleep, mood and days. Patterns will show here.",
+      "daysWith": "Days you did it",
+      "daysWithout": "Days you didn't",
+      "sentence": "{{when}}, {{change}}.",
+      "sentenceNight": "{{when}}, {{change}} that night.",
+      "when": {
+        "routine": "On days you did {{name}}",
+        "meditated": "On days you meditated",
+        "caffeine": "On days with more caffeine",
+        "alcohol": "On days with more alcohol",
+        "trainingLoad": "On days with more training load",
+        "workoutMinutes": "On days with more workout time",
+        "steps": "On days with more steps",
+        "protein": "On days with more protein",
+        "bedtime": "After a later bedtime"
+      },
+      "change": {
+        "longer": "you slept {{amount}} min longer",
+        "shorter": "you slept {{amount}} min shorter",
+        "sleepScoreHigher": "your sleep score was {{amount}} points higher",
+        "sleepScoreLower": "your sleep score was {{amount}} points lower",
+        "hrvHigher": "your overnight HRV was {{amount}} ms higher",
+        "hrvLower": "your overnight HRV was {{amount}} ms lower",
+        "heartRateHigher": "your resting heart rate was {{amount}} bpm higher",
+        "heartRateLower": "your resting heart rate was {{amount}} bpm lower",
+        "moodHigher": "your mood was {{amount}} points higher",
+        "moodLower": "your mood was {{amount}} points lower",
+        "energyHigher": "your energy was {{amount}} points higher",
+        "energyLower": "your energy was {{amount}} points lower"
+      },
+      "counts": {
+        "yesNo": "{{withCount}} days with, {{withoutCount}} without.",
+        "bedtime": "{{withCount}} later nights, {{withoutCount}} earlier.",
+        "halves": "{{withCount}} higher days, {{withoutCount}} lower."
+      },
+      "value": {
+        "asleep": "{{hours}} h {{minutes}} min",
+        "ms": "{{value}} ms",
+        "bpm": "{{value}} bpm"
+      },
+      "needed": {
+        "with_other": "{{name}} needs {{count}} more days with it.",
+        "with_one": "{{name}} needs {{count}} more day with it.",
+        "without_other": "{{name}} needs {{count}} more days without it.",
+        "without_one": "{{name}} needs {{count}} more day without it.",
+        "days_other": "{{name}} needs {{count}} more days of data.",
+        "days_one": "{{name}} needs {{count}} more day of data."
+      },
+      "quickLog": {
+        "title": "Quick log",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "lateMeal": "Late meal",
+        "screenInBed": "Screen in bed",
+        "nap": "Nap",
+        "name": "Something to track",
+        "add": "Track"
+      }
+    },
     "loadFailed": "Couldn't load this comparison",
     "loading": "Loading comparison...",
     "onlyYourOwnData": "Compare shows only your own data",
@@ -13076,7 +13652,9 @@
     "rangeFromReport": "Use the range printed on your report. It is saved with this result.",
     "import": {
       "blocked": {
-        "duplicate": "Already included from this report."
+        "duplicate": "Already included from this report.",
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it.",
+        "unitTooLong": "This unit is too long. Shorten it to 40 characters or fewer."
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
@@ -13103,14 +13681,20 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
       "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice.",
-      "scanTookTooLong": "The scan took too long. Try again."
+      "scanTookTooLong": "The scan took too long. Try again.",
+      "builtInMarker": "Built-in",
+      "ownMarker": "Your marker",
+      "editRow": "Edit {{name}}",
+      "marker": "Marker",
+      "readAs": "On the report: {{text}}",
+      "valueInvalid": "Enter the result as a number."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",
@@ -15443,5 +16027,165 @@
     "station": "Station",
     "addPreset": "Add preset",
     "bpm": "{{bpm}} bpm"
+  },
+  "share": {
+    "gradientStart": "Gradient start color",
+    "gradientEnd": "Gradient end color",
+    "period": {
+      "30": "30 days",
+      "90": "90 days",
+      "all": "All time",
+      "label": "Period"
+    },
+    "menu": {
+      "day": "This day",
+      "streak": "Logging streak",
+      "progress": "My progress",
+      "week": "Last 7 days"
+    },
+    "title": "Share",
+    "field": {
+      "percent": "Show as percent",
+      "trend": "Trend line",
+      "streak": "Logging streak",
+      "weight": "Actual weight",
+      "medication": "Medication name",
+      "dose": "Current dose",
+      "sets": "Exercises and sets",
+      "volume": "Total volume",
+      "records": "Personal records",
+      "calories": "Calories",
+      "heartRate": "Heart rate",
+      "notes": "Notes",
+      "route": "Route",
+      "trimRoute": "Hide start and end",
+      "pace": "Pace",
+      "elevation": "Elevation",
+      "previous": "Previous best",
+      "oneRepMax": "Estimated 1RM",
+      "bodyWeightRatio": "Body weight ratio",
+      "macros": "Macros",
+      "items": "What was in it",
+      "steps": "Steps",
+      "exercise": "Exercise time",
+      "scores": "Recovery, sleep and strain",
+      "chart": "Daily chart",
+      "workouts": "Workouts",
+      "protein": "Average protein",
+      "weightChange": "Weight change",
+      "calendar": "Calendar dots",
+      "best": "Best streak",
+      "dates": "Dates",
+      "weights": "Actual weights",
+      "distance": "Distance",
+      "topExercise": "Top exercise",
+      "cycleLength": "Average cycle length",
+      "periodLength": "Average period length",
+      "cycleDay": "Current cycle day",
+      "nextPeriod": "Estimated next period",
+      "ring": "Cycle ring (needs cycle length)",
+      "phase": "Current phase"
+    },
+    "size": {
+      "story": "Story",
+      "post": "Post",
+      "square": "Square",
+      "wide": "Wide",
+      "label": "Size"
+    },
+    "background": {
+      "dark": "Dark",
+      "light": "Light",
+      "photo": "My photo",
+      "transparent": "Transparent",
+      "label": "Background",
+      "color": "Color",
+      "gradient": "Gradient"
+    },
+    "failed": "Could not share",
+    "textCopied": "Text copied",
+    "description": "The picture is made in your browser. Nothing is sent until you share it.",
+    "loading": "Loading…",
+    "nothing": "There is nothing to share yet.",
+    "loadFailed": "Could not load the card.",
+    "retry": "Try again",
+    "choosePhoto": "Choose a photo",
+    "private": "Private detail",
+    "shareImage": "Share image",
+    "download": "Download",
+    "imageCopied": "Image copied",
+    "copyImage": "Copy image",
+    "copyText": "Copy text",
+    "postToSocial": "Post to Social",
+    "card": {
+      "time": "Time",
+      "volume": "Volume",
+      "records": "Records",
+      "calories": "Calories",
+      "heartRate": "Avg heart rate",
+      "distance": "Distance",
+      "pace": "Pace",
+      "climb": "Climb",
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat",
+      "steps": "Steps",
+      "exercise": "Exercise",
+      "recovery": "Recovery",
+      "sleep": "Sleep",
+      "strain": "Strain",
+      "workouts": "Workouts",
+      "avgProtein": "Avg protein",
+      "weight": "Weight",
+      "weightChange": "Weight change",
+      "currentWeight": "Weight now",
+      "medication": "Medication",
+      "dose": "Dose",
+      "daysLogged": "Day logging streak",
+      "daysInARow": "days logged in a row",
+      "bestStreak": "Best streak",
+      "streakTitle": "On a roll",
+      "progressTitle": "My progress",
+      "sinceStart": "change in this period",
+      "dayTitle": "My day",
+      "weekTitle": "My week",
+      "recordTitle": "Personal record",
+      "previousBest": "Before",
+      "oneRepMax": "Est. 1RM",
+      "bodyWeightRatio": "Body weight",
+      "yearSubtitle": "Year in Review",
+      "lifted": "Lifted",
+      "covered": "Covered",
+      "topExercise": "Top exercise",
+      "minutes": "{{minutes}} min",
+      "weekNumber": "Week {{week}}",
+      "yearTitle": "My {{year}}",
+      "photosTitle_one": "{{count}} week",
+      "photosTitle_other": "{{count}} weeks",
+      "setsCount_one": "{{count}} set",
+      "setsCount_other": "{{count}} sets",
+      "cycleTitle": "My cycle",
+      "avgCycle": "Average cycle",
+      "avgPeriod": "Average period",
+      "cycleDay": "Cycle day",
+      "nextPeriod": "Next period (estimate)",
+      "discreetTitle": "My wellness",
+      "discreetAvgPeriod": "Average phase",
+      "discreetNextPeriod": "Next expected",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "phase": "Phase",
+      "phaseMenstrual": "Period",
+      "phaseFollicular": "Follicular",
+      "phaseFertile": "Fertile window (estimate)",
+      "phaseOvulation": "Ovulation (estimate)",
+      "phaseLuteal": "Luteal",
+      "discreetAvgCycle": "Average length",
+      "discreetCycleDay": "Day"
+    },
+    "customColor": "Custom color",
+    "chooseDetail": "Turn on what you want to share.",
+    "showAll": "Show all",
+    "postDetails": "Post diary details"
   }
 }

@@ -103,7 +103,7 @@ describe('ProgramRetestPrompt', () => {
   const running = (over = {}) =>
     jest.mocked(useRunProgram).mockReturnValue({
       enabled: true,
-      status: { finished: false },
+      status: { finished: false, program: { activity: 'run' } },
       ...over,
     } as never);
 
@@ -118,6 +118,19 @@ describe('ProgramRetestPrompt', () => {
       />
     );
     expect(screen.getByTestId('fitness-retest-prompt')).toBeTruthy();
+  });
+
+  it('is left out for a ride program, the test being a run', () => {
+    withTests(fitnessTest({ id: 'r' }));
+    running({ status: { finished: false, program: { activity: 'ride' } } });
+    render(
+      <ProgramRetestPrompt
+        date={IN_SIX_WEEKS}
+        today={IN_SIX_WEEKS}
+        onRetest={jest.fn()}
+      />
+    );
+    expect(screen.queryByTestId('fitness-retest-prompt')).toBeNull();
   });
 
   it('is for today only', () => {

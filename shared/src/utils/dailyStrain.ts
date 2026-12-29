@@ -430,6 +430,25 @@ export function strainLevel(score: number): StrainLevel {
   return 'veryHard';
 }
 
+const strainStages = {
+  rest: 1,
+  light: 2,
+  moderate: 3,
+  hard: 4,
+  veryHard: 5,
+} as const satisfies Record<StrainLevel, number>;
+
+/** Ordinal stages for the daily-score overview, based on the displayed integer. */
+export function dailyScoreStage(
+  score: number | null,
+  tone: 'recovery' | 'strain' | 'sleep'
+): number | null {
+  if (score === null) return null;
+  const displayedScore = Math.round(score);
+  if (tone === 'strain') return strainStages[strainLevel(displayedScore)];
+  return Math.min(5, Math.floor(Math.max(0, displayedScore) / 20) + 1);
+}
+
 export interface DayStrainInput {
   /** Edwards load of the day's workouts (zone method, or the muscular part for lifting). */
   workoutLoad: number;

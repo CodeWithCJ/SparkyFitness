@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import errorHandler from '../middleware/errorHandler.js';
 import mindfulnessRoutes from '../routes/v2/mindfulnessRoutes.js';
 import * as mindfulnessRepo from '../models/mindfulnessRepository.js';
+import * as breathingRepo from '../models/breathingPatternRepository.js';
 
 vi.mock('../models/mindfulnessRepository.js', () => ({
   createMindfulnessSession: vi.fn(),
@@ -15,6 +16,12 @@ vi.mock('../models/mindfulnessRepository.js', () => ({
   updateMindfulnessSession: vi.fn(),
   deleteMindfulnessSession: vi.fn(),
   getMindfulnessDaySummary: vi.fn(),
+}));
+
+vi.mock('../models/breathingPatternRepository.js', () => ({
+  listBreathingPatterns: vi.fn(),
+  saveBreathingPattern: vi.fn(),
+  deleteBreathingPattern: vi.fn(),
 }));
 
 vi.mock('../middleware/authMiddleware.js', () => ({
@@ -311,6 +318,77 @@ describe('Mindfulness Routes (v2)', () => {
       );
       expect(res.statusCode).toBe(200);
       expect(res.body.success).toBe(true);
+    });
+  });
+
+  describe('breathing patterns', () => {
+    const PATTERN = {
+      name: 'Evening',
+      inhale: 4,
+      hold_in: 0,
+      exhale: 6,
+      hold_out: 0,
+    };
+    const URL = '/api/v2/mindfulness/breathing-patterns';
+
+    it('lists the saved patterns', async () => {
+      const patterns = [{ id: VALID_ID, ...PATTERN }];
+      vi.mocked(breathingRepo.listBreathingPatterns).mockResolvedValue(
+        patterns
+      );
+      const res = await request(app).get(URL);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toEqual({ patterns });
+    });
+
+    it('saves a pattern with its name trimmed', async () => {
+      vi.mocked(breathingRepo.saveBreathingPattern).mockResolvedValue({
+        id: VALID_ID,
+        ...PATTERN,
+      });
+      const res = await request(app)
+        .post(URL)
+        .send({ ...PATTERN, name: '  Evening ' });
+      expect(res.statusCode).toBe(201);
+      expect(breathingRepo.saveBreathingPattern).toHaveBeenCalledWith(
+        'test-user-id',
+        PATTERN,
+        'test-user-id'
+      );
+    });
+
+    it.each([
+      { name: '  ' },
+      { inhale: 0 },
+      { exhale: 0 },
+      { exhale: 61 },
+      { hold_in: -1 },
+      { hold_out: 1.5 },
+    ])('refuses %o', async (change) => {
+      const res = await request(app)
+        .post(URL)
+        .send({ ...PATTERN, ...change });
+      expect(res.statusCode).toBe(400);
+      expect(breathingRepo.saveBreathingPattern).not.toHaveBeenCalled();
+    });
+
+    it('answers 409 when there is no room for another', async () => {
+      vi.mocked(breathingRepo.saveBreathingPattern).mockResolvedValue(null);
+      const res = await request(app).post(URL).send(PATTERN);
+      expect(res.statusCode).toBe(409);
+    });
+
+    it('deletes a pattern, with 404 for one that is gone and 400 for a bad id', async () => {
+      vi.mocked(breathingRepo.deleteBreathingPattern)
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false);
+      expect((await request(app).delete(`${URL}/${VALID_ID}`)).statusCode).toBe(
+        204
+      );
+      expect((await request(app).delete(`${URL}/${VALID_ID}`)).statusCode).toBe(
+        404
+      );
+      expect((await request(app).delete(`${URL}/nope`)).statusCode).toBe(400);
     });
   });
 });

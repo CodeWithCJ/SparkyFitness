@@ -1,4 +1,5 @@
 import React from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -218,6 +219,14 @@ const ReportsScreen: React.FC<ReportsScreenProps> = ({ navigation }) => {
           </Pressable>
         ))}
       </View>
+      <ShareRow
+        request={{ kind: 'week' }}
+        label={t('share.shareWeek', { defaultValue: 'Share my week' })}
+      />
+      <ShareRow
+        request={{ kind: 'progress' }}
+        label={t('share.shareProgress', { defaultValue: 'Share my progress' })}
+      />
     </ReportScreenLayout>
   );
 };

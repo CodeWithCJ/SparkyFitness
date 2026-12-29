@@ -620,6 +620,26 @@ describe('catalogAdapter getDetails', () => {
     expect(food.default_variant.calories).toBe(372);
   });
 
+  it('names portions in the requested language, else English', async () => {
+    vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
+      source: sourceRow(),
+      item: itemRow({
+        household_measures: [
+          {
+            descriptions: { fi: 'desilitra', en: 'decilitre' },
+            grams: 35,
+          },
+        ],
+      }),
+    });
+    const portionFor = async (language: string) =>
+      ((await adapter.getDetails(ctx(language), 'X123')) as MappedProviderFood)
+        .variants[1].serving_unit;
+
+    await expect(portionFor('fi')).resolves.toBe('desilitra (35 g)');
+    await expect(portionFor('sv')).resolves.toBe('decilitre (35 g)');
+  });
+
   it('returns null without throwing on malformed nutrients JSONB', async () => {
     vi.mocked(getCatalogEntryWithSource).mockResolvedValue({
       source: sourceRow(),

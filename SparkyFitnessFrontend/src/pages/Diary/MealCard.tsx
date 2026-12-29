@@ -83,7 +83,8 @@ import AllergenBadges from '@/components/AllergenBadges';
 import { diaryEntryImages, usableFoodImages } from '@/utils/foodImages';
 import { useImageLightbox } from '@/hooks/Foods/useImageLightbox';
 import ImageLightbox from '@/components/ImageLightbox';
-import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
+import { ShareButton } from '@/components/share/ShareButton';
+import { MealShare } from '@/components/share/DiaryShares';
 
 const MOBILE_ENTRY_NUTRIENT_LIMIT = 4;
 
@@ -961,11 +962,31 @@ const MealCard = ({
                             <Copy className="h-4 w-4" />
                           </Button>
                         )}
-                        <ShareToSocialButton
-                          kind={isFoodEntryMeal ? 'meal' : 'food'}
-                          id={item.id}
-                          label={entryName ?? ''}
-                        />
+                        <ShareButton>
+                          {(close) => (
+                            <MealShare
+                              onClose={close}
+                              social={{
+                                kind: isFoodEntryMeal ? 'meal' : 'food',
+                                id: item.id,
+                                label: entryName ?? '',
+                              }}
+                              name={entryName ?? ''}
+                              subtitle={t(`common.${meal.type}`, meal.name)}
+                              nutrition={entryNutrition}
+                              items={
+                                isFoodEntryMeal
+                                  ? ((item as FoodEntryMeal).foods ?? []).map(
+                                      (food) => ({
+                                        name: food.food_name ?? '',
+                                        amount: `${food.quantity} ${food.unit}`,
+                                      })
+                                    )
+                                  : []
+                              }
+                            />
+                          )}
+                        </ShareButton>
                         <Button
                           size="icon"
                           variant="ghost"
@@ -1115,11 +1136,31 @@ const MealCard = ({
                           <Copy className="h-4 w-4" />
                         </Button>
                       )}
-                      <ShareToSocialButton
-                        kind={isFoodEntryMeal ? 'meal' : 'food'}
-                        id={item.id}
-                        label={entryName ?? ''}
-                      />
+                      <ShareButton>
+                        {(close) => (
+                          <MealShare
+                            onClose={close}
+                            social={{
+                              kind: isFoodEntryMeal ? 'meal' : 'food',
+                              id: item.id,
+                              label: entryName ?? '',
+                            }}
+                            name={entryName ?? ''}
+                            subtitle={t(`common.${meal.type}`, meal.name)}
+                            nutrition={entryNutrition}
+                            items={
+                              isFoodEntryMeal
+                                ? ((item as FoodEntryMeal).foods ?? []).map(
+                                    (food) => ({
+                                      name: food.food_name ?? '',
+                                      amount: `${food.quantity} ${food.unit}`,
+                                    })
+                                  )
+                                : []
+                            }
+                          />
+                        )}
+                      </ShareButton>
                       <Button
                         size="sm"
                         variant="ghost"

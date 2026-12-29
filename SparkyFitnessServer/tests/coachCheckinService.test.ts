@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
     claimEventScan: vi.fn(),
     unclaimEventScan: vi.fn(),
     getLastDayWithSignal: vi.fn(),
+    listMentionedInsights: vi.fn(),
   },
+  getInsights: vi.fn(),
   isShuttingDown: vi.fn(() => false),
   shutdownController: new AbortController(),
   getCoachSignals: vi.fn(),
@@ -41,6 +43,9 @@ vi.mock('../services/coachMessageService.js', () => ({
     text: `ask ${question}`,
     key: `coaches.questions.${question}.ask`,
   }),
+}));
+vi.mock('../services/insightsService.js', () => ({
+  getInsights: mocks.getInsights,
 }));
 vi.mock('../services/coachCompareService.js', () => ({
   findCoachCompareLink: mocks.findCoachCompareLink,
@@ -137,6 +142,13 @@ beforeEach(() => {
   mocks.repo.claimEventScan.mockResolvedValue(null);
   mocks.repo.unclaimEventScan.mockResolvedValue(true);
   mocks.repo.getLastDayWithSignal.mockResolvedValue(null);
+  mocks.repo.listMentionedInsights.mockResolvedValue(new Set());
+  mocks.getInsights.mockResolvedValue({
+    through: '2026-11-24',
+    tested: 0,
+    findings: [],
+    needed: [],
+  });
   mocks.isShuttingDown.mockReturnValue(false);
   mocks.shutdownController = new AbortController();
   mocks.buildSuggestion.mockResolvedValue({ suggestion: null, facts: {} });
@@ -547,6 +559,112 @@ describe('runCoachCheckins', () => {
       });
       await runCoachCheckins(new Date('2026-11-25T12:05:00Z'));
       expect(mocks.repo.insertNudgeWithChatMessage).toHaveBeenCalledOnce();
+    });
+
+    describe('the new pattern in the weekly review', () => {
+      const finding = (id: string, name: string) => ({
+        thing: { kind: 'routine', id, name },
+        outcome: 'mood',
+        timing: 0,
+        split: 'yesNo',
+        with: { count: 12, mean: 80 },
+        without: { count: 14, mean: 70 },
+        difference: 10,
+      });
+      const run = async (
+        source: 'ai' | 'template',
+        text = 'Your week. Walk goes with a better mood.',
+        mentionedPattern?: boolean
+      ) => {
+        mocks.repo.listCoaches.mockResolvedValue([
+          coach('weekly_review', 'c-weekly', { settings: { weekday: 3 } }),
+        ]);
+        mocks.buildSuggestion.mockResolvedValue({
+          suggestion: null,
+          facts: { days_logged: 6 },
+        });
+        mocks.composeCoachMessage.mockResolvedValue({
+          text,
+          source,
+          templateKey: null,
+          templateParams: null,
+          ...(mentionedPattern === undefined ? {} : { mentionedPattern }),
+        });
+        await runCoachCheckins(new Date('2026-11-25T07:05:00Z'));
+        return {
+          asked: mocks.composeCoachMessage.mock.calls[0]?.[0],
+          saved: mocks.repo.insertNudgeWithChatMessage.mock.calls[0]?.[1],
+        };
+      };
+
+      beforeEach(() => {
+        mocks.getInsights.mockResolvedValue({
+          through: '2026-11-24',
+          tested: 4,
+          findings: [finding('r1', 'Stretch'), finding('r2', 'Walk')],
+          needed: [],
+        });
+      });
+
+      it('offers the first one not mentioned before and remembers it', async () => {
+        mocks.repo.listMentionedInsights.mockResolvedValue(
+          new Set(['r1:mood'])
+        );
+
+        const { asked, saved } = await run('ai', undefined, true);
+
+        expect(asked.pattern).toContain('On days with Walk');
+        expect(saved.templateParams).toEqual({ insight: 'r2:mood' });
+      });
+
+      it('remembers a metric finding in a non-English message', async () => {
+        mocks.getInsights.mockResolvedValue({
+          through: '2026-11-24',
+          tested: 4,
+          findings: [
+            {
+              ...finding('', ''),
+              thing: { kind: 'metric', key: 'caffeine' },
+            },
+          ],
+          needed: [],
+        });
+
+        const { saved } = await run(
+          'ai',
+          'An Tagen mit mehr Koffein schläfst du später ein.',
+          true
+        );
+
+        expect(saved.templateParams).toEqual({ insight: 'caffeine:mood' });
+      });
+
+      it('keeps a finding eligible when the composer says it was left out, even if its name appears', async () => {
+        const { saved } = await run('ai', 'Your week. Walk is great.', false);
+
+        expect(saved.templateParams).toBeNull();
+      });
+
+      it('keeps a finding eligible when the saved text leaves it out', async () => {
+        const { saved } = await run('ai', 'Your week.');
+
+        expect(saved.templateParams).toBeNull();
+      });
+
+      it('does not use a finding up on a fixed text', async () => {
+        const { saved } = await run('template', undefined, true);
+
+        expect(saved.templateParams).toBeNull();
+      });
+
+      it('still sends the review when the patterns cannot be read', async () => {
+        mocks.getInsights.mockRejectedValue(new Error('boom'));
+
+        const { asked, saved } = await run('ai');
+
+        expect(asked.pattern).toBeUndefined();
+        expect(saved).toBeDefined();
+      });
     });
 
     describe('patterns', () => {

@@ -6,6 +6,8 @@ The mobile app can write the workouts you log in SparkyFitness to Apple Health o
 
 ## Turning it on
 
+**Upgrading from device-wide settings?** Turn exports on again for each account. Changing the address of the same server keeps the profile’s export history. Avoid switching back to an older app, which can reuse previous switches and remove records across accounts.
+
 1. Open **Settings → Health Sync**.
 2. Under **Write to Apple Health** (iPhone) or **Write to Health Connect** (Android), turn on **Exercise**.
 3. Allow the permission request for workouts, active energy and distance, and for reading workouts.
@@ -40,9 +42,11 @@ Apple Health and Health Connect merge overlapping energy and distance from diffe
 
 If another app copies workouts out of Apple Health or Health Connect (for example Strava's Apple Health import) and SparkyFitness also syncs from that app, the same workout can come back as a second entry. Turn off that app's import from Apple Health, or [link the two copies](/features/diary/exercise#one-workout-from-two-sources) so they show and count as one.
 
+Heart rate does not need a link: a Strava activity recorded without a heart rate sensor gets its average, maximum, zones and graph from the readings your tracker stored during it, shortly after the next Strava or Google Health sync covering that day. If it is still missing later, sync a range that includes that day again. Only readings that do not already belong to another workout are used, so if two workouts overlap, the same readings are never given to both. Readings uploaded by a family member who can manage your check-ins but not your diary are never used.
+
 ## Removing what was written
 
-**Remove from Apple Health** / **Remove from Health Connect** on the same screen deletes what SparkyFitness wrote, either for a date range or for all time. It deletes only the workouts and records SparkyFitness wrote, never workouts from the Apple Watch app or other apps.
+**Remove from Apple Health** / **Remove from Health Connect** deletes only records tracked for the current SparkyFitness account on this device. You can choose a date range or all time. Removing all time also turns off exports for this account. Records from older versions without account information stay in the health app. Your diary and other apps’ records are unchanged.
 
 ## If it does not work
 

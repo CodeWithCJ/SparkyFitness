@@ -1,4 +1,5 @@
 import type { DailyScoresResponse } from '@workspace/shared';
+import type { RecoveryMeasurements } from '@/hooks/Reports/useRecoveryV4';
 import type { ScoreTone } from './dailyScoreCopy';
 
 /**
@@ -21,3 +22,13 @@ export function visibleScores(
 
 export const hasVisibleScores = (data: DailyScoresResponse | undefined) =>
   visibleScores(data).length > 0;
+
+export function hasRecoveryReadings(inputs: RecoveryMeasurements | undefined) {
+  return (
+    [inputs?.hrv, inputs?.rhr, inputs?.wrist, inputs?.resp, inputs?.spo2].some(
+      (value) => value != null
+    ) ||
+    inputs?.dailyFallback?.resp != null ||
+    inputs?.dailyFallback?.spo2 != null
+  );
+}

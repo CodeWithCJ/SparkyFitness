@@ -11,6 +11,8 @@ import CycleInsights from './CycleInsights';
 import CareHub from './care/CareHub';
 import { FeatureOffNotice } from '@/components/FeatureOffNotice';
 import { cycleTabLabel } from '@/constants/webTabs';
+import { ShareButton } from '@/components/share/ShareButton';
+import { CycleShare } from '@/components/share/ProgressShares';
 
 export default function CyclePage() {
   const { t } = useTranslation();
@@ -74,18 +76,25 @@ export default function CyclePage() {
 
   return (
     <div className="space-y-6 w-full p-2 sm:p-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight">
-          {settings.mode === 'pregnant'
-            ? t('cycle.pregnancyHub', 'Pregnancy Hub')
-            : t('cycle.hub', 'Cycle & Pregnancy Hub')}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {t(
-            'cycle.hubSubtitle',
-            'Track, understand, and sync with your body.'
-          )}
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {settings.mode === 'pregnant'
+              ? t('cycle.pregnancyHub', 'Pregnancy Hub')
+              : t('cycle.hub', 'Cycle & Pregnancy Hub')}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'cycle.hubSubtitle',
+              'Track, understand, and sync with your body.'
+            )}
+          </p>
+        </div>
+        {settings.mode !== 'pregnant' && (
+          <ShareButton withLabel>
+            {(close) => <CycleShare onClose={close} />}
+          </ShareButton>
+        )}
       </div>
 
       {/* Beta Notice */}

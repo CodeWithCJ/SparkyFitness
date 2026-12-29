@@ -1,4 +1,5 @@
 import { useCopyTime } from '../hooks/useCopyTime';
+import ShareRow from '../components/share/ShareRow';
 import DiaryMealSections, {
   YesterdayChoiceModal,
 } from '../components/DiaryMealSections';
@@ -914,6 +915,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             onPressWorkout={openWorkout}
           />
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };
@@ -1103,6 +1108,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             />
           </>
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };

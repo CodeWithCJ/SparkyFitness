@@ -28,7 +28,8 @@ const SERVICE = 'Run Program API';
 /** The person's run program and place in it, or `{ program: null }`. */
 export const fetchRunProgramFromServer = (): Promise<GetRunProgramResponse> =>
   apiFetch<GetRunProgramResponse>({
-    endpoint: '/api/v2/run-program',
+    // `rides=1`: this app can show ride programs.
+    endpoint: '/api/v2/run-program?rides=1',
     serviceName: SERVICE,
     operation: 'fetch run program',
   });
@@ -108,7 +109,7 @@ export const markRunProgramWorkoutDone = (
   body: CompleteRunProgramWorkoutBody
 ): Promise<GetRunProgramResponse> =>
   apiFetch<GetRunProgramResponse>({
-    endpoint: '/api/v2/run-program/complete',
+    endpoint: '/api/v2/run-program/complete?rides=1',
     serviceName: SERVICE,
     operation: 'complete run program workout',
     method: 'POST',

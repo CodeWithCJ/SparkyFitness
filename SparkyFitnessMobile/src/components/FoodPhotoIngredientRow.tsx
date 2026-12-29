@@ -208,7 +208,8 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
 
         <TouchableOpacity
           onPress={onRemove}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.7}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 0 }}
           accessibilityRole="button"
           accessibilityLabel={t('foodPhotoEstimate.ingredients.remove', {
             defaultValue: 'Remove {{name}}',
@@ -218,11 +219,23 @@ const FoodPhotoIngredientRow: React.FC<FoodPhotoIngredientRowProps> = ({
         >
           <Icon name="close" size={18} color={textDanger} />
         </TouchableOpacity>
-        <Icon
-          name={expanded ? 'chevron-down' : 'chevron-forward'}
-          size={14}
-          color={textPrimary}
-        />
+        {/* The name area already announces this action, so screen readers skip
+            the chevron. */}
+        <TouchableOpacity
+          testID={`ingredient-toggle-${row.id}`}
+          onPress={onToggle}
+          activeOpacity={0.7}
+          hitSlop={{ top: 10, bottom: 10, left: 0, right: 10 }}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          className="py-1 pl-3 pr-1"
+        >
+          <Icon
+            name={expanded ? 'chevron-down' : 'chevron-forward'}
+            size={14}
+            color={textPrimary}
+          />
+        </TouchableOpacity>
       </View>
 
       {canApplyMatch ? (

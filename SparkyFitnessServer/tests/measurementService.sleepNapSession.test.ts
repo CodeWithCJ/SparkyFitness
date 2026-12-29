@@ -9,6 +9,9 @@ vi.mock('../models/userRepository');
 vi.mock('../models/exerciseRepository');
 vi.mock('../models/exerciseEntry');
 vi.mock('../models/sleepRepository');
+vi.mock('../db/clientScope.js', () => ({
+  withTransaction: (_scope: unknown, run: (db: object) => unknown) => run({}),
+}));
 vi.mock('../models/waterContainerRepository');
 vi.mock('../models/activityDetailsRepository');
 vi.mock('../utils/timezoneLoader', () => ({
@@ -101,7 +104,8 @@ describe('processSleepEntry nap session (#3240)', () => {
       '2026-10-28',
       'HealthKit',
       '2026-10-28T13:30:00.000Z',
-      '2026-10-28T14:15:00.000Z'
+      '2026-10-28T14:15:00.000Z',
+      expect.anything()
     );
     expect(result).toMatchObject({
       id: 'entry-nap',
@@ -113,6 +117,10 @@ describe('processSleepEntry nap session (#3240)', () => {
     expect(updates.map((call) => call[1])).toEqual([
       'entry-nap',
       'entry-night',
+    ]);
+    expect(vi.mocked(sleepRepository.rescoreSleepEntry).mock.calls).toEqual([
+      [userId, 'entry-nap'],
+      [userId, 'entry-night'],
     ]);
     expect(updates[1][3]).toMatchObject({
       bedtime: new Date('2026-10-27T23:00:00.000Z'),
@@ -138,7 +146,8 @@ describe('processSleepEntry nap session (#3240)', () => {
 
     expect(sleepRepository.deleteSleepEntryIfEmpty).toHaveBeenCalledWith(
       userId,
-      'entry-copy'
+      'entry-copy',
+      expect.anything()
     );
     const updated = vi
       .mocked(sleepRepository.updateSleepEntryAggregates)

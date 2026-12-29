@@ -1,5 +1,6 @@
 import { classifyActivitySport } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
+import type { Client } from './runProgramRepository.js';
 import type {
   RunGoalEntry,
   RunGoals,
@@ -48,12 +49,11 @@ export async function getRunGoals(
 }
 
 /** Creates the person's goals or changes the fields sent; null clears one. */
-export async function upsertRunGoals(
+export async function upsertRunGoalsWith(
+  client: Client,
   userId: string,
-  body: UpsertRunGoalsBody,
-  authenticatedUserId?: string
+  body: UpsertRunGoalsBody
 ): Promise<RunGoals> {
-  const client = await getClient(userId, authenticatedUserId);
   try {
     const result = await client.query(
       `INSERT INTO run_goals
@@ -97,6 +97,17 @@ export async function upsertRunGoals(
       );
     }
     throw error;
+  }
+}
+
+export async function upsertRunGoals(
+  userId: string,
+  body: UpsertRunGoalsBody,
+  authenticatedUserId?: string
+): Promise<RunGoals> {
+  const client = await getClient(userId, authenticatedUserId);
+  try {
+    return await upsertRunGoalsWith(client, userId, body);
   } finally {
     client.release();
   }

@@ -10,16 +10,20 @@ import { useFoodEntriesRange } from '../hooks/useFoodEntriesRange';
 import { useToday } from '../hooks/useDeviceClock';
 import {
   trendRangeBounds,
-  trendRangeForDay,
   trendRangeSegments,
   type TrendRange,
 } from '../utils/trendRange';
+import { addDays, formatDateLabel, formatShortDate } from '../utils/dateUtils';
+import { formatNutrientAmount } from '../utils/nutrientLocalization';
+import { nutrientSourceField } from '../utils/nutrientUtils';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import SegmentedControl from '../components/SegmentedControl';
+import NutrientDayBreakdown from '../components/NutrientDayBreakdown';
 import StatusView from '../components/StatusView';
 import NutrientBarChart from '../components/NutrientBarChart';
 import NutrientTopSourcesCard from '../components/NutrientTopSourcesCard';
 import { formatTooltipDate } from '../components/charts/chartFormatting';
+import type { FoodEntry } from '../types/foodEntries';
 import type { RootStackScreenProps } from '../types/navigation';
 
 type NutrientTrendsScreenProps = RootStackScreenProps<'NutrientTrends'>;
@@ -33,23 +37,24 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
   const today = useToday();
   const insets = useSafeAreaInsets();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
-  const [range, setRange] = useState<TrendRange>(() => {
-    if (!initialDay) return '7d';
-    return trendRangeForDay(initialDay, today) ?? '7d';
-  });
-  const [selectedDay, setSelectedDay] = useState<string | null>(
-    initialDay ?? null
+  // The day the screen was opened for keeps its own segment, ahead of the ranges.
+  const day = initialDay ?? today;
+  const [view, setView] = useState<'day' | TrendRange>(
+    initialDay ? 'day' : '7d'
   );
-  // Captured at mount: an initial day outside every preset window keeps its
-  // label showing the no-data state; a day inside at mount clears on rollover.
-  const [initialDayOutsideWindows] = useState(
-    () => !!initialDay && trendRangeForDay(initialDay, today) === null
-  );
+  const showsRange = view !== 'day';
+  const range: TrendRange = view === 'day' ? '7d' : view;
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
-  const handleRangeChange = (next: TrendRange) => {
-    setRange(next);
+  const handleViewChange = (next: 'day' | TrendRange) => {
+    setView(next);
     setSelectedDay(null);
   };
+
+  const dayLabel =
+    day === today || day === addDays(today, -1)
+      ? formatDateLabel(day, t, getAppLocale(), today)
+      : formatShortDate(day, getAppLocale());
 
   const header = useScreenHeader({
     title: t('nutrientTrends.title', {
@@ -61,25 +66,31 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
 
   const { data, isLoading, isError, includedDays } = useNutritionTrends({
     range,
+    enabled: showsRange,
   });
   const { startDate, endDate } = trendRangeBounds(range, today);
   const activeDay =
-    selectedDay &&
-    ((selectedDay >= startDate && selectedDay <= endDate) ||
-      (initialDayOutsideWindows && selectedDay === initialDay))
+    selectedDay && selectedDay >= startDate && selectedDay <= endDate
       ? selectedDay
       : null;
-  const sources = useFoodEntriesRange({ startDate, endDate });
+  const sources = useFoodEntriesRange({
+    startDate,
+    endDate,
+    enabled: showsRange,
+  });
+  const handleViewEntry = (entry: FoodEntry) =>
+    navigation.navigate('FoodEntryView', { entry });
 
   // Map historical trend data to extract values for this specific nutrient
   const chartData = useMemo(() => {
+    const source = nutrientSourceField(nutrientKey);
     return data.map((item) => {
-      const rawVal = item[nutrientKey];
+      const rawVal = item[source.key];
       const val =
         typeof rawVal === 'number' ? rawVal : parseFloat(String(rawVal)) || 0;
       return {
         day: item.date,
-        value: val,
+        value: source.toDisplay(val),
       };
     });
   }, [data, nutrientKey]);
@@ -116,47 +127,28 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
     });
   }, [stats.peakDay]);
 
-  if (isLoading) {
-    return <StatusView loading className="bg-background" />;
-  }
+  const renderRange = () => {
+    if (isLoading) return <StatusView inline loading />;
 
-  if (isError) {
-    return (
-      <View className="flex-1 bg-background justify-center items-center p-4">
-        <Text className="text-text-primary text-base font-semibold mb-2">
-          {t('nutrientTrends.states.loadFailed', {
-            defaultValue: 'Failed to load trend data',
-          })}
-        </Text>
-        <Text className="text-text-secondary text-sm text-center">
-          {t('common.connectionRetry', {
-            defaultValue: 'Please check your connection and try again.',
-          })}
-        </Text>
-      </View>
-    );
-  }
-
-  return (
-    <View className="flex-1 bg-background">
-      {header}
-      <ScrollView
-        className="flex-1"
-        contentContainerStyle={{
-          padding: 16,
-          paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
-        }}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Segmented Range Control */}
-        <View className="mb-4">
-          <SegmentedControl
-            segments={trendRangeSegments(t)}
-            activeKey={range}
-            onSelect={handleRangeChange}
-          />
+    if (isError) {
+      return (
+        <View className="justify-center items-center p-4">
+          <Text className="text-text-primary text-base font-semibold mb-2">
+            {t('nutrientTrends.states.loadFailed', {
+              defaultValue: 'Failed to load trend data',
+            })}
+          </Text>
+          <Text className="text-text-secondary text-sm text-center">
+            {t('common.connectionRetry', {
+              defaultValue: 'Please check your connection and try again.',
+            })}
+          </Text>
         </View>
+      );
+    }
 
+    return (
+      <>
         {/* Nutrient Intake Chart */}
         <NutrientBarChart
           data={chartData}
@@ -234,7 +226,7 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
                   })}
                 </Text>
                 <Text className="text-text-primary text-sm font-semibold">
-                  {formatLocalizedNumber(Math.round(goal))} {unit}
+                  {formatNutrientAmount(goal)} {unit}
                 </Text>
               </View>
 
@@ -267,10 +259,46 @@ const NutrientTrendsScreen: React.FC<NutrientTrendsScreenProps> = ({
           selectedDay={activeDay}
           selectedDayLabel={activeDay ? formatTooltipDate(activeDay) : ''}
           onClearDay={() => setSelectedDay(null)}
-          onViewEntry={(entry) =>
-            navigation.navigate('FoodEntryView', { entry })
-          }
+          onViewEntry={handleViewEntry}
         />
+      </>
+    );
+  };
+
+  return (
+    <View className="flex-1 bg-background">
+      {header}
+      <ScrollView
+        className="flex-1"
+        contentContainerStyle={{
+          padding: 16,
+          paddingBottom: insets.bottom + 80 + activeWorkoutBarPadding,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* The opened day, then the ranges */}
+        <View className="mb-4">
+          <SegmentedControl
+            segments={[
+              { key: 'day' as const, label: dayLabel },
+              ...trendRangeSegments(t),
+            ]}
+            activeKey={view}
+            onSelect={handleViewChange}
+          />
+        </View>
+
+        {view === 'day' ? (
+          <NutrientDayBreakdown
+            day={day}
+            nutrientKey={nutrientKey}
+            nutrientLabel={nutrientLabel}
+            unit={unit}
+            onViewEntry={handleViewEntry}
+          />
+        ) : (
+          renderRange()
+        )}
       </ScrollView>
     </View>
   );

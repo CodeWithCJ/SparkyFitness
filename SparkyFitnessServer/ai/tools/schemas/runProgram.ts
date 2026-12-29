@@ -18,7 +18,7 @@ export const RUN_PROGRAM_ACTIONS = [
   'realign_run_program',
 ] as const;
 
-const confirmedSchema = z
+export const confirmedSchema = z
   .boolean()
   .optional()
   .describe(
@@ -46,7 +46,7 @@ const WEEKDAYS: Record<string, number> = {
 };
 
 // A weekday as 0 (Sunday) to 6, or its English name or abbreviation.
-const weekdaySchema = z.preprocess((value) => {
+export const weekdaySchema = z.preprocess((value) => {
   if (typeof value === 'string') {
     const key = value.trim().toLowerCase();
     if (key in WEEKDAYS) return WEEKDAYS[key];
@@ -71,7 +71,7 @@ export const manageRunProgramSchema = z.discriminatedUnion('action', [
         .max(50)
         .optional()
         .describe(
-          'walkFit, walk10k, returnToRunning, gentle5k, beginner5k, fiveToTenK, zone2Base, faster5k, beginner10k, faster10k, tenKToHalf, halfMarathon, fasterHalf, beginnerMarathon, marathon or advancedMarathon; the Zone 2 base plan, the half marathon and beginner marathon plans also come as zone2Base4, tenKToHalf4, halfMarathon4, fasterHalf4 and beginnerMarathon4 with four runs a week. Default beginner5k.'
+          'walkFit, walk10k, returnToRunning, gentle5k, beginner5k, fiveToTenK, zone2Base, faster5k, beginner10k, faster10k, tenKToHalf, halfMarathon, fasterHalf, beginnerMarathon, marathon or advancedMarathon; the cycling plans are startRiding and buildEndurance; the Zone 2 base plan, the half marathon and beginner marathon plans also come as zone2Base4, tenKToHalf4, halfMarathon4, fasterHalf4 and beginnerMarathon4 with four runs a week. Default beginner5k.'
         ),
       confirmed: confirmedSchema,
     })

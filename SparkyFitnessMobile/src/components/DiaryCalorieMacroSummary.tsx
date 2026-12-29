@@ -26,7 +26,7 @@ import {
 } from '../utils/breastfeedingLabel';
 import NutrientPill from './NutrientPill';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
-import { getNetCarbsValue } from '../utils/nutrientUtils';
+import { dayNutrient, getNetCarbsValue } from '../utils/nutrientUtils';
 import { toDisplayCarbs } from '@workspace/shared';
 import { NUTRIENT_META, getNutrientLabel } from '../constants/nutrients';
 import type { DailySummary } from '../types/dailySummary';
@@ -500,9 +500,11 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                   onPress={() =>
                     navigation?.navigate('NutrientTrends', {
                       nutrientKey: key,
-                      nutrientLabel: label,
+                      // Trends hold total carbs, so net carbs open them under
+                      // their own name and goal.
+                      nutrientLabel: getNutrientLabel(t, key),
                       unit: 'g',
-                      goal: macroGoal,
+                      goal: dayNutrient(summary, key).goal,
                       initialDay: summary.date,
                     })
                   }

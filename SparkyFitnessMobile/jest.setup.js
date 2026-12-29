@@ -675,6 +675,8 @@ jest.mock('@shopify/react-native-skia', () => {
     Path: () => null,
     Line: () => null,
     DashPathEffect: () => null,
+    LinearGradient: () => null,
+    vec: jest.fn((x, y) => ({ x, y })),
     Group: ({ children }) => children,
     Skia: {
       Path: {
@@ -884,8 +886,10 @@ if (!testI18n.isInitialized) {
 // instead of loading the native AES build, which pulls in ExpoModulesCore
 // and breaks other suites.
 jest.mock('expo-crypto', () => {
-  const { webcrypto } = require('crypto');
+  const crypto = require('crypto');
+  const { webcrypto } = crypto;
   const { Buffer } = require('node:buffer');
+  const AES_GCM_TAG_BYTES = 16;
 
   class WatchTelemetryTestKey {
     constructor(bytes) {
@@ -933,39 +937,62 @@ jest.mock('expo-crypto', () => {
     }
   }
 
-  async function importKey(raw, usages) {
-    return webcrypto.subtle.importKey('raw', raw, 'AES-GCM', false, usages);
+  function aesGcmAlgorithm(key) {
+    const keyBytes = key?.bytesValue;
+    const bitLength = keyBytes ? keyBytes.byteLength * 8 : 0;
+    if (bitLength !== 128 && bitLength !== 192 && bitLength !== 256) {
+      throw new Error(`Unsupported AES-GCM key length: ${bitLength}`);
+    }
+    return `aes-${bitLength}-gcm`;
   }
 
   return {
     __esModule: true,
     CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
     digestStringAsync: async (_algorithm, data) =>
-      require('crypto').createHash('sha256').update(data).digest('hex'),
+      crypto.createHash('sha256').update(data).digest('hex'),
     randomUUID: () => webcrypto.randomUUID(),
     getRandomBytes: (count) => webcrypto.getRandomValues(new Uint8Array(count)),
     AESEncryptionKey: WatchTelemetryTestKey,
     AESSealedData: WatchTelemetryTestSealed,
+    // Use synchronous Node crypto inside the async wrapper rather than
+    // webcrypto.subtle so encryption resolves on the microtask queue instead
+    // of racing Jest fake-timer waitFor loops against the libuv threadpool.
     aesEncryptAsync: async (plaintext, key) => {
       const iv = webcrypto.getRandomValues(new Uint8Array(12));
-      const cryptoKey = await importKey(key.bytesValue, ['encrypt']);
-      const ciphertext = new Uint8Array(
-        await webcrypto.subtle.encrypt(
-          { name: 'AES-GCM', iv },
-          cryptoKey,
-          plaintext
-        )
+      const cipher = crypto.createCipheriv(
+        aesGcmAlgorithm(key),
+        key.bytesValue,
+        iv
       );
-      return new WatchTelemetryTestSealed(iv, ciphertext);
+      const encrypted = Buffer.concat([
+        cipher.update(Buffer.from(plaintext)),
+        cipher.final(),
+      ]);
+      const tag = cipher.getAuthTag();
+      return new WatchTelemetryTestSealed(
+        iv,
+        new Uint8Array(Buffer.concat([encrypted, tag]))
+      );
     },
     aesDecryptAsync: async (sealed, key) => {
-      const cryptoKey = await importKey(key.bytesValue, ['decrypt']);
+      const combined = Buffer.from(sealed.ciphertextBytes);
+      if (combined.length < AES_GCM_TAG_BYTES) {
+        throw new Error('Invalid AES-GCM ciphertext');
+      }
+      const ciphertext = combined.subarray(
+        0,
+        combined.length - AES_GCM_TAG_BYTES
+      );
+      const tag = combined.subarray(combined.length - AES_GCM_TAG_BYTES);
+      const decipher = crypto.createDecipheriv(
+        aesGcmAlgorithm(key),
+        key.bytesValue,
+        sealed.ivBytes
+      );
+      decipher.setAuthTag(tag);
       return new Uint8Array(
-        await webcrypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: sealed.ivBytes },
-          cryptoKey,
-          sealed.ciphertextBytes
-        )
+        Buffer.concat([decipher.update(ciphertext), decipher.final()])
       );
     },
   };

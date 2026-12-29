@@ -36,6 +36,9 @@ import type { SyncMockOptions } from './SyncRangeDialog';
 import { CnfBulkImportDialog } from './CnfBulkImportDialog';
 import { LivsmedelsverketBulkImportDialog } from './LivsmedelsverketBulkImportDialog';
 import { BlsBulkImportDialog } from './BlsBulkImportDialog';
+import { FineliBulkImportDialog } from './FineliBulkImportDialog';
+import { FineliCredit } from './FineliCredit';
+import { useFineliStatusQuery } from '@/hooks/Foods/useFineli';
 import { Trans } from 'react-i18next';
 
 import {
@@ -172,6 +175,10 @@ const PROVIDER_PORTALS: Record<string, { label: string; url: string }> = {
     label: 'Max Rubner-Institut BLS website',
     url: 'https://blsdb.de',
   },
+  fineli: {
+    label: 'Fineli website',
+    url: 'https://fineli.fi',
+  },
 };
 
 export const ProviderCard = ({
@@ -197,6 +204,14 @@ export const ProviderCard = ({
   const { data: blsStatus } = useBlsStatusQuery({
     enabled: isBls && isAdminMode,
   });
+  const [isFineliDialogOpen, setIsFineliDialogOpen] = useState(false);
+  const isFineli = provider.provider_type === 'fineli';
+  const { data: fineliStatus } = useFineliStatusQuery({
+    enabled: isFineli && isAdminMode,
+  });
+  // The mass-imported catalogs share their import button and progress.
+  const isCatalog = isBls || isFineli;
+  const catalogImport = (isBls ? blsStatus : fineliStatus)?.import;
   const { data: providerTypes } = useExternalProviderTypesQuery();
   const yazioDisplay = decodeYazioAppId(provider.app_id);
   const {
@@ -770,11 +785,13 @@ export const ProviderCard = ({
             </Button>
           )}
 
-          {isAdminMode && isBls && (
+          {isAdminMode && isCatalog && (
             <Button
-              variant={blsStatus?.import?.isRunning ? 'secondary' : 'outline'}
+              variant={catalogImport?.isRunning ? 'secondary' : 'outline'}
               size="sm"
-              onClick={() => setIsBlsDialogOpen(true)}
+              onClick={() =>
+                isBls ? setIsBlsDialogOpen(true) : setIsFineliDialogOpen(true)
+              }
               disabled={loading}
               title={t(
                 'settings.providerCard.bulkImportReSync',
@@ -782,17 +799,17 @@ export const ProviderCard = ({
               )}
               className="flex items-center gap-1.5"
             >
-              {blsStatus?.import?.isRunning ? (
+              {catalogImport?.isRunning ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin text-primary" />
                   <span>
                     {/* A streamed import learns its row count only at the
                         end, so progress stays 0 while it runs: no "0%". */}
-                    {blsStatus.import.total > 0
+                    {catalogImport.total > 0
                       ? t(
                           'settings.providerCard.importing',
                           'Importing ({{progress}}%)...',
-                          { progress: blsStatus.import.progress }
+                          { progress: catalogImport.progress }
                         )
                       : t('common.importing', 'Importing...')}
                   </span>
@@ -1131,47 +1148,57 @@ export const ProviderCard = ({
                 }}
               />
             </p>
+          </>
+        )}
 
-            {blsStatus?.import?.isRunning && (
+        {isFineli && (
+          <p className="text-xs text-muted-foreground mt-1.5 max-w-2xl leading-relaxed">
+            <FineliCredit version={fineliStatus?.catalog?.version} />
+          </p>
+        )}
+
+        {isCatalog && (
+          <>
+            {catalogImport?.isRunning && (
               <div className="mt-3 space-y-2 rounded-lg border bg-muted/40 p-3 max-w-2xl">
                 <div className="flex items-center justify-between text-xs font-medium">
                   <span className="flex items-center gap-1.5">
                     <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
-                    {blsStatus.import.total > 0
+                    {catalogImport.total > 0
                       ? t(
                           'settings.providerCard.importingCatalogFoods',
                           'Importing catalog: {{processed}} / {{total}} foods',
                           {
-                            processed: blsStatus.import.processed,
-                            total: blsStatus.import.total,
+                            processed: catalogImport.processed,
+                            total: catalogImport.total,
                           }
                         )
                       : t(
                           'settings.providerCard.importingCatalogFoodsUnknownTotal',
                           'Importing catalog: {{processed}} foods processed',
-                          { processed: blsStatus.import.processed }
+                          { processed: catalogImport.processed }
                         )}
                   </span>
-                  {blsStatus.import.total > 0 && (
+                  {catalogImport.total > 0 && (
                     <span className="font-mono text-xs font-semibold">
-                      {blsStatus.import.progress}%
+                      {catalogImport.progress}%
                     </span>
                   )}
                 </div>
-                {blsStatus.import.total > 0 && (
-                  <Progress value={blsStatus.import.progress} className="h-2" />
+                {catalogImport.total > 0 && (
+                  <Progress value={catalogImport.progress} className="h-2" />
                 )}
                 <div className="flex justify-between text-[11px] text-muted-foreground">
                   <span>
                     {t(
                       'settings.providerCard.imported',
                       '{{imported}} imported',
-                      { imported: blsStatus.import.imported }
+                      { imported: catalogImport.imported }
                     )}
                   </span>
                   <span>
                     {t('settings.providerCard.updated', '{{updated}} updated', {
-                      updated: blsStatus.import.updated,
+                      updated: catalogImport.updated,
                     })}
                   </span>
                 </div>
@@ -1524,6 +1551,13 @@ export const ProviderCard = ({
         <BlsBulkImportDialog
           open={isBlsDialogOpen}
           onOpenChange={setIsBlsDialogOpen}
+        />
+      )}
+
+      {isFineli && isAdminMode && (
+        <FineliBulkImportDialog
+          open={isFineliDialogOpen}
+          onOpenChange={setIsFineliDialogOpen}
         />
       )}
     </div>
