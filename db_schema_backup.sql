@@ -6809,6 +6809,37 @@ CREATE TABLE public.symptom_free_days (
 
 
 --
+-- Name: training_blocks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.training_blocks (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    "position" smallint NOT NULL,
+    kind character varying(10) NOT NULL,
+    program_id character varying(50),
+    race_distance character varying(10),
+    start_level character varying(12),
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    run_days smallint[] DEFAULT '{}'::smallint[] NOT NULL,
+    lifting_days smallint[] DEFAULT '{}'::smallint[] NOT NULL,
+    status character varying(10) DEFAULT 'waiting'::character varying NOT NULL,
+    started_program_id character varying(50),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chk_training_blocks_dates CHECK ((end_date >= start_date)),
+    CONSTRAINT chk_training_blocks_kind CHECK (((((kind)::text = 'program'::text) AND (program_id IS NOT NULL)) OR (((kind)::text = 'race'::text) AND (race_distance IS NOT NULL) AND (start_level IS NOT NULL)))),
+    CONSTRAINT training_blocks_kind_check CHECK (((kind)::text = ANY ((ARRAY['program'::character varying, 'race'::character varying])::text[]))),
+    CONSTRAINT training_blocks_lifting_days_check CHECK ((lifting_days <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint])),
+    CONSTRAINT training_blocks_race_distance_check CHECK (((race_distance IS NULL) OR ((race_distance)::text = ANY ((ARRAY['5k'::character varying, '10k'::character varying, 'half'::character varying, 'marathon'::character varying])::text[])))),
+    CONSTRAINT training_blocks_run_days_check CHECK ((run_days <@ ARRAY[(0)::smallint, (1)::smallint, (2)::smallint, (3)::smallint, (4)::smallint, (5)::smallint, (6)::smallint])),
+    CONSTRAINT training_blocks_start_level_check CHECK (((start_level IS NULL) OR ((start_level)::text = ANY ((ARRAY['new'::character varying, 'some'::character varying, 'regular'::character varying, 'experienced'::character varying])::text[])))),
+    CONSTRAINT training_blocks_status_check CHECK (((status)::text = ANY ((ARRAY['waiting'::character varying, 'started'::character varying, 'skipped'::character varying])::text[])))
+);
+
+
+--
 -- Name: two_factor; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10266,6 +10297,14 @@ ALTER TABLE ONLY public.symptom_free_days
 
 
 --
+-- Name: training_blocks training_blocks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_blocks
+    ADD CONSTRAINT training_blocks_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: two_factor two_factor_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10439,6 +10478,14 @@ ALTER TABLE ONLY public.run_goals
 
 ALTER TABLE ONLY public.run_programs
     ADD CONSTRAINT uq_run_programs_user UNIQUE (user_id);
+
+
+--
+-- Name: training_blocks uq_training_blocks_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_blocks
+    ADD CONSTRAINT uq_training_blocks_position UNIQUE (user_id, "position");
 
 
 --
@@ -15807,6 +15854,14 @@ ALTER TABLE ONLY public.symptom_free_days
 
 
 --
+-- Name: training_blocks training_blocks_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.training_blocks
+    ADD CONSTRAINT training_blocks_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
 -- Name: two_factor two_factor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18244,6 +18299,13 @@ CREATE POLICY owner_policy ON public.sparky_chat_history USING ((user_id = publi
 
 
 --
+-- Name: training_blocks owner_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY owner_policy ON public.training_blocks USING ((user_id = public.authenticated_user_id())) WITH CHECK ((user_id = public.authenticated_user_id()));
+
+
+--
 -- Name: user_coaches owner_policy; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -19326,6 +19388,12 @@ ALTER TABLE public.symptom_entry_treatments ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.symptom_free_days ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: training_blocks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.training_blocks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: external_data_providers update_policy; Type: POLICY; Schema: public; Owner: -
@@ -21379,6 +21447,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.symptom_entry_treatments TO sp
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.symptom_free_days TO sparky_app;
+
+
+--
+-- Name: TABLE training_blocks; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.training_blocks TO sparky_app;
 
 
 --

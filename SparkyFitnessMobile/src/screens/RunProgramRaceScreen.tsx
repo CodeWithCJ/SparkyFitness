@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -17,6 +17,13 @@ import {
   toggleTrainingDay,
 } from '@workspace/shared';
 import Button from '../components/ui/Button';
+import {
+  RaceChip,
+  raceDistanceLabel,
+  raceLevelLabel,
+  racePlanTitles,
+  WeekdayCircles,
+} from '../components/recording/RaceFormParts';
 import RecordingSwitchRow from '../components/recording/RecordingSwitchRow';
 import CalendarSheet, {
   type CalendarSheetRef,
@@ -34,34 +41,10 @@ import { formatLocalizedNumber } from '../localization';
 import type { RootStackScreenProps } from '../types/navigation';
 import { toLocalDateString } from '../utils/dateUtils';
 import { formatDayLabel } from '../utils/dayLabel';
-import { weekdayLabel } from '../utils/weekdayLabel';
 import { fitnessTestName, paceText } from '../utils/fitnessTest';
 import { usePreferences } from '../hooks/usePreferences';
 
 type Props = RootStackScreenProps<'RunProgramRace'>;
-
-const Chip: React.FC<{
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-  testID: string;
-}> = ({ label, selected, onPress, testID }) => (
-  <Pressable
-    onPress={onPress}
-    accessibilityRole="button"
-    accessibilityState={{ selected }}
-    className={`px-3 py-2 rounded-lg mr-2 mb-2 ${
-      selected ? 'bg-accent-primary' : 'bg-surface'
-    }`}
-    testID={testID}
-  >
-    <Text
-      className={selected ? 'text-white font-semibold' : 'text-text-primary'}
-    >
-      {label}
-    </Text>
-  </Pressable>
-);
 
 /**
  * Plans a race: pick the distance, how much you run now, the race day and the
@@ -113,43 +96,6 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
     left: { kind: 'back' },
   });
 
-  const distanceLabel = (id: RaceDistance): string => {
-    switch (id) {
-      case '5k':
-        return t('runPrograms.race.distance.5k', { defaultValue: '5K' });
-      case '10k':
-        return t('runPrograms.race.distance.10k', { defaultValue: '10K' });
-      case 'half':
-        return t('runPrograms.race.distance.half', {
-          defaultValue: 'Half marathon',
-        });
-      default:
-        return t('runPrograms.race.distance.marathon', {
-          defaultValue: 'Marathon',
-        });
-    }
-  };
-  const levelLabel = (id: RaceLevel): string => {
-    switch (id) {
-      case 'new':
-        return t('runPrograms.race.level.new', {
-          defaultValue: 'New to running',
-        });
-      case 'some':
-        return t('runPrograms.race.level.some', {
-          defaultValue: 'Run a little',
-        });
-      case 'regular':
-        return t('runPrograms.race.level.regular', {
-          defaultValue: 'Run regularly',
-        });
-      default:
-        return t('runPrograms.race.level.experienced', {
-          defaultValue: 'Experienced',
-        });
-    }
-  };
-
   const plan = useMemo(
     () =>
       buildRacePlan({
@@ -159,25 +105,8 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
         today,
         runDays,
         racePaceSecondsPerKm: racePace,
-        titles: {
-          easy: t('runPrograms.race.title.easy', { defaultValue: 'Easy run' }),
-          long: t('runPrograms.race.title.long', { defaultValue: 'Long run' }),
-          tempo: t('runPrograms.race.title.tempo', {
-            defaultValue: 'Tempo run',
-          }),
-          intervals: t('runPrograms.race.title.intervals', {
-            defaultValue: 'Intervals',
-          }),
-          shakeout: t('runPrograms.race.title.shakeout', {
-            defaultValue: 'Shake-out run',
-          }),
-          race: t('runPrograms.race.title.race', {
-            label: distanceLabel(distance),
-            defaultValue: 'Race day: {{label}}',
-          }),
-        },
+        titles: racePlanTitles(t, distance),
       }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [distance, planLevel, racePace, raceDay, today, runDays, t]
   );
 
@@ -203,10 +132,7 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
       const done = progress.current;
       if (!done.id) {
         const saved = await saveCustomProgram({
-          name: t('runPrograms.race.planName', {
-            label: distanceLabel(distance),
-            defaultValue: '{{label}} race plan',
-          }).slice(0, 60),
+          name: racePlanTitles(t, distance).plan,
           activity: 'run',
           workouts: plan.workouts,
         });
@@ -295,9 +221,9 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
         </Text>
         <View className="flex-row flex-wrap">
           {RACE_DISTANCES.map((id) => (
-            <Chip
+            <RaceChip
               key={id}
-              label={distanceLabel(id)}
+              label={raceDistanceLabel(t, id)}
               selected={distance === id}
               onPress={() => setDistance(id)}
               testID={`race-distance-${id}`}
@@ -328,7 +254,7 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
             testID="race-from-test"
           >
             {t('runPrograms.race.fromTest', {
-              level: levelLabel(planLevel),
+              level: raceLevelLabel(t, planLevel),
               pace: racePace ? paceText(t, racePace, unit) : '',
               defaultValue:
                 'Starting level: {{level}}. Race-day pace about {{pace}}.',
@@ -343,9 +269,9 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
             </Text>
             <View className="flex-row flex-wrap">
               {RACE_LEVELS.map((id) => (
-                <Chip
+                <RaceChip
                   key={id}
-                  label={levelLabel(id)}
+                  label={raceLevelLabel(t, id)}
                   selected={level === id}
                   onPress={() => setLevel(id)}
                   testID={`race-level-${id}`}
@@ -371,29 +297,11 @@ const RunProgramRaceScreen: React.FC<Props> = ({ navigation, route }) => {
             defaultValue: 'Days you can run',
           })}
         </Text>
-        <View className="flex-row">
-          {[1, 2, 3, 4, 5, 6, 0].map((day) => (
-            <Pressable
-              key={day}
-              onPress={() => toggleDay(day)}
-              accessibilityRole="button"
-              accessibilityLabel={weekdayLabel(day, 'long')}
-              accessibilityState={{ selected: runDays.includes(day) }}
-              className={`w-10 h-10 mr-1 rounded-full items-center justify-center ${
-                runDays.includes(day) ? 'bg-accent-primary' : 'bg-surface'
-              }`}
-              testID={`race-weekday-${day}`}
-            >
-              <Text
-                className={
-                  runDays.includes(day) ? 'text-white' : 'text-text-primary'
-                }
-              >
-                {weekdayLabel(day, 'narrow')}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <WeekdayCircles
+          days={runDays}
+          onToggle={toggleDay}
+          testID="race-weekday"
+        />
         <Text className="text-text-muted text-xs mt-2">
           {t('runPrograms.race.daysHint', {
             defaultValue:
