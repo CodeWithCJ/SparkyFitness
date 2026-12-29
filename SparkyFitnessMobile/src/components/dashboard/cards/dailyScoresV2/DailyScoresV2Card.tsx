@@ -5,10 +5,15 @@ import { useCSSVariable } from 'uniwind';
 import ProgressRing from '../../../ProgressRing';
 import { useDailyScores } from '../../../../hooks/useDailyScores';
 import { useDailyScoresRange } from '../../../../hooks/useDailyScoresRange';
+import { useMorningRecovery } from '../../../../hooks/useMorningRecovery';
 import { useAppLocale } from '../../../../localization';
 import {
   DAILY_SCORE_COLOR_VARS,
+  morningRecoveryScore,
+  morningRecoverySubLabel,
   recoverySubLabel,
+  recoveryTitle,
+  shouldShowWeeklyRecovery,
   sleepAssessment,
   strainSubLabel,
 } from '../../../../utils/dailyScoreCopy';
@@ -39,17 +44,40 @@ export default function DailyScoresV2Card({
   isConnected,
 }: DashboardCardProps<Settings>) {
   const { t } = useTranslation();
-  const { tall } = useCardLayout(size);
+  const { tall, wide } = useCardLayout(size);
   const { scores, isLoading, isError } = useDailyScores(date, isConnected);
   const days = Number(settings.days);
   const range = useDailyScoresRange(date, days, tall && isConnected);
-  const reasons = scores
-    ? {
-        recovery: recoverySubLabel(t, scores.recovery),
-        strain: strainSubLabel(t, scores.strain),
-        sleep: sleepAssessment(t, scores.sleep.score),
-      }
-    : undefined;
+  const showRecovery = wide || settings.primary === 'recovery';
+  const morning = useMorningRecovery(date, 7, showRecovery && isConnected);
+  const morningDay =
+    morning.isFuture || morning.isUnsupported
+      ? undefined
+      : morning.rows?.find((row) => row.date === date);
+  const weekly = shouldShowWeeklyRecovery(
+    scores?.recovery.score ?? null,
+    morningDay,
+    { ...morning, isError: morning.isError || !isConnected }
+  );
+  const recovery = weekly
+    ? (scores?.recovery.score ?? null)
+    : morningRecoveryScore(morningDay);
+  const values =
+    scores || recovery !== null
+      ? {
+          recovery: { score: recovery },
+          strain: { score: scores?.strain.score ?? null },
+          sleep: { score: scores?.sleep.score ?? null },
+        }
+      : undefined;
+  const reasons = {
+    recovery:
+      weekly && scores
+        ? recoverySubLabel(t, scores.recovery)
+        : morningRecoverySubLabel(t, morningDay, morning),
+    strain: scores ? strainSubLabel(t, scores.strain) : '',
+    sleep: scores ? sleepAssessment(t, scores.sleep.score) : '',
+  };
   return (
     <ScoresView
       {...{
@@ -58,11 +86,12 @@ export default function DailyScoresV2Card({
         size,
         onPress,
         isConnected,
-        scores,
         range,
         reasons,
       }}
-      loading={isLoading}
+      scores={values}
+      recoveryLabel={recoveryTitle(t, weekly)}
+      loading={isLoading || (showRecovery && morning.isLoading)}
       error={isError}
     />
   );
@@ -108,6 +137,7 @@ function ScoresView({
   loading,
   error,
   reasons,
+  recoveryLabel,
 }: DashboardSampleProps<Settings> &
   ViewStatus & {
     scores?: ScoreValues;
@@ -117,6 +147,7 @@ function ScoresView({
       isError?: boolean;
     };
     reasons?: Record<Settings['primary'], string>;
+    recoveryLabel?: string;
   }) {
   const { t } = useTranslation();
   const locale = useAppLocale();
@@ -136,6 +167,10 @@ function ScoresView({
     { length: days },
     (_, index) => byDay.get(addDays(start, index))?.[primary].score ?? null
   );
+  const trendLabel =
+    primary === 'recovery'
+      ? recoveryTitle(t, true)
+      : additionLabels[primary](t);
   const all = ['recovery', 'strain', 'sleep'] as const;
   const visible = wide ? all : [primary];
   return (
@@ -188,7 +223,11 @@ function ScoresView({
                       </Headline>
                     </View>
                   </View>
-                  <Caption>{additionLabels[key](t)}</Caption>
+                  <Caption>
+                    {key === 'recovery' && recoveryLabel
+                      ? recoveryLabel
+                      : additionLabels[key](t)}
+                  </Caption>
                   {value == null && <Caption>{reasons?.[key]}</Caption>}
                 </View>
               );
@@ -198,13 +237,13 @@ function ScoresView({
             <Panel>
               <Caption>
                 {t('dashboardAdditions.scoreTrend', {
-                  score: additionLabels[primary](t),
+                  score: trendLabel,
                   defaultValue: '{{score}} trend',
                 })}
               </Caption>
               {trend.some((point) => point != null) ? (
                 <Trend
-                  label={additionLabels[primary](t)}
+                  label={trendLabel}
                   height={58}
                   series={[{ color: colors[primary], values: trend }]}
                 />
