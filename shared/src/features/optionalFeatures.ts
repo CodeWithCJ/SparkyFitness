@@ -273,6 +273,21 @@ export function isFeatureExplicitlyOff(
   return sources.choices?.[platform]?.[key] === false;
 }
 
+/**
+ * Turned on by the person, not merely on by default. For an empty state that
+ * helps set a feature up without showing it to people who never asked.
+ */
+export function isFeatureExplicitlyOn(
+  key: FeatureKey,
+  platform: FeaturePlatform,
+  sources: FeatureSources
+): boolean {
+  if (featureDefinition(key).storage === 'cycleSettings') {
+    return sources.cycleEnabled === true;
+  }
+  return sources.choices?.[platform]?.[key] === true;
+}
+
 /** Whether something of this feature shows: always when it has none. */
 export function isShownByFeature(
   feature: FeatureKey | undefined,

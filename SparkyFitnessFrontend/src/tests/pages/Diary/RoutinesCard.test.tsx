@@ -127,8 +127,11 @@ describe('RoutinesCard', () => {
     mockRoutinesData = { date: '2026-12-20', routines: [] };
     renderCard();
     const link = screen.getByRole('link', {
-      name: 'Settings → Custom categories',
+      name: 'Add a routine',
     });
-    expect(link).toHaveAttribute('href', '/settings?section=custom-categories');
+    expect(link).toHaveAttribute(
+      'href',
+      '/settings?section=custom-categories&add=routine'
+    );
   });
 });

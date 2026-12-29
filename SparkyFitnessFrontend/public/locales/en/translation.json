@@ -4231,7 +4231,9 @@
         "description": "Log brushing, flossing and the rest, with a daily goal and a streak."
       },
       "routines": {
-        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app."
+        "description": "Scheduled personal-care routines to tick off each day, with streaks and reminders in the mobile app.",
+        "setupAction": "Add a routine",
+        "setupNote": "Routines are Yes / No custom categories. Add and edit them in Settings → Custom categories."
       },
       "symptoms": {
         "description": "Log symptoms and episodes with their severity, triggers and what helped, and see patterns in Reports."
@@ -5165,7 +5167,8 @@
     "unit": "Unit",
     "value": "Value",
     "apply": "Apply",
-    "done": "Done"
+    "done": "Done",
+    "clear": "Clear"
   },
   "diary": {
     "customReport": {
@@ -5806,6 +5809,7 @@
     "editingTemporarilyUnavailable": "Editing food details is temporarily unavailable due to schema changes."
   },
   "checkIn": {
+    "chooseYesNoForNote": "Choose Yes or No to save the note.",
     "newCheckin": "New check-in",
     "editCheckin": "Edit check-in",
     "addCheckin": "Add check-in",
@@ -8099,7 +8103,6 @@
   },
   "routines": {
     "title": "Routines",
-    "empty2": "No routines yet. Mark a yes/no category as a routine in <site>Settings → Custom categories</site>.",
     "noneDue": "No routines are due on this day.",
     "ungrouped": "Other routines",
     "notDueToday": "Not due today ({{count}})",
@@ -8109,7 +8112,10 @@
     "hideNotes": "Hide notes",
     "errors": {
       "save": "Could not save the routine."
-    }
+    },
+    "none": "No routines yet. Routines are Yes / No custom categories.",
+    "add": "Add a routine",
+    "editLink": "Edit in Custom categories"
   },
   "customFoodForm": {
     "portions": "Named portions",
