@@ -43,17 +43,37 @@ export type WritebackOutcome = 'complete' | 'failed' | 'stop';
 // recreating a record the user may have removed from Health Connect.
 export const DEFERRED_BODY_PREFIX = 'deferred:';
 
-// A switch can change while the check-in request or the native
-// duplicate check is outstanding. Recheck before starting the replacement.
-// A failed preference read must propagate so the sync can report failure.
-export async function bodyExportStillEnabled(
+// Recheck consent after the fetch and duplicate check. Only an untracked
+// first reading needs a new retry marker if that read fails. Tomorrow it
+// may be outside the rolling window. A real opt-out must leave tracking alone.
+export async function beginBodyExport(
   account: WritebackAccount,
-  load: PreferenceFunctions['loadHealthPreference'],
-  preferenceKey: string
+  {
+    loadHealthPreference,
+    saveHealthPreference,
+  }: Pick<PreferenceFunctions, 'loadHealthPreference' | 'saveHealthPreference'>,
+  preferenceKey: string | undefined,
+  signatureKey: string,
+  firstReading: boolean
 ): Promise<boolean> {
-  const enabled = await load<boolean>(account.key(preferenceKey), 'permission');
+  if (preferenceKey) {
+    let enabled: boolean | null;
+    try {
+      enabled = await loadHealthPreference<boolean>(
+        account.key(preferenceKey),
+        'permission'
+      );
+    } catch (error) {
+      if (firstReading && account.current())
+        await saveHealthPreference(signatureKey, '');
+      throw error;
+    }
+    if (enabled !== true) return false;
+  }
+  // Invalidate the previous signature before touching any native records.
   account.check();
-  return enabled === true;
+  await saveHealthPreference(signatureKey, '');
+  return true;
 }
 
 function needsRetry(raw: string | null): boolean {
@@ -193,7 +213,7 @@ async function planBodyRetries(
   if (arrivals.size) {
     // Opt-out may have happened during the range request. Turning 'none'
     // into pending would survive the empty-slot reset on a later opt-in.
-    const { active, failed } = await loadActiveWritebackMetrics(
+    const { active, failed, unreadable } = await loadActiveWritebackMetrics(
       account,
       load,
       new Set(arrivals.values())
@@ -201,6 +221,12 @@ async function planBodyRetries(
     if (failed) outcome = 'failed';
     const reservations: [string, string][] = [];
     for (const [key, metric] of arrivals) {
+      // An unavailable switch can recover after this date leaves discovery.
+      // Reserve the retry only. A later run must still confirm consent.
+      if (unreadable.has(metric)) {
+        reservations.push([key, JSON.stringify('')]);
+        continue;
+      }
       if (!active.some((m) => m.id === metric)) continue;
       const day = key.slice(-10);
       // A long gap between syncs can bring day seven into the ordinary

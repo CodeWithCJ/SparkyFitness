@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchMeasurementsRange } from '../../../src/services/api/measurementsApi';
 import {
   prepareBodyRetries,
+  beginBodyExport,
   loadBodyRows,
 } from '../../../src/services/shared/bodyWritebackRecovery';
 
@@ -301,3 +302,76 @@ it.each([
     expect(await AsyncStorage.getItem(legacy)).toBe(JSON.stringify(['legacy']));
   }
 );
+
+it.each([
+  { current: true, firstReading: false },
+  { current: false, firstReading: true },
+])(
+  'preserves tracking on a failed consent read (current=$current, first=$firstReading)',
+  async ({ current, firstReading }) => {
+    const saveHealthPreference = jest.fn();
+    const loadHealthPreference = jest
+      .fn()
+      .mockRejectedValue(new Error('storage unavailable'));
+    await expect(
+      beginBodyExport(
+        { ...account, current: () => current },
+        { loadHealthPreference, saveHealthPreference },
+        'enabled',
+        'sig',
+        firstReading
+      )
+    ).rejects.toThrow('storage unavailable');
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  }
+);
+
+it('reserves an unreadable day-seven arrival for tomorrow but leaves an opted-out metric alone', async () => {
+  await AsyncStorage.clear();
+  const day = '2026-12-20';
+  const prefix = '@HealthConnect:wb:owner:writebackBody';
+  const weight = prefix + 'WeightSig:' + day;
+  const height = prefix + 'HeightSig:' + day;
+  await AsyncStorage.multiSet([
+    [weight, JSON.stringify('none')],
+    [height, JSON.stringify('none')],
+  ]);
+  const retry = jest.fn().mockResolvedValue('complete');
+  const load = jest.fn(async (key: string) => {
+    if (key.endsWith('writebackWeightEnabled')) throw new Error('unavailable');
+    return false;
+  });
+  const run = await prepareBodyRetries(
+    account,
+    '@HealthConnect',
+    ['2026-12-26', '2026-12-27'],
+    ['weight', 'height'],
+    retry,
+    load,
+    new Map([
+      [
+        day,
+        {
+          id: '1',
+          user_id: '1',
+          entry_date: day,
+          updated_at: '2026-12-27T14:00:00Z',
+          weight: 82,
+          height: 180,
+        },
+      ],
+    ])
+  );
+  expect(await run()).toBe('failed');
+  expect(retry).not.toHaveBeenCalled();
+  expect(await AsyncStorage.getItem(height)).toBe(JSON.stringify('none'));
+  await retryBodyWrites(
+    account,
+    '@HealthConnect',
+    ['2026-12-27', '2026-12-28'],
+    ['weight', 'height'],
+    retry
+  );
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledWith(day, { metrics: new Set(['weight']) });
+});

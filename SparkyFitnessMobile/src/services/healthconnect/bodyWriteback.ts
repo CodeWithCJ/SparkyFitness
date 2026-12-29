@@ -1,6 +1,6 @@
 import {
   DEFERRED_BODY_PREFIX,
-  bodyExportStillEnabled,
+  beginBodyExport,
 } from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
@@ -251,7 +251,7 @@ export const writeBodyMetricForDate = async (
     // Only an edit to a completed export needs a deferred marker. A first
     // attempt has no previous export, and an interrupted write must stay
     // interrupted even if its duplicate check fails again.
-    if (canReadOthers && stored && !deferred)
+    if (canReadOthers && stored && stored !== 'none' && !deferred)
       await saveHealthPreference(key, DEFERRED_BODY_PREFIX + stored);
     // The bridge exposes no first-grant timestamp. Only the last 30 days
     // are guaranteed readable without history access after a re-grant.
@@ -276,19 +276,15 @@ export const writeBodyMetricForDate = async (
   }
 
   if (
-    preferenceKey &&
-    !(await bodyExportStillEnabled(
+    !(await beginBodyExport(
       account,
-      loadHealthPreference,
-      preferenceKey
+      { loadHealthPreference, saveHealthPreference },
+      preferenceKey,
+      key,
+      value !== null && stored === null
     ))
   )
     return;
-
-  // The stored signature describes the last complete write. Drop it before the
-  // old record is touched, so a failure part way never leaves it matching a
-  // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(key, '');
 
   const previous =
     (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
