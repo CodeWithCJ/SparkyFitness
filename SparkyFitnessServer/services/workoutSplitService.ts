@@ -181,7 +181,8 @@ function runnerPlanRanges(
 /** The plan name a phase gets, kept within what a plan file allows. */
 function phasePlanName(planName: string, phaseName: string, part = 1): string {
   const suffix = `: ${phaseName}${part > 1 ? ` ${part}` : ''}`;
-  return `${planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+  const base = planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd();
+  return `${base}${suffix}`;
 }
 
 /** Takes back the phases already made when a later one fails. */
@@ -231,7 +232,9 @@ async function importRunnerStrength(
   const presetIds: Record<string, number> = {};
   let addedExerciseCount = 0;
   try {
-    for (const { kind, start, end, part } of runnerPlanRanges(schedule.phases)) {
+    for (const { kind, start, end, part } of runnerPlanRanges(
+      schedule.phases
+    )) {
       const phase: RunnerPhaseKind = kind;
       const program = splitAsProgram(
         {
