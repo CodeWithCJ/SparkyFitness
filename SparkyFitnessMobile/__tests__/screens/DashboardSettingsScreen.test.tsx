@@ -99,11 +99,13 @@ describe('Dashboard Settings', () => {
 
   it('confirms reset and restores the current defaults', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    useAppPreferencesStore.getState().updateDashboardLayout((current) => ({
-      ...current,
-      isCustomized: true,
-      pages: [{ ...current.pages[0], name: 'Training' }],
-    }));
+    await useAppPreferencesStore
+      .getState()
+      .updateDashboardLayout((current) => ({
+        ...current,
+        isCustomized: true,
+        pages: [{ ...current.pages[0], name: 'Training' }],
+      }));
     renderScreen();
     fireEvent.press(screen.getByText('Reset Dashboard layout'));
     expect(lookup().pages[0].name).toBe('Training');

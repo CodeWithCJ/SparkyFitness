@@ -31,10 +31,7 @@ import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { toggleNutrientVisibility } from '../utils/nutrientUtils';
 import { defaultDashboardLayout } from '../utils/dashboardLayout';
-import {
-  cleanDashboardImages,
-  readDashboardImage,
-} from '../services/dashboardImages';
+import { readDashboardImage } from '../services/dashboardImages';
 import {
   pickDashboardLayout,
   shareDashboardLayout,
@@ -120,10 +117,6 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
       setPending(false);
     }
   };
-  const cleanIcons = () =>
-    cleanDashboardImages(
-      useAppPreferencesStore.getState().dashboardLayout.pages
-    );
   const saveError = () =>
     Alert.alert(
       t('dashboardPages.saveError', {
@@ -288,7 +281,6 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           applyDashboardImport(current, parsed, mode, ids)
         )
       );
-      cleanIcons();
     }, 'import');
   const reset = () =>
     Alert.alert(
@@ -307,9 +299,7 @@ const DashboardSettingsScreen: React.FC<DashboardSettingsScreenProps> = ({
           }),
           style: 'destructive',
           onPress: () => {
-            void updateLayout(defaultDashboardLayout)
-              .then(cleanIcons)
-              .catch(saveError);
+            void updateLayout(defaultDashboardLayout).catch(saveError);
           },
         },
       ]

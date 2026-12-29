@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as dashboardImages from '../../src/services/dashboardImages';
 import { HEALTH_TREND_KEYS } from '../../src/constants/healthTrends';
 import { REPORT_KEYS } from '../../src/constants/reports';
 import { WATCH_PAGE_KEYS } from '../../src/constants/watchPages';
@@ -17,7 +18,7 @@ import {
 describe('appPreferencesStore', () => {
   beforeEach(async () => {
     await AsyncStorage.clear();
-    __resetAppPreferencesStoreForTests();
+    await __resetAppPreferencesStoreForTests();
   });
 
   describe('defaults', () => {
@@ -454,7 +455,7 @@ describe('appPreferencesStore', () => {
     it('persists page assignments and leaves unrelated preferences intact', async () => {
       const store = useAppPreferencesStore.getState();
       store.setSoundsEnabled(false);
-      store.updateDashboardLayout((layout) => ({
+      await store.updateDashboardLayout((layout) => ({
         ...layout,
         isCustomized: true,
         pages: layout.pages.map((page) => ({
@@ -485,6 +486,41 @@ describe('appPreferencesStore', () => {
         }))
       ).rejects.toThrow('cannot write');
       expect(useAppPreferencesStore.getState().dashboardLayout).toBe(before);
+    });
+
+    it('keeps an icon through a failed write and cleans it after a successful retry', async () => {
+      const store = useAppPreferencesStore.getState();
+      await store.updateDashboardLayout((layout) => ({
+        ...layout,
+        pages: [
+          {
+            ...layout.pages[0],
+            icon: { type: 'image', id: 'existing-icon' },
+          },
+        ],
+      }));
+      await store.updateDashboardLayout((layout) => layout);
+      const removeImage = jest.spyOn(dashboardImages, 'deleteDashboardImage');
+      let rejectWrite!: (error: Error) => void;
+      const stalled = new Promise<void>((_resolve, reject) => {
+        rejectWrite = reject;
+      });
+      const write = jest.mocked(AsyncStorage.setItem);
+      write.mockImplementationOnce(() => stalled);
+      const reset = store.updateDashboardLayout(defaultDashboardLayout);
+      const retry = store.updateDashboardLayout(defaultDashboardLayout);
+      const failed = expect(reset).rejects.toThrow('cannot write');
+
+      expect(
+        useAppPreferencesStore.getState().dashboardLayout.pages[0].icon
+      ).toEqual({ type: 'image', id: 'existing-icon' });
+      expect(removeImage).not.toHaveBeenCalled();
+      rejectWrite(new Error('cannot write'));
+      await failed;
+      await retry;
+      expect(removeImage).toHaveBeenCalledTimes(1);
+      expect(removeImage).toHaveBeenCalledWith('existing-icon');
+      removeImage.mockRestore();
     });
 
     it('upgrades the legacy order and switches without applying the watch migration again', async () => {

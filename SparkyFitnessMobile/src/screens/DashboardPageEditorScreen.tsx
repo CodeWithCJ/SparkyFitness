@@ -32,10 +32,7 @@ import { useDashboardCards } from '../hooks/useDashboardCards';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useServerConnection } from '../hooks/useServerConnection';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import {
-  cleanDashboardImages,
-  deleteDashboardImage,
-} from '../services/dashboardImages';
+import { deleteDashboardImage } from '../services/dashboardImages';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -201,9 +198,6 @@ export default function DashboardPageEditorScreen({
         }
         return { ...layout, pages, isCustomized: true };
       });
-      cleanDashboardImages(
-        useAppPreferencesStore.getState().dashboardLayout.pages
-      );
       setLeaving(true);
     } catch {
       Alert.alert(

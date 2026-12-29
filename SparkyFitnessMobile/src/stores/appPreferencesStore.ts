@@ -25,6 +25,7 @@ import {
 import { create } from 'zustand';
 import type { SupportedLanguage } from '../localization/localeRegistry';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { deleteDashboardImage } from '../services/dashboardImages';
 import {
   ADD_MENU_ITEM_KEYS,
   ADD_MENU_ITEM_ROW_STYLES,
@@ -674,12 +675,31 @@ function withMembership<K>(list: readonly K[], key: K, include: boolean): K[] {
   return Array.from(members);
 }
 
+type PersistedPreferences = Partial<AppPreferencesData>;
+const preferencesStorage = createJSONStorage<PersistedPreferences>(
+  () => legacyAwareStorage
+);
+let pendingPreferencesWrite: Promise<void> | undefined;
+
+function writePreferencesInOrder(write: () => Promise<void>): Promise<void> {
+  const operation = pendingPreferencesWrite
+    ? pendingPreferencesWrite.then(write)
+    : write();
+  const settled = operation.catch(() => {});
+  pendingPreferencesWrite = settled;
+  void settled.then(() => {
+    if (pendingPreferencesWrite === settled)
+      pendingPreferencesWrite = undefined;
+  });
+  return operation;
+}
+
 /** Set when the persist layer reports a storage error while hydrating. */
 let hydrationFailed = false;
 const hydrationFailureListeners = new Set<() => void>();
 
 export const useAppPreferencesStore = create<AppPreferencesState>()(
-  persist(
+  persist<AppPreferencesState, [], [], PersistedPreferences>(
     (set, get) => ({
       ...PREFERENCE_DEFAULTS,
 
@@ -695,25 +715,33 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ fastingLiveTimerEnabled: value }),
       setOnDeviceLabelScanEnabled: (value) =>
         set({ onDeviceLabelScanEnabled: value }),
-      updateDashboardLayout: async (update) => {
-        const previous = get().dashboardLayout;
-        const next = update(previous);
-        if (next === previous) return;
-        try {
-          await set({ dashboardLayout: next });
-        } catch (error) {
-          if (get().dashboardLayout === next) {
-            // A failed persistence write must not leave the UI referring to
-            // imported images that are about to be cleaned up.
-            try {
-              await set({ dashboardLayout: previous });
-            } catch {
-              // The persisted layout is still the previous snapshot.
-            }
+      updateDashboardLayout: (update) =>
+        writePreferencesInOrder(async () => {
+          const preferences = get();
+          const previous = preferences.dashboardLayout;
+          const next = update(previous);
+          if (next === previous) return;
+
+          const { name, version, partialize } =
+            useAppPreferencesStore.persist.getOptions();
+          if (!preferencesStorage || !name || !partialize)
+            throw new Error('Dashboard preference storage is unavailable');
+          await preferencesStorage.setItem(name, {
+            version,
+            state: partialize({ ...preferences, dashboardLayout: next }),
+          });
+          set({ dashboardLayout: next });
+
+          const retainedIcons = new Set(
+            next.pages.flatMap(({ icon }) =>
+              icon.type === 'image' ? [icon.id] : []
+            )
+          );
+          for (const { icon } of previous.pages) {
+            if (icon.type === 'image' && !retainedIcons.has(icon.id))
+              deleteDashboardImage(icon.id);
           }
-          throw error;
-        }
-      },
+        }),
       setChatTimestampsVisible: (value) =>
         set({ chatTimestampsVisible: value }),
       setMedicationRemindersEnabled: (value) =>
@@ -1055,7 +1083,22 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
     {
       name: STORE_KEY,
       version: STORE_VERSION,
-      storage: createJSONStorage(() => legacyAwareStorage),
+      storage: preferencesStorage && {
+        ...preferencesStorage,
+        setItem: (name, value) =>
+          writePreferencesInOrder(async () => {
+            // A layout update ahead of this write may have committed since
+            // Zustand took this snapshot of the other preferences.
+            await preferencesStorage.setItem(name, {
+              ...value,
+              state: {
+                ...value.state,
+                dashboardLayout:
+                  useAppPreferencesStore.getState().dashboardLayout,
+              },
+            });
+          }),
+      },
       onRehydrateStorage: () => (_state, error) => {
         if (error) {
           hydrationFailed = true;
@@ -1274,7 +1317,7 @@ export function getTreadmillCorrection(): TreadmillCorrection {
  * Test-only helper — resets store state to defaults and clears the persisted
  * AsyncStorage entry. Mirrors the pattern used by activeWorkoutStore.
  */
-export function __resetAppPreferencesStoreForTests(): void {
+export function __resetAppPreferencesStoreForTests(): Promise<void> {
   useAppPreferencesStore.setState({ ...PREFERENCE_DEFAULTS });
-  void AsyncStorage.removeItem(STORE_KEY);
+  return writePreferencesInOrder(() => AsyncStorage.removeItem(STORE_KEY));
 }

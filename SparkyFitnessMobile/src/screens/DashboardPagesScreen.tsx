@@ -15,7 +15,6 @@ import { DashboardIcon } from '../components/dashboard/DashboardPageBar';
 import Icon from '../components/Icon';
 import Button from '../components/ui/Button';
 import { useScreenHeader } from '../hooks/useScreenHeader';
-import { cleanDashboardImages } from '../services/dashboardImages';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackScreenProps } from '../types/navigation';
 import { moveItem } from '../utils/reorderUtils';
@@ -146,13 +145,7 @@ export default function DashboardPagesScreen({
                         ? null
                         : current.lastUsedPageId,
                   }
-            )
-              .then(() =>
-                cleanDashboardImages(
-                  useAppPreferencesStore.getState().dashboardLayout.pages
-                )
-              )
-              .catch(saveError);
+            ).catch(saveError);
           },
         },
       ]

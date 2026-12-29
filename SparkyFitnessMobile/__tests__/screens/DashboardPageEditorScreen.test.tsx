@@ -174,8 +174,8 @@ describe('Dashboard page editing', () => {
     expect(prefs().dashboardLayout).toBe(before);
   });
 
-  it('keeps a self-hiding card in the grid and restores its preview when it renders', () => {
-    prefs().updateDashboardLayout((layout) => ({
+  it('keeps a self-hiding card in the grid and restores its preview when it renders', async () => {
+    await prefs().updateDashboardLayout((layout) => ({
       ...layout,
       pages: [{ ...layout.pages[0], cards: [newDashboardCard('hydration')] }],
     }));
@@ -199,7 +199,7 @@ describe('Dashboard page editing', () => {
   });
 
   it('moves cards through editor accessibility actions and keeps placement out of settings', async () => {
-    prefs().updateDashboardLayout((layout) => ({
+    await prefs().updateDashboardLayout((layout) => ({
       ...layout,
       pages: [
         {
@@ -258,7 +258,7 @@ describe('Dashboard page editing', () => {
   });
 
   it('shows edge handles only on the selected resizable card', async () => {
-    prefs().updateDashboardLayout((layout) => ({
+    await prefs().updateDashboardLayout((layout) => ({
       ...layout,
       pages: [
         {
@@ -282,9 +282,9 @@ describe('Dashboard page editing', () => {
     }
   });
 
-  it('confirms deletion and keeps at least one page', () => {
+  it('confirms deletion and keeps at least one page', async () => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    prefs().updateDashboardLayout((layout) => ({
+    await prefs().updateDashboardLayout((layout) => ({
       ...layout,
       lastUsedPageId: 'training',
       pages: [
@@ -300,11 +300,11 @@ describe('Dashboard page editing', () => {
     wrap(<DashboardPagesScreen {...({ navigation, route: {} } as never)} />);
     fireEvent.press(screen.getByRole('button', { name: 'Delete Training' }));
     expect(prefs().dashboardLayout.pages).toHaveLength(2);
-    act(() =>
+    await act(async () => {
       alert.mock.lastCall?.[2]
         ?.find((button) => button.style === 'destructive')
-        ?.onPress?.()
-    );
+        ?.onPress?.();
+    });
     expect(prefs().dashboardLayout.pages).toHaveLength(1);
     expect(prefs().dashboardLayout.lastUsedPageId).toBeNull();
     expect(screen.getByRole('button', { name: 'Delete Home' })).toBeDisabled();

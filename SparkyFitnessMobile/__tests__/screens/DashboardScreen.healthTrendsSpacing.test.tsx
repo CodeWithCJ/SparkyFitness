@@ -345,8 +345,18 @@ const renderDashboard = (
   );
 };
 
+function seedLayout(
+  update: Parameters<
+    ReturnType<typeof useAppPreferencesStore.getState>['updateDashboardLayout']
+  >[0]
+) {
+  useAppPreferencesStore.setState(({ dashboardLayout }) => ({
+    dashboardLayout: update(dashboardLayout),
+  }));
+}
+
 function setCards(...keys: DashboardInstanceKey[]) {
-  useAppPreferencesStore.getState().updateDashboardLayout((layout) => ({
+  seedLayout((layout) => ({
     ...layout,
     isCustomized: true,
     pages: [
@@ -579,8 +589,7 @@ describe('DashboardScreen cards', () => {
   });
 
   it('switches page data without changing the date and leaves inactive queries disabled', () => {
-    const store = useAppPreferencesStore.getState();
-    store.updateDashboardLayout((layout) => ({
+    seedLayout((layout) => ({
       ...layout,
       isCustomized: true,
       pages: [
@@ -619,7 +628,7 @@ describe('DashboardScreen cards', () => {
   });
 
   it('restores a selected page on launch when Last used page is selected', () => {
-    useAppPreferencesStore.getState().updateDashboardLayout((layout) => ({
+    seedLayout((layout) => ({
       ...layout,
       openingMode: 'lastUsed',
       lastUsedPageId: 'sleep',
