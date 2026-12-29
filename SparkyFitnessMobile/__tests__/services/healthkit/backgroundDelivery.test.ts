@@ -18,6 +18,7 @@ jest.mock('../../../src/services/storage', () => ({
 import {
   enableBackgroundDelivery as hkEnableBackgroundDelivery,
   disableBackgroundDelivery as hkDisableBackgroundDelivery,
+  disableAllBackgroundDelivery,
   subscribeToChanges as hkSubscribeToChanges,
   UpdateFrequency,
 } from '@kingstinct/react-native-healthkit';
@@ -416,6 +417,77 @@ it.each(['observer', 'rejected delivery', 'false delivery', 'toggle'] as const)(
     } finally {
       stopObservers();
       await flush();
+    }
+  }
+);
+
+it.each(['switch', 'bulk'] as const)(
+  'retries failed native cleanup after %s until only the current selections remain',
+  async (reason) => {
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const profile = jest.mocked(apiFetch);
+    const clear = jest.mocked(disableAllBackgroundDelivery);
+    const native = new Set<string>();
+    const steps = 'HKQuantityTypeIdentifierStepCount';
+    const weight = 'HKQuantityTypeIdentifierBodyMass';
+    const verify = async (id: string) => {
+      profile.mockResolvedValueOnce({ id });
+      return (await writebackAccount())!;
+    };
+    const first = await verify('A');
+    const id = reason === 'switch' ? 'B' : 'A';
+    const next = await verify(id);
+    const enabled = new Set([first.importKey('syncStepsEnabled')]);
+    mockLoadHealthPreference.mockImplementation(async (key: string) =>
+      enabled.has(key)
+    );
+    mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
+    mockEnableBgDelivery.mockImplementation(async (type: string) => {
+      native.add(type);
+      return true;
+    });
+    clear.mockImplementation(async () => {
+      native.clear();
+      return true;
+    });
+    try {
+      startObservers(jest.fn(), first);
+      await flush();
+      expect([...native]).toEqual([steps]);
+      enabled.clear();
+      enabled.add(next.importKey('syncWeightEnabled'));
+      // A native failure can leave the previous types enabled even though
+      // their JS observers are gone. A successful enable must not hide it.
+      clear
+        .mockClear()
+        .mockResolvedValueOnce(false)
+        .mockRejectedValueOnce(new Error('busy'));
+      if (reason === 'switch') {
+        profile.mockResolvedValueOnce({ id });
+        mockGeneration++;
+        notifyAccountChanged();
+      } else {
+        refreshSubscriptions(first);
+      }
+      await flush();
+      expect(clear).toHaveBeenCalledTimes(1);
+      expect([...native]).toEqual([steps, weight]);
+      await verify(id);
+      await flush();
+      expect(clear).toHaveBeenCalledTimes(2);
+      expect([...native]).toEqual([steps, weight]);
+      await verify(id);
+      await flush();
+      expect(clear).toHaveBeenCalledTimes(3);
+      expect([...native]).toEqual([weight]);
+      await verify(id);
+      await flush();
+      expect(clear).toHaveBeenCalledTimes(3);
+    } finally {
+      stopObservers();
+      await flush();
+      clear.mockReset().mockResolvedValue(true);
+      mockEnableBgDelivery.mockReset().mockResolvedValue(true);
     }
   }
 );

@@ -361,6 +361,22 @@ export function subscribeToEnabledMetricChanges(
   };
 }
 
+// Keep setting up the current profile even if HealthKit failed to remove
+// old delivery types. The next verification will retry the full reset.
+async function clearBackgroundDelivery(generation: number): Promise<void> {
+  try {
+    if ((await disableAllBackgroundDelivery()) === false) {
+      throw new Error('HealthKit returned false');
+    }
+  } catch (error) {
+    if (generation === deliveryGeneration) retryRegistration = true;
+    addLog(
+      `[BackgroundDelivery] Failed to disable all background delivery: ${getErrorMessage(error)}`,
+      'ERROR'
+    );
+  }
+}
+
 /**
  * Use the screen's verified profile even when the network has gone away.
  * Serialize native updates with account resets. A bulk save can partially
@@ -382,7 +398,7 @@ export function refreshSubscriptions(
           : disableBackgroundDeliveryForMetric;
         await update(change.recordType, owner);
       } else {
-        await disableAllBackgroundDelivery();
+        await clearBackgroundDelivery(generation);
         await setupBackgroundDeliveryForEnabledMetrics(generation, owner);
       }
     })
@@ -399,22 +415,19 @@ let stopWatching: (() => void) | undefined;
 let deliveryUpdates = Promise.resolve();
 
 function resetObservers() {
-  ++deliveryGeneration;
+  const generation = ++deliveryGeneration;
+  // Start a new attempt here. Cleanup may fail before the profile lookup
+  // finishes, so registering that profile must not clear its pending retry.
+  retryRegistration = false;
   ++rebuildGeneration;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
   cleanupAllSubscriptions();
   // Finish any old enable call before disabling it, and finish disabling
   // before enabling delivery for the next profile.
-  deliveryUpdates = deliveryUpdates
-    .then(() => disableAllBackgroundDelivery())
-    .then(() => undefined)
-    .catch((error) => {
-      addLog(
-        `[BackgroundDelivery] Failed to disable all background delivery: ${getErrorMessage(error)}`,
-        'ERROR'
-      );
-    });
+  deliveryUpdates = deliveryUpdates.then(() =>
+    clearBackgroundDelivery(generation)
+  );
 }
 
 export function startObservers(
@@ -434,7 +447,6 @@ export function startObservers(
       return;
     if (active) resetObservers();
     active = owner;
-    retryRegistration = false;
     const generation = deliveryGeneration;
     rebuildSubscriptions(owner);
     deliveryUpdates = deliveryUpdates
