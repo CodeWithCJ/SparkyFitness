@@ -1,3 +1,6 @@
+import { addDays, toLocalDateString } from '../../utils/dateUtils';
+import { MAX_WRITEBACK_DAYS } from './writebackDates';
+import { bodySignatureKey } from './bodyWriteback';
 import { digestStringAsync, CryptoDigestAlgorithm } from 'expo-crypto';
 import { accountGeneration } from '../../offline/accountGeneration';
 import { apiFetch, normalizeUrl } from '../api/apiClient';
@@ -124,9 +127,45 @@ export async function writebackAccount(): Promise<WritebackAccount | null> {
   return { key, importKey, current, check };
 }
 
+let tail: Promise<void> = Promise.resolve();
+
+function serialized<T>(run: () => Promise<T>): Promise<T> {
+  const scheduled = tail.then(run);
+  tail = scheduled.then(
+    () => {},
+    () => {}
+  );
+  return scheduled;
+}
+
+// A value may have arrived while the switch was off. Start observing empty
+// dates afresh on opt-in, never erasing a successful or incomplete write.
+// Serialize this with native writes so a signature cannot change underneath us.
+export function resetEmptyBodyDays(
+  account: WritebackAccount,
+  platform: string,
+  metric: string
+): Promise<void> {
+  return serialized(async () => {
+    account.check();
+    const today = toLocalDateString(new Date());
+    const keys = Array.from(
+      { length: MAX_WRITEBACK_DAYS + 1 },
+      (_, i) =>
+        platform +
+        ':' +
+        account.key(bodySignatureKey(metric, addDays(today, -i)))
+    );
+    const empty = (await AsyncStorage.multiGet(keys))
+      .filter(([, value]) => value === JSON.stringify('none'))
+      .map(([key]) => key);
+    account.check();
+    if (empty.length) await AsyncStorage.multiRemove(empty);
+  });
+}
+
 // Capture the caller before queueing. A delayed operation must never run as
 // the next user, including when the user switches away and back.
-let tail: Promise<void> = Promise.resolve();
 export function enqueueWriteback<T>(
   skipped: T,
   run: (account: WritebackAccount) => Promise<T>,
@@ -134,7 +173,7 @@ export function enqueueWriteback<T>(
 ): Promise<T> {
   const generation = accountGeneration();
   const config = serverConfigGeneration();
-  const scheduled = tail.then(async () => {
+  return serialized(async () => {
     if (
       generation !== accountGeneration() ||
       config !== serverConfigGeneration() ||
@@ -146,11 +185,6 @@ export function enqueueWriteback<T>(
       return skipped;
     return run(account);
   });
-  tail = scheduled.then(
-    () => {},
-    () => {}
-  );
-  return scheduled;
 }
 
 // Native range deletes cover every account that uses this app. Remove only

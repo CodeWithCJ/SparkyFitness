@@ -1,5 +1,9 @@
-import { useState } from 'react';
-import { sourceDisplayName, todayInZone } from '@workspace/shared';
+import { useRef, useState } from 'react';
+import {
+  latestRecoveryRowsByDate,
+  sourceDisplayName,
+  todayInZone,
+} from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import {
   CartesianGrid,
@@ -12,9 +16,13 @@ import {
 } from 'recharts';
 import { useRecoveryV4 } from '@/hooks/Reports/useRecoveryV4';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { morningRecoveryAssessment, SCORE_TONES } from './dailyScoreCopy';
 import DailyScoreSummary from './DailyScoreSummary';
+import RecoveryDailyValues from './RecoveryDailyValues';
 import RecoveryMeasurements from './RecoveryMeasurements';
+import RecoveryStrainComparison from './RecoveryStrainComparison';
+import RecoveryVitalHistory from './RecoveryVitalHistory';
 
 const windows = [7, 30, 90] as const;
 
@@ -36,7 +44,10 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
   const formatValue = (value: number | null | undefined) =>
     value == null ? '—' : formatNumber.format(value);
   const { formatDate, formatTime, timezone } = usePreferences();
+  const { activeUserId, isActingOnBehalf } = useActiveUser();
+  const showVitals = !activeUserId || !isActingOnBehalf;
   const [range, setRange] = useState<(typeof windows)[number]>(7);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
   const today = todayInZone(timezone);
   const eligible = end <= today;
   const recent = useRecoveryV4(end, 7, userId, eligible, {
@@ -47,29 +58,28 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
   const quarter = useRecoveryV4(end, 90, userId, eligible && range === 90);
   const { data, isLoading, isError } =
     range === 7 ? recent : range === 30 ? month : quarter;
-  const endpointRows = [recent, month, quarter]
-    .sort((a, b) => b.dataUpdatedAt - a.dataUpdatedAt)
-    .map((query) => query.data?.rows.find((row) => row.date === end));
-  const current = endpointRows.find((row) => row !== undefined);
-  // A fixed score may come from an older response than the recalculation.
-  const fixed = endpointRows.find(
-    (row) => row?.morning?.state === 'fixed'
-  )?.morning;
-  const morning = fixed ?? current?.morning;
+  const latest = latestRecoveryRowsByDate(
+    [recent, month, quarter].map(({ data, dataUpdatedAt }) => ({
+      rows: data?.rows,
+      dataUpdatedAt,
+    }))
+  );
+  const current = latest.get(end);
+  const morning = current?.morning;
+  const fixed = morning?.state === 'fixed' ? morning : undefined;
   const displayPoint = fixed ? fixed.point : current;
   const displayScore = fixed ? fixed.score : current?.score;
-  const points = (data?.rows ?? []).map((historyRow) => {
-    const row = historyRow.date === end ? (current ?? historyRow) : historyRow;
-    const historyMorning = row.date === end ? morning : row.morning;
+  const rows = (data?.rows ?? []).map((row) => latest.get(row.date) ?? row);
+  const points = rows.map((row) => {
     const state: HistoryState =
-      historyMorning?.state === 'fixed'
+      row.morning?.state === 'fixed'
         ? 'fixed'
-        : historyMorning?.state === 'provisional'
+        : row.morning?.state === 'provisional'
           ? 'provisional'
           : 'recalculated';
     return {
       date: row.date,
-      score: state === 'fixed' ? historyMorning?.score : row.score,
+      score: state === 'fixed' ? row.morning?.score : row.score,
       state,
     };
   });
@@ -84,8 +94,17 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
       'Calculated from latest data'
     ),
   };
+  const historyTitle = t(
+    'dailyScores.recoveryV4.chart',
+    'Morning recovery history, 0 to 100'
+  );
+  const historyValues = points.map(({ date, score, state }) => ({
+    day: date,
+    score: score ?? null,
+    stateLabel: stateLabels[state],
+  }));
   const color = SCORE_TONES.recovery.ring;
-  const measurements = displayPoint?.nightInputs;
+  const measurements = showVitals ? displayPoint?.nightInputs : undefined;
   const scoreParts = [
     [
       t('dailyScores.recoveryV4.heart', 'Heart score'),
@@ -136,34 +155,52 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
             : morningRecoveryAssessment(t, displayScore)
         }
       />
-      {displayScore != null && (
-        <p className="max-w-prose text-sm text-muted-foreground">
-          {t(
-            'dailyScores.morningRecovery.scaleExplanation',
-            'Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.'
-          )}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {displayScore != null && (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'dailyScores.morningRecovery.scaleShort',
+              'Around 50 is normal for you.'
+            )}
+          </p>
+        )}
+        <button
+          type="button"
+          className="min-h-8 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={() => {
+            historyHeading.current?.focus({ preventScroll: true });
+            historyHeading.current?.scrollIntoView?.({ block: 'start' });
+          }}
+        >
+          {t('dailyScores.trend.viewHistory', 'View history')}
+        </button>
+      </div>
+      {showVitals && (
+        <RecoveryMeasurements
+          inputs={measurements}
+          latest={
+            fixed && current?.source && fixed.point?.source === current.source
+              ? current.nightInputs
+              : undefined
+          }
+          temperatureDeviation={
+            !fixed || fixed.point?.source === current?.source
+              ? current?.skinTempDeviationC
+              : undefined
+          }
+        />
       )}
-      <RecoveryMeasurements
-        inputs={measurements}
-        latest={
-          fixed && current?.source && fixed.point?.source === current.source
-            ? current.nightInputs
-            : undefined
-        }
-        temperatureDeviation={
-          !fixed || fixed.point?.source === current?.source
-            ? current?.skinTempDeviationC
-            : undefined
-        }
-      />
-      <section className="space-y-3 border-t border-border/70 pt-3">
+      <section className="@container/recovery-history space-y-3 border-t border-border/70 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">
+          <h3
+            ref={historyHeading}
+            tabIndex={-1}
+            className="scroll-mt-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring"
+          >
             {t('dailyScores.trend.title', 'History')}
           </h3>
           <div
-            className="flex gap-1 rounded-lg bg-muted p-1"
+            className="grid w-full grid-cols-3 gap-1 rounded-lg bg-muted p-1 @min-[24rem]/recovery-history:w-auto"
             role="group"
             aria-label={t('dailyScores.trend.rangeLabel', 'Days shown')}
           >
@@ -171,7 +208,7 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
               <button
                 key={days}
                 type="button"
-                className="rounded-md px-2 py-1 text-xs text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-background aria-pressed:font-medium aria-pressed:text-foreground"
+                className="min-h-8 rounded-md px-3 py-1 text-xs font-medium text-muted-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring aria-pressed:bg-background aria-pressed:text-foreground"
                 aria-pressed={range === days}
                 onClick={() => setRange(days)}
               >
@@ -182,131 +219,165 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
             ))}
           </div>
         </div>
-        {isError ? (
-          <p role="alert">
-            {t(
-              'dailyScores.trend.loadFailed',
-              'Could not load your score history.'
-            )}
-          </p>
-        ) : isLoading ? (
-          <p role="status">{t('common.loading', 'Loading...')}</p>
-        ) : pointStates.size > 0 ? (
-          <div className="space-y-2">
-            <div
-              className="h-44 sm:h-52"
-              aria-label={t(
-                'dailyScores.recoveryV4.chart',
-                'Morning recovery history, 0 to 100'
-              )}
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={points} margin={{ top: 8, right: 10 }}>
-                  <CartesianGrid
-                    stroke="hsl(var(--border))"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="date"
-                    tickFormatter={(day) => formatDate(String(day))}
-                    minTickGap={24}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{
-                      fontSize: 11,
-                      fill: 'hsl(var(--muted-foreground))',
-                    }}
-                    padding={{ left: 5, right: 5 }}
-                  />
-                  <YAxis
-                    width={35}
-                    domain={[0, 100]}
-                    allowDataOverflow
-                    ticks={[0, 25, 50, 75, 100]}
-                    padding={{ top: 5, bottom: 5 }}
-                    tickFormatter={formatValue}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{
-                      fontSize: 11,
-                      fill: 'hsl(var(--muted-foreground))',
-                    }}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: 'hsl(var(--popover))',
-                      borderColor: 'hsl(var(--border))',
-                      color: 'hsl(var(--popover-foreground))',
-                      borderRadius: 'var(--radius)',
-                      fontSize: 12,
-                    }}
-                    labelFormatter={(day) => {
-                      const state = points.find(
-                        (point) => point.date === day
-                      )?.state;
-                      const date = formatDate(String(day));
-                      return state ? `${date} · ${stateLabels[state]}` : date;
-                    }}
-                  />
-                  <Line
-                    dataKey="score"
-                    name={t(
-                      'dailyScores.morningRecovery.title',
-                      'Morning recovery'
-                    )}
-                    stroke={color}
-                    strokeWidth={2}
-                    dot={({ cx, cy, index }) => {
-                      const point = points[index];
-                      if (point?.score == null || cx == null || cy == null)
-                        return null;
-                      return (
+        <RecoveryVitalHistory
+          comparison={
+            eligible && userId && range !== 90 ? (
+              <RecoveryStrainComparison
+                end={end}
+                range={range}
+                userId={userId}
+                recovery={historyValues}
+              />
+            ) : undefined
+          }
+          comparisonUnavailable={
+            eligible && userId && range === 90
+              ? t(
+                  'dailyScores.strainComparison.rangeLimit',
+                  'Choose 7 or 30 days to compare with Strain.'
+                )
+              : undefined
+          }
+          isError={isError}
+          isLoading={isLoading}
+          rows={rows}
+          showVitals={showVitals}
+          scoreHistory={
+            pointStates.size > 0 ? (
+              <div className="space-y-2">
+                <div className="h-44 sm:h-52">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      aria-label={historyTitle}
+                      data={points}
+                      margin={{ top: 8, right: 10 }}
+                    >
+                      <CartesianGrid
+                        stroke="hsl(var(--border))"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={(day) => formatDate(String(day))}
+                        minTickGap={24}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{
+                          fontSize: 11,
+                          fill: 'hsl(var(--muted-foreground))',
+                        }}
+                        padding={{ left: 5, right: 5 }}
+                      />
+                      <YAxis
+                        width={35}
+                        domain={[0, 100]}
+                        allowDataOverflow
+                        ticks={[0, 25, 50, 75, 100]}
+                        padding={{ top: 5, bottom: 5 }}
+                        tickFormatter={formatValue}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{
+                          fontSize: 11,
+                          fill: 'hsl(var(--muted-foreground))',
+                        }}
+                      />
+                      <Tooltip
+                        itemStyle={{ color: 'hsl(var(--popover-foreground))' }}
+                        contentStyle={{
+                          backgroundColor: 'hsl(var(--popover))',
+                          borderColor: 'hsl(var(--border))',
+                          color: 'hsl(var(--popover-foreground))',
+                          borderRadius: 'var(--radius)',
+                          fontSize: 12,
+                        }}
+                        labelFormatter={(day) => {
+                          const state = points.find(
+                            (point) => point.date === day
+                          )?.state;
+                          const date = formatDate(String(day));
+                          return state
+                            ? `${date} · ${stateLabels[state]}`
+                            : date;
+                        }}
+                      />
+                      <Line
+                        dataKey="score"
+                        name={t(
+                          'dailyScores.morningRecovery.title',
+                          'Morning recovery'
+                        )}
+                        stroke={color}
+                        strokeWidth={2}
+                        dot={({ cx, cy, index }) => {
+                          const point = points[index];
+                          if (point?.score == null || cx == null || cy == null)
+                            return null;
+                          return (
+                            <circle
+                              cx={cx}
+                              cy={cy}
+                              r={range <= 30 ? 4 : 3}
+                              stroke={color}
+                              strokeWidth={1.5}
+                              {...markerStyle[point.state]}
+                            />
+                          );
+                        }}
+                        connectNulls={false}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+                <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  {[...pointStates].map((state) => (
+                    <li key={state} className="flex items-center gap-1">
+                      <svg width="12" height="12" aria-hidden="true">
                         <circle
-                          cx={cx}
-                          cy={cy}
-                          r={range <= 30 ? 4 : 3}
+                          cx="6"
+                          cy="6"
+                          r="4"
                           stroke={color}
-                          strokeWidth={1.5}
-                          {...markerStyle[point.state]}
+                          strokeWidth="1.5"
+                          {...markerStyle[state]}
                         />
-                      );
-                    }}
-                    connectNulls={false}
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              {[...pointStates].map((state) => (
-                <li key={state} className="flex items-center gap-1">
-                  <svg width="12" height="12" aria-hidden="true">
-                    <circle
-                      cx="6"
-                      cy="6"
-                      r="4"
-                      stroke={color}
-                      strokeWidth="1.5"
-                      {...markerStyle[state]}
-                    />
-                  </svg>
-                  {stateLabels[state]}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p>
-            {t('dailyScores.trend.empty', 'No scores for this period yet.')}
-          </p>
-        )}
+                      </svg>
+                      {stateLabels[state]}
+                    </li>
+                  ))}
+                </ul>
+                <RecoveryDailyValues
+                  title={historyTitle}
+                  points={historyValues.map(({ day, score, stateLabel }) => ({
+                    day,
+                    recovery: score,
+                    stateLabel,
+                  }))}
+                />
+              </div>
+            ) : (
+              <p>
+                {t('dailyScores.trend.empty', 'No scores for this period yet.')}
+              </p>
+            )
+          }
+        />
       </section>
       <details className="rounded-xl border bg-card p-4">
         <summary className="cursor-pointer text-sm font-medium">
           {t('dailyScores.morningRecovery.details', 'Morning recovery details')}
         </summary>
         <div className="mt-3 space-y-3">
+          {displayScore != null && (
+            <p className="max-w-prose text-sm text-muted-foreground">
+              {t(
+                'dailyScores.morningRecovery.scaleExplanation',
+                'Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.'
+              )}
+            </p>
+          )}
           {morning?.state === 'provisional' ? (
             <p role="status">
               {t(

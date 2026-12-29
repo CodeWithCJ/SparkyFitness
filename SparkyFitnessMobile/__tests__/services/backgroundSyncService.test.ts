@@ -676,13 +676,17 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(logsMatching('initialization failed')).toHaveLength(1);
     });
 
-    test('exports with no import consent and leaves the import cursor alone', async () => {
+    test('an unavailable import cursor cannot block export-only sync', async () => {
+      storage.loadLastSyncedTime.mockResolvedValue(undefined);
       healthService.loadHealthPreference.mockImplementation(
         async (key: string) => key === 'writebackNutritionEnabled'
       );
       await performBackgroundSync('healthDataSync');
+
       expect(runWriteback).toHaveBeenCalledTimes(1);
+      expect(storage.loadLastSyncedTime).not.toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+      expect(api.syncHealthData).not.toHaveBeenCalled();
     });
 
     test('does not initialize Health Connect when no metrics are enabled', async () => {
@@ -1429,9 +1433,20 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       healthService.loadHealthPreference.mockResolvedValue(true);
       await triggerManualSync();
       expect(storage.loadLastSyncedTime).toHaveBeenCalled();
-      expect(healthService.loadHealthPreference).not.toHaveBeenCalled();
+      expect(healthService.initHealthConnect).not.toHaveBeenCalled();
+      expect(healthService.readHealthRecords).not.toHaveBeenCalled();
+      expect(healthService.readCumulativeByDay).not.toHaveBeenCalled();
       expect(api.syncHealthData).not.toHaveBeenCalled();
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+    });
+
+    test('reads the verified profile’s cursor for enabled imports', async () => {
+      healthService.loadHealthPreference.mockImplementation(
+        async (key: string) => key === 'isStepsSyncEnabled'
+      );
+      storage.loadLastSyncedTime.mockResolvedValueOnce(undefined);
+      await triggerManualSync();
+      expect(storage.loadLastSyncedTime).toHaveBeenCalledWith('wb:test:');
     });
 
     test('a new profile cannot inherit an enabled device switch or another profile’s cursor', async () => {
@@ -1450,7 +1465,7 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
           key === 'wb:profile-a:isStepsSyncEnabled'
       );
       await triggerManualSync();
-      expect(storage.loadLastSyncedTime).toHaveBeenCalledWith('wb:profile-b:');
+      expect(storage.loadLastSyncedTime).not.toHaveBeenCalled();
       expect(healthService.loadHealthPreference).toHaveBeenCalledWith(
         'wb:profile-b:isStepsSyncEnabled',
         'permission'

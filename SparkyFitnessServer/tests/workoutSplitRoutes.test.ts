@@ -8,6 +8,7 @@ import {
   UnknownWorkoutSplitError,
   WorkoutSplitExercisesUnavailableError,
 } from '../services/workoutSplitService.js';
+import { loadRunnerSchedule } from '../services/runnerStrengthService.js';
 import { ValidationError } from '../utils/errors.js';
 import workoutSplitRoutes from '../routes/v2/workoutSplitRoutes.js';
 
@@ -26,6 +27,9 @@ vi.mock('../services/workoutSplitService.js', () => {
     WorkoutSplitExercisesUnavailableError,
   };
 });
+vi.mock('../services/runnerStrengthService.js', () => ({
+  loadRunnerSchedule: vi.fn(),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 let actorId = 'owner-1';
@@ -137,5 +141,42 @@ describe('POST /v2/workout-splits/:splitId/import', () => {
     const res = await post('push_pull_legs_3_home', { ...body, trainer });
     expect(res.status).toBe(400);
     expect(importWorkoutSplit).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /v2/workout-splits/runner-schedule', () => {
+  const schedule = {
+    hasRunDays: true,
+    trainingDays: [2, 4],
+    raceDay: null,
+    start: '2027-01-04',
+    afterRace: false,
+    phases: [
+      { kind: 'learn' as const, start: '2027-01-04', end: '2027-01-24' },
+      { kind: 'build' as const, start: '2027-01-25', end: null },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    actorId = 'owner-1';
+    vi.mocked(loadRunnerSchedule).mockResolvedValue({
+      ...schedule,
+      week: { easy: [4], hard: [2], long: [0] },
+    });
+  });
+
+  it('answers with the suggested days and phases', async () => {
+    const res = await request(app).get('/v2/workout-splits/runner-schedule');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(schedule);
+    expect(loadRunnerSchedule).toHaveBeenCalledWith('owner-1');
+  });
+
+  it('is refused for someone acting on the owner’s behalf', async () => {
+    actorId = 'delegate-1';
+    const res = await request(app).get('/v2/workout-splits/runner-schedule');
+    expect(res.status).toBe(403);
+    expect(loadRunnerSchedule).not.toHaveBeenCalled();
   });
 });

@@ -32,6 +32,7 @@ import type { ExternalDataProvider } from './ExternalProviderSettings';
 import { toast } from '@/hooks/use-toast';
 import { useExternalProviderTypesQuery } from '@/hooks/Settings/useExternalProviderSettings';
 import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
 
 interface EditProviderFormProps {
   provider: ExternalDataProvider;
@@ -1686,6 +1687,14 @@ export const EditProviderForm = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <FineliCredit />
+          </p>
+        </div>
+      )}
+
+      {editData.provider_type === 'matvaretabellen' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <MatvaretabellenCredit />
           </p>
         </div>
       )}

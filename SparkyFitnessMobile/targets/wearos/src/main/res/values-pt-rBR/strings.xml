@@ -513,4 +513,8 @@
     <string name="workout_new_side_left">Esquerdo</string>
     <string name="workout_new_side_right">Direito</string>
     <string name="number_wheel_type_value">Digite um valor</string>
+    <string name="workout_about_reps_label">Reps aprox.</string>
+    <string name="workout_counting_label">Contando</string>
+    <string name="workout_new_field_about_reps">REPS APROX.</string>
+    <string name="workout_new_field_counting">CONTANDO</string>
 </resources>

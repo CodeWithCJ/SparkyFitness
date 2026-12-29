@@ -39,6 +39,7 @@ import {
   livsmedelsverketBulkImportRequestSchema,
   blsBulkImportRequestSchema,
   fineliBulkImportRequestSchema,
+  matvaretabellenBulkImportRequestSchema,
 } from '@workspace/shared';
 import {
   getLivsmedelsverketImportStatus,
@@ -56,6 +57,12 @@ import {
   getFineliCatalogStatus,
   deleteFineliCatalog,
 } from '../services/fineliBulkImportService.js';
+import {
+  startMatvaretabellenImport,
+  getMatvaretabellenCatalogStatus,
+  deleteMatvaretabellenCatalog,
+  MATVARETABELLEN_API_URL,
+} from '../services/matvaretabellenBulkImportService.js';
 import { registerCatalogAdminRoutes } from './foodCatalogAdminRoutes.js';
 
 const cnfUpload = multer({
@@ -1469,6 +1476,81 @@ registerCatalogAdminRoutes(router, {
   startImport: (userId, archive) => startFineliImport(userId, archive),
   getCatalogStatus: (userId) => getFineliCatalogStatus(userId),
   deleteCatalog: (userId, releaseId) => deleteFineliCatalog(userId, releaseId),
+});
+
+/**
+ * @swagger
+ * /foods/matvaretabellen/bulk-import:
+ *   post:
+ *     summary: Download Matvaretabellen (the Norwegian food composition table) into the food catalog
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: wait
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Wait for import completion before responding (200) instead of running in background (202).
+ *     responses:
+ *       200:
+ *         description: Import completed successfully (when wait=true)
+ *       202:
+ *         description: Import started in background
+ *       409:
+ *         description: A Matvaretabellen import is already running
+ * /foods/matvaretabellen/status:
+ *   get:
+ *     summary: Get the Matvaretabellen import status and the catalog release currently held
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     responses:
+ *       200:
+ *         description: Import status and live release
+ * /foods/matvaretabellen:
+ *   delete:
+ *     summary: Delete the Matvaretabellen catalog and switch its provider off
+ *     tags: [External Integrations]
+ *     security:
+ *       - cookieAuth: []
+ *       - apiKeyAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: releaseId
+ *         schema:
+ *           type: string
+ *         description: The release the administrator confirmed.
+ *     responses:
+ *       200:
+ *         description: Catalog deleted successfully
+ *       409:
+ *         description: An import is running, or the live release is not the one named
+ */
+registerCatalogAdminRoutes(router, {
+  path: 'matvaretabellen',
+  label: 'Matvaretabellen',
+  readSource: (req, res) => {
+    const validation = matvaretabellenBulkImportRequestSchema.safeParse(
+      req.body ?? {}
+    );
+    if (!validation.success) {
+      res.status(400).json({
+        error: 'Invalid request body',
+        details: validation.error.issues,
+      });
+      return null;
+    }
+    return { url: MATVARETABELLEN_API_URL };
+  },
+  // Wrapped so the imports are read per request, not at load time.
+  startImport: (userId, archive) => startMatvaretabellenImport(userId, archive),
+  getCatalogStatus: (userId) => getMatvaretabellenCatalogStatus(userId),
+  deleteCatalog: (userId, releaseId) =>
+    deleteMatvaretabellenCatalog(userId, releaseId),
 });
 
 /**

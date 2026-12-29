@@ -90,4 +90,28 @@ describe('WorkoutPlaybackSetRow cardio set (#4344)', () => {
     fireEvent.change(distance, { target: { value: '1500' } });
     expect(onSetFieldChange).toHaveBeenLastCalledWith(pointer, 'distance', 1.5);
   });
+
+  it('shows the plan and takes an RPE when one was planned', () => {
+    const onSetFieldChange = jest.fn();
+    renderRow({
+      isTimedExercise: true,
+      duration: 720,
+      distanceKm: 2.414016,
+      distanceUnit: 'miles',
+      accountDistanceUnit: 'miles',
+      planned: { duration: 720, distance: 2.414016, pace: 298.258, rpe: 8 },
+      onSetFieldChange,
+    });
+    expect(
+      screen.getByText('Target: 1.5 mi · 12:00 · 8:00 /mi · RPE 8')
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('RPE set 3'), {
+      target: { value: '7.5' },
+    });
+    expect(onSetFieldChange).toHaveBeenLastCalledWith(
+      { exerciseIndex: 0, setIndex: 2 },
+      'rpe',
+      7.5
+    );
+  });
 });

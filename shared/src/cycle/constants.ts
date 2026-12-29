@@ -654,7 +654,14 @@ export const HORMONE_CURVES: readonly HormonePoint[] = [
   { day: 28, estrogen: 10, progesterone: 3, lh: 5, fsh: 11 },
 ];
 
-export const OPK_RESULTS = ['negative', 'low', 'high', 'peak'] as const;
+/** Ovulation (LH) test results. `peak` is a positive test; `invalid` is a failed strip. */
+export const OPK_RESULTS = [
+  'negative',
+  'low',
+  'high',
+  'peak',
+  'invalid',
+] as const;
 export const PREGNANCY_TEST_RESULTS = [
   'negative',
   'faint',

@@ -53,7 +53,7 @@ export interface BackfillRunner {
   status: BackfillRunnerStatus;
   progress: BackfillProgress | null;
   checkpoint: BackfillCheckpoint | null;
-  lastOutcome: BackfillOutcome | null;
+  lastOutcome: BackfillOutcome | 'clear-failed' | null;
   lastError?: string;
   /** The in-progress checkpoint's frozen metric set no longer matches current toggles. */
   frozenSelectionDiffers: boolean;
@@ -69,8 +69,8 @@ export interface BackfillRunner {
   start: () => void;
   /** Stops at the next window boundary; the in-flight window finishes and is kept. */
   cancel: () => void;
-  /** Clears the checkpoint and returns to idle; the next start() runs fresh with
-   *  the currently enabled metrics. */
+  /** Returns to idle only after clearing the checkpoint. A failed reset
+   *  leaves the saved progress available for another attempt. */
   startOver: () => void;
 }
 
@@ -78,7 +78,8 @@ export const useBackfillRunner = (): BackfillRunner => {
   const [status, setStatus] = useState<BackfillRunnerStatus>('loading');
   const [progress, setProgress] = useState<BackfillProgress | null>(null);
   const [checkpoint, setCheckpoint] = useState<BackfillCheckpoint | null>(null);
-  const [lastOutcome, setLastOutcome] = useState<BackfillOutcome | null>(null);
+  const [lastOutcome, setLastOutcome] =
+    useState<BackfillRunner['lastOutcome']>(null);
   const [lastError, setLastError] = useState<string | undefined>(undefined);
   const [enabled, setEnabled] = useState<Set<string> | null>(null);
   const [estimatedMsRemaining, setEstimatedMsRemaining] = useState<
@@ -104,50 +105,65 @@ export const useBackfillRunner = (): BackfillRunner => {
       const current = account
         ? await loadEnabledRecordTypes(account).catch(() => null)
         : null;
-      if (generation.current !== token || (account && !account.current()))
+      if (generation.current !== token) return;
+      // Discard local reads if the owner changed while they were in flight.
+      if (!account?.current()) {
+        if (!runOwner) {
+          setStatus('idle');
+          setLastOutcome('no-server');
+        }
         return;
+      }
       setOwner(account);
       setStatus(statusFromCheckpoint(loaded));
-      if (!account) setLastOutcome('no-server');
       setCheckpoint(loaded);
       setEnabled(current);
     },
     []
   );
 
+  const reload = useCallback(() => {
+    cancelRef.current = true;
+    runningRef.current = false;
+    setOwner(null);
+    setStatus('loading');
+    setCheckpoint(null);
+    setProgress(null);
+    setEstimatedMsRemaining(null);
+    setLastOutcome(null);
+    setLastError(undefined);
+    setEnabled(null);
+    void refreshFromCheckpoint(++generation.current);
+  }, [refreshFromCheckpoint]);
+
   useEffect(() => {
     const invalidate = () => ++generation.current;
-    const reload = () => {
-      cancelRef.current = true;
-      runningRef.current = false;
-      setOwner(null);
-      setStatus('loading');
-      setCheckpoint(null);
-      setProgress(null);
-      setEstimatedMsRemaining(null);
-      setLastOutcome(null);
-      setLastError(undefined);
-      setEnabled(null);
-      void refreshFromCheckpoint(invalidate());
-    };
     const unsubscribe = subscribeAccountChanged(reload);
-    reload();
+    void refreshFromCheckpoint(invalidate());
     return () => {
       unsubscribe();
       invalidate();
       cancelRef.current = true;
     };
-  }, [refreshFromCheckpoint]);
+  }, [refreshFromCheckpoint, reload]);
+
+  const finishAction = useCallback(
+    (token: number, account: WritebackAccount) => {
+      // An account change already triggered a reload. A failed credential
+      // save can invalidate the account without that event, so reload here.
+      if (generation.current !== token) return;
+      if (account.current()) runningRef.current = false;
+      else reload();
+    },
+    [reload]
+  );
 
   const start = useCallback(() => {
     if (runningRef.current) return;
-    if (!owner || !enabled) {
-      setStatus('loading');
-      setLastOutcome(null);
-      void refreshFromCheckpoint(++generation.current);
+    if (!owner?.current() || !enabled) {
+      reload();
       return;
     }
-    if (!owner.current()) return;
     const token = generation.current;
     runningRef.current = true;
     cancelRef.current = false;
@@ -191,17 +207,23 @@ export const useBackfillRunner = (): BackfillRunner => {
       if (generation.current !== token) return;
       setLastOutcome(result.outcome);
       setLastError(result.error);
-      await refreshFromCheckpoint(token, owner);
-      if (generation.current === token) runningRef.current = false;
+      // A current owner can still resume from the local checkpoint offline.
+      if (owner.current()) await refreshFromCheckpoint(token, owner);
+      finishAction(token, owner);
     })();
-  }, [refreshFromCheckpoint, owner, enabled]);
+  }, [refreshFromCheckpoint, owner, enabled, reload, finishAction]);
 
   const cancel = useCallback(() => {
     cancelRef.current = true;
   }, []);
 
   const startOver = useCallback(() => {
-    if (runningRef.current || !owner?.current()) return;
+    if (runningRef.current) return;
+    if (!owner?.current()) {
+      // Never carry a request to clear progress over to a refreshed profile.
+      reload();
+      return;
+    }
     const token = generation.current;
     runningRef.current = true;
     void (async () => {
@@ -213,8 +235,13 @@ export const useBackfillRunner = (): BackfillRunner => {
           setLastOutcome(verified ? 'server-changed' : 'no-server');
           return;
         }
-        await clearBackfillCheckpoint(scope);
+        const cleared = await clearBackfillCheckpoint(scope);
         if (generation.current !== token || !owner.current()) return;
+        if (!cleared) {
+          setLastOutcome('clear-failed');
+          setLastError(undefined);
+          return;
+        }
         setCheckpoint(null);
         setProgress(null);
         setLastOutcome(null);
@@ -222,10 +249,10 @@ export const useBackfillRunner = (): BackfillRunner => {
         setEstimatedMsRemaining(null);
         setStatus('idle');
       } finally {
-        if (generation.current === token) runningRef.current = false;
+        finishAction(token, owner);
       }
     })();
-  }, [owner]);
+  }, [owner, reload, finishAction]);
 
   const frozen =
     checkpoint?.status === 'in-progress' ? checkpoint.enabledRecordTypes : null;

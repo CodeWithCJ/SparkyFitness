@@ -1420,7 +1420,8 @@
       "rest_other": "Descanso. {{count}} segundos.",
       "intervalRest": "Descanso.",
       "nextUp": "Próximo: {{name}}.",
-      "workoutComplete": "Treino concluído."
+      "workoutComplete": "Treino concluído.",
+      "watchCounts": "Seu relógio vai sugerir suas repetições."
     },
     "card": {
       "badge": "GUIADO",
@@ -2254,7 +2255,10 @@
         "start": "Iniciar",
         "started": "Iniciado",
         "startSet": "Iniciar série {{setNumber}}",
-        "setStarted": "Série {{setNumber}} iniciada"
+        "setStarted": "Série {{setNumber}} iniciada",
+        "watchReps_one": "Relógio: cerca de {{count}} repetição",
+        "watchReps_other": "Relógio: cerca de {{count}} repetições",
+        "watchReps_many": "Relógio: cerca de {{count}} repetições"
       },
       "plates": {
         "perSide": "Por lado:",
@@ -2455,7 +2459,9 @@
     "journalHint": "Refletir",
     "describeMeal": "Descrever refeição",
     "describeMealHint": "Digite ou fale",
-    "describeShort": "Descrever"
+    "describeShort": "Descrever",
+    "socialHint": "Compartilhar",
+    "social": "Social"
   },
   "screens": {
     "foods": "Alimentos",
@@ -2573,7 +2579,8 @@
         "training": "Treino",
         "health": "Saúde",
         "progress": "Progresso"
-      }
+      },
+      "socialSubtitle": "Compartilhe treinos e refeições e siga outras pessoas"
     },
     "sleep": "Sono",
     "healthTrendsSettings": "Tendências de saúde",
@@ -3390,7 +3397,8 @@
     "custom": "Personalizado",
     "accessibilityLabel": "Descanso {{duration}}",
     "buttonLabel": "Descanso {{duration}}",
-    "buttonHint": "Abre a escolha do tempo de descanso"
+    "buttonHint": "Abre a escolha do tempo de descanso",
+    "restWithActual": "Descanso {{duration}} · real {{actual}}"
   },
   "diary": {
     "chooseDate": "Escolher a data do diário",
@@ -4410,8 +4418,7 @@
       "arScaleOff": "Escala RA desligada",
       "arHintFindTable": "Deslize o celular devagar de um lado para o outro sobre a mesa",
       "arHintTiltDown": "Incline o celular para apontar para baixo",
-      "arHintMoveHigher": "Suba um pouco mais",
-      "arScaleFrame": "{{width}} × {{height}} {{unit}} · a {{distance}} {{unit}}"
+      "arHintMoveHigher": "Suba um pouco mais"
     },
     "barcode": {
       "typeInstead": "Digitar o código de barras",
@@ -6830,7 +6837,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Atividade",
-      "duration": "Duração (min)",
       "distance": "Distância ({{unit}})",
       "avgHeartRate": "Frequência cardíaca média (bpm)",
       "notes": "Notas",
@@ -6852,7 +6858,6 @@
       "useToday": "Usar hoje",
       "editActivityName": "Editar o nome da atividade",
       "selectExercise": "Selecionar exercício",
-      "duration": "Duração em minutos",
       "distance": "Distância em {{unit}}",
       "calories": "Calorias",
       "avgHeartRate": "Frequência cardíaca média em batimentos por minuto",
@@ -7417,9 +7422,7 @@
   },
   "cardioEffort": {
     "effort": "Esforço em {{name}}",
-    "duration": "Duração (min)",
     "distance": "Distância ({{unit}})",
-    "durationHint": "Duração em minutos de {{name}}",
     "distanceHint": "Distância em {{unit}} de {{name}}",
     "markIncomplete": "Marcar {{name}} como não concluído",
     "complete": "Concluir {{name}}",
@@ -12943,6 +12946,14 @@
       "discardChanges": "Descartar alterações da receita",
       "paused": "Ative o Livro de receitas novamente para continuar seu rascunho. Fechar esta tela descarta o rascunho.",
       "description": "Mostra detalhes das receitas, filtros, modo de preparo e importação por link, texto ou foto. As refeições salvas continuam disponíveis quando isto está desativado."
+    },
+    "social": {
+      "title": "Social",
+      "description": "Compartilhe treinos e refeições com pessoas no seu servidor e siga outras pessoas. Desativar oculta o Social; suas publicações não são excluídas."
+    },
+    "repCounting": {
+      "title": "Contagem de repetições (beta)",
+      "description": "Conte repetições com a câmera e ensine seu próprio movimento. Você sempre confirma o número."
     }
   },
   "offline": {
@@ -13051,7 +13062,8 @@
       "mood": "Registro de humor",
       "medication": "Dose de medicamento",
       "injection": "Aplicação",
-      "symptom": "Registro de sintoma"
+      "symptom": "Registro de sintoma",
+      "movementGuide": "Guia de movimento"
     },
     "libraryNote": "Treinos, exercícios, alimentos, refeições, programas de treino e o calendário de treinos salvos neste celular ficam disponíveis offline. Programas e planos podem ser alterados quando você estiver conectado. O resto da Biblioteca exige conexão.",
     "ownerless": {
@@ -13771,7 +13783,6 @@
     "deleteConfirm_one": "Excluir {{count}} registro selecionado?",
     "deleteConfirm_many": "Excluir {{count}} registros selecionados?",
     "deleteConfirm_other": "Excluir {{count}} registros selecionados?",
-    "deleteFailed": "Não foi possível excluir alguns registros",
     "move": "Mover",
     "moveFailed": "Não foi possível mover os registros",
     "moveMeal": "Mover refeição",
@@ -15316,7 +15327,327 @@
       "reports": "Vê relatórios",
       "foodLibrary": "Biblioteca de alimentos",
       "exerciseLibrary": "Biblioteca de exercícios",
-      "externalProviders": "Compartilha provedores externos"
+      "externalProviders": "Compartilha provedores externos",
+      "social": "Vê as publicações da família"
     }
+  },
+  "social": {
+    "errors": {
+      "handleTaken": "Esse nome de usuário já está em uso.",
+      "blockedWord": "Este texto usa uma palavra que o servidor não permite.",
+      "rateLimited": "Foram muitas ações em pouco tempo. Tente novamente mais tarde.",
+      "photoTimeout": "Uma imagem demorou demais para ser processada. Tente novamente.",
+      "generic": "Algo deu errado. Tente novamente.",
+      "tooMany": "Uma publicação pode ter até 10 imagens e 4 registros do diário.",
+      "threadFull": "Esta publicação atingiu o limite de comentários.",
+      "child": "Esta conta pode compartilhar com a família ou manter as publicações privadas.",
+      "postChanged": "Esta publicação foi alterada depois que você a abriu. Volte e edite-a novamente."
+    },
+    "card": {
+      "protein": "Proteína",
+      "carbs": "Carboidratos",
+      "fat": "Gordura",
+      "distance": "Distância",
+      "time": "Tempo",
+      "pace": "Ritmo",
+      "volume": "Volume",
+      "heartRate": "Frequência cardíaca média: {{bpm}} bpm",
+      "exercise": "Exercício",
+      "bodyWeight": "Peso corporal",
+      "route": "Rota",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min"
+    },
+    "hidden": "Ocultado pelo administrador",
+    "like": "Curtir",
+    "reply": "Responder",
+    "report": {
+      "title": "Denunciar",
+      "spam": "Spam",
+      "harassment": "Assédio ou bullying",
+      "hate": "Ódio",
+      "violence": "Violência ou ameaças",
+      "sexual": "Conteúdo sexual",
+      "selfHarm": "Automutilação ou transtornos alimentares",
+      "other": "Outro motivo",
+      "sent": "Denúncia enviada ao administrador."
+    },
+    "writeComment": "Escreva um comentário",
+    "send": "Enviar",
+    "composer": {
+      "editTitle": "Editar publicação",
+      "repostTitle": "Republicar",
+      "title": "Nova publicação",
+      "removePlace": "Remover local",
+      "removePhoto": "Remover foto",
+      "photo": "Foto",
+      "checkIn": "Fazer check-in",
+      "post": "Publicar",
+      "pictureMissing": "Publicado sem a foto do diário, que não pôde ser copiada.",
+      "pictureCount": "Uma publicação pode ter até {{max}} imagens.",
+      "previousDay": "Dia anterior",
+      "nextDay": "Próximo dia",
+      "diaryFailed": "Não foi possível carregar esse dia.",
+      "diaryEmpty": "Nada registrado neste dia.",
+      "showNutrition": "Calorias e macros",
+      "showPhoto": "Foto do alimento",
+      "showItems": "Itens da refeição",
+      "showSets": "Exercícios e melhores séries",
+      "showRoute": "Mapa da rota (sem o início e o fim)",
+      "showCalories": "Calorias queimadas",
+      "showHeartRate": "Frequência cardíaca média",
+      "showNotes": "Notas",
+      "placePlaceholder": "Onde você estava?",
+      "removeAttachment": "Remover da publicação",
+      "whatPeopleSee": "O que as pessoas veem",
+      "snapshotNote": "Uma cópia é compartilhada. Alterações posteriores no diário não atualizam a publicação.",
+      "fromDiary": "Do diário",
+      "pictureFailed": "Não foi possível adicionar essa imagem.",
+      "cameraDenied": "Permita o acesso à câmera em Configurações para tirar uma foto.",
+      "library": "Galeria",
+      "camera": "Câmera",
+      "paste": "Colar imagem copiada",
+      "addPicture": "Adicionar uma imagem"
+    },
+    "empty": {
+      "following": "Nada por aqui ainda. Escreva uma publicação ou encontre pessoas para seguir.",
+      "everyone": "Só aparecem aqui as publicações compartilhadas com Todos. Você escolhe quem vê uma publicação, logo abaixo do seu nome, ao escrevê-la.",
+      "saved": "As publicações que você salvar aparecem aqui.",
+      "notifications": "Nada de novo.",
+      "search": "Ninguém encontrado.",
+      "requests": "Nenhuma solicitação para seguir.",
+      "followers": "Nenhum seguidor ainda.",
+      "followingList": "Você ainda não segue ninguém.",
+      "blocked": "Ninguém está bloqueado.",
+      "muted": "Ninguém está silenciado."
+    },
+    "feedFailed": "Não foi possível carregar as publicações.",
+    "accept": "Aceitar",
+    "decline": "Recusar",
+    "follow": "Seguir",
+    "requested": "Solicitado",
+    "unfollow": "Deixar de seguir",
+    "unblock": "Desbloquear",
+    "unmute": "Deixar de silenciar",
+    "following": "Seguindo",
+    "followers": "Seguidores",
+    "muted": "Silenciados",
+    "blocked": "Bloqueados",
+    "postMenu": "Opções da publicação",
+    "block": "Bloquear {{name}}",
+    "unavailable": "Esta publicação não está disponível.",
+    "comments": "Comentários",
+    "repost": "Republicar",
+    "save": "Salvar publicação",
+    "deleteTitle": "Excluir esta publicação?",
+    "deleteDescription": "Os comentários, as curtidas e as fotos dela também serão excluídos.",
+    "profile": {
+      "edit": "Editar perfil",
+      "name": "Nome de exibição",
+      "handle": "Nome de usuário",
+      "handleHint": "De 3 a 30 letras, números ou sublinhados.",
+      "bio": "Bio",
+      "openFollow": "Permitir que as pessoas me sigam sem pedir antes",
+      "hideNutrition": "Ocultar calorias e macros nas publicações de outras pessoas"
+    },
+    "rules": {
+      "title": "Regras da comunidade",
+      "respect": "Seja gentil. Nada de assédio ou ódio.",
+      "content": "Nada de conteúdo sexual, violento ou ilegal, nem spam.",
+      "health": "Não promova dietas perigosas nem automutilação.",
+      "privacy": "Só publique imagens de pessoas que concordaram com isso.",
+      "contact": "Contato para denúncias: {{contact}}",
+      "accept": "Aceito estas regras"
+    },
+    "join": {
+      "button": "Entrar no Social",
+      "title": "Entrar no Social",
+      "description": "Compartilhe treinos e refeições com pessoas neste servidor. Ninguém pode encontrar você até que você entre, e seu diário continua privado."
+    },
+    "disabled": "O Social está desativado neste servidor.",
+    "people": "Pessoas",
+    "notifications": "Notificações",
+    "yourProfile": "Seu perfil",
+    "prompt": "Compartilhe um treino, uma refeição ou uma ideia",
+    "audience": {
+      "public": "Todos",
+      "followers": "Seguidores",
+      "family": "Família",
+      "private": "Só eu"
+    },
+    "saved": "Salvas",
+    "notification": {
+      "followRequest": "pediu para seguir você",
+      "follow": "começou a seguir você",
+      "followAccepted": "aceitou sua solicitação para seguir",
+      "postLike": "curtiu sua publicação",
+      "commentLike": "curtiu seu comentário",
+      "comment": "comentou na sua publicação",
+      "reply": "respondeu ao seu comentário",
+      "mention": "mencionou você",
+      "repost": "republicou sua publicação"
+    },
+    "loadFailed": "Não foi possível carregar isto.",
+    "share": "Compartilhar no Social",
+    "title": "Social",
+    "removeFollower": "Remover",
+    "findPeople": "Encontrar",
+    "requests": "Solicitações",
+    "searchPlaceholder": "Buscar por nome ou nome de usuário",
+    "leave": {
+      "title": "Sair do Social?",
+      "description": "Seu perfil, suas publicações, fotos, comentários e seguidores serão excluídos. Seu diário não é alterado.",
+      "button": "Sair",
+      "action": "Sair do Social"
+    },
+    "postCount_one": "{{count}} publicação",
+    "postCount_other": "{{count}} publicações",
+    "postCount_many": "{{count}} publicações",
+    "followerCount_one": "{{count}} seguidor",
+    "followerCount_other": "{{count}} seguidores",
+    "followerCount_many": "{{count}} seguidores",
+    "followingCount_one": "{{count}} seguindo",
+    "followingCount_other": "{{count}} seguindo",
+    "followingCount_many": "{{count}} seguindo",
+    "mute": "Silenciar",
+    "profileUnavailable": "Este perfil não está disponível.",
+    "blockAction": "Bloquear",
+    "time": {
+      "now": "agora",
+      "minutes_one": "há {{count}} min",
+      "minutes_other": "há {{count}} min",
+      "minutes_many": "há {{count}} min",
+      "hours_one": "há {{count}} h",
+      "hours_other": "há {{count}} h",
+      "hours_many": "há {{count}} h",
+      "days_one": "há {{count}} d",
+      "days_other": "há {{count}} d",
+      "days_many": "há {{count}} d"
+    },
+    "retry": "Tentar novamente",
+    "posts": "Publicações",
+    "liked": "Curtidas",
+    "commented": "Comentadas",
+    "onlyYouList": "Só você pode ver esta lista.",
+    "noPosts": "Nenhuma publicação para mostrar.",
+    "noLiked": "As publicações que você curtir aparecem aqui.",
+    "noCommented": "As publicações que você comentar aparecem aqui."
+  },
+  "repCounting": {
+    "video": {
+      "reading": "Lendo o vídeo… {{percent}}%",
+      "noPerson": "Nenhuma pessoa foi encontrada nesse vídeo",
+      "tooLong": "Corte o vídeo para 2 minutos ou menos",
+      "failed": "Não foi possível ler esse vídeo"
+    },
+    "review": {
+      "tooFew": "São necessárias pelo menos 5 repetições nítidas",
+      "tooSmall": "Essa articulação quase não se moveu",
+      "add": "Adicionar repetição",
+      "remove": "Remover repetição",
+      "trueCount": "Repetições que você fez",
+      "mismatch": "Você fez {{done}}, mas {{marked}} estão marcadas. Adicione ou remova marcações.",
+      "save": "Salvar como meu guia",
+      "adjust": "Ajustar",
+      "saveFailed": "Não foi possível salvar. Tente novamente.",
+      "title": "Revisar movimento",
+      "pause": "Pausar",
+      "play": "Reproduzir",
+      "savedOffline": "Salvo neste celular",
+      "uploadsLater": "Ele será enviado quando o seu servidor estiver acessível.",
+      "yourVideo": "Seu vídeo",
+      "counted_one": "Contamos {{count}} repetição. Está certo?",
+      "counted_other": "Contamos {{count}} repetições. Está certo?",
+      "counted_many": "Contamos {{count}} repetições. Está certo?",
+      "hideAdjust": "Ocultar ajustes"
+    },
+    "guide": {
+      "reset": "Restaurar o padrão",
+      "title": "Guia de movimento",
+      "resetConfirm": "Isso remove seus guias salvos para este exercício.",
+      "camera": "Guia da câmera",
+      "learned_one": "Aprendido com {{count}} repetição",
+      "learned_other": "Aprendido com {{count}} repetições",
+      "learned_many": "Aprendido com {{count}} repetições",
+      "notTaught": "Ainda não ensinado. Grave ou escolha um vídeo com cerca de 10 repetições.",
+      "record": "Gravar",
+      "pickVideo": "Escolher vídeo",
+      "privacy": "Os vídeos ficam neste celular e não são guardados pelo SparkyFitness. Só o guia de movimento é salvo. Use apenas vídeos que você tem permissão para usar.",
+      "summary": "Articulação: {{joint}}. Filmado de: {{view}}."
+    },
+    "joint": {
+      "knee": "Joelho",
+      "hip": "Quadril",
+      "elbow": "Cotovelo",
+      "shoulder": "Ombro"
+    },
+    "side": {
+      "clearer": "Lado mais visível",
+      "left": "Esquerdo",
+      "right": "Direito"
+    },
+    "view": {
+      "front": "Frente",
+      "diagonal": "Diagonal",
+      "side": "Lado"
+    },
+    "export": {
+      "title": "Exportar gravação",
+      "failed": "Não foi possível exportar",
+      "contents": "Pontos do corpo, número de repetições, nome do exercício e modelo do celular. Sem vídeo nem dados pessoais.",
+      "none": "Grave ou escolha um vídeo primeiro"
+    },
+    "check": {
+      "dark": "Escuro demais. Acenda uma luz.",
+      "noPerson": "Entre no enquadramento",
+      "cutOff": "Afaste-se para que seu corpo inteiro apareça",
+      "jointHidden": "Vire-se um pouco para o lado",
+      "tooClose": "Afaste-se",
+      "tooFar": "Aproxime-se",
+      "tilted": "Deixe o celular reto, na vertical",
+      "personChanged": "Só uma pessoa no enquadramento, por favor",
+      "ready": "Fique parado…",
+      "privacy": "Nada é gravado nem enviado. Por favor, não filme outras pessoas."
+    },
+    "paused": {
+      "noPerson": "Volte para o enquadramento",
+      "hidden": "Parte do seu corpo está encoberta",
+      "settle": "Fique parado um instante",
+      "thatIsMe": "Continuar comigo"
+    },
+    "unavailable": "Esta versão do app ainda não consegue contar com a câmera.",
+    "permission": "O acesso à câmera é necessário para contar repetições. Você ainda pode registrar as repetições manualmente.",
+    "openSettings": "Abrir configurações",
+    "switchCamera": "Trocar câmera",
+    "startAnyway": "Começar mesmo assim",
+    "shortReps_one": "{{count}} curta, não contada",
+    "shortReps_other": "{{count}} curtas, não contadas",
+    "shortReps_many": "{{count}} curtas, não contadas",
+    "counting": "reps",
+    "finish": "Concluir série",
+    "confirm": {
+      "counted": "A câmera contou cerca de",
+      "unsure": "Sem certeza. Confira o número.",
+      "less": "Uma repetição a menos",
+      "more": "Uma repetição a mais",
+      "review": "Revisar movimento",
+      "save": "Salvar série",
+      "done": "Pronto"
+    },
+    "tips": {
+      "shallower": "Menos profundo que o seu guia",
+      "sameDepth": "Profundidade praticamente igual",
+      "deeper": "Mais profundo que o seu guia",
+      "faster": "mais rápido que o normal",
+      "sameSpeed": "velocidade normal",
+      "slower": "mais lento que o normal",
+      "slowing": "últimas repetições mais lentas"
+    },
+    "menu": "Contar repetições com a câmera",
+    "camera": {
+      "title": "Contar repetições"
+    },
+    "unknownExercise": "A câmera não conhece este exercício, então ela observa seus joelhos. Salve um guia de movimento para escolher a articulação.",
+    "cameraFailed": "Não foi possível iniciar a câmera"
   }
 }

@@ -4177,7 +4177,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Aktivite",
-      "duration": "Süre (dk)",
       "distance": "Mesafe ({{unit}})",
       "avgHeartRate": "Ort. Nabız (atım/dk)",
       "notes": "Notlar",
@@ -4198,7 +4197,6 @@
       "useToday": "Bugünü kullan",
       "editActivityName": "Aktivite adını düzenle",
       "selectExercise": "Egzersiz seç",
-      "duration": "Dakika cinsinden süre",
       "distance": "{{unit}} cinsinden mesafe",
       "calories": "Kalori",
       "avgHeartRate": "Dakikadaki atım cinsinden ortalama nabız",
@@ -4648,9 +4646,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} eforu",
-    "duration": "Süre (dk)",
     "distance": "Mesafe ({{unit}})",
-    "durationHint": "{{name}} için dakika cinsinden süre",
     "distanceHint": "{{name}} için {{unit}} cinsinden mesafe",
     "markIncomplete": "{{name}} tamamlanmadı olarak işaretle",
     "complete": "{{name}} tamamla"

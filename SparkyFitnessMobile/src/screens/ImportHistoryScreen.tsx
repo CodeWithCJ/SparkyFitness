@@ -24,11 +24,13 @@ import {
   isSyncClaimed,
   subscribeSyncClaimed,
 } from '../services/autoSyncCoordinator';
-import { useBackfillRunner } from '../hooks/useBackfillRunner';
+import {
+  useBackfillRunner,
+  type BackfillRunner,
+} from '../hooks/useBackfillRunner';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { countLocalDays } from '../utils/syncUtils';
-import type { BackfillOutcome } from '../services/backfillService';
 import type { RootStackScreenProps } from '../types/navigation';
 import Icon, { type IconName } from '../components/Icon';
 import { useCSSVariable } from 'uniwind';
@@ -45,14 +47,18 @@ const KeepAwakeLock: React.FC = () => {
 const healthSourceName =
   Platform.OS === 'android' ? 'Health Connect' : 'Apple Health';
 
-/** Why the run stopped, for abnormal stops only; a plain manual pause needs no
- *  explanation beyond the paused UI itself. */
+/** Problems that need attention while a paused or completed import is shown. */
 const pausedReasonCopy = (
   t: TFunction,
-  outcome: BackfillOutcome | null,
+  outcome: BackfillRunner['lastOutcome'],
   error?: string
 ): string | null => {
   switch (outcome) {
+    case 'clear-failed':
+      return t('importHistory.paused.clearFailed', {
+        defaultValue:
+          'Couldn’t clear your saved import progress. Tap Start Over to try again.',
+      });
     case 'no-server':
       return t('importHistory.paused.verifyAccount', {
         defaultValue:
@@ -108,7 +114,7 @@ const pausedReasonCopy = (
 
 const idleNoticeCopy = (
   t: TFunction,
-  outcome: BackfillOutcome | null
+  outcome: BackfillRunner['lastOutcome']
 ): string | null => {
   switch (outcome) {
     case 'no-history':
@@ -349,7 +355,10 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
   });
 
   const startDisabled = !isHealthStoreInitialized || syncClaimed;
-  const idleNotice = idleNoticeCopy(t, lastOutcome);
+  const idleNotice =
+    preferencesUnavailable && lastOutcome === 'no-metrics'
+      ? null
+      : idleNoticeCopy(t, lastOutcome);
   const locale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
 
   // Live progress while a run is importing; the checkpoint carries the same
@@ -379,7 +388,9 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           }
         : null;
 
-  const noOverlap = noResumableMetrics || lastOutcome === 'no-metrics';
+  const noOverlap =
+    !preferencesUnavailable &&
+    (noResumableMetrics || lastOutcome === 'no-metrics');
   const pausedReason = pausedReasonCopy(t, lastOutcome, lastError);
   const iconWarning = useCSSVariable('--color-icon-warning') as string;
 
