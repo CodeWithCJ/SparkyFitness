@@ -220,7 +220,7 @@ describe('Garmin provider renamed from "garmin" to "Garmin Connect" (#4712)', ()
               (!activeOnly || r.is_active) &&
               (!privateOnly || !r.is_public)
           );
-          const found = sql.includes('is_active DESC')
+          const found = /ORDER BY\s+(?:\w+\.)?is_active DESC/.test(sql)
             ? sortGarminRows(filtered)
             : filtered;
           const limited = sql.includes('LIMIT 1') ? found.slice(0, 1) : found;
