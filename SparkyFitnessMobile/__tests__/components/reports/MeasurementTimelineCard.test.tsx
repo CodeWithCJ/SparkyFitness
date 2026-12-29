@@ -231,6 +231,26 @@ test('opens API custom categories and preserves recorded source data on mobile',
   ).toEqual([5, 6]);
 });
 
+test('removes an archived option and falls back to glucose', () => {
+  const view = render(
+    <MeasurementTimelineCard startDate="2026-11-02" endDate="2026-11-03" />
+  );
+  fireEvent.press(screen.getByLabelText('Chart options'));
+  fireEvent.press(screen.getByLabelText('Measurement: CGM import'));
+  expect(timeline).toHaveBeenLastCalledWith('custom-cgm', '2026-11-03');
+  const archived = { ...cgmCategory, is_archived: true };
+  mockCustomCategories = [archived];
+  timeline.mockReturnValue({
+    categories: { data: [archived], isError: false },
+    readings: { data: readings, isLoading: false, isError: false },
+  } as unknown as ReturnType<typeof useMeasurementTimeline>);
+  view.rerender(
+    <MeasurementTimelineCard startDate="2026-11-02" endDate="2026-11-03" />
+  );
+  expect(timeline).toHaveBeenLastCalledWith('blood_glucose', '2026-11-03');
+  expect(screen.queryByLabelText('Measurement: CGM import')).toBeNull();
+});
+
 test('keeps secondary controls closed and lets users switch from zoom to inspection', () => {
   render(
     <MeasurementTimelineCard startDate="2026-11-02" endDate="2026-11-03" />

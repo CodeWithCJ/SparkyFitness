@@ -236,7 +236,9 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       withoutHiddenCategories(
         allCustomCategories,
         hiddenCustomCategories
-      ).filter((category) => !isRawSeriesCategory(category)),
+      ).filter(
+        (category) => !category.is_archived && !isRawSeriesCategory(category)
+      ),
     [allCustomCategories, hiddenCustomCategories]
   );
   // Form values come from what was actually recorded on the selected date;
@@ -516,13 +518,12 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       // when it lacks the category.
       const rawSeries = isRawSeriesCategory(m.custom_categories);
       if (rawSeries && !isManualSeriesRow(m)) return;
-      const category = rawSeries
-        ? (allCustomCategories.find((c) => c.id === m.category_id) ??
-          (m.custom_categories && {
-            ...m.custom_categories,
-            id: m.category_id,
-          }))
-        : customCategories.find((c) => c.id === m.category_id);
+      const category =
+        allCustomCategories.find((c) => c.id === m.category_id) ??
+        (m.custom_categories && {
+          ...m.custom_categories,
+          id: m.category_id,
+        });
       allMeasurements.push({
         id: m.id,
         entry_date: m.entry_date.toString(),
@@ -628,7 +629,6 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     defaultMeasurementUnit,
     formatDateInUserTimezone,
     allCustomCategories,
-    customCategories,
     hiddenCustomCategories,
   ]);
 

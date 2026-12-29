@@ -29,6 +29,7 @@ import {
   createCustomCategoriesRequestSchema,
   updateCustomCategoriesRequestSchema,
   routineScheduleIssue,
+  type CustomCategoryDeleteMode,
   type DatabaseCustomCategoriesMutator,
   type DatabaseCheckInMeasurementsMutator,
 } from '@workspace/shared';
@@ -1584,8 +1585,42 @@ async function createCustomCategory(
       user_id: authenticatedUserId, // Ensure user_id is set from authenticated user
       created_by_user_id: actingUserId, // Use actingUserId for audit
     };
-    const { id, created } =
+    const { id, created, category } =
       await measurementRepository.createCustomCategory(toCreate);
+    if (!created && category?.is_archived) {
+      if (
+        (data.data_type ?? 'numeric') !== (category.data_type ?? 'numeric') ||
+        data.measurement_type !== category.measurement_type
+      ) {
+        throw new CustomCategoryExistsError(toCreate.name, true);
+      }
+      const isRoutine = data.is_routine ?? false;
+      await updateCustomCategory(
+        authenticatedUserId,
+        category.id,
+        {
+          ...data,
+          display_name: data.display_name ?? null,
+          is_archived: false,
+          is_routine: isRoutine,
+          routine_group: isRoutine ? (data.routine_group ?? null) : null,
+          notes: isRoutine ? (data.notes ?? null) : null,
+          schedule_type: isRoutine ? (data.schedule_type ?? null) : null,
+          schedule_days_of_week: isRoutine
+            ? (data.schedule_days_of_week ?? null)
+            : null,
+          schedule_interval_days: isRoutine
+            ? (data.schedule_interval_days ?? null)
+            : null,
+          schedule_start_date: isRoutine
+            ? (data.schedule_start_date ?? null)
+            : null,
+          reminder_times: isRoutine ? (data.reminder_times ?? null) : null,
+        },
+        actingUserId
+      );
+      return { id: category.id };
+    }
     if (!created) {
       throw new CustomCategoryExistsError(toCreate.name);
     }
@@ -1769,11 +1804,11 @@ async function logRoutine(
   );
   return { id: routineId, date, done, routine: routineState };
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function deleteCustomCategory(
-  authenticatedUserId: any,
-  id: any,
-  actingUserId?: string
+  authenticatedUserId: string,
+  id: string,
+  actingUserId?: string,
+  mode: CustomCategoryDeleteMode = 'hide'
 ) {
   const actorUserId = actingUserId || authenticatedUserId;
   try {
@@ -1805,14 +1840,31 @@ async function deleteCustomCategory(
         );
       }
     }
+    if (mode !== 'delete_with_history') {
+      const hidden = await measurementRepository.archiveCustomCategory(
+        id,
+        authenticatedUserId,
+        actorUserId
+      );
+      if (!hidden) throw new Error('Custom category not found.');
+      return {
+        message:
+          'Custom category hidden. Your logged measurements are preserved.',
+        status: 'hidden',
+      };
+    }
     const success = await measurementRepository.deleteCustomCategory(
       id,
-      authenticatedUserId
+      authenticatedUserId,
+      actorUserId
     );
     if (!success) {
       throw new Error('Custom category not found.');
     }
-    return { message: 'Custom category deleted successfully.' };
+    return {
+      message: 'Custom category and its logged measurements deleted.',
+      status: 'deleted_with_history',
+    };
   } catch (error) {
     log(
       'error',

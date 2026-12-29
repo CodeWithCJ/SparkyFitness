@@ -18,6 +18,7 @@ import type {
   WaterIntakeResponse,
 } from '../../types/measurements';
 import type {
+  CustomCategoryDeleteMode,
   CreateWaterContainerBody,
   UpdateWaterContainerBody,
   DrinkPresetCatalogEntry,
@@ -29,6 +30,7 @@ import type {
   CustomMeasurementRangeRow,
   LatestManualCustomEntry,
   SaveCustomCategoryPayload,
+  UpdateCustomCategoryPayload,
   SaveCustomMeasurementPayload,
 } from '../../types/customMeasurements';
 import { reduceLatestManualEntries } from '../../utils/measurementHistory';
@@ -426,7 +428,7 @@ export const createCustomCategory = async (
 
 export const updateCustomCategory = async (
   id: string,
-  payload: SaveCustomCategoryPayload
+  payload: UpdateCustomCategoryPayload
 ): Promise<CustomCategory> => {
   return apiFetch<CustomCategory>({
     endpoint: `/api/measurements/custom-categories/${id}`,
@@ -437,9 +439,12 @@ export const updateCustomCategory = async (
   });
 };
 
-export const deleteCustomCategory = async (id: string): Promise<void> => {
+export const deleteCustomCategory = async (
+  id: string,
+  mode: CustomCategoryDeleteMode = 'hide'
+): Promise<void> => {
   return apiFetch<void>({
-    endpoint: `/api/measurements/custom-categories/${id}`,
+    endpoint: `/api/measurements/custom-categories/${encodeURIComponent(id)}?mode=${mode}`,
     serviceName: 'Measurements API',
     operation: 'delete custom category',
     method: 'DELETE',

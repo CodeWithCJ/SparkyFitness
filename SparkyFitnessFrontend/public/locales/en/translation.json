@@ -7967,6 +7967,15 @@
     }
   },
   "customCategoryManager": {
+    "hidden": "Hidden",
+    "showAgain": "Show again",
+    "removeTitle": "Hide or delete {{name}}?",
+    "removeMessage": "Hide this category to keep its history and remove it from new check-ins. You can show it again later. Deleting it also removes its history.",
+    "hide": "Hide (keep history)",
+    "deleteWithHistory": "Delete including history",
+    "permanentTitle": "Delete permanently?",
+    "permanentMessage": "This permanently deletes {{name}} and all measurements logged under it. This cannot be undone.",
+    "deletePermanently": "Delete permanently",
     "addCategoryButton": "Add Category",
     "noCustomCategories": "No custom categories yet. Add one to get started!",
     "editCategoryButton": "Edit",

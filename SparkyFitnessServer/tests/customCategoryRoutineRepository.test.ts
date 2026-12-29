@@ -37,6 +37,8 @@ describe('custom category routine columns in the repository', () => {
 
   it('selects the routine columns in getCustomCategories', async () => {
     await measurementRepository.getCustomCategories('user-1');
+    expect(calls[0].sql).toContain('is_archived');
+    expect(calls[0].sql.split('WHERE')[1]).not.toContain('is_archived');
     expect(calls[0].sql).toContain('is_routine');
     expect(calls[0].sql).toContain('routine_group');
     expect(calls[0].sql).toContain('notes');
@@ -90,6 +92,7 @@ describe('custom category routine columns in the repository', () => {
     expect(sql).not.toContain('notes =');
     expect(sql).not.toContain('reminder_times =');
     expect(sql).not.toContain('is_routine =');
+    expect(sql).not.toContain('is_archived =');
     expect(params?.[8]).toBeNull();
     expect(params?.[9]).toBeNull();
     // Legacy fields keep their fixed positions.
@@ -98,6 +101,38 @@ describe('custom category routine columns in the repository', () => {
     expect(params?.[5]).toBe('user-1');
     expect(params?.[6]).toBe('cat-1');
     expect(params?.[7]).toBe('user-1');
+  });
+
+  it('archives with the acting user and restores without rewriting routine fields', async () => {
+    expect(
+      await measurementRepository.archiveCustomCategory(
+        'cat-1',
+        'owner',
+        'actor'
+      )
+    ).toBe(true);
+    expect(calls[0].sql).toContain('is_archived = true');
+    expect(calls[0].sql).toContain('updated_by_user_id = $3');
+    expect(calls[0].sql).toContain('WHERE id = $1 AND user_id = $2');
+    expect(calls[0].params).toEqual(['cat-1', 'owner', 'actor']);
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { is_archived: false }
+    );
+    expect(calls[1].sql).toContain('is_archived = $9');
+    expect(calls[1].params?.[8]).toBe(false);
+    expect(calls[1].sql).not.toContain('is_routine =');
+    expect(calls[1].sql).toContain('display_name = COALESCE($2, display_name)');
+    await measurementRepository.updateCustomCategory(
+      'cat-1',
+      'owner',
+      'actor',
+      { display_name: null, is_archived: false }
+    );
+    expect(calls[2].sql).toContain('display_name = NULL');
+    expect(calls[2].params?.[8]).toBe(false);
   });
 
   it('sets is_routine when the update carries it', async () => {
@@ -327,6 +362,7 @@ describe('habitRepository.getRoutineForDay', () => {
     });
     const [categorySql, categoryParams] = mockClient.query.mock.calls[0];
     expect(categorySql).toContain('is_routine = true');
+    expect(categorySql).toContain('NOT is_archived');
     expect(categorySql).toContain("data_type = 'boolean'");
     expect(categorySql).toContain('user_id = $2');
     expect(categorySql).toContain('name <> ALL($3::text[])');

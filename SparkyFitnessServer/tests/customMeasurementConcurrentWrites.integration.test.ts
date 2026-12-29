@@ -127,7 +127,12 @@ describe.runIf(RUN)('one custom measurement reading per slot', () => {
       [userId, category]
     );
     expect(await readings(category)).toHaveLength(3);
-    await measurementService.deleteCustomCategory(userId, category);
+    await measurementService.deleteCustomCategory(
+      userId,
+      category,
+      userId,
+      'delete_with_history'
+    );
     expect(await readings(category)).toEqual([]);
     const range = (actor: string, id: string) =>
       measurementService.getCustomMeasurementsByDateRange(

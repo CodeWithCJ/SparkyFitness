@@ -1309,6 +1309,17 @@ describe('MeasurementsAddScreen — custom measurements', () => {
     );
   });
 
+  test('omits hidden daily fields even when a reading is already logged', () => {
+    setCustomCategories([
+      customCategory({ is_archived: true }),
+      customCategory({ id: 'active', name: 'My Daily' }),
+    ]);
+    setCustomEntries([customEntry()]);
+    const screen = renderScreen();
+    expect(screen.queryByTestId('custom-input-cat-1')).toBeNull();
+    expect(screen.getByTestId('custom-input-active')).toBeTruthy();
+  });
+
   test('health-sync Daily categories with no manual entry collapse under More; Hourly/All/Unlimited stay absent', () => {
     setCustomCategories([
       customCategory({ id: 'manual-1', name: 'My Daily', frequency: 'Daily' }),

@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import measurementRepository from '../models/measurementRepository.js';
 import { getClient } from '../db/poolManager.js';
@@ -251,6 +252,43 @@ describe('measurementRepository.getLatestWeightHeight', () => {
 });
 
 describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
+  it('excludes a reading linked to another user’s category but keeps archived history', async () => {
+    // Execute the range query with both valid and mismatched ownership.
+    const db = new DatabaseSync(':memory:');
+    try {
+      db.exec(`
+        CREATE TABLE custom_categories (id TEXT, user_id TEXT, is_archived BOOLEAN);
+        CREATE TABLE custom_measurements (category_id TEXT, user_id TEXT, entry_date TEXT, entry_timestamp TEXT, entry_hour INTEGER, value TEXT);
+        INSERT INTO custom_categories VALUES ('own', 'u1', true), ('other', 'u2', false);
+        INSERT INTO custom_measurements VALUES
+          ('own','u1','2026-08-01',NULL,NULL,'10'),
+          ('other','u1','2026-08-01',NULL,NULL,'20'),
+          ('own','u2','2026-08-01',NULL,NULL,'30');
+      `);
+      vi.mocked(getClient).mockResolvedValue({
+        query: async (sql: string, [user, category, from, to]: string[]) => ({
+          rows: db
+            .prepare(sql)
+            .all({ $1: user, $2: category, $3: from, $4: to }),
+        }),
+        release: vi.fn(),
+      } as never);
+      const range = (id: string) =>
+        measurementRepository.getCustomMeasurementsByDateRange(
+          'u1',
+          id,
+          '2026-08-01',
+          '2026-08-30'
+        );
+      expect(await range('other')).toEqual([]);
+      expect(await range('own')).toEqual([
+        expect.objectContaining({ value: '10' }),
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
   it('selects entry_date and entry_timestamp next to the older date and timestamp aliases', async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     vi.mocked(getClient).mockResolvedValue({
@@ -277,7 +315,7 @@ describe('measurementRepository.getCustomMeasurementsByDateRange', () => {
       ])
     );
     expect(sql).toMatch(
-      /JOIN custom_categories cc\s+ON cc\.id = cm\.category_id/i
+      /JOIN custom_categories cc\s+ON cc\.id = cm\.category_id\s+AND cc\.user_id = cm\.user_id/i
     );
   });
 });

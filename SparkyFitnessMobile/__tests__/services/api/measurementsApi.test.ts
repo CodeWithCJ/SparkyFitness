@@ -1,4 +1,6 @@
 import {
+  deleteCustomCategory,
+  updateCustomCategory,
   upsertCheckIn,
   fetchMeasurements,
   fetchWaterIntakeRange,
@@ -772,4 +774,25 @@ describe('fetchLatestManualCustomEntriesOnOrBefore — page provenance', () => {
       fetchLatestManualCustomEntriesOnOrBefore('2024-06-15')
     ).resolves.toEqual([]);
   });
+});
+
+test('custom category deletion defaults to hide and requires an explicit history mode', async () => {
+  mockApiFetch.mockResolvedValue({});
+  await deleteCustomCategory('cat/1');
+  expect(mockApiFetch).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      endpoint: '/api/measurements/custom-categories/cat%2F1?mode=hide',
+      method: 'DELETE',
+    })
+  );
+  await deleteCustomCategory('cat-2', 'delete_with_history');
+  expect(mockApiFetch).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      endpoint:
+        '/api/measurements/custom-categories/cat-2?mode=delete_with_history',
+      method: 'DELETE',
+    })
+  );
+  await updateCustomCategory('cat-2', { is_archived: false });
+  expect(lastBody()).toEqual({ is_archived: false });
 });

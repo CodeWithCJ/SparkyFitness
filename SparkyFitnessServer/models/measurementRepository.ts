@@ -1083,7 +1083,7 @@ async function getCustomCategories(userId: string) {
   try {
     const result = await client.query(
       `SELECT id, name, display_name, frequency, measurement_type, data_type,
-              is_routine, routine_group, notes, schedule_type,
+              is_archived, is_routine, routine_group, notes, schedule_type,
               schedule_days_of_week, schedule_interval_days,
               schedule_start_date::TEXT AS schedule_start_date,
               reminder_times
@@ -1102,6 +1102,7 @@ interface CustomCategoryRow {
   frequency: string;
   measurement_type: string;
   data_type: string | null;
+  is_archived?: boolean;
   is_routine?: boolean;
   routine_group?: string | null;
   notes?: string | null;
@@ -1120,7 +1121,7 @@ export interface CreateCustomCategoryData extends DatabaseCustomCategoriesMutato
 
 export type UpdateCustomCategoryData = DatabaseCustomCategoriesMutator;
 
-const ROUTINE_COLUMNS = [
+const OPTIONAL_CATEGORY_COLUMNS = [
   'is_routine',
   'routine_group',
   'notes',
@@ -1129,6 +1130,7 @@ const ROUTINE_COLUMNS = [
   'schedule_interval_days',
   'schedule_start_date',
   'reminder_times',
+  'is_archived',
 ] as const;
 
 async function createCustomCategoryWithClient(
@@ -1140,7 +1142,7 @@ async function createCustomCategoryWithClient(
   // caller never applies its own defaults to a category someone else made.
   const columns =
     'id, name, display_name, frequency, measurement_type, data_type, ' +
-    'is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
+    'is_archived, is_routine, routine_group, notes, schedule_type, schedule_days_of_week, ' +
     'schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date, ' +
     'reminder_times';
   const result = await client.query(
@@ -1211,11 +1213,11 @@ async function updateCustomCategory(
       id,
       userId,
     ];
-    // Routine columns are set only when the update carries a defined value: an
+    // Optional columns are set only when the update carries a defined value: an
     // omitted key or an explicit undefined keeps the stored value, and an
     // explicit null clears it, which COALESCE cannot do.
-    const routineSets: string[] = [];
-    for (const column of ROUTINE_COLUMNS) {
+    const optionalSets: string[] = [];
+    for (const column of OPTIONAL_CATEGORY_COLUMNS) {
       if (
         !Object.prototype.hasOwnProperty.call(updateData, column) ||
         updateData[column] === undefined
@@ -1227,23 +1229,26 @@ async function updateCustomCategory(
           ? (updateData.is_routine ?? false)
           : updateData[column];
       params.push(value);
-      routineSets.push(`${column} = $${params.length}`);
+      optionalSets.push(`${column} = $${params.length}`);
     }
-    const routineSql =
-      routineSets.length > 0
-        ? `,\n        ${routineSets.join(',\n        ')}`
+    const clearDisplayName =
+      Object.prototype.hasOwnProperty.call(updateData, 'display_name') &&
+      updateData.display_name === null;
+    const optionalSql =
+      optionalSets.length > 0
+        ? `,\n        ${optionalSets.join(',\n        ')}`
         : '';
     const result = await client.query(
       `UPDATE custom_categories SET
         name = COALESCE($1, name),
-        display_name = COALESCE($2, display_name),
+        display_name = ${clearDisplayName ? 'NULL' : 'COALESCE($2, display_name)'},
         frequency = COALESCE($3, frequency),
         measurement_type = COALESCE($4, measurement_type),
         data_type = COALESCE($5, data_type),
         updated_at = now(),
-        updated_by_user_id = $6${routineSql}
+        updated_by_user_id = $6${optionalSql}
       WHERE id = $7 AND user_id = $8
-      RETURNING id, name, display_name, frequency, measurement_type, data_type,
+      RETURNING id, name, display_name, frequency, measurement_type, data_type, is_archived,
         is_routine, routine_group, notes, schedule_type, schedule_days_of_week,
         schedule_interval_days, schedule_start_date::TEXT AS schedule_start_date,
         reminder_times`,
@@ -1254,24 +1259,47 @@ async function updateCustomCategory(
     client.release();
   }
 }
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function deleteCustomCategory(id: any, userId: any) {
-  return withTransaction({ targetUserId: userId }, async (client) => {
-    const category = await client.query(
-      'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
-      [id, userId]
+async function archiveCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string
+): Promise<boolean> {
+  const client = await getClient(userId, actingUserId);
+  try {
+    const result = await client.query(
+      `UPDATE custom_categories SET is_archived = true, updated_at = now(), updated_by_user_id = $3
+       WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [id, userId, actingUserId]
     );
-    if (!category.rowCount) return false;
-    await client.query(
-      'DELETE FROM custom_measurements WHERE category_id = $1 AND user_id = $2',
-      [id, userId]
-    );
-    await client.query(
-      'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2',
-      [id, userId]
-    );
-    return true;
-  });
+    return result.rows.length > 0;
+  } finally {
+    client.release();
+  }
+}
+async function deleteCustomCategory(
+  id: string,
+  userId: string,
+  actingUserId: string = userId
+): Promise<boolean> {
+  return withTransaction(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const category = await client.query(
+        'SELECT id FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [id, userId]
+      );
+      if (!category.rowCount) return false;
+      await client.query(
+        'DELETE FROM custom_measurements WHERE category_id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      await client.query(
+        'DELETE FROM custom_categories WHERE id = $1 AND user_id = $2',
+        [id, userId]
+      );
+      return true;
+    }
+  );
 }
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function getCustomCategoryOwnerId(id: any, userId: any) {
@@ -2275,6 +2303,7 @@ export { deleteCheckInMeasurements };
 export { getCustomCategories };
 export { createCustomCategory };
 export { updateCustomCategory };
+export { archiveCustomCategory };
 export { deleteCustomCategory };
 export { getCustomMeasurementEntries };
 export { getCustomMeasurementEntriesByDate };
@@ -3003,6 +3032,7 @@ export default {
   getCustomCategories,
   createCustomCategory,
   updateCustomCategory,
+  archiveCustomCategory,
   deleteCustomCategory,
   getCustomMeasurementEntries,
   getCustomMeasurementEntriesByDate,
