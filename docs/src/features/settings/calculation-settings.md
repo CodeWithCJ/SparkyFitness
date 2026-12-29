@@ -202,7 +202,7 @@ With 50%, a 400 kcal run raises that day's goal by 200 kcal. The extra goes to c
 ![The same day in the Diary with Workout refuel off and on](/screenshots/settings/cards/workout-refuel-diary.png)
 
 - Only logged and synced workouts count, not your watch's all-day active calories.
-- Your goal moves when a workout is in your diary. That includes one a workout plan added ahead of time, so delete a planned workout you skip.
+- Your goal moves when a workout is in your diary. A workout a plan added ahead of time does not count until you start it, edit it or check off a set, so you do not need to delete a planned workout you skip.
 - Part, not all: your average already covers some of the workout, and calorie burn from a watch is a rough estimate.
 - It works with Adaptive goals. It also works with Dynamic and Percentage goals that use the Adaptive calculation with **Count activity calories separately** off, where exercise is not added back already. Device goals already add activity, and it pauses while calorie cycling is on.
 - A change applies from today. Earlier days keep the setting they had.
