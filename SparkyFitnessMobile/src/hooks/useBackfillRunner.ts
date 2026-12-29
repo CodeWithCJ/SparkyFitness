@@ -104,50 +104,54 @@ export const useBackfillRunner = (): BackfillRunner => {
       const current = account
         ? await loadEnabledRecordTypes(account).catch(() => null)
         : null;
-      if (generation.current !== token || (account && !account.current()))
+      if (generation.current !== token) return;
+      // Discard local reads if the owner changed while they were in flight.
+      if (!account?.current()) {
+        if (!runOwner) {
+          setStatus('idle');
+          setLastOutcome('no-server');
+        }
         return;
+      }
       setOwner(account);
       setStatus(statusFromCheckpoint(loaded));
-      if (!account) setLastOutcome('no-server');
       setCheckpoint(loaded);
       setEnabled(current);
     },
     []
   );
 
+  const reload = useCallback(() => {
+    cancelRef.current = true;
+    runningRef.current = false;
+    setOwner(null);
+    setStatus('loading');
+    setCheckpoint(null);
+    setProgress(null);
+    setEstimatedMsRemaining(null);
+    setLastOutcome(null);
+    setLastError(undefined);
+    setEnabled(null);
+    void refreshFromCheckpoint(++generation.current);
+  }, [refreshFromCheckpoint]);
+
   useEffect(() => {
     const invalidate = () => ++generation.current;
-    const reload = () => {
-      cancelRef.current = true;
-      runningRef.current = false;
-      setOwner(null);
-      setStatus('loading');
-      setCheckpoint(null);
-      setProgress(null);
-      setEstimatedMsRemaining(null);
-      setLastOutcome(null);
-      setLastError(undefined);
-      setEnabled(null);
-      void refreshFromCheckpoint(invalidate());
-    };
     const unsubscribe = subscribeAccountChanged(reload);
-    reload();
+    void refreshFromCheckpoint(invalidate());
     return () => {
       unsubscribe();
       invalidate();
       cancelRef.current = true;
     };
-  }, [refreshFromCheckpoint]);
+  }, [refreshFromCheckpoint, reload]);
 
   const start = useCallback(() => {
     if (runningRef.current) return;
-    if (!owner || !enabled) {
-      setStatus('loading');
-      setLastOutcome(null);
-      void refreshFromCheckpoint(++generation.current);
+    if (!owner?.current() || !enabled) {
+      reload();
       return;
     }
-    if (!owner.current()) return;
     const token = generation.current;
     runningRef.current = true;
     cancelRef.current = false;
@@ -191,10 +195,15 @@ export const useBackfillRunner = (): BackfillRunner => {
       if (generation.current !== token) return;
       setLastOutcome(result.outcome);
       setLastError(result.error);
-      await refreshFromCheckpoint(token, owner);
-      if (generation.current === token) runningRef.current = false;
+      // A failed credential save invalidates the owner without emitting an
+      // account change. Reverify in that case, even if it happened during
+      // the checkpoint read. A current owner can still resume offline.
+      if (owner.current()) await refreshFromCheckpoint(token, owner);
+      if (generation.current !== token) return;
+      if (!owner.current()) reload();
+      else runningRef.current = false;
     })();
-  }, [refreshFromCheckpoint, owner, enabled]);
+  }, [refreshFromCheckpoint, owner, enabled, reload]);
 
   const cancel = useCallback(() => {
     cancelRef.current = true;

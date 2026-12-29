@@ -426,6 +426,27 @@ describe('ImportHistoryScreen', () => {
     }
   );
 
+  test.each(['idle', 'interrupted'] as const)(
+    'keeps Retry available after no-metrics when settings cannot be refreshed (%s)',
+    async (status) => {
+      const state = runner({
+        status,
+        checkpoint: status === 'interrupted' ? checkpoint() : null,
+        lastOutcome: 'no-metrics',
+        preferencesUnavailable: true,
+        enabledMetricCount: null,
+      });
+      mockUseBackfillRunner.mockReturnValue(state);
+      const view = renderScreen();
+      fireEvent.press(await view.findByText('Retry'));
+      expect(state.start).toHaveBeenCalledTimes(1);
+      expect(
+        view.queryByText(/None of the metrics|No metrics are enabled/)
+      ).toBeNull();
+      expect(view.getByText(/load your sync settings/)).toBeTruthy();
+    }
+  );
+
   test('offers a settings retry instead of treating a failed read as an opt-out', async () => {
     const state = runner({
       status: 'interrupted',

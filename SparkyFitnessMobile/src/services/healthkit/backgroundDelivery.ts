@@ -154,10 +154,34 @@ function resolveHKIdentifiers(recordType: string): string[] {
   return [identifier];
 }
 
+// A native failure for one type must not prevent the other types from
+// registering. Retry on verification only for the still-active setup.
+async function updateDelivery(
+  id: string,
+  frequency: NativeUpdateFrequency | undefined,
+  generation: number
+): Promise<void> {
+  try {
+    const type = id as ObjectTypeIdentifier;
+    const success =
+      frequency === undefined
+        ? await disableBackgroundDelivery(type)
+        : await enableBackgroundDelivery(type, frequency);
+    if (success === false) throw new Error('HealthKit returned false');
+  } catch (error) {
+    if (generation === deliveryGeneration) retryRegistration = true;
+    addLog(
+      `[BackgroundDelivery] Failed to ${frequency === undefined ? 'disable' : 'enable'} for ${id}: ${getErrorMessage(error)}`,
+      'ERROR'
+    );
+  }
+}
+
 export async function enableBackgroundDeliveryForMetric(
   recordType: string,
   owner?: WritebackAccount
 ): Promise<void> {
+  const generation = deliveryGeneration;
   const frequency = getBackgroundDeliveryFrequency(recordType);
   if (toUpdateFrequency(frequency) === null) {
     addLog(
@@ -172,24 +196,11 @@ export async function enableBackgroundDeliveryForMetric(
   });
   const identifiers = resolveHKIdentifiers(recordType);
   for (const id of identifiers) {
-    if (owner && !owner.current()) return;
+    if (generation !== deliveryGeneration || (owner && !owner.current()))
+      return;
     const desiredFrequency = desiredFrequencies.get(id);
-    if (desiredFrequency === undefined) {
-      continue;
-    }
-
-    try {
-      await enableBackgroundDelivery(
-        id as ObjectTypeIdentifier,
-        desiredFrequency
-      );
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to enable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    if (desiredFrequency === undefined) continue;
+    await updateDelivery(id, desiredFrequency, generation);
   }
 }
 
@@ -197,6 +208,7 @@ export async function disableBackgroundDeliveryForMetric(
   recordType: string,
   owner?: WritebackAccount
 ): Promise<void> {
+  const generation = deliveryGeneration;
   const identifiers = resolveHKIdentifiers(recordType);
   const desiredFrequencies = await getEnabledIdentifierFrequencies({
     owner,
@@ -204,36 +216,10 @@ export async function disableBackgroundDeliveryForMetric(
   });
 
   for (const id of identifiers) {
-    if (owner && !owner.current()) return;
+    if (generation !== deliveryGeneration || (owner && !owner.current()))
+      return;
     const desiredFrequency = desiredFrequencies.get(id);
-    if (desiredFrequency !== undefined) {
-      addLog(
-        `[BackgroundDelivery] Keeping delivery for ${id}: still needed by another enabled metric`,
-        'DEBUG'
-      );
-      try {
-        await enableBackgroundDelivery(
-          id as ObjectTypeIdentifier,
-          desiredFrequency
-        );
-      } catch (error) {
-        const message = getErrorMessage(error);
-        addLog(
-          `[BackgroundDelivery] Failed to update frequency for ${id}: ${message}`,
-          'ERROR'
-        );
-      }
-      continue;
-    }
-    try {
-      await disableBackgroundDelivery(id as ObjectTypeIdentifier);
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to disable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    await updateDelivery(id, desiredFrequency, generation);
   }
 }
 
@@ -267,15 +253,7 @@ export async function setupBackgroundDeliveryForEnabledMetrics(
       );
       return;
     }
-    try {
-      await enableBackgroundDelivery(id as ObjectTypeIdentifier, freq);
-    } catch (error) {
-      const message = getErrorMessage(error);
-      addLog(
-        `[BackgroundDelivery] Failed to enable for ${id}: ${message}`,
-        'ERROR'
-      );
-    }
+    await updateDelivery(id, freq, gen);
   }
 }
 
@@ -343,6 +321,7 @@ function rebuildSubscriptions(owner?: WritebackAccount): void {
           });
           subscriptions.set(id, sub);
         } catch (error) {
+          if (generation === rebuildGeneration) retryRegistration = true;
           const message = getErrorMessage(error);
           addLog(
             `[BackgroundDelivery] Failed to subscribe to ${id}: ${message}`,
