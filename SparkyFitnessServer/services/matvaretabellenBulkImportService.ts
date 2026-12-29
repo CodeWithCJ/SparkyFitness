@@ -2,6 +2,8 @@ import { normalizeSearchText } from '@workspace/shared';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { pipeline } from 'node:stream/promises';
+import { openZipFile } from '../utils/zipFileReader.js';
 import { downloadCatalogFile } from '../integrations/foodProviders/catalogDownload.js';
 import { createCatalogImporter } from './catalogImportService.js';
 import type { CatalogRelease } from './catalogImportService.js';
@@ -251,10 +253,39 @@ async function readEdition(page: string): Promise<string> {
   return `${now.getUTCFullYear()}-${month}-${day}`;
 }
 
+async function maybeExtractUploadedZip(
+  filePath: string,
+  directory: string
+): Promise<void> {
+  // Official downloads write the 4 JSON files directly next to apiPagePath.
+  if (fs.existsSync(path.join(directory, FILES.foodsNb))) return;
+
+  let entries;
+  try {
+    entries = await openZipFile(filePath);
+  } catch {
+    throw new Error(UNEXPECTED_FORMAT_MESSAGE);
+  }
+  const required = new Set<string>(Object.values(FILES));
+  for (const entry of entries) {
+    if (entry.isDirectory || entry.path.startsWith('__MACOSX')) continue;
+    const base = path.posix.basename(entry.path.replace(/\\/g, '/'));
+    if (!required.has(base)) continue;
+    if (entry.uncompressedSize > MAX_FILE_BYTES) {
+      throw new Error(UNEXPECTED_FORMAT_MESSAGE);
+    }
+    await pipeline(
+      entry.openStream(),
+      fs.createWriteStream(path.join(directory, base))
+    );
+  }
+}
+
 async function openMatvaretabellenRelease(
   apiPagePath: string
 ): Promise<CatalogRelease> {
   const directory = path.dirname(apiPagePath);
+  await maybeExtractUploadedZip(apiPagePath, directory);
   const edition = await readEdition(apiPagePath);
   const nutrientDictionary = await readNutrientDictionary(directory);
   // A renamed code would import every food with that nutrient missing.

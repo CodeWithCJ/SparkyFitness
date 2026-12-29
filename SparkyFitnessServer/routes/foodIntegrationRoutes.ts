@@ -109,6 +109,11 @@ const fineliUpload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 
+const matvaretabellenUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 48 * 1024 * 1024 },
+});
+
 const cofidUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 32 * 1024 * 1024 },
@@ -1581,7 +1586,8 @@ registerCatalogAdminRoutes(router, {
 registerCatalogAdminRoutes(router, {
   path: 'matvaretabellen',
   label: 'Matvaretabellen',
-  readSource: (req, res) => {
+  upload: matvaretabellenUpload,
+  readSource: (req, res, file) => {
     const validation = matvaretabellenBulkImportRequestSchema.safeParse(
       req.body ?? {}
     );
@@ -1592,7 +1598,7 @@ registerCatalogAdminRoutes(router, {
       });
       return null;
     }
-    return { url: MATVARETABELLEN_API_URL };
+    return file ? { zip: file } : { url: MATVARETABELLEN_API_URL };
   },
   // Wrapped so the imports are read per request, not at load time.
   startImport: (userId, archive) => startMatvaretabellenImport(userId, archive),
