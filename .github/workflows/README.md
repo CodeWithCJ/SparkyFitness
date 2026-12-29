@@ -362,6 +362,14 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 
 ---
 
+#### `nix-cache.yml`
+
+**Purpose**: Build `.#sparkyfitness-server`, `.#sparkyfitness-frontend`, and `.#sparkyfitness-garmin` for `x86_64-linux` and `aarch64-linux` and push them to the `sparkyfitness` Cachix binary cache (`https://sparkyfitness.cachix.org`). Runs in the `release` environment using `CACHIX_AUTH_TOKEN`.
+
+**Triggers**: Release published and manual workflow dispatch
+
+---
+
 #### `first-contributor-welcome.yml`
 
 **Purpose**: Greets first-time contributors with a warm, tailored welcome comment when they open their very first pull request, feature request, or issue.
