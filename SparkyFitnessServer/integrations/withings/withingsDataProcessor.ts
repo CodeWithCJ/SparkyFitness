@@ -863,6 +863,7 @@ async function upsertCustomMeasurementLogic(
   const {
     categoryName,
     value,
+    unit,
     entryDate,
     entryHour,
     entryTimestamp,
@@ -905,8 +906,12 @@ async function upsertCustomMeasurementLogic(
       );
     }
   }
-  // Upsert the custom measurement entry
-  await measurementRepository.upsertCustomMeasurement(
+  // Upsert the custom measurement entry. Only enforce unit conversion when the
+  // category has a single defined unit (leaving legacy mixed 'health' categories
+  // untouched).
+  const expectedUnit =
+    typeof value === 'number' ? CATEGORY_UNITS.get(categoryName) : undefined;
+  const written = await measurementRepository.upsertCustomMeasurement(
     userId,
     createdByUserId,
     categoryId,
@@ -916,8 +921,16 @@ async function upsertCustomMeasurementLogic(
     entryTimestamp,
     null, // notes
     frequency,
-    source
+    source,
+    undefined,
+    expectedUnit
   );
+  if (written === null) {
+    log(
+      'warn',
+      `Skipped Withings metric "${categoryName}": category unit is incompatible with incoming unit "${expectedUnit ?? unit}".`
+    );
+  }
 }
 async function processWithingsActivity(
   userId: string,

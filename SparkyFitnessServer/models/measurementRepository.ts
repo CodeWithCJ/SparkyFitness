@@ -12,6 +12,8 @@ import type {
 } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
+import { ValidationError } from '../utils/errors.js';
+import { convertCustomMeasurement } from '../utils/customMeasurementUnits.js';
 import foodRepository from './foodMisc.js';
 import preferenceRepository from './preferenceRepository.js';
 import {
@@ -1199,8 +1201,57 @@ async function updateCustomCategory(
   actingUserId: string,
   updateData: UpdateCustomCategoryData
 ) {
-  const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  try {
+  const hasUnitChange = typeof updateData.measurement_type === 'string';
+  const update = async (client: DatabaseClient) => {
+    if (hasUnitChange) {
+      const category = await client.query(
+        'SELECT measurement_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR UPDATE',
+        [id, userId]
+      );
+      if (!category.rows.length) return undefined;
+      const oldUnit = String(category.rows[0].measurement_type ?? '');
+      const newUnit = updateData.measurement_type!;
+      if (oldUnit.trim().toLowerCase() !== newUnit.trim().toLowerCase()) {
+        const entries = await client.query(
+          'SELECT id, value FROM custom_measurements WHERE user_id = $1 AND category_id = $2',
+          [userId, id]
+        );
+        const numeric = entries.rows.filter((row) =>
+          /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(
+            String(row.value).trim()
+          )
+        );
+        if (
+          numeric.length > 0 &&
+          convertCustomMeasurement(0, oldUnit, newUnit) === null
+        ) {
+          throw new ValidationError(
+            `Cannot change measurement unit from "${oldUnit}" to "${newUnit}" while numeric readings exist.`
+          );
+        }
+        const convertedValues = numeric.map((row) => {
+          const converted = convertCustomMeasurement(
+            Number(row.value),
+            oldUnit,
+            newUnit
+          );
+          if (converted === null || !Number.isFinite(converted)) {
+            throw new ValidationError(
+              'Cannot safely convert the category readings.'
+            );
+          }
+          return String(converted);
+        });
+        if (numeric.length) {
+          const result = await client.query(
+            'UPDATE custom_measurements cm SET value = v.value FROM unnest($1::uuid[], $2::text[]) AS v(id, value) WHERE cm.id = v.id AND cm.user_id = $3',
+            [numeric.map((row) => row.id), convertedValues, userId]
+          );
+          if (result.rowCount !== numeric.length)
+            throw new Error('Not allowed to change these measurements.');
+        }
+      }
+    }
     const params: unknown[] = [
       updateData.name,
       updateData.display_name,
@@ -1249,7 +1300,20 @@ async function updateCustomCategory(
         reminder_times`,
       params
     );
+    if (!result.rows.length && hasUnitChange) {
+      throw new Error('Custom category not found or not authorized to update.');
+    }
     return result.rows[0];
+  };
+  const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
+  try {
+    if (hasUnitChange) await client.query('BEGIN');
+    const updated = await update(client);
+    if (hasUnitChange) await client.query('COMMIT');
+    return updated;
+  } catch (error) {
+    if (hasUnitChange) await client.query('ROLLBACK').catch(() => {});
+    throw error;
   } finally {
     client.release();
   }
@@ -1699,12 +1763,37 @@ async function upsertCustomMeasurement(
   notes?: string | null,
   frequency?: string | null,
   source = 'manual',
-  userTimezone?: string | null
+  userTimezone?: string | null,
+  incomingUnit?: string
 ) {
   const client = await getClient(actingUserId); // User-specific operation, using actingUserId for RLS context
-  const inTransaction = frequency !== 'Unlimited' && frequency !== 'All';
+  const inTransaction =
+    incomingUnit !== undefined ||
+    (frequency !== 'Unlimited' && frequency !== 'All');
   try {
     if (inTransaction) await client.query('BEGIN');
+    if (
+      incomingUnit !== undefined &&
+      typeof value === 'number' &&
+      Number.isFinite(value)
+    ) {
+      const category = await client.query(
+        'SELECT measurement_type FROM custom_categories WHERE id = $1 AND user_id = $2 FOR SHARE',
+        [categoryId, userId]
+      );
+      const converted = category.rows.length
+        ? convertCustomMeasurement(
+            value,
+            incomingUnit,
+            String(category.rows[0].measurement_type ?? '')
+          )
+        : null;
+      if (converted === null || !Number.isFinite(converted)) {
+        await client.query('COMMIT');
+        return null;
+      }
+      value = converted;
+    }
     const row = await upsertCustomMeasurementWithClient(
       client,
       userId,
