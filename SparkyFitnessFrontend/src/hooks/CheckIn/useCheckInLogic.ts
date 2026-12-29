@@ -27,6 +27,7 @@ import {
   useSaveCustomMeasurementMutation,
   useUpdateCheckInMeasurementFieldMutation,
 } from '@/hooks/CheckIn/useCheckIn';
+import { useFieldDrafts } from '@/hooks/CheckIn/useFieldDrafts';
 import {
   useCreateMoodCheckinMutation,
   useDeleteMoodCheckinMutation,
@@ -151,32 +152,6 @@ export function buildCheckInMeasurementsPayload(
 }
 
 const NO_FASTS: FastingLog[] = [];
-
-function useDerivedState<T>(derivedValue: T, selectedDate: string) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-
-  const value =
-    stateMap[selectedDate] !== undefined
-      ? stateMap[selectedDate]
-      : derivedValue;
-
-  const setValue = useCallback(
-    (newValue: React.SetStateAction<T>) => {
-      setStateMap((prev) => {
-        const current =
-          prev[selectedDate] !== undefined ? prev[selectedDate] : derivedValue;
-        const resolvedValue =
-          typeof newValue === 'function'
-            ? (newValue as (prevState: T) => T)(current)
-            : newValue;
-        return { ...prev, [selectedDate]: resolvedValue };
-      });
-    },
-    [selectedDate, derivedValue]
-  );
-
-  return [value, setValue] as const;
-}
 
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
@@ -400,13 +375,36 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     };
   }, [existingCustom, customCategories]);
 
-  const [customValues, setCustomValues] = useDerivedState<
-    Record<string, string>
-  >(derivedCustomValues, selectedDate);
-  const [customNotes, setCustomNotes] = useDerivedState<Record<string, string>>(
-    derivedCustomNotes,
-    selectedDate
+  const isCustomLoaded =
+    existingCustom !== undefined && customCategories.length > 0;
+  const [customValues, setCustomValues, markValuesSent] = useFieldDrafts(
+    derivedCustomValues,
+    selectedDate,
+    isCustomLoaded
   );
+  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
+    derivedCustomNotes,
+    selectedDate,
+    isCustomLoaded
+  );
+
+  // What a save still running reads for the fields that were not edited, per
+  // day so that opening another one meanwhile changes nothing.
+  const latestCustom = useRef(
+    new Map<
+      string,
+      { values: Record<string, string>; notes: Record<string, string> }
+    >()
+  );
+  useEffect(() => {
+    if (!isCustomLoaded) return;
+    latestCustom.current.set(dayKey, {
+      values: derivedCustomValues,
+      notes: derivedCustomNotes,
+    });
+  });
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
 
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
@@ -709,7 +707,18 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
+    if (
+      !currentUserId ||
+      pendingDrafts.current.has(dayKey) ||
+      submittingDays.current.has(dayKey)
+    ) {
+      return;
+    }
+    submittingDays.current.add(dayKey);
+
+    // What is typed after this is a newer edit than what is being saved.
+    markValuesSent();
+    markNotesSent();
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
@@ -766,17 +775,31 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               (derivedCustomNotes[categoryId] || '');
           return isChanged;
         })
-        .map(async ([categoryId, inputValue]) => {
+        .map(async ([categoryId, typedValue]) => {
           const category = categoryMap.get(categoryId);
+          // A scan or a sync may have landed while the check-in was saving.
+          const latest = latestCustom.current.get(dayKey) ?? {
+            values: derivedCustomValues,
+            notes: derivedCustomNotes,
+          };
+          const inputValue =
+            typedValue !== (derivedCustomValues[categoryId] || '')
+              ? typedValue
+              : (latest.values[categoryId] ?? '');
+          const note =
+            (customNotes[categoryId] || '') !==
+            (derivedCustomNotes[categoryId] || '')
+              ? (customNotes[categoryId] ?? '')
+              : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
-          if (!inputValue && !customNotes[categoryId]) return;
+          if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
 
           const customMeasurementData: UpdateCustomMeasurementsRequest = {
             category_id: categoryId,
-            notes: customNotes[categoryId] || '',
+            notes: note,
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
@@ -796,9 +819,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           return saveCustomMeasurement(customMeasurementData);
         });
 
-      await Promise.all(savePromises);
+      // All of them, so the day stays locked while any is still out.
+      const results = await Promise.allSettled(savePromises);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     } catch (error) {
       console.error(error);
+    } finally {
+      submittingDays.current.delete(dayKey);
     }
   };
 
