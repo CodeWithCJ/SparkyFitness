@@ -53,6 +53,13 @@ function positive(value: number | string | null | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
+/** A logged effort: zero is a real value, unlike a plan or a distance. */
+function nonNegative(value: number | string | null | undefined): number | null {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** The unit an exercise's pace is shown per. */
 export function cardioPaceUnit(
   exerciseUnit: ExerciseDistanceUnit,
@@ -141,7 +148,7 @@ export function comparePlannedTargets(
     ['distance', planned.distance, positive(set.distance)],
     ['duration', planned.duration, positive(set.duration)],
     ['pace', planned.pace, setPaceSecondsPerKm(set.duration, set.distance)],
-    ['rpe', planned.rpe, positive(set.rpe)],
+    ['rpe', planned.rpe, nonNegative(set.rpe)],
   ];
   return rows.flatMap(([metric, target, actual]) => {
     const value = positive(target);

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import { kcalFromEnergyInput, shownEnergyInput } from '@/utils/energyInput';
 import {
+  TARGET_PACE_MAX,
   TARGET_RPE_MAX,
   TARGET_RPE_MIN,
   cardioPaceUnit,
@@ -159,10 +160,14 @@ export const CardioLog = ({
                   ? null
                   : paceFromSecondsPerKm(targetPace, paceUnit)
               }
-              onSecondsChange={(v) =>
-                // A pace of 0:00 is no pace.
-                onTargetPaceChange?.(v ? paceToSecondsPerKm(v, paceUnit) : null)
-              }
+              onSecondsChange={(v) => {
+                // A pace of 0:00 is no pace; one over the limit is not taken,
+                // since the server refuses it.
+                const pace = v ? paceToSecondsPerKm(v, paceUnit) : null;
+                if (pace === null || pace <= TARGET_PACE_MAX) {
+                  onTargetPaceChange?.(pace);
+                }
+              }}
             />
           </div>
 
