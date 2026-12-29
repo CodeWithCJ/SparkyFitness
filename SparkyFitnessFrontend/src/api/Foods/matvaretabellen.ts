@@ -1,5 +1,19 @@
-import { createCatalogApi } from './catalog';
+import { createCatalogApi, type CatalogBulkImportResponse } from './catalog';
 
-// Download only: the server fetches the published tables itself, there is no
-// file to upload.
+export interface TriggerMatvaretabellenBulkImportParams {
+  file?: File;
+  wait?: boolean;
+}
+
+export type MatvaretabellenBulkImportResponse = CatalogBulkImportResponse;
+
 export const matvaretabellenApi = createCatalogApi('matvaretabellen');
+
+export async function triggerMatvaretabellenBulkImport(
+  params?: TriggerMatvaretabellenBulkImportParams
+): Promise<MatvaretabellenBulkImportResponse> {
+  if (params?.file) {
+    return matvaretabellenApi.uploadFile(params.file, params.wait);
+  }
+  return matvaretabellenApi.startDownload(params?.wait);
+}
