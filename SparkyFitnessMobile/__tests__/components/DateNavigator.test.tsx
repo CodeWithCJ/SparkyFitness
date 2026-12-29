@@ -17,6 +17,8 @@ describe('DateNavigator action', () => {
 
   test.each([
     ['standard text', 402, 402, 1, 'flex-row'],
+    ['standard text on a narrow phone', 320, 320, 1, 'flex-row'],
+    ['larger text on a narrow phone', 320, 320, 1.15, 'flex-col'],
     ['maximum phone text', 402, 402, 3.571, 'flex-col'],
     ['a narrow column on a wide tablet', 1100, 720, 3.2, 'flex-col'],
   ])(

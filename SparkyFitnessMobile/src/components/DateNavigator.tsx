@@ -135,6 +135,7 @@ const DateNavigator: React.FC<DateNavigatorProps> = ({
   const stackHeader =
     !compact &&
     hasHeader &&
+    fontScale > 1 &&
     ((navigatorWidth || width) - 2 * horizontalPadding) / fontScale < 300;
   const alignment = stackHeader
     ? 'flex-col items-start gap-2'
