@@ -4428,6 +4428,16 @@
       "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Release {{version}}.",
       "credit": "Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
+    },
+    "matvaretabellen": {
+      "dialogTitle": "Norwegian Food Database (Matvaretabellen) Import",
+      "dialogDescription": "Import or update the Matvaretabellen food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Matvaretabellen edition has been imported on this instance yet. Start Import downloads the current one from matvaretabellen.no.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the Matvaretabellen catalog?",
+      "confirmDeleteDesc": "This removes the imported Matvaretabellen edition from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Edition {{version}}.",
+      "credit": "Food data: <site>Matvaretabellen</site>, Norwegian Food Safety Authority. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: fibre is added to carbohydrate."
     }
   },
   "admin": {
@@ -11406,6 +11416,11 @@
       "fineliImport": "Fineli Import",
       "catalogDeleted": "Fineli Catalog Deleted",
       "catalogRemoved": "The Fineli catalog was removed from this instance."
+    },
+    "useMatvaretabellen": {
+      "import": "Matvaretabellen Import",
+      "catalogDeleted": "Matvaretabellen Catalog Deleted",
+      "catalogRemoved": "The Matvaretabellen catalog was removed from this instance."
     }
   },
   "allergenBadges": {

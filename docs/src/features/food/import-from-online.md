@@ -31,7 +31,7 @@ Each one is a switch in **Settings → Developer & Integrations → Food & Exerc
 | Kind | Providers |
 | --- | --- |
 | Large branded catalogs | USDA Food Database, Open Food Facts, Nutritionix, FatSecret, YAZIO |
-| National food tables | Canadian Nutrient File, Swedish Food Agency (Livsmedelsverket), Swiss Food Database |
+| National food tables | Canadian Nutrient File, Swedish Food Agency (Livsmedelsverket), Swiss Food Database, Norwegian Food Database (Matvaretabellen) |
 | Food reference APIs | Food Info, NutrientGraph, CookTool |
 | Recipes | Mealie, Tandoor Recipes, Norish Recipes |
 

@@ -52,40 +52,44 @@ export function FineliBulkImportDialog({
           'settings.fineli.noCatalog',
           'No Fineli release has been imported on this instance yet.'
         ),
-        uploadIntro: (
-          <div className="space-y-2 text-xs text-muted-foreground">
-            <ol className="list-decimal space-y-1 pl-4">
-              <li>
-                {t(
-                  'settings.fineli.stepOpen',
-                  'Open the Fineli open data page.'
-                )}
-              </li>
-              <li>
-                {t(
-                  'settings.fineli.stepDownload',
-                  "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it."
-                )}
-              </li>
-              <li>{t('settings.fineli.stepUpload', 'Upload the ZIP here.')}</li>
-            </ol>
-            <Button asChild variant="outline" size="sm">
-              <a
-                href={FINELI_OPEN_DATA_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
-                {t('settings.fineli.openWebsite', 'Open Fineli website')}
-              </a>
-            </Button>
-          </div>
-        ),
-        fileLabel: t('settings.fineli.zipFileLabel', 'Fineli ZIP archive'),
-        uploadHelp: t(
-          'settings.fineli.uploadHelp',
-          'Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.'
-        ),
+        upload: {
+          intro: (
+            <div className="space-y-2 text-xs text-muted-foreground">
+              <ol className="list-decimal space-y-1 pl-4">
+                <li>
+                  {t(
+                    'settings.fineli.stepOpen',
+                    'Open the Fineli open data page.'
+                  )}
+                </li>
+                <li>
+                  {t(
+                    'settings.fineli.stepDownload',
+                    "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it."
+                  )}
+                </li>
+                <li>
+                  {t('settings.fineli.stepUpload', 'Upload the ZIP here.')}
+                </li>
+              </ol>
+              <Button asChild variant="outline" size="sm">
+                <a
+                  href={FINELI_OPEN_DATA_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                  {t('settings.fineli.openWebsite', 'Open Fineli website')}
+                </a>
+              </Button>
+            </div>
+          ),
+          fileLabel: t('settings.fineli.zipFileLabel', 'Fineli ZIP archive'),
+          help: t(
+            'settings.fineli.uploadHelp',
+            'Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.'
+          ),
+        },
         licenceNotice: <FineliCredit version={data?.catalog?.version} />,
         clearCatalog: t(
           'settings.fineli.clearCatalog',
