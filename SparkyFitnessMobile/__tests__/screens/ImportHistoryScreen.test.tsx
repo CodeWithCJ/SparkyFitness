@@ -426,6 +426,27 @@ describe('ImportHistoryScreen', () => {
     }
   );
 
+  test.each(['interrupted', 'done'] as const)(
+    'explains a failed reset and keeps Start Over available on the %s screen',
+    async (status) => {
+      const state = runner({
+        status,
+        checkpoint: checkpoint({
+          status: status === 'done' ? 'done' : 'in-progress',
+        }),
+        lastOutcome: 'clear-failed',
+      });
+      mockUseBackfillRunner.mockReturnValue(state);
+      const view = renderScreen();
+      expect(
+        await view.findByText(/Couldn’t clear your saved import progress/)
+      ).toBeTruthy();
+      fireEvent.press(view.getByText('Start Over'));
+      expect(state.startOver).toHaveBeenCalledTimes(1);
+      expect(state.start).not.toHaveBeenCalled();
+    }
+  );
+
   test.each(['idle', 'interrupted'] as const)(
     'keeps Retry available after no-metrics when settings cannot be refreshed (%s)',
     async (status) => {

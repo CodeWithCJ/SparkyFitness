@@ -55,13 +55,15 @@ export const saveBackfillCheckpoint = async (
 
 export const clearBackfillCheckpoint = async (
   configId: string
-): Promise<void> => {
+): Promise<boolean> => {
   try {
     await AsyncStorage.removeItem(backfillKeyForConfig(configId));
+    return true;
   } catch (error) {
     addLog(
       `[Backfill] Failed to clear checkpoint: ${getErrorMessage(error)}`,
       'ERROR'
     );
+    return false;
   }
 };

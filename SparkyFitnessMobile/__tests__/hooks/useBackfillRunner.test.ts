@@ -93,6 +93,7 @@ describe('useBackfillRunner', () => {
     jest.clearAllMocks();
     mockGetActiveServerConfig.mockResolvedValue({ id: 'server-1' });
     mockLoadCheckpoint.mockResolvedValue(null);
+    mockClearCheckpoint.mockResolvedValue(true);
     mockLoadHealthPreference.mockImplementation((key: string) =>
       Promise.resolve(key === 'syncStepsEnabled')
     );
@@ -439,6 +440,7 @@ describe('useBackfillRunner', () => {
       current = false;
       mockGetActiveServerConfig.mockResolvedValue({ id: 'server-2' });
       mockLoadCheckpoint.mockResolvedValue(other);
+      return true;
     });
     act(() => result.current.startOver());
     await waitFor(() => expect(result.current.status).toBe('interrupted'));
@@ -448,6 +450,61 @@ describe('useBackfillRunner', () => {
     expect(mockClearCheckpoint).toHaveBeenCalledWith('server-1');
     expect(mockRunBackfill).not.toHaveBeenCalled();
   });
+
+  test('a failed Start Over from the previous account cannot flag the new account', async () => {
+    mockLoadCheckpoint.mockResolvedValueOnce(checkpoint({ status: 'done' }));
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('done'));
+
+    let finishClear!: (cleared: boolean) => void;
+    mockClearCheckpoint.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishClear = resolve;
+        })
+    );
+    act(() => result.current.startOver());
+    await waitFor(() =>
+      expect(mockClearCheckpoint).toHaveBeenCalledWith('server-1')
+    );
+
+    const other = checkpoint({ recordsUploaded: 7 });
+    mockGetActiveServerConfig.mockResolvedValue({ id: 'server-2' });
+    mockLoadCheckpoint.mockResolvedValue(other);
+    act(() => notifyAccountChanged());
+    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+    await act(async () => finishClear(false));
+
+    expect(result.current.checkpoint).toEqual(other);
+    expect(result.current.lastOutcome).toBeNull();
+    expect(mockClearCheckpoint).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['in-progress', 'interrupted'],
+    ['done', 'done'],
+  ] as const)(
+    'keeps the %s checkpoint when Start Over fails and lets the user retry',
+    async (status, initial) => {
+      const saved = checkpoint({ status });
+      mockLoadCheckpoint.mockResolvedValue(saved);
+      mockClearCheckpoint.mockResolvedValueOnce(false);
+      const { result } = renderHook(() => useBackfillRunner());
+      await waitFor(() => expect(result.current.status).toBe(initial));
+
+      await act(async () => result.current.startOver());
+      expect(result.current.status).toBe(initial);
+      expect(result.current.checkpoint).toEqual(saved);
+      expect(result.current.lastOutcome).toBe('clear-failed');
+
+      await act(async () => result.current.startOver());
+      expect(result.current.status).toBe('idle');
+      expect(result.current.checkpoint).toBeNull();
+      expect(result.current.lastOutcome).toBeNull();
+      expect(mockClearCheckpoint).toHaveBeenCalledTimes(2);
+      expect(mockRunBackfill).not.toHaveBeenCalled();
+    }
+  );
 
   test.each([
     ['in-progress', 'interrupted'],
