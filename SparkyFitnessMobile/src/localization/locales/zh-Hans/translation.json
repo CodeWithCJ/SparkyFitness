@@ -1188,6 +1188,171 @@
       "regionMexico": "墨西哥",
       "saveFailed": "无法保存食品标签设置。",
       "loadFailed": "无法加载偏好设置。点击重试。"
+    },
+    "groups": {
+      "connection": "连接与同步",
+      "general": "通用",
+      "goalsNutrition": "目标与营养",
+      "trainingHealth": "训练与健康",
+      "assistant": "AI 助手",
+      "devices": "设备",
+      "help": "帮助与关于",
+      "appearance": "外观",
+      "screens": "屏幕与布局",
+      "unitsDisplay": "单位与显示",
+      "soundHaptics": "声音与触感"
+    },
+    "search": {
+      "placeholder": "搜索设置",
+      "clear": "清除搜索",
+      "noResults": "找不到设置",
+      "keywords": {
+        "server": "网址、地址、连接、登录、账户",
+        "offline": "同步、上传队列、无连接",
+        "healthSync": "Apple Health Connect 导入步数",
+        "family": "分享成员",
+        "goals": "目标体重、宏量营养素、蛋白质、碳水化合物、脂肪",
+        "customMeasurements": "分类、常规、习惯",
+        "nfc": "贴纸、点击",
+        "whatsNew": "发行说明、更新",
+        "logs": "调试、错误",
+        "about": "版本、隐私、许可证",
+        "appSettings": "通用偏好",
+        "notifications": "提醒、通知",
+        "features": "开启、关闭、启用、停用",
+        "workout": "运动",
+        "ai": "Sparky 助手提供商",
+        "voice": "麦克风、语音",
+        "watch": "Wear OS",
+        "dashboard": "卡片、主页",
+        "reports": "图表",
+        "quickActions": "加号按钮、添加、菜单",
+        "passkeys": "Face ID、指纹、登录",
+        "offlineRefresh": "下载",
+        "offlinePictures": "移动数据、图片",
+        "offlineClear": "缓存、删除、存储空间",
+        "theme": "深色模式、浅色、AMOLED、外观、颜色",
+        "language": "翻译、语言区域",
+        "orientation": "旋转、横屏、竖屏",
+        "liquidGlass": "标签栏、iOS 26",
+        "glucoseUnit": "血糖、mmol、mg/dL",
+        "weightTrend": "平均值图表",
+        "frontOfPack": "警告标签、Nutri-Score",
+        "haptics": "振动",
+        "cameraShutter": "声音、静音、照片",
+        "allowNotifications": "启用、停用、提醒",
+        "restTimerAlert": "锻炼",
+        "fastingTimer": "实时活动、锁定屏幕",
+        "medicationReminders": "药片、剂量",
+        "repeatReminders": "药物",
+        "hideMedicationNames": "隐私",
+        "consolidateReminders": "群组药物",
+        "snoozeInterval": "稍后提醒",
+        "waterReminders": "饮水、补水",
+        "moodReminders": "心情、日记、每日打卡",
+        "brushingReminders": "牙齿、口腔护理",
+        "routineReminders": "习惯",
+        "vaccineReminders": "免疫接种",
+        "challengeWeek": "排行榜",
+        "energyUnit": "千卡、千焦、kJ",
+        "calorieMode": "预算、动态、固定、自适应 TDEE",
+        "exerciseMacros": "蛋白质、碳水化合物、脂肪、训练",
+        "weighInMacros": "体重",
+        "includeResting": "基础代谢率",
+        "goalMode": "减脂、增肌、维持、热量缺口、每周",
+        "safetyFloor": "最低热量",
+        "externalBmr": "代谢率、手表",
+        "moveRing": "Apple Watch 活动热量",
+        "mealTypes": "早餐、午餐、晚餐、零食、自定义餐食",
+        "allergens": "警告、麸质、坚果",
+        "customNutrients": "维生素",
+        "nutrientDisplay": "显示、隐藏、排序",
+        "netCarbs": "纤维、生酮",
+        "startQuantity": "默认份量",
+        "shareFoods": "公开",
+        "shareExercises": "公开",
+        "servingUnit": "英制、盎司、克",
+        "foodSource": "提供商、Open Food Facts、USDA、搜索",
+        "autoScale": "在线导入",
+        "barcode": "扫描提供商",
+        "fastingProtocol": "16:8 进食窗口",
+        "eatingWindowAlert": "通知",
+        "defaultRest": "组间",
+        "restSound": "哔声、提示音",
+        "liveEvents": "Webhook、Home Assistant",
+        "duckMusic": "音量、音频",
+        "headphoneHeartRate": "AirPods",
+        "keepAwake": "屏幕、睡眠、锁定",
+        "plannedPlaceholders": "预设体重、次数",
+        "exercisePhoto": "图片大小",
+        "warmup": "热身组",
+        "treadmill": "步幅距离",
+        "adaptiveCoaching": "进阶、减载周",
+        "variations": "替代选项",
+        "heartRateZones": "最高静息",
+        "guidedWorkout": "语音倒数、语音",
+        "warmupEnabled": "热身",
+        "warmupMethod": "百分比、次数",
+        "maxHeartRate": "静息",
+        "birthControl": "避孕药、宫内节育器、避孕",
+        "discreetMode": "隐私",
+        "onDeviceScan": "标签、Apple Intelligence、Gemini",
+        "voiceInput": "麦克风、语音输入",
+        "coachPause": "静音、稍后提醒",
+        "coachAboutMe": "饮食、体态",
+        "coachNotifications": "提醒",
+        "watchComplications": "表盘",
+        "doubleTap": "手势",
+        "watchRpe": "用力程度",
+        "setInput": "键盘、表冠、滚轮",
+        "watchWorkoutView": "布局",
+        "watchPages": "排序、隐藏",
+        "diarySummary": "宏量营养素总量",
+        "dashboardCards": "重新排序、隐藏卡片",
+        "healthTrends": "图形、图表、顺序",
+        "reportsList": "隐藏、排序",
+        "defaultRange": "天数、周期",
+        "quickActionTiles": "快捷方式、加号按钮",
+        "fastingCalorieThreshold": "零食、饮品、早餐",
+        "fastingMealDuration": "进食时间、自动、禁食开始",
+        "fastingPreEnd": "目标前提醒",
+        "cycleLength": "覆盖天数",
+        "periodLength": "覆盖天数",
+        "lutealLength": "排卵",
+        "fertileWindow": "排卵日历",
+        "cycleTerminology": "措辞、标签",
+        "cycleExport": "下载 JSON",
+        "cycleReset": "重新设置",
+        "watchSetMetrics": "心率、热量、经过时间",
+        "watchUpNext": "替换下一个动作",
+        "watchLargerText": "字体大小",
+        "watchHoldCountdown": "准备、计时",
+        "coachCheckInNow": "跑步教练",
+        "coachSchedule": "时间、日程",
+        "coachMaxMessages": "每日上限",
+        "activityLevel": "久坐、活动",
+        "goalCalculation": "目标模式",
+        "voiceModel": "AI 语音",
+        "restSoundSilent": "静音、提示音",
+        "exerciseCalorieShare": "吃回百分比",
+        "allowNegative": "低于目标",
+        "cycleConditions": "多囊卵巢综合征、子宫内膜异位症",
+        "displayZones": "区间数量",
+        "waterReminderInterval": "饮水、饮用频率",
+        "waterReminderStart": "饮水提醒开始时间",
+        "waterReminderEnd": "饮水提醒结束时间",
+        "treadmillStride": "步幅、步行、跑步",
+        "treadmillDisplay": "准确度、校准、距离",
+        "treadmillWatchEstimate": "校准距离",
+        "watchTopLine": "经过时间、心率",
+        "watchCountdown": "休息计时器、提示音",
+        "aiActiveService": "模型提供商",
+        "aiVisionService": "视觉模型",
+        "guidedMode": "语音教练提示",
+        "guidedVoice": "语音引导",
+        "guidedRate": "语音引导速度",
+        "guidedCountdown": "语音引导倒数"
+      }
     }
   },
   "languageSettings": {
@@ -1688,7 +1853,8 @@
         "start": "开始",
         "started": "已开始",
         "startSet": "开始第 {{setNumber}} 组",
-        "setStarted": "第 {{setNumber}} 组已开始"
+        "setStarted": "第 {{setNumber}} 组已开始",
+        "watchReps_other": "观察：约 {{count}} 次"
       },
       "plates": {
         "perSide": "每侧：",
@@ -1885,7 +2051,9 @@
     "journalHint": "反思",
     "describeMeal": "描述餐食",
     "describeMealHint": "输入或语音",
-    "describeShort": "描述"
+    "describeShort": "描述",
+    "socialHint": "分享",
+    "social": "社交功能"
   },
   "screens": {
     "foods": "食物",
@@ -1992,7 +2160,14 @@
       "fuelingPlan": "补给计划",
       "fuelingPlanSubtitle": "长跑与赛事的碳水化合物及提醒",
       "shoppingList": "购物清单",
-      "shoppingListSubtitle": "为你的食谱准备要买的东西"
+      "shoppingListSubtitle": "为你的食谱准备要买的东西",
+      "groups": {
+        "food": "食物和饮品",
+        "training": "训练",
+        "health": "健康",
+        "progress": "进度"
+      },
+      "socialSubtitle": "分享训练和餐食，并关注其他人"
     },
     "sleep": "睡眠",
     "healthTrendsSettings": "健康趋势",
@@ -2227,7 +2402,8 @@
       "emailRequired": "请输入你的邮箱地址。",
       "sendFailed": "无法发送重置链接。请检查服务器地址后重试。",
       "sent": "如果 {{email}} 有账户，我们已发送重置密码的链接。请打开、设置新密码，然后在这里用新密码登录。",
-      "backToSignIn": "返回登录"
+      "backToSignIn": "返回登录",
+      "recoveryCode": "有恢复码吗？请在服务器网站使用“忘记密码”。"
     }
   },
   "onboarding": {
@@ -2476,7 +2652,8 @@
       "customMinimum": "自定义下限（{{unit}}）",
       "standardDescription": "使用你的估算 RMR 与临床下限中较高者。",
       "customDescription": "用你选择的下限替代标准下限。健康建议仍然可见。",
-      "disabledDescription": "停止自动目标钳制。健康警告仍然可见。"
+      "disabledDescription": "停止自动目标钳制。健康警告仍然可见。",
+      "child": "子账户始终保留标准安全下限。"
     },
     "useExternalBmr": "使用检查和同步设备测得的 BMR",
     "useExternalBmrHint": "默认关闭——在你开启之前，始终使用你选择的公式。开启后，检查记录中记录的 BMR，或从智能秤／健康服务同步的 BMR，会在当天取代公式（前提是对你来说生理上合理）。",
@@ -2800,7 +2977,8 @@
     "custom": "自定义",
     "accessibilityLabel": "休息 {{duration}}",
     "buttonLabel": "休息 {{duration}}",
-    "buttonHint": "打开休息时间选择"
+    "buttonHint": "打开休息时间选择",
+    "restWithActual": "休息 {{duration}} · 实际 {{actual}}"
   },
   "diary": {
     "chooseDate": "选择日记日期",
@@ -3480,8 +3658,7 @@
       "arScaleOff": "AR 尺寸已关闭",
       "arHintFindTable": "将手机在桌面上慢慢左右移动",
       "arHintTiltDown": "倾斜手机向下对准",
-      "arHintMoveHigher": "再抬高一点",
-      "arScaleFrame": "{{width}} × {{height}} {{unit}} · 距离 {{distance}} {{unit}}"
+      "arHintMoveHigher": "再抬高一点"
     },
     "barcode": {
       "typeInstead": "改为输入条形码",
@@ -5807,7 +5984,6 @@
   "activityAdd": {
     "fields": {
       "activity": "活动",
-      "duration": "时长（分钟）",
       "distance": "距离（{{unit}}）",
       "avgHeartRate": "平均心率（bpm）",
       "notes": "备注",
@@ -5829,7 +6005,6 @@
       "useToday": "使用今天",
       "editActivityName": "编辑活动名称",
       "selectExercise": "选择动作",
-      "duration": "以分钟为单位的时长",
       "distance": "以{{unit}}为单位的距离",
       "calories": "卡路里",
       "avgHeartRate": "以每分钟心跳为单位的平均心率",
@@ -6346,9 +6521,7 @@
   },
   "cardioEffort": {
     "effort": "{{name}} 努力程度",
-    "duration": "时长（分钟）",
     "distance": "距离（{{unit}}）",
-    "durationHint": "{{name}} 的分钟数时长",
     "distanceHint": "{{name}} 的{{unit}}距离",
     "markIncomplete": "将 {{name}} 标记为未完成",
     "complete": "完成 {{name}}",
@@ -7801,7 +7974,8 @@
       "rest_other": "休息。{{count}} 秒。",
       "intervalRest": "休息。",
       "nextUp": "下一个：{{name}}。",
-      "workoutComplete": "训练完成。"
+      "workoutComplete": "训练完成。",
+      "watchCounts": "你的手表会建议次数。"
     },
     "card": {
       "badge": "引导",
@@ -8653,7 +8827,8 @@
     "energyOutOfFive": "能量 {{value}}/5",
     "focusOutOfFive": "专注度 {{value}}/5",
     "reminderOfferTitle": "每天提醒你？",
-    "reminderOfferAccept": "提醒我"
+    "reminderOfferAccept": "提醒我",
+    "reminderOfferMessage": "每晚提醒你打卡。你可以在“设置 → 通知”更改时间或添加提醒。"
   },
   "customNutrients": {
     "title": "自定义营养素",
@@ -8733,7 +8908,8 @@
     "mealDuration": "用餐时长",
     "mealDurationHint": "你平常吃一餐需要多久。自动断食会在你记录最后一项食物后，经过这段时间才开始，而用餐时间本身照常计算。",
     "mealDurationOff": "关闭",
-    "mealDurationMinutes": "{{minutes}} 分钟"
+    "mealDurationMinutes": "{{minutes}} 分钟",
+    "calorieThreshold": "热量阈值"
   },
   "fastingReport": {
     "range": {
@@ -10878,7 +11054,7 @@
     "loading": "加载中",
     "loadError": "无法加载该设置。",
     "saveFailed": "无法保存该设置。请再试一次。",
-    "appOnly": "仅限该 App。网站有自己的开关。",
+    "appOnly": "只限呢個 App。網站有自己嘅開關.",
     "serverTooOld": "若要更改该项，请更新你的 SparkyFitness 服务器。",
     "groups": {
       "health": "健康",
@@ -10953,6 +11129,21 @@
     "seasonal": {
       "title": "季节效果",
       "description": "圣诞节前后下雪、新年放烟花，以及期间在仪表板显示的年度回顾。"
+    },
+    "mobileOnly": "仅影响移动应用。",
+    "recipeBook": {
+      "title": "食谱书",
+      "discardChanges": "放弃食谱更改",
+      "paused": "重新开启食谱书以继续草稿。关闭此页面会放弃草稿。",
+      "description": "显示食谱详情、筛选、烹饪说明，以及从链接、文字或照片导入。关闭后，已保存餐食仍可使用。"
+    },
+    "social": {
+      "title": "社交功能",
+      "description": "与你服务器的用户分享训练和餐食，并关注其他人。关闭后会隐藏社交功能，但不会删除帖子。"
+    },
+    "repCounting": {
+      "title": "次数计算（测试版）",
+      "description": "用相机计数并教会你自己的动作。次数始终由你确认。"
     }
   },
   "addMenuSettings": {
@@ -11491,7 +11682,8 @@
       "title": "显示",
       "five": "5 个区间",
       "four": "4 个等级",
-      "hint": "四级为轻度（1 与 2 区）、中度（3 区）、剧烈（4 区）与极限（5 区）。仅显示方式改变，区间仍按五个计算与保存。"
+      "hint": "四级为轻度（1 与 2 区）、中度（3 区）、剧烈（4 区）与极限（5 区）。仅显示方式改变，区间仍按五个计算与保存。",
+      "searchTitle": "显示区间"
     },
     "fellBack": "你选择的方法需要更多信息，因此以最大心率百分比显示。",
     "maxHr": "最大心率（bpm）",
@@ -12330,7 +12522,8 @@
       "mood": "心情记录",
       "medication": "药物剂量",
       "injection": "注射",
-      "symptom": "症状记录"
+      "symptom": "症状记录",
+      "movementGuide": "动作指引"
     },
     "libraryNote": "此手机保存的运动、动作、食物、餐食、训练计划和训练日历可离线查看。联网后才可更改计划和安排。图库其他内容需要联网。",
     "ownerless": {
@@ -13014,7 +13207,6 @@
   "diarySelection": {
     "count_other": "已选 {{count}} 项",
     "deleteConfirm_other": "删除已选的 {{count}} 条记录？",
-    "deleteFailed": "部分记录无法删除",
     "move": "移动",
     "moveFailed": "无法移动记录",
     "moveMeal": "移动餐点",
@@ -14378,7 +14570,8 @@
     "copyCodes": "复制恢复代码",
     "codesCopied": "恢复代码已复制",
     "continue": "继续",
-    "failed": "出现问题，请再试。"
+    "failed": "出现问题，请再试。",
+    "doneNoCodes": "两步验证已开启。请在网站“账户安全”创建恢复码，丢失验证器时仍可登录。"
   },
   "mealCopy": {
     "unconfirmed": "无法确认复制",
@@ -14391,7 +14584,9 @@
     "new": "开始新的复制",
     "replayed": "已经保存，没有新增任何项目。",
     "result": "已复制 {{copied}} · 跳过 {{skipped}} 个空白",
-    "uncertain": "请查看你的日记，或重试原来的复制。"
+    "uncertain": "请查看你的日记，或重试原来的复制。",
+    "updateTitle": "需要更新服务器",
+    "updateServer": "请将服务器更新至 v1.14.1 或更高版本，才能复制餐食。"
   },
   "shoppingList": {
     "title": "购物清单",
@@ -14461,5 +14656,332 @@
     "hoursMinutes": "{{hours}} 小时 {{minutes}} 分",
     "sleepLabel": "平均睡眠",
     "cardHint": "轻触查看"
+  },
+  "account": {
+    "shareRequest": "{{name}}（{{email}}）想和你分享数据。",
+    "parentRequest": "有人邀请你担任 {{name}}（{{email}}）的家长。在对方满 18 岁前，你可以查看并管理其数据。",
+    "contactRequest": "{{name}}（{{email}}）请你担任信任联系人，在对方被锁定时协助重新登录。",
+    "resetStarted": "{{name}} 已为你的账户开始重置密码。除非你取消，否则对方会在 {{date}} 获得链接。",
+    "cancelReset": "取消重置",
+    "decline": "拒绝",
+    "accept": "接受",
+    "actionFailed": "操作失败，请重试。",
+    "needsConfirmation": "已接受。对方确认是你后即会开始。",
+    "useWebsite": "你已使用 API 密钥连接。请在服务器网站回复。",
+    "sharePermissions": "你会得到：{{list}}",
+    "shareUntil": "截止日期：{{date}}",
+    "shareNoEnd": "无结束日期",
+    "permission": {
+      "diary": "管理日记",
+      "checkin": "管理打卡",
+      "medications": "管理药物",
+      "symptoms": "管理症状",
+      "reports": "查看报告",
+      "foodLibrary": "食物库",
+      "exerciseLibrary": "运动库",
+      "externalProviders": "共享外部提供商",
+      "social": "可查看家庭帖子"
+    }
+  },
+  "social": {
+    "card": {
+      "protein": "蛋白质",
+      "carbs": "碳水化合物",
+      "fat": "脂肪",
+      "distance": "距离",
+      "time": "时间",
+      "pace": "配速",
+      "volume": "音量",
+      "heartRate": "平均心率 {{bpm}} bpm",
+      "exercise": "运动",
+      "bodyWeight": "体重",
+      "route": "路线",
+      "hoursMinutes": "{{hours}} 小时 {{minutes}} 分钟",
+      "minutes": "{{minutes}} 分钟"
+    },
+    "composer": {
+      "previousDay": "前一天",
+      "nextDay": "下一天",
+      "diaryFailed": "无法加载当天数据。",
+      "diaryEmpty": "当天没有记录。",
+      "repostTitle": "转发",
+      "title": "新帖子",
+      "post": "帖子",
+      "showNutrition": "热量与宏量营养素",
+      "showPhoto": "食物照片",
+      "showItems": "餐食项目",
+      "showSets": "动作与最佳组",
+      "showRoute": "路线图（末端已截短）",
+      "showCalories": "消耗热量",
+      "showHeartRate": "平均心率",
+      "showNotes": "备注",
+      "placePlaceholder": "你当时在哪里？",
+      "removePlace": "移除地点",
+      "removePhoto": "移除照片",
+      "removeAttachment": "从帖子移除",
+      "whatPeopleSee": "其他人看到的内容",
+      "snapshotNote": "会分享副本。之后日记更改不会更新帖子。",
+      "photo": "照片",
+      "fromDiary": "从日记",
+      "checkIn": "打卡",
+      "pictureMissing": "已发布，但日记照片无法复制，因此未包含在内。",
+      "pictureFailed": "无法添加该图片。",
+      "cameraDenied": "请在设置中允许相机访问，以拍摄照片。",
+      "pictureCount": "每篇帖子最多可包含 {{max}} 张图片。",
+      "library": "相册",
+      "camera": "相机",
+      "paste": "粘贴已复制的图片",
+      "addPicture": "添加图片",
+      "editTitle": "编辑帖子"
+    },
+    "report": {
+      "sent": "已向管理员提交举报。",
+      "title": "举报",
+      "spam": "垃圾信息",
+      "harassment": "骚扰或欺凌",
+      "hate": "仇恨言论",
+      "violence": "暴力或威胁",
+      "sexual": "色情内容",
+      "selfHarm": "自伤或饮食失调",
+      "other": "其他事项"
+    },
+    "deleteTitle": "删除这篇帖子？",
+    "deleteDescription": "评论、点赞和照片都会一并删除。",
+    "block": "屏蔽 {{name}}",
+    "postMenu": "帖子选项",
+    "hidden": "已被管理员隐藏",
+    "unavailable": "此帖子无法使用。",
+    "like": "点赞",
+    "comments": "评论",
+    "repost": "转发",
+    "save": "保存帖子",
+    "share": "分享到社交功能",
+    "audience": {
+      "public": "所有人",
+      "followers": "关注者",
+      "family": "家庭",
+      "private": "仅我"
+    },
+    "notification": {
+      "followRequest": "请求关注你",
+      "follow": "开始关注你",
+      "followAccepted": "已接受你的关注请求",
+      "postLike": "点赞了你的帖子",
+      "commentLike": "点赞了你的评论",
+      "comment": "评论了你的帖子",
+      "reply": "回复了你的评论",
+      "mention": "提到你",
+      "repost": "转发了你的帖子"
+    },
+    "errors": {
+      "handleTaken": "此账号名称已被使用。",
+      "blockedWord": "此文字包含服务器不允许的词语。",
+      "rateLimited": "短时间内操作过于频繁，请稍后再试。",
+      "photoTimeout": "图片处理时间过长，请重试。",
+      "child": "此账户可与家庭分享，或将帖子设为私密。",
+      "generic": "出现问题，请重试。",
+      "postChanged": "你打开后此帖子已被更改。请返回再重新编辑。",
+      "tooMany": "每篇帖子最多可包含 10 张图片和 4 条日记。",
+      "threadFull": "此帖子已达评论上限。"
+    },
+    "title": "社交功能",
+    "prompt": "分享训练、餐食或想法",
+    "notifications": "通知",
+    "empty": {
+      "notifications": "没有新内容。",
+      "search": "找不到任何人。",
+      "requests": "没有关注请求。",
+      "followers": "暂无关注者。",
+      "followingList": "你暂时未关注任何人。",
+      "blocked": "没有任何人被屏蔽。",
+      "following": "这里暂无内容。写篇帖子，或找人关注。",
+      "everyone": "只有分享给所有人的帖子会显示在这里。你发帖时可选择谁能看到。",
+      "saved": "你保存的帖子会显示在这里。",
+      "muted": "没有任何人被静音。"
+    },
+    "accept": "接受",
+    "decline": "拒绝",
+    "removeFollower": "移除",
+    "unblock": "取消屏蔽",
+    "follow": "关注",
+    "requested": "已请求",
+    "unfollow": "取消关注",
+    "people": "用户",
+    "findPeople": "查找",
+    "requests": "请求",
+    "followers": "关注者",
+    "following": "关注中",
+    "blocked": "已屏蔽",
+    "searchPlaceholder": "按姓名或账号名称搜索",
+    "reply": "回复",
+    "writeComment": "写评论",
+    "send": "发送",
+    "leave": {
+      "title": "离开社交功能？",
+      "description": "你的个人资料、帖子、照片、评论和关注者会被删除，日记不会改变。",
+      "button": "离开",
+      "action": "离开社交功能"
+    },
+    "mute": "静音",
+    "profileUnavailable": "此个人资料无法使用。",
+    "rules": {
+      "respect": "请友善待人，禁止骚扰或仇恨言论。",
+      "content": "不得包含色情、暴力或违法内容，也不得发送垃圾信息。",
+      "health": "不得宣扬不安全节食或自伤行为。",
+      "privacy": "只可发布已同意被拍摄者的照片。",
+      "title": "社区规则",
+      "contact": "报告联系人：{{contact}}",
+      "accept": "我接受这些规则"
+    },
+    "join": {
+      "title": "加入社交功能",
+      "description": "与此服务器的用户分享训练和餐食。加入前没人能找到你，你的日记会保持私密。",
+      "button": "加入社交功能"
+    },
+    "profile": {
+      "name": "显示名称",
+      "handle": "账号名称",
+      "handleHint": "3 至 30 个字母、数字或下划线。",
+      "edit": "编辑个人资料",
+      "bio": "简介",
+      "openFollow": "允许他人无需先经我批准即可关注",
+      "hideNutrition": "在他人帖子中隐藏热量和宏量营养素"
+    },
+    "feedFailed": "无法加载帖子。",
+    "disabled": "此服务器已关闭社交功能。",
+    "yourProfile": "你的个人资料",
+    "saved": "已保存",
+    "blockAction": "屏蔽",
+    "time": {
+      "now": "现在",
+      "minutes_other": "{{count}} 分钟前",
+      "hours_other": "{{count}} 小时前",
+      "days_other": "{{count}} 天前"
+    },
+    "loadFailed": "无法加载此项内容。",
+    "retry": "重试",
+    "muted": "已静音",
+    "unmute": "取消静音",
+    "posts": "帖子",
+    "liked": "已点赞",
+    "commented": "已评论",
+    "onlyYouList": "只有你可以看到这个列表。",
+    "noPosts": "没有可显示的帖子。",
+    "noLiked": "你点赞的帖子会显示在这里。",
+    "noCommented": "你评论的帖子会显示在这里。",
+    "postCount_other": "{{count}} 篇帖子",
+    "followerCount_other": "{{count}} 位关注者",
+    "followingCount_other": "{{count}} 位关注中"
+  },
+  "repCounting": {
+    "check": {
+      "dark": "太暗，请开灯。",
+      "noPerson": "进入画面",
+      "cutOff": "向后退，让全身入镜",
+      "jointHidden": "稍微转向侧面",
+      "tooClose": "向后退",
+      "tooFar": "请靠近",
+      "tilted": "将手机直立摆放",
+      "personChanged": "图片请只包含一个人",
+      "ready": "保持不动…",
+      "privacy": "不会记录或上传任何内容。请勿拍摄他人。"
+    },
+    "paused": {
+      "noPerson": "向后退入画面",
+      "hidden": "你有部分信息被隐藏",
+      "settle": "请保持不动片刻",
+      "thatIsMe": "和我一起继续"
+    },
+    "unavailable": "此版本应用暂时无法使用相机计数。",
+    "permission": "计数需要相机访问。你仍可手动记录次数。",
+    "openSettings": "打开设置",
+    "switchCamera": "切换相机",
+    "startAnyway": "仍然开始",
+    "counting": "次数",
+    "finish": "完成一组",
+    "confirm": {
+      "counted": "相机大约数到",
+      "unsure": "不确定，请核对次数。",
+      "less": "少一次",
+      "more": "多一次",
+      "review": "查看动作",
+      "save": "保存一组",
+      "done": "完成"
+    },
+    "tips": {
+      "shallower": "比你的指引浅",
+      "sameDepth": "深度大致相同",
+      "deeper": "比你的指引更深",
+      "faster": "比平时快",
+      "sameSpeed": "一般速度",
+      "slower": "比平时慢",
+      "slowing": "上次次数、较慢"
+    },
+    "review": {
+      "tooFew": "至少需要清楚识别 5 次",
+      "tooSmall": "该关节几乎没有移动",
+      "saveFailed": "无法保存，请重试。",
+      "title": "查看动作",
+      "pause": "暂停",
+      "play": "播放",
+      "add": "添加次数",
+      "remove": "减少一次",
+      "trueCount": "你完成的次数",
+      "mismatch": "你完成了 {{done}} 次，但有 {{marked}} 次被标记。请添加或移除标记。",
+      "save": "保存为我的指引",
+      "savedOffline": "已保存到此手机",
+      "uploadsLater": "当可连接服务器时就会上传。",
+      "yourVideo": "你的视频",
+      "adjust": "调整",
+      "hideAdjust": "隐藏调整",
+      "counted_other": "我们数到 {{count}} 次，对吗？"
+    },
+    "joint": {
+      "knee": "膝盖",
+      "hip": "髋部",
+      "elbow": "手肘",
+      "shoulder": "肩膀"
+    },
+    "side": {
+      "clearer": "较清晰的一侧",
+      "left": "已离开",
+      "right": "右侧"
+    },
+    "view": {
+      "front": "正面",
+      "diagonal": "斜向",
+      "side": "侧面"
+    },
+    "video": {
+      "noPerson": "视频中找不到人物",
+      "tooLong": "将视频剪至 2 分钟或以下",
+      "failed": "无法读取该视频",
+      "reading": "读取视频中… {{percent}}%"
+    },
+    "guide": {
+      "reset": "恢复默认值",
+      "resetConfirm": "这会删除你为此动作保存的指引。",
+      "title": "动作指引",
+      "camera": "相机指引",
+      "notTaught": "尚未教学。请录制或选择约 10 次动作的视频。",
+      "record": "录制",
+      "pickVideo": "选择视频",
+      "privacy": "视频仅保留在此手机，SparkyFitness 不会保存；仅保存动作指引。请只使用你有权使用的视频。",
+      "summary": "关节：{{joint}}。拍摄角度：{{view}}。",
+      "learned_other": "已从 {{count}} 次动作学习"
+    },
+    "export": {
+      "failed": "无法导出",
+      "title": "导出记录",
+      "contents": "身体关键点、次数、动作名称和手机类型。不包含视频或个人信息。",
+      "none": "请先录制或选择视频"
+    },
+    "menu": "用相机计数",
+    "camera": {
+      "title": "计数"
+    },
+    "unknownExercise": "相机不认识这个动作，因此会检测膝盖。保存动作指引以选择关节。",
+    "cameraFailed": "相机无法启动",
+    "shortReps_other": "{{count}} 次太短，不计入"
   }
 }

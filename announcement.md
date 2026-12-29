@@ -1,6 +1,6 @@
 ---
 id: 20261228-2027-polish-and-priorities
-active: false
+active: true
 title: ✨ Starting 2027 — Focusing on Polish, Stability & Community Priorities
 ---
 

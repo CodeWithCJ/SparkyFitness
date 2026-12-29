@@ -757,6 +757,7 @@ jest.mock('react-native-enriched-markdown', () => {
   const { Text } = require('react-native');
   const Markdown = ({
     markdown,
+    flavor,
     onLinkPress,
     selectable,
     streamingAnimation,
@@ -765,6 +766,7 @@ jest.mock('react-native-enriched-markdown', () => {
       Text,
       {
         testID: 'enriched-markdown',
+        flavor,
         onLinkPress,
         selectable,
         streamingAnimation,

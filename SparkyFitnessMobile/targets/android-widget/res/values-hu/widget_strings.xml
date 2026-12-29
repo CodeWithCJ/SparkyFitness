@@ -17,4 +17,12 @@
     <string name="widget_preview_grams_protein">51 g</string>
     <string name="widget_preview_grams_carbs">136 g</string>
     <string name="widget_preview_grams_fat">32 g</string>
+    <string name="sparky_fasting_widget_name">Böjtölés</string>
+    <string name="sparky_fasting_widget_description">A böjtöd élő időzítővel, valamint egy gombbal, amellyel elindíthatod vagy befejezheted</string>
+    <string name="widget_fasting_title">Böjtölés</string>
+    <string name="widget_fasting_start">Böjt indítása</string>
+    <string name="widget_fasting_end">Böjt befejezése</string>
+    <string name="widget_fasting_auto">Auto</string>
+    <string name="widget_fasting_not_fasting">Nem böjt</string>
+    <string name="widget_fasting_eating_window">Étkezési ablak</string>
 </resources>
