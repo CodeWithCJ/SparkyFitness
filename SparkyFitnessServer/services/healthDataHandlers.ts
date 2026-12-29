@@ -785,7 +785,11 @@ function explicitEntryInstant(entry: { timestamp?: unknown }): string | null {
     return null;
   }
   const trimmed = raw.trim();
-  if (trimmed === '' || isDayString(trimmed)) {
+  if (
+    trimmed === '' ||
+    isDayString(trimmed) ||
+    !/[T\s]\d{1,2}:\d{2}/.test(trimmed)
+  ) {
     return null;
   }
   const parsed = new Date(trimmed);
