@@ -991,13 +991,26 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
   );
 }
 
-/** Whether the label's text prints a serving of this size and unit. */
-function printsServing(text: string, size: number, unit: string): boolean {
-  const amount = String(size).replace('.', '[.,]');
-  const name = unit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?<![\\d.,])${amount}\\s*${name}\\b`, 'i').test(text);
+/** A volume in ml, however its unit is spelled; null when it is not one. */
+function volumeInMl(size: number, unit: string): number | null {
+  const [amount, name] = labelServingInMl(size, unit);
+  return foodVolumeToMl(amount, name);
 }
 
+/**
+ * Whether the label's text prints a serving of this volume, in any spelling of
+ * the unit ("250 ml", "250 milliliters", "25 cl").
+ */
+function printsServing(text: string, size: number, unit: string): boolean {
+  const wanted = volumeInMl(size, unit);
+  if (wanted === null) return false;
+  const printed = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([a-z]+)/gi;
+  for (const [, amount = '', name = ''] of text.matchAll(printed)) {
+    const ml = volumeInMl(Number(amount.replace(',', '.')), name);
+    if (ml !== null && Math.abs(ml - wanted) <= wanted * 0.005) return true;
+  }
+  return false;
+}
 export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   const rawUnit = (r.serving_unit ?? '').trim().toLowerCase();
   const normalizedUnit = normalizeUnitToken(rawUnit);
