@@ -1,4 +1,5 @@
 import React from 'react';
+import { Dimensions } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import DateNavigator from '../../src/components/DateNavigator';
@@ -13,6 +14,57 @@ describe('DateNavigator action', () => {
   afterAll(async () => {
     await i18n.changeLanguage('en');
   });
+
+  test.each([
+    ['standard text', 402, 402, 1, 'flex-row'],
+    ['maximum phone text', 402, 402, 3.571, 'flex-col'],
+    ['a narrow column on a wide tablet', 1100, 720, 3.2, 'flex-col'],
+  ])(
+    'adapts the title and date controls for %s',
+    (_, width, layoutWidth, fontScale, direction) => {
+      const dimensions = jest.spyOn(Dimensions, 'get').mockReturnValue({
+        width,
+        height: 874,
+        scale: 3,
+        fontScale,
+      });
+      try {
+        const { getByText, getByRole } = render(
+          <SafeAreaProvider
+            initialMetrics={{
+              frame: { x: 0, y: 0, width: 402, height: 874 },
+              insets: { top: 0, bottom: 0, left: 0, right: 0 },
+            }}
+          >
+            <DateNavigator
+              title="Dashboard"
+              selectedDate="2025-01-15"
+              onPreviousDay={jest.fn()}
+              onNextDay={jest.fn()}
+              onToday={jest.fn()}
+              onDatePress={jest.fn()}
+            />
+          </SafeAreaProvider>
+        );
+        const title = getByText('Dashboard');
+
+        let navigator = title.parent;
+        while (navigator && navigator.props.style?.paddingTop === undefined) {
+          navigator = navigator.parent;
+        }
+        if (!navigator) throw new Error('Date navigator is missing');
+        fireEvent(navigator, 'layout', {
+          nativeEvent: { layout: { width: layoutWidth } },
+        });
+        expect(navigator.props.className).toContain(direction);
+        expect(getByRole('button', { name: 'Previous day' })).toBeOnTheScreen();
+        expect(getByRole('button', { name: 'Choose date' })).toBeOnTheScreen();
+        expect(getByRole('button', { name: 'Next day' })).toBeOnTheScreen();
+      } finally {
+        dimensions.mockRestore();
+      }
+    }
+  );
 
   test('renders an accessible 44 by 44 header action', () => {
     const onPress = jest.fn();
