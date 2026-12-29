@@ -71,6 +71,12 @@ const temperatures: Record<string, 'c' | 'f'> = {
   fahrenheit: 'f',
 };
 
+/** True when a unit belongs to a conversion family supported by convertCustomMeasurement. */
+export function isConvertibleCustomUnit(unit: string): boolean {
+  const key = normalize(unit);
+  return Object.hasOwn(units, key) || Object.hasOwn(temperatures, key);
+}
+
 /** Returns null when the units cannot safely describe the same quantity. */
 export function convertCustomMeasurement(
   value: number,

@@ -508,6 +508,120 @@ describe('Withings custom category unit changes (#4703)', () => {
     expect(rows.find((r) => r.date === '2025-06-17')).toBeUndefined();
   });
 
+  it('forwards known default units for unitless numeric imports after kg-to-lb edit', async () => {
+    await importMass(60, 1750000000);
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      {
+        measurement_type: 'lb',
+      }
+    );
+
+    const outcomes = await customMeasurementHandler.handleBatch!(
+      [
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 61,
+            source: 'Health Connect',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 61,
+            unit: 'kg',
+            source: 'Health Connect',
+          },
+          parsedDate: '2025-06-17',
+          entryTimestamp: '2025-06-17T08:00:00Z',
+          entryHour: 8,
+        },
+      ],
+      {
+        userId: 'user',
+        actingUserId: 'user',
+        resolveCategory: async () => category,
+      } as never
+    );
+
+    expect(outcomes[0]).toMatchObject({ status: 'success' });
+    expect(outcomes[1]).toMatchObject({ status: 'success' });
+    expect(
+      Number((outcomes[0] as { data: { value: string } }).data.value)
+    ).toBeCloseTo(134.48, 2);
+    expect(
+      Number((outcomes[1] as { data: { value: string } }).data.value)
+    ).toBeCloseTo(134.48, 2);
+  });
+
+  it('allows a compatible clinical_import candidate after an earlier incompatible unit fails conversion', async () => {
+    await importMass(60, 1750000000);
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      {
+        measurement_type: 'lb',
+      }
+    );
+
+    const outcomes = await customMeasurementHandler.handleBatch!(
+      [
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 180,
+            unit: 'cm',
+            source: 'clinical_import',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 61,
+            unit: 'kg',
+            source: 'clinical_import',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 62,
+            unit: 'kg',
+            source: 'clinical_import',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+      ],
+      {
+        userId: 'user',
+        actingUserId: 'user',
+        resolveCategory: async () => category,
+      } as never
+    );
+
+    expect(outcomes[0]).toMatchObject({ status: 'error' });
+    expect(outcomes[1]).toMatchObject({ status: 'success' });
+    expect(
+      Number((outcomes[1] as { data: { value: string } }).data.value)
+    ).toBeCloseTo(134.48, 2);
+    expect(outcomes[2]).toMatchObject({ status: 'skipped' });
+  });
+
   it('validates and converts string values when incomingUnit is provided', async () => {
     category.measurement_type = 'lb';
     const converted = await measurementRepository.upsertCustomMeasurement(

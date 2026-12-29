@@ -272,6 +272,80 @@ describe('useCheckInLogic derived indices', () => {
     );
   });
 
+  it('preserves source unit metadata for a newer same-unit edit made while a save is pending', async () => {
+    mockCategories = [
+      {
+        id: 'mass',
+        name: 'Fat Free Mass',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        measurement_type: 'kg',
+      },
+    ];
+    mockExistingCustom = [
+      {
+        category_id: 'mass',
+        value: '50',
+        custom_categories: { measurement_type: 'kg' },
+      },
+    ];
+    let resolveFirstSave!: () => void;
+    mockSaveCustom.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveFirstSave = resolve;
+        })
+    );
+
+    const { result, rerender } = renderHook(() => useCheckInLogic('u1'));
+    act(() => result.current.setCustomValues({ mass: '60' }));
+
+    let firstSubmit!: Promise<void>;
+    act(() => {
+      firstSubmit = result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+
+    // While saving 60 kg, user enters 61 kg under the same kg unit.
+    act(() => result.current.setCustomValues({ mass: '61' }));
+
+    // Server returns 60 kg and first save finishes.
+    mockExistingCustom = [
+      {
+        category_id: 'mass',
+        value: '60',
+        custom_categories: { measurement_type: 'kg' },
+      },
+    ];
+    await act(async () => {
+      resolveFirstSave();
+      await firstSubmit;
+    });
+    rerender();
+
+    // Category refreshes to lb before next save; 61 must still submit with expected_unit: 'kg'.
+    mockCategories = [
+      {
+        id: 'mass',
+        name: 'Fat Free Mass',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        measurement_type: 'lb',
+      },
+    ];
+    rerender();
+
+    await act(async () => {
+      await result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    expect(mockSaveCustom).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category_id: 'mass',
+        value: '61',
+        expected_unit: 'kg',
+      })
+    );
+  });
+
   it('releases equivalent numeric input even without a standard POST', async () => {
     mockDay = { bmr: 1600 };
     const { result, rerender } = renderHook(() => useCheckInLogic('u1'));

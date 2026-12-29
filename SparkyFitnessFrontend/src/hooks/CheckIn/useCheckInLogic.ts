@@ -393,8 +393,11 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     selectedDate,
     isCustomLoaded
   );
+  const nextDraftUnitRev = useRef(0);
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
   const [customDraftUnitsByDate, setCustomDraftUnitsByDate] = useState<
-    Record<string, Record<string, string>>
+    Record<string, Record<string, { unit: string; rev: number }>>
   >({});
   const setCustomValues = useCallback(
     (next: React.SetStateAction<Record<string, string>>) => {
@@ -402,24 +405,26 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       setCustomValuesRaw(resolved);
       setCustomDraftUnitsByDate((prevByDate) => {
         const prevUnits = prevByDate[selectedDate] ?? {};
-        const nextUnits: Record<string, string> = { ...prevUnits };
+        const nextUnits: Record<string, { unit: string; rev: number }> = {
+          ...prevUnits,
+        };
+        const isPendingSave = submittingDays.current.has(dayKey);
         let changed = false;
         for (const [id, nextVal] of Object.entries(resolved)) {
           const prevVal = customValues[id] ?? '';
           const baseVal = derivedCustomValues[id] ?? '';
-          if (nextVal === baseVal || nextVal === '') {
+          if (nextVal === '' || (nextVal === baseVal && !isPendingSave)) {
             if (id in nextUnits) {
               delete nextUnits[id];
               changed = true;
             }
           } else if (nextVal !== prevVal) {
             const cat = customCategoriesById.get(id);
-            if (
-              cat &&
-              typeof cat.measurement_type === 'string' &&
-              nextUnits[id] !== cat.measurement_type
-            ) {
-              nextUnits[id] = cat.measurement_type;
+            if (cat && typeof cat.measurement_type === 'string') {
+              nextUnits[id] = {
+                unit: cat.measurement_type,
+                rev: ++nextDraftUnitRev.current,
+              };
               changed = true;
             }
           }
@@ -431,6 +436,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     },
     [
       customValues,
+      dayKey,
       derivedCustomValues,
       customCategoriesById,
       selectedDate,
@@ -463,8 +469,6 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       units: derivedCustomUnits,
     });
   });
-  // Covers the custom saves too: a second Save would mark newer text as sent.
-  const submittingDays = useRef(new Set<string>());
 
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
@@ -859,11 +863,11 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
-          const draftUnit = valueEdited
+          const draftMeta = valueEdited
             ? submittedDraftUnits[categoryId]
             : undefined;
           const expectedUnit =
-            draftUnit ??
+            draftMeta?.unit ??
             (valueEdited ? undefined : latest.units[categoryId]) ??
             category.measurement_type;
 
@@ -890,10 +894,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           }
 
           const saved = await saveCustomMeasurement(customMeasurementData);
-          if (draftUnit !== undefined) {
+          if (draftMeta !== undefined) {
             setCustomDraftUnitsByDate((prevByDate) => {
               const prevUnits = prevByDate[selectedDate];
-              if (!prevUnits || prevUnits[categoryId] !== draftUnit) {
+              if (!prevUnits || prevUnits[categoryId]?.rev !== draftMeta.rev) {
                 return prevByDate;
               }
               const nextUnits = { ...prevUnits };
