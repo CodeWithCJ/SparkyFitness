@@ -163,11 +163,6 @@ export function useKitchenScale({
       close = outcome.close;
       setNutritionProfileRef.current = outcome.setNutritionProfile;
       setAttemptResult({ key: attemptKey, status: 'ready' });
-      if (outcome.setNutritionProfile && nutritionProfileRef.current) {
-        void outcome
-          .setNutritionProfile(nutritionProfileRef.current)
-          .catch(() => undefined);
-      }
     });
 
     return () => {

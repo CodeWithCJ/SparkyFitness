@@ -47,9 +47,8 @@ import {
 const MAX_CHUNK_SIZE = 20;
 const INTER_CHUNK_DELAY_MS = 5;
 const CCCD_SETTLE_DELAY_MS = 150;
-const KEEPALIVE_INTERVAL_MS = 300;
-const MIN_PUSH_INTERVAL_MS = 80;
-const FOOD_PUSH_ACK_TIMEOUT_MS = 1000;
+const KEEPALIVE_INTERVAL_MS = 150;
+const MIN_PUSH_INTERVAL_MS = 75;
 
 export interface CosoriSessionOptions {
   readonly macAddress: string;
@@ -141,7 +140,10 @@ export function createCosoriSession(
     return aes128CbcDecrypt(k1, sessionIv, payload);
   };
 
-  const writeChunked = async (frame: Uint8Array): Promise<void> => {
+  const writeChunked = async (
+    frame: Uint8Array,
+    interChunkDelayMs: number = INTER_CHUNK_DELAY_MS
+  ): Promise<void> => {
     const writer = transport.writeWithoutResponse
       ? transport.writeWithoutResponse.bind(transport)
       : transport.write.bind(transport);
@@ -152,8 +154,8 @@ export function createCosoriSession(
         Math.min(offset + MAX_CHUNK_SIZE, frame.length)
       );
       await writer(COSORI_WRITE_ADDRESS, chunk);
-      if (offset + MAX_CHUNK_SIZE < frame.length) {
-        await sleep(INTER_CHUNK_DELAY_MS);
+      if (interChunkDelayMs > 0 && offset + MAX_CHUNK_SIZE < frame.length) {
+        await sleep(interChunkDelayMs);
       }
     }
   };
@@ -212,6 +214,41 @@ export function createCosoriSession(
     return next;
   };
 
+  const push = (
+    command: number,
+    payload: Uint8Array = new Uint8Array(0),
+    opts: {
+      keyType?: number;
+      flags?: number;
+      interChunkDelayMs?: number;
+    } = {}
+  ): Promise<void> => {
+    const keyType = opts.keyType ?? 1;
+    const flags = opts.flags ?? FLAGS_PUSH;
+    const interChunkDelayMs = opts.interChunkDelayMs ?? 0;
+
+    const run = async (): Promise<void> => {
+      if (stopped) return;
+      const seq = nextSequence();
+      const encrypted = encryptPayload(command, payload, keyType);
+      const frame = buildFrame({
+        command,
+        sequence: seq,
+        payload: encrypted,
+        keyType,
+        flags,
+      });
+      await writeChunked(frame, interChunkDelayMs);
+    };
+
+    const next = commandQueue.then(run, run);
+    commandQueue = next.then(
+      () => undefined,
+      () => undefined
+    );
+    return next;
+  };
+
   const scheduleNextPush = (delayMs: number): void => {
     clearPushTimer();
     if (stopped || !ready || !activeProfile) return;
@@ -239,11 +276,10 @@ export function createCosoriSession(
     try {
       const scaled = scaleNutritionForWeight(profile, weight);
       const payload = encodeFoodContext(profile.name, scaled);
-      await request(CMD_SET_FOOD_CONTEXT, payload, {
+      await push(CMD_SET_FOOD_CONTEXT, payload, {
         keyType: 1,
         flags: FLAGS_PUSH,
-        timeoutMs: FOOD_PUSH_ACK_TIMEOUT_MS,
-        responseOptional: true,
+        interChunkDelayMs: 0,
       });
       lastPushAt = Date.now();
     } catch (error) {
@@ -259,13 +295,12 @@ export function createCosoriSession(
 
   const applyMeasurement = (payload: Uint8Array): void => {
     const meas = parseMeasurement(payload);
-    const prev = latestWeightGrams;
     latestWeightGrams = meas.weightGrams;
     emit({ kind: 'live', grams: meas.weightGrams });
     if (meas.stable) {
       emit({ kind: 'settled', grams: meas.weightGrams });
     }
-    if (activeProfile && meas.weightGrams !== prev) {
+    if (activeProfile) {
       weightDirty = true;
       if (!pushInFlight) {
         const wait = Math.max(
@@ -468,11 +503,14 @@ export function createCosoriSession(
         }).catch(() => undefined);
         return;
       }
+      const wasActive = activeProfile !== null;
       activeProfile = profile;
-      await request(CMD_SET_SAVE_STATE, new Uint8Array([0x01]), {
-        timeoutMs: 1000,
-        responseOptional: true,
-      }).catch(() => undefined);
+      if (!wasActive) {
+        await request(CMD_SET_SAVE_STATE, new Uint8Array([0x01]), {
+          timeoutMs: 1000,
+          responseOptional: true,
+        }).catch(() => undefined);
+      }
       weightDirty = true;
       void pumpFoodContext();
     },

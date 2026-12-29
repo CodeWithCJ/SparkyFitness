@@ -34,7 +34,7 @@ const MAC = 'AA:BB:CC:DD:EE:FF';
 const MAC_REV = parseMacReversed(MAC);
 
 function createFakeCosoriTransport(
-  options: { dropFirstKeyReq?: boolean } = {}
+  options: { dropFirstKeyReq?: boolean; dropFoodAcks?: boolean } = {}
 ) {
   const rxReader = createFrameReader();
   let notifyHandler: ((bytes: Uint8Array) => void) | null = null;
@@ -112,6 +112,7 @@ function createFakeCosoriTransport(
           name: decoded.name,
           calories: decoded.nutrition.caloriesKcal,
         });
+        if (options.dropFoodAcks) continue;
         emitFromScale(
           buildFrame({
             command: CMD_SET_FOOD_CONTEXT,
@@ -272,6 +273,39 @@ describe('createCosoriSession', () => {
 
     fake.sendTick();
     expect(events).toContainEqual({ kind: 'confirmed', grams: 50 });
+
+    await session.stop();
+  });
+
+  it('streams 0x4444 on constant 0g without blocking on dropped ACKs', async () => {
+    const fake = createFakeCosoriTransport({ dropFoodAcks: true });
+    const session = createCosoriSession(fake.transport, { macAddress: MAC });
+
+    await session.start(() => undefined);
+    await session.setNutritionProfile?.({
+      name: 'Cheesecake',
+      calories100g: 320,
+      protein100g: 6,
+      fat100g: 22,
+      saturatedFat100g: 13,
+      transFat100g: 0,
+      carbs100g: 25,
+      fiber100g: 1,
+      sugars100g: 18,
+      cholesterolMg100g: 50,
+      sodiumMg100g: 220,
+      ironMg100g: 0.5,
+    });
+
+    // Send 4 constant 0g measurements spaced ~85ms apart; none should stall 1000ms
+    for (let i = 0; i < 4; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 85));
+      fake.sendWeight(0, true);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(fake.foodPushes.length).toBeGreaterThanOrEqual(4);
+    expect(fake.maxChunkSeen.every((len) => len <= 20)).toBe(true);
 
     await session.stop();
   });
