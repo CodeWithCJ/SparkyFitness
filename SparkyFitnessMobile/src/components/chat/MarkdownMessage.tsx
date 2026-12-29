@@ -34,10 +34,16 @@ const REMEND_OPTIONS = { katex: false, linkMode: 'text-only' } as const;
 /** The row of dashes under a table's header: `|---|:--:|`, `--- | ---`. */
 function isDelimiterRow(line: string): boolean {
   const trimmed = line.trim();
-  if (!trimmed.includes('|')) return false;
+  if (!trimmed.includes('|')) {
+    return false;
+  }
   const cells = trimmed.split('|');
-  if (cells[0].trim() === '') cells.shift();
-  if (cells.length > 0 && cells[cells.length - 1].trim() === '') cells.pop();
+  if (cells[0].trim() === '') {
+    cells.shift();
+  }
+  if (cells.length > 0 && cells[cells.length - 1].trim() === '') {
+    cells.pop();
+  }
   return (
     cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim()))
   );
@@ -53,29 +59,48 @@ function escapeVideoTags(line: string): string {
     .join('');
 }
 
+const QUOTE_PREFIX = /^(?: {0,3}> ?)*/;
+const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+const FENCE = /^(`{3,}|~{3,})/;
+
+type PreparedMarkdown = { markdown: string; hasTable: boolean };
+
 /**
- * One pass over the lines, skipping fenced and indented code: escapes video
- * tags and finds out whether the text holds a table, meaning a delimiter row
- * right under a line with a pipe. Linear in the length of the text.
+ * One pass over the lines, skipping code: escapes video tags and finds out
+ * whether the text holds a table, meaning a delimiter row right under a line
+ * with a pipe. Fences are found inside quotes and list items too, and a line
+ * indented in a list continues the item rather than starting code. Linear in
+ * the length of the text.
  */
-function prepareMarkdown(source: string): {
-  markdown: string;
-  hasTable: boolean;
-} {
+function scanMarkdown(source: string): PreparedMarkdown {
   let fence: string | null = null;
   let hasTable = false;
   let prevBlank = true;
   let prevCode = false;
+  let inList = false;
   let header: string | null = null;
   const lines = source.split('\n').map((line) => {
-    const trimmedEnd = line.trimEnd();
-    if (fence) {
-      const close = /^ {0,3}(`{3,}|~{3,})$/.exec(trimmedEnd);
-      if (close && close[1][0] === fence[0] && close[1].length >= fence.length)
+    let rest = line.slice(QUOTE_PREFIX.exec(line)?.[0].length ?? 0);
+    const marker = LIST_MARKER.exec(rest);
+    if (marker) {
+      rest = rest.slice(marker[0].length);
+    }
+    const inner = rest.trimStart();
+    const blank = inner.trim() === '';
+
+    if (fence !== null) {
+      const close = FENCE.exec(inner);
+      const closes =
+        close !== null &&
+        close[1][0] === fence[0] &&
+        close[1].length >= fence.length &&
+        inner.slice(close[1].length).trim() === '';
+      if (closes) {
         fence = null;
+      }
       return line;
     }
-    const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const open = FENCE.exec(inner);
     if (open) {
       fence = open[1];
       prevBlank = false;
@@ -83,23 +108,32 @@ function prepareMarkdown(source: string): {
       header = null;
       return line;
     }
-    const blank = trimmedEnd === '';
-    const rest = line.slice(/^(?: {0,3}> ?)*/.exec(line)?.[0].length ?? 0);
-    if (!blank && /^( {4}|\t)/.test(rest) && (prevBlank || prevCode)) {
+    const indented = /^( {4}|\t)/.test(rest);
+    if (!blank && !marker && !inList && indented && (prevBlank || prevCode)) {
       prevBlank = false;
       prevCode = true;
       header = null;
       return line;
     }
-    if (header !== null && header.includes('|') && isDelimiterRow(rest)) {
+    if (marker) {
+      inList = true;
+    } else if (!blank && !indented) {
+      inList = false;
+    }
+    if (header !== null && header.includes('|') && isDelimiterRow(inner)) {
       hasTable = true;
     }
-    header = blank ? null : rest;
+    header = blank ? null : inner;
     prevBlank = blank;
     prevCode = false;
     return escapeVideoTags(line);
   });
   return { markdown: lines.join('\n'), hasTable };
+}
+
+function prepareMarkdown(text: string): PreparedMarkdown {
+  const repaired = remend(text, REMEND_OPTIONS);
+  return scanMarkdown(repaired.replace(/\\*!\[/g, '\\!['));
 }
 function openLink({ url }: LinkPressEvent) {
   if (!/^https?:\/\//i.test(url)) return;
@@ -187,13 +221,7 @@ export default function MarkdownMessage({
   // `<video>` tag is escaped too: the github flavor plays it natively on iOS.
   // Only the github flavor draws tables. Text without one keeps the default
   // renderer, whose streaming fade and single text view suit plain chat.
-  const { markdown, hasTable } = useMemo(
-    () =>
-      prepareMarkdown(
-        remend(text, REMEND_OPTIONS).replace(/\\*!\[/g, '\\![')
-      ),
-    [text]
-  );
+  const { markdown, hasTable } = useMemo(() => prepareMarkdown(text), [text]);
 
   return (
     <EnrichedMarkdownText
