@@ -5,6 +5,9 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
@@ -14,6 +17,9 @@ on:
   push:
     branches: [main]
     paths:
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "SparkyFitnessFrontend/**"
       - "SparkyFitnessMobile/**"
       - "SparkyFitnessServer/**"
@@ -57,23 +63,30 @@ jobs:
         id: filter
         with:
           filters: |
+            # A lockfile change can affect other apps even when only one
+            # package manifest changed. Check all consumers of the workspace.
+            shared: &shared
+              - 'shared/**'
+              - 'package.json'
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
             frontend:
               - 'SparkyFitnessFrontend/**'
-              - 'shared/**'
+              - *shared
             mobile:
               - 'SparkyFitnessMobile/**'
-              - 'shared/**'
+              - *shared
             server:
               - 'SparkyFitnessServer/**'
-              - 'shared/**'
+              - *shared
             garmin:
               - 'SparkyFitnessGarmin/**'
-            shared:
-              - 'shared/**'
             # Files whose change can break a fresh-install migration run.
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.
             migrations:
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
               - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
