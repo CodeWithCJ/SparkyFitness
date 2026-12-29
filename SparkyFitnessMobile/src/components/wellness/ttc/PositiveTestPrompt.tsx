@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Text, View } from 'react-native';
+import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -13,14 +14,36 @@ import TestDisclaimer from './TestDisclaimer';
 const PositiveTestPrompt: React.FC<{
   testDay: string;
   onDismiss: () => void;
-}> = ({ testDay, onDismiss }) => {
+  /**
+   * Saves what is typed in the log: setting up pregnancy changes the mode,
+   * which swaps this log out. Resolves false when it could not be saved.
+   */
+  onBeforeStart: () => Promise<boolean>;
+}> = ({ testDay, onDismiss, onBeforeStart }) => {
   const { t } = useTranslation();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { fertility, isLoading } = useCycleFertility(testDay);
   const { cycles, isLoading: isHistoryLoading } = useCycleHistory();
 
-  const start = () => {
+  const [isSaving, setIsSaving] = useState(false);
+
+  const start = async () => {
+    setIsSaving(true);
+    const saved = await onBeforeStart();
+    setIsSaving(false);
+    if (!saved) {
+      Toast.show({
+        type: 'error',
+        text1: t('cycleTests.logNotSaved', {
+          defaultValue: 'Could not save your log',
+        }),
+        text2: t('cycleTests.logNotSavedHint', {
+          defaultValue: 'Save it, then start pregnancy tracking.',
+        }),
+      });
+      return;
+    }
     const prefill = pregnancyPrefillFromTest({
       testDay,
       ovulationDay: fertility?.ovulationEstimate?.date,
@@ -47,7 +70,7 @@ const PositiveTestPrompt: React.FC<{
       </Text>
       <Button
         variant="primary"
-        disabled={isLoading || isHistoryLoading}
+        disabled={isLoading || isHistoryLoading || isSaving}
         onPress={start}
       >
         {t('cycleTests.startPregnancy', {

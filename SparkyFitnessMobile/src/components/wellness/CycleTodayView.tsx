@@ -245,7 +245,8 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
     );
   };
 
-  const handleSave = async () => {
+  /** Writes the day's draft. False when nothing was saved. */
+  const saveDraft = async (): Promise<boolean> => {
     // Validate numeric inputs before any write so bad input can't leave a
     // partially-saved entry behind.
     const bbtVal = bbt.trim() ? parseFloat(bbt) : null;
@@ -256,7 +257,7 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
           defaultValue: 'Invalid temperature input',
         }),
       });
-      return;
+      return false;
     }
     // Save weight only when the field was edited to a new value. An emptied
     // field preserves the stored check-in (weight may come from health sync);
@@ -271,7 +272,7 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
           defaultValue: 'Invalid weight input',
         }),
       });
-      return;
+      return false;
     }
 
     setSubmitting(true);
@@ -338,12 +339,17 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
 
       // Refetch to pull latest server-hydrated BBT
       refetch();
-      onSaveSuccess?.();
+      return true;
     } catch (error) {
       addLog(`Failed to save cycle daily view: ${error}`, 'ERROR');
+      return false;
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSave = async () => {
+    if (await saveDraft()) onSaveSuccess?.();
   };
 
   useEffect(() => {
@@ -372,6 +378,7 @@ const CycleTodayView: React.FC<CycleTodayViewProps> = ({
       {positiveTest && (
         <PositiveTestPrompt
           testDay={positiveTest.testDay}
+          onBeforeStart={saveDraft}
           onDismiss={() => setPositiveTest(null)}
         />
       )}

@@ -16100,6 +16100,8 @@
     "positiveConfirm": "Confirm the result with your healthcare provider.",
     "startPregnancy": "Start pregnancy tracking",
     "notNow": "Not now",
-    "loadError": "Could not load tests."
+    "loadError": "Could not load tests.",
+    "logNotSaved": "Could not save your log",
+    "logNotSavedHint": "Save it, then start pregnancy tracking."
   }
 }
