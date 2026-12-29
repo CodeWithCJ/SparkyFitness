@@ -234,6 +234,8 @@ export * from './nutrients/micronutrientCatalog.ts';
 export * from './nutrients/drinkPresetCatalog.ts';
 export * from './nutrients/macroPickerFields.ts';
 export * from './nutrients/alcoholUnits.ts';
+export * from './nutrients/labelAlcohol.ts';
+export * from './nutrients/labelDrinkAmounts.ts';
 export * from './nutrients/alcoholKinetics.ts';
 export * from './nutrients/caffeineKinetics.ts';
 export * from './utils/curveSampling.ts';
@@ -315,6 +317,7 @@ export * from './cycle/pregnancyContent.ts';
 export * from './cycle/correlations.ts';
 export * from './cycle/content.ts';
 export * from './cycle/import.ts';
+export * from './cycle/testEntries.ts';
 export * from './mood/index.ts';
 export * from './mood/checkins.ts';
 
@@ -410,6 +413,7 @@ export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
 export * from './utils/exerciseUnits.ts';
 export * from './utils/minutesSeconds.ts';
+export * from './utils/cardioTargets.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';
@@ -446,6 +450,7 @@ export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
 export * from './utils/runnerRoutines.ts';
 export * from './utils/workoutTrainer.ts';
+export * from './utils/runnerStrength.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
@@ -526,6 +531,7 @@ export * from './utils/journalText.ts';
 export * from './schemas/api/BarcodeLookup.api.zod.ts';
 export * from './schemas/api/FoodPhotoLookup.api.zod.ts';
 export * from './schemas/api/CycleImport.api.zod.ts';
+export * from './schemas/api/CycleTest.api.zod.ts';
 export * from './utils/barcode.ts';
 export * from './utils/barcodeNutrition.ts';
 export * from './utils/runGoals.ts';
@@ -637,3 +643,12 @@ export {
   type NativeRecoveryNight,
   type NativeRecoveryPoint,
 } from './utils/recoveryV4Native.ts';
+
+export {
+  latestRecoveryRowsByDate,
+  recoveryVitalTrend,
+  recoveryVitalUnits,
+  type RecoveryVital,
+} from './utils/recoveryVitalTrend.ts';
+
+export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';

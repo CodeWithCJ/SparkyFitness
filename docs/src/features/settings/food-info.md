@@ -20,6 +20,8 @@ The free plan allows 10 requests a minute and 100 a day.
 
 An admin can add the same provider once for the whole server under **Administration → Global Data Providers**. A personal key is used before the server key.
 
+Food Info asks for a credit wherever its data is shown, so its search results, food details and foods you saved from it carry a **Nutrition data by Food Info** link.
+
 After **Add Provider** the card shows the provider with a **Sync**, and a food search finds its results.
 
 If it does not work, a search finds nothing. Then check **Activate this provider** is on and the key is copied in full.

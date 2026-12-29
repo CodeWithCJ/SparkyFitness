@@ -84,6 +84,34 @@ describe('WorkoutFinderScreen', () => {
     expect(card.getAllByText('Plank').length).toBeGreaterThan(0);
   });
 
+  it('offers two days a week only for running, without length or focus', () => {
+    renderScreen();
+    choose('goal', 'Strength for running');
+    choose('level', 'Intermediate');
+    choose('venue', 'At home');
+    const days = within(screen.getByTestId('finder-days'));
+    expect(days.getByText('2')).toBeTruthy();
+    expect(days.queryByText('3')).toBeNull();
+    expect(screen.queryByTestId('finder-minutes')).toBeNull();
+    expect(screen.queryByTestId('finder-focus')).toBeNull();
+    fireEvent.press(
+      within(screen.getByTestId('finder-result-0')).getByText(
+        'Add to my workouts'
+      )
+    );
+    expect(navigate).toHaveBeenCalledWith('WorkoutSplitImport', {
+      splitId: 'runner_strength_2_home',
+      trainer: { venue: 'home' },
+      newToLifting: false,
+    });
+
+    choose('goal', 'Build muscle');
+    expect(
+      within(screen.getByTestId('finder-days')).queryByText('2')
+    ).toBeNull();
+    for (const id of resultIds()) expect(id).not.toMatch(/runner_strength_2/);
+  });
+
   it('opens the add screen with the answers, not an exercise list', () => {
     renderScreen();
     choose('venue', 'At home');

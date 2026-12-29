@@ -458,6 +458,44 @@ it('discards paginated results when the app leaves and returns during the read',
   expect(saveHealthPreference).not.toHaveBeenCalled();
 });
 
+it.each(['opt-out', 'account switch', 'marker failure'])(
+  'preserves the duplicate check error and original empty signature on %s',
+  async (event) => {
+    const pref = 'writebackWeightEnabled';
+    const signature = 'writebackBodyWeightSig:' + DATE;
+    store[pref] = true;
+    store[signature] = 'none';
+    let current = true;
+    mockRead.mockImplementationOnce(async () => {
+      if (event === 'opt-out') store[pref] = false;
+      if (event === 'account switch') current = false;
+      if (event === 'marker failure')
+        jest
+          .mocked(saveHealthPreference)
+          .mockRejectedValue(new Error('disk full'));
+      throw new Error('quota exceeded');
+    });
+    await expect(
+      writeBodyMetricForDate(
+        { ...account, current: () => current },
+        'weight',
+        DATE,
+        row({ weight: 80 }),
+        1,
+        true,
+        AFTER,
+        pref
+      )
+    ).rejects.toThrow('quota exceeded');
+    if (event === 'marker failure')
+      expect(saveHealthPreference).toHaveBeenCalledWith(signature, '');
+    else expect(saveHealthPreference).not.toHaveBeenCalled();
+    expect(store[signature]).toBe('none');
+    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockDelete).not.toHaveBeenCalled();
+  }
+);
+
 describe('historical duplicate checks', () => {
   const pref = 'writebackWeightEnabled';
   const retry = (now: Date, value: number | null = 80) =>
@@ -469,7 +507,8 @@ describe('historical duplicate checks', () => {
       1,
       true,
       now,
-      pref
+      pref,
+      true
     );
 
   beforeEach(() => {
@@ -512,3 +551,26 @@ describe('historical duplicate checks', () => {
     expect(mockInsert).not.toHaveBeenCalled();
   });
 });
+
+it.each([undefined, -1, Number.NaN])(
+  'leaves missing or invalid weight (%s) and existing ownership untouched',
+  async (weight) => {
+    const write = () =>
+      writeBodyMetricForDate(
+        account,
+        'weight',
+        DATE,
+        row({ weight }),
+        1,
+        false,
+        AFTER
+      );
+    await write();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+    store['writebackBodyWeightSig:' + DATE] = '80.0000@1';
+    store['writebackBodyWeightIds:' + DATE] = ['original'];
+    await write();
+    expect(mockDelete).not.toHaveBeenCalled();
+    expect(saveHealthPreference).not.toHaveBeenCalled();
+  }
+);

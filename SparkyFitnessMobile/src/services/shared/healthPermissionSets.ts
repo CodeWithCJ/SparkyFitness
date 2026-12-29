@@ -46,13 +46,18 @@ export async function loadActiveWritebackMetrics(
     const setting = settings[index];
     return setting.status === 'fulfilled' && setting.value === true;
   });
-  const failed = settings.some((setting) => setting.status === 'rejected');
+  const unreadable = new Set(
+    candidates
+      .filter((_, index) => settings[index].status === 'rejected')
+      .map((metric) => metric.id)
+  );
+  const failed = unreadable.size > 0;
   if (failed)
     addLog(
       '[Writeback] Could not read all export settings. Skipping affected metrics and keeping the sync cursor.',
       'WARNING'
     );
-  return { active, failed };
+  return { active, failed, unreadable };
 }
 
 /** Write permissions for writeback metrics that are enabled, optionally scoped to record types. */

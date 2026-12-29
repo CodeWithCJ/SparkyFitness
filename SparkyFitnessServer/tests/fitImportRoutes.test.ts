@@ -46,9 +46,10 @@ app.use((err: any, _req: any, res: any, _next: any) => {
 });
 
 const mixedResponse: ImportFitResponse = {
-  message: 'Imported 1 of 2 FIT file(s).',
+  message: 'Imported 1 of 2 file(s).',
   created: 1,
   updated: 0,
+  skipped: 0,
   failed: 1,
   results: [
     {
@@ -62,7 +63,7 @@ const mixedResponse: ImportFitResponse = {
     {
       fileName: 'notes.txt',
       status: 'failed',
-      reason: 'Only .fit files are supported.',
+      reason: 'Only .fit, .gpx and .tcx files are supported.',
     },
   ],
 };
@@ -88,15 +89,53 @@ describe('POST /exercise-entries/import-fit', () => {
       expect.arrayContaining([
         expect.objectContaining({ originalname: 'tennis.fit' }),
         expect.objectContaining({ originalname: 'notes.txt' }),
-      ])
+      ]),
+      { allowDuplicates: false }
+    );
+  });
+
+  it('passes allowDuplicates on and returns what a skipped file matched', async () => {
+    const skipped: ImportFitResponse = {
+      message: 'Imported 0 of 1 file(s).',
+      created: 0,
+      updated: 0,
+      skipped: 1,
+      failed: 0,
+      results: [
+        {
+          fileName: 'run.gpx',
+          status: 'skipped',
+          duplicateOf: {
+            exerciseEntryId: 'entry-9',
+            name: 'Running',
+            entryDate: '2026-06-23',
+            source: 'garmin',
+          },
+        },
+      ],
+    };
+    vi.mocked(fitImportService.importFitFiles).mockResolvedValue(skipped);
+
+    const res = await request(app)
+      .post('/exercise-entries/import-fit')
+      .field('allowDuplicates', 'true')
+      .attach('files', Buffer.from('<gpx/>'), 'run.gpx');
+
+    expect(res.body).toEqual(skipped);
+    expect(fitImportService.importFitFiles).toHaveBeenCalledWith(
+      'user-123',
+      'actor-123',
+      expect.any(Array),
+      { allowDuplicates: true }
     );
   });
 
   it('returns 200 even when every file fails', async () => {
     const allFailed: ImportFitResponse = {
-      message: 'Imported 0 of 1 FIT file(s).',
+      message: 'Imported 0 of 1 file(s).',
       created: 0,
       updated: 0,
+      skipped: 0,
       failed: 1,
       results: [
         { fileName: 'bad.fit', status: 'failed', reason: 'Not a FIT file.' },

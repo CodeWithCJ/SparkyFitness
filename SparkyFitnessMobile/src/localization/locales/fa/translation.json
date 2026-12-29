@@ -22,7 +22,6 @@
   },
   "activityAdd": {
     "fields": {
-      "duration": "مدت‌زمان (دقیقه)",
       "distance": "مسافت ({{unit}})",
       "avgHeartRate": "میانگین ضربان قلب (bpm)",
       "notes": "یادداشت‌ها",
@@ -44,7 +43,6 @@
       "activityName": "نام فعالیت",
       "useYesterday": "استفاده از دیروز",
       "useToday": "استفاده از امروز",
-      "duration": "مدت‌زمان به دقیقه",
       "distance": "مسافت بر حسب {{unit}}",
       "calories": "کالری",
       "avgHeartRate": "میانگین ضربان قلب به ضربه در دقیقه",

@@ -9,6 +9,7 @@ import type {
   ExerciseEntryResponse,
   HealthMetricSamples,
   PowerCurveResponse,
+  Zone2TrendResponse,
 } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 
@@ -193,4 +194,14 @@ export const fetchPowerCurve = (days = 90): Promise<PowerCurveResponse> =>
     endpoint: `/api/exercise-stats/power-curve?days=${days}`,
     serviceName: SERVICE,
     operation: 'fetch power curve',
+  });
+
+/** How much of each week's running was in heart rate zone 2, by lap. */
+export const fetchZone2Trend = (
+  weekStartsOn: number
+): Promise<Zone2TrendResponse> =>
+  apiFetch<Zone2TrendResponse>({
+    endpoint: `/api/exercise-stats/zone2-trend?weekStartsOn=${weekStartsOn}`,
+    serviceName: SERVICE,
+    operation: 'fetch zone 2 trend',
   });

@@ -3199,6 +3199,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
                 : {}),
               notes: null,
               rpe: null,
+              // An added set was not in the plan.
+              planned: null,
               completed_at: null,
               is_pr: false,
             }
