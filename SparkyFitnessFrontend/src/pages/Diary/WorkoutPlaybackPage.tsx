@@ -586,7 +586,10 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         // With the split clock on, only the part under way can end, and it ends
         // the way the large button ends it, so its start is stamped too.
         if (isSplitClockOn(currentDraft)) {
-          const current = getCurrentWorkoutSetPointer(currentDraft);
+          // The part under way is the next one the clock has not ended, which
+          // is not always the set that happens to be selected.
+          const done = draftSplitSummary(currentDraft)?.splits.length ?? 0;
+          const current = listWorkoutSetPointers(currentDraft)[done];
           if (
             splitOriginMs(currentDraft) == null ||
             isWaitingForStart(currentDraft) ||

@@ -6644,7 +6644,10 @@ class WorkoutSessionStore(private val context: Context) {
           if (firstOpen >= 0) firstOpen else builtSteps.size
         }
       }
-      setStepIndex(nextIdx, keepPart = keptIdx != null && keptIdx >= 0)
+      val sameSet = keptIdx != null && keptIdx >= 0
+      setStepIndex(nextIdx, keepPart = sameSet)
+      // Another set now at the same place starts its own part.
+      if (!sameSet && nextIdx > 0) _partStartSeconds.value = _elapsedSeconds.value
       syncLoggedOrder(builtSteps)
       // Cancel Get Ready if its set was removed or is no longer current.
       val grId = _getReadySetId.value

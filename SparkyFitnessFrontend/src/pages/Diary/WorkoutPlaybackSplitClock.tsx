@@ -59,9 +59,9 @@ export default function WorkoutPlaybackSplitClock({
   const current = parts[index];
   const next = parts[index + 1];
   const waiting = isWaitingForStart(draft);
-  // A part finished with the clock off has no start to time it from, so the
-  // clock cannot be turned on afterwards.
-  const lateStart = !on && parts.some((p) => p.endedAtMs != null);
+  // Once a part is finished the clock cannot be switched: turned on, it would
+  // time over untimed parts; turned off, its timed parts could not come back.
+  const lateStart = parts.some((p) => p.endedAtMs != null);
   const previousEnd = index > 0 ? parts[index - 1]!.endedAtMs : origin;
   const partStart = waiting
     ? previousEnd

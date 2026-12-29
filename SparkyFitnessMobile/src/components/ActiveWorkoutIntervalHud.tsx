@@ -60,10 +60,10 @@ export default function ActiveWorkoutIntervalHud({ getImageSource }: Props) {
 
   const workoutFormat = useActiveWorkoutStore((s) => s.workoutFormat);
   const splitClockEnabled = useActiveWorkoutStore((s) => s.splitClockEnabled);
-  // A part finished with the clock off has no start to time it from, so the
-  // clock cannot be turned on afterwards.
+  // Once a part is finished the clock cannot be switched: turned on, it would
+  // time over untimed parts; turned off, its timed parts could not come back.
   const splitStartedLate = useActiveWorkoutStore(
-    (s) => !s.splitClockEnabled && Object.keys(s.completedSetIds).length > 0
+    (s) => Object.keys(s.completedSetIds).length > 0
   );
   const setSplitClockEnabled = useActiveWorkoutStore(
     (s) => s.setSplitClockEnabled
