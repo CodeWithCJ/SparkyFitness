@@ -2098,17 +2098,20 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   const confirmQuantity = () => {
     if (quantityLocked) return;
     if (hasOperator(quantityText) && quantity > 0) {
-      const decimal = String(quantity);
       // Extreme results may stringify as scientific notation. Keep a valid
       // expression if replacing it would change what the decimal field parses.
-      if (parseDecimalInput(decimal) === quantity) {
-        const localized = formatLocalizedNumber(quantity, {
-          useGrouping: false,
-          maximumSignificantDigits: 21,
-        });
-        setQuantityText(
-          parseDecimalInput(localized) === quantity ? localized : decimal
-        );
+      if (parseDecimalInput(String(quantity)) === quantity) {
+        const decimal = formatConvertedQuantity(quantity);
+        const rounded = parseDecimalInput(decimal);
+        if (Number.isFinite(rounded) && rounded > 0) {
+          const localized = formatLocalizedNumber(rounded, {
+            useGrouping: false,
+            maximumSignificantDigits: 21,
+          });
+          setQuantityText(
+            parseDecimalInput(localized) === rounded ? localized : decimal
+          );
+        }
       }
     }
     setQuantityFieldFocused(false);
@@ -3362,6 +3365,11 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
               onDecrement={() => adjustQuantity(-1)}
               onIncrement={() => adjustQuantity(1)}
               hideSteppers={hasOperator(quantityText)}
+              inputWidth={
+                quantityText.length > 4 && !hasOperator(quantityText)
+                  ? Math.min(112, quantityText.length * 12 + 8)
+                  : undefined
+              }
               inputProps={{
                 editable: !quantityLocked,
                 onFocus: () => setQuantityFieldFocused(true),

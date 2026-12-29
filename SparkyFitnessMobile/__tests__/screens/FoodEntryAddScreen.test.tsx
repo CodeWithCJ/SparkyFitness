@@ -5221,6 +5221,7 @@ describe('FoodEntryAddScreen', () => {
 
     it.each([
       ['2 + 3/2', '3.5'],
+      ['250/3', '83.3333'],
       ['1,5', '1,5'],
       ['1 / 100000000', '1 / 100000000'],
       ['1 +', '1 +'],
@@ -5254,21 +5255,37 @@ describe('FoodEntryAddScreen', () => {
       }
     );
 
-    it('keeps the decimal comma when confirming a calculated quantity', async () => {
-      mockUseRealStepperInput = true;
-      await i18n.changeLanguage('de');
-      try {
-        const screen = renderScreen({ item: baseLocalItem });
-        const input = screen.getByTestId('quantity-input');
-        fireEvent(input, 'focus');
-        fireEvent.changeText(input, '1,5 + 2');
-        fireEvent.press(screen.getByText(catalogText('de', 'common.done')));
-        expect(screen.getByTestId('quantity-input').props.value).toBe('3,5');
-        expect(mockAddEntry).not.toHaveBeenCalled();
-      } finally {
-        await act(() => i18n.changeLanguage('en'));
+    it.each([
+      ['1,5 + 2', '3,5', 3.5],
+      ['250/3', '83,3333', 83.3333],
+    ])(
+      'confirms and saves %s with a decimal comma',
+      async (entered, expected, quantity) => {
+        mockUseRealStepperInput = true;
+        await i18n.changeLanguage('de');
+        try {
+          const screen = renderScreen({ item: baseLocalItem });
+          const input = screen.getByTestId('quantity-input');
+          fireEvent(input, 'focus');
+          fireEvent.changeText(input, entered);
+          fireEvent.press(screen.getByText(catalogText('de', 'common.done')));
+          expect(screen.getByTestId('quantity-input').props.value).toBe(
+            expected
+          );
+          expect(mockAddEntry).not.toHaveBeenCalled();
+          fireEvent.press(
+            screen.getByText(catalogText('de', 'foodEntryAdd.actions.addFood'))
+          );
+          expect(mockAddEntry).toHaveBeenCalledWith(
+            expect.objectContaining({
+              createEntryPayload: expect.objectContaining({ quantity }),
+            })
+          );
+        } finally {
+          await act(() => i18n.changeLanguage('en'));
+        }
       }
-    });
+    );
 
     it('dismisses Android Done without saving the entered food', () => {
       mockUseRealStepperInput = true;
