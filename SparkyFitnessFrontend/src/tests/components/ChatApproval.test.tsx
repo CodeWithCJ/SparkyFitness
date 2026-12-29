@@ -239,6 +239,30 @@ it.each([
     if (status) expect(screen.getByText(status)).toBeInTheDocument();
   }
 );
+it('leaves the focus in the composer when a new message skips the card', () => {
+  const card = (approval: ToolCallMessagePartProps['approval']) => (
+    <>
+      <textarea />
+      <ApprovalCard {...props} approval={approval} />
+    </>
+  );
+  const { rerender } = render(card({ id: 'approval' }));
+  screen.getByRole('textbox').focus();
+  rerender(card({ id: 'approval', resolution: 'cancelled' }));
+  expect(screen.getByText('Not run')).toBeInTheDocument();
+  expect(screen.getByRole('textbox')).toHaveFocus();
+});
+it('moves focus to the status when the question expires on a focused button', () => {
+  const { rerender } = render(<ApprovalCard {...props} />);
+  screen.getByTestId('approval-deny').focus();
+  rerender(
+    <ApprovalCard
+      {...props}
+      approval={{ id: 'approval', resolution: 'expired' }}
+    />
+  );
+  expect(screen.getByRole('status')).toHaveFocus();
+});
 it('moves focus to the answered status and labels the card group', () => {
   render(<ApprovalCard {...props} />);
   expect(
