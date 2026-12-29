@@ -15,6 +15,7 @@ import InjurySafetyNote from '../components/InjurySafetyNote';
 import { useInjuries } from '../hooks/useInjuries';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { formatDateWithYear } from '../utils/dayLabel';
 import { injuryName } from '../utils/injuryLabels';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -109,7 +110,7 @@ const InjuriesScreen: React.FC<Props> = ({ navigation }) => {
                       ? ` · ${t('injuries.lastRating', {
                           defaultValue: 'Last {{pain}} of 10 on {{date}}',
                           pain: injury.latest_checkin.pain,
-                          date: injury.latest_checkin.entry_date,
+                          date: formatDateWithYear(injury.latest_checkin.entry_date),
                         })}`
                       : ''}
                   </Text>

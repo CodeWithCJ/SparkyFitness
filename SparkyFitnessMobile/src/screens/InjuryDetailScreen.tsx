@@ -15,6 +15,8 @@ import {
 } from '../hooks/useInjuries';
 import { usePreferences } from '../hooks/usePreferences';
 import { useScreenHeader } from '../hooks/useScreenHeader';
+import { formatLocalizedNumber, useAppLocale } from '../localization/i18n';
+import { formatDateWithYear } from '../utils/dayLabel';
 import { injuryName, momentLabel } from '../utils/injuryLabels';
 import type { RootStackScreenProps } from '../types/navigation';
 
@@ -22,6 +24,13 @@ type Props = RootStackScreenProps<'InjuryDetail'>;
 
 const METERS_PER_MILE = 1609.344;
 const RECENT_RATINGS = 14;
+
+/** A week's first day as a short, locale-aware month and day. */
+const weekLabel = (day: string, locale: string): string =>
+  new Date(`${day}T12:00:00`).toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+  });
 
 /** A labelled horizontal bar; the value is always written out beside it. */
 const Bar: React.FC<{
@@ -56,6 +65,7 @@ const Card: React.FC<{ title?: string; children: React.ReactNode }> = ({
 /** One injury: advice first, then the rating, pain and training over time. */
 const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const insets = useSafeAreaInsets();
   const today = useToday();
   const { data: injury, isLoading, refetch } = useInjury(route.params.id);
@@ -214,13 +224,13 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
             ratings.map((c) => (
               <View key={c.id} className="gap-0.5">
                 <Text className="text-xs text-text-muted">
-                  {c.entry_date} · {momentLabel(t, c.moment)}
+                  {formatDateWithYear(c.entry_date)} · {momentLabel(t, c.moment)}
                 </Text>
                 <Bar
                   label={t('injuries.pain', { defaultValue: 'Pain' })}
                   value={t('injuries.outOfTen', {
                     defaultValue: '{{pain}} of 10',
-                    pain: c.pain,
+                    pain: formatLocalizedNumber(c.pain),
                   })}
                   fraction={c.pain / PAIN_MAX}
                 />
@@ -238,8 +248,10 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           {injury.weeks.map((week) => (
             <Bar
               key={week.week_start}
-              label={week.week_start.slice(5)}
-              value={String(Math.round(distance(week.run_km) * 10) / 10)}
+              label={weekLabel(week.week_start, locale)}
+              value={formatLocalizedNumber(distance(week.run_km), {
+                maximumFractionDigits: 1,
+              })}
               fraction={distance(week.run_km) / maxRun}
             />
           ))}
@@ -252,8 +264,8 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           {injury.weeks.map((week) => (
             <Bar
               key={week.week_start}
-              label={week.week_start.slice(5)}
-              value={String(week.lifting_sets)}
+              label={weekLabel(week.week_start, locale)}
+              value={formatLocalizedNumber(week.lifting_sets)}
               fraction={week.lifting_sets / maxSets}
             />
           ))}
