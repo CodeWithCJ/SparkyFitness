@@ -388,6 +388,22 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     isCustomLoaded
   );
 
+  // What a save still running reads for the fields that were not edited.
+  const latestCustom = useRef({
+    dayKey: '',
+    values: derivedCustomValues,
+    notes: derivedCustomNotes,
+  });
+  useEffect(() => {
+    latestCustom.current = {
+      dayKey,
+      values: derivedCustomValues,
+      notes: derivedCustomNotes,
+    };
+  });
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
+
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
   const placeholders: CheckInPlaceholders = useMemo(
@@ -689,7 +705,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
+    if (
+      !currentUserId ||
+      pendingDrafts.current.has(dayKey) ||
+      submittingDays.current.has(dayKey)
+    ) {
+      return;
+    }
+    submittingDays.current.add(dayKey);
 
     // What is typed after this is a newer edit than what is being saved.
     markValuesSent();
@@ -750,17 +773,31 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               (derivedCustomNotes[categoryId] || '');
           return isChanged;
         })
-        .map(async ([categoryId, inputValue]) => {
+        .map(async ([categoryId, typedValue]) => {
           const category = categoryMap.get(categoryId);
+          // A scan or a sync may have landed while the check-in was saving.
+          const latest =
+            latestCustom.current.dayKey === dayKey
+              ? latestCustom.current
+              : { values: derivedCustomValues, notes: derivedCustomNotes };
+          const inputValue =
+            typedValue !== (derivedCustomValues[categoryId] || '')
+              ? typedValue
+              : (latest.values[categoryId] ?? '');
+          const note =
+            (customNotes[categoryId] || '') !==
+            (derivedCustomNotes[categoryId] || '')
+              ? (customNotes[categoryId] ?? '')
+              : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
-          if (!inputValue && !customNotes[categoryId]) return;
+          if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
 
           const customMeasurementData: UpdateCustomMeasurementsRequest = {
             category_id: categoryId,
-            notes: customNotes[categoryId] || '',
+            notes: note,
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
@@ -783,6 +820,8 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       await Promise.all(savePromises);
     } catch (error) {
       console.error(error);
+    } finally {
+      submittingDays.current.delete(dayKey);
     }
   };
 
