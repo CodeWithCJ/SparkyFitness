@@ -201,6 +201,8 @@ export type RootStackParamList = {
   SocialProfile: { handle: string };
   SocialPeople: undefined;
   SocialNotifications: undefined;
+  /** XP, level, badges, events and the leaderboard. */
+  Achievements: undefined;
   Challenges: undefined;
   /** One challenge's standings; `name` titles the screen until it loads. */
   ChallengeDetail: { id: string; name?: string };

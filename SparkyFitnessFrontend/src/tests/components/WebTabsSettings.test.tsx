@@ -64,6 +64,11 @@ jest.mock('@/hooks/Challenges/useChallenges', () => ({
   }),
 }));
 
+let mockAchievementsOn = false;
+jest.mock('@/hooks/Achievements/useAchievements', () => ({
+  useAchievementsStatus: () => ({ data: { enabled: mockAchievementsOn } }),
+}));
+
 const mockManageFeatures = jest.fn();
 
 function renderSettings() {
@@ -86,6 +91,7 @@ describe('WebTabsSettings', () => {
     mockCycleSettings = null;
     mockFeaturesOff = new Set();
     mockChallengesAvailable = false;
+    mockAchievementsOn = false;
   });
 
   it('leaves out the tab of a feature turned off in Features, and says so once', () => {
@@ -168,6 +174,14 @@ describe('WebTabsSettings', () => {
     expect(screen.getByLabelText('Challenges')).toBeChecked();
     fireEvent.click(screen.getByLabelText('Challenges'));
     expect(mockSetTabHidden).toHaveBeenCalledWith('challenges', true);
+  });
+
+  it('offers Achievements only while the admin switch is on', () => {
+    renderSettings();
+    expect(screen.queryByLabelText('Achievements')).not.toBeInTheDocument();
+    mockAchievementsOn = true;
+    renderSettings();
+    expect(screen.getByLabelText('Achievements')).toBeChecked();
   });
 
   it('shows a switch, on, for each tab that can be hidden', () => {

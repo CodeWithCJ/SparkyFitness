@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity,
+  Award,
   BarChart3,
   CalendarHeart,
   Dumbbell,
@@ -59,6 +60,12 @@ const MODULE_TABS: readonly ModuleTabDefinition[] = [
   { id: 'exercises', path: '/exercises', inPlusMenu: true },
   { id: 'goals', path: '/goals', inPlusMenu: true },
   { id: 'challenges', path: '/challenges', inPlusMenu: true },
+  {
+    id: 'achievements',
+    path: '/achievements',
+    inPlusMenu: true,
+    feature: 'achievements',
+  },
   { id: 'social', path: '/social', inPlusMenu: true, feature: 'social' },
 ];
 
@@ -73,6 +80,7 @@ const TAB_ICONS: Record<WebHideableTabId, LucideIcon> = {
   exercises: Dumbbell,
   goals: Target,
   challenges: Trophy,
+  achievements: Award,
   social: UsersRound,
 };
 
@@ -100,6 +108,8 @@ export function webTabLabel(t: TFunction, id: WebHideableTabId): string {
       return t('nav.goals', 'Goals');
     case 'challenges':
       return t('nav.challenges', 'Challenges');
+    case 'achievements':
+      return t('nav.achievements', 'Achievements');
     case 'social':
       return t('nav.social', 'Social');
   }
@@ -147,6 +157,8 @@ export function choiceFeatureLabel(
       return t('routines.title', 'Routines');
     case 'social':
       return webTabLabel(t, 'social');
+    case 'achievements':
+      return webTabLabel(t, 'achievements');
     case 'repCounting':
       return t('settings.features.repCounting.title', 'Rep counting');
     case 'seasonal':
@@ -185,7 +197,7 @@ export interface VisibleModuleTab {
 
 /**
  * The module tabs to show the owner: those whose feature is on, challenges
- * while the admin switch is on, less the ones they hid. Cycle's label and
+ * and achievements while their admin switches are on, less the ones they hid. Cycle's label and
  * icon follow its settings (discreet mode).
  */
 export function visibleModuleTabs(
@@ -194,12 +206,14 @@ export function visibleModuleTabs(
   isFeatureOn: (key: FeatureKey) => boolean,
   cycleSettings: CycleTabSettings | null | undefined,
   challengesAvailable = false,
-  socialAvailable = false
+  socialAvailable = false,
+  achievementsAvailable = false
 ): VisibleModuleTab[] {
   return filterByFeature(MODULE_TABS, isFeatureOn).flatMap(
     (tab): VisibleModuleTab[] => {
       if (tab.id === 'challenges' && !challengesAvailable) return [];
       if (tab.id === 'social' && !socialAvailable) return [];
+      if (tab.id === 'achievements' && !achievementsAvailable) return [];
       if (tab.id === 'cycle') {
         return [
           {

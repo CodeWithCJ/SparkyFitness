@@ -1,8 +1,10 @@
 import preferenceRepository, {
   type FeatureChoicesMergeResult,
 } from '../models/preferenceRepository.js';
+import achievementRepository from '../models/achievementRepository.js';
 import { log } from '../config/logging.js';
 import {
+  isFeatureEnabledAnywhere,
   isValidTimeZone,
   SUPPORTED_TIME_FORMATS,
   MAX_GOAL_MODE_PERCENTAGE,
@@ -833,7 +835,25 @@ async function updateFeatureChoices(
   patch: FeatureChoicesPatch
 ): Promise<FeatureChoicesMergeResult> {
   try {
-    return await preferenceRepository.mergeFeatureChoices(userId, patch);
+    const result = await preferenceRepository.mergeFeatureChoices(
+      userId,
+      patch
+    );
+    // Nobody stays ranked on a screen they cannot see (Achievements).
+    if (
+      result.status === 'ok' &&
+      (patch.web?.achievements !== undefined ||
+        patch.mobile?.achievements !== undefined)
+    )
+      await achievementRepository.setLeaderboardHidden(
+        userId,
+        !isFeatureEnabledAnywhere('achievements', {
+          choices: result.choices,
+          // Only the cycle feature reads this.
+          cycleEnabled: null,
+        })
+      );
+    return result;
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);
     throw error;

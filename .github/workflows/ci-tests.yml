@@ -10,6 +10,7 @@ on:
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "SparkyFitnessServer/**"
       - "SparkyFitnessGarmin/**"
       - "shared/**"
+      - "awards/**"
       - ".github/workflows/ci-tests.yml"
 
 permissions:
@@ -70,6 +72,8 @@ jobs:
               - 'SparkyFitnessGarmin/**'
             shared:
               - 'shared/**'
+              # awards:check compares these with the generated lists.
+              - 'awards/**'
             # Files whose change can break a fresh-install migration run.
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.

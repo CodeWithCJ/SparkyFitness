@@ -33,6 +33,7 @@ const TRACKING_FEATURES = [
   'recipeBook',
   'mindfulness',
   'social',
+  'achievements',
 ] as const satisfies readonly ChoiceFeatureKey[];
 type TrackingFeature = (typeof TRACKING_FEATURES)[number];
 type TrackingDraft = Partial<Record<TrackingFeature, boolean>>;
@@ -75,6 +76,11 @@ function trackingHint(t: TFunction, feature: TrackingFeature): string {
       return t(
         'onboarding.tracking.social',
         'Share meals and workouts with people on this server'
+      );
+    case 'achievements':
+      return t(
+        'onboarding.tracking.achievements',
+        'XP, levels and badges for what you log'
       );
   }
 }

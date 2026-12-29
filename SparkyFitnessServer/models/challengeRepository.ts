@@ -128,6 +128,8 @@ export interface MemberEntryRow {
   category: string | null;
   source: string | null;
   exercise_id: string | null;
+  /** The grouped session the row belongs to (exercise_preset_entry_id). */
+  session_id?: string | null;
   distance: number | null;
   active_calories: number | null;
   calories_burned: number | null;
@@ -1175,7 +1177,7 @@ async function getMemberEntries(
        SELECT e.id, TO_CHAR(e.entry_date, 'YYYY-MM-DD') AS entry_date,
               TO_CHAR(e.entry_time, 'HH24:MI') AS entry_time, e.duration_minutes,
               e.avg_heart_rate, e.max_heart_rate, e.exercise_name, e.category, e.source,
-              e.exercise_id, e.distance, e.active_calories, e.calories_burned,
+              e.exercise_id, e.exercise_preset_entry_id AS session_id, e.distance, e.active_calories, e.calories_burned,
               e.calories_applied, e.calorie_link_id, e.calorie_link_resolution,
               e.calorie_link_role,
               CASE WHEN e.calorie_link_id IS NOT NULL THEN ARRAY(

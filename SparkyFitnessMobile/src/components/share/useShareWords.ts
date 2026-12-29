@@ -46,6 +46,12 @@ export function useShareWords(): ShareCardWords {
       }),
       bestStreak: t('share.card.bestStreak', { defaultValue: 'Best streak' }),
       streakTitle: t('share.card.streakTitle', { defaultValue: 'On a roll' }),
+      awardTitle: t('share.card.awardTitle', { defaultValue: 'Achievement' }),
+      level: t('share.card.level', { defaultValue: 'Level' }),
+      activeWeeks: t('share.card.activeWeeks', {
+        defaultValue: 'Active weeks in a row',
+      }),
+      xp: t('share.card.xp', { defaultValue: 'Total XP' }),
       progressTitle: t('share.card.progressTitle', {
         defaultValue: 'My progress',
       }),

@@ -25,6 +25,11 @@ import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { IconName } from '../components/Icon';
 import { useSetMobileFeatureChoice } from '../hooks/useFeatureChoices';
+import {
+  useAchievements,
+  useAchievementsServerStatus,
+  useLeaveAchievementLeaderboard,
+} from '../hooks/useAchievements';
 import { useRefetchOnFocus } from '../hooks/useRefetchOnFocus';
 import { useCycleSwitch, useMobileFeatures } from '../hooks/useMobileFeatures';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
@@ -488,6 +493,49 @@ function SocialFeatureRows() {
   );
 }
 
+function AchievementsFeatureRows() {
+  const { t } = useTranslation();
+  const off = !useMobileFeatures().isEnabled('achievements');
+  const serverOn = useAchievementsServerStatus(off).data?.enabled === true;
+  // Off here only: the website may still show it, and so may the board.
+  const { data } = useAchievements({ enabled: off && serverOn });
+  const leave = useLeaveAchievementLeaderboard();
+  return (
+    <>
+      <ChoiceFeatureRows
+        feature="achievements"
+        icon="medal"
+        title={t('achievements.title', { defaultValue: 'Achievements' })}
+        description={t('featureSettings.achievements.description', {
+          defaultValue:
+            'XP, levels and badges for what you already log, weekly quests and an optional leaderboard. Scoring goes on while it is off, so you lose nothing.',
+        })}
+      />
+      {off && data?.leaderboard.joined ? (
+        <View className="px-4 pb-4 gap-3 items-start">
+          <Text className="text-sm text-text-secondary">
+            {t('featureSettings.achievements.stillJoined', {
+              defaultValue:
+                'You joined the leaderboard. Others stop seeing you once Achievements is also off on the website, or when you leave.',
+            })}
+          </Text>
+          <NotSearchable reason="only shown while the feature is off">
+            <Button
+              variant="secondary"
+              loading={leave.isPending}
+              onPress={() => leave.mutate()}
+            >
+              {t('achievements.leaderboard.leave', {
+                defaultValue: 'Leave leaderboard',
+              })}
+            </Button>
+          </NotSearchable>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 function NutriScoreFeatureRows() {
   const { t } = useTranslation();
   return (
@@ -543,6 +591,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <NutriScoreFeatureRows />;
     case 'social':
       return <SocialFeatureRows />;
+    case 'achievements':
+      return <AchievementsFeatureRows />;
   }
 }
 

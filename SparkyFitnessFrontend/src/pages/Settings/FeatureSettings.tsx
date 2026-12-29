@@ -29,6 +29,11 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
+import {
+  useAchievementsOverview,
+  useAchievementsStatus,
+  useLeaveAchievementLeaderboard,
+} from '@/hooks/Achievements/useAchievements';
 import { useSetWebFeatureChoice } from '@/hooks/Settings/useFeatureChoices';
 import {
   useCycleSwitch,
@@ -388,6 +393,47 @@ function SocialFeatureRow() {
   );
 }
 
+function AchievementsFeatureRow() {
+  const { t } = useTranslation();
+  const { isEnabled } = useWebFeatures();
+  const serverOn = useAchievementsStatus().data?.enabled === true;
+  const off = !isEnabled('achievements');
+  // Off here only: the mobile app may still show it, and so may the board.
+  const { data } = useAchievementsOverview(serverOn && off);
+  const leave = useLeaveAchievementLeaderboard();
+  return (
+    <div className="space-y-2">
+      <ChoiceFeatureRow
+        feature="achievements"
+        icon={webTabIcon('achievements')}
+        label={choiceFeatureLabel(t, 'achievements')}
+        description={t(
+          'settings.features.achievements.description',
+          'XP, levels and badges for what you already log, weekly quests and an optional leaderboard. Scoring goes on while it is off, so you lose nothing.'
+        )}
+      />
+      {off && data?.leaderboard.joined && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'settings.features.achievements.stillJoined',
+              'You joined the leaderboard. Others stop seeing you once Achievements is also off in the mobile app, or when you leave.'
+            )}
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={leave.isPending}
+            onClick={() => leave.mutate()}
+          >
+            {t('achievements.leaderboard.leave', 'Leave leaderboard')}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function NutriScoreFeatureRow() {
   const { t } = useTranslation();
   return (
@@ -457,6 +503,8 @@ function FeatureRow({ feature }: { feature: FeatureKey }): ReactElement {
       return <SeasonalFeatureRow />;
     case 'social':
       return <SocialFeatureRow />;
+    case 'achievements':
+      return <AchievementsFeatureRow />;
   }
 }
 

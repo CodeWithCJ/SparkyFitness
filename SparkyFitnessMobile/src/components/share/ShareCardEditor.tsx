@@ -327,6 +327,12 @@ const ShareCardEditor: React.FC<ShareCardEditorProps> = ({
     nextPeriod: t('share.field.nextPeriod', {
       defaultValue: 'Estimated next period',
     }),
+    date: t('share.field.date', { defaultValue: 'Date' }),
+    level: t('share.field.level', { defaultValue: 'Level' }),
+    activeWeeks: t('share.field.activeWeeks', {
+      defaultValue: 'Active weeks in a row',
+    }),
+    xp: t('share.field.xp', { defaultValue: 'Total XP' }),
   };
   const sizeLabels: Record<ShareCardSize, string> = {
     story: t('share.size.story', { defaultValue: 'Story' }),

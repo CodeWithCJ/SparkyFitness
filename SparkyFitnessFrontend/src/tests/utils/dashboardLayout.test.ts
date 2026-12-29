@@ -33,6 +33,7 @@ describe('buildWidgetKeys', () => {
       'meal:b',
       'exercise',
       'challenges',
+      'achievements',
       'routines',
       'caffeine',
       'bloodAlcohol',

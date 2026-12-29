@@ -144,6 +144,7 @@ import customReportRoutesV2 from './routes/v2/customReportRoutes.js';
 import webhookRoutesV2 from './routes/v2/webhookRoutes.js';
 import actionTagRoutesV2 from './routes/v2/actionTagRoutes.js';
 import routeRoutesV2 from './routes/v2/routeRoutes.js';
+import achievementRoutesV2 from './routes/v2/achievementRoutes.js';
 import challengeRoutesV2 from './routes/v2/challengeRoutes.js';
 import dailyCompletenessRoutesV2 from './routes/v2/dailyCompletenessRoutes.js';
 import journalRoutesV2 from './routes/v2/journalRoutes.js';
@@ -1004,6 +1005,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/action-tags', actionTagRoutesV2);
   app.use('/api/v2/routes', routeRoutesV2);
   app.use('/api/v2/challenges', challengeRoutesV2);
+  app.use('/api/v2/achievements', achievementRoutesV2);
   app.use('/api/v2/daily-completeness', dailyCompletenessRoutesV2);
   app.use('/api/v2/journal', journalRoutesV2);
   app.use('/api/v2/social', socialRoutesV2);

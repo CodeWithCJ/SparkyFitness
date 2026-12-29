@@ -27,6 +27,10 @@ export interface ShareCardWords {
   daysInARow: string;
   bestStreak: string;
   streakTitle: string;
+  awardTitle: string;
+  level: string;
+  activeWeeks: string;
+  xp: string;
   progressTitle: string;
   weekNumber: (week: number) => string;
   sinceStart: string;

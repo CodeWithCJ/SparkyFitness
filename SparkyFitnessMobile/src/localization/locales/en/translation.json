@@ -1274,7 +1274,8 @@
       "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs",
       "shoppingList": "Shopping list",
       "shoppingListSubtitle": "What to buy for your recipes",
-      "socialSubtitle": "Share workouts and meals, and follow others"
+      "socialSubtitle": "Share workouts and meals, and follow others",
+      "achievementsSubtitle": "Your level, badges, quests and events"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -2043,7 +2044,8 @@
     "routines": "Routines",
     "routinesSubtitle": "Show today's routines to tick off, with their streaks",
     "challenges": "Challenges",
-    "challengesSubtitle": "Show your place in the challenges you are in"
+    "challengesSubtitle": "Show your place in the challenges you are in",
+    "achievementsSubtitle": "Show your level, today's XP and weekly quests"
   },
   "diarySettings": {
     "updateFailed": "Failed to update setting.",
@@ -3864,6 +3866,10 @@
     "repCounting": {
       "title": "Rep counting (beta)",
       "description": "Count reps with the camera and teach your own movement. You always confirm the number."
+    },
+    "achievements": {
+      "description": "XP, levels and badges for what you already log, weekly quests and an optional leaderboard. Scoring goes on while it is off, so you lose nothing.",
+      "stillJoined": "You joined the leaderboard. Others stop seeing you once Achievements is also off on the website, or when you leave."
     }
   },
   "measurements": {
@@ -16083,7 +16089,11 @@
       "cycleDay": "Current cycle day",
       "nextPeriod": "Estimated next period",
       "ring": "Cycle ring (needs cycle length)",
-      "phase": "Current phase"
+      "phase": "Current phase",
+      "date": "Date",
+      "level": "Level",
+      "activeWeeks": "Active weeks in a row",
+      "xp": "Total XP"
     },
     "shareText": "Share text",
     "shareStreak": "Share logging streak",
@@ -16189,11 +16199,231 @@
       "phaseOvulation": "Ovulation (estimate)",
       "phaseLuteal": "Luteal",
       "discreetAvgCycle": "Average length",
-      "discreetCycleDay": "Day"
+      "discreetCycleDay": "Day",
+      "awardTitle": "Achievement",
+      "level": "Level",
+      "activeWeeks": "Active weeks in a row",
+      "xp": "Total XP"
     },
     "chooseDetail": "Turn on what you want to share.",
     "showAll": "Show all",
     "postDetails": "Post diary details"
+  },
+  "achievements": {
+    "news": {
+      "level": "You reached level {{level}}",
+      "badge": "New badge: {{name}}",
+      "badges_one": "{{count}} new badge",
+      "badges_other": "{{count}} new badges"
+    },
+    "title": "Achievements",
+    "card": {
+      "today": "{{xp}} XP today",
+      "quests": "{{done}} of {{total}} weekly quests",
+      "streak_one": "{{count}} active week",
+      "streak_other": "{{count}} active weeks in a row"
+    },
+    "events": {
+      "keep": "From a limited-time event. It is yours to keep.",
+      "earned": "Badge earned",
+      "lastDay": "Last day",
+      "daysLeft_one": "{{count}} day left",
+      "daysLeft_other": "{{count}} days left",
+      "intro": "Events run for a short time and give a badge, not XP. Reach the goal between the two dates and the badge is yours for good.",
+      "none": "No event is planned right now.",
+      "upcoming": "Coming up",
+      "startsIn_one": "In {{count}} day",
+      "startsIn_other": "In {{count}} days",
+      "past": "Past events",
+      "missed": "Ended"
+    },
+    "shareBadge": "Share {{name}}",
+    "badges": {
+      "earnedOn": "Earned {{date}}",
+      "locked": "Not earned yet",
+      "title": "Your badges",
+      "count": "{{earned}} of {{total}} tiers earned",
+      "top": "Top tier",
+      "moments": "Moments",
+      "memberSince": "Here since {{year}}",
+      "events": "From events"
+    },
+    "share": "Share",
+    "leaderboard": {
+      "name": "Name to show",
+      "joinTitle": "Join the leaderboard",
+      "joinHelp": "People on this server who joined see the name you choose, your level, and your XP this week and this month. They never see your diary or what gave you the XP. You can leave at any time.",
+      "namePlaceholder": "For example, your first name",
+      "join": "Join",
+      "week": "This week",
+      "month": "This month",
+      "you": "{{name}} (you)",
+      "privacy": "Only people on this server who chose to join are listed. Others see your name, level and XP, never your diary.",
+      "leave": "Leave leaderboard",
+      "childAccount": "A child account cannot join the leaderboard.",
+      "saveFailed": "Could not save this. Try again."
+    },
+    "level": "Level {{level}}",
+    "xp": "{{xp}} XP",
+    "totalXp": "{{xp}} XP in total",
+    "stars_one": "{{count}} star",
+    "stars_other": "{{count}} stars",
+    "toNextLevel": "{{xp}} XP to level {{level}}",
+    "toNextStar": "{{xp}} XP to the next star",
+    "shareLevel": "Share your level",
+    "streak": {
+      "weeks_one": "{{count}} week",
+      "weeks_other": "{{count}} weeks",
+      "label": "active in a row",
+      "dayActive": "{{day}}: active",
+      "dayOpen": "{{day}}: not active",
+      "missing_one": "{{count}} more active day makes this an active week.",
+      "missing_other": "{{count}} more active days make this an active week.",
+      "done": "This is an active week. Rest days are part of it.",
+      "passes_one": "You have {{count}} rest week saved for illness or holidays.",
+      "passes_other": "You have {{count}} rest weeks saved for illness or holidays."
+    },
+    "levels": {
+      "eachUpTo": "{{each}} each, up to {{max}} a day",
+      "perMinute": "{{xp}} a minute, up to {{max}}",
+      "steps": "{{full}}, or {{half}} at halfway",
+      "wellbeing": "Routines, mood and mindfulness",
+      "quests": "{{low}} or {{high}} a quest",
+      "title": "The climb to level 50",
+      "stars": "After level 50 you earn a star for every {{xp}} XP.",
+      "here": "You are here",
+      "reached": "Reached",
+      "howTitle": "How you earn XP",
+      "limits": "A day earns at most {{limit}} XP, weekly quests not included. Weight loss, eating less and fasting longer never earn XP, and missing a day never takes XP away."
+    },
+    "today": {
+      "quests": "Weekly quests",
+      "previous": "Previous day",
+      "title": "Today",
+      "next": "Next day",
+      "limit": "{{xp}} of up to {{limit}} XP",
+      "empty": "No XP yet today. Whatever you log or sync counts by itself, usually within a minute or two.",
+      "emptyPast": "No XP on this day.",
+      "capped": "You reached the daily limit of {{limit}} XP."
+    },
+    "loadFailed": "Could not load this.",
+    "xpEarned": "+{{xp}} XP",
+    "quests": {
+      "title": "Your quests this week",
+      "hint": "Set from your last 4 weeks. A new set starts every Monday.",
+      "empty": "Your first quests start on Monday."
+    },
+    "ofTarget": "{{value}} of {{target}}",
+    "hoursMinutes": "{{hours}} h {{minutes}} min",
+    "tabs": {
+      "today": "Today",
+      "badges": "Badges",
+      "events": "Events",
+      "levels": "Levels",
+      "leaderboard": "Leaderboard"
+    },
+    "unavailableTitle": "Achievements are off",
+    "unavailableServer": "They are turned off on your server, or it needs an update. Ask your server admin.",
+    "unavailableFeature": "You turned them off in Settings → Features.",
+    "openFeatures": "Open Features",
+    "rank": {
+      "spark": "Spark",
+      "ember": "Ember",
+      "flame": "Flame",
+      "blaze": "Blaze",
+      "beacon": "Beacon",
+      "lightning": "Lightning"
+    },
+    "tier": {
+      "bronze": "Bronze",
+      "silver": "Silver",
+      "gold": "Gold",
+      "platinum": "Platinum",
+      "diamond": "Diamond",
+      "legend": "Legend"
+    },
+    "badge": {
+      "workouts": "Workouts",
+      "distance": "Distance",
+      "activeWeeks": "Active Weeks",
+      "wellRested": "Well Rested",
+      "daysLogged": "Days Logged",
+      "records": "Personal Records",
+      "variety": "Mix It Up",
+      "challenges": "Challenges",
+      "firstWorkout": "First Workout",
+      "firstStepGoal": "First Step Goal",
+      "firstQuest": "First Quest",
+      "perfectWeek": "Perfect Week",
+      "comeback": "Comeback",
+      "earlySupporter": "Early Supporter"
+    },
+    "about": {
+      "workouts": "Finish workouts of at least 10 minutes, or 3 working sets.",
+      "distance": "Add up the distance of your workouts.",
+      "activeWeeks": "Be active on 4 days in a week.",
+      "wellRested": "Sleep as long as you need to.",
+      "daysLogged": "Log food on different days.",
+      "records": "Beat your own best lift, distance or pace.",
+      "variety": "Try different kinds of activity.",
+      "challenges": "Finish challenges with other people.",
+      "firstWorkout": "Log your first workout.",
+      "firstStepGoal": "Reach your step goal for the first time.",
+      "firstQuest": "Complete your first weekly quest.",
+      "perfectWeek": "Complete every quest of one week.",
+      "comeback": "Be active again after two weeks or more away.",
+      "earlySupporter": "You were here before Achievements began. Thank you."
+    },
+    "amount": {
+      "workouts_one": "{{number}} workout",
+      "workouts_other": "{{number}} workouts",
+      "weeks_one": "{{number}} week",
+      "weeks_other": "{{number}} weeks",
+      "nights_one": "{{number}} night",
+      "nights_other": "{{number}} nights",
+      "days_one": "{{number}} day",
+      "days_other": "{{number}} days",
+      "records_one": "{{number}} record",
+      "records_other": "{{number}} records",
+      "activities_one": "{{number}} activity",
+      "activities_other": "{{number}} activities",
+      "challenges_one": "{{number}} challenge",
+      "challenges_other": "{{number}} challenges"
+    },
+    "rule": {
+      "workout": "Workouts and cardio",
+      "record": "Personal record",
+      "steps": "Step goal",
+      "food": "Food logged",
+      "protein": "Protein goal",
+      "water": "Water goal",
+      "sleep": "Slept enough",
+      "routine": "Routine ticked",
+      "mood": "Mood logged",
+      "mindfulness": "Mindfulness"
+    },
+    "minutes": "{{minutes}} min",
+    "record": {
+      "distance": "Longest distance",
+      "pace": "Best pace"
+    },
+    "quest": {
+      "activeDays": "Be active on {{number}} days",
+      "minutes": "Work out for {{number}} minutes",
+      "steps": "Walk {{number}} steps",
+      "loggedDays": "Log food on {{number}} days",
+      "sleepNights": "Sleep enough on {{number}} nights",
+      "waterDays": "Reach your water goal on {{number}} days",
+      "wellbeingDays": "Log mood, mindfulness or a routine on {{number}} days"
+    },
+    "eventGoal": {
+      "activeDays": "{{value}} of {{target}} active days",
+      "workouts": "{{value}} of {{target}} workouts",
+      "daysLogged": "{{value}} of {{target}} days with food logged",
+      "sleepNights": "{{value}} of {{target}} nights with enough sleep",
+      "activeMinutes": "{{value}} of {{target}} workout minutes",
+      "steps": "{{value}} of {{target}} steps"
+    }
   },
   "cycleTests": {
     "title": "Tests",

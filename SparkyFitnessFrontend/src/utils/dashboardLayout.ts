@@ -319,6 +319,7 @@ export function buildWidgetKeys(
     ...visibleMealTypeIds.map(mealWidgetKey),
     'exercise',
     'challenges',
+    'achievements',
     'routines',
     'caffeine',
     'bloodAlcohol',
@@ -357,6 +358,15 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
   // Registered only for members of a challenge; for anyone else the grid
   // has no child for this tile and compacts the space away.
   lg.push({ i: 'challenges', x: 0, y: lgY + 4, w: 6, h: 7, minW: 3, minH: 4 });
+  lg.push({
+    i: 'achievements',
+    x: 6,
+    y: lgY + 4,
+    w: 6,
+    h: 7,
+    minW: 3,
+    minH: 4,
+  });
   lg.push({ i: 'routines', x: 0, y: lgY + 11, w: 12, h: 6, minW: 3, minH: 4 });
   // Full width and last: the caffeine card carries a curve, which is
   // unreadable in a quarter-width tile.
@@ -387,6 +397,15 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
   }
   md.push({ i: 'exercise', x: 0, y: mdY, w: 10, h: 4, minW: 3, minH: 3 });
   md.push({ i: 'challenges', x: 0, y: mdY + 4, w: 5, h: 7, minW: 3, minH: 4 });
+  md.push({
+    i: 'achievements',
+    x: 5,
+    y: mdY + 4,
+    w: 5,
+    h: 7,
+    minW: 3,
+    minH: 4,
+  });
   md.push({ i: 'routines', x: 0, y: mdY + 11, w: 10, h: 6, minW: 3, minH: 4 });
   md.push({ i: 'caffeine', x: 0, y: mdY + 18, w: 10, h: 11, minW: 4, minH: 7 });
   md.push({
@@ -417,6 +436,7 @@ export function generateDefaultLayouts(mealKeys: string[]): DashboardLayouts {
     for (const key of mealKeys) push(key, 4, 3);
     push('exercise', 4, 3);
     push('challenges', 7, 4);
+    push('achievements', 6, 4);
     push('routines', 6, 4);
     push('caffeine', 11, 7);
     push('bloodAlcohol', 12, 7);

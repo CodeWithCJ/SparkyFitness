@@ -165,6 +165,7 @@ export const PREFERENCE_DEFAULTS = {
   routinesCardVisible: false,
   labResultsCardVisible: true,
   challengesCardVisible: true,
+  achievementsCardVisible: true,
   trainingLoadCardVisible: true,
   dailyScoresCardVisible: true,
   bodyBatteryStressCardVisible: true,
@@ -306,6 +307,7 @@ export type AppPreferencesData = {
   routinesCardVisible: boolean;
   labResultsCardVisible: boolean;
   challengesCardVisible: boolean;
+  achievementsCardVisible: boolean;
   trainingLoadCardVisible: boolean;
   dailyScoresCardVisible: boolean;
   bodyBatteryStressCardVisible: boolean;
@@ -554,6 +556,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setRoutinesCardVisible: (value: boolean) => void;
   setLabResultsCardVisible: (value: boolean) => void;
   setChallengesCardVisible: (value: boolean) => void;
+  setAchievementsCardVisible: (value: boolean) => void;
   setTrainingLoadCardVisible: (value: boolean) => void;
   setDailyScoresCardVisible: (value: boolean) => void;
   setBodyBatteryStressCardVisible: (value: boolean) => void;
@@ -785,6 +788,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ labResultsCardVisible: value }),
       setChallengesCardVisible: (value) =>
         set({ challengesCardVisible: value }),
+      setAchievementsCardVisible: (value) =>
+        set({ achievementsCardVisible: value }),
       setTrainingLoadCardVisible: (value) =>
         set({ trainingLoadCardVisible: value }),
       setDailyScoresCardVisible: (value) =>
@@ -1167,6 +1172,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         routinesCardVisible: state.routinesCardVisible,
         labResultsCardVisible: state.labResultsCardVisible,
         challengesCardVisible: state.challengesCardVisible,
+        achievementsCardVisible: state.achievementsCardVisible,
         trainingLoadCardVisible: state.trainingLoadCardVisible,
         dailyScoresCardVisible: state.dailyScoresCardVisible,
         bodyBatteryStressCardVisible: state.bodyBatteryStressCardVisible,
