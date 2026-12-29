@@ -501,6 +501,7 @@ async function upsertGarminConnectProvider(providerData: any) {
     sync_frequency = 'manual',
   } = providerData;
   const client = await getClient(user_id);
+  let destroyClient = false;
   try {
     await client.query('BEGIN');
     await client.query(
@@ -631,10 +632,14 @@ async function upsertGarminConnectProvider(providerData: any) {
       'Could not allocate a unique provider name for Garmin connection.'
     );
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      destroyClient = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(destroyClient || undefined);
   }
 }
 

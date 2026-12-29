@@ -213,15 +213,16 @@ describe('Garmin provider renamed from "garmin" to "Garmin Connect" (#4712)', ()
           const types = params[1] as string[];
           const activeOnly = sql.includes('is_active = TRUE');
           const privateOnly = sql.includes('is_public = FALSE');
-          const found = sortGarminRows(
-            rows.filter(
-              (r) =>
-                r.user_id === uid &&
-                types.includes(r.provider_type) &&
-                (!activeOnly || r.is_active) &&
-                (!privateOnly || !r.is_public)
-            )
+          const filtered = rows.filter(
+            (r) =>
+              r.user_id === uid &&
+              types.includes(r.provider_type) &&
+              (!activeOnly || r.is_active) &&
+              (!privateOnly || !r.is_public)
           );
+          const found = sql.includes('is_active DESC')
+            ? sortGarminRows(filtered)
+            : filtered;
           const limited = sql.includes('LIMIT 1') ? found.slice(0, 1) : found;
           return { rows: limited, rowCount: limited.length };
         }

@@ -130,7 +130,7 @@ export async function refreshPersonalApiToken(
       const result = await client.query(
         `SELECT id, ${CONNECTION_COLUMNS}
          FROM external_data_providers
-         WHERE user_id = $1 AND provider_type = $2 AND is_active = TRUE
+         WHERE user_id = $1 AND is_public = FALSE AND provider_type = $2 AND is_active = TRUE
          ORDER BY ${GARMIN_PROVIDER_ORDER_SQL}
          LIMIT 1
          FOR UPDATE`,
@@ -151,7 +151,7 @@ export async function refreshPersonalApiToken(
             `UPDATE external_data_providers
              SET encrypted_access_token = NULL, access_token_iv = NULL,
                  access_token_tag = NULL, token_expires_at = NULL, updated_at = NOW()
-             WHERE user_id = $1 AND id = $2 AND provider_type = $3`,
+             WHERE user_id = $1 AND id = $2 AND is_public = FALSE AND provider_type = $3`,
             [userId, rowId, GARMIN_PERSONAL_PROVIDER_TYPE]
           );
         }
@@ -170,7 +170,7 @@ export async function refreshPersonalApiToken(
         `UPDATE external_data_providers
          SET encrypted_access_token = $1, access_token_iv = $2, access_token_tag = $3,
              token_expires_at = $4, updated_at = NOW()
-         WHERE user_id = $5 AND id = $6 AND provider_type = $7`,
+         WHERE user_id = $5 AND id = $6 AND is_public = FALSE AND provider_type = $7`,
         [
           encrypted.encryptedText,
           encrypted.iv,
@@ -205,6 +205,7 @@ export async function saveGarminPersonalApiConnection(
   const key = await encrypt(apiKey, ENCRYPTION_KEY);
   const access = await encrypt(token.accessToken, ENCRYPTION_KEY);
   const client = await getClient(userId);
+  let destroyClient = false;
   try {
     await client.query('BEGIN');
     await client.query(
@@ -335,10 +336,14 @@ export async function saveGarminPersonalApiConnection(
     await client.query('COMMIT');
     return savedRow;
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      destroyClient = true;
+    }
     throw error;
   } finally {
-    client.release();
+    client.release(destroyClient || undefined);
   }
 }
 
@@ -355,7 +360,7 @@ export async function clearGarminPersonalApiCredentials(userId: string) {
        SET encrypted_app_key = NULL, app_key_iv = NULL, app_key_tag = NULL,
            encrypted_access_token = NULL, access_token_iv = NULL,
            access_token_tag = NULL
-       WHERE user_id = $1 AND provider_type = $2`,
+       WHERE user_id = $1 AND is_public = FALSE AND provider_type = $2`,
       [userId, GARMIN_PROVIDER_TYPE]
     );
   } finally {
