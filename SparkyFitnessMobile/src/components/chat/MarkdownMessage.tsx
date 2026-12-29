@@ -103,9 +103,12 @@ function stripQuotes(line: string, count: number): string {
   return text;
 }
 
-/** Width of the leading whitespace in columns, a tab going to the next four. */
-function indentOf(text: string): number {
-  let column = 0;
+/**
+ * Width of the leading whitespace in columns, a tab going to the next four.
+ * start is the column the text begins at, as a tab stop depends on it.
+ */
+function indentOf(text: string, start = 0): number {
+  let column = start;
   for (const char of text) {
     if (char === ' ') {
       column += 1;
@@ -115,7 +118,7 @@ function indentOf(text: string): number {
       break;
     }
   }
-  return column;
+  return column - start;
 }
 
 /** The text of a line once all its quote and list markers are off. */
@@ -160,12 +163,13 @@ function scanMarkdown(source: string): PreparedMarkdown {
       const left =
         body.trim() !== '' &&
         (quote < fence.quote ||
-          (fence.indent > 0 && indentOf(text) < fence.indent));
+          (fence.indent > 0 &&
+            indentOf(text, line.length - text.length) < fence.indent));
       if (!left) {
         const found = FENCE.exec(body);
         const closes =
           found !== null &&
-          indentOf(text) - fence.indent <= 3 &&
+          indentOf(text, line.length - text.length) - fence.indent <= 3 &&
           found[1][0] === fence.char &&
           found[1].length >= fence.length &&
           body.slice(found[1].length).trim() === '';
@@ -178,7 +182,7 @@ function scanMarkdown(source: string): PreparedMarkdown {
     }
 
     const afterQuote = line.slice(quoteText.length);
-    const lead = indentOf(afterQuote);
+    const lead = indentOf(afterQuote, quoteText.length);
     let rest = afterQuote;
     const marker = LIST_MARKER.exec(rest);
     if (marker) {
@@ -195,7 +199,8 @@ function scanMarkdown(source: string): PreparedMarkdown {
       inList = true;
       listIndent = marker[0].length;
     }
-    const relative = marker ? indentOf(rest) : lead - listIndent;
+    const restStart = quoteText.length + (marker ? marker[0].length : 0);
+    const relative = marker ? indentOf(rest, restStart) : lead - listIndent;
     const found = relative <= 3 ? FENCE.exec(inner) : null;
     // A backtick fence cannot have a backtick in its info string.
     const opens =
@@ -213,7 +218,7 @@ function scanMarkdown(source: string): PreparedMarkdown {
       header = null;
       return line;
     }
-    const indented = /^( {4}|\t)/.test(rest);
+    const indented = indentOf(rest, restStart) >= 4;
     if (!blank && !marker && !inList && indented && (prevBlank || prevCode)) {
       prevBlank = false;
       prevCode = true;
