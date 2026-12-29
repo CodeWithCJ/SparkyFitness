@@ -90,14 +90,15 @@ async function syncGoogleHealthData(
           r['raw_weight'].data as { dataPoints: Record<string, unknown>[] },
           tz
         );
-      if (r['raw_oxygen_saturation'])
+      if (r['raw_oxygen_saturation'] || r['raw_daily_oxygen_saturation'])
         await googleHealthDataProcessor.processGoogleSpO2(
           userId,
           userId,
-          r['raw_oxygen_saturation'].data as {
-            dataPoints: Record<string, unknown>[];
-          },
-          tz
+          (r['raw_oxygen_saturation']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null,
+          tz,
+          (r['raw_daily_oxygen_saturation']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null
         );
       if (r['raw_daily_sleep_temperature_derivations'])
         await googleHealthDataProcessor.processGoogleTemperature(
@@ -160,6 +161,25 @@ async function syncGoogleHealthData(
             restingHrByDate:
               googleHealthDataProcessor.dailyRestingHeartRateByDate(
                 r['raw_daily_resting_heart_rate']?.data as
+                  { dataPoints: Record<string, unknown>[] } | undefined,
+                tz
+              ),
+            respiratoryRateByDate:
+              googleHealthDataProcessor.dailyRespiratoryRateByDate(
+                r['raw_daily_respiratory_rate']?.data as
+                  { dataPoints: Record<string, unknown>[] } | undefined,
+                tz
+              ),
+            spo2ByDate: googleHealthDataProcessor.dailySpO2ByDate(
+              r['raw_daily_oxygen_saturation']?.data as
+                { dataPoints: Record<string, unknown>[] } | undefined,
+              r['raw_oxygen_saturation']?.data as
+                { dataPoints: Record<string, unknown>[] } | undefined,
+              tz
+            ),
+            skinTempByDate:
+              googleHealthDataProcessor.dailySkinTemperatureByDate(
+                r['raw_daily_sleep_temperature_derivations']?.data as
                   { dataPoints: Record<string, unknown>[] } | undefined,
                 tz
               ),
@@ -354,6 +374,18 @@ async function syncGoogleHealthData(
           accessToken
         ),
       'SpO2'
+    );
+
+    log('debug', `[googleHealthService] Fetching daily SpO2 for ${userId}...`);
+    const dailySpO2Data = await safeFetch(
+      () =>
+        googleHealthIntegrationService.fetchDailySpO2(
+          userId,
+          startDate,
+          endDate,
+          accessToken
+        ),
+      'daily SpO2'
     );
 
     log(
@@ -574,12 +606,13 @@ async function syncGoogleHealthData(
         weightData,
         tz
       );
-    if (spo2Data)
+    if (spo2Data || dailySpO2Data)
       await googleHealthDataProcessor.processGoogleSpO2(
         userId,
         userId,
         spo2Data,
-        tz
+        tz,
+        dailySpO2Data
       );
     if (tempData)
       await googleHealthDataProcessor.processGoogleTemperature(
@@ -630,6 +663,20 @@ async function syncGoogleHealthData(
               heartRateData,
               tz
             ),
+          respiratoryRateByDate:
+            googleHealthDataProcessor.dailyRespiratoryRateByDate(
+              respiratoryRateData,
+              tz
+            ),
+          spo2ByDate: googleHealthDataProcessor.dailySpO2ByDate(
+            dailySpO2Data,
+            spo2Data,
+            tz
+          ),
+          skinTempByDate: googleHealthDataProcessor.dailySkinTemperatureByDate(
+            tempData,
+            tz
+          ),
         }
       );
     if (activitiesData)

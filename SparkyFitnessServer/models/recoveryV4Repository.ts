@@ -365,18 +365,51 @@ function healthKitWristTemperature(samples: unknown, row: SleepRow) {
   return selected.size === 1 ? ([...selected][0] ?? null) : null;
 }
 
-/** Garmin reports a difference from the usual, never a temperature. */
+function googleHealthSkinTemperature(samples: unknown, row: SleepRow) {
+  if (row.source.toLowerCase() !== 'google health' || !Array.isArray(samples)) {
+    return null;
+  }
+  const values = new Set<number>();
+  for (const sample of samples) {
+    if (!sample || typeof sample.celsius !== 'number') continue;
+    if (
+      !Number.isFinite(sample.celsius) ||
+      !(sample.celsius >= 20 && sample.celsius <= 45)
+    ) {
+      continue;
+    }
+    values.add(sample.celsius);
+  }
+  return values.size === 1 ? ([...values][0] ?? null) : null;
+}
+
+function nightSkinTemperature(
+  bySourceAndDate: Map<string, unknown>,
+  row: SleepRow
+) {
+  const source = row.source.toLowerCase();
+  const samples = bySourceAndDate.get(`${source}:${row.date}`);
+  if (source === 'healthkit') return healthKitWristTemperature(samples, row);
+  if (source === 'google health')
+    return googleHealthSkinTemperature(samples, row);
+  return null;
+}
+
+/** Garmin and Google Health can report a difference from the usual skin temp. */
 function skinTemperatureDeviation(value: unknown) {
   return typeof value === 'number' && Math.abs(value) <= 10 ? value : undefined;
 }
 
 export function prepareRecoveryV4Nights(
   rows: SleepRow[],
-  temperatures: { date: string; samples: unknown }[],
+  temperatures: { date: string; source_provider?: string; samples: unknown }[],
   dailyVitals: DailyVitalRow[] = []
 ): RecoveryV4NightObservation[] {
-  const wristByDay = new Map(
-    temperatures.map(({ date, samples }) => [date, samples])
+  const skinTempBySourceAndDay = new Map(
+    temperatures.map(({ date, source_provider, samples }) => [
+      `${(source_provider ?? 'healthkit').toLowerCase()}:${date}`,
+      samples,
+    ])
   );
   const overflowDates = new Set(
     rows.filter((row) => row.stages_overflowed).map((row) => row.date)
@@ -437,7 +470,7 @@ export function prepareRecoveryV4Nights(
       sleepChangedAt: row.changed_at ?? null,
       ...(overflowDates.has(row.date) && { stagesOverflowed: true }),
       sleepEntryIds: row.entryIds,
-      wrist: healthKitWristTemperature(wristByDay.get(row.date), row),
+      wrist: nightSkinTemperature(skinTempBySourceAndDay, row),
       resp: row.resp,
       spo2: row.spo2,
       mood: null,
@@ -538,11 +571,16 @@ export async function getRecoveryV4Nights(
     );
     if (!rows.length) return [];
 
-    const temperatures = await client.query<{ date: string; samples: unknown }>(
-      `SELECT entry_date AS date, samples
+    const temperatures = await client.query<{
+      date: string;
+      source_provider: string;
+      samples: unknown;
+    }>(
+      `SELECT entry_date AS date, source_provider, samples
        FROM health_metric_samples
        WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date
-         AND metric = 'skin_temperature' AND source_provider = 'healthkit'`,
+         AND metric = 'skin_temperature'
+         AND LOWER(source_provider) IN ('healthkit', 'google health')`,
       [userId, start, end]
     );
     const dailyVitals = rows.some(

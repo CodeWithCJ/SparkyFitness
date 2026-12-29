@@ -95,6 +95,18 @@ describe('upsertSleepEntry keepExistingBiometrics', () => {
     expect(text).toMatch(
       /THEN COALESCE\(\$25, sleep_entries\.resting_heart_rate\) ELSE/
     );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$14, sleep_entries\.average_spo2_value\) ELSE/
+    );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$15, sleep_entries\.lowest_spo2_value\) ELSE/
+    );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$16, sleep_entries\.highest_spo2_value\) ELSE/
+    );
+    expect(text).toMatch(
+      /THEN COALESCE\(\$17, sleep_entries\.average_respiration_value\) ELSE/
+    );
   });
 
   it('keep flag: id-UPDATE coalesces with the stored values', async () => {

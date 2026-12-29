@@ -524,3 +524,65 @@ it('looks up only the newest Apple Health day with its stages and wrist samples 
   expect(sql).toContain('n.entry_date BETWEEN $2::date AND $3::date');
   expect(release).toHaveBeenCalledOnce();
 });
+
+it('loads Google Health skin temperature samples without mixing sources', async () => {
+  const googleNight = {
+    ...block('2024-02-28T22:00:00Z', '2024-02-29T06:00:00Z', 28800, 48),
+    source: 'Google Health',
+    resp: 14.8,
+    spo2: 97.5,
+    skin_temp_deviation: 0.3,
+  };
+  const appleNight = {
+    ...block('2024-02-28T22:00:00Z', '2024-02-29T06:00:00Z', 28800, 55),
+    source: 'HealthKit',
+  };
+  query
+    .mockResolvedValueOnce({ rows: [googleNight, appleNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'Google Health',
+          samples: [
+            {
+              t: '2024-02-29T00:00:00Z',
+              celsius: 34.1,
+              deviation_celsius: 0.3,
+            },
+          ],
+        },
+        {
+          date,
+          source_provider: 'healthkit',
+          samples: [
+            { t: '2024-02-29T05:30:00Z', site: 'wrist', celsius: 35.6 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [
+        { mood: null, energy: null, focus: null },
+        { mood: null, energy: null, focus: null },
+      ],
+    });
+
+  const result = await getRecoveryV4Nights('user-x', date, date);
+  const google = result.find((n) => n.source === 'Google Health');
+  const apple = result.find((n) => n.source === 'HealthKit');
+  expect(google).toMatchObject({
+    source: 'Google Health',
+    hrv: 48,
+    rhr: 60,
+    resp: 14.8,
+    spo2: 97.5,
+    wrist: 34.1,
+    skinTempDeviationC: 0.3,
+  });
+  expect(apple).toMatchObject({
+    source: 'HealthKit',
+    wrist: 35.6,
+  });
+});

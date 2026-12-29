@@ -277,10 +277,30 @@ async function upsertSleepEntry(
         ),
         sleep_score: 'COALESCE($8, sleep_entries.sleep_score)',
         source: '$9::varchar',
-        average_spo2_value: ifSent('average_spo2_value', '$14'),
-        lowest_spo2_value: ifSent('lowest_spo2_value', '$15'),
-        highest_spo2_value: ifSent('highest_spo2_value', '$16'),
-        average_respiration_value: ifSent('average_respiration_value', '$17'),
+        average_spo2_value: ifSent(
+          'average_spo2_value',
+          keepBiometrics
+            ? 'COALESCE($14, sleep_entries.average_spo2_value)'
+            : '$14'
+        ),
+        lowest_spo2_value: ifSent(
+          'lowest_spo2_value',
+          keepBiometrics
+            ? 'COALESCE($15, sleep_entries.lowest_spo2_value)'
+            : '$15'
+        ),
+        highest_spo2_value: ifSent(
+          'highest_spo2_value',
+          keepBiometrics
+            ? 'COALESCE($16, sleep_entries.highest_spo2_value)'
+            : '$16'
+        ),
+        average_respiration_value: ifSent(
+          'average_respiration_value',
+          keepBiometrics
+            ? 'COALESCE($17, sleep_entries.average_respiration_value)'
+            : '$17'
+        ),
         lowest_respiration_value: ifSent('lowest_respiration_value', '$18'),
         highest_respiration_value: ifSent('highest_respiration_value', '$19'),
         awake_count: ifSent('awake_count', '$20'),
