@@ -48,6 +48,7 @@ jest.mock('@/hooks/Settings/useWebFeatures', () => ({
   useWebFeatures: () => ({
     isShown: () => true,
     isEnabled: () => true,
+    isExplicitlyOn: () => false,
     hiddenCustomCategories: new Set<string>(),
   }),
 }));

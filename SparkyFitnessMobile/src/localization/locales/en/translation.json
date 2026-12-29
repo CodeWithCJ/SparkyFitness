@@ -3846,7 +3846,9 @@
     },
     "routines": {
       "title": "Routines",
-      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on."
+      "description": "Scheduled habits to tick off, such as brushing or skincare, with reminders and streaks. While it is off, routine reminders stop and come back when you turn it on.",
+      "setupAction": "Add a routine",
+      "setupNote": "Routines are Yes / No custom measurements. Add and edit them in Settings → Custom Measurements."
     },
     "fasting": {
       "title": "Fasting",
@@ -13927,7 +13929,10 @@
     "streak_other": "🔥 {{count}} days",
     "errors": {
       "save": "Could not save the routine."
-    }
+    },
+    "setupAction": "Add a routine",
+    "none": "No routines yet. Routines are Yes / No custom measurements.",
+    "editLink": "Edit in Custom Measurements"
   },
   "oralCare": {
     "title": "Oral care",

@@ -793,6 +793,15 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
+          // A cleared Yes / No answer is removed: the server takes no empty value.
+          if (category.data_type === 'boolean' && !inputValue) {
+            if (!derivedCustomValues[categoryId]) return;
+            return Promise.all(
+              (existingCustom ?? [])
+                .filter((entry) => entry.category_id === categoryId)
+                .map((entry) => deleteCustomMeasurement(entry.id))
+            );
+          }
           if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';

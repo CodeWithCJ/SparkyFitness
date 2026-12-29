@@ -597,6 +597,43 @@ describe('CheckInForm', () => {
     });
   });
 
+  it('asks a yes/no category with two buttons instead of a text box', () => {
+    const setCustomValues = jest.fn();
+    render(
+      <CheckInForm
+        {...defaultProps}
+        customCategories={[
+          {
+            id: 'routine',
+            name: 'Brush teeth',
+            display_name: null,
+            measurement_type: 'yes/no',
+            frequency: 'Daily',
+            data_type: 'boolean',
+          },
+        ]}
+        customValues={{ routine: 'true' }}
+        setCustomValues={setCustomValues}
+      />
+    );
+
+    const group = screen.getByRole('group', { name: 'Brush teeth' });
+    expect(within(group).getByRole('button', { name: 'Yes' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    fireEvent.click(within(group).getByRole('button', { name: 'No' }));
+    const update = setCustomValues.mock.calls[0]![0];
+    expect(update({})).toEqual({ routine: 'false' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Clear' }));
+    const clear = setCustomValues.mock.calls[1]![0];
+    expect(clear({ routine: 'true' })).toEqual({ routine: '' });
+    // A second click on the selected answer unselects it.
+    fireEvent.click(within(group).getByRole('button', { name: 'Yes' }));
+    const unselect = setCustomValues.mock.calls[2]![0];
+    expect(unselect({ routine: 'true' })).toEqual({ routine: '' });
+  });
+
   describe('custom category previous values', () => {
     const numericCategory = {
       id: 'cat-1',

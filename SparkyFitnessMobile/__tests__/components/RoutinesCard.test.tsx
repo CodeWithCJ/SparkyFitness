@@ -53,7 +53,7 @@ const response = (routines: RoutineItem[]): RoutinesResponse => ({
   routines,
 });
 
-function renderCard() {
+function renderCard(onSetUp?: () => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -62,7 +62,7 @@ function renderCard() {
   });
   return render(
     <QueryClientProvider client={client}>
-      <RoutinesCard selectedDate="2026-12-20" />
+      <RoutinesCard selectedDate="2026-12-20" onSetUp={onSetUp} />
     </QueryClientProvider>
   );
 }
@@ -153,5 +153,23 @@ describe('RoutinesCard', () => {
     expect(screen.queryByText('Use the soft brush')).toBeNull();
     fireEvent.press(screen.getByText('Show notes'));
     expect(await screen.findByText('Use the soft brush')).toBeTruthy();
+  });
+
+  it('explains how to add a routine when there are none', async () => {
+    mockFetch.mockResolvedValue(response([]));
+    const onSetUp = jest.fn();
+    renderCard(onSetUp);
+
+    fireEvent.press(await screen.findByTestId('routines-setup-action'));
+
+    expect(onSetUp).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws nothing with no routines and no setup action', async () => {
+    mockFetch.mockResolvedValue(response([]));
+    renderCard();
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalled());
+    expect(screen.queryByTestId('routines-setup-card')).toBeNull();
   });
 });
