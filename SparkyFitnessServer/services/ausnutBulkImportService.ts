@@ -205,6 +205,7 @@ export async function parseAusnutWorkbook(
   const nutrientDictionary: CatalogRelease['nutrientDictionary'] = {};
   const columnMapping: Record<string, string> = {};
   const foods: CatalogItemInput[] = [];
+  let foodsWithNutrients = 0;
 
   let headerFound = false;
   let keyCol = -1;
@@ -275,6 +276,10 @@ export async function parseAusnutWorkbook(
         Math.round(((retinol ?? 0) + (caroteneEq ?? 0) / 12) * 100) / 100;
     }
 
+    if (Object.keys(nutrients).length > 0) {
+      foodsWithNutrients++;
+    }
+
     foods.push({
       externalId,
       names: { en: name },
@@ -303,9 +308,9 @@ export async function parseAusnutWorkbook(
   }
 
   const minFoods = options?.minFoods ?? MIN_FOODS;
-  if (foods.length < minFoods) {
+  if (foodsWithNutrients < minFoods) {
     throw new Error(
-      `${WRONG_FILE_MESSAGE} (Found ${foods.length} foods; expected at least ${minFoods}.)`
+      `${WRONG_FILE_MESSAGE} (Found ${foodsWithNutrients} foods with nutrient data; expected at least ${minFoods}.)`
     );
   }
 

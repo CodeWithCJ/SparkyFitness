@@ -161,8 +161,7 @@ BEGIN
         user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
       ) VALUES (
         v_admin_id, 'UK Composition of Foods (CoFID)', 'cofid', FALSE, TRUE, now(), now()
-      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-        WHERE external_data_providers.provider_type = 'cofid';
+      ) ON CONFLICT (user_id, provider_name) DO NOTHING;
     END IF;
 
     IF NOT EXISTS (
@@ -173,8 +172,7 @@ BEGIN
         user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
       ) VALUES (
         v_admin_id, 'Danish Food Composition Database (Frida)', 'frida', FALSE, TRUE, now(), now()
-      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-        WHERE external_data_providers.provider_type = 'frida';
+      ) ON CONFLICT (user_id, provider_name) DO NOTHING;
     END IF;
 
     IF NOT EXISTS (
@@ -185,8 +183,7 @@ BEGIN
         user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
       ) VALUES (
         v_admin_id, 'Australian Food and Nutrient Database (AUSNUT)', 'ausnut', FALSE, TRUE, now(), now()
-      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-        WHERE external_data_providers.provider_type = 'ausnut';
+      ) ON CONFLICT (user_id, provider_name) DO NOTHING;
     END IF;
 
     IF NOT EXISTS (
@@ -197,8 +194,7 @@ BEGIN
         user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
       ) VALUES (
         v_admin_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
-      ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
-        WHERE external_data_providers.provider_type = 'ciqual';
+      ) ON CONFLICT (user_id, provider_name) DO NOTHING;
     END IF;
   END IF;
 END $$;
