@@ -388,18 +388,20 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     isCustomLoaded
   );
 
-  // What a save still running reads for the fields that were not edited.
-  const latestCustom = useRef({
-    dayKey: '',
-    values: derivedCustomValues,
-    notes: derivedCustomNotes,
-  });
+  // What a save still running reads for the fields that were not edited, per
+  // day so that opening another one meanwhile changes nothing.
+  const latestCustom = useRef(
+    new Map<
+      string,
+      { values: Record<string, string>; notes: Record<string, string> }
+    >()
+  );
   useEffect(() => {
-    latestCustom.current = {
-      dayKey,
+    if (!isCustomLoaded) return;
+    latestCustom.current.set(dayKey, {
       values: derivedCustomValues,
       notes: derivedCustomNotes,
-    };
+    });
   });
   // Covers the custom saves too: a second Save would mark newer text as sent.
   const submittingDays = useRef(new Set<string>());
@@ -776,10 +778,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
         .map(async ([categoryId, typedValue]) => {
           const category = categoryMap.get(categoryId);
           // A scan or a sync may have landed while the check-in was saving.
-          const latest =
-            latestCustom.current.dayKey === dayKey
-              ? latestCustom.current
-              : { values: derivedCustomValues, notes: derivedCustomNotes };
+          const latest = latestCustom.current.get(dayKey) ?? {
+            values: derivedCustomValues,
+            notes: derivedCustomNotes,
+          };
           const inputValue =
             typedValue !== (derivedCustomValues[categoryId] || '')
               ? typedValue
@@ -817,7 +819,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           return saveCustomMeasurement(customMeasurementData);
         });
 
-      await Promise.all(savePromises);
+      // All of them, so the day stays locked while any is still out.
+      const results = await Promise.allSettled(savePromises);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     } catch (error) {
       console.error(error);
     } finally {
