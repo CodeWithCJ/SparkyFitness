@@ -2136,9 +2136,9 @@ router.post(
     }
   }
 );
-// Memory storage: FIT files are decoded from the buffer and never hit disk.
+// Memory storage: workout files are decoded from the buffer and never hit disk.
 // Real activity files are ~0.1-5MB; the limits bound worst-case buffering.
-// No fileFilter — a filter error aborts the whole batch, so non-FIT files are
+// No fileFilter — a filter error aborts the whole batch, so other files are
 // rejected per file inside the service instead.
 const fitUpload = multer({
   storage: multer.memoryStorage(),
@@ -2148,13 +2148,15 @@ const fitUpload = multer({
  * @swagger
  * /exercise-entries/import-fit:
  *   post:
- *     summary: Import Garmin FIT activity files as exercise diary entries.
+ *     summary: Import FIT, GPX or TCX workout files as exercise diary entries.
  *     description: >
- *       Decodes up to 10 uploaded .fit files and creates one exercise entry
- *       per file, including full activity details for reports. Re-uploading a
- *       file updates the existing entry. Per-file failures are reported as
- *       rows in the results array; the response is 200 unless the request
- *       itself is invalid.
+ *       Decodes up to 10 uploaded .fit, .gpx or .tcx files and creates one
+ *       exercise entry per file, including full activity details for reports.
+ *       Re-uploading a file updates the existing entry. A workout the diary
+ *       already has from elsewhere (same start, length and sport) is reported
+ *       as `skipped`, unless `allowDuplicates` is `true`. Per-file failures are
+ *       reported as rows in the results array; the response is 200 unless the
+ *       request itself is invalid.
  *     tags:
  *       - Exercise Entries
  *     security:
@@ -2171,6 +2173,9 @@ const fitUpload = multer({
  *                 items:
  *                   type: string
  *                   format: binary
+ *               allowDuplicates:
+ *                 type: string
+ *                 enum: ['true', 'false']
  *     responses:
  *       200:
  *         description: Per-file import results.
@@ -2185,6 +2190,8 @@ const fitUpload = multer({
  *                   type: number
  *                 updated:
  *                   type: number
+ *                 skipped:
+ *                   type: number
  *                 failed:
  *                   type: number
  *                 results:
@@ -2196,7 +2203,7 @@ const fitUpload = multer({
  *                         type: string
  *                       status:
  *                         type: string
- *                         enum: [created, updated, failed]
+ *                         enum: [created, updated, skipped, failed]
  *                       reason:
  *                         type: string
  *                       warning:
@@ -2210,12 +2217,25 @@ const fitUpload = multer({
  *                         type: string
  *                       sport:
  *                         type: string
+ *                       duplicateOf:
+ *                         type: object
+ *                         properties:
+ *                           exerciseEntryId:
+ *                             type: string
+ *                           name:
+ *                             type: string
+ *                           entryDate:
+ *                             type: string
+ *                             format: date
+ *                           source:
+ *                             type: string
+ *                             nullable: true
  *       400:
  *         description: No files uploaded, or the upload exceeded size/count limits.
  *       403:
- *         description: Demo mode accounts cannot import FIT workout files.
+ *         description: Demo mode accounts cannot import workout files.
  *       500:
- *         description: Failed to import FIT files.
+ *         description: Failed to import workout files.
  */
 router.post('/import-fit', authenticate, demoGuard, (req, res, next) => {
   fitUpload.array('files', 10)(req, res, async (uploadError: unknown) => {
@@ -2233,13 +2253,14 @@ router.post('/import-fit', authenticate, demoGuard, (req, res, next) => {
       if (!files || !Array.isArray(files) || files.length === 0) {
         return res.status(400).json({
           error:
-            'No files uploaded. Attach one or more .fit files in the "files" field.',
+            'No files uploaded. Attach one or more .fit, .gpx or .tcx files in the "files" field.',
         });
       }
       const result = await fitImportService.importFitFiles(
         req.userId,
         req.originalUserId || req.userId,
-        files
+        files,
+        { allowDuplicates: req.body?.allowDuplicates === 'true' }
       );
       res.status(200).json(importFitResponseSchema.parse(result));
     } catch (error) {

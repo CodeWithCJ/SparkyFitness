@@ -28,6 +28,7 @@ SparkyFitness supports integration with the following health and fitness data pr
 - [Swedish Food Agency (Livsmedelsverket)](/features/settings/livsmedelsverket)
 - German Nutrient Database (BLS) — section below
 - [Finnish Food Database (Fineli)](/features/settings/fineli)
+- [Norwegian Food Database (Matvaretabellen)](/features/settings/matvaretabellen)
 - [CookTool](/features/settings/cooktool)
 - [NutrientGraph](/features/settings/nutrientgraph)
 - [Food Info](/features/settings/food-info)
@@ -148,6 +149,12 @@ _Contains data from: Max Rubner-Institut (2025): Bundeslebensmittelschlüssel (B
 Fineli is Finland's national food composition database, published by the Finnish Institute for Health and Welfare (THL). Like the BLS it is an **imported catalog**: an admin downloads the ZIP from Fineli's website and uploads it, and everyone then searches it like any other provider. It is free open data licensed under CC BY 4.0.
 
 For the steps, the dialog's controls and the credit, see the [Fineli guide](/features/settings/fineli).
+
+## Norwegian Food Database (Matvaretabellen)
+
+Matvaretabellen is Norway's national food composition table, published by the Norwegian Food Safety Authority (Mattilsynet). Like the BLS it is an **imported catalog**: an admin starts the import once, the server downloads the table, and everyone then searches it like any other provider. It is free open data licensed under CC BY 4.0.
+
+For the dialog's controls and the credit, see the [Matvaretabellen guide](/features/settings/matvaretabellen).
 
 ## Open Food Facts Accounts and Contributions
 

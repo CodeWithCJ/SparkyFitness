@@ -25,6 +25,13 @@ export type FineliBulkImportRequest = z.infer<
   typeof fineliBulkImportRequestSchema
 >;
 
+/** Matvaretabellen is only downloaded from its publisher: nothing to choose. */
+export const matvaretabellenBulkImportRequestSchema = z.object({}).strict();
+
+export type MatvaretabellenBulkImportRequest = z.infer<
+  typeof matvaretabellenBulkImportRequestSchema
+>;
+
 /**
  * The progress of the running or latest catalog import, kept in system.bulk_imports
  * (services/bulkImports.ts) so any instance answers it. Same shape as

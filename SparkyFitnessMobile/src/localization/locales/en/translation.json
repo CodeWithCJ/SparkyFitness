@@ -6351,26 +6351,6 @@
       "timestamp": "Timestamp"
     }
   },
-  "testQuickLog": {
-    "title": "Log a Test",
-    "ovulation": "Ovulation (OPK)",
-    "pregnancy": "Pregnancy (HPT)",
-    "recent": "Recent Logged Tests",
-    "testLogged": "Test logged",
-    "logFailed": "Could not log test",
-    "removeFailed": "Could not remove test",
-    "results": {
-      "negative": "Negative",
-      "low": "Low",
-      "high": "High",
-      "peak": "Peak",
-      "faint": "Faint",
-      "positive": "Positive"
-    },
-    "ovulationShort": "Ovulation",
-    "pregnancyShort": "Pregnancy",
-    "entryTitle": "{{type}} · {{result}}"
-  },
   "bumpPhotos": {
     "title": "Bump Photos",
     "add": "Add Photo",
@@ -7406,7 +7386,8 @@
     "daysPastOvulation_one": "{{count}} day past ovulation",
     "daysPastOvulation_other": "{{count}} days past ovulation",
     "testAccuracy": "Home tests are usually most accurate 12 to 14 days past ovulation.",
-    "disclaimer": "Estimates from your logged data. Not medical advice."
+    "disclaimer": "Estimates from your logged data. Not medical advice.",
+    "nextPeriodCalendar": "Next period in (calendar)"
   },
   "pregnancySetup": {
     "checkDates": "Check the dates",
@@ -7416,7 +7397,8 @@
     "editTitle": "Edit Pregnancy",
     "title": "Pregnancy Setup",
     "description": "Tell us how to estimate your due date. You can change this later.",
-    "numberOfBabies": "Number of babies"
+    "numberOfBabies": "Number of babies",
+    "accountChanged": "The signed-in account changed"
   },
   "foodEntryCopy": {
     "failed": "Failed to copy meal",
@@ -16212,5 +16194,46 @@
     "chooseDetail": "Turn on what you want to share.",
     "showAll": "Show all",
     "postDetails": "Post diary details"
+  },
+  "cycleTests": {
+    "title": "Tests",
+    "addTitle": "Add test",
+    "editTitle": "Edit test",
+    "empty": "No tests logged.",
+    "earlierCycle": "Earlier this cycle ({{total}})",
+    "earlier": "Earlier tests ({{total}})",
+    "ovulation": "Ovulation",
+    "ovulationLh": "Ovulation (LH)",
+    "pregnancy": "Pregnancy",
+    "resultLabel": "Result",
+    "results": {
+      "negative": "Negative",
+      "low": "Low",
+      "high": "High",
+      "peak": "Peak",
+      "invalid": "Invalid",
+      "faint": "Faint",
+      "positive": "Positive"
+    },
+    "peakHint": "Peak = positive (LH surge)",
+    "date": "Date",
+    "time": "Time",
+    "ratio": "T/C ratio (optional)",
+    "ratioError": "Enter a number from 0 to 10.",
+    "ratioValue": "T/C {{ratio}}",
+    "note": "Note",
+    "disclaimer": "For tracking only. Results and estimates may not be accurate. This is not a diagnosis or a method of birth control. Talk with your healthcare provider.",
+    "ratioNotSaved": "Saved without the T/C ratio",
+    "updateServer": "Update your server to keep it.",
+    "saveFailed": "Could not save test",
+    "editNeedsUpdate": "It may have been deleted, or your server needs an update.",
+    "deleteFailed": "Could not delete test",
+    "positiveTitle": "Positive pregnancy test logged",
+    "positiveConfirm": "Confirm the result with your healthcare provider.",
+    "startPregnancy": "Start pregnancy tracking",
+    "notNow": "Not now",
+    "loadError": "Could not load tests.",
+    "logNotSaved": "Could not save your log",
+    "logNotSavedHint": "Save it, then start pregnancy tracking."
   }
 }
