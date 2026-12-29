@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { TFunction } from 'i18next';
 import {
   measurementsRangeQueryKey,
-  latestMeasurementsOnOrBeforeQueryKey,
+  latestMeasurementsOnOrBeforeRootQueryKey,
 } from '../../../../hooks/queryKeys';
 
 import { loadAdditionEditor, loadAdditionPreview } from '../additionResources';
@@ -49,7 +49,7 @@ export default defineDashboardCard({
   offline: true,
   refreshKeys: ({ date }) => [
     measurementsRangeQueryKey(date, date).slice(0, 1),
-    latestMeasurementsOnOrBeforeQueryKey(date),
+    latestMeasurementsOnOrBeforeRootQueryKey,
   ],
   onPress: (navigation) => navigation.navigate('MeasurementsReport'),
   settings: {

@@ -130,7 +130,7 @@ export default function BodyCompositionCard({
         weightUnit,
       }}
       loading={query.isLoading || olderFields.isLoading || older.isLoading}
-      error={query.isError || older.isError}
+      error={query.isError || olderFields.isError || older.isError}
       onLog={() => navigation.navigate('MeasurementsAdd', { date })}
     />
   );
