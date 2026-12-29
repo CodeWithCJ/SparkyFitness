@@ -31,4 +31,24 @@ describe('MatvaretabellenBulkImportDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start Import' }));
     expect(startImport).toHaveBeenCalledWith(undefined);
   });
+
+  it('forwards an uploaded ZIP file when upload source is selected', () => {
+    render(<MatvaretabellenBulkImportDialog open onOpenChange={() => {}} />);
+
+    fireEvent.click(screen.getByRole('combobox'));
+    fireEvent.click(screen.getByText('Upload local ZIP archive'));
+
+    const fileInput = document.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement | null;
+    expect(fileInput).not.toBeNull();
+
+    const zipFile = new File(['zip'], 'matvaretabellen.zip', {
+      type: 'application/zip',
+    });
+    fireEvent.change(fileInput!, { target: { files: [zipFile] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start Import' }));
+
+    expect(startImport).toHaveBeenCalledWith({ file: zipFile });
+  });
 });

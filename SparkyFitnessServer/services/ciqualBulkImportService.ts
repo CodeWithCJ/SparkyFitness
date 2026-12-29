@@ -227,6 +227,7 @@ export async function parseCiqualArchive(
 
   async function* generateFoods(): AsyncGenerator<CatalogItemInput> {
     for (const food of foodsByCode.values()) {
+      if (Object.keys(food.nutrients).length === 0) continue;
       yield {
         externalId: food.externalId,
         names: food.names,
