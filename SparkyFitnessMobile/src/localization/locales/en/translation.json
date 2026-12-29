@@ -5021,7 +5021,7 @@
       "finishingPause": "Finishing up, then pausing."
     },
     "interrupted": {
-      "selectionChanged": "Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.",
+      "resumeEnabledMetricsOnly": "Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.",
       "savedDays": "Days already imported are saved. Starting over discards them and re-imports from day 1."
     },
     "done": {
