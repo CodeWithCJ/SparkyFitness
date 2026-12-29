@@ -641,19 +641,31 @@ describe('Garmin provider renamed from "garmin" to "Garmin Connect" (#4712)', ()
     };
     // Put newer inactive first to verify ORDER BY is_active DESC wins in both paths.
     rows = [newerInactive, olderActive];
-    post.mockResolvedValue({ data: { workout_id: 42, scheduled: true } });
+    post.mockResolvedValue({
+      data: {
+        results: [
+          {
+            date: '2026-12-28',
+            name: 'Easy Run',
+            workout_id: 42,
+            replaced: false,
+          },
+        ],
+      },
+    });
 
     const pinned = await garminConnectService.pinGarminLinkSession('user-123');
-    expect(pinned?.pinned.providerId).toBe('prov-garmin-active');
+    expect(pinned?.pinned?.providerId).toBe('prov-garmin-active');
 
     // A subsequent pinned push resolves getOwnGarminProviderSnapshot and must
     // select the same active row rather than throwing link_changed.
-    const result = await garminConnectService.pushRunWorkout(
+    const results = await garminConnectService.pushRunWeek(
       'user-123',
-      { name: 'Easy Run', date: '2026-12-28', steps: [] } as never,
+      [{ name: 'Easy Run', date: '2026-12-28', activity: 'run', steps: [] }],
       pinned ?? undefined
     );
-    expect(result).toBe(42);
+    expect(results).toHaveLength(1);
+    expect(results[0].workoutId).toBe(42);
   });
 
   it('removes both active and dormant Garmin rows on POST /unlink while preserving unrelated and other-user providers', async () => {
