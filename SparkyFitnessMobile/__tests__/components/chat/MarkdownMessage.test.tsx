@@ -96,3 +96,40 @@ it.each([
   expect(open).not.toHaveBeenCalled();
   open.mockRestore();
 });
+
+it.each([
+  '| Food | kcal |\n|---|---:|\n| Oats | 380 |',
+  'Food | kcal\n:--- | :---:\nOats | 380',
+  'Today:\n\n> | Food |\n> | --- |\n> | Oats |',
+])('draws a table with the github flavor (#4686): %s', (text) => {
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
+});
+
+it.each([
+  'plain text',
+  'one | two',
+  'above\n\n---\n\nbelow',
+  'Heading\n---',
+  '- a\n- b',
+  '| Food | kcal |',
+])('keeps the default flavor without a table: %s', (text) => {
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('commonmark');
+});
+
+it.each([
+  '<video src="https://evil.example/?d=x"></video>',
+  '<VIDEO src="https://evil.example/?d=x">',
+  '\\\\<video src="https://evil.example/?d=x">',
+])('never hands a video tag to the native renderer: %s', (tag) => {
+  const { getByTestId } = render(
+    <MarkdownMessage text={`| a |\n|---|\n| b |\n\n${tag}`} />
+  );
+  expect(getByTestId('enriched-markdown').props.children).toMatch(
+    /(^|[^\\])\\<video/i
+  );
+  expect(getByTestId('enriched-markdown').props.children).not.toMatch(
+    /(^|[^\\])(\\\\)*<video/i
+  );
+});

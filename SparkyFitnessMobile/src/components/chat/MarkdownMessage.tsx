@@ -31,6 +31,10 @@ const MD4C_FLAGS = { latexMath: false } as const;
 // literal dollar signs). `text-only` shows a half-streamed link as plain text
 // instead of a tappable placeholder URL.
 const REMEND_OPTIONS = { katex: false, linkMode: 'text-only' } as const;
+// The row of dashes under a table's header, also inside a quote:
+// `|---|:--:|`, `--- | ---`.
+const TABLE_DELIMITER_ROW =
+  /^[ \t>]*(?:\|[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?|:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?)[ \t]*$/m;
 
 function openLink({ url }: LinkPressEvent) {
   if (!/^https?:\/\//i.test(url)) return;
@@ -96,22 +100,45 @@ export default function MarkdownMessage({
         borderColor: border,
       },
       thematicBreak: { color: border },
+      strikethrough: { color: muted },
+      table: {
+        ...(fontSize
+          ? { fontSize, lineHeight: Math.round(fontSize * 1.4) }
+          : undefined),
+        color: body,
+        headerTextColor: body,
+        headerBackgroundColor: raised,
+        rowEvenBackgroundColor: background,
+        rowOddBackgroundColor: background,
+        borderColor: border,
+      },
       ...styleOverrides,
     }),
     [body, muted, accent, raised, background, border, fontSize, styleOverrides]
   );
 
   // The native API has no image filter. Escaping the image opener blocks
-  // inline and reference images before native code can start a download.
+  // inline and reference images before native code can start a download. A
+  // `<video>` tag is escaped too: the github flavor plays it natively on iOS.
   const markdown = useMemo(
-    () => remend(text, REMEND_OPTIONS).replace(/\\*!\[/g, '\\!['),
+    () =>
+      remend(text, REMEND_OPTIONS)
+        .replace(/\\*!\[/g, '\\![')
+        .replace(/\\*<(?=video)/gi, '\\<'),
     [text]
+  );
+  // Only the github flavor draws tables. Text without one keeps the default
+  // renderer, whose streaming fade and single text view suit plain chat.
+  const hasTable = useMemo(
+    () => TABLE_DELIMITER_ROW.test(markdown),
+    [markdown]
   );
 
   return (
     <EnrichedMarkdownText
       markdown={markdown}
       markdownStyle={markdownStyle}
+      flavor={hasTable ? 'github' : 'commonmark'}
       md4cFlags={MD4C_FLAGS}
       streamingAnimation={streaming}
       // A selectable native TextView uses ArrowKeyMovementMethod, whose
