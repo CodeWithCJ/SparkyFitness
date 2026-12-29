@@ -183,9 +183,7 @@ router.get('/garmin-gear', requireSelfActor, async (req, res, next) => {
       );
     const provider = ownProviders.find(
       (p: { provider_name: string; provider_type?: string; user_id: string }) =>
-        (isGarminProviderType(p.provider_type) ||
-          (p.provider_type === undefined && p.provider_name === 'garmin')) &&
-        p.user_id === req.userId
+        isGarminProviderType(p.provider_type) && p.user_id === req.userId
     );
     if (!provider) {
       return res.status(400).json({ error: 'Garmin is not linked' });

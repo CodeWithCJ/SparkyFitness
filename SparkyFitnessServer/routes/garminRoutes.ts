@@ -742,9 +742,11 @@ router.post(
         // Reset first: a failure leaves the link in place, so retrying the
         // unlink finds it and finishes the cleanup.
         await garminWaterPush.resetForNewAccount(userId);
-        await externalProviderRepository.deleteExternalDataProvider(
-          provider.id,
-          userId
+        // Remove all user-owned Garmin provider rows (active and dormant) so a
+        // legacy duplicate cannot immediately resurface as linked.
+        await externalProviderRepository.deleteExternalDataProvidersByUserIdAndProviderTypes(
+          userId,
+          GARMIN_PROVIDER_TYPES
         );
         res.status(200).json({
           success: true,
