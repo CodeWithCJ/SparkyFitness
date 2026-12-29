@@ -800,14 +800,13 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             await Promise.all(
               shown.map((entry) => deleteCustomMeasurement(entry.id))
             );
-            // An entry left behind may hold the same answer or note, which
-            // would keep the drafts and send them again on the next Save.
-            // With none left, the drafts stay until the day is read again, so
-            // the old answer does not flash back.
-            if (entries.length > shown.length) {
-              dropSentValue(categoryId);
-              dropSentNote(categoryId);
-            }
+            // The note went with the entry, so it is not sent again.
+            dropSentNote(categoryId);
+            // An entry left behind may hold the same answer, which would keep
+            // the cleared one and delete it on the next Save. With none left
+            // it stays until the day is read again, so the old answer does
+            // not flash back.
+            if (entries.length > shown.length) dropSentValue(categoryId);
             return;
           }
           if (!inputValue && !note) return;

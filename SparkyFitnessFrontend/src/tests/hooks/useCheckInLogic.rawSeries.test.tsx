@@ -241,6 +241,21 @@ describe('useCheckInLogic with a raw data series', () => {
     mockExistingCustom = earlier;
   });
 
+  it('forgets the note sent with the only answer that was cleared', async () => {
+    mockCustomCategories = [{ ...moodCategory, data_type: 'boolean' }];
+    mockDeleteCustom.mockClear();
+    const { result } = renderCheckIn();
+
+    act(() => {
+      result.current.setCustomValues({ 'cat-mood': '' });
+      result.current.setCustomNotes({ 'cat-mood': 'after lunch' });
+    });
+    await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
+
+    expect(mockDeleteCustom.mock.calls).toEqual([['e2']]);
+    expect(result.current.customNotes['cat-mood']).toBe('');
+  });
+
   it('does not offer the series category as a check-in field', () => {
     const { result } = renderCheckIn();
 
