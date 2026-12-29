@@ -32,9 +32,25 @@ describe('mergeSleepStageEvents remainder keys', () => {
   beforeEach(() => {
     rows = [];
     nextId = 1;
+    let parentLocked = false;
     const client = {
       query: vi.fn(async (text: string, values: unknown[] = []) => {
         if (text === 'BEGIN' || text === 'COMMIT' || text === 'ROLLBACK') {
+          return { rows: [] };
+        }
+        if (text.includes('FOR NO KEY UPDATE')) {
+          expect(values).toEqual([entryId, userId]);
+          parentLocked = true;
+          return { rows: [{ id: entryId }] };
+        }
+        expect(parentLocked).toBe(true);
+        if (text.includes('LIMIT 1 OFFSET $3')) {
+          return {
+            rows: rows.length > Number(values[2]) ? [{ present: 1 }] : [],
+          };
+        }
+        if (text.startsWith('UPDATE sleep_entries SET updated_at')) {
+          expect(values).toEqual([entryId, userId]);
           return { rows: [] };
         }
         if (

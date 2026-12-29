@@ -11,6 +11,7 @@ import {
   clampGuidedCountdownSec,
   clampGuidedSpeechRate,
   type CompareQuestion,
+  type TrainingConflictKind,
   DEFAULT_GUIDED_COUNTDOWN_SEC,
   DEFAULT_GUIDED_SPEECH_RATE,
   DEFAULT_WARMUP_DUMBBELL_ROUNDING,
@@ -157,6 +158,7 @@ export const PREFERENCE_DEFAULTS = {
   moodCardVisible: true,
   progressPhotosCardVisible: true,
   onDeviceLabelScanEnabled: true,
+  chatTimestampsVisible: true,
   healthTrendsCardVisible: true,
   mindfulnessCardVisible: true,
   oralCareCardVisible: false,
@@ -165,6 +167,7 @@ export const PREFERENCE_DEFAULTS = {
   challengesCardVisible: true,
   trainingLoadCardVisible: true,
   dailyScoresCardVisible: true,
+  bodyBatteryStressCardVisible: true,
   dashboardCardOrder: [...DASHBOARD_CARD_KEYS] as DashboardCardKey[],
   medicationRemindersEnabled: true,
   medicationReminderRepeats: true,
@@ -253,6 +256,8 @@ export const PREFERENCE_DEFAULTS = {
   hiddenReports: [] as ReportKey[],
   reportDefaultRange: DEFAULT_REPORT_RANGE as TrendRange,
   hiddenReportSections: [] as ReportSectionKey[],
+  hiddenTrainingTips: [] as TrainingConflictKind[],
+  runnerStrengthHintSeen: false,
   compareRecentQuestions: [] as CompareQuestion[],
   weightPlateauDismissedEnd: {} as Record<string, string>,
   seasonalGreetingShown: {} as Record<string, string>,
@@ -294,6 +299,8 @@ export type AppPreferencesData = {
   moodCardVisible: boolean;
   progressPhotosCardVisible: boolean;
   onDeviceLabelScanEnabled: boolean;
+  /** Whether Sparky chat and AI Coach messages show date and time stamps. */
+  chatTimestampsVisible: boolean;
   healthTrendsCardVisible: boolean;
   mindfulnessCardVisible: boolean;
   oralCareCardVisible: boolean;
@@ -302,6 +309,7 @@ export type AppPreferencesData = {
   challengesCardVisible: boolean;
   trainingLoadCardVisible: boolean;
   dailyScoresCardVisible: boolean;
+  bodyBatteryStressCardVisible: boolean;
   dashboardCardOrder: DashboardCardKey[];
   medicationRemindersEnabled: boolean;
   medicationReminderRepeats: boolean;
@@ -437,6 +445,10 @@ export type AppPreferencesData = {
   reportDefaultRange: TrendRange;
   /** Sections turned off inside a report, namespaced by report (`sleep.stages`). */
   hiddenReportSections: ReportSectionKey[];
+  /** Kinds of training calendar tips the person does not want to see. */
+  hiddenTrainingTips: TrainingConflictKind[];
+  /** The run programs screen's line on strength was opened or hidden. */
+  runnerStrengthHintSeen: boolean;
   /** Recent Compare questions, newest first (at most five). */
   compareRecentQuestions: CompareQuestion[];
   addCompareRecentQuestion: (q: CompareQuestion) => void;
@@ -538,6 +550,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setMoodCardVisible: (value: boolean) => void;
   setProgressPhotosCardVisible: (value: boolean) => void;
   setOnDeviceLabelScanEnabled: (value: boolean) => void;
+  setChatTimestampsVisible: (value: boolean) => void;
   setHealthTrendsCardVisible: (value: boolean) => void;
   setMindfulnessCardVisible: (value: boolean) => void;
   setOralCareCardVisible: (value: boolean) => void;
@@ -546,6 +559,7 @@ export interface AppPreferencesState extends AppPreferencesData {
   setChallengesCardVisible: (value: boolean) => void;
   setTrainingLoadCardVisible: (value: boolean) => void;
   setDailyScoresCardVisible: (value: boolean) => void;
+  setBodyBatteryStressCardVisible: (value: boolean) => void;
   setDashboardCardOrder: (order: DashboardCardKey[]) => void;
   setMedicationRemindersEnabled: (value: boolean) => void;
   setMedicationReminderRepeats: (value: boolean) => void;
@@ -629,6 +643,9 @@ export interface AppPreferencesState extends AppPreferencesData {
   setReportHidden: (key: ReportKey, isHidden: boolean) => void;
   setReportDefaultRange: (value: TrendRange) => void;
   setReportSectionHidden: (key: ReportSectionKey, isHidden: boolean) => void;
+  hideTrainingTip: (kind: TrainingConflictKind) => void;
+  showAllTrainingTips: () => void;
+  setRunnerStrengthHintSeen: () => void;
   setNutritionMinimumPercent: (value: number) => void;
   setReportNutrientOrder: (order: string[]) => void;
   setReportNutrientShown: (key: string, isShown: boolean) => void;
@@ -760,6 +777,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ progressPhotosCardVisible: value }),
       setOnDeviceLabelScanEnabled: (value) =>
         set({ onDeviceLabelScanEnabled: value }),
+      setChatTimestampsVisible: (value) =>
+        set({ chatTimestampsVisible: value }),
       setHealthTrendsCardVisible: (value) =>
         set({ healthTrendsCardVisible: value }),
       setMindfulnessCardVisible: (value) =>
@@ -774,6 +793,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set({ trainingLoadCardVisible: value }),
       setDailyScoresCardVisible: (value) =>
         set({ dailyScoresCardVisible: value }),
+      setBodyBatteryStressCardVisible: (value) =>
+        set({ bodyBatteryStressCardVisible: value }),
       setDashboardCardOrder: (order) => set({ dashboardCardOrder: order }),
       setMedicationRemindersEnabled: (value) =>
         set({ medicationRemindersEnabled: value }),
@@ -1022,6 +1043,16 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
             isHidden
           ),
         })),
+      hideTrainingTip: (kind) =>
+        set((state) => ({
+          hiddenTrainingTips: withMembership(
+            state.hiddenTrainingTips,
+            kind,
+            true
+          ),
+        })),
+      showAllTrainingTips: () => set({ hiddenTrainingTips: [] }),
+      setRunnerStrengthHintSeen: () => set({ runnerStrengthHintSeen: true }),
       startChatConversation: (serviceConfigId) =>
         set({
           chatConversationId: newUuid(),
@@ -1134,6 +1165,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         moodCardVisible: state.moodCardVisible,
         progressPhotosCardVisible: state.progressPhotosCardVisible,
         onDeviceLabelScanEnabled: state.onDeviceLabelScanEnabled,
+        chatTimestampsVisible: state.chatTimestampsVisible,
         healthTrendsCardVisible: state.healthTrendsCardVisible,
         mindfulnessCardVisible: state.mindfulnessCardVisible,
         oralCareCardVisible: state.oralCareCardVisible,
@@ -1142,6 +1174,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         challengesCardVisible: state.challengesCardVisible,
         trainingLoadCardVisible: state.trainingLoadCardVisible,
         dailyScoresCardVisible: state.dailyScoresCardVisible,
+        bodyBatteryStressCardVisible: state.bodyBatteryStressCardVisible,
         dashboardCardOrder: state.dashboardCardOrder,
         medicationRemindersEnabled: state.medicationRemindersEnabled,
         medicationReminderRepeats: state.medicationReminderRepeats,
@@ -1233,6 +1266,8 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         hiddenReports: state.hiddenReports,
         reportDefaultRange: state.reportDefaultRange,
         hiddenReportSections: state.hiddenReportSections,
+        hiddenTrainingTips: state.hiddenTrainingTips,
+        runnerStrengthHintSeen: state.runnerStrengthHintSeen,
         compareRecentQuestions: state.compareRecentQuestions,
         weightPlateauDismissedEnd: state.weightPlateauDismissedEnd,
         yearInReviewDismissed: state.yearInReviewDismissed,

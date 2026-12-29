@@ -513,4 +513,8 @@
     <string name="workout_new_side_left">Gauche</string>
     <string name="workout_new_side_right">Droite</string>
     <string name="number_wheel_type_value">Saisir une valeur</string>
+    <string name="workout_about_reps_label">env. rép</string>
+    <string name="workout_counting_label">comptage</string>
+    <string name="workout_new_field_about_reps">ENV. RÉP</string>
+    <string name="workout_new_field_counting">COMPTAGE</string>
 </resources>

@@ -135,6 +135,30 @@ export const sportLoadSchema = z.object({
 });
 export type SportLoad = z.infer<typeof sportLoadSchema>;
 
+/** Ways planned days can work against each other. */
+export const TRAINING_CONFLICT_KINDS = [
+  'legsOnLongRun',
+  'legsBeforeLongRun',
+  'legsBeforeHardRun',
+  'demandingDays',
+  'noRestDay',
+] as const;
+export const trainingConflictKindSchema = z.enum(TRAINING_CONFLICT_KINDS);
+export type TrainingConflictKind = z.infer<typeof trainingConflictKindSchema>;
+
+export const trainingConflictSchema = z.object({
+  kind: trainingConflictKindSchema,
+  /** `warning` is worth moving; `suggestion` is a pointer. */
+  level: z.enum(['warning', 'suggestion']),
+  /** The day to mark: the leg day, or the last day of a run of days. */
+  day,
+  /** Every day involved, in order. */
+  days: z.array(day),
+  /** The planned items involved; some can lie outside the asked range. */
+  itemIds: z.array(z.string()),
+});
+export type TrainingConflict = z.infer<typeof trainingConflictSchema>;
+
 /** Response of GET /api/reports/training-calendar. */
 export const trainingCalendarResponseSchema = z.object({
   start: day,
@@ -143,6 +167,8 @@ export const trainingCalendarResponseSchema = z.object({
   today: day,
   planned: z.array(plannedItemSchema),
   completed: z.array(completedItemSchema),
+  /** Planned days that clash, from today on. Older servers leave it out. */
+  conflicts: z.array(trainingConflictSchema).optional(),
   weeks: z.array(calendarWeekTotalsSchema),
   sportLoad: sportLoadSchema,
   /** The existing fitness / fatigue / form figure for today, for context. */

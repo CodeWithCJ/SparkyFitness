@@ -52,16 +52,18 @@ export function normalizeLocaleFromRegistry(
 
   return (
     entries
-      .filter(([key, metadata]) =>
-        [key, metadata.intlLocale].some((tag) =>
-          input.startsWith(`${canonicalizeLocaleTag(tag)}-`)
-        )
-      )
-      .sort(
-        (a, b) =>
-          Math.max(b[0].length, b[1].intlLocale.length) -
-          Math.max(a[0].length, a[1].intlLocale.length)
-      )[0]?.[0] ?? null
+      .map(([key, metadata]) => {
+        const matchedLength = Math.max(
+          0,
+          ...[key, metadata.intlLocale]
+            .map((tag) => canonicalizeLocaleTag(tag))
+            .filter((tag) => input.startsWith(`${tag}-`))
+            .map((tag) => tag.length)
+        );
+        return { key, matchedLength };
+      })
+      .filter((candidate) => candidate.matchedLength > 0)
+      .sort((a, b) => b.matchedLength - a.matchedLength)[0]?.key ?? null
   );
 }
 

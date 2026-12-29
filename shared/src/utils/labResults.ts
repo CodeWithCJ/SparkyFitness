@@ -372,7 +372,8 @@ export type LabPickerOption =
 /**
  * Picker contents for a search string: the user's own markers first, then the
  * built-in presets. Presets match on their localized name, English name and
- * aliases.
+ * aliases. A marker whose name or alias is exactly the search comes first, so
+ * a picker that shows only the first results still offers it.
  */
 export const buildLabPickerOptions = (
   markers: LabMarker[],
@@ -396,9 +397,21 @@ export const buildLabPickerOptions = (
     labPresetName(a, labels).localeCompare(labPresetName(b, labels))
   );
 
-  return [
+  const options: LabPickerOption[] = [
     ...custom.map((marker) => ({ kind: 'custom' as const, marker })),
     ...presets.map((preset) => ({ kind: 'preset' as const, preset })),
+  ];
+  if (needle === '') return options;
+  const exact = (text: string) => foldLabMarkerName(text) === needle;
+  const isExact = (option: LabPickerOption) =>
+    option.kind === 'custom'
+      ? exact(option.marker.name)
+      : exact(labPresetName(option.preset, labels)) ||
+        exact(option.preset.displayName) ||
+        option.preset.aliases.some(exact);
+  return [
+    ...options.filter(isExact),
+    ...options.filter((option) => !isExact(option)),
   ];
 };
 

@@ -106,7 +106,7 @@ SparkyFitness si integra con piattaforme esterne, dispositivi indossabili e data
 
 ### Database di alimenti e nutrizione
 
-Nell'app sono disponibili tredici provider: i database qui sotto (tranne Nutritionix), più Mealie e Tandoor tra i gestori di ricette.
+Nell'app sono disponibili sedici provider: i database qui sotto (tranne Nutritionix), più Mealie e Tandoor tra i gestori di ricette.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ Nell'app sono disponibili tredici provider: i database qui sotto (tranne Nutriti
 - **NutrientGraph** (database a grafo multilingue con i dataset USDA e del CIQUAL francese)
 - **food-info.org** (pannello di composizione degli alimenti)
 - **FatSecret**
-- **Nutritionix** (obsoleto; ancora ricercabile dove è già configurato un provider Nutritionix attivo, non incluso nei 13)
+- **Nutritionix** (obsoleto; ancora ricercabile dove è già configurato un provider Nutritionix attivo, non incluso nei 16)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (usa un'API non ufficiale)
 

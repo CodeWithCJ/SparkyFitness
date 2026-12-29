@@ -161,6 +161,17 @@ export const entryExerciseSnapshotResponseSchema =
 /** Which side a single-arm or single-leg set was done on. null = both. */
 export const setSideSchema = z.enum(['left', 'right']);
 
+/**
+ * What the template asked of a cardio set when the workout started (#4344):
+ * seconds, km, seconds per km and RPE. See `utils/cardioTargets.ts`.
+ */
+export const plannedSetTargetsSchema = z.object({
+  duration: z.number().positive().nullable().optional(),
+  distance: z.number().positive().nullable().optional(),
+  pace: z.number().positive().nullable().optional(),
+  rpe: z.number().positive().nullable().optional(),
+});
+
 /** A single set within an exercise entry */
 export const exerciseEntrySetResponseSchema = z.object({
   id: z.number(),
@@ -182,6 +193,8 @@ export const exerciseEntrySetResponseSchema = z.object({
   side: setSideSchema.nullable().optional(),
   // Km. Optional: pre-distance servers omit it.
   distance: z.number().nullable().optional(),
+  // Optional: servers from before planned targets omit it.
+  planned: plannedSetTargetsSchema.nullable().optional(),
   // Progression & Equipment Fields
   progression_mode: z
     .enum(['rep_goal', 'fixed', 'step_load', 'manual', 'double_progression'])
@@ -240,6 +253,10 @@ export const exerciseEntrySetRequestSchema = z
     is_pr: z.boolean().optional(),
     // Km; only meaningful on duration_distance sets.
     distance: z.number().nullable().optional(),
+    // The plan this set was started from. Omitted on an update keeps the
+    // stored one; older servers refuse the key, so send it only for a set
+    // that has one.
+    planned: plannedSetTargetsSchema.nullable().optional(),
   })
   .strict();
 
@@ -699,6 +716,8 @@ export const exerciseEntryResponseSchema = z.object({
   exercise_preset_entry_id: z.string().nullable().optional(),
   created_at: z.string().nullable().optional(),
   sets: z.array(exerciseEntrySetResponseSchema),
+  /** Changed after it was created. Optional: older servers omit it. */
+  edited: z.boolean().optional(),
   // Entry snapshots outlive the library row they were copied from, so their
   // id can be null. The base schema keeps a required id because it is also
   // used for live library and search results, where one always exists.
@@ -862,6 +881,8 @@ export const presetSessionResponseSchema = z.object({
   location: z.string().nullable().optional(),
   source: z.string(),
   created_at: z.string().nullable().optional(),
+  // The workout row itself was changed after it was made.
+  edited: z.boolean().optional(),
   // Derived lifecycle status (#1995 phase 1). Required on preset-session
   // responses; derived per request from set completion + finished_at.
   status: workoutSessionStatusSchema,
@@ -895,18 +916,29 @@ export const exerciseHistoryResponseSchema = z
 export const importFitFileResultSchema = z
   .object({
     fileName: z.string(),
-    status: z.enum(['created', 'updated', 'failed']),
+    /** `skipped`: the workout is already in the diary, see `duplicateOf`. */
+    status: z.enum(['created', 'updated', 'skipped', 'failed']),
     reason: z.string().optional(),
     warning: z.string().optional(),
     exerciseEntryId: z.string().optional(),
     entryDate: dateStringSchema.optional(),
     activityName: z.string().optional(),
     sport: z.string().optional(),
+    /** The workout already in the diary that a skipped file matches. */
+    duplicateOf: z
+      .object({
+        exerciseEntryId: z.string(),
+        name: z.string(),
+        entryDate: dateStringSchema,
+        source: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
 /**
- * FIT import responses are always 200 with mixed per-file results; per-file
+ * Workout file (FIT, GPX, TCX) import responses are always 200 with mixed per-file results; per-file
  * failures are ordinary rows, not HTTP errors.
  */
 export const importFitResponseSchema = z
@@ -914,6 +946,7 @@ export const importFitResponseSchema = z
     message: z.string(),
     created: z.number().int().min(0),
     updated: z.number().int().min(0),
+    skipped: z.number().int().min(0),
     failed: z.number().int().min(0),
     results: z.array(importFitFileResultSchema),
   })

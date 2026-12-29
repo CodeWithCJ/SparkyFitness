@@ -1,9 +1,15 @@
+import {
+  isCardioModality,
+  ownDistanceUnit,
+  resolveExerciseModality,
+} from '@workspace/shared';
 import React, { useCallback, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useActiveWorkoutBarPadding } from '../components/ActiveWorkoutBar';
+import { cardioTargetsText } from '../components/CardioSetTargets';
 import Icon from '../components/Icon';
 import ServerGate from '../components/ServerGate';
 import StatusView from '../components/StatusView';
@@ -24,6 +30,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import type { RootStackScreenProps } from '../types/navigation';
 import type { WorkoutPlanAssignment } from '../types/workoutPlans';
 import { formatDateLabel, toLocalDateString } from '../utils/dateUtils';
+import { weekdayLabel } from '../utils/weekdayLabel';
 import { formatWeightDisplay } from '../utils/unitConversions';
 import { workoutPlanTemplateToPayload } from '../utils/workoutPlanForm';
 
@@ -66,6 +73,8 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
   >({});
   // Workout screens only know how to display kg or lbs. Coerce st_lbs to lbs
   // so we never quietly hand an unsupported unit to weightFromKg.
+  const distanceUnit: 'km' | 'miles' =
+    preferences?.default_distance_unit === 'miles' ? 'miles' : 'km';
   const weightUnit: 'kg' | 'lbs' =
     preferences?.default_weight_unit === 'kg' ? 'kg' : 'lbs';
 
@@ -116,7 +125,29 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
   }, [plan.assignments, plan.schedule_type, dayNames, t]);
 
   const setSummary = useCallback(
-    (set: WorkoutPlanAssignment['sets'][number]) => {
+    (
+      set: WorkoutPlanAssignment['sets'][number],
+      assignment: WorkoutPlanAssignment
+    ) => {
+      if (
+        isCardioModality(
+          resolveExerciseModality(assignment.modality, assignment.category)
+        )
+      ) {
+        return cardioTargetsText(
+          t,
+          {
+            duration: set.duration ?? null,
+            distance: set.distance ?? null,
+            pace: set.target_pace ?? null,
+            rpe: set.target_rpe ?? null,
+          },
+          {
+            exerciseUnit: ownDistanceUnit(assignment) ?? distanceUnit,
+            accountUnit: distanceUnit,
+          }
+        );
+      }
       const parts: string[] = [];
       if (set.reps != null) {
         parts.push(
@@ -139,7 +170,7 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
       }
       return parts.join(' · ');
     },
-    [t, weightUnit]
+    [t, weightUnit, distanceUnit]
   );
 
   const toggleActive = useCallback(
@@ -295,7 +326,7 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
                   defaultValue: 'Set {{number}}',
                   number: set.set_number,
                 })}{' '}
-                · {setSummary(set)}
+                · {setSummary(set, assignment)}
               </Text>
             ))}
           </View>
@@ -374,6 +405,13 @@ const WorkoutPlanDetailScreen: React.FC<WorkoutPlanDetailScreenProps> = ({
                 plan.schedule_type === 'sequential'
                   ? t('workoutPlans.sequential', { defaultValue: 'Sequential' })
                   : t('workoutPlans.weekly', { defaultValue: 'Weekly' }),
+                ...(plan.training_days?.length
+                  ? [
+                      plan.training_days
+                        .map((day) => weekdayLabel(day, 'short'))
+                        .join(', '),
+                    ]
+                  : []),
                 plan.sequence_position
                   ? t('workoutPlans.sessionPosition', {
                       defaultValue: 'Session {{current}} of {{total}}',

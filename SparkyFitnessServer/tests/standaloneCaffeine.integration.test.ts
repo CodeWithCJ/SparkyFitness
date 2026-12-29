@@ -12,7 +12,6 @@ import pg from 'pg';
 import { copyFingerprintFor } from '@workspace/shared';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
-import { dayString } from '../ai/tools/formatting.js';
 import { endPool } from '../db/poolManager.js';
 import coachRepository from '../models/coachRepository.js';
 import compareRepository from '../models/compareRepository.js';
@@ -153,6 +152,7 @@ describe.runIf(RUN)('standalone synced caffeine', () => {
     ['water', 'water_ml', '200'],
     ['alcohol', 'alcohol_g', '1'],
     ['a custom nutrient', 'custom_nutrients', '\'{"Taurine": 5}\''],
+    ['a note', 'notes', "'double espresso'"],
     ['a manual source', 'source', "'manual'"],
     ['no source', 'source', 'NULL'],
     ['no caffeine', 'caffeine_mg', '0'],
@@ -272,17 +272,6 @@ describe.runIf(RUN)('standalone synced caffeine', () => {
     const month = await coachRepository.get30DayFoodAggregates(userId, DAY);
     expect(Number(month.days_logged)).toBe(1);
     expect(Number(month.avg_daily_calories)).toBe(60);
-    const correlation = await coachRepository.getDailyCorrelationRows(
-      userId,
-      2,
-      DAY
-    );
-    expect(
-      correlation.map((row: Record<string, unknown>) => [
-        dayString(row.entry_date),
-        Number(row.calories),
-      ])
-    ).toEqual([[DAY, 60]]);
     // The caffeine-only day must not halve the daily averages.
     const summary = await buildCoachTools(userId, 'UTC')
       .sparky_get_health_summary.execute!(

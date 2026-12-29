@@ -234,6 +234,18 @@ it('marks a legacy saved message as deletable even without stored metadata', () 
     entry({ id: 'saved-row', metadata: undefined }),
   ]);
   expect(message.metadata).toMatchObject({
-    custom: { savedMessageId: 'saved-row' },
+    custom: {
+      savedMessageId: 'saved-row',
+      createdAt: '2026-06-26T00:00:00.000Z',
+    },
+  });
+});
+
+it('records null createdAt when a persisted row has an invalid timestamp', () => {
+  const [message] = mapHistoryToInitialMessages([
+    entry({ id: 'bad-ts-row', created_at: 'not-a-timestamp' }),
+  ]);
+  expect(message.metadata).toMatchObject({
+    custom: { savedMessageId: 'bad-ts-row', createdAt: null },
   });
 });

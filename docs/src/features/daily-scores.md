@@ -1,28 +1,48 @@
 # Daily Scores
 
-Three rings for the day, on the Diary and on the app's Dashboard. Each runs from 0 to 100 and is judged against your own recent history, not an age table. On the Dashboard and the Diary, go back a day to see that day's scores and its details.
+![The Daily scores card in the web diary, including Morning recovery and Vitals](/screenshots/diary/cards/daily-scores.png)
 
-1. Open the **Diary** and find the **Daily scores** card.
-2. Press **What moved them** under a ring.
-3. Read the parts that built the number.
+Three rings for the day on the web Diary and the iOS and Android Dashboard. Each runs from 0 to 100 and is judged against your own recent history. Go back a day to see that day's scores and details.
+
+1. Find **Daily scores** in the web **Diary** or mobile **Dashboard**.
+2. Select a score to open its breakdown and history.
+3. Use the **Vitals** strip for the readings behind morning recovery. Select it to see their ranges and sources.
 
 ## If it does not work
 
-A ring with no data, or one that stays on **Learning**, means no device data arrived yet. Check that a device sends HRV, resting heart rate or sleep; 14 nights are needed before the score is judged.
-
-![The Daily scores card: Recovery, Strain and Sleep](/screenshots/diary/cards/daily-scores.png)
+A ring can be empty when measurements are missing or while SparkyFitness learns your usual range. Check that a device sends sleep, HRV and resting heart rate. The reference requirements for morning recovery and the weekly trend are below.
 
 | Ring | Answers | Needs |
 | --- | --- | --- |
-| Recovery | How recovered do you look this morning? | Overnight HRV or resting heart rate |
+| Morning recovery | How recovered do you look after the last night? | Sleep, overnight HRV and resting heart rate |
 | Strain | How much did the day ask? | Workouts, or heart rate during the day |
 | Sleep | How well did you sleep? | A sleep record from any source |
 
-**What moved them** opens the parts behind a score. A score with no data says no data. It is never 0.
+Missing measurements are marked as unavailable. An actual zero is shown as a score.
 
-Above the parts, **History** draws the open score over the last 7 or 30 days, ending on the day you are looking at. A day with no score is a gap in the line, never a 0. Tap a day (web: point at it) to read its number.
+**History** shows past scores for the selected day. A missing score is a gap in the line. Select a day to read its value.
 
-## Recovery
+## Morning recovery
+
+Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual. Morning Recovery and the seven-night trend use different scales, so their scores cannot be compared directly.
+
+The morning ring uses the last night's sleep and compares its HRV and resting heart rate with your own readings from the same source. The reference takes up to 60 nights and leaves out the most recent seven. The score needs at least 28 reference nights and four of the previous seven with both heart measurements. Sleep shortfall, available night vitals and a morning check-in can also affect the score.
+
+The overview groups the three rings above the available vital readings. Wider web widgets also show a short breakdown below the rings. Open a score for its full breakdown and history. In the breakdown, select a contribution to read how it was worked out.
+
+Below the Morning Recovery score, you can see HRV, resting heart rate, wrist temperature, breathing rate and blood oxygen. The personal range describes your recent readings. It is specific to the source and measurement type, and appears when enough comparable history is available. Garmin reports how far skin temperature was from usual, so a Garmin night shows that difference, for example +0.5 °C. It does not affect the score.
+
+In the Recovery history, each measurement shows its latest available value in the selected period. Select a measurement to see its trend and personal range. The chart follows the latest reading’s source and measurement type. Other dates appear as gaps. For saved mornings, the chart uses the recorded morning measurements. The wrist temperature chart uses absolute readings. Garmin’s difference stays with the daily readings. The web shows 7, 30 and 90 days, and the mobile app shows 7 and 30 days.
+
+Choose **Compare with Strain** to view morning Recovery and daily Strain for the same dates over 7 or 30 days. Both use a 0–100 scale and describe different things: Recovery is relative to your usual morning measurements, and Strain reflects the load recorded for that day. A gap means no score was available. Open the daily values to read both scores for each date.
+
+Breathing rate and blood oxygen use night measurements when available. For Apple Health, a missing night measurement can use the average from the previous completed calendar day. The diary labels these as daily averages. They are compared with earlier daily averages and have one quarter of the night measurement's weight. The morning score keeps the inputs it was fixed with. A daily average that arrives later can be shown separately.
+
+The score is provisional while sleep data syncs. The server can save it from 7:00 a.m. in your local time. At least 90 minutes must have passed since sleep ended and at least 30 minutes since the last change to the sleep record. Retrying an identical Apple Health or Health Connect sleep import leaves that timer alone. The saved morning score stays the same as the day goes on. Deleting a contributing sleep entry also removes its saved morning reading. If a sync has replaced that entry, deleting a different entry leaves the saved reading in place. Deleting synced data for a source removes that source’s saved morning readings. The server saves the morning score only on the local wake date. If sync or an outage prevents saving that day, the history shows a recalculation from the available sleep data. That recalculation can change as new data arrives. The web details show the selected source and the available measurements.
+
+## Recovery over the last 7 nights
+
+This trend appears in the recovery details and exercise reports. The overview labels the seven-night score when it stands in for Morning Recovery on older servers, during baseline learning, when the synced night lacks HRV or resting heart rate, on past days without a morning score, or when the morning score cannot load. The seven-night score uses its own Low, Moderate and High ratings. While sleep data is still syncing, the morning card can show that it is awaiting data.
 
 | Part | Weight | Judged against |
 | --- | --- | --- |
@@ -45,7 +65,7 @@ The bands describe the day; they never set a target. Under 10 is rest, 10 to 39 
 
 **Walking counts too.** Each day's walking outside workouts is added to that day's load, the same walking load Strain works out from your steps (brisk and slower walking as above, from the source with the most steps that day). It feeds the Training Load card (this week, the 4-week average and the ratio; the response's `acuteWalking` says how much of this week was walking) and the fitness / fatigue / form curve behind Recovery and the training calendar. So two days of 20,000 and 12,000 steps with no workout now show up as a bigger week and as fatigue, not as nothing. Walking is never counted twice with a workout: steps recorded during a workout, or inside a logged workout's time, are left out. It is the same daily figure Strain adds to your anchor history, so the three views never disagree about a day's walking. A day with at least 60 points of walking (about 30 minutes brisk, or 6,000 slower steps) is not a rest day in "days since your last session"; an ordinary day of moving about the house still is.
 
-Recovery itself still scores only your body (HRV, resting heart rate and sleep). A big walking week shows there through form, which is shown beside the score and feeds the **overreaching** note (HRV up, resting heart rate down and tired form), not through a weight of its own.
+A big walking week shows through form beside the recovery trend and can contribute to the **overreaching** note (HRV up, resting heart rate down and tired form). Walking load has no direct weight in either recovery score.
 
 ## Sleep
 
@@ -69,7 +89,7 @@ strain   = 100 × ln(1 + 4 × raw load / anchor) / ln(1 + 4), at most 100
 
 Workout load is the Edwards method: minutes in each heart-rate zone times the zone number. A workout with no heart rate counts as moderate. Lifting keeps heart rate low, so it is counted from the sets when that gives more: session effort × minutes × 0.5, where a set's effort is `10 − RIR`, else its RPE, and a working set with neither counts as RPE 8. A watch workout and a logged lifting session for the same time count once.
 
-## Recovery caps
+## Seven-night recovery caps
 
 The score is held at 69 or below when the HRV part or the resting rate part falls below 40. Respiration more than 2 standard deviations above your usual, or skin temperature above it two nights running, caps the score too. They are warnings, never diagnoses. A measure shows **Learning** until it has 14 baseline nights.
 
@@ -79,10 +99,10 @@ Recovery, strain and sleep sit beside a training-load card that compares this we
 
 ## API and upgrading
 
-The figures come from `GET /api/reports/daily-scores`, and the app and the website draw the same numbers. The History charts read `GET /api/reports/daily-scores/range?start=YYYY-MM-DD&end=YYYY-MM-DD` (same permission, at most 31 days), which returns each day's three headline scores (`score`, `status`, and for Sleep `scoreSource`); Strain's 90-day history is read once for the whole range. A night's score is worked out when the night is saved, so older nights keep the score they had.
+Morning recovery and its history use `GET /api/reports/recovery-v4`. Strain, Sleep and the weekly recovery trend use `GET /api/reports/daily-scores`. The Strain and Sleep charts, and the Strain line in the morning recovery comparison, use the daily-scores range endpoint (at most 31 days). The sleep-quality score is worked out when the night is saved.
 
 ## What it is not
 
-Not a diagnosis, and no way to predict illness or injury. The scores do not compare one person with another, and the training-load ratio is descriptive: nothing says "danger". The figures come from `GET /api/reports/daily-scores`.
+The scores describe your own recent data. They are for tracking sleep and training trends, and have no diagnostic or injury-prediction use.
 
 Next step: [Reports](/features/reports) to carry on from here.

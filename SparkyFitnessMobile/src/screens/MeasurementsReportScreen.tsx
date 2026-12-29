@@ -1,4 +1,5 @@
 import React from 'react';
+import ShareRow from '../components/share/ShareRow';
 import { useTranslation } from 'react-i18next';
 
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -500,6 +501,10 @@ const MeasurementsReportScreen: React.FC<
           ) : null}
         </>
       )}
+      <ShareRow
+        request={{ kind: 'progress' }}
+        label={t('share.shareProgress', { defaultValue: 'Share my progress' })}
+      />
     </ReportScreenLayout>
   );
 };

@@ -4,6 +4,7 @@ import {
   type DatabaseClient,
 } from '../db/clientScope.js';
 import type { PoolClient } from 'pg';
+import type { DiaryWriteHooks } from './diaryWriteHooks.js';
 import { getClient } from '../db/poolManager.js';
 import {
   holdImageSnapshotSource,
@@ -233,7 +234,8 @@ async function findFoodEntryByClientId(
 
 async function createFoodEntry(
   entryData: FoodEntryInput,
-  createdByUserId: string
+  createdByUserId: string,
+  hooks: DiaryWriteHooks = {}
 ) {
   log(
     'info',
@@ -253,6 +255,7 @@ async function createFoodEntry(
         return replayed;
       }
     }
+    await hooks.beforeInsert?.(client);
     let mealTypeId = entryData.meal_type_id;
     if (!mealTypeId && entryData.meal_type) {
       const typeRes = await client.query(
@@ -506,6 +509,7 @@ async function createFoodEntry(
         entryData.client_id ?? null,
       ]
     );
+    await hooks.afterInsert?.(client, String(result.rows[0].id));
     await client.query('COMMIT');
     return result.rows[0];
   } catch (error) {

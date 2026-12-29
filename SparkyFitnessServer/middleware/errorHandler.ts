@@ -24,6 +24,10 @@ const checkConstraintMessages: Record<string, string> = {
 const uniqueViolationMessages: Record<string, string> = {
   uq_external_data_providers_global_bls:
     'The German Nutrient Database (BLS) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_fineli:
+    'The Finnish Food Composition Database (Fineli) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_matvaretabellen:
+    'The Norwegian Food Composition Table (Matvaretabellen) provider already exists. Use its card to turn it on or off.',
 };
 
 interface ErrorFields {

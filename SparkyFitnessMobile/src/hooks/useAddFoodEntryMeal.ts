@@ -35,6 +35,7 @@ function pendingMealFrom(
     notes: payload.notes ?? null,
     quantity: payload.quantity,
     unit: payload.unit,
+    entry_total_servings: payload.entry_total_servings ?? null,
     foods: [],
   };
 }

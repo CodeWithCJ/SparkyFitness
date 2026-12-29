@@ -11,6 +11,7 @@ import {
   getDailyScores,
   getDailyScoresRange,
   getFitnessFatigue,
+  getTrainingCalendar,
   getRunEstimates,
   getAlcoholWeekReport,
   getHydrationNutritionRange,
@@ -204,24 +205,17 @@ export const useDailyScores = (date: string, userId?: string | null) => {
   });
 };
 
-/** The scores of the `days` days ending on `end`, for the history chart. */
+/** The scores for the history chart. Both chart consumers show errors inline. */
 export const useDailyScoresRange = (
   end: string,
   days: number,
   userId?: string | null
 ) => {
-  const { t } = useTranslation();
   const start = addDays(end, -(days - 1));
   return useQuery({
     queryKey: reportKeys.dailyScoresRange(start, end, userId ?? undefined),
     queryFn: () => getDailyScoresRange(start, end, userId ?? undefined),
     enabled: !!userId && !!end,
-    meta: {
-      errorMessage: t(
-        'dailyScores.trend.loadFailed',
-        'Could not load your score history.'
-      ),
-    },
   });
 };
 
@@ -235,6 +229,26 @@ export const useFitnessFatigue = (userId?: string | null) => {
       errorMessage: t(
         'fitnessFatigue.loadFailed',
         'Failed to load readiness and form.'
+      ),
+    },
+  });
+};
+
+/** Planned against completed training between two days (at most 120). */
+export const useTrainingCalendar = (
+  start: string,
+  end: string,
+  userId?: string | null
+) => {
+  const { t } = useTranslation();
+  return useQuery({
+    queryKey: reportKeys.trainingCalendar(start, end, userId ?? undefined),
+    queryFn: () => getTrainingCalendar(start, end, userId ?? undefined),
+    enabled: !!userId,
+    meta: {
+      errorMessage: t(
+        'trainingCalendar.loadFailed',
+        'Could not load your training calendar.'
       ),
     },
   });

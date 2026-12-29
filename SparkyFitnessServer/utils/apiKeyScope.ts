@@ -4,12 +4,14 @@ import { getApiKeyAccess } from '../models/apiKeyRepository.js';
 /**
  * POST endpoints a read-only API key may still call. They do not change the
  * user's data: /mcp filters its own tools per action (see ai/mcp/toolAccess.ts),
- * and the other two only send the request to the user's AI provider.
+ * and the AI ones only send the request to the user's AI provider.
  */
 const READ_ONLY_POST_ALLOWLIST = new Set([
   '/mcp',
   '/api/ai/convert-unit',
   '/api/foods/scan-label',
+  // Only works out suggestions; applying and undoing stay blocked.
+  '/api/v2/training-planner/suggest',
 ]);
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

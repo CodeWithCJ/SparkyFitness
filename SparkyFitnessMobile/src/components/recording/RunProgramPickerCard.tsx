@@ -101,19 +101,26 @@ const RunProgramPickerCard: React.FC<Props> = ({
         {programStructure(t, program.id)}
       </Text>
       <Text className="text-text-secondary text-xs mt-2">
-        {program.activity === 'walk'
-          ? t('recordActivity.program.outlineWalk', {
+        {program.activity === 'ride'
+          ? t('recordActivity.program.outlineRide', {
               weekOne: outline.firstWeek.join(', '),
               peak: outline.peakRunMinutes,
               defaultValue:
-                'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
             })
-          : t('recordActivity.program.outline', {
-              weekOne: outline.firstWeek.join(', '),
-              peak: outline.peakRunMinutes,
-              defaultValue:
-                'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
-            })}
+          : program.activity === 'walk'
+            ? t('recordActivity.program.outlineWalk', {
+                weekOne: outline.firstWeek.join(', '),
+                peak: outline.peakRunMinutes,
+                defaultValue:
+                  'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+              })
+            : t('recordActivity.program.outline', {
+                weekOne: outline.firstWeek.join(', '),
+                peak: outline.peakRunMinutes,
+                defaultValue:
+                  'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
+              })}
       </Text>
       <RunProgramWeekPreview
         program={full}

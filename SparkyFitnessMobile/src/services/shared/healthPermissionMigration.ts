@@ -20,6 +20,9 @@ type PermissionedMetric = {
 };
 
 interface MigrateEnabledMetricPermissionsParams {
+  // Profile verification can be unavailable while device reads still work.
+  // A read-only repair must leave the full migration pending.
+  readOnly?: boolean;
   healthMetricStates: HealthMetricStates;
   metrics: PermissionedMetric[];
   loadHealthPreference: <T>(key: string) => Promise<T | null>;
@@ -79,6 +82,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   requestHealthPermissions,
   requestGrantedHealthPermissions,
   logTag,
+  readOnly = false,
   extraPermissions = [],
   requiredExtraPermissions,
 }: MigrateEnabledMetricPermissionsParams): Promise<boolean> => {
@@ -92,6 +96,15 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
     return true;
   }
 
+  const markComplete = async () => {
+    if (!readOnly) {
+      await saveHealthPreference(
+        REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
+        REQUIRED_HEALTH_PERMISSION_VERSION
+      );
+    }
+  };
+
   const enabledMetrics = metrics.filter(
     (metric) => healthMetricStates[metric.stateKey]
   );
@@ -104,10 +117,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
   ];
 
   if (enabledPermissions.length === 0) {
-    await saveHealthPreference(
-      REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
-      REQUIRED_HEALTH_PERMISSION_VERSION
-    );
+    await markComplete();
     return true;
   }
 
@@ -118,10 +128,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
         (permission) => !hasPermission(alreadyGranted, permission)
       );
       if (!hasMissingPermission) {
-        await saveHealthPreference(
-          REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
-          REQUIRED_HEALTH_PERMISSION_VERSION
-        );
+        await markComplete();
         return true;
       }
     }
@@ -148,10 +155,7 @@ export const migrateEnabledMetricPermissionsIfNeeded = async ({
       return false;
     }
 
-    await saveHealthPreference(
-      REQUIRED_HEALTH_PERMISSION_VERSION_KEY,
-      REQUIRED_HEALTH_PERMISSION_VERSION
-    );
+    await markComplete();
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

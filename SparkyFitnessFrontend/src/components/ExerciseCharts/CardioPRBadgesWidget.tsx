@@ -1,3 +1,5 @@
+import { ShareButton } from '@/components/share/ShareButton';
+import { RecordShare } from '@/components/share/ProgressShares';
 import { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -210,8 +212,27 @@ export const CardioPRBadgesWidget = ({
                   key={st.exerciseName}
                   className="p-3 rounded-lg border bg-muted/30 flex flex-col justify-between"
                 >
-                  <div className="text-xs font-medium truncate">
-                    {exerciseDisplayLabel(st.exerciseName, t)}
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="text-xs font-medium truncate">
+                      {exerciseDisplayLabel(st.exerciseName, t)}
+                    </div>
+                    <ShareButton
+                      className="h-7 w-7"
+                      iconClassName="w-3.5 h-3.5"
+                    >
+                      {(close) => (
+                        <RecordShare
+                          onClose={close}
+                          record={{
+                            ...st,
+                            exerciseName: exerciseDisplayLabel(
+                              st.exerciseName,
+                              t
+                            ),
+                          }}
+                        />
+                      )}
+                    </ShareButton>
                   </div>
                   <div className="my-1">
                     <span className="text-lg font-bold text-blue-600">

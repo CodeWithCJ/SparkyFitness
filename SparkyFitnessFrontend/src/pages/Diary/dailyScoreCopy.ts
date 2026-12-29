@@ -1,9 +1,6 @@
 import type { TFunction } from 'i18next';
-import type {
-  RecoveryScore,
-  SleepDayScore,
-  StrainScore,
-} from '@workspace/shared';
+import { dailyScoreStage } from '@workspace/shared';
+import type { RecoveryScore, StrainScore } from '@workspace/shared';
 
 /** The three scores, with the colours each is drawn in. Neutral hues: none reads as a warning. */
 export type ScoreTone = 'recovery' | 'strain' | 'sleep';
@@ -12,6 +9,7 @@ export const SCORE_TONES: Record<
   ScoreTone,
   {
     ring: string;
+    highlight: string;
     hero: string;
     accent: string;
     bar: string;
@@ -19,22 +17,25 @@ export const SCORE_TONES: Record<
   }
 > = {
   recovery: {
-    ring: '#2f8f5b',
-    hero: 'bg-emerald-50 dark:bg-emerald-950/30',
+    ring: '#168060',
+    highlight: '#229974',
+    hero: 'border-emerald-200/70 bg-gradient-to-br from-emerald-100/75 to-card dark:border-emerald-900/70 dark:from-emerald-900/40',
     accent: 'text-emerald-800 dark:text-emerald-300',
     bar: 'bg-emerald-600',
     chip: 'border-emerald-300 text-emerald-800 dark:border-emerald-800 dark:text-emerald-300',
   },
   strain: {
-    ring: '#cf6a3a',
-    hero: 'bg-orange-50 dark:bg-orange-950/30',
+    ring: '#b95025',
+    highlight: '#cb6b28',
+    hero: 'border-orange-200/70 bg-gradient-to-br from-orange-100/75 to-card dark:border-orange-900/70 dark:from-orange-900/40',
     accent: 'text-orange-800 dark:text-orange-300',
     bar: 'bg-orange-600',
     chip: 'border-orange-300 text-orange-800 dark:border-orange-800 dark:text-orange-300',
   },
   sleep: {
-    ring: '#6f63c7',
-    hero: 'bg-indigo-50 dark:bg-indigo-950/30',
+    ring: '#6552b7',
+    highlight: '#8872d1',
+    hero: 'border-indigo-200/70 bg-gradient-to-br from-indigo-100/75 to-card dark:border-indigo-900/70 dark:from-indigo-900/40',
     accent: 'text-indigo-800 dark:text-indigo-300',
     bar: 'bg-indigo-500',
     chip: 'border-indigo-300 text-indigo-800 dark:border-indigo-800 dark:text-indigo-300',
@@ -72,7 +73,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     case 'high':
       return {
         chip: t('dailyScores.chip.ready', 'Ready'),
-        label: t('dailyScores.recoveryWords.high', 'Ready to go'),
+        label: t('dailyScores.weeklyRecovery.level.high', 'High'),
         tagline: t(
           'dailyScores.recoveryWords.highTagline',
           'A strong foundation for your day.'
@@ -81,7 +82,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     case 'moderate':
       return {
         chip: t('dailyScores.chip.steady', 'Steady'),
-        label: t('dailyScores.recoveryWords.moderate', 'Steady'),
+        label: t('dailyScores.weeklyRecovery.level.moderate', 'Moderate'),
         tagline: t(
           'dailyScores.recoveryWords.moderateTagline',
           'Fine for a normal day, not your hardest.'
@@ -90,7 +91,7 @@ export function recoveryWords(t: TFunction, r: RecoveryScore): ScoreWords {
     default:
       return {
         chip: t('dailyScores.chip.easy', 'Take it easy'),
-        label: t('dailyScores.recoveryWords.low', 'Take it easy'),
+        label: t('dailyScores.weeklyRecovery.level.low', 'Low'),
         tagline: t(
           'dailyScores.recoveryWords.lowTagline',
           'A lighter day looks like the better call.'
@@ -158,52 +159,53 @@ export function strainWords(t: TFunction, s: StrainScore): ScoreWords {
   }
 }
 
-/** `sourceName` is the friendly name of the device or provider that reported the score. */
-export function sleepWords(
-  t: TFunction,
-  s: SleepDayScore,
-  sourceName: string | null
-): ScoreWords {
-  const chip =
-    s.scoreSource === 'device' && sourceName
-      ? sourceName
-      : t('dailyScores.chip.sparky', 'Sparky');
-  if (s.score === null) {
-    return {
-      chip: t('dailyScores.chip.noData', 'No data'),
-      label: t('dailyScores.noData', 'No data'),
-      tagline: t(
-        'dailyScores.sleepWords.noDataTagline',
-        'No sleep recorded for last night.'
-      ),
-    };
+export function sleepAssessment(t: TFunction, score: number | null): string {
+  if (score === null) return t('dailyScores.noData', 'No data');
+  switch (dailyScoreStage(score, 'sleep')) {
+    case 1:
+      return t('dailyScores.scoreStages.sleep.stage1', {
+        defaultValue: 'Very poor',
+      });
+    case 2:
+      return t('dailyScores.scoreStages.sleep.stage2', {
+        defaultValue: 'Poor',
+      });
+    case 3:
+      return t('dailyScores.scoreStages.sleep.stage3', {
+        defaultValue: 'Fair',
+      });
+    case 4:
+      return t('dailyScores.scoreStages.sleep.stage4', {
+        defaultValue: 'Solid night',
+      });
+    default:
+      return t('dailyScores.scoreStages.sleep.stage5', {
+        defaultValue: 'Restorative',
+      });
   }
-  if (s.score >= 80) {
-    return {
-      chip,
-      label: t('dailyScores.sleepWords.good', 'Well rested'),
-      tagline: t(
-        'dailyScores.sleepWords.goodTagline',
-        'A good night, a brighter morning.'
-      ),
-    };
+}
+
+export function morningRecoveryAssessment(t: TFunction, score: number): string {
+  switch (dailyScoreStage(score, 'recovery')) {
+    case 1:
+      return t('dailyScores.scoreStages.recovery.stage1', {
+        defaultValue: 'Rest up',
+      });
+    case 2:
+      return t('dailyScores.scoreStages.recovery.stage2', {
+        defaultValue: 'Take it easy',
+      });
+    case 3:
+      return t('dailyScores.scoreStages.recovery.stage3', {
+        defaultValue: 'Steady',
+      });
+    case 4:
+      return t('dailyScores.scoreStages.recovery.stage4', {
+        defaultValue: 'Well recovered',
+      });
+    default:
+      return t('dailyScores.scoreStages.recovery.stage5', {
+        defaultValue: 'Ready to go',
+      });
   }
-  if (s.score >= 60) {
-    return {
-      chip,
-      label: t('dailyScores.sleepWords.fair', 'Fair night'),
-      tagline: t(
-        'dailyScores.sleepWords.fairTagline',
-        'A decent night, though not your best.'
-      ),
-    };
-  }
-  return {
-    chip,
-    label: t('dailyScores.sleepWords.short', 'Short on sleep'),
-    tagline: t(
-      'dailyScores.sleepWords.shortTagline',
-      'A rough night. Go easy if you can.'
-    ),
-  };
 }

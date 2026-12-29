@@ -9,8 +9,11 @@ import { MIN_ASK_USER_OPTIONS, type AskUserInput } from '@workspace/shared';
 
 export default function AskUserToolCard({
   part,
+  readOnly = false,
 }: {
   part: ToolCallMessagePart;
+  /** No AI provider: nothing can answer the pick. */
+  readOnly?: boolean;
 }) {
   const aui = useAui();
   const isLast = useAuiState((state) => state.message.isLast);
@@ -27,9 +30,9 @@ export default function AskUserToolCard({
 
   if (!question || options.length < MIN_ASK_USER_OPTIONS) return null;
 
-  const disabled = !isLast || isRunning;
+  const disabled = readOnly || !isLast || isRunning;
   const send = (option: string) => {
-    if (!isLast || isRunning || sentRef.current) return;
+    if (disabled || sentRef.current) return;
     sentRef.current = true;
     aui.thread().append({
       role: 'user',

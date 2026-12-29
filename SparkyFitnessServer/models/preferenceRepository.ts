@@ -174,6 +174,7 @@ async function updateUserPreferences(
         front_of_pack_region = COALESCE($85, front_of_pack_region),
         calorie_burn_dedup_mode = COALESCE($86, calorie_burn_dedup_mode),
         running_critical_power_watts = CASE WHEN $88 THEN $87::integer ELSE running_critical_power_watts END,
+        cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE cycling_ftp_watts END,
         updated_at = now()
       WHERE user_id = $28
       RETURNING *`,
@@ -266,6 +267,8 @@ async function updateUserPreferences(
         preferenceData.calorie_burn_dedup_mode,
         preferenceData.running_critical_power_watts ?? null,
         'running_critical_power_watts' in preferenceData,
+        preferenceData.cycling_ftp_watts ?? null,
+        'cycling_ftp_watts' in preferenceData,
       ]
     );
     return result.rows[0];
@@ -405,6 +408,7 @@ async function upsertUserPreferences(
        front_of_pack_region,
        calorie_burn_dedup_mode,
         running_critical_power_watts,
+       cycling_ftp_watts,
        created_at, updated_at
      ) VALUES (
        $1, COALESCE($2, 'yyyy-MM-dd'), COALESCE($44, 'HH:mm'), COALESCE($3, 'lbs'), COALESCE($4, 'in'), COALESCE($5, 'km'),
@@ -474,6 +478,7 @@ async function upsertUserPreferences(
        COALESCE($85, 'none'),
        COALESCE($86, 'off'),
         $87::integer,
+        $89::integer,
        now(), now()
      )
      ON CONFLICT (user_id) DO UPDATE SET
@@ -565,6 +570,7 @@ async function upsertUserPreferences(
        front_of_pack_region = COALESCE($85, user_preferences.front_of_pack_region),
        calorie_burn_dedup_mode = COALESCE($86, user_preferences.calorie_burn_dedup_mode),
         running_critical_power_watts = CASE WHEN $88 THEN $87::integer ELSE user_preferences.running_critical_power_watts END,
+        cycling_ftp_watts = CASE WHEN $90 THEN $89::integer ELSE user_preferences.cycling_ftp_watts END,
        updated_at = now()
      RETURNING *`,
       [
@@ -656,6 +662,8 @@ async function upsertUserPreferences(
         preferenceData.calorie_burn_dedup_mode,
         preferenceData.running_critical_power_watts ?? null,
         'running_critical_power_watts' in preferenceData,
+        preferenceData.cycling_ftp_watts ?? null,
+        'cycling_ftp_watts' in preferenceData,
       ]
     );
     return result.rows[0];

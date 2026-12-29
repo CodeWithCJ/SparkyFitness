@@ -204,17 +204,29 @@ const TrainingProgramCalendar = ({
           </p>
         ) : schedule.runDays.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            {t(
-              'trainingPrograms.calendar.noDays',
-              '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-              {
-                count: left,
-                defaultValue_one:
-                  '{{count}} workout left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-                defaultValue_other:
+            {status.program.activity === 'ride'
+              ? t(
+                  'trainingPrograms.calendar.noDaysRide',
+                  '{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                  {
+                    count: left,
+                    defaultValue_one:
+                      '{{count}} workout left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                    defaultValue_other:
+                      '{{count}} workouts left. Pick your ride days to see when each one falls; until then the Diary offers the next one every day.',
+                  }
+                )
+              : t(
+                  'trainingPrograms.calendar.noDays',
                   '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
-              }
-            )}
+                  {
+                    count: left,
+                    defaultValue_one:
+                      '{{count}} workout left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
+                    defaultValue_other:
+                      '{{count}} workouts left. Pick your run days to see when each one falls; until then the Diary offers the next one every day.',
+                  }
+                )}
           </p>
         ) : (
           <div className="space-y-1 text-sm">
@@ -277,17 +289,29 @@ const TrainingProgramCalendar = ({
                 className="text-muted-foreground"
                 data-testid="training-program-too-far"
               >
-                {t(
-                  'trainingPrograms.calendar.tooFar',
-                  'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
-                  {
-                    count: catchUp.late,
-                    defaultValue_one:
-                      'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add run days or move your goal date.',
-                    defaultValue_other:
+                {status.program.activity === 'ride'
+                  ? t(
+                      'trainingPrograms.calendar.tooFarRide',
+                      'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date.',
+                      {
+                        count: catchUp.late,
+                        defaultValue_one:
+                          'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add ride days or move your goal date.',
+                        defaultValue_other:
+                          'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add ride days or move your goal date.',
+                      }
+                    )
+                  : t(
+                      'trainingPrograms.calendar.tooFar',
                       'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
-                  }
-                )}
+                      {
+                        count: catchUp.late,
+                        defaultValue_one:
+                          'You are too far behind to catch up by skipping: {{count}} workout will not fit. Add run days or move your goal date.',
+                        defaultValue_other:
+                          'You are too far behind to catch up by skipping: {{count}} workouts will not fit. Add run days or move your goal date.',
+                      }
+                    )}
               </p>
             ) : null}
             <p className="text-xs text-muted-foreground">
@@ -296,7 +320,7 @@ const TrainingProgramCalendar = ({
                 'A workout you miss is not skipped: the dates after it move along.'
               )}
             </p>
-            {garminLinked ? (
+            {garminLinked && status.program.activity !== 'ride' ? (
               <div
                 className="flex flex-wrap items-center gap-2 pt-1"
                 data-testid="training-program-send-garmin"

@@ -83,8 +83,8 @@ export const useDeleteSleepEntryMutation = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['glucoseContext'] });
       queryClient.invalidateQueries({ queryKey: sleepKeys.all });
-      // Recovery and the Sleep ring are worked out from the night.
-      queryClient.invalidateQueries({ queryKey: reportKeys.dailyScoresAll });
+      // A deleted night can invalidate a fixed result in an inactive range.
+      void queryClient.resetQueries({ queryKey: reportKeys.dailyScoresAll });
       queryClient.invalidateQueries({ queryKey: reportKeys.fitnessFatigueAll });
     },
     meta: {

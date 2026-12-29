@@ -121,13 +121,20 @@ function parseNutrientDictionary(
 }
 
 /** `[{ description, grams }]` portions; unusable entries are dropped. */
-function parsePortions(value: unknown): PortionMeasure[] {
+function parsePortions(value: unknown, language: string): PortionMeasure[] {
   if (!Array.isArray(value)) return [];
   const portions: PortionMeasure[] = [];
   for (const entry of value) {
     if (!isPlainRecord(entry)) continue;
-    const description =
-      typeof entry.description === 'string' ? entry.description.trim() : '';
+    // A source with names in several languages stores `descriptions`; one
+    // without stores a single `description`.
+    const localized = parseStringRecord(entry.descriptions);
+    const single =
+      typeof entry.description === 'string' ? entry.description : '';
+    const description = (
+      (localized && pickLocalizedName(localized, language)) ||
+      single
+    ).trim();
     const grams = typeof entry.grams === 'number' ? entry.grams : NaN;
     if (!description || !Number.isFinite(grams) || grams <= 0) continue;
     portions.push({ description, grams });
@@ -135,14 +142,14 @@ function parsePortions(value: unknown): PortionMeasure[] {
   return portions;
 }
 
-/** Requested language, then 'en', then 'de', then the first available key.
+/** Requested language ('nb-NO', then plain 'nb'), then 'en', then 'de', then the first available key.
  *  English before German matches the live providers (e.g. Open Food Facts
  *  falls back to product_name_en), so third-language users get English. */
 function pickLocalizedName(
   names: Record<string, string>,
   language: string
 ): string | null {
-  for (const lang of [language, 'en', 'de']) {
+  for (const lang of [language, language.split('-')[0], 'en', 'de']) {
     const name = names[lang];
     if (name) return name;
   }
@@ -376,7 +383,7 @@ function mapDetailsItem(
     providerNutrients,
     providerNutrientUnits,
     providerNutrientStandard,
-    portions: parsePortions(item.household_measures),
+    portions: parsePortions(item.household_measures, ctx.language),
     isLiquid: servingUnitForBasis(item.basis) === 'ml',
   });
 }

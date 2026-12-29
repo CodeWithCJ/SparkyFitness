@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   splitFitsVenue,
@@ -51,7 +51,13 @@ const WorkoutSplits = () => {
   const importSplit = useImportWorkoutSplitMutation();
   const [venue, setVenue] = useState<string>(ANY);
   const [level, setLevel] = useState<string>(ANY);
-  const [goal, setGoal] = useState<string>(ANY);
+  const [searchParams] = useSearchParams();
+  // The run program page links here for one goal.
+  const [goal, setGoal] = useState<string>(
+    () =>
+      WORKOUT_SPLIT_GOALS.find((value) => value === searchParams.get('goal')) ??
+      ANY
+  );
   const [days, setDays] = useState<string>(ANY);
   const [importing, setImporting] = useState<WorkoutSplit | null>(null);
   const [importingFile, setImportingFile] = useState(false);
@@ -237,9 +243,12 @@ const WorkoutSplits = () => {
         split={importing}
         busy={importSplit.isPending}
         onCancel={() => setImporting(null)}
-        onImport={(split, planName, sessionNames, activate) =>
+        onImport={(split, body) =>
           importSplit.mutate(
-            { splitId: split.id, body: { planName, sessionNames, activate } },
+            {
+              splitId: split.id,
+              body,
+            },
             {
               onSuccess: () => {
                 setImporting(null);

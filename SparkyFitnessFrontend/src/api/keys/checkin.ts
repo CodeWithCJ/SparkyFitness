@@ -52,6 +52,8 @@ export const mindfulnessKeys = {
     [...mindfulnessKeys.all, 'entries', date] as const,
   range: (startDate: string, endDate: string) =>
     [...mindfulnessKeys.all, 'range', startDate, endDate] as const,
+  // Beside, not under, `mindfulness`: logging a session changes no pattern.
+  breathingPatterns: () => ['breathingPatterns'] as const,
 };
 
 export const oralCareKeys = {

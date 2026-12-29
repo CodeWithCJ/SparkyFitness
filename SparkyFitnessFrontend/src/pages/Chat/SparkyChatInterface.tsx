@@ -20,7 +20,7 @@ import {
 import { Thread } from '@/components/thread';
 import { useToast } from '@/hooks/use-toast';
 import { useChatToolCategories } from '@/contexts/ChatToolCategoriesContext';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useChatbotVisibility } from '@/contexts/ChatbotVisibilityContext';
 import {
   useCoachesAvailable,
@@ -50,6 +50,7 @@ interface SparkyChatInnerProps {
     id: string;
     content: string;
     isUser: boolean;
+    timestamp?: Date | string | null;
     parts?: MessagePart[];
     metadata?: unknown;
   }>;
@@ -76,6 +77,16 @@ const SparkyChatInner = ({
   // always sends the current selection without being recreated.
   const { getSelected, setActiveService, hasCustomSelection } =
     useChatToolCategories();
+
+  // A coach's thread is read up to the newest message it mounted with. One
+  // that arrives later is not on screen and stays unread.
+  const { mutate: markThreadRead } = useMarkCoachThreadRead();
+  const [newestShownId] = useState(() => history.at(-1)?.id);
+  useEffect(() => {
+    if (coachId && newestShownId) {
+      markThreadRead({ coachId, upToMessageId: newestShownId });
+    }
+  }, [coachId, newestShownId, markThreadRead]);
 
   useEffect(() => {
     setActiveService(
@@ -114,7 +125,11 @@ const SparkyChatInner = ({
       role: msg.isUser ? ('user' as const) : ('assistant' as const),
       content: msg.content,
       parts,
-      metadata: savedChatMessageMetadata(msg.metadata, msg.id),
+      metadata: savedChatMessageMetadata(
+        msg.metadata,
+        msg.id,
+        msg.timestamp ?? null
+      ),
       attachments,
     };
   }) as unknown as NonNullable<
@@ -238,8 +253,6 @@ const SparkyChatInterface = ({ onClearChat }: { onClearChat?: () => void }) => {
   const { activeCoachId } = useChatbotVisibility();
   const coachesAvailable = useCoachesAvailable();
   const coachId = coachesAvailable ? activeCoachId : null;
-  const markRead = useMarkCoachThreadRead();
-  const markThreadRead = markRead.mutate;
   const { data: activeAIServiceSetting, isLoading: isActiveServiceLoading } =
     useActiveAIService(!!user);
   const { data: preferences, isLoading: isPrefsLoading } =
@@ -249,11 +262,6 @@ const SparkyChatInterface = ({ onClearChat }: { onClearChat?: () => void }) => {
     !!user,
     coachId
   );
-
-  // Opening a coach's thread reads its messages.
-  useEffect(() => {
-    if (coachId) markThreadRead(coachId);
-  }, [coachId, markThreadRead]);
 
   if (isActiveServiceLoading || isPrefsLoading || isHistoryLoading) {
     return (

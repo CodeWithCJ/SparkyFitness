@@ -1,4 +1,4 @@
-import { ownDistanceUnit } from '@workspace/shared';
+import { ownDistanceUnit, plannedTargetsFromTemplate } from '@workspace/shared';
 import { useReducer, useCallback } from 'react';
 import { clearDraft } from '../services/workoutDraftService';
 import { useDraftPersistence } from './useDraftPersistence';
@@ -178,6 +178,7 @@ export function workoutFormReducer(
             notes: set.notes,
             rpe: set.rpe,
             rir: set.rir ?? null,
+            planned: set.planned,
             side: set.side ?? null,
             completedAt: set.completed_at,
             isPr: set.is_pr,
@@ -227,6 +228,13 @@ export function workoutFormReducer(
             // dropping them would permanently null them on save.
             setType: set.set_type ?? undefined,
             duration: set.duration,
+            planned: plannedTargetsFromTemplate(
+              set,
+              resolveSnapshotModality({
+                modality: exercise.modality,
+                category: exercise.category,
+              })
+            ),
             notes: set.notes,
             weight:
               set.weight != null

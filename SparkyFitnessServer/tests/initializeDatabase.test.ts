@@ -18,6 +18,8 @@ vi.mock('../utils/applyRlsPolicies.js', () => ({
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 vi.mock('../services/restoreLock.js', () => ({
   reopenAfterInterruptedRestore: vi.fn(async () => {}),
+  finishUnfinishedRestore: vi.fn(async () => {}),
+  restoreInProgress: vi.fn(async () => false),
 }));
 
 const keepalives =
@@ -32,6 +34,16 @@ beforeEach(() => {
 });
 
 describe('database initialization', () => {
+  it('checks for a restore after trying to finish one, so an unfinished one is looked at again', async () => {
+    const lock = await import('../services/restoreLock.js');
+    await initializeDatabase();
+    const finished = vi.mocked(lock.finishUnfinishedRestore).mock
+      .invocationCallOrder[0]!;
+    const checked = vi.mocked(lock.restoreInProgress).mock
+      .invocationCallOrder[0]!;
+    expect(checked).toBeGreaterThan(finished);
+  });
+
   it('initializes on the lock connection and unlocks before returning it', async () => {
     await initializeDatabase();
 

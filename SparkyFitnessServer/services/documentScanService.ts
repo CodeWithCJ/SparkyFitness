@@ -34,7 +34,14 @@ export type DocumentScanErrorCategory =
   | 'busy';
 
 export type DocumentJsonResult =
-  | { success: true; json: unknown }
+  /** `textOnly`: page images were due but could not be made or were refused. */
+  | {
+      success: true;
+      json: unknown;
+      textOnly?: true;
+      /** A PDF's first scanned page, when it was sent as an image. */
+      pageImage?: PdfPageImage;
+    }
   | {
       success: false;
       category: DocumentScanErrorCategory;
@@ -63,6 +70,12 @@ export interface DocumentScanOptions {
    * read from its text layer only.
    */
   sendScannedPages?: boolean;
+  /**
+   * The text of a scanned page cannot be trusted at all (its tables come out as
+   * garbled recognised text), so it is never sent in place of, or beside, the
+   * image. A digital PDF is still read from its text.
+   */
+  scannedPagesNeedImages?: boolean;
 }
 
 const PDF_MIME = 'application/pdf';
@@ -333,6 +346,7 @@ export async function extractDocumentJson({
   logLabel,
   minPdfTextChars = DEFAULT_MIN_PDF_TEXT_CHARS,
   sendScannedPages = false,
+  scannedPagesNeedImages = false,
 }: DocumentScanOptions): Promise<DocumentJsonResult> {
   const isPdf = mimeType.trim().toLowerCase() === PDF_MIME;
 
@@ -375,6 +389,8 @@ export async function extractDocumentJson({
     : [{ base64: base64Document, mimeType: imageMimeType }];
   // What to send instead when the provider takes no images.
   let textOnlyPrompt: string | null = null;
+  let isTextOnly = false;
+  let pageImage: PdfPageImage | undefined;
   if (isPdf) {
     if (base64Document.length > MAX_PDF_BASE64_CHARS) {
       return {
@@ -415,6 +431,13 @@ export async function extractDocumentJson({
     const pages = sendScannedPages
       ? await renderScannedPages(base64Document)
       : null;
+    if (
+      scannedPagesNeedImages &&
+      pages?.kind !== 'images' &&
+      !hasNoImages(base64Document)
+    ) {
+      textOnlyPrompt = null;
+    }
     // The text is no way out here: whatever else a scanned page has on it, such
     // as a footer, does not say what its image shows.
     if (pages?.kind === 'too_many_pages') {
@@ -446,9 +469,16 @@ export async function extractDocumentJson({
         base64,
         mimeType: type,
       }));
-      prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, text)}`;
+      pageImage = pages.images[0];
+      if (scannedPagesNeedImages) textOnlyPrompt = null;
+      // In a mixed PDF the other pages are only in the text, so it still goes.
+      const isAllScanned = pages.images.length >= pages.totalPages;
+      prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, scannedPagesNeedImages && isAllScanned ? '' : text)}`;
     } else if (textOnlyPrompt) {
       prompt = textOnlyPrompt;
+      // Busy: the no-image check is a quick look at the file, so whether
+      // the pages would have been sent is not known.
+      isTextOnly = pages?.kind === 'failed' || pages?.kind === 'busy';
     } else {
       return {
         success: false,
@@ -471,6 +501,7 @@ export async function extractDocumentJson({
       `${logLabel}: ${call.serviceType} did not take the page images for user ${userId} (${call.result.category}); using the PDF text only`
     );
     call = await askProvider(userId, actorIsAdmin, textOnlyPrompt, []);
+    isTextOnly = true;
   }
   if (!call.configured) {
     return {
@@ -495,5 +526,10 @@ export async function extractDocumentJson({
     return { success: false, category: result.category, error: result.detail };
   }
 
-  return { success: true, json: result.json };
+  return {
+    success: true,
+    json: result.json,
+    ...(isTextOnly && { textOnly: true }),
+    ...(pageImage && { pageImage }),
+  };
 }

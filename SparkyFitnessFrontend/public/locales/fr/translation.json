@@ -17,7 +17,8 @@
     "labs": "Labo",
     "challenges": "Défis",
     "immunizations": "Vaccins",
-    "journal": "Carnet"
+    "journal": "Carnet",
+    "social": "Social"
   },
   "settings": {
     "profileInformation": {
@@ -252,7 +253,13 @@
       "deleteRule": "Supprimer la règle d'accès",
       "canManageSymptoms": "Peut gérer les symptômes",
       "canManageSymptomsHelp": "Permet au membre délégué d'enregistrer et de modifier en votre nom les symptômes, épisodes, déclencheurs, traitements et photos. Les symptômes liés au cycle menstruel et à la grossesse ne sont jamais partagés. Les entrées du journal sont bloquées.",
-      "managesSymptoms": "Gère les symptômes"
+      "managesSymptoms": "Gère les symptômes",
+      "statusAccepted": "En attente de votre part",
+      "acceptHint": "L'accès ne commence qu'une fois la demande acceptée. La personne la voit à sa connexion.",
+      "coachPreset": "Modèle coach : rapports uniquement, 3 mois",
+      "confirm": "Confirmer {{email}}",
+      "canViewSocial": "Peut voir mes publications Social marquées Famille",
+      "seesSocial": "Voit les publications Famille"
     },
     "customCategories": {
       "title": "Catégories Personnalisées",
@@ -313,7 +320,8 @@
         "oura": "Portail développeur Oura",
         "googlehealth": "Console Google Cloud",
         "polar": "Administration Polar AccessLink",
-        "huawei": "Console HUAWEI Developers"
+        "huawei": "Console HUAWEI Developers",
+        "dexcom": "Portail développeur Dexcom"
       },
       "coros": {
         "regionLabel": "Région COROS",
@@ -863,7 +871,8 @@
       "adaptivePlausibilityBandHint": "💡 En mode adaptatif, ce réglage fixe la base de la formule et la plage de plausibilité de ±{{band}} {{unit}} de chaque estimation complète. L'estimation affichée évolue progressivement et revient vers la base de la formule à mesure que les données vieillissent : un niveau d'activité sous-estimé peut donc la tirer vers le bas.",
       "dynamicGoalAdaptiveMethod": "<span>Objectif dynamique :</span> avec la méthode de calcul Adaptative, votre objectif est appris à partir de vos saisies alimentaires et de la tendance de votre poids ; il inclut donc déjà votre activité habituelle, et le reste à consommer correspond à l'objectif moins ce que vous avez consommé. Activez <span>Compter les calories d'activité séparément</span> ci-dessous pour ajouter les pas et les séances de chaque jour à une base qui les exclut.",
       "adaptiveFallbackActivityLevel": "Tant que l'Adaptatif n'a pas {{days}} jours de saisies alimentaires, votre base est le BMR × ce niveau, avant application du mode d'objectif, et vos séances ne s'y ajoutent pas. Choisissez un niveau qui inclut vos séances.",
-      "adaptiveFallbackActivitySeparated": "Tant que l'Adaptatif n'a pas {{days}} jours de saisies alimentaires, votre base est le BMR × ce niveau, avant application du mode d'objectif. Décrivez votre activité en dehors des pas et des séances comptés séparément."
+      "adaptiveFallbackActivitySeparated": "Tant que l'Adaptatif n'a pas {{days}} jours de saisies alimentaires, votre base est le BMR × ce niveau, avant application du mode d'objectif. Décrivez votre activité en dehors des pas et des séances comptés séparément.",
+      "safetyFloorChild": "Les comptes enfants gardent toujours le plancher de sécurité standard."
     },
     "mfa": {
       "confirmPassword": "Confirmer le mot de passe pour continuer",
@@ -883,7 +892,8 @@
       "verificationCode": "Code de vérification",
       "verify": "Vérifier et activer",
       "passwordSsoHint": "Laissez vide si vous vous connectez par SSO.",
-      "emailUnavailable": "Les codes par e-mail ne sont pas disponibles : ce serveur ne peut pas envoyer d'e-mails. Son administrateur doit configurer l'hôte, l'utilisateur et le mot de passe de messagerie."
+      "emailUnavailable": "Les codes par e-mail ne sont pas disponibles : ce serveur ne peut pas envoyer d'e-mails. Son administrateur doit configurer l'hôte, l'utilisateur et le mot de passe de messagerie.",
+      "recoveryCodesMoved": "Créez des codes de récupération dans Sécurité du compte, pour pouvoir toujours vous connecter si vous perdez votre application d'authentification."
     },
     "nutrientAlgorithms": {
       "title": "Algorithmes de calcul des nutriments",
@@ -1352,7 +1362,10 @@
       "theCanadianNutrientFileCNF3": "Le Fichier canadien sur les éléments nutritifs (FCEN) contient des informations publiées par Santé Canada sous la <site>Licence du gouvernement ouvert – Canada</site>. Il est gratuit, public et ne demande aucun identifiant. Les langues prises en charge sont <strong>l'anglais (en)</strong> et <strong2>le français (fr)</strong2>.",
       "forMoreDetailsSeeThe3": "Pour en savoir plus, consultez le portail officiel du <site>Fichier canadien sur les éléments nutritifs (Santé Canada)</site>.",
       "theFreeExerciseDBProvider3": "Le fournisseur Free Exercise DB est public, gratuit et ne demande aucun identifiant. Il récupère les exercices directement depuis le dépôt communautaire <site>yuhonas/free-exercise-db sur GitHub</site>.",
-      "theWgerProviderIsPublic3": "Le fournisseur wger est public, gratuit et ne demande aucun identifiant. Il récupère les séances et les exercices directement depuis le <site>site officiel du projet wger</site>."
+      "theWgerProviderIsPublic3": "Le fournisseur wger est public, gratuit et ne demande aucun identifiant. Il récupère les séances et les exercices directement depuis le <site>site officiel du projet wger</site>.",
+      "enterDexcomClientID": "Saisissez l'ID client Dexcom",
+      "enterDexcomClientSecret": "Saisissez le secret client Dexcom",
+      "dexcomIntegrationUsesOAuth2You2": "L'intégration Dexcom utilise OAuth2. Vous serez redirigé vers Dexcom pour autoriser l'accès après avoir ajouté le fournisseur.<br/>Dans votre <link>portail développeur Dexcom</link>, vous devez définir l'URI de redirection sur :"
     },
     "externalProviderList": {
       "dragToReorderProvider": "Faire glisser pour réordonner le fournisseur",
@@ -1684,6 +1697,19 @@
       "seasonal": {
         "title": "Effets saisonniers",
         "description": "De la neige autour de Noël, des feux d'artifice autour du Nouvel An, et votre bilan de l'année dans le Journal pendant cette période."
+      },
+      "recipeBook": {
+        "label": "Livre de recettes",
+        "discardChanges": "Abandonner les modifications de la recette",
+        "paused": "Le livre de recettes est désactivé. Réactivez-le pour reprendre votre brouillon.",
+        "description": "Afficher le détail des recettes, les filtres, les instructions de cuisson et l'import depuis un lien, un texte ou une photo. Les repas enregistrés restent disponibles quand cette fonctionnalité est désactivée."
+      },
+      "repCounting": {
+        "title": "Comptage des répétitions",
+        "description": "Apprenez votre propre mouvement à partir d'une vidéo, pour que l'appli compte vos répétitions. Bêta."
+      },
+      "social": {
+        "description": "Un fil où vous partagez publications, repas et séances avec vos abonnés, votre famille ou tout le monde sur ce serveur. Le désactiver le masque ; vos publications restent."
       }
     },
     "chatMcp": {
@@ -1871,6 +1897,111 @@
       },
       "loadError": "Impossible de charger ce réglage du chat.",
       "saveError": "Impossible d'enregistrer ce réglage du chat."
+    },
+    "measurementSources": {
+      "title": "Sources des mesures",
+      "description": "Avec le classement activé, quand deux sources enregistrent la même mesure corporelle ou les mêmes calories actives du jour, la mieux classée est conservée, et vos propres saisies passent toujours en premier. Les pas gardent dans tous les cas le total le plus élevé.",
+      "rank": "Classer les sources",
+      "unranked": "pas encore classée",
+      "off": "Désactivé : la dernière source synchronisée est conservée.",
+      "moveUp": "Monter {{source}}",
+      "moveDown": "Descendre {{source}}",
+      "saved": "Ordre des sources enregistré.",
+      "failedToLoad": "Échec du chargement des sources des mesures.",
+      "failedToSave": "Échec de l'enregistrement de l'ordre des sources."
+    },
+    "dexcomRegion": {
+      "label": "Région",
+      "us": "États-Unis",
+      "eu": "Europe",
+      "jp": "Japon",
+      "sandbox": "Bac à sable (données de test)",
+      "help": "Choisissez la région de votre compte Dexcom. Les données Dexcom arrivent avec une heure de retard aux États-Unis et trois heures de retard ailleurs."
+    },
+    "search": {
+      "placeholder": "Rechercher dans les paramètres",
+      "clear": "Effacer la recherche",
+      "noResults": "Aucun paramètre trouvé",
+      "avatar": "Photo de profil",
+      "calorieThreshold": "Seuil calorique",
+      "zoneDisplay": "Affichage des zones",
+      "customAllergen": "Allergène personnalisé",
+      "energyUnit": "Unité d'énergie",
+      "customPercentage": "Pourcentage d'objectif personnalisé",
+      "weeklyWeightGoal": "Objectif de poids hebdomadaire",
+      "calorieCycling": "Cycle calorique",
+      "activitySeparate": "Compter les calories d'activité séparément",
+      "exerciseSplit": "Répartition des calories d'exercice entre les macros",
+      "breastfeeding": "Calories d'allaitement",
+      "barcodeFallback": "Repli Open Food Facts pour les codes-barres",
+      "offLanguage": "Langue des produits Open Food Facts",
+      "chatWriteMode": "Droits d'écriture du chat",
+      "voiceInput": "Saisie vocale",
+      "voiceRecognition": "Reconnaissance vocale",
+      "voiceModel": "Modèle vocal",
+      "autoClearHistory": "Effacement automatique de l'historique du chat",
+      "aiConversions": "Conversions d'unités assistées par l'IA",
+      "tokenStats": "Afficher l'utilisation des jetons",
+      "keywords": {
+        "dateOfBirth": "âge, anniversaire, naissance",
+        "language": "traduction, langue, français",
+        "weightUnit": "kg, lb, livres, métrique, poids",
+        "measurementUnit": "cm, pouces, po, métrique, mensurations",
+        "distanceUnit": "km, miles",
+        "glucoseUnit": "mg/dL, mmol/L, glycémie, sucre",
+        "temperatureUnit": "celsius, fahrenheit, température",
+        "energyUnit": "kcal, kJ, calories, kilojoules",
+        "alcohol": "alcool",
+        "bedtime": "sommeil, coucher",
+        "features": "désactiver, masquer, activer, jeûne, médicaments, cycle, pleine conscience, santé bucco-dentaire",
+        "tabs": "navigation, menu, onglets",
+        "familyAccess": "partage, délégation, autorisations, famille",
+        "accountHistory": "activité, journal d'audit, connexions",
+        "recovery": "contacts de confiance, mot de passe oublié, récupération",
+        "dataExport": "télécharger, sauvegarde, export, CSV",
+        "email": "changer d'adresse e-mail, courriel",
+        "mfa": "2FA, double authentification, connexion en deux étapes, application d'authentification, codes de récupération",
+        "customMeals": "catégories de repas, types de repas",
+        "calorieAdjustment": "calories d'exercice, récupération",
+        "goalMode": "sèche, prise de masse, maintien, perte de poids",
+        "water": "hydratation, boisson, eau",
+        "customCategories": "mesures, habitudes, routines",
+        "providers": "intégrations, synchronisation, Garmin, Fitbit, Withings, Oura, Open Food Facts, USDA",
+        "aiService": "OpenAI, Gemini, Claude, modèle, IA",
+        "apiKeys": "jeton, clé API",
+        "developer": "documentation de l'API, Swagger",
+        "negativeAdjustment": "négatif, déficit",
+        "externalBmr": "balance connectée, BMR de l'appareil, métabolisme de base",
+        "weighInMacros": "protéines par kg, poids",
+        "calorieThreshold": "rompre le jeûne, café, collation",
+        "preEndAlert": "rappel, notification",
+        "mealDuration": "durée du repas, temps de repas",
+        "fertileWindow": "ovulation, fenêtre fertile",
+        "variation": "remplacer un exercice, variante",
+        "chatModel": "service d'IA actif",
+        "visionModel": "photo, scan d'étiquette",
+        "zoneDisplay": "bpm, pourcentage",
+        "dataImport": "CSV, FIT, Flo, journal, exercice, import",
+        "allergens": "allergie, Open Food Facts",
+        "calculationMethod": "TDEE adaptatif, formule",
+        "customPercentage": "déficit, surplus",
+        "weeklyWeight": "perdre, prendre, par semaine",
+        "calorieCycling": "jour d'entraînement, jour de repos",
+        "exerciseSplit": "protéines, glucides, lipides",
+        "breastfeeding": "allaitement, lactation",
+        "conditions": "SOPK, endométriose",
+        "coachTone": "personnalité, style, ton",
+        "checkInTimes": "planification, heure, notification",
+        "pauseCoaches": "malade, voyage, mettre en sourdine",
+        "coachList": "récupération, nutrition, sommeil, entraînement, habitudes",
+        "offContributions": "contribuer, contribution",
+        "chatWrite": "confirmer les modifications, autorisations",
+        "voiceInput": "micro, microphone, parole",
+        "voiceRecognition": "transcription",
+        "clearHistory": "supprimer les messages",
+        "tokenStats": "coût, jetons",
+        "sourceRanking": "priorité des mesures, doublon, source préférée"
+      }
     }
   },
   "aboutDialog": {
@@ -2977,7 +3108,13 @@
       "bulkDeleteConfirm": "Supprimer {{count}} utilisateurs et toutes leurs données ? Cette action est irréversible. Votre propre compte n'est pas concerné.",
       "disable": "Désactiver",
       "enable": "Activer",
-      "unknownUser": "Utilisateur"
+      "unknownUser": "Utilisateur",
+      "inviteLabel": "Inviter quelqu'un par e-mail",
+      "invite": "Inviter",
+      "inviteLink": "L'e-mail n'est pas configuré : envoyez ce lien vous-même. Il fonctionne une seule fois, pendant 7 jours.",
+      "inviteExpires": "expire le {{date}}",
+      "revokeInvite": "Révoquer",
+      "childAccount": "Compte enfant"
     },
     "globalProviderSettings": {
       "globalDataProviders": "Fournisseurs de données globaux",
@@ -3002,7 +3139,8 @@
     "challenges": {
       "title": "Défis",
       "label": "Autoriser les défis et les classements de groupe sur ce serveur",
-      "help": "Les utilisateurs peuvent lancer des défis, inviter d'autres personnes avec un code et voir les scores des autres, jamais leur journal. Désactivés, les défis sont masqués et le calcul des points s'arrête ; rien n'est supprimé."
+      "help": "Les utilisateurs peuvent lancer des défis, inviter d'autres personnes avec un code et voir les scores des autres, jamais leur journal. Désactivés, les défis sont masqués et le calcul des points s'arrête ; rien n'est supprimé.",
+      "description": "Activer ou désactiver les défis et les classements de groupe."
     },
     "customFoodSource": {
       "title": "Source d'aliments personnalisée",
@@ -3057,6 +3195,28 @@
       "saveError": "Impossible d'enregistrer la source d'aliments personnalisée.",
       "deleteSuccess": "Source d'aliments personnalisée retirée.",
       "deleteError": "Impossible de retirer la source d'aliments personnalisée."
+    },
+    "childAccounts": {
+      "title": "Comptes enfants",
+      "label": "Autoriser de nouveaux comptes enfants",
+      "help": "Désactivé par défaut. Le désactiver bloque les nouveaux comptes enfants et les nouveaux parents. Les comptes enfants existants et leurs parents continuent de fonctionner. Accepter des comptes d'enfants peut entraîner des obligations légales, comme la COPPA ou le RGPD, pour la personne qui gère le serveur."
+    },
+    "social": {
+      "enable": "Autoriser Social sur ce serveur",
+      "contact": "Contact pour les signalements",
+      "words": "Mots bloqués, un par ligne",
+      "reports": "Signalements en cours",
+      "reportedPhoto": "Photo signalée",
+      "noReports": "Aucun signalement en cours.",
+      "hide": "Masquer le contenu",
+      "resolve": "Marquer comme traité",
+      "dismiss": "Rejeter",
+      "title": "Social",
+      "contactHelp": "Une adresse e-mail ou un nom. Les personnes le voient avec les règles de la communauté quand elles rejoignent Social, pour savoir à qui s'adresser en cas de problème.",
+      "description": "Activez ou désactivez Social, bloquez des mots et répondez aux signalements.",
+      "openReports_one": "{{count}} signalement en cours",
+      "openReports_other": "{{count}} signalements en cours",
+      "openReports_many": "{{count}} signalements en cours"
     }
   },
   "goals": {
@@ -5619,7 +5779,8 @@
     "boneMass2": "Masse osseuse ({{weightUnit}})",
     "bmr2": "BMR ({{energyUnitString}})",
     "value": "Valeur ({{value}})",
-    "rawSeriesValue": "Valeur"
+    "rawSeriesValue": "Valeur",
+    "actualRestS": "Repos réel (s)"
   },
   "moodReports": {
     "title": "Rapports d'humeur",
@@ -7523,7 +7684,9 @@
       "mindfulness": "Respiration et méditation",
       "offInMobileApp": "Actuellement désactivé dans l'application mobile",
       "offOnWebsite": "Actuellement désactivé sur le site web",
-      "skip": "Passer cette étape"
+      "skip": "Passer cette étape",
+      "recipeBook": "Recettes et étapes de cuisson",
+      "social": "Partager repas et séances avec les personnes de ce serveur"
     }
   },
   "cycle": {
@@ -8595,7 +8758,7 @@
   },
   "familyAccess": {
     "createError": "Échec de l'octroi de l'accès familial",
-    "createSuccess": "Accès familial accordé avec succès",
+    "createSuccess": "Demande envoyée. L'accès commence quand la personne accepte.",
     "deleteError": "Échec de la suppression de l'accès familial",
     "deleteSuccess": "Accès familial supprimé avec succès",
     "toggleError": "Échec de la mise à jour du statut d'accès",
@@ -8936,6 +9099,13 @@
       "cancelled": "L'autorisation Huawei a été annulée.",
       "missingAuthorizationCodeInCallback": "Huawei n'a pas autorisé l'application. Vérifiez que votre application dans HUAWEI Developers est approuvée pour chaque autorisation indiquée dans le guide.",
       "huaweiOAuthError": "Erreur OAuth Huawei Health"
+    },
+    "dexcomLinkError": "Échec de l'association du compte Dexcom.",
+    "dexcomLinkSuccess": "Compte Dexcom associé avec succès !",
+    "dexcomCallback": {
+      "cancelled": "L'autorisation Dexcom a été annulée.",
+      "dexcomOAuthError": "Erreur OAuth Dexcom",
+      "missingAuthorizationCodeInCallback": "Code d'autorisation manquant dans le rappel."
     }
   },
   "fasting": {
@@ -9233,7 +9403,7 @@
       "description": "Votre serveur exige la connexion en deux étapes pour tous les comptes. Configurez ci-dessous une application d'authentification ou les codes par e-mail pour continuer.",
       "signOut": "Se déconnecter",
       "continue": "Continuer",
-      "done": "La connexion en deux étapes est activée. Conservez vos codes de récupération ci-dessous, puis continuez."
+      "doneCreateCodes": "La connexion en deux étapes est activée. Appuyez sur Continuer, puis créez des codes de récupération dans Paramètres, sous Sécurité du compte."
     }
   },
   "mfaChallenge": {
@@ -10313,7 +10483,8 @@
       "rest_other": "Repos. {{count}} secondes.",
       "intervalRest": "Repos.",
       "nextUp": "Ensuite : {{name}}.",
-      "workoutComplete": "Séance terminée."
+      "workoutComplete": "Séance terminée.",
+      "watchCounts": "Votre montre suggérera vos répétitions."
     },
     "card": {
       "badge": "GUIDÉE",
@@ -14440,7 +14611,9 @@
     "toDate": "Copier le repas vers une date",
     "refreshDiary": "Actualisez votre journal avant de copier à nouveau.",
     "result": "Repas copiés : {{copied}} · Repas vides ignorés : {{skipped}}",
-    "uncertain": "Copie non confirmée. Vérifiez votre journal ou relancez la copie d'origine."
+    "uncertain": "Copie non confirmée. Vérifiez votre journal ou relancez la copie d'origine.",
+    "updateTitle": "Mise à jour du serveur requise",
+    "updateServer": "Mettez à jour votre serveur en v1.14.1 ou plus récent pour copier des repas."
   },
   "mealTypes": {
     "defaultLabel": "{{name}} (par défaut)",
@@ -14528,5 +14701,438 @@
     "empty": "Rien à acheter. Ajoutez des articles ici, ou ajoutez une recette depuis sa fiche.",
     "clearAllConfirm": "Vider toute la liste, articles cochés ou non ?",
     "retry": "Réessayer"
+  },
+  "foodUnit": {
+    "loggedAs": "Ceci sera enregistré comme {{amount}} {{unit}}. Seul le propriétaire de l'aliment peut lui ajouter une unité."
+  },
+  "account": {
+    "recovery": {
+      "requestSent": "Demande envoyée.",
+      "started": "Réinitialisation lancée. La personne a été prévenue.",
+      "codesTitle": "Codes de récupération",
+      "codesHelp": "Chaque code ne fonctionne qu'une fois, à l'étape de connexion en deux étapes ou pour réinitialiser un mot de passe oublié. Réinitialiser un mot de passe avec un code annule tous les autres. De nouveaux codes remplacent les anciens.",
+      "remaining": "Codes inutilisés : {{count}}",
+      "shownOnce": "Copiez-les maintenant. Ils ne seront plus affichés.",
+      "copy": "Copier",
+      "newCodes": "Créer de nouveaux codes",
+      "contactTitle": "Contacts de confiance",
+      "contactHelp": "Jusqu'à trois personnes. N'importe laquelle peut lancer pour vous une réinitialisation du mot de passe ; après son délai d'attente, elle reçoit un lien, sauf si vous annulez. Ces personnes pourraient prendre le contrôle de votre compte : choisissez des personnes en qui vous avez une confiance totale ; un coach est un mauvais choix. Elles ne voient jamais vos données par ce biais.",
+      "pending": "En attente",
+      "remove": "Retirer",
+      "email": "Son e-mail",
+      "waitLabel": "Délai d'attente",
+      "days": "{{count}} jours",
+      "ask": "Lui demander",
+      "trustedBy": "Personnes qui vous font confiance",
+      "startConfirm": "Lancer une réinitialisation du mot de passe pour {{name}} ? Ne le faites que si cette personne vous l'a demandé.",
+      "start": "Lancer une réinitialisation",
+      "availableAt": "Lien disponible le {{date}}",
+      "getLink": "Obtenir le lien",
+      "linkHelp": "Envoyez-lui ce lien. Il fonctionne une seule fois, pendant 24 heures.",
+      "cancelled": "La réinitialisation a été annulée.",
+      "code": "Code de récupération",
+      "useCode": "Réinitialiser avec ce code",
+      "useEmail": "M'envoyer plutôt un lien par e-mail",
+      "haveCode": "J'ai un code de récupération",
+      "waitSaved": "Délai d'attente enregistré.",
+      "waitFor": "Délai d'attente pour {{email}}"
+    },
+    "confirm": {
+      "title": "Confirmez votre identité",
+      "description": "Saisissez votre mot de passe. Si vous vous connectez par authentification unique (SSO), laissez-le vide ; vous devez vous être connecté dans les 15 dernières minutes.",
+      "password": "Mot de passe",
+      "continue": "Continuer"
+    },
+    "banner": {
+      "reset": "{{name}} a lancé une réinitialisation du mot de passe de votre compte. Cette personne recevra le lien le {{date}}, sauf si vous annulez.",
+      "cancelReset": "Annuler la réinitialisation",
+      "requests": "Demandes en attente de votre réponse : {{count}}",
+      "review": "Examiner"
+    },
+    "requests": {
+      "share": "{{name}} ({{email}}) souhaite partager des données avec vous.",
+      "parent": "On vous demande d'être parent de {{name}} ({{email}}). Vous pourriez voir et gérer ses données jusqu'à ses 18 ans.",
+      "recoveryContact": "{{name}} ({{email}}) vous demande d'être son contact de confiance, pour l'aider à retrouver l'accès à son compte s'il est bloqué.",
+      "title": "En attente de votre réponse",
+      "accept": "Accepter",
+      "decline": "Refuser",
+      "needsConfirmation": "Acceptée. Elle prendra effet dès que la personne aura confirmé votre identité.",
+      "permissions": "Vous obtiendriez : {{list}}",
+      "until": "Prend fin le {{date}}",
+      "noEnd": "Sans date de fin"
+    },
+    "child": {
+      "verifyNotice": "Un e-mail de vérification a été envoyé. Vous aurez accès une fois l'adresse confirmée.",
+      "addTitle": "Ajouter un compte enfant",
+      "addHelp": "Pour une personne de moins de 18 ans. Vous voyez et gérez ses données jusqu'à ses 18 ans ; elle peut utiliser vos bibliothèques d'aliments et d'exercices. Les objectifs caloriques sont conçus pour les adultes : demandez à un médecin quels objectifs conviennent à un enfant.",
+      "name": "Nom",
+      "email": "E-mail",
+      "password": "Mot de passe",
+      "dob": "Date de naissance",
+      "fasting": "Activer le jeûne",
+      "coaches": "Activer les coachs IA",
+      "create": "Créer le compte",
+      "parentAsked": "Demande envoyée.",
+      "addingOff": "L'ajout de parents est désactivé sur ce serveur.",
+      "dobSaved": "Date de naissance enregistrée.",
+      "passwordSaved": "Mot de passe modifié.",
+      "shareAsked": "Demande envoyée.",
+      "until": "l'accès parental prend fin le {{date}}",
+      "leaveLast": "Vous êtes le dernier parent. Si vous partez, ce compte devient un compte ordinaire et aucun parent ne pourra plus le voir. Continuer ?",
+      "leaveConfirm": "Ne plus être parent de ce compte ?",
+      "leave": "Quitter",
+      "parents": "Parents",
+      "pending": "En attente",
+      "secondParent": "E-mail du second parent",
+      "addParent": "Ajouter",
+      "shares": "Également partagé avec",
+      "removeShare": "Retirer",
+      "shareEmail": "E-mail avec qui partager les rapports",
+      "addShare": "Partager",
+      "newPassword": "Son nouveau mot de passe",
+      "setPassword": "Définir le mot de passe",
+      "title": "Comptes enfants",
+      "youAreChild": "Ceci est un compte enfant. Vos parents peuvent le voir et le gérer jusqu'à vos 18 ans, et eux seuls peuvent ajouter des partages.",
+      "parentName": "Parent : {{name}}",
+      "add": "Ajouter un enfant",
+      "requestParent": "C'est votre propre compte et vous avez moins de 18 ans ? Demandez à un parent de le gérer",
+      "ask": "Demander",
+      "toConfirm": "En attente de votre confirmation",
+      "confirm": "Confirmer"
+    },
+    "history": {
+      "opened": "Ouverture de votre compte",
+      "adminSignedIn": "Connexion d'un admin en votre nom",
+      "status": "Activation ou désactivation de votre compte",
+      "role": "Changement de votre rôle",
+      "name": "Changement de votre nom",
+      "passwordEmail": "Envoi d'un e-mail de réinitialisation du mot de passe",
+      "mfa": "Réinitialisation de votre connexion en deux étapes",
+      "shareRequested": "Demande de partage de données",
+      "shareUpdated": "Modification d'une règle de partage",
+      "shareRemoved": "Suppression d'une règle de partage",
+      "shareAccepted": "Acceptation d'une demande de partage",
+      "shareDeclined": "Refus d'une demande de partage",
+      "shareConfirmed": "Confirmation d'une personne",
+      "childCreated": "Création de ce compte",
+      "parentInvited": "Invitation d'un parent",
+      "parentAccepted": "Acceptation du rôle de parent",
+      "parentDeclined": "Refus du rôle de parent",
+      "parentLeft": "Abandon du rôle de parent",
+      "dob": "Changement de votre date de naissance",
+      "password": "Définition d'un nouveau mot de passe",
+      "codes": "Création de codes de récupération",
+      "codeUsed": "Utilisation d'un code de récupération",
+      "contactChosen": "Choix d'un contact",
+      "contactRemoved": "Retrait du contact",
+      "contactAccepted": "Acceptation du rôle de contact de confiance",
+      "contactDeclined": "Refus du rôle de contact de confiance",
+      "resetStarted": "Lancement d'une réinitialisation",
+      "resetCancelled": "Annulation d'une réinitialisation",
+      "resetLink": "Récupération du lien de réinitialisation",
+      "empty": "Rien à afficher pour l'instant.",
+      "other": "Modification de votre compte",
+      "by": "par {{name}}",
+      "description": "Qui a fait quoi sur votre compte",
+      "title": "Historique du compte",
+      "sampleDataAdded": "Remplacement de vos données par des données d'exemple",
+      "sampleDataRemoved": "Suppression de vos données",
+      "parentConfirmed": "Confirmation d'un parent",
+      "contactConfirmed": "Confirmation d'un contact de confiance",
+      "contactWaitChanged": "Modification d'un délai d'attente"
+    },
+    "invite": {
+      "title": "Configurez votre compte",
+      "invalid": "Ce lien d'invitation n'est plus valide. Demandez-en un nouveau.",
+      "verify": "Compte créé. Consultez vos e-mails pour vérifier votre adresse, puis connectez-vous.",
+      "done": "Compte créé. Vous pouvez vous connecter."
+    }
+  },
+  "social": {
+    "card": {
+      "protein": "Protéines",
+      "carbs": "Glucides",
+      "fat": "Lipides",
+      "distance": "Distance",
+      "time": "Durée",
+      "pace": "Allure",
+      "volume": "Volume",
+      "heartRate": "FC moy {{bpm}} bpm",
+      "exercise": "Exercice",
+      "bodyWeight": "Poids corporel",
+      "route": "Parcours",
+      "hoursMinutes": "{{hours}} h {{minutes}} min",
+      "minutes": "{{minutes}} min",
+      "exercises": "Exercices",
+      "record": "Record personnel",
+      "records_one": "{{count}} record personnel",
+      "records_other": "{{count}} records personnels",
+      "records_many": "{{count}} records personnels"
+    },
+    "unavailable": "Cette publication n'est pas disponible.",
+    "block": "Bloquer {{name}}",
+    "unblock": "Débloquer",
+    "unmute": "Ne plus masquer",
+    "requested": "Demande envoyée",
+    "muted": "Masqués",
+    "blocked": "Bloqués",
+    "notifications": "Notifications",
+    "errors": {
+      "handleTaken": "Cet identifiant est déjà pris.",
+      "blockedWord": "Ce texte contient un mot que le serveur n'autorise pas.",
+      "rateLimited": "Cela fait beaucoup en peu de temps. Réessayez plus tard.",
+      "photoTimeout": "Le traitement d'une image a pris trop de temps. Réessayez.",
+      "generic": "Une erreur s'est produite. Réessayez.",
+      "tooMany": "Une publication peut contenir jusqu'à 10 images et 4 entrées du journal.",
+      "threadFull": "Cette publication a atteint sa limite de commentaires.",
+      "childAudience": "Ce compte peut partager avec sa famille ou garder ses publications privées.",
+      "childFollow": "Les comptes enfants n'ont pas d'abonnés.",
+      "cannotRepost": "Cette publication ne peut pas être repartagée.",
+      "invalidPhoto": "Utilisez au plus 10 images JPEG, PNG, GIF ou WebP de 10 Mo maximum chacune.",
+      "emptyPost": "La publication est vide.",
+      "notFound": "Ce contenu n'est plus disponible.",
+      "postChanged": "Cette publication a été modifiée depuis que vous l'avez ouverte. Fermez cette fenêtre et modifiez-la à nouveau."
+    },
+    "composer": {
+      "repostTitle": "Repartager",
+      "title": "Nouvelle publication",
+      "editTitle": "Modifier la publication",
+      "post": "Publier",
+      "removePlace": "Retirer le lieu",
+      "removePhoto": "Retirer la photo",
+      "photo": "Photo",
+      "checkIn": "Indiquer un lieu",
+      "pictureMissing": "Publié sans la photo du journal, qui n'a pas pu être copiée.",
+      "pictureCount": "Une publication peut contenir jusqu'à {{max}} images.",
+      "description": "Rédigez une publication et choisissez qui la voit.",
+      "audience": "Qui peut la voir",
+      "text": "Texte de la publication",
+      "placeholder": "Comment ça s'est passé ? Tapez @ pour mentionner quelqu'un.",
+      "place": "Lieu",
+      "placeHint": "Où étiez-vous ?",
+      "altText": "Description de la photo",
+      "removeCard": "Retirer",
+      "emoji": "Émoji",
+      "diary": "Depuis le journal",
+      "code": "Code",
+      "link": "Lien",
+      "linkAddress": "Adresse web",
+      "addLink": "Ajouter un lien",
+      "pictureType": "Les images doivent être au format JPEG, PNG, GIF ou WebP.",
+      "pictureSize": "Chaque image peut peser jusqu'à 10 Mo.",
+      "pictureHint": "Vous pouvez aussi coller des images ou les déposer ici."
+    },
+    "report": {
+      "title": "Signaler",
+      "spam": "Spam",
+      "harassment": "Harcèlement ou intimidation",
+      "hate": "Haine",
+      "violence": "Violence ou menaces",
+      "sexual": "Contenu sexuel",
+      "selfHarm": "Automutilation ou troubles alimentaires",
+      "other": "Autre chose",
+      "sent": "Signalement envoyé à l'administrateur.",
+      "description": "L'administrateur de votre serveur examine les signalements. La personne signalée ne sait pas qui l'a signalée.",
+      "details": "Détails (facultatif)",
+      "send": "Envoyer le signalement"
+    },
+    "deleteTitle": "Supprimer cette publication ?",
+    "deleteDescription": "Ses commentaires, réactions et photos seront supprimés avec elle.",
+    "postMenu": "Options de la publication",
+    "hidden": "Masquée par l'admin",
+    "audience": {
+      "public": "Tout le monde",
+      "followers": "Abonnés",
+      "family": "Famille",
+      "private": "Moi uniquement",
+      "publicHint": "Toute personne de ce serveur",
+      "followersHint": "Les personnes que vous avez acceptées",
+      "familyHint": "Les personnes à qui vous avez donné un accès famille à vos publications",
+      "privateHint": "Personne d'autre"
+    },
+    "like": "J'aime",
+    "comments": "Commentaires",
+    "repost": "Repartager",
+    "save": "Enregistrer la publication",
+    "notification": {
+      "followRequest": "a demandé à vous suivre",
+      "follow": "vous suit désormais",
+      "followAccepted": "a accepté votre demande d'abonnement",
+      "postLike": "a aimé votre publication",
+      "commentLike": "a aimé votre commentaire",
+      "comment": "a commenté votre publication",
+      "reply": "a répondu à votre commentaire",
+      "mention": "vous mentionne",
+      "repost": "a repartagé votre publication"
+    },
+    "prompt": "Partagez une séance, un repas ou une pensée",
+    "accept": "Accepter",
+    "decline": "Refuser",
+    "follow": "Suivre",
+    "unfollow": "Ne plus suivre",
+    "people": "Personnes",
+    "followers": "Abonnés",
+    "following": "Abonnements",
+    "reply": "Répondre",
+    "writeComment": "Écrire un commentaire",
+    "rules": {
+      "title": "Règles de la communauté",
+      "respect": "Soyez bienveillant. Pas de harcèlement ni de haine.",
+      "content": "Pas de contenu sexuel, violent ou illégal, et pas de spam.",
+      "health": "Ne faites pas la promotion de régimes dangereux ni de l'automutilation.",
+      "privacy": "Ne publiez des photos de personnes qu'avec leur accord.",
+      "contact": "Contact pour les signalements : {{contact}}",
+      "accept": "J'accepte ces règles"
+    },
+    "send": "Envoyer",
+    "profile": {
+      "name": "Nom affiché",
+      "handle": "Identifiant",
+      "handleHint": "3 à 30 lettres, chiffres ou tirets bas.",
+      "edit": "Modifier le profil",
+      "bio": "Bio",
+      "openFollow": "Laisser les gens me suivre sans demander d'abord",
+      "hideNutrition": "Masquer les calories et les macros dans les publications des autres",
+      "posts": "Publications",
+      "liked": "Aimées",
+      "commented": "Commentées",
+      "onlyYou": "Cette liste n'est visible que par vous."
+    },
+    "join": {
+      "title": "Rejoindre Social",
+      "button": "Rejoindre Social",
+      "description": "Partagez vos séances et vos repas avec les personnes de ce serveur. Personne ne peut vous trouver tant que vous n'avez pas rejoint Social, et votre journal reste privé."
+    },
+    "empty": {
+      "following": "Rien pour l'instant. Écrivez une publication ou trouvez des personnes à suivre.",
+      "everyone": "Seules les publications partagées avec Tout le monde apparaissent ici. Vous choisissez qui voit une publication à votre nom au moment de l'écrire.",
+      "saved": "Les publications que vous enregistrez apparaissent ici.",
+      "author": "Aucune publication à afficher.",
+      "liked": "Les publications que vous aimez apparaissent ici.",
+      "commented": "Les publications que vous commentez apparaissent ici."
+    },
+    "feedFailed": "Impossible de charger les publications.",
+    "disabled": "Social est désactivé sur ce serveur.",
+    "yourProfile": "Votre profil",
+    "saved": "Enregistrées",
+    "loadFailed": "Impossible de charger ce contenu.",
+    "edited": "modifiée",
+    "cancelEdit": "Annuler la modification",
+    "cancelReply": "Annuler la réponse",
+    "share": {
+      "nutrition": "Calories et macros",
+      "photo": "Photo",
+      "items": "Ce qu'il contenait",
+      "sets": "Exercices et meilleures séries",
+      "route": "Parcours (extrémités coupées)",
+      "calories": "Calories",
+      "heartRate": "Fréquence cardiaque",
+      "notes": "Notes de séance",
+      "macros": "Macros",
+      "exercise": "Temps d'exercice",
+      "bodyWeight": "Poids corporel",
+      "title": "Ce que voient les autres"
+    },
+    "requests": "Demandes d'abonnement",
+    "mute": "Masquer {{name}}",
+    "blockDescription": "Aucun de vous deux ne verra plus l'autre dans Social.",
+    "blockConfirm": "Bloquer",
+    "leave": "Quitter Social",
+    "leaveTitle": "Quitter Social ?",
+    "leaveDescription": "Votre profil, vos publications, photos, commentaires et réactions « J'aime » sont supprimés. Cette action est irréversible.",
+    "picker": {
+      "title": "Ajouter depuis votre journal",
+      "description": "La publication garde une copie. Les modifications ultérieures du journal ne la changent pas.",
+      "date": "Jour",
+      "failed": "Impossible de charger votre journal.",
+      "empty": "Rien de noté ce jour-là.",
+      "day": "Ma journée",
+      "shareDay": "Partager un résumé de la journée"
+    },
+    "loadMore": "Afficher plus",
+    "noNotifications": "Rien de nouveau.",
+    "remove": "Retirer",
+    "search": "Rechercher des personnes par nom ou identifiant",
+    "noPeople": "Personne n'a été trouvé.",
+    "openPhoto": "Ouvrir la photo",
+    "photo": "Photo",
+    "seeLess": "Voir moins",
+    "seeMore": "Voir plus",
+    "shareToSocial": "Partager sur Social",
+    "ownOnly": "Social n'est disponible que sur votre propre compte.",
+    "findPeople": "Trouver des personnes",
+    "postCount_one": "Publication",
+    "postCount_other": "Publications",
+    "postCount_many": "Publications",
+    "followerCount_one": "Abonné",
+    "followerCount_other": "Abonnés",
+    "followerCount_many": "Abonnés",
+    "emoji": {
+      "search": "Rechercher un émoji",
+      "none": "Aucun émoji trouvé.",
+      "smileys": "Smileys",
+      "gestures": "Mains et cœurs",
+      "activity": "Sport",
+      "food": "Nourriture et boissons",
+      "nature": "Nature",
+      "objects": "Objets"
+    },
+    "feedEnd": "Vous avez tout vu ici.",
+    "suggestions": "Personnes sur ce serveur",
+    "nobodyElse": "Personne d'autre n'a encore rejoint Social. Les personnes apparaissent ici une fois qu'elles l'ont rejoint."
+  },
+  "repCounting": {
+    "review": {
+      "tooFew": "Il faut au moins 5 répétitions nettes",
+      "tooSmall": "Cette articulation a à peine bougé",
+      "add": "Ajouter une rép",
+      "remove": "Retirer une rép",
+      "trueCount": "Répétitions effectuées",
+      "mismatch": "Vous en avez fait {{done}}, mais {{marked}} sont marquées. Ajoutez ou retirez des marques.",
+      "save": "Enregistrer comme mon guide",
+      "adjust": "Ajuster",
+      "saveFailed": "Impossible d'enregistrer le guide",
+      "position": "Position dans la vidéo",
+      "joint": "Articulation",
+      "side": "Côté",
+      "angle": "Prise de vue",
+      "counted": "Nous avons compté {{count}} répétitions. Est-ce exact ?"
+    },
+    "guide": {
+      "reset": "Rétablir par défaut",
+      "title": "Guide de mouvement",
+      "titleFor": "Guide de mouvement pour « {{name}} »",
+      "privacyWeb": "Votre vidéo reste dans ce navigateur. Elle n'est ni envoyée ni conservée. N'utilisez que des vidéos que vous avez le droit d'utiliser.",
+      "saved": "Un guide enregistré est utilisé.",
+      "summary": "Appris à partir de {{count}} répétitions. Articulation : {{joint}}. Prise de vue : {{view}}."
+    },
+    "joint": {
+      "knee": "Genou",
+      "hip": "Hanche",
+      "elbow": "Coude",
+      "shoulder": "Épaule"
+    },
+    "side": {
+      "clearer": "Côté le plus visible",
+      "left": "Gauche",
+      "right": "Droit"
+    },
+    "view": {
+      "front": "De face",
+      "diagonal": "De trois quarts",
+      "side": "De profil"
+    },
+    "video": {
+      "reading": "Lecture de la vidéo… {{percent}} %",
+      "tooBig": "Choisissez une vidéo de moins de 500 Mo.",
+      "noPerson": "Aucune personne n'a été trouvée dans cette vidéo.",
+      "tooLong": "Coupez la vidéo à 2 minutes.",
+      "cannotOpen": "Ce navigateur ne peut pas ouvrir cette vidéo. Utilisez l'appli ou un fichier MP4.",
+      "failed": "Cette vidéo n'a pas pu être lue dans ce navigateur.",
+      "choose": "Vidéo d'environ 10 répétitions"
+    },
+    "export": {
+      "title": "Exporter l'enregistrement"
+    }
   }
 }

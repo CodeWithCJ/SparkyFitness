@@ -27,6 +27,7 @@ import {
   useSaveCustomMeasurementMutation,
   useUpdateCheckInMeasurementFieldMutation,
 } from '@/hooks/CheckIn/useCheckIn';
+import { useFieldDrafts } from '@/hooks/CheckIn/useFieldDrafts';
 import {
   useCreateMoodCheckinMutation,
   useDeleteMoodCheckinMutation,
@@ -76,6 +77,22 @@ type StandardForm = {
   boneMassKg: string;
   bodyWaterPercentage: string;
   bmr: string;
+};
+
+const formKeyByField: Partial<
+  Record<NonNullable<CombinedMeasurement['standardField']>, keyof StandardForm>
+> = {
+  weight: 'weight',
+  neck: 'neck',
+  waist: 'waist',
+  hips: 'hips',
+  steps: 'steps',
+  height: 'height',
+  body_fat_percentage: 'bodyFatPercentage',
+  muscle_mass_kg: 'muscleMassKg',
+  bone_mass_kg: 'boneMassKg',
+  body_water_percentage: 'bodyWaterPercentage',
+  bmr: 'bmr',
 };
 
 // Omitted fields belong to the server. Only a deliberately emptied field
@@ -135,32 +152,6 @@ export function buildCheckInMeasurementsPayload(
 }
 
 const NO_FASTS: FastingLog[] = [];
-
-function useDerivedState<T>(derivedValue: T, selectedDate: string) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-
-  const value =
-    stateMap[selectedDate] !== undefined
-      ? stateMap[selectedDate]
-      : derivedValue;
-
-  const setValue = useCallback(
-    (newValue: React.SetStateAction<T>) => {
-      setStateMap((prev) => {
-        const current =
-          prev[selectedDate] !== undefined ? prev[selectedDate] : derivedValue;
-        const resolvedValue =
-          typeof newValue === 'function'
-            ? (newValue as (prevState: T) => T)(current)
-            : newValue;
-        return { ...prev, [selectedDate]: resolvedValue };
-      });
-    },
-    [selectedDate, derivedValue]
-  );
-
-  return [value, setValue] as const;
-}
 
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
@@ -292,6 +283,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     {}
   );
   const draft = drafts[dayKey] ?? {};
+  const pendingDeletes = useRef(new Map<string, { edited: boolean }>());
   const pendingDrafts = useRef(
     new Map<
       string,
@@ -333,7 +325,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const edit = (key: keyof StandardForm, value: string) => {
     // While this field is being saved, even typing the displayed baseline
     // is an edit. The pending write may replace that baseline.
+    const deleting = pendingDeletes.current.get(dayKey + key);
+    if (deleting) deleting.edited = true;
     const pending =
+      deleting !== undefined ||
       pendingDrafts.current.get(dayKey)?.submitted[key] !== undefined;
     setDrafts((prev) => {
       const next = { ...prev[dayKey] };
@@ -380,13 +375,36 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     };
   }, [existingCustom, customCategories]);
 
-  const [customValues, setCustomValues] = useDerivedState<
-    Record<string, string>
-  >(derivedCustomValues, selectedDate);
-  const [customNotes, setCustomNotes] = useDerivedState<Record<string, string>>(
-    derivedCustomNotes,
-    selectedDate
+  const isCustomLoaded =
+    existingCustom !== undefined && customCategories.length > 0;
+  const [customValues, setCustomValues, markValuesSent] = useFieldDrafts(
+    derivedCustomValues,
+    selectedDate,
+    isCustomLoaded
   );
+  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
+    derivedCustomNotes,
+    selectedDate,
+    isCustomLoaded
+  );
+
+  // What a save still running reads for the fields that were not edited, per
+  // day so that opening another one meanwhile changes nothing.
+  const latestCustom = useRef(
+    new Map<
+      string,
+      { values: Record<string, string>; notes: Record<string, string> }
+    >()
+  );
+  useEffect(() => {
+    if (!isCustomLoaded) return;
+    latestCustom.current.set(dayKey, {
+      values: derivedCustomValues,
+      notes: derivedCustomNotes,
+    });
+  });
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
 
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
@@ -516,91 +534,58 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
+    // Keep the database field alongside the translated label. A single
+    // check-in can produce several rows, each with its own delete action.
+    const standardFields = [
+      [
+        'weight',
+        t('exerciseReportsDashboard.weight', 'Weight'),
+        defaultWeightUnit,
+      ],
+      ['neck', t('reportsTables.neck', 'Neck'), defaultMeasurementUnit],
+      ['waist', t('reportsTables.waist', 'Waist'), defaultMeasurementUnit],
+      ['hips', t('reportsTables.hips', 'Hips'), defaultMeasurementUnit],
+      ['steps', t('reportsTables.steps', 'Steps'), 'steps'],
+      ['height', t('reportsTables.height', 'Height'), defaultMeasurementUnit],
+      [
+        'body_fat_percentage',
+        t('reportsTables.bodyFatPercentage', 'Body Fat %'),
+        '%',
+      ],
+      [
+        'muscle_mass_kg',
+        t('reportsTables.muscleMass', 'Muscle Mass'),
+        defaultWeightUnit,
+      ],
+      [
+        'bone_mass_kg',
+        t('reportsTables.boneMass', 'Bone Mass'),
+        defaultWeightUnit,
+      ],
+      [
+        'body_water_percentage',
+        t('reportsTables.bodyWaterPercentage', 'Body Water %'),
+        '%',
+      ],
+      ['bmr', t('reportsTables.bmr', 'BMR'), 'kcal'],
+    ] as const;
     recentStandard.forEach((s: CheckInMeasurementsResponse) => {
-      if (s.weight != null)
+      for (const [field, label, unit] of standardFields) {
+        const value = s[field];
+        if (value == null) continue;
         allMeasurements.push({
-          id: `${s.id}-weight`,
+          id: `${s.id}-${field}`,
           originalId: s.id,
+          standardField: field,
           entry_date: s.entry_date,
-          value: s.weight,
+          value,
           type: 'standard',
-          display_name: 'Weight',
-          display_unit: defaultWeightUnit,
+          display_name: label,
+          display_unit: unit,
           entry_hour: null,
           entry_timestamp: s.updated_at,
         });
-      if (s.neck != null)
-        allMeasurements.push({
-          id: `${s.id}-neck`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.neck,
-          type: 'standard',
-          display_name: 'Neck',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.waist != null)
-        allMeasurements.push({
-          id: `${s.id}-waist`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.waist,
-          type: 'standard',
-          display_name: 'Waist',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.hips != null)
-        allMeasurements.push({
-          id: `${s.id}-hips`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.hips,
-          type: 'standard',
-          display_name: 'Hips',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.steps != null)
-        allMeasurements.push({
-          id: `${s.id}-steps`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.steps,
-          type: 'standard',
-          display_name: 'Steps',
-          display_unit: 'steps',
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.height != null)
-        allMeasurements.push({
-          id: `${s.id}-height`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.height,
-          type: 'standard',
-          display_name: 'Height',
-          display_unit: defaultMeasurementUnit,
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
-      if (s.body_fat_percentage != null)
-        allMeasurements.push({
-          id: `${s.id}-bf`,
-          originalId: s.id,
-          entry_date: s.entry_date,
-          value: s.body_fat_percentage,
-          type: 'standard',
-          display_name: 'Body Fat %',
-          display_unit: '%',
-          entry_hour: null,
-          entry_timestamp: s.updated_at,
-        });
+      }
     });
 
     recentFasting.forEach((fast) => {
@@ -623,13 +608,20 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       });
     });
 
-    return sortRecentMeasurements(allMeasurements, (timestamp) =>
+    const sorted = sortRecentMeasurements(allMeasurements, (timestamp) =>
       formatDateInUserTimezone(timestamp, 'HH:mm:ss')
-    ).slice(0, 20);
+    );
+    // The two tabs have separate histories. Fasts are already limited by
+    // useFastingHistory and must not compete with individual measurement rows.
+    return [
+      ...sorted.filter((m) => m.type !== 'fasting').slice(0, 20),
+      ...sorted.filter((m) => m.type === 'fasting'),
+    ];
   }, [
     recentCustom,
     recentStandard,
     recentFasting,
+    t,
     defaultWeightUnit,
     defaultMeasurementUnit,
     formatDateInUserTimezone,
@@ -650,38 +642,33 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       await deleteFast(fastId);
     } else if (measurement.type === 'standard') {
       const standardId = measurement.originalId || measurement.id;
-      let fieldToNull: string;
-
-      switch (measurement.display_name) {
-        case 'Weight':
-          fieldToNull = 'weight';
-          break;
-        case 'Neck':
-          fieldToNull = 'neck';
-          break;
-        case 'Waist':
-          fieldToNull = 'waist';
-          break;
-        case 'Hips':
-          fieldToNull = 'hips';
-          break;
-        case 'Steps':
-          fieldToNull = 'steps';
-          break;
-        case 'Height':
-          fieldToNull = 'height';
-          break;
-        case 'Body Fat %':
-          fieldToNull = 'body_fat_percentage';
-          break;
-        default:
-          return;
+      const { standardField: field, entry_date: date } = measurement;
+      if (!field) return;
+      const key = formKeyByField[field];
+      if (!key) return;
+      const targetDay = JSON.stringify([currentUserId, date]);
+      const target = targetDay + key;
+      if (pendingDeletes.current.has(target)) return;
+      // Re-entering the same text is still a new edit, even when it matches
+      // the old recorded value that this request is about to clear.
+      const deletion = { edited: false };
+      pendingDeletes.current.set(target, deletion);
+      try {
+        await updateCheckInMeasurementField({
+          id: standardId,
+          field,
+          value: null,
+          entry_date: date,
+        });
+      } finally {
+        pendingDeletes.current.delete(target);
       }
-      await updateCheckInMeasurementField({
-        id: standardId,
-        field: fieldToNull,
-        value: null,
-        entry_date: measurement.entry_date,
+      if (deletion.edited) return;
+      setDrafts((prev) => {
+        if (prev[targetDay]?.[key] === undefined) return prev;
+        const remaining = { ...prev[targetDay] };
+        delete remaining[key];
+        return { ...prev, [targetDay]: remaining };
       });
     }
   };
@@ -720,7 +707,18 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
+    if (
+      !currentUserId ||
+      pendingDrafts.current.has(dayKey) ||
+      submittingDays.current.has(dayKey)
+    ) {
+      return;
+    }
+    submittingDays.current.add(dayKey);
+
+    // What is typed after this is a newer edit than what is being saved.
+    markValuesSent();
+    markNotesSent();
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
@@ -777,17 +775,31 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               (derivedCustomNotes[categoryId] || '');
           return isChanged;
         })
-        .map(async ([categoryId, inputValue]) => {
+        .map(async ([categoryId, typedValue]) => {
           const category = categoryMap.get(categoryId);
+          // A scan or a sync may have landed while the check-in was saving.
+          const latest = latestCustom.current.get(dayKey) ?? {
+            values: derivedCustomValues,
+            notes: derivedCustomNotes,
+          };
+          const inputValue =
+            typedValue !== (derivedCustomValues[categoryId] || '')
+              ? typedValue
+              : (latest.values[categoryId] ?? '');
+          const note =
+            (customNotes[categoryId] || '') !==
+            (derivedCustomNotes[categoryId] || '')
+              ? (customNotes[categoryId] ?? '')
+              : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
-          if (!inputValue && !customNotes[categoryId]) return;
+          if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
 
           const customMeasurementData: UpdateCustomMeasurementsRequest = {
             category_id: categoryId,
-            notes: customNotes[categoryId] || '',
+            notes: note,
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
@@ -807,9 +819,14 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           return saveCustomMeasurement(customMeasurementData);
         });
 
-      await Promise.all(savePromises);
+      // All of them, so the day stays locked while any is still out.
+      const results = await Promise.allSettled(savePromises);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     } catch (error) {
       console.error(error);
+    } finally {
+      submittingDays.current.delete(dayKey);
     }
   };
 

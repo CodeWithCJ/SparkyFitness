@@ -29,8 +29,8 @@ vi.mock('../models/activityDetailsRepository.js', () => ({
 }));
 vi.mock('../models/workoutTelemetryRepository.js');
 
-const UID = 1;
-const CID = 1;
+const UID = '1';
+const CID = '1';
 
 describe('processStravaActivities', () => {
   beforeEach(() => {
@@ -66,8 +66,48 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
+  });
+
+  it('stores the local start time and zone, and leaves missing heart rate unset', async () => {
+    const activity = {
+      id: 987,
+      name: 'Row',
+      start_date: '2026-12-21T15:30:05Z',
+      start_date_local: '2026-12-21T07:30:05Z',
+      timezone: '(GMT-08:00) America/Los_Angeles',
+      moving_time: 1680,
+    } as StravaActivity;
+    await processStravaActivities(UID, CID, [activity], { 987: activity });
+
+    const entry = vi.mocked(exerciseEntryRepository.createExerciseEntry).mock
+      .calls[0]![1];
+    expect(entry).toMatchObject({
+      entry_time: '07:30:05',
+      record_timezone: 'America/Los_Angeles',
+    });
+    // null would erase heart rate filled in from a tracker on every re-sync.
+    expect(entry.avg_heart_rate).toBeUndefined();
+    const telemetry = vi.mocked(
+      exerciseEntryRepository.updateExerciseEntryTelemetryOnly
+    ).mock.calls[0]![2];
+    expect(telemetry.max_heart_rate).toBeUndefined();
+  });
+
+  it('ignores a time zone it does not know', async () => {
+    await processStravaActivities(UID, CID, [
+      {
+        id: 987,
+        name: 'Row',
+        start_date_local: '2026-12-21T07:30:05Z',
+        timezone: '(GMT-08:00) Not/AZone',
+      } as StravaActivity,
+    ]);
+    expect(
+      vi.mocked(exerciseEntryRepository.createExerciseEntry).mock.calls[0]![1]
+        .record_timezone
+    ).toBeUndefined();
   });
 
   it('gives an activity without an id a source_id from its start time', async () => {
@@ -89,7 +129,7 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
   });
 
@@ -122,6 +162,7 @@ describe('processStravaActivities', () => {
             created_by_user_id: String(CID),
             updated_by_user_id: String(CID),
           },
+          currentTimingWithoutHeartRate: {},
         }
       );
     }
@@ -214,7 +255,10 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: expect.objectContaining({ detail_data: detail }) }
+      {
+        activityDetail: expect.objectContaining({ detail_data: detail }),
+        currentTimingWithoutHeartRate: {},
+      }
     );
     expect(exerciseEntryRepository.createExerciseEntry).toHaveBeenNthCalledWith(
       2,
@@ -223,11 +267,66 @@ describe('processStravaActivities', () => {
       CID,
       'Strava',
       null,
-      { activityDetail: undefined }
+      expect.objectContaining({ activityDetail: undefined })
     );
     expect(
       activityDetailsRepository.createActivityDetail
     ).not.toHaveBeenCalled();
+  });
+
+  it('sends the current timing for the stored snapshot when the detail fetch is missing', async () => {
+    const timing = {
+      start_date: '2026-12-21T16:00:00Z',
+      start_date_local: '2026-12-21T08:00:00Z',
+      timezone: '(GMT-08:00) America/Los_Angeles',
+      elapsed_time: 1200,
+      moving_time: 1100,
+    };
+    const activity = { id: 987, name: 'Row', distance: 5000, ...timing };
+    await processStravaActivities(UID, CID, [activity]);
+    await processStravaActivities(UID, CID, [activity], { 987: activity });
+
+    const options = vi
+      .mocked(exerciseEntryRepository.createExerciseEntry)
+      .mock.calls.map((call) => call[5]);
+    expect(options[0]!.activityDetailPatch).toEqual({
+      provider_name: 'Strava',
+      detail_type: 'full_activity_data',
+      fields: timing,
+    });
+    // A complete detail replaces the snapshot, so there is nothing to patch.
+    expect(options[1]!.activityDetailPatch).toBeUndefined();
+  });
+
+  it('passes the timing to check a filled heart rate against only without its own', async () => {
+    const timing = {
+      start_date: '2026-12-21T16:00:00Z',
+      elapsed_time: 1200,
+    };
+    const activity = { id: 987, name: 'Row', ...timing };
+    await processStravaActivities(UID, CID, [activity]);
+    await processStravaActivities(UID, CID, [
+      { ...activity, average_heartrate: 140 },
+    ]);
+
+    const options = vi
+      .mocked(exerciseEntryRepository.createExerciseEntry)
+      .mock.calls.map((call) => call[5]);
+    expect(options[0]!.currentTimingWithoutHeartRate).toEqual(timing);
+    expect(options[1]!.currentTimingWithoutHeartRate).toBeUndefined();
+    expect(options[0]!.heartRateFromSource).toBeUndefined();
+    expect(options[1]!.heartRateFromSource).toBe(true);
+  });
+
+  it('leaves timing the summary does not carry out of the patch', async () => {
+    await processStravaActivities(UID, CID, [
+      { id: 987, name: 'Row', start_date: '2026-12-21T16:00:00Z' },
+    ]);
+
+    expect(
+      vi.mocked(exerciseEntryRepository.createExerciseEntry).mock.calls[0]![5]!
+        .activityDetailPatch!.fields
+    ).toEqual({ start_date: '2026-12-21T16:00:00Z' });
   });
 
   it.each([

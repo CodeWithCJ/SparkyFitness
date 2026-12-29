@@ -21,6 +21,8 @@ export const FOOD_PROVIDER_TYPES = [
   'canadian-nutrient-file',
   'livsmedelsverket',
   'bls',
+  'fineli',
+  'matvaretabellen',
   'cooktool',
   'nutrientgraph',
   'food-info',
@@ -58,6 +60,9 @@ export interface FoodProviderMetadata {
   licenseName?: string;
   licenseUrl?: string;
   attributionText?: string;
+  // A linked credit the provider's terms ask for wherever its nutrition data is
+  // shown. The wording is the provider's own, so it is never translated.
+  nutritionCredit?: { text: string; url: string };
 }
 
 export const FOOD_PROVIDER_REGISTRY: Record<
@@ -238,6 +243,44 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     attributionText:
       'Max Rubner-Institut: Bundeslebensmittelschlüssel (BLS) — Deutsche Nährstoffdatenbank. Karlsruhe. Licensed under CC BY 4.0; the imported release version is shown with the catalog status.',
   },
+  // Also a mass-imported catalog (#2244). The administrator uploads the ZIP:
+  // fineli.fi refuses automated downloads.
+  fineli: {
+    id: 'fineli',
+    displayName: 'Finnish Food Composition Database (Fineli)',
+    shortName: 'Fineli',
+    credentials: 'none',
+    isPublic: true,
+    needsDetailFetch: true,
+    supportsBarcode: false,
+    supportsBulkImport: true,
+    portalUrl: 'https://fineli.fi/fineli/en/avoin-data',
+    supportedLanguages: ['fi', 'sv', 'en'],
+    defaultLanguage: 'fi',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText:
+      'Finnish Institute for Health and Welfare (THL), Fineli. Licensed under CC BY 4.0; the imported release is shown with the catalog status. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data.',
+  },
+  // Also a mass-imported catalog (#4657): the publisher's API only returns whole
+  // tables, so the server downloads them once and searches its own copy.
+  matvaretabellen: {
+    id: 'matvaretabellen',
+    displayName: 'Norwegian Food Composition Table (Matvaretabellen)',
+    shortName: 'Matvaretabellen',
+    credentials: 'none',
+    isPublic: true,
+    needsDetailFetch: true,
+    supportsBarcode: false,
+    supportsBulkImport: true,
+    portalUrl: 'https://www.matvaretabellen.no/en/',
+    supportedLanguages: ['nb', 'en'],
+    defaultLanguage: 'nb',
+    licenseName: 'CC BY 4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attributionText:
+      'Matvaretabellen. Norwegian Food Safety Authority. Licensed under CC BY 4.0; the imported edition is shown with the catalog status. Adapted for SparkyFitness: fibre is added to carbohydrate.',
+  },
   cooktool: {
     id: 'cooktool',
     displayName: 'CookTool',
@@ -277,6 +320,10 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     apiKeyUrl: 'https://food-info.org/developer',
     termsUrl: 'https://food-info.org/terms',
     portalUrl: 'https://food-info.org/developer',
+    nutritionCredit: {
+      text: 'Nutrition data by Food Info', // i18n-ignore
+      url: 'https://food-info.org/?utm_source=api-credit',
+    },
   },
   // Instance-wide HTTP/JSON source configured by an admin (#2455). Credentials
   // live in the admin config, not on each user's provider row.

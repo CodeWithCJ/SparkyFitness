@@ -19,16 +19,19 @@ export type FoodEntryMealPayload = Omit<FoodEntryMealCreateData, 'client_id'>;
 /**
  * Whether a logged meal can wait on the phone. The server expands the saved
  * meal into its component entries, so the request is complete when it names
- * the meal. Customised ingredients are fine only when each one names a food
- * and serving the server already has; anything else (an ingredient still to
- * be created, a meal made up on the spot) needs the server.
+ * the meal. Included ingredients are fine when each one references a meal or
+ * a food the server already has (a deleted variant_id still resolves via the
+ * food's default variant); anything else (an ingredient still to be created,
+ * a meal made up on the spot) needs the server.
  */
 export function isQueueableFoodEntryMeal(
   payload: FoodEntryMealCreateData
 ): boolean {
   if (!payload.meal_template_id) return false;
   return (payload.foods ?? []).every((food) =>
-    food.child_meal_id ? true : Boolean(food.food_id && food.variant_id)
+    food.child_meal_id || food.item_type === 'meal'
+      ? true
+      : Boolean(food.food_id)
   );
 }
 

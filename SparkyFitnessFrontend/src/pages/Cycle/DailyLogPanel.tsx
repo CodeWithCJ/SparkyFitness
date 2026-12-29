@@ -18,6 +18,8 @@ import { Check, Minus, Plus, Settings, Trash, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import CycleIcon from './CycleIcon';
 import CycleSymptomPicker from './CycleSymptomPicker';
+import CycleTestsSection from './CycleTestsSection';
+import PositiveTestPrompt from './PositiveTestPrompt';
 import {
   useUpsertDailyLogMutation,
   useCycleSettings,
@@ -78,6 +80,10 @@ export default function DailyLogPanel(props: DailyLogPanelProps) {
   const upsert = useUpsertDailyLogMutation();
   const { data: settings } = useCycleSettings();
   const isTtc = settings?.mode === 'ttc';
+  const showTests = isTtc || settings?.mode === 'standard';
+  // The day of a positive pregnancy test just saved, until dismissed.
+  const [positiveTestDay, setPositiveTestDay] = useState<string | null>(null);
+  useOnChange([date], () => setPositiveTestDay(null));
 
   const checkInQuery = useLatestCheckInMeasurements(date);
   const sleepQuery = useSleepEntriesQuery(date, date);
@@ -209,6 +215,12 @@ export default function DailyLogPanel(props: DailyLogPanelProps) {
         ) : null}
       </CardHeader>
       <CardContent className="space-y-6">
+        {positiveTestDay && (
+          <PositiveTestPrompt
+            testDay={positiveTestDay}
+            onDismiss={() => setPositiveTestDay(null)}
+          />
+        )}
         {/* Daily-log glance row (water/sleep/weight read-only) */}
         <div className="grid grid-cols-3 gap-3 rounded-xl bg-primary/5 p-3 text-xs border border-primary/10">
           <div className="flex flex-col items-center justify-center text-center">
@@ -594,6 +606,13 @@ export default function DailyLogPanel(props: DailyLogPanelProps) {
             />
           )}
         </section>
+
+        {showTests && (
+          <CycleTestsSection
+            date={date}
+            onPositivePregnancyTest={setPositiveTestDay}
+          />
+        )}
 
         {/* Mood now lives in the shared mood_entries model (Check-in / Reports). */}
 

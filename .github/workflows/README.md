@@ -40,6 +40,7 @@ Two kinds of existing reports deserve special attention during review.
 **What it does**:
 
 - Detects which components changed using path filters
+- Runs Shared Validate, Frontend Tests, Mobile Tests and Server Tests whenever the root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` changes. A single lockfile update can affect several apps. Changes to `pnpm-workspace.yaml` or `pnpm-lock.yaml` also run both migration jobs. Fresh-install Migrations checks the Better Auth schema.
 - Runs component-specific test suites:
   - **Frontend**: `pnpm run validate` + `pnpm run test:ci` (type check, lint, format, tests)
   - **Backend**: Format check, lint, tests
@@ -359,6 +360,14 @@ Umbrel package-update PRs (`umbrel/*`, from `umbrel-app-update.yml`) are **not**
 **Purpose**: Regenerate a derived file on `main` and open a PR with it: the pnpm dependency hashes in `nix/backend.nix` and `nix/frontend.nix` after a lockfile change, and `db_schema_backup.sql` after a migration change. Each PR merges itself right away, because its content is computed from `main` and a review adds nothing. The job that runs the Nix installer or `pnpm install` is read-only and hands the files over as an artifact. A separate `pr` job in the `sync-app` environment opens the PR with the SparkyFitness-Sync app token and merges it with `.github/actions/merge-automation-pr`, pinned to the head commit it pushed and checked against that job's exact file set (`allowed-files`). That job runs only pinned actions. If the merge fails, the run fails and the PR stays open for a maintainer.
 
 **Triggers**: Pushes to `main` that touch `pnpm-lock.yaml` (Nix) or the migrations and schema tooling (schema backup), and manual workflow dispatch
+
+---
+
+#### `nix-cache.yml`
+
+**Purpose**: Build `.#sparkyfitness-server`, `.#sparkyfitness-frontend`, and `.#sparkyfitness-garmin` for `x86_64-linux` and `aarch64-linux` and push them to the `sparkyfitness` Cachix binary cache (`https://sparkyfitness.cachix.org`). Runs in the `release` environment using `CACHIX_AUTH_TOKEN`.
+
+**Triggers**: Release published and manual workflow dispatch
 
 ---
 

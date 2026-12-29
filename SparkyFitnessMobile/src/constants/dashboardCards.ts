@@ -4,6 +4,7 @@ import type { FeatureKey } from '@workspace/shared';
 export const DASHBOARD_CARD_KEYS = [
   'calorieRing',
   'dailyScores',
+  'bodyBatteryStress',
   'askSparky',
   'macros',
   'exercise',
@@ -94,6 +95,10 @@ export const DASHBOARD_CARD_TITLES: Record<
     t('dashboardSettings.challenges', { defaultValue: 'Challenges' }),
   dailyScores: (t) =>
     t('dashboardSettings.dailyScores', { defaultValue: 'Daily Scores' }),
+  bodyBatteryStress: (t) =>
+    t('dashboardSettings.bodyBatteryStress', {
+      defaultValue: 'Body Battery & Stress',
+    }),
 };
 
 export const DASHBOARD_CARD_SUBTITLES: Record<
@@ -110,7 +115,7 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
     }),
   macros: (t) =>
     t('dashboardSettings.macrosSubtitle', {
-      defaultValue: 'Show macronutrient goals and custom nutrient totals',
+      defaultValue: 'Show the nutrients you choose below, with their goals',
     }),
   exercise: (t) =>
     t('dashboardSettings.exerciseSubtitle', {
@@ -187,5 +192,9 @@ export const DASHBOARD_CARD_SUBTITLES: Record<
     t('dashboardSettings.dailyScoresSubtitle', {
       defaultValue:
         'Show Recovery, Strain and Sleep scores against your own history',
+    }),
+  bodyBatteryStress: (t) =>
+    t('dashboardSettings.bodyBatteryStressSubtitle', {
+      defaultValue: "Show your watch's Body Battery over the day's stress",
     }),
 };
