@@ -1744,6 +1744,22 @@ describe('onDeviceLabelScan', () => {
     );
   });
 
+  it('scales per serving caffeine only by the serving size line', () => {
+    const text =
+      'Serving size 250 ml\nNutrition per 100 ml\nCaffeine 80 mg per serving';
+    const per100 = {
+      serving_size: 250,
+      serving_unit: 'ml',
+      values_are_per_100: true,
+      ocr_text: text,
+    };
+    expect(toLabelScanResult(label(per100)).caffeine_mg).toBe(32);
+    // A 100 ml size is the header, not the serving, so nothing is scaled.
+    expect(
+      toLabelScanResult(label({ ...per100, serving_size: 100 })).caffeine_mg
+    ).toBeNull();
+  });
+
   it('returns the mapped result when the model output is valid', async () => {
     mockModule.scanLabel.mockResolvedValue(
       label({

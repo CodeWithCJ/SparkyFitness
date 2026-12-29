@@ -991,27 +991,16 @@ export function isGroundedInLabelText(r: OnDeviceLabelExtraction): boolean {
   );
 }
 
-/** A volume in ml, however its unit is spelled; null when it is not one. */
-function volumeInMl(size: number, unit: string): number | null {
-  const [amount, name] = labelServingInMl(size, unit);
-  return foodVolumeToMl(amount, name);
-}
-
 /**
- * Whether the label's text prints a serving of this volume, in any spelling of
- * the unit ("250 ml", "250 milliliters", "25 cl").
+ * Whether the label's serving size line prints this serving, in any spelling of
+ * the unit. A volume printed elsewhere, such as the "per 100 ml" header, does
+ * not count.
  */
 function printsServing(text: string, size: number, unit: string): boolean {
-  const wanted = volumeInMl(size, unit);
-  if (wanted === null) return false;
-  // The unit is a word, or "fl oz" / "fl. oz".
-  const printed = /(?<![\d.,])(\d+(?:[.,]\d+)?)\s*([a-z]+(?:\.?\s*oz)?)/gi;
-  for (const [, amount = '', name = ''] of text.matchAll(printed)) {
-    const unit = name.replace('.', '');
-    const ml = volumeInMl(Number(amount.replace(',', '.')), unit);
-    if (ml !== null && Math.abs(ml - wanted) <= wanted * 0.005) return true;
-  }
-  return false;
+  const target = resolveTargetUnit('serving_size', unit);
+  return quantitiesBeside(text, 'serving_size').some((printed) =>
+    quantityMatches(printed, size, target)
+  );
 }
 export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   const rawUnit = (r.serving_unit ?? '').trim().toLowerCase();
