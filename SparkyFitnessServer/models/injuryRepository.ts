@@ -376,7 +376,9 @@ export async function addInjuryCheckin(
       }
       const injury = (await readInjury(client, userId, injuryId))!;
       if (injury.recovered_on !== null) throw new InjuryRecoveredError();
-      if (body.entry_date < injury.started_on) throw new InjuryNotStartedError();
+      if (body.entry_date < injury.started_on) {
+        throw new InjuryNotStartedError();
+      }
       if (body.exercise_entry_id) {
         const entry = await client.query(
           'SELECT 1 FROM exercise_entries WHERE user_id = $1 AND id = $2',
