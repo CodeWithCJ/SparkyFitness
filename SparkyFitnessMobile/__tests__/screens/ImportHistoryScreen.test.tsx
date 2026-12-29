@@ -1,7 +1,10 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { useKeepAwake } from 'expo-keep-awake';
+import { createInstance } from 'i18next';
+import { I18nextProvider } from 'react-i18next';
 
+import { RESOURCE_MAP } from '../../src/localization/generatedLocaleResources';
 import ImportHistoryScreen from '../../src/screens/ImportHistoryScreen';
 import {
   useBackfillRunner,
@@ -390,9 +393,28 @@ describe('ImportHistoryScreen', () => {
         frozenSelectionDiffers: true,
       })
     );
-    const changed = renderScreen();
+    // An older translation may still promise that Resume uses the original set.
+    const i18n = createInstance();
+    await i18n.init({
+      lng: 'de',
+      fallbackLng: 'en',
+      resources: { en: RESOURCE_MAP.en },
+    });
+    i18n.addResource(
+      'de',
+      'translation',
+      'importHistory.interrupted.selectionChanged',
+      'Resume continues with the original selection.'
+    );
+    const changed = render(
+      <I18nextProvider i18n={i18n}>
+        <ImportHistoryScreen navigation={mockNavigation} route={route} />
+      </I18nextProvider>
+    );
     await waitFor(() =>
-      expect(changed.getByTestId('metric-selection-notice')).toBeTruthy()
+      expect(changed.getByTestId('metric-selection-notice')).toHaveTextContent(
+        /Resume skips metrics you turned off/
+      )
     );
   });
 

@@ -623,7 +623,7 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
                   testID="metric-selection-notice"
                   className="text-text-muted text-xs mt-3"
                 >
-                  {t('importHistory.interrupted.selectionChanged', {
+                  {t('importHistory.interrupted.resumeEnabledMetricsOnly', {
                     defaultValue:
                       'Your metric selection has changed since this import started. Resume skips metrics you turned off. Choose Start Over to include newly enabled metrics.',
                   })}
