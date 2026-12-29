@@ -1473,15 +1473,39 @@ const bmrHandler: HealthTypeHandler = {
   handleBatch: checkInHandleBatch,
 };
 
-// Overnight HRV / resting heart rate ride along on Health Connect sleep
-// sessions. Only finite, positive numbers are kept; anything else is dropped so
-// the stored value is left alone rather than overwritten with junk.
+// Overnight HRV, resting heart rate, SpO2, and respiratory rate ride along on
+// Health Connect sleep sessions. Only finite, plausible numbers are kept;
+// anything else is dropped so stored values are left alone rather than
+// overwritten with junk.
 function positiveBiometrics(entry: {
   avg_overnight_hrv?: unknown;
   resting_heart_rate?: unknown;
-}): { avg_overnight_hrv?: number; resting_heart_rate?: number } {
-  const result: { avg_overnight_hrv?: number; resting_heart_rate?: number } =
-    {};
+  average_spo2_value?: unknown;
+  lowest_spo2_value?: unknown;
+  highest_spo2_value?: unknown;
+  average_respiration_value?: unknown;
+  lowest_respiration_value?: unknown;
+  highest_respiration_value?: unknown;
+}): {
+  avg_overnight_hrv?: number;
+  resting_heart_rate?: number;
+  average_spo2_value?: number;
+  lowest_spo2_value?: number;
+  highest_spo2_value?: number;
+  average_respiration_value?: number;
+  lowest_respiration_value?: number;
+  highest_respiration_value?: number;
+} {
+  const result: {
+    avg_overnight_hrv?: number;
+    resting_heart_rate?: number;
+    average_spo2_value?: number;
+    lowest_spo2_value?: number;
+    highest_spo2_value?: number;
+    average_respiration_value?: number;
+    lowest_respiration_value?: number;
+    highest_respiration_value?: number;
+  } = {};
   const hrv = entry.avg_overnight_hrv;
   if (typeof hrv === 'number' && Number.isFinite(hrv) && hrv > 0) {
     result.avg_overnight_hrv = hrv;
@@ -1490,6 +1514,34 @@ function positiveBiometrics(entry: {
   if (typeof rhr === 'number' && Number.isFinite(rhr) && rhr > 0) {
     result.resting_heart_rate = rhr;
   }
+  const normalizeSpo2 = (raw: unknown): number | undefined => {
+    if (
+      typeof raw !== 'number' ||
+      !Number.isFinite(raw) ||
+      raw <= 0 ||
+      raw > 100
+    ) {
+      return undefined;
+    }
+    return raw <= 1 ? Math.round(raw * 1000) / 10 : raw;
+  };
+  const avgSpo2 = normalizeSpo2(entry.average_spo2_value);
+  if (avgSpo2 !== undefined) result.average_spo2_value = avgSpo2;
+  const lowSpo2 = normalizeSpo2(entry.lowest_spo2_value);
+  if (lowSpo2 !== undefined) result.lowest_spo2_value = lowSpo2;
+  const highSpo2 = normalizeSpo2(entry.highest_spo2_value);
+  if (highSpo2 !== undefined) result.highest_spo2_value = highSpo2;
+
+  const validRespiration = (raw: unknown): number | undefined =>
+    typeof raw === 'number' && Number.isFinite(raw) && raw >= 1 && raw <= 120
+      ? raw
+      : undefined;
+  const avgResp = validRespiration(entry.average_respiration_value);
+  if (avgResp !== undefined) result.average_respiration_value = avgResp;
+  const lowResp = validRespiration(entry.lowest_respiration_value);
+  if (lowResp !== undefined) result.lowest_respiration_value = lowResp;
+  const highResp = validRespiration(entry.highest_respiration_value);
+  if (highResp !== undefined) result.highest_respiration_value = highResp;
   return result;
 }
 
@@ -3396,10 +3448,13 @@ const vo2MaxHandler = createDailySummaryReadingHandler(
   VO2_MAX_BOUNDS
 );
 
-// Apple's sleeping wrist temperature arrives as a plain record, one per night.
-// It is kept as a `skin_temperature` sample, not a custom measurement, so the
-// Sleep screen reads it from the same place as Polar's skin temperature.
+// Apple's sleeping wrist temperature and Android Health Connect's
+// SkinTemperature arrive as plain records, one per night. They are kept as
+// `skin_temperature` samples (carrying absolute °C and/or deviation from
+// baseline °C), not custom measurements, so Sleep and Recovery read them from
+// the same place as Polar and Google Health.
 const SKIN_TEMPERATURE_BOUNDS = { min: 20, max: 45 };
+const SKIN_TEMPERATURE_DEVIATION_BOUNDS = { min: -10, max: 10 };
 
 const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const outcomes: HandlerOutcome[] = new Array(entries.length);
@@ -3414,12 +3469,42 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
   const byProvider = new Map<string, SiteGroup>();
 
   entries.forEach(({ entry, parsedDate, entryTimestamp }, i) => {
-    const celsius = parseDailySummaryReading(entry.value);
+    const hasValue = entry.value !== undefined && entry.value !== null;
+    const celsius = hasValue ? parseDailySummaryReading(entry.value) : null;
+    if (
+      hasValue &&
+      (celsius === null ||
+        celsius < SKIN_TEMPERATURE_BOUNDS.min ||
+        celsius > SKIN_TEMPERATURE_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature value: ${String(entry.value)}`,
+      };
+      return;
+    }
+
+    const rawDeviation = entry.deviation_celsius ?? entry.deviation;
+    const hasDeviation = rawDeviation !== undefined && rawDeviation !== null;
+    const deviation = hasDeviation
+      ? parseDailySummaryReading(rawDeviation)
+      : null;
+    if (
+      hasDeviation &&
+      (deviation === null ||
+        deviation < SKIN_TEMPERATURE_DEVIATION_BOUNDS.min ||
+        deviation > SKIN_TEMPERATURE_DEVIATION_BOUNDS.max)
+    ) {
+      outcomes[i] = {
+        status: 'error',
+        error: `Invalid skin temperature deviation: ${String(rawDeviation)}`,
+      };
+      return;
+    }
+
     const timestamp = new Date(entryTimestamp);
     if (
-      celsius === null ||
-      celsius < SKIN_TEMPERATURE_BOUNDS.min ||
-      celsius > SKIN_TEMPERATURE_BOUNDS.max ||
+      (celsius === null && deviation === null) ||
       !Number.isFinite(timestamp.getTime())
     ) {
       outcomes[i] = {
@@ -3454,7 +3539,10 @@ const skinTemperatureHandleBatch: HandleBatchFn = async (entries, ctx) => {
     group.samples.push({
       entry_date: parsedDate,
       timestamp,
-      celsius: Math.round(celsius * 100) / 100,
+      ...(celsius !== null ? { celsius: Math.round(celsius * 100) / 100 } : {}),
+      ...(deviation !== null
+        ? { deviation_celsius: Math.round(deviation * 100) / 100 }
+        : {}),
       // Wrist and overnight body temperature both come from one source, so the
       // site keeps their baselines apart.
       ...(site ? { site } : {}),
@@ -4027,6 +4115,7 @@ export const TYPE_ALIASES: Record<string, string> = {
   toothbrushing: 'Toothbrushing',
   RestingHeartRate: 'resting_heart_rate',
   Vo2Max: 'vo2_max',
+  SkinTemperature: 'skin_temperature',
 };
 
 /**

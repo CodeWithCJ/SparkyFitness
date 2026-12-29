@@ -248,10 +248,17 @@ const MAX_PAGES = 100;
 
 /**
  * Enrichment runs inside the SleepSession metric's own timeout; each optional
- * HRV/RHR read gets its own shorter limit, so a slow read cannot fail the sleep
- * sync or discard the other metric's result.
+ * biometric read gets its own shorter limit, so a slow read cannot fail the
+ * sleep sync or discard another metric's result.
  */
 const SLEEP_BIOMETRICS_TIMEOUT_MS = 15_000;
+/**
+ * Tolerance around a sleep session when no overnight HRV, SpO2, or respiratory
+ * rate record falls strictly inside [bedtime, wake_time] (e.g., trackers that
+ * stamp the night's summary at midnight before a late bedtime or shortly after
+ * waking). Strictly in-window readings always take priority.
+ */
+const SLEEP_BIOMETRICS_PADDING_MS = 3 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const FALLBACK_DAY_WINDOW_MS = DAY_MS;
 const FALLBACK_HOUR_WINDOW_MS = 60 * 60 * 1000;
@@ -2137,9 +2144,44 @@ const isSleepBiometricSyncEnabled = async (
   }
 };
 
+const selectSleepWindowReadings = (
+  readings: readonly { ms: number; value: number }[],
+  primary: SleepEnrichmentWindow
+): { ms: number; value: number }[] => {
+  const inWindow = readings.filter(
+    (r) => r.ms >= primary.startMs && r.ms <= primary.endMs
+  );
+  if (inWindow.length > 0) return inWindow;
+  return readings.filter(
+    (r) =>
+      r.ms >= primary.startMs - SLEEP_BIOMETRICS_PADDING_MS &&
+      r.ms <= primary.endMs + SLEEP_BIOMETRICS_PADDING_MS
+  );
+};
+
+const extractOxygenPercent = (rec: Record<string, unknown>): number | null => {
+  const pct = rec.percentage as number | { inPercent?: unknown } | undefined;
+  const raw =
+    typeof pct === 'object' && pct !== null && typeof pct.inPercent === 'number'
+      ? pct.inPercent
+      : typeof pct === 'number'
+        ? pct
+        : typeof rec.value === 'number'
+          ? rec.value
+          : typeof rec.oxygenSaturation === 'number'
+            ? rec.oxygenSaturation
+            : typeof rec.spo2 === 'number'
+              ? rec.spo2
+              : null;
+  if (raw === null || !Number.isFinite(raw) || raw <= 0 || raw > 100) {
+    return null;
+  }
+  return raw <= 1 ? raw * 100 : raw;
+};
+
 /**
- * Attaches overnight HRV (RMSSD mean inside the wake day's longest sleep
- * session, 1 decimal) and the wake day's latest resting heart rate to every
+ * Attaches overnight HRV (RMSSD mean), wake-day latest resting heart rate,
+ * overnight respiratory rate, and overnight blood oxygen saturation to every
  * sleep session of that wake day. Failed, empty or unpermitted reads leave the
  * fields unset and never fail the sync.
  */
@@ -2165,6 +2207,8 @@ export const enrichSleepSessions = async (
 
     const minStartMs = Math.min(...valid.map((w) => w.startMs));
     const maxEndMs = Math.max(...valid.map((w) => w.endMs));
+    const paddedStart = new Date(minStartMs - SLEEP_BIOMETRICS_PADDING_MS);
+    const paddedEnd = new Date(maxEndMs + SLEEP_BIOMETRICS_PADDING_MS);
     const days = [...primaryByDay.keys()].sort();
     const firstDay = days[0].split('-').map(Number);
     const lastDay = days[days.length - 1].split('-').map(Number);
@@ -2178,17 +2222,20 @@ export const enrichSleepSessions = async (
       );
     } catch (error) {
       addLog(
-        `[HealthConnectService] Sleep HRV/RHR enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
+        `[HealthConnectService] Sleep vitals enrichment skipped, permissions unavailable: ${getErrorMessage(error)}`,
         'DEBUG'
       );
     }
 
     // A metric switched off in the app keeps its Health Connect permission, so
     // both the permission and the in-app sync toggle must be on.
-    const [hrvEnabled, rhrEnabled] = await Promise.all([
-      isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
-      isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
-    ]);
+    const [hrvEnabled, rhrEnabled, respEnabled, spo2Enabled] =
+      await Promise.all([
+        isSleepBiometricSyncEnabled('syncHeartRateVariabilityEnabled'),
+        isSleepBiometricSyncEnabled('syncRestingHeartRateEnabled'),
+        isSleepBiometricSyncEnabled('syncRespiratoryRateEnabled'),
+        isSleepBiometricSyncEnabled('syncBloodOxygenSaturationEnabled'),
+      ]);
     const enabled = new Set<string>();
     if (hrvEnabled && granted.has('HeartRateVariabilityRmssd')) {
       enabled.add('HeartRateVariabilityRmssd');
@@ -2196,24 +2243,43 @@ export const enrichSleepSessions = async (
     if (rhrEnabled && granted.has('RestingHeartRate')) {
       enabled.add('RestingHeartRate');
     }
+    if (respEnabled && granted.has('RespiratoryRate')) {
+      enabled.add('RespiratoryRate');
+    }
+    if (spo2Enabled && granted.has('OxygenSaturation')) {
+      enabled.add('OxygenSaturation');
+    }
 
     // Each read carries its own time limit, so one slow metric only drops itself.
-    const [hrvRecords, rhrRecords] = await Promise.all([
-      readOptionalSleepBiometric(
-        'HeartRateVariabilityRmssd',
-        enabled,
-        new Date(minStartMs),
-        new Date(maxEndMs)
-      ),
-      readOptionalSleepBiometric(
-        'RestingHeartRate',
-        enabled,
-        // One extra day each side: wake days are dated at the record's offset,
-        // which can sit a day away from the device's local midnights.
-        new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
-        new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
-      ),
-    ]);
+    const [hrvRecords, rhrRecords, respRecords, spo2Records] =
+      await Promise.all([
+        readOptionalSleepBiometric(
+          'HeartRateVariabilityRmssd',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'RestingHeartRate',
+          enabled,
+          // One extra day each side: wake days are dated at the record's offset,
+          // which can sit a day away from the device's local midnights.
+          new Date(firstDay[0], firstDay[1] - 1, firstDay[2] - 1, 0, 0, 0, 0),
+          new Date(lastDay[0], lastDay[1] - 1, lastDay[2] + 1, 23, 59, 59, 999)
+        ),
+        readOptionalSleepBiometric(
+          'RespiratoryRate',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+        readOptionalSleepBiometric(
+          'OxygenSaturation',
+          enabled,
+          paddedStart,
+          paddedEnd
+        ),
+      ]);
 
     const hrvReadings = hrvRecords.flatMap((r) => {
       const rec = r as { time?: unknown; heartRateVariabilityMillis?: unknown };
@@ -2225,6 +2291,38 @@ export const enrichSleepSessions = async (
         value > 0
         ? [{ ms, value }]
         : [];
+    });
+
+    const respReadings = respRecords.flatMap((r) => {
+      const rec = r as { time?: unknown; startTime?: unknown; rate?: unknown };
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = rec.rate;
+      return Number.isFinite(ms) &&
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        value >= 1 &&
+        value <= 120
+        ? [{ ms, value }]
+        : [];
+    });
+
+    const spo2Readings = spo2Records.flatMap((r) => {
+      const rec = r as Record<string, unknown>;
+      const rawTime =
+        typeof rec.time === 'string'
+          ? rec.time
+          : typeof rec.startTime === 'string'
+            ? rec.startTime
+            : null;
+      const ms = rawTime ? Date.parse(rawTime) : NaN;
+      const value = extractOxygenPercent(rec);
+      return Number.isFinite(ms) && value !== null ? [{ ms, value }] : [];
     });
 
     const latestRhrByDay = new Map<string, { ms: number; value: number }>();
@@ -2249,25 +2347,65 @@ export const enrichSleepSessions = async (
       if (!current || ms > current.ms) latestRhrByDay.set(day, { ms, value });
     }
 
+    const round1 = (value: number) => Math.round(value * 10) / 10;
+
     const biometricsByDay = new Map<
       string,
-      { avg_overnight_hrv?: number; resting_heart_rate?: number }
+      {
+        avg_overnight_hrv?: number;
+        resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
+      }
     >();
     for (const [day, primary] of primaryByDay) {
-      const inWindow = hrvReadings.filter(
-        (h) => h.ms >= primary.startMs && h.ms <= primary.endMs
-      );
       const biometrics: {
         avg_overnight_hrv?: number;
         resting_heart_rate?: number;
+        average_respiration_value?: number;
+        lowest_respiration_value?: number;
+        highest_respiration_value?: number;
+        average_spo2_value?: number;
+        lowest_spo2_value?: number;
+        highest_spo2_value?: number;
       } = {};
-      if (inWindow.length > 0) {
+
+      const selectedHrv = selectSleepWindowReadings(hrvReadings, primary);
+      if (selectedHrv.length > 0) {
         const mean =
-          inWindow.reduce((sum, h) => sum + h.value, 0) / inWindow.length;
-        biometrics.avg_overnight_hrv = Math.round(mean * 10) / 10;
+          selectedHrv.reduce((sum, h) => sum + h.value, 0) / selectedHrv.length;
+        biometrics.avg_overnight_hrv = round1(mean);
       }
+
       const rhr = latestRhrByDay.get(day);
       if (rhr) biometrics.resting_heart_rate = rhr.value;
+
+      const selectedResp = selectSleepWindowReadings(respReadings, primary);
+      if (selectedResp.length > 0) {
+        const values = selectedResp.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_respiration_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_respiration_value = round1(Math.min(...values));
+          biometrics.highest_respiration_value = round1(Math.max(...values));
+        }
+      }
+
+      const selectedSpo2 = selectSleepWindowReadings(spo2Readings, primary);
+      if (selectedSpo2.length > 0) {
+        const values = selectedSpo2.map((r) => r.value);
+        const mean = values.reduce((sum, v) => sum + v, 0) / values.length;
+        biometrics.average_spo2_value = round1(mean);
+        if (values.length > 1) {
+          biometrics.lowest_spo2_value = round1(Math.min(...values));
+          biometrics.highest_spo2_value = round1(Math.max(...values));
+        }
+      }
+
       biometricsByDay.set(day, biometrics);
     }
 
@@ -2280,7 +2418,7 @@ export const enrichSleepSessions = async (
     });
   } catch (error) {
     addLog(
-      `[HealthConnectService] Sleep HRV/RHR enrichment skipped: ${getErrorMessage(error)}`,
+      `[HealthConnectService] Sleep vitals enrichment skipped: ${getErrorMessage(error)}`,
       'DEBUG'
     );
     return records;

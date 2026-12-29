@@ -40,7 +40,7 @@ export interface RecoveryV4NightObservation extends NativeRecoveryNight {
   sleepChangedAt: Date | null;
   stagesOverflowed?: boolean;
   sleepEntryIds?: string[];
-  daily?: HealthKitDailyVitals;
+  daily?: DailyVitalFallback;
   /** Difference from the usual skin temperature, °C. For display only. */
   skinTempDeviationC?: number;
 }
@@ -51,36 +51,52 @@ type MorningCheckIn = Pick<
 >;
 
 type DailyVital = 'resp' | 'spo2';
-type HealthKitDailyVitals = { date: string } & Partial<
+type DailyVitalFallback = { date: string } & Partial<
   Record<DailyVital, number>
 >;
 
 interface DailyVitalRow {
   date: string;
+  source?: string;
   name: 'respiratory_rate_avg' | 'blood_oxygen_saturation_avg';
   value: string;
 }
 
-function dailyVitalsByDay(
+const DAILY_VITAL_SOURCES = new Set(['healthkit', 'health connect']);
+
+function dailyVitalSourceKey(source: string | undefined): string {
+  return (source ?? 'healthkit').trim().toLowerCase();
+}
+
+function normalizeSkinTempSource(source: string): string {
+  const lower = source.trim().toLowerCase();
+  return lower === 'health_connect' || lower === 'healthconnect'
+    ? 'health connect'
+    : lower;
+}
+
+function dailyVitalsBySourceAndDay(
   rows: DailyVitalRow[]
-): Map<string, HealthKitDailyVitals> {
-  const result = new Map<string, HealthKitDailyVitals>();
+): Map<string, DailyVitalFallback> {
+  const result = new Map<string, DailyVitalFallback>();
   const counts = new Map<string, number>();
-  for (const { date, name } of rows) {
-    const key = `${date}:${name}`;
+  for (const { date, source, name } of rows) {
+    const key = `${dailyVitalSourceKey(source)}:${date}:${name}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  for (const { date, name, value } of rows) {
-    if (counts.get(`${date}:${name}`) !== 1) continue;
+  for (const { date, source, name, value } of rows) {
+    const sourceKey = dailyVitalSourceKey(source);
+    if (counts.get(`${sourceKey}:${date}:${name}`) !== 1) continue;
     const text = value.trim();
     if (!/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) continue;
     const number = Number(text);
     const field = name === 'respiratory_rate_avg' ? 'resp' : 'spo2';
     const [min, max] = field === 'resp' ? [1, 120] : [2, 100];
     if (!Number.isFinite(number) || number < min || number > max) continue;
-    const entry = result.get(date) ?? { date };
+    const dayKey = `${sourceKey}:${date}`;
+    const entry = result.get(dayKey) ?? { date };
     entry[field] = number;
-    result.set(date, entry);
+    result.set(dayKey, entry);
   }
   return result;
 }
@@ -383,19 +399,95 @@ function googleHealthSkinTemperature(samples: unknown, row: SleepRow) {
   return values.size === 1 ? ([...values][0] ?? null) : null;
 }
 
+function healthConnectSkinTemperatureField(
+  samples: unknown,
+  row: SleepRow,
+  field: 'celsius' | 'deviation_celsius'
+): number | null {
+  if (
+    row.source.toLowerCase() !== 'health connect' ||
+    !Array.isArray(samples)
+  ) {
+    return null;
+  }
+  const nearWindow = new Set<number>();
+  const all = new Set<number>();
+  const start = row.bedtime.getTime() - twoHours;
+  const end = row.wake_time.getTime() + twoHours;
+  for (const sample of samples) {
+    if (!sample || typeof sample !== 'object') continue;
+    const raw = (sample as Record<string, unknown>)[field];
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+    const valid =
+      field === 'celsius' ? raw >= 20 && raw <= 45 : Math.abs(raw) <= 10;
+    if (!valid) continue;
+    all.add(raw);
+    const t = (sample as Record<string, unknown>).t;
+    if (typeof t === 'string') {
+      const instant = Date.parse(t);
+      if (Number.isFinite(instant) && instant >= start && instant <= end) {
+        nearWindow.add(raw);
+      }
+    }
+  }
+  const selected = nearWindow.size ? nearWindow : all;
+  return selected.size === 1 ? ([...selected][0] ?? null) : null;
+}
+
+function googleHealthSkinTemperatureDeviation(
+  samples: unknown,
+  row: SleepRow
+): number | undefined {
+  if (row.source.toLowerCase() !== 'google health' || !Array.isArray(samples)) {
+    return undefined;
+  }
+  const values = new Set<number>();
+  for (const sample of samples) {
+    if (!sample || typeof sample.deviation_celsius !== 'number') continue;
+    if (
+      !Number.isFinite(sample.deviation_celsius) ||
+      Math.abs(sample.deviation_celsius) > 10
+    ) {
+      continue;
+    }
+    values.add(sample.deviation_celsius);
+  }
+  return values.size === 1 ? [...values][0] : undefined;
+}
+
 function nightSkinTemperature(
-  bySourceAndDate: Map<string, unknown>,
+  bySourceAndDate: Map<string, unknown[]>,
   row: SleepRow
 ) {
-  const source = row.source.toLowerCase();
+  const source = normalizeSkinTempSource(row.source);
   const samples = bySourceAndDate.get(`${source}:${row.date}`);
   if (source === 'healthkit') return healthKitWristTemperature(samples, row);
   if (source === 'google health')
     return googleHealthSkinTemperature(samples, row);
+  if (source === 'health connect')
+    return healthConnectSkinTemperatureField(samples, row, 'celsius');
   return null;
 }
 
-/** Garmin and Google Health can report a difference from the usual skin temp. */
+function nightSkinTemperatureDeviation(
+  bySourceAndDate: Map<string, unknown[]>,
+  row: SleepRow
+): number | undefined {
+  const source = normalizeSkinTempSource(row.source);
+  const samples = bySourceAndDate.get(`${source}:${row.date}`);
+  if (source === 'google health') {
+    return googleHealthSkinTemperatureDeviation(samples, row);
+  }
+  if (source === 'health connect') {
+    return (
+      healthConnectSkinTemperatureField(samples, row, 'deviation_celsius') ??
+      undefined
+    );
+  }
+  return undefined;
+}
+
+/** Garmin, Google Health, and Health Connect can report a difference from usual skin temp. */
 function skinTemperatureDeviation(value: unknown) {
   return typeof value === 'number' && Math.abs(value) <= 10 ? value : undefined;
 }
@@ -405,17 +497,19 @@ export function prepareRecoveryV4Nights(
   temperatures: { date: string; source_provider?: string; samples: unknown }[],
   dailyVitals: DailyVitalRow[] = []
 ): RecoveryV4NightObservation[] {
-  const skinTempBySourceAndDay = new Map(
-    temperatures.map(({ date, source_provider, samples }) => [
-      `${(source_provider ?? 'healthkit').toLowerCase()}:${date}`,
-      samples,
-    ])
-  );
+  const skinTempBySourceAndDay = new Map<string, unknown[]>();
+  for (const { date, source_provider, samples } of temperatures) {
+    if (!Array.isArray(samples)) continue;
+    const key = `${normalizeSkinTempSource(source_provider ?? 'healthkit')}:${date}`;
+    const existing = skinTempBySourceAndDay.get(key);
+    if (existing) existing.push(...samples);
+    else skinTempBySourceAndDay.set(key, [...samples]);
+  }
   const overflowDates = new Set(
     rows.filter((row) => row.stages_overflowed).map((row) => row.date)
   );
   const sessions = new Map<string, SleepRow[]>();
-  const dailyByDay = dailyVitalsByDay(dailyVitals);
+  const dailyBySourceAndDay = dailyVitalsBySourceAndDay(dailyVitals);
   for (const row of rows) {
     const key = JSON.stringify([row.date, row.source]);
     const group = sessions.get(key);
@@ -454,11 +548,17 @@ export function prepareRecoveryV4Nights(
     })
   );
   return nights.map((row) => {
+    const sourceKey = row.source.toLowerCase();
     const daily =
-      dailyByDay.size > 0 && row.source.toLowerCase() === 'healthkit'
-        ? dailyByDay.get(addDays(row.date, -1))
+      dailyBySourceAndDay.size > 0 && DAILY_VITAL_SOURCES.has(sourceKey)
+        ? dailyBySourceAndDay.get(`${sourceKey}:${addDays(row.date, -1)}`)
         : undefined;
-    const deviation = skinTemperatureDeviation(row.skin_temp_deviation);
+    const wrist = nightSkinTemperature(skinTempBySourceAndDay, row);
+    const deviation =
+      skinTemperatureDeviation(row.skin_temp_deviation) ??
+      (wrist === null
+        ? nightSkinTemperatureDeviation(skinTempBySourceAndDay, row)
+        : undefined);
     return {
       date: row.date,
       source: row.source,
@@ -470,7 +570,7 @@ export function prepareRecoveryV4Nights(
       sleepChangedAt: row.changed_at ?? null,
       ...(overflowDates.has(row.date) && { stagesOverflowed: true }),
       sleepEntryIds: row.entryIds,
-      wrist: nightSkinTemperature(skinTempBySourceAndDay, row),
+      wrist,
       resp: row.resp,
       spo2: row.spo2,
       mood: null,
@@ -552,7 +652,8 @@ export async function getLatestAppleHealthObservations(
 /**
  * Read the main night per day and provider using the regular request RLS
  * context. Night-specific respiratory rate and oxygen come from its anchor
- * sleep entry. Previous-day HealthKit averages stay separate from the night.
+ * sleep entry. Previous-day HealthKit and Health Connect averages stay separate
+ * from the night.
  */
 export async function getRecoveryV4Nights(
   userId: string,
@@ -580,20 +681,20 @@ export async function getRecoveryV4Nights(
        FROM health_metric_samples
        WHERE user_id = $1 AND entry_date BETWEEN $2::date AND $3::date
          AND metric = 'skin_temperature'
-         AND LOWER(source_provider) IN ('healthkit', 'google health')`,
+         AND LOWER(source_provider) IN ('healthkit', 'google health', 'health_connect', 'health connect')`,
       [userId, start, end]
     );
-    const dailyVitals = rows.some(
-      (row) => row.source.toLowerCase() === 'healthkit'
+    const dailyVitals = rows.some((row) =>
+      DAILY_VITAL_SOURCES.has(row.source.toLowerCase())
     )
       ? (
           await client.query<DailyVitalRow>(
-            `SELECT cm.entry_date::text AS date, cc.name, cm.value
+            `SELECT cm.entry_date::text AS date, cm.source, cc.name, cm.value
        FROM custom_measurements cm
        JOIN custom_categories cc ON cc.id = cm.category_id AND cc.user_id = cm.user_id
        WHERE cm.user_id = $1
          AND cm.entry_date BETWEEN $2::date - 1 AND $3::date - 1
-         AND LOWER(cm.source) = 'healthkit'
+         AND LOWER(cm.source) IN ('healthkit', 'health connect')
          AND (cm.entry_hour IS NULL OR cm.entry_hour = 0)
          AND cc.frequency = 'Daily' AND cc.data_type = 'numeric'
          AND (

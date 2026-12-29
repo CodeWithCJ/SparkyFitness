@@ -4,6 +4,7 @@ import {
   TransformedExerciseSession,
   TransformedMindfulnessSession,
   TransformedNutritionEntry,
+  TransformedSkinTemperatureRecord,
   SparkyMealType,
   AggregatedSleepSession,
   RecordTimezoneMetadata,
@@ -886,7 +887,107 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
     if (typeof rec.resting_heart_rate === 'number') {
       sleepSession.resting_heart_rate = rec.resting_heart_rate;
     }
+    if (typeof rec.average_spo2_value === 'number') {
+      sleepSession.average_spo2_value = rec.average_spo2_value;
+    }
+    if (typeof rec.lowest_spo2_value === 'number') {
+      sleepSession.lowest_spo2_value = rec.lowest_spo2_value;
+    }
+    if (typeof rec.highest_spo2_value === 'number') {
+      sleepSession.highest_spo2_value = rec.highest_spo2_value;
+    }
+    if (typeof rec.average_respiration_value === 'number') {
+      sleepSession.average_respiration_value = rec.average_respiration_value;
+    }
+    if (typeof rec.lowest_respiration_value === 'number') {
+      sleepSession.lowest_respiration_value = rec.lowest_respiration_value;
+    }
+    if (typeof rec.highest_respiration_value === 'number') {
+      sleepSession.highest_respiration_value = rec.highest_respiration_value;
+    }
     output.push(sleepSession);
+  },
+
+  SkinTemperature: (rec, _record, metricConfig, output) => {
+    const instant =
+      (typeof rec.endTime === 'string' && rec.endTime) ||
+      (typeof rec.startTime === 'string' && rec.startTime) ||
+      (typeof rec.time === 'string' && rec.time) ||
+      null;
+    if (!instant || !Number.isFinite(Date.parse(instant))) return;
+
+    const tzMeta = extractTimezoneMetadata(rec, true);
+    const date =
+      tzMeta.record_utc_offset_minutes != null
+        ? instantToDayWithOffset(instant, tzMeta.record_utc_offset_minutes)
+        : toLocalDateString(instant);
+    if (!date) return;
+
+    const baselineObj = rec.baseline as
+      { inCelsius?: unknown; inFahrenheit?: unknown } | undefined;
+    const rawBaseline =
+      typeof baselineObj?.inCelsius === 'number' &&
+      Number.isFinite(baselineObj.inCelsius)
+        ? baselineObj.inCelsius
+        : typeof baselineObj?.inFahrenheit === 'number' &&
+            Number.isFinite(baselineObj.inFahrenheit)
+          ? ((baselineObj.inFahrenheit - 32) * 5) / 9
+          : null;
+    const baselineCelsius =
+      rawBaseline !== null && rawBaseline >= 20 && rawBaseline <= 45
+        ? rawBaseline
+        : null;
+
+    const rawDeltas = Array.isArray(rec.deltas) ? rec.deltas : [];
+    const validDeltas: number[] = [];
+    for (const entry of rawDeltas) {
+      const deltaObj = (
+        entry as { delta?: { inCelsius?: unknown; inFahrenheit?: unknown } }
+      )?.delta;
+      const deltaC =
+        typeof deltaObj?.inCelsius === 'number' &&
+        Number.isFinite(deltaObj.inCelsius)
+          ? deltaObj.inCelsius
+          : typeof deltaObj?.inFahrenheit === 'number' &&
+              Number.isFinite(deltaObj.inFahrenheit)
+            ? (deltaObj.inFahrenheit * 5) / 9
+            : null;
+      if (deltaC !== null && deltaC >= -10 && deltaC <= 10) {
+        validDeltas.push(deltaC);
+      }
+    }
+
+    const avgDelta =
+      validDeltas.length > 0
+        ? validDeltas.reduce((sum, d) => sum + d, 0) / validDeltas.length
+        : null;
+
+    const computedCelsius =
+      baselineCelsius !== null ? baselineCelsius + (avgDelta ?? 0) : null;
+    const value =
+      computedCelsius !== null && computedCelsius >= 20 && computedCelsius <= 45
+        ? parseFloat(computedCelsius.toFixed(2))
+        : undefined;
+    const deviation =
+      avgDelta !== null ? parseFloat(avgDelta.toFixed(2)) : undefined;
+
+    if (value === undefined && deviation === undefined) return;
+
+    // SkinTemperatureMeasurementLocation.WRIST === 3
+    const site = rec.measurementLocation === 3 ? 'wrist' : undefined;
+
+    const transformed: TransformedSkinTemperatureRecord = {
+      type: metricConfig.type as 'skin_temperature',
+      source: HEALTH_CONNECT_SOURCE,
+      date,
+      unit: metricConfig.unit,
+      timestamp: new Date(instant).toISOString(),
+      ...(value !== undefined ? { value } : {}),
+      ...(deviation !== undefined ? { deviation } : {}),
+      ...(site ? { site } : {}),
+      ...tzMeta,
+    };
+    output.push(transformed);
   },
 
   ExerciseSession: (rec, record, _metricConfig, output) => {

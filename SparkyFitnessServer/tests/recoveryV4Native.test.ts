@@ -181,6 +181,40 @@ describe('native Recovery V4', () => {
     expect(lastScore(nights)).toMatchObject({ score: 48, feelingDelta: -1.8 });
   });
 
+  it('uses previous-day Health Connect daily vitals with their own daily reference when night values are absent', () => {
+    const nights = history().map((entry) => ({
+      ...entry,
+      source: 'Health Connect',
+      resp: null as number | null,
+      spo2: null as number | null,
+      daily: { date: addDays(entry.date, -1), resp: 15.2, spo2: 97.5 },
+    }));
+    nights[0] = {
+      ...nights[0]!,
+      resp: null,
+      spo2: null,
+      daily: { date: addDays(last, -1), resp: 19, spo2: 93 },
+    };
+    const estimate = lastScore(nights);
+    expect(estimate.measurements).toMatchObject({
+      resp: 19,
+      spo2: 93,
+      dailyFallback: {
+        resp: { date: addDays(last, -1) },
+        spo2: { date: addDays(last, -1) },
+      },
+    });
+    expect(estimate.measurements?.ranges.resp).toBeDefined();
+    expect(estimate.measurements?.ranges.spo2).toBeDefined();
+
+    nights[0] = { ...nights[0]!, resp: 15.4, spo2: 98 };
+    expect(lastScore(nights).measurements).toMatchObject({
+      resp: 15.4,
+      spo2: 98,
+      dailyFallback: {},
+    });
+  });
+
   it('constrains the displayed oxygen reference to the percentage scale', () => {
     const nights = history().map((entry) => ({ ...entry, spo2: 99 }));
     expect(lastScore(nights).measurements?.ranges.spo2).toEqual({

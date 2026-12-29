@@ -23,6 +23,8 @@ const setPreferences = (prefs: Record<string, boolean | null>) =>
   );
 const HRV_KEY = 'syncHeartRateVariabilityEnabled';
 const RHR_KEY = 'syncRestingHeartRateEnabled';
+const RESP_KEY = 'syncRespiratoryRateEnabled';
+const SPO2_KEY = 'syncBloodOxygenSaturationEnabled';
 
 const mockReadRecords = readRecords as jest.Mock;
 const mockGetGrantedPermissions = getGrantedPermissions as jest.Mock;
@@ -39,6 +41,8 @@ type ReadOutcome = { records: unknown[] } | Error;
 const setReads = (outcomes: {
   HeartRateVariabilityRmssd?: ReadOutcome;
   RestingHeartRate?: ReadOutcome;
+  RespiratoryRate?: ReadOutcome;
+  OxygenSaturation?: ReadOutcome;
 }) => {
   mockReadRecords.mockImplementation(async (recordType: string) => {
     const outcome = outcomes[recordType as keyof typeof outcomes];
@@ -357,6 +361,66 @@ describe('enrichSleepSessions', () => {
     });
     const [session] = await enrich([mainSleep()]);
     expect(session.resting_heart_rate).toBe(57);
+  });
+
+  test('falls back to HRV within 3 hours of sleep when none falls strictly inside the window', async () => {
+    const lateBed = {
+      startTime: atLocalTime('2026-10-15', '00:56'),
+      endTime: atLocalTime('2026-10-15', '08:44'),
+    };
+    setReads({
+      HeartRateVariabilityRmssd: {
+        records: [
+          hrv('2026-10-15', '00:00', 10.7),
+          hrv('2026-10-15', '14:00', 90),
+        ],
+      },
+    });
+    const [session] = await enrich([lateBed]);
+    expect(session.avg_overnight_hrv).toBe(10.7);
+  });
+
+  test('attaches overnight respiratory rate and SpO2 when enabled and granted', async () => {
+    setPreferences({
+      [HRV_KEY]: true,
+      [RHR_KEY]: true,
+      [RESP_KEY]: true,
+      [SPO2_KEY]: true,
+    });
+    grant(
+      'HeartRateVariabilityRmssd',
+      'RestingHeartRate',
+      'RespiratoryRate',
+      'OxygenSaturation'
+    );
+    setReads({
+      RespiratoryRate: {
+        records: [
+          { time: atLocalTime('2026-10-15', '01:00'), rate: 14.5 },
+          { time: atLocalTime('2026-10-15', '04:00'), rate: 15.9 },
+          { time: atLocalTime('2026-10-15', '15:00'), rate: 22.0 },
+        ],
+      },
+      OxygenSaturation: {
+        records: [
+          {
+            time: atLocalTime('2026-10-15', '02:00'),
+            percentage: { inPercent: 96.2 },
+          },
+          {
+            time: atLocalTime('2026-10-15', '05:00'),
+            percentage: 0.986,
+          },
+        ],
+      },
+    });
+    const [session] = await enrich([mainSleep()]);
+    expect(session.average_respiration_value).toBe(15.2);
+    expect(session.lowest_respiration_value).toBe(14.5);
+    expect(session.highest_respiration_value).toBe(15.9);
+    expect(session.average_spo2_value).toBe(97.4);
+    expect(session.lowest_spo2_value).toBe(96.2);
+    expect(session.highest_spo2_value).toBe(98.6);
   });
 
   test('postProcessRaw enriches SleepSession records', async () => {

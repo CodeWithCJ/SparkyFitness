@@ -82,11 +82,13 @@ function vitalValue(
   return within(value, 2, 100);
 }
 
+const dailyFallbackSources = new Set(['healthkit', 'health connect']);
+
 function dailyVital(night: NativeRecoveryNight | undefined, field: VitalField) {
   if (
     field === 'wrist' ||
     !night?.daily ||
-    night.source.toLowerCase() !== 'healthkit' ||
+    !dailyFallbackSources.has(night.source.toLowerCase()) ||
     night.daily.date !== addDays(night.date, -1)
   ) {
     return undefined;
@@ -290,8 +292,9 @@ function vitalDeviations(
 
 /**
  * Historical V4 from stored sleep and manual check-ins. Night values must be
- * matched to the sleep window by the caller. The prior closed Apple Health day
- * can supply a weak proxy with a separate daily reference. This model does not reconstruct frozen decisions,
+ * matched to the sleep window by the caller. The prior closed Apple Health or
+ * Health Connect day can supply a weak proxy with a separate daily reference.
+ * This model does not reconstruct frozen decisions,
  * training or symptom guards, or the commissioning history of sleep targets.
  */
 export function calculateNativeRecoveryV4(
