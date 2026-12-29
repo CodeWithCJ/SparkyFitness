@@ -113,6 +113,8 @@ it.each([
   'Heading\n---',
   '- a\n- b',
   '| Food | kcal |',
+  '    | a |\n    |---|\n    | b |',
+  '```\n| a |\n|---|\n```',
 ])('keeps the default flavor without a table: %s', (text) => {
   const { getByTestId } = render(<MarkdownMessage text={text} />);
   expect(getByTestId('enriched-markdown').props.flavor).toBe('commonmark');
@@ -132,4 +134,17 @@ it.each([
   expect(getByTestId('enriched-markdown').props.children).not.toMatch(
     /(^|[^\\])(\\\\)*<video/i
   );
+});
+
+it('leaves video tags in code as they are', () => {
+  const text =
+    '```html\n<video src="https://example.com/a"></video>\n```\n\n`<video>`';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toBe(text);
+});
+
+it('checks a long delimiter-like line quickly', () => {
+  const start = Date.now();
+  render(<MarkdownMessage text={'|---' + ' '.repeat(16000) + 'x'} />);
+  expect(Date.now() - start).toBeLessThan(500);
 });
