@@ -6,7 +6,7 @@ export interface SharedEntry {
   label: string;
 }
 
-const KINDS = ['food', 'meal', 'workout', 'session'] as const;
+const KINDS = ['food', 'meal', 'workout', 'session', 'day'] as const;
 type ShareKind = (typeof KINDS)[number];
 
 /** The link "Share to Social" in the diary points at. */
@@ -20,12 +20,14 @@ export function entryFor(
 ): SharedEntry | null {
   if (!id || !(KINDS as readonly string[]).includes(kind ?? '')) return null;
   const request: SocialAttachmentRequest =
-    kind === 'food'
-      ? { kind: 'food', food_entry_id: id }
-      : kind === 'meal'
-        ? { kind: 'meal', food_entry_meal_id: id }
-        : kind === 'session'
-          ? { kind: 'workout', exercise_preset_entry_id: id }
-          : { kind: 'workout', exercise_entry_id: id };
+    kind === 'day'
+      ? { kind: 'day', date: id }
+      : kind === 'food'
+        ? { kind: 'food', food_entry_id: id }
+        : kind === 'meal'
+          ? { kind: 'meal', food_entry_meal_id: id }
+          : kind === 'session'
+            ? { kind: 'workout', exercise_preset_entry_id: id }
+            : { kind: 'workout', exercise_entry_id: id };
   return { request, label };
 }

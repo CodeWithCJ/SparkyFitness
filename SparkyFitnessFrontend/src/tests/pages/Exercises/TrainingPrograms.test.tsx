@@ -39,6 +39,11 @@ jest.mock('@/hooks/Integrations/useGarminWorkoutPush', () => ({
   }),
 }));
 
+jest.mock('@/pages/Exercises/TrainingPrograms/SeasonPlanCard', () => ({
+  __esModule: true,
+  default: () => null,
+}));
+
 let mockActingOnBehalf = false;
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({ isActingOnBehalf: mockActingOnBehalf }),

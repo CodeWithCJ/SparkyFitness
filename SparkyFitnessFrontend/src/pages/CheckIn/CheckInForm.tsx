@@ -24,7 +24,8 @@ import {
   type DerivedBodyIndexKey,
 } from '@workspace/shared';
 import { CheckInPlaceholders } from '@/types/checkin';
-import { History } from 'lucide-react';
+import { History, ScanLine } from 'lucide-react';
+import BodyScanDialog from './BodyScanDialog';
 import {
   healthMetricLabel,
   healthMetricUnitLabel,
@@ -128,6 +129,7 @@ interface CheckInFormProps {
   bodyWaterPercentage: string;
   bmr: string;
   customCategories: CustomCategoriesResponse[];
+  selectedDate: string;
   customNotes: Record<string, string>;
   customPlaceholders: Record<string, number | string | null>;
   customValues: Record<string, string>;
@@ -170,6 +172,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
   bmr,
   customNotes,
   customCategories,
+  selectedDate,
   customPlaceholders,
   customValues,
   handleCalculateBodyFat,
@@ -213,6 +216,7 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
     () => readHiddenIndices(activeUserId),
     [activeUserId]
   );
+  const [scanOpen, setScanOpen] = useState(false);
   const [hiddenChoice, setHiddenChoice] = useState<{
     userId: string | undefined;
     hidden: readonly DerivedBodyIndexKey[];
@@ -370,9 +374,27 @@ export const CheckInForm: React.FC<CheckInFormProps> = ({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle>{t('checkIn.dailyCheckIn', 'Daily Check-In')}</CardTitle>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setScanOpen(true)}
+        >
+          <ScanLine className="mr-2 h-4 w-4" />
+          {t('checkIn.bodyScan.cta', 'Scan result sheet')}
+        </Button>
       </CardHeader>
+      {scanOpen && (
+        <BodyScanDialog
+          // A sheet read for one diary is never saved into another.
+          key={activeUserId}
+          onClose={() => setScanOpen(false)}
+          categories={customCategories}
+          selectedDate={selectedDate}
+        />
+      )}
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

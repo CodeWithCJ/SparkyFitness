@@ -81,6 +81,14 @@ describe('AskUserToolCard', () => {
     expect(mockAppend).not.toHaveBeenCalled();
   });
 
+  it('disables options in a read-only thread', () => {
+    const { getByText } = render(<AskUserToolCard part={askPart} readOnly />);
+
+    fireEvent.press(getByText('Small'));
+
+    expect(mockAppend).not.toHaveBeenCalled();
+  });
+
   it('disables options while the thread is running', () => {
     mockIsRunning = true;
     const { getByText } = render(<AskUserToolCard part={askPart} />);

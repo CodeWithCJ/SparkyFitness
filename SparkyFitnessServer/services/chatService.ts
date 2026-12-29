@@ -28,6 +28,7 @@ import {
   getOpenAiCompatibleBaseUrl,
   getPerplexityPreset,
   OPENCODE_GO_USER_AGENT,
+  OPENROUTER_APP_HEADERS,
 } from '../ai/config.js';
 import {
   dispatchAiRequest,
@@ -1886,6 +1887,9 @@ function createChatModelInstance(
           'x-opencode-session': sessionId,
           'User-Agent': OPENCODE_GO_USER_AGENT,
         },
+      }),
+      ...(aiService.service_type === 'openrouter' && {
+        headers: OPENROUTER_APP_HEADERS,
       }),
     };
     if (aiService.service_type === 'perplexity') {

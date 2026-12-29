@@ -7,11 +7,13 @@ import {
   mindfulnessSessionTypeEmoji,
   mindfulnessSessionTypeLabel,
 } from '../../utils/mindfulnessSessionTypes';
+import { sessionBreathPatternLabel } from '../../utils/breathingPatterns';
 import { BreathworkModal } from './BreathworkModal';
 import { MeditationTimerModal } from './MeditationTimerModal';
 import type {
   MindfulnessSessionResponse,
   CreateMindfulnessSessionBody,
+  SessionBreathPattern,
 } from '@workspace/shared';
 
 interface MindfulnessCardProps {
@@ -48,13 +50,15 @@ export const MindfulnessCard: React.FC<MindfulnessCardProps> = ({
 
   const handleBreathworkSave = async (
     durationSeconds: number,
-    sessionType: string
+    sessionType: string,
+    breathPattern: SessionBreathPattern
   ) => {
     await onSaveSession({
       entry_date: selectedDate,
       duration_seconds: durationSeconds,
       session_type: sessionType,
       provider: 'manual',
+      breath_pattern: breathPattern,
     });
   };
 
@@ -354,6 +358,7 @@ export const MindfulnessCard: React.FC<MindfulnessCardProps> = ({
         <View className="gap-2 pt-1 border-t border-border-subtle/50">
           {sessions.map((session) => {
             const timeStr = formatSessionTime(session.start_time);
+            const breathLabel = sessionBreathPatternLabel(session, t);
             return (
               <View
                 key={session.id}
@@ -390,6 +395,15 @@ export const MindfulnessCard: React.FC<MindfulnessCardProps> = ({
                       </Text>
                     )}
                   </View>
+
+                  {breathLabel && (
+                    <Text
+                      className="text-blue-600 dark:text-blue-400 text-xs mt-0.5"
+                      numberOfLines={1}
+                    >
+                      {breathLabel}
+                    </Text>
+                  )}
 
                   {session.notes && !compact && (
                     <Text

@@ -5,9 +5,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type {
   CalendarWeekTotals,
   CompletedItem,
+  DayItems,
   PlannedItem,
 } from '@workspace/shared';
-import { LOAD_SPORT_GROUPS, addDays, weekStartOf } from '@workspace/shared';
+import {
+  LOAD_SPORT_GROUPS,
+  addDays,
+  calendarItemsByDay,
+  dayMarks,
+  weekStartOf,
+} from '@workspace/shared';
+import BetterWeek from '../components/trainingCalendar/BetterWeek';
+import TrainingTip from '../components/trainingCalendar/TrainingTip';
 import DayMarks from '../components/trainingCalendar/DayMarks';
 import WeekProgressBar from '../components/trainingCalendar/WeekProgressBar';
 import SegmentedControl from '../components/SegmentedControl';
@@ -16,6 +25,7 @@ import Icon from '../components/Icon';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePreferences } from '../hooks/usePreferences';
 import { useTrainingCalendar } from '../hooks/useTrainingCalendar';
+import { useTrainingTips } from '../hooks/useTrainingTips';
 import { useTrainingCalendarColors } from '../hooks/useTrainingCalendarColors';
 import { formatLocalizedNumber, useAppLocale } from '../localization';
 import { getCalendarWeekdayShortNames } from '../utils/calendarLocalization';
@@ -24,15 +34,13 @@ import { formatDate, formatShortDate, getTodayDate } from '../utils/dateUtils';
 import {
   REST_DAY_AHEAD_DAYS,
   SPORT_ICONS,
-  dayMarks,
-  itemsByDay,
   monthRange,
   orderWeeks,
   weekDays,
   weekSummary,
-  type DayItems,
 } from '../utils/trainingCalendar';
 import {
+  conflictText,
   markA11yLabel,
   plannedItemLabel,
   plannedStatusLabel,
@@ -96,7 +104,10 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     left: { kind: 'back' },
   });
 
-  const days = useMemo(() => itemsByDay(data), [data]);
+  const days = useMemo(() => calendarItemsByDay(data), [data]);
+  const { tips, dismissTip, hasHidden, restoreTips } = useTrainingTips(
+    data?.conflicts
+  );
   const weekdayNames = useMemo(() => {
     const names = getCalendarWeekdayShortNames(appLocale);
     return Array.from(
@@ -181,7 +192,12 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     }
     return t('trainingCalendar.dayA11y', {
       date,
-      marks: marks.map((m) => markA11yLabel(t, m.sport, m.status)).join('; '),
+      marks: [
+        ...marks.map((m) => markA11yLabel(t, m.sport, m.status)),
+        ...tips
+          .filter((tip) => tip.day === day)
+          .map((tip) => conflictText(t, tip, appLocale).title),
+      ].join('; '),
       defaultValue: '{{date}}: {{marks}}',
     });
   };
@@ -190,6 +206,7 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
     const items = days.get(day) ?? EMPTY_DAY;
     const marks = dayMarks(items);
     const isToday = day === today;
+    const dayTips = tips.filter((tip) => tip.day === day);
     const inMonth = mode === 'week' || day.slice(0, 7) === month;
     return (
       <Pressable
@@ -224,6 +241,22 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
           </Text>
         </View>
         <DayMarks marks={marks} />
+        {dayTips.length > 0 ? (
+          <View
+            testID={`calendar-tip-${day}`}
+            className="absolute top-0 right-0"
+          >
+            <Icon
+              name="warning"
+              size={12}
+              color={
+                dayTips.some((tip) => tip.level === 'warning')
+                  ? colors.status.partial
+                  : colors.mutedIcon
+              }
+            />
+          </View>
+        ) : null}
       </Pressable>
     );
   };
@@ -700,6 +733,15 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
                 </Text>
               ) : null}
               {detail.planned.map(renderPlanned)}
+              {tips
+                .filter((tip) => tip.days.includes(selected))
+                .map((tip) => (
+                  <TrainingTip
+                    key={`${tip.kind}-${tip.day}`}
+                    tip={tip}
+                    onDismiss={() => dismissTip(tip.kind)}
+                  />
+                ))}
               {detail.completed.length > 0 ? (
                 <Text className="text-text-muted text-xs font-semibold uppercase mt-3">
                   {t('trainingCalendar.completed', {
@@ -711,6 +753,23 @@ const TrainingCalendarScreen: React.FC<Props> = ({ navigation }) => {
             </>
           )}
         </View>
+
+        <BetterWeek hasTips={tips.length > 0} />
+
+        {hasHidden ? (
+          <Pressable
+            testID="restore-tips"
+            accessibilityRole="button"
+            onPress={restoreTips}
+            className="items-center py-1 mb-4"
+          >
+            <Text className="text-accent-primary text-sm font-semibold">
+              {t('trainingCalendar.tips.restore', {
+                defaultValue: 'Show hidden tips',
+              })}
+            </Text>
+          </Pressable>
+        ) : null}
 
         {totalsWeeks.length > 0 ? (
           <View className="bg-surface rounded-xl p-4 mb-4 shadow-sm">

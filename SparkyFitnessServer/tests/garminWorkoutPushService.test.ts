@@ -121,6 +121,17 @@ describe('garmin workout push', () => {
     expect(garminWorkoutName(null, 2, 0, null)).toBe('Sparky run W3D1');
   });
 
+  it('never sends a ride program, as a run or otherwise', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      program_id: 'startRiding',
+      activity: null as unknown as 'run',
+    });
+    const result = await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+    expect(result).toEqual({ status: 'no_workout' });
+    expect(garminConnectService.pushRunWorkout).not.toHaveBeenCalled();
+  });
+
   it('uploads the due workout on the given day', async () => {
     vi.mocked(getRunProgram).mockResolvedValue(program);
     vi.mocked(garminConnectService.pushRunWorkout).mockResolvedValue(555);

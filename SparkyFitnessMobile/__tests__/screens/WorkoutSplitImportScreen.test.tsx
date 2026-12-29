@@ -70,6 +70,7 @@ describe('WorkoutSplitImportScreen', () => {
   it('adds with the shown names, then opens the workout plans', async () => {
     renderScreen('linear_5x5');
     accept();
+    fireEvent.press(screen.getByLabelText('Monday'));
     await act(async () => {
       fireEvent.press(screen.getByText('Add program'));
     });
@@ -80,6 +81,7 @@ describe('WorkoutSplitImportScreen', () => {
         planName: 'Linear 5x5 (Garage gym)',
         sessionNames: { workout_a: 'Workout A', workout_b: 'Workout B' },
         activate: true,
+        trainingDays: [1],
       },
     });
     expect(Toast.show).toHaveBeenCalledWith(

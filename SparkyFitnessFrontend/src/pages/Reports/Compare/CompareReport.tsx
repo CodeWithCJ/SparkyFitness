@@ -29,6 +29,7 @@ import { CompareChecks } from './CompareChecks';
 import { CompareDaysTable } from './CompareDaysTable';
 import { CompareDotsChart } from './CompareDotsChart';
 import { CompareHowSure } from './CompareHowSure';
+import { CompareInsights } from './CompareInsights';
 import { CompareOverTimeChart } from './CompareOverTimeChart';
 import { CompareSentence } from './CompareSentence';
 import { CompareSinceAnswer } from './CompareSinceAnswer';
@@ -181,8 +182,28 @@ export const CompareReport = () => {
         )
       : [];
 
+  // An opened finding reads the same days the finding did, so it says the same.
+  const openFinding = (next: CompareQuestion) => {
+    setSpanMode('day');
+    setSpan(DEFAULT_COMPARE_SPAN.day);
+    setCustom(null);
+    setQuestion(next);
+  };
+
   return (
     <div className="space-y-6">
+      {askable ? (
+        <Button
+          variant="link"
+          className="h-auto p-0"
+          onClick={() => setQuestion({})}
+        >
+          {t('compareReport.insights.back', 'Back to What affects me')}
+        </Button>
+      ) : (
+        <CompareInsights onPick={openFinding} />
+      )}
+
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <CompareSentence
           question={question}

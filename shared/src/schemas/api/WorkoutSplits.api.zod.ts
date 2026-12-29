@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { trainingDaysSchema } from '../../utils/trainingDays.ts';
 import { WORKOUT_SPLIT_VENUES } from '../../utils/workoutSplits.ts';
 import {
   TRAINER_FOCUSES,
@@ -37,6 +38,8 @@ export const importWorkoutSplitRequestSchema = z.object({
   sessionNames: z.record(z.string(), z.string().trim().min(1).max(100)),
   /** Make the plan the active one. Off keeps the person's current plan. */
   activate: z.boolean().default(false),
+  /** Weekdays to train on, 0 = Sunday. Empty or missing sets none. */
+  trainingDays: trainingDaysSchema.optional(),
   /** Fit the program to the person, as the program finder shows it. */
   trainer: trainerOptionsSchema.optional(),
 });

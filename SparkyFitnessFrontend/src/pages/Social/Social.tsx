@@ -84,7 +84,8 @@ const Social = () => {
   const { user } = useAuth();
   const status = useSocialStatus();
   const { handle, postId } = useParams();
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [scope, setScope] = useState<SocialFeedScope>('following');
@@ -92,7 +93,11 @@ const Social = () => {
   // first: Photo and From diary open it once something is chosen.
   const [composing, setComposing] = useState<
     ComposerStart | { entry: SharedEntry } | 'text' | null
-  >(null);
+  >(() => {
+    // A share card from another screen arrives as a picture to post.
+    const picture: unknown = location.state?.sharePhoto;
+    return picture instanceof File ? { pictures: [picture] } : null;
+  });
   const [picking, setPicking] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const shared = entryFor(
@@ -306,6 +311,9 @@ const Social = () => {
           onOpenChange={(open) => {
             if (open) return;
             setComposing(null);
+            if (location.state) {
+              navigate('/social', { replace: true });
+            }
             if (shared) {
               setParams({}, { replace: true });
               navigate('/social', { replace: true });

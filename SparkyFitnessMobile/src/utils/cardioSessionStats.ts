@@ -46,6 +46,15 @@ export const spmText = (t: TFunction, cadence: number) =>
     value: formatLocalizedNumber(Math.round(cadence)),
   });
 
+/** A ride's cadence is pedal turns, so rpm; on foot it is steps. */
+export const cadenceText = (t: TFunction, cadence: number, isRide: boolean) =>
+  isRide
+    ? t('exerciseStatistics.cardio.rpm', {
+        defaultValue: '{{value}} rpm',
+        value: formatLocalizedNumber(Math.round(cadence)),
+      })
+    : spmText(t, cadence);
+
 /**
  * "9° · Light rain" for the air temperature and conditions at the start. The
  * temperature is stored in °C and shown in the account's temperature unit;
@@ -264,7 +273,7 @@ export function sessionStats(
       label: t('exerciseStatistics.cardio.cadence', {
         defaultValue: 'Avg cadence',
       }),
-      value: spmText(t, session.avgCadence),
+      value: cadenceText(t, session.avgCadence, isCycling),
     });
   }
   if (session.strideLengthCm != null && session.strideLengthCm > 0) {

@@ -1,3 +1,5 @@
+import { ShareButton } from '@/components/share/ShareButton';
+import { YearShare } from '@/components/share/ProgressShares';
 import { useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -154,6 +156,13 @@ export function YearInReviewDialog({
             </>
           )}
         </div>
+        {data && slide && (
+          <div className="flex justify-center">
+            <ShareButton withLabel>
+              {(close) => <YearShare data={data} onClose={close} />}
+            </ShareButton>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

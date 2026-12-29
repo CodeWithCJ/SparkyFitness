@@ -43,12 +43,17 @@ export const previewBuiltinCoach = (
 export const getCoachUnread = (): Promise<CoachUnreadResponse> =>
   apiCall(`${BASE}/unread`, { method: 'GET', suppressErrorToast: true });
 
+/** Marks a thread read up to the newest message it showed. */
 export const markCoachThreadRead = (
-  coachId: string
+  coachId: string,
+  upToMessageId: string
 ): Promise<CoachUnreadResponse> =>
   apiCall(`${BASE}/read`, {
     method: 'POST',
-    body: JSON.stringify({ coach_id: coachId }),
+    body: JSON.stringify({
+      coach_id: coachId,
+      up_to_message_id: upToMessageId,
+    }),
     suppressErrorToast: true,
   });
 

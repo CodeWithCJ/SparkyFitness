@@ -1440,5 +1440,63 @@ describe('foodEntryMealService', () => {
       expect(loggedText).not.toContain('Private Recipe Name');
       expect(loggedText).not.toContain('777');
     });
+
+    it('logs a serving-based template in grams using entry_total_servings as the batch weight', async () => {
+      vi.mocked(mealRepository.getMealById).mockResolvedValue({
+        id: 'template-chili',
+        name: 'Chili',
+        serving_size: 1,
+        serving_unit: 'serving',
+        total_servings: 4,
+        foods: [
+          {
+            food_id: 'food-beef',
+            variant_id: 'var-beef',
+            quantity: 500,
+            unit: 'g',
+          },
+        ],
+      });
+      vi.mocked(
+        foodEntryMealRepository.createFoodEntryMealWithClient
+      ).mockImplementation(async (_client, data) => ({
+        id: 'entry-chili-1',
+        ...data,
+      }));
+      vi.mocked(foodRepository.getFoodById).mockResolvedValue({
+        id: 'food-beef',
+        name: 'Beef',
+      });
+      vi.mocked(foodRepository.getFoodVariantById).mockResolvedValue({
+        id: 'var-beef',
+        serving_size: 100,
+        serving_unit: 'g',
+        calories: 250,
+      });
+
+      const result = await createFoodEntryMeal('user-1', 'user-1', {
+        meal_template_id: 'template-chili',
+        meal_type_id: 'lunch-id',
+        entry_date: '2026-12-25',
+        quantity: 157,
+        unit: 'g',
+        entry_total_servings: 1140,
+        _clientMealModelVersion: 2,
+      });
+
+      expect(result.unit).toBe('g');
+      expect(result.quantity).toBe(157);
+      expect(result.entry_total_servings).toBe(1140);
+      expect(foodRepository.bulkCreateFoodEntries).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            food_id: 'food-beef',
+            quantity: expect.closeTo((500 * 157) / 1140, 6),
+          }),
+        ],
+        'user-1',
+        { client: expect.anything() }
+      );
+    });
   });
 });

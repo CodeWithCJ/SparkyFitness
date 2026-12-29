@@ -1,6 +1,9 @@
-import { insertRecords, requestPermission } from 'react-native-health-connect';
+import { insertRecords } from 'react-native-health-connect';
 import { addLog } from './LogService';
-import { initHealthConnect } from './healthconnect/index';
+import {
+  initHealthConnect,
+  requestGrantedHealthPermissions,
+} from './healthconnect/index';
 import {
   requestHealthPermissions,
   loadAllEnabledPermissions,
@@ -1254,10 +1257,10 @@ const requestWritePermissions = async (): Promise<boolean> => {
     }
     const permissionsToRequest = getWritePermissions();
     const existing = await loadAllEnabledPermissions();
-    const permissions = await requestPermission([
+    const permissions = await requestGrantedHealthPermissions([
       ...existing,
       ...permissionsToRequest,
-    ] as unknown as Parameters<typeof requestPermission>[0]);
+    ]);
 
     const granted = permissionsToRequest.filter((requested) =>
       permissions.some(

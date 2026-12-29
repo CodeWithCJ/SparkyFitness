@@ -28,6 +28,7 @@ interface HealthDataSyncProps {
   isAllMetricsEnabled: boolean;
   handleToggleAllMetrics: () => void;
   healthData?: Record<string, string>;
+  disabled?: boolean;
   isLoadingHealthData?: boolean;
   /** Metric ids this server cannot store (e.g. medications on an old server). */
   unavailableMetricIds?: Set<string>;
@@ -55,6 +56,7 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
   isAllMetricsEnabled,
   handleToggleAllMetrics,
   healthData,
+  disabled,
   isLoadingHealthData,
   unavailableMetricIds,
   unavailableMetricHint,
@@ -175,7 +177,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
             onValueChange={(newValue) =>
               handleToggleHealthMetric(metric, newValue)
             }
-            disabled={unavailable}
+            disabled={disabled || unavailable}
+            accessibilityState={{ disabled: disabled || unavailable }}
             value={unavailable ? false : healthMetricStates[metric.stateKey]}
           />
         </View>
@@ -256,6 +259,8 @@ const HealthDataSync: React.FC<HealthDataSyncProps> = ({
           accessibilityHint={t('healthSync.enableAllHint', {
             defaultValue: 'Toggles synchronization for all health metrics.',
           })}
+          disabled={disabled}
+          accessibilityState={{ disabled: disabled }}
           onValueChange={handleToggleAllMetrics}
           value={isAllMetricsEnabled}
         />

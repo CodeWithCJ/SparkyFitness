@@ -1,14 +1,17 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   labImportBody,
   planLabImport,
   isDayString,
   todayInZone,
+  type ImportLabReportBody,
+  type LabImportEdit,
   type LabImportRow,
   type LabMarker,
   type LabMarkerLabels,
   type LabReportScanResponse,
+  type LabReportScanResult,
   type LabSex,
 } from '@workspace/shared';
 import { Button } from '@/components/ui/button';
@@ -32,6 +35,7 @@ import {
   useScanLabReport,
 } from '@/hooks/Labs/useLabResults';
 import { exactLabValue, formatLabRange, labNumber } from './labFormat';
+import LabImportRowEditor, { LabMarkerSourceBadge } from './LabImportRowEditor';
 import {
   DOCUMENT_ACCEPT,
   DOCUMENT_MAX_FILE_BYTES,
@@ -67,8 +71,19 @@ const LabImportDialog = ({
   // pick (or a reset) is ignored, so its rows never replace the newer report's.
   const selection = useRef(0);
 
-  const [rows, setRows] = useState<LabImportRow[] | null>(null);
-  const [included, setIncluded] = useState<Record<string, boolean>>({});
+  const [results, setResults] = useState<LabReportScanResult[] | null>(null);
+  // Marker, unit and range corrections made in the review, by row key.
+  const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
+  // The row whose form is open.
+  const [editing, setEditing] = useState<string | null>(null);
+  const plannedRows = useMemo(
+    () =>
+      results ? planLabImport(results, markers, labels, sex, edits) : null,
+    [results, markers, labels, sex, edits]
+  );
+  // Rows the person unticked. A blocked row is left out until a correction
+  // unblocks it, its own or another row's, and then counts again.
+  const [leftOut, setLeftOut] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [labName, setLabName] = useState('');
   const [date, setDate] = useState(todayInZone(timezone));
@@ -81,15 +96,29 @@ const LabImportDialog = ({
   // report under the same key and drop the changes. Choosing the report again
   // starts a new review with a new key.
   const [locked, setLocked] = useState(false);
+  // What that save sent. A retry sends it again as it was, even if the
+  // markers or the profile have changed what the rows would plan to.
+  const [sentBody, setSentBody] = useState<ImportLabReportBody | null>(null);
+  // The rows that body was made from. A locked review shows them, so a marker
+  // refetched in the meantime does not show a range the retry does not send.
+  const [sentRows, setSentRows] = useState<LabImportRow[] | null>(null);
+  const rows = (locked && sentRows) || plannedRows;
+  // While a save is under way, or after one that may have been stored, the
+  // rows cannot be changed: the report being saved is the one on screen.
+  const frozen = locked || importReport.isPending;
 
   const reset = () => {
     selection.current += 1;
-    setRows(null);
-    setIncluded({});
+    setResults(null);
+    setEdits({});
+    setEditing(null);
+    setLeftOut({});
     setValues({});
     setLabName('');
     setFileError(null);
     setLocked(false);
+    setSentBody(null);
+    setSentRows(null);
     scan.reset();
   };
 
@@ -144,15 +173,15 @@ const LabImportDialog = ({
         labels,
         sex
       );
-      setRows(planned);
+      setResults(response.report.results);
+      setEdits({});
+      setEditing(null);
       // randomUUID needs HTTPS; generateClientId falls back to
       // getRandomValues, so a plain-HTTP self-host gets a key too. Without any
       // crypto it is not a UUID, and the import is sent without a key.
       const key = generateClientId();
       setRequestId(UUID_PATTERN.test(key) ? key : null);
-      setIncluded(
-        Object.fromEntries(planned.map((r) => [r.key, r.blocked === null]))
-      );
+      setLeftOut({});
       setValues(
         Object.fromEntries(
           planned.map((r) => [r.key, labNumber(r.result.value)])
@@ -177,7 +206,7 @@ const LabImportDialog = ({
   };
 
   const chosen = (rows ?? []).filter(
-    (row) => included[row.key] && row.blocked === null
+    (row) => !leftOut[row.key] && row.blocked === null
   );
   // An untouched row keeps the scanned number exactly; an edited one is parsed.
   const parsed = Object.fromEntries(
@@ -191,12 +220,14 @@ const LabImportDialog = ({
   const future = !badDate && date > todayInZone(timezone);
 
   const save = async () => {
-    const body = labImportBody(chosen, {
-      labName: labName.trim() || null,
-      date,
-      values: parsed as Record<string, number>,
-      clientRequestId: requestId ?? undefined,
-    });
+    const body =
+      (locked && sentBody) ||
+      labImportBody(chosen, {
+        labName: labName.trim() || null,
+        date,
+        values: parsed as Record<string, number>,
+        clientRequestId: requestId ?? undefined,
+      });
     const id = selection.current;
     try {
       const saved = await importReport.mutateAsync(body);
@@ -210,8 +241,13 @@ const LabImportDialog = ({
       // A different report picked while this one was saving stays on screen.
       if (id === selection.current) close(false);
     } catch (error) {
-      // The mutation's toast reports it; the review stays for another try.
-      if (saveMayHaveLanded(error)) setLocked(true);
+      // The mutation's toast reports it; the review stays for another try. A
+      // different report picked while this one was saving is not locked.
+      if (saveMayHaveLanded(error) && id === selection.current) {
+        setSentBody(body);
+        setSentRows(rows);
+        setLocked(true);
+      }
     }
   };
 
@@ -226,7 +262,7 @@ const LabImportDialog = ({
             {rows
               ? t(
                   'labs.import.editHintWeb',
-                  'Check the values against your report. Each result is saved with the unit and reference range the report printed.'
+                  "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none."
                 )
               : t(
                   'labs.import.introWeb',
@@ -268,7 +304,7 @@ const LabImportDialog = ({
                 <Label htmlFor="import-lab">{t('labs.labName', 'Lab')}</Label>
                 <Input
                   id="import-lab"
-                  disabled={locked}
+                  disabled={frozen}
                   value={labName}
                   onChange={(e) => setLabName(e.target.value)}
                 />
@@ -280,7 +316,7 @@ const LabImportDialog = ({
                 <Input
                   id="import-date"
                   type="date"
-                  disabled={locked}
+                  disabled={frozen}
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                 />
@@ -323,12 +359,12 @@ const LabImportDialog = ({
                   className="flex flex-wrap items-center gap-3 p-3"
                 >
                   <Checkbox
-                    checked={!!included[row.key] && row.blocked === null}
-                    disabled={locked || row.blocked !== null}
+                    checked={!leftOut[row.key] && row.blocked === null}
+                    disabled={frozen || row.blocked !== null}
                     onCheckedChange={(on) =>
-                      setIncluded((prev) => ({
+                      setLeftOut((prev) => ({
                         ...prev,
-                        [row.key]: on === true,
+                        [row.key]: on !== true,
                       }))
                     }
                     aria-label={t(
@@ -340,20 +376,49 @@ const LabImportDialog = ({
                     )}
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium truncate">{row.title}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {row.target.kind === 'custom' && !row.target.existing && (
-                        <span>
-                          {t('labs.import.newMarker', 'New marker')} ·{' '}
-                        </span>
-                      )}
-                      {formatLabRange(row.range.low, row.range.high, '')}
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left font-medium hover:underline"
+                      disabled={frozen}
+                      aria-expanded={editing === row.key}
+                      onClick={() =>
+                        setEditing((open) =>
+                          open === row.key ? null : row.key
+                        )
+                      }
+                      aria-label={t('labs.import.editRow', 'Edit {{name}}', {
+                        name: row.title,
+                      })}
+                    >
+                      {row.title}
+                    </button>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                      <LabMarkerSourceBadge target={row.target} />
+                      <span>
+                        {formatLabRange(row.range.low, row.range.high, '')}
+                      </span>
                     </div>
                     {row.blocked === 'duplicate' && (
                       <p className="text-xs text-destructive">
                         {t(
                           'labs.import.blocked.duplicate',
                           'Already included from this report.'
+                        )}
+                      </p>
+                    )}
+                    {row.blocked === 'name_too_long' && (
+                      <p className="text-xs text-destructive">
+                        {t(
+                          'labs.import.blocked.nameTooLong',
+                          'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.'
+                        )}
+                      </p>
+                    )}
+                    {row.blocked === 'unit_too_long' && (
+                      <p className="text-xs text-destructive">
+                        {t(
+                          'labs.import.blocked.unitTooLong',
+                          'This unit is too long. Shorten it to 40 characters or fewer.'
                         )}
                       </p>
                     )}
@@ -370,7 +435,10 @@ const LabImportDialog = ({
                   <Input
                     className="w-28"
                     inputMode="decimal"
-                    disabled={locked || row.blocked !== null}
+                    // While the row's form is open, its value is changed there.
+                    disabled={
+                      frozen || row.blocked !== null || editing === row.key
+                    }
                     value={values[row.key] ?? ''}
                     aria-label={t(
                       'labs.import.valueFor',
@@ -389,6 +457,22 @@ const LabImportDialog = ({
                   <span className="w-20 text-sm text-muted-foreground">
                     {row.unit}
                   </span>
+                  {editing === row.key && !frozen && (
+                    <LabImportRowEditor
+                      row={row}
+                      edit={edits[row.key] ?? {}}
+                      value={values[row.key] ?? ''}
+                      markers={markers}
+                      labels={labels}
+                      sex={sex}
+                      onCancel={() => setEditing(null)}
+                      onApply={(edit, value) => {
+                        setEdits((prev) => ({ ...prev, [row.key]: edit }));
+                        setValues((prev) => ({ ...prev, [row.key]: value }));
+                        setEditing(null);
+                      }}
+                    />
+                  )}
                 </li>
               ))}
             </ul>
@@ -419,7 +503,9 @@ const LabImportDialog = ({
                 invalid ||
                 badDate ||
                 future ||
-                importReport.isPending
+                importReport.isPending ||
+                // A row form still open holds a correction not yet applied.
+                editing !== null
               }
             >
               {t('labs.import.saveCount', {

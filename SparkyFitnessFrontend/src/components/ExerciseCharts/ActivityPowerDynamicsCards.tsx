@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   HEART_RATE_ZONE_COLORS,
@@ -12,20 +12,16 @@ import {
   type RunSensorPoint,
 } from '@workspace/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import {
+  PowerStat as Stat,
+  PowerThresholdEditor,
+  PowerZoneList,
+} from '@/components/ExerciseCharts/PowerParts';
 import { useRunningCriticalPower } from '@/hooks/Settings/usePreferences';
 
 interface Props {
   points: readonly RunSensorPoint[];
 }
-
-const Stat = ({ label, value }: { label: string; value: string }) => (
-  <div>
-    <div className="text-xs text-muted-foreground">{label}</div>
-    <div className="text-base font-semibold">{value}</div>
-  </div>
-);
 
 /** Power for one run: summary figures and, with a hard 20 minutes, power zones. */
 export const ActivityPowerCard = ({ points }: Props) => {
@@ -37,15 +33,6 @@ export const ActivityPowerCard = ({ points }: Props) => {
     [setWatts, points]
   );
   const criticalPower = resolved?.watts ?? null;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const parsed = Number(draft);
-  const draftValid =
-    Number.isInteger(parsed) &&
-    parsed >= MIN_CRITICAL_POWER_WATTS &&
-    parsed <= MAX_CRITICAL_POWER_WATTS;
-  const saveWatts = (watts: number | null) =>
-    save(watts, () => setEditing(false));
   const zones = useMemo(
     () =>
       criticalPower ? computeTimeInPowerZones(points, criticalPower) : null,
@@ -105,98 +92,24 @@ export const ActivityPowerCard = ({ points }: Props) => {
                     watts: criticalPower,
                   })}
             </p>
-            {zones.map((seconds, index) => (
-              <div key={index} className="mb-2">
-                <div className="flex justify-between text-sm mb-1">
-                  <span>
-                    {t('reports.activityReport.runPower.zone', {
-                      zone: index + 1,
-                    })}{' '}
-                    <span className="text-xs text-muted-foreground">
-                      {t('reports.activityReport.runPower.zoneFrom', {
-                        watts: floors[index] ?? 0,
-                      })}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground">
-                    {/* Under a minute would round to "0 min" and read as none. */}
-                    {seconds > 0 && seconds < 60
-                      ? t('reports.activityReport.runPower.underOneMinute')
-                      : t('reports.activityReport.runPower.minutes', {
-                          count: Math.round(seconds / 60),
-                        })}
-                  </span>
-                </div>
-                <div className="h-2 rounded-full bg-muted overflow-hidden">
-                  <div
-                    className="h-2 rounded-full"
-                    style={{
-                      width: `${Math.round((seconds / total) * 100)}%`,
-                      backgroundColor: HEART_RATE_ZONE_COLORS[index],
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
+            <PowerZoneList
+              seconds={zones}
+              floors={floors}
+              colors={HEART_RATE_ZONE_COLORS}
+            />
           </div>
         )}
-        <div className="mt-4" data-testid="activity-critical-power">
-          {editing ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Input
-                type="number"
-                inputMode="numeric"
-                className="w-32"
-                value={draft}
-                min={MIN_CRITICAL_POWER_WATTS}
-                max={MAX_CRITICAL_POWER_WATTS}
-                aria-label={t('reports.activityReport.runPower.criticalPower')}
-                data-testid="activity-critical-power-input"
-                onChange={(event) => setDraft(event.target.value)}
-              />
-              <Button
-                size="sm"
-                disabled={!draftValid || isSaving}
-                data-testid="activity-critical-power-save"
-                onClick={() => saveWatts(parsed)}
-              >
-                {t('common.save')}
-              </Button>
-              {setWatts !== null && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={isSaving}
-                  data-testid="activity-critical-power-clear"
-                  onClick={() => saveWatts(null)}
-                >
-                  {t('reports.activityReport.runPower.useEstimate')}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setEditing(false)}
-              >
-                {t('common.cancel')}
-              </Button>
-            </div>
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              data-testid="activity-critical-power-edit"
-              onClick={() => {
-                setDraft(setWatts !== null ? String(setWatts) : '');
-                setEditing(true);
-              }}
-            >
-              {setWatts !== null
-                ? t('reports.activityReport.runPower.changeCriticalPower')
-                : t('reports.activityReport.runPower.setCriticalPower')}
-            </Button>
-          )}
-        </div>
+        <PowerThresholdEditor
+          testId="activity-critical-power"
+          setWatts={setWatts}
+          min={MIN_CRITICAL_POWER_WATTS}
+          max={MAX_CRITICAL_POWER_WATTS}
+          isSaving={isSaving}
+          save={save}
+          inputLabel={t('reports.activityReport.runPower.criticalPower')}
+          setLabel={t('reports.activityReport.runPower.setCriticalPower')}
+          changeLabel={t('reports.activityReport.runPower.changeCriticalPower')}
+        />
       </CardContent>
     </Card>
   );

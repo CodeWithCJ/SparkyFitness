@@ -13,6 +13,7 @@ import { useTrainingLoad } from '../hooks/useTrainingLoad';
 import { useFitnessFatigue } from '../hooks/useFitnessFatigue';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
 import type { RootStackParamList, TabParamList } from '../types/navigation';
+import { weeklyRecoveryLevel } from '../utils/dailyScoreCopy';
 
 type TrainingLoadDashboardCardNavigation = CompositeNavigationProp<
   BottomTabNavigationProp<TabParamList, 'Dashboard'>,
@@ -49,6 +50,8 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
   const { load, isError } = useTrainingLoad(visible);
   const { data: fitness } = useFitnessFatigue(visible);
   const readiness = fitness?.readiness;
+  const weeklyRecoveryLabel =
+    readiness && weeklyRecoveryLevel(t, readiness.level);
 
   // A failed first request leaves no data, and the card would simply vanish.
   // An empty response stays hidden, a failure says so.
@@ -153,27 +156,16 @@ const TrainingLoadDashboardCard: React.FC<TrainingLoadDashboardCardProps> = ({
               })}
             </Text>
           ) : null}
-          {readiness && readiness.score !== null ? (
+          {readiness?.score != null && weeklyRecoveryLabel ? (
             <Text
               testID="training-load-dashboard-readiness"
               className="text-text-primary text-sm mt-1"
             >
-              {t('trainingLoadCard.readiness', {
+              {t('trainingLoadCard.weeklyRecovery', {
                 score: formatLocalizedNumber(readiness.score),
-                defaultValue: 'Readiness {{score}}',
+                label: weeklyRecoveryLabel,
+                defaultValue: '{{score}} · {{label}}',
               })}
-              {' · '}
-              {readiness.level === 'high'
-                ? t('trainingLoadCard.readinessHigh', {
-                    defaultValue: 'ready for a hard session',
-                  })
-                : readiness.level === 'moderate'
-                  ? t('trainingLoadCard.readinessModerate', {
-                      defaultValue: 'fine for a normal session',
-                    })
-                  : t('trainingLoadCard.readinessLow', {
-                      defaultValue: 'go easy today',
-                    })}
             </Text>
           ) : null}
           <Text className="text-text-muted text-xs mt-2">

@@ -44,6 +44,8 @@ export const COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY =
   '@SparkyFitness/coachNotificationsCleanupPending';
 
 let activeServerConfigTransitions = 0;
+let configGeneration = 0;
+export const serverConfigGeneration = () => configGeneration;
 
 /**
  * True while a server configuration save, active-server switch, or active
@@ -112,6 +114,7 @@ export const getSavedServerUrls = async (): Promise<string[]> => {
  */
 export const saveServerConfig = async (config: ServerConfig): Promise<void> => {
   activeServerConfigTransitions += 1;
+  configGeneration += 1;
   try {
     // Persist the coach-notification cleanup marker before writing replacement
     // credentials so an exit or failed write before notifyIdentityChanged
@@ -415,6 +418,7 @@ const setActiveServerConfigInternal = async (
   markCoachCleanupPending: boolean
 ): Promise<void> => {
   activeServerConfigTransitions += 1;
+  configGeneration += 1;
   try {
     await rememberOutgoingServerConfig(configId);
     if (markCoachCleanupPending) {
@@ -488,6 +492,7 @@ export const deleteServerConfig = async (configId: string): Promise<void> => {
     );
     if (activeIdBeforeDelete === configId) {
       activeServerConfigTransitions += 1;
+      configGeneration += 1;
       trackingTransition = true;
       await AsyncStorage.setItem(COACH_NOTIFICATIONS_CLEANUP_PENDING_KEY, '1');
     }
@@ -590,9 +595,11 @@ export const saveLastSyncedTime = async (): Promise<string | null> => {
 
 // Separate cursor for the outbound Health Connect writeback phase, so writeback
 // failures never advance (or get blocked by) the inbound read cursor above.
-export const loadLastWritebackTime = async (): Promise<string | null> => {
+export const loadLastWritebackTime = async (
+  scope: string
+): Promise<string | null> => {
   try {
-    return await AsyncStorage.getItem(LAST_WRITEBACK_TIME_KEY);
+    return await AsyncStorage.getItem(scope + LAST_WRITEBACK_TIME_KEY);
   } catch (error) {
     const message = getErrorMessage(error);
     addLog(`[Storage] Failed to retrieve writeback time: ${message}`, 'ERROR');
@@ -600,10 +607,12 @@ export const loadLastWritebackTime = async (): Promise<string | null> => {
   }
 };
 
-export const saveLastWritebackTime = async (): Promise<string | null> => {
+export const saveLastWritebackTime = async (
+  scope: string
+): Promise<string | null> => {
   try {
     const timestamp = new Date().toISOString();
-    await AsyncStorage.setItem(LAST_WRITEBACK_TIME_KEY, timestamp);
+    await AsyncStorage.setItem(scope + LAST_WRITEBACK_TIME_KEY, timestamp);
     return timestamp;
   } catch (error) {
     const message = getErrorMessage(error);

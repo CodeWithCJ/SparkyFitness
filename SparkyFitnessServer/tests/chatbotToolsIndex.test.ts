@@ -80,6 +80,8 @@ const EXPECTED_TOOLS = [
   'sparky_manage_water_containers',
   'sparky_manage_workout_plans',
   'sparky_manage_workout_splits',
+  'sparky_plan_season',
+  'sparky_plan_training_week',
   'sparky_review_calorie_target',
   'sparky_scan_label',
   'sparky_search_exercises',
@@ -127,6 +129,8 @@ const EXPECTED_CORE_TOOLS = [
   'sparky_manage_water_containers',
   'sparky_manage_workout_plans',
   'sparky_manage_workout_splits',
+  'sparky_plan_season',
+  'sparky_plan_training_week',
   'sparky_search_exercises',
   'sparky_search_foods',
 ].sort();
@@ -196,6 +200,8 @@ describe('chat tool actor', () => {
     const own = [
       'sparky_manage_profile',
       'sparky_manage_run_program',
+      'sparky_plan_training_week',
+      'sparky_plan_season',
       'sparky_compare_metrics',
       'sparky_food_assistant_state',
       'sparky_get_blood_alcohol',
@@ -230,6 +236,8 @@ describe('chat tool actor', () => {
   it.each([
     'sparky_manage_profile',
     'sparky_manage_run_program',
+    'sparky_plan_training_week',
+    'sparky_plan_season',
     'sparky_compare_metrics',
     'sparky_food_assistant_state',
     'sparky_get_blood_alcohol',

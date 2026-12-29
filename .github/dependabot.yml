@@ -9,3 +9,68 @@ updates:
         update-types:
           - "minor"
           - "patch"
+
+  # One pnpm workspace and lockfile. Keep merges manual and let security
+  # updates run independently of this weekly version-update pilot.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    # Mirror minimumReleaseAge and minimumReleaseAgeExclude in pnpm-workspace.yaml.
+    cooldown:
+      default-days: 3
+      exclude:
+        - "assistant-cloud"
+        - "@assistant-ui/*"
+        - "expo"
+        - "expo-*"
+        - "@expo/*"
+        - "babel-preset-expo"
+    groups:
+      # First match wins. Check each pinned patch in patchedDependencies
+      # before merging, including when a major arrives in its own PR.
+      review-pnpm-patches:
+        patterns:
+          - "@bacons/apple-targets"
+          - "@kingstinct/react-native-healthkit"
+          - "expo-camera"
+          - "expo-modules-core"
+          - "expo-widgets"
+          - "react-native-bottom-tabs"
+          - "react-native-health-connect"
+          - "react-native-ui-datepicker"
+        update-types: ["minor", "patch"]
+      # Review SDK upgrades separately. React Native 0.x minor releases
+      # can break compatibility with the installed Expo SDK.
+      expo-react-native:
+        patterns:
+          - "expo"
+          - "expo-*"
+          - "@expo/*"
+          - "babel-preset-expo"
+          - "eslint-config-expo"
+          - "jest-expo"
+          - "react-native"
+          - "@react-native/*"
+        update-types: ["patch"]
+      better-auth:
+        patterns: ["better-auth", "@better-auth/*"]
+        update-types: ["minor", "patch"]
+      eslint:
+        patterns:
+          - "eslint"
+          - "@eslint/*"
+          - "eslint-plugin-*"
+          - "typescript-eslint"
+          - "@typescript-eslint/*"
+        update-types: ["minor", "patch"]
+      radix:
+        patterns: ["radix-ui", "@radix-ui/*"]
+        update-types: ["minor", "patch"]
+      tanstack:
+        patterns: ["@tanstack/*"]
+        update-types: ["minor", "patch"]
+      tiptap:
+        patterns: ["@tiptap/*"]
+        update-types: ["minor", "patch"]

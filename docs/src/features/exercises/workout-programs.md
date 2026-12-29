@@ -66,11 +66,22 @@ Adding it works as below. Only your answers are sent, and the same program is re
 
 1. Choose **Add to my workouts** on a program.
 2. Give the plan a name. It starts as the program's name and where it is done, such as "Full body, 3 days (At home)".
-3. Choose whether to **Make it my active plan**. Leave it off to keep your current plan.
-4. Read and accept the medical disclaimer: check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury. A program does not replace medical advice.
-5. Choose **Add program**.
+3. Pick your **training days**, or leave them empty.
+4. Choose whether to **Make it my active plan**. Leave it off to keep your current plan.
+5. Read and accept the medical disclaimer: check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury. A program does not replace medical advice.
+6. Choose **Add program**.
 
 This adds the program's exercises to your exercise library (the ones you do not already have), one workout preset for each session, and a **sequential** workout plan that runs the sessions in order and then starts over, however many days a week you train. Starting weights are left empty: you enter them as you log your first workout, and the progression suggestions follow from there.
+
+### Training days
+
+With training days set, the plan's coming sessions show on those days in the [training calendar](/features/exercises/training-calendar), next to your runs. Change them any time by editing the plan (**Exercises > Workout Plans** on the web, **Library > Workout plans** on mobile).
+
+- The sessions stay in order and start over after the last one.
+- A session you miss stays next, and the rest move along with it. The calendar does not mark it as missed.
+- Your Diary still offers the next session on any day, so you can train on another day.
+- With no days picked, the calendar shows only the next session, on today.
+- Weekly plans already have a weekday for each workout, so they have no training days to pick.
 
 You can change anything afterwards. The presets and plan are ordinary ones, so edit, rename or delete them like your own.
 

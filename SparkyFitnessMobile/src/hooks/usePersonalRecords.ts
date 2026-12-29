@@ -4,7 +4,7 @@ import { personalRecordsQueryKey } from './queryKeys';
 import { usePreferences } from './usePreferences';
 
 /**
- * The person's cardio personal records. Always re-read on mount, since a run
+ * The person's cardio and strength personal records. Always re-read on mount, since a run
  * saved a moment ago can have set one; the query is one cheap request.
  */
 export function usePersonalRecords(enabled = true) {
@@ -19,6 +19,7 @@ export function usePersonalRecords(enabled = true) {
   });
   return {
     records: query.data?.cardioPRs ?? [],
+    strength: query.data?.strength1RMs ?? [],
     isLoading: query.isLoading,
     isError: query.isError,
     refetch: query.refetch,

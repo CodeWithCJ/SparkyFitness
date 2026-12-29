@@ -89,6 +89,29 @@ describe('run program routes', () => {
     expect(res.body).toEqual({ program: null });
   });
 
+  it('hides a ride program from a client that does not ask for rides', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      program_id: 'startRiding',
+      workouts: findProgram('startRiding')!.workouts,
+    });
+    const old = await request(app).get('/api/v2/run-program');
+    expect(old.body).toEqual({ program: null });
+    const oldNext = await request(app).get('/api/v2/run-program/next');
+    expect(oldNext.body.workout).toBeNull();
+
+    const current = await request(app).get('/api/v2/run-program?rides=1');
+    expect(current.body.program.program_id).toBe('startRiding');
+    const next = await request(app).get('/api/v2/run-program/next?rides=1');
+    expect(next.body.workout.activity).toBe('ride');
+  });
+
+  it('returns a run program whether or not rides are asked for', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue(program);
+    const res = await request(app).get('/api/v2/run-program');
+    expect(res.body.program.program_id).toBe('beginner5k');
+  });
+
   it('returns only the next workout, compact', async () => {
     const steps = [
       { kind: 'warmup' as const, seconds: 300 },
