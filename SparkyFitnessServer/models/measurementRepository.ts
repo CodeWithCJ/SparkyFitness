@@ -1241,11 +1241,7 @@ async function updateCustomCategory(
         const nonEmpty = entries.rows.filter(
           (row) => String(row.value ?? '').trim() !== ''
         );
-        if (
-          oldDataType !== 'numeric' &&
-          dataType === 'numeric' &&
-          nonEmpty.length > 0
-        ) {
+        if (oldDataType !== dataType && nonEmpty.length > 0) {
           throw new ValidationError(
             'Cannot change both data type and measurement unit while readings exist.'
           );

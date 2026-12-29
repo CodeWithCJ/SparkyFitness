@@ -1565,6 +1565,7 @@ interface CustomMeasurementWrite {
     frequency: any;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     source: any;
+    incomingUnit?: string;
   };
 }
 
@@ -1587,7 +1588,15 @@ async function flushCustomMeasurementWrites(
       writes.map((write) => write.row)
     );
     writes.forEach((write, position) => {
-      outcomes[write.index] = { status: 'success', data: written?.[position] };
+      const savedRow = written?.[position];
+      if (savedRow === null && write.row.incomingUnit !== undefined) {
+        outcomes[write.index] = {
+          status: 'error',
+          error: `${errorPrefix}Could not convert value from "${write.row.incomingUnit}" to the category's stored unit.`,
+        };
+        return;
+      }
+      outcomes[write.index] = { status: 'success', data: savedRow };
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -3154,6 +3163,7 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
     // Use unit from payload (e.g. HealthConnect sends "unit") or default so UI does not show "N/A"
     const unitFromPayload = entry.unit ?? entry.measurementType;
     let resolvedMeasurementType;
+    let suppliedIncomingUnit: string | undefined;
     if (
       unitFromPayload &&
       typeof unitFromPayload === 'string' &&
@@ -3167,6 +3177,9 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         resolvedMeasurementType.toLowerCase() === 'ml/min/kg'
       ) {
         resolvedMeasurementType = 'ml/kg/min';
+      }
+      if (resolvedMeasurementType.toLowerCase() !== 'n/a') {
+        suppliedIncomingUnit = resolvedMeasurementType;
       }
     } else {
       resolvedMeasurementType =
@@ -3236,6 +3249,9 @@ const customMeasurementHandleBatch: HandleBatchFn = async (entries, ctx) => {
         notes: entry.notes, // Pass notes if available
         frequency: isClinicalImport ? 'All' : category.frequency, // Pass the frequency from the category
         source, // Pass the source
+        ...(category.data_type === 'numeric' && suppliedIncomingUnit
+          ? { incomingUnit: suppliedIncomingUnit }
+          : {}),
       },
     });
   }

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
 import measurementRepository from '../models/measurementRepository.js';
+import { customMeasurementHandler } from '../services/healthDataHandlers.js';
 import { processWithingsMeasures } from '../integrations/withings/withingsDataProcessor.js';
 import {
   canonicalEditTargetUnit,
@@ -442,6 +443,69 @@ describe('Withings custom category unit changes (#4703)', () => {
       })
     ).rejects.toMatchObject({ name: 'ValidationError' });
     expect(rows[0].value).toBe('001.00');
+  });
+
+  it('rejects changing a populated numeric category to text with a different unit', async () => {
+    await importMass(60, 1750000000);
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        data_type: 'text',
+        measurement_type: 'lb',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(category.measurement_type).toBe('kg');
+    expect(Number(rows[0].value)).toBeCloseTo(60, 2);
+  });
+
+  it('forwards payload units on generic health sync and reports incompatible units as errors', async () => {
+    await importMass(60, 1750000000);
+    await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      {
+        measurement_type: 'lb',
+      }
+    );
+
+    const outcomes = await customMeasurementHandler.handleBatch!(
+      [
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 61,
+            unit: 'kg',
+            source: 'Health Connect',
+          },
+          parsedDate: '2025-06-16',
+          entryTimestamp: '2025-06-16T08:00:00Z',
+          entryHour: 8,
+        },
+        {
+          entry: {
+            type: 'LeanBodyMass',
+            value: 180,
+            unit: 'cm',
+            source: 'Health Connect',
+          },
+          parsedDate: '2025-06-17',
+          entryTimestamp: '2025-06-17T08:00:00Z',
+          entryHour: 8,
+        },
+      ],
+      {
+        userId: 'user',
+        actingUserId: 'user',
+        resolveCategory: async () => category,
+      } as never
+    );
+
+    expect(outcomes[0]).toMatchObject({ status: 'success' });
+    expect(
+      Number((outcomes[0] as { data: { value: string } }).data.value)
+    ).toBeCloseTo(134.48, 2);
+    expect(outcomes[1]).toMatchObject({ status: 'error' });
+    expect(rows.find((r) => r.date === '2025-06-17')).toBeUndefined();
   });
 
   it('validates and converts string values when incomingUnit is provided', async () => {
