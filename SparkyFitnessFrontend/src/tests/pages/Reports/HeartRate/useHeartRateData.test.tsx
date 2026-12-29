@@ -190,6 +190,19 @@ describe('useHeartRateData with a grouped workout', () => {
     expect(listed(data)).toEqual([['entry-6', 'Treadmill']]);
   });
 
+  it('counts readings tagged to an exercise logged in the app as its own', () => {
+    const logged = { exercise_source: 'manual' };
+    const data = render(
+      [row('manual', [{ t: at('18:10'), bpm: 130, ex: 'entry-9' }])],
+      [
+        sessionEntry('Bench Press', { id: 'entry-10', ...logged }),
+        sessionEntry('Treadmill', { id: 'entry-9', ...logged }),
+      ]
+    );
+
+    expect(listed(data)).toEqual([['entry-9', 'Treadmill']]);
+  });
+
   it('names a workout outside a session after its exercise', () => {
     const data = render(readings, [
       sessionEntry('Run', {

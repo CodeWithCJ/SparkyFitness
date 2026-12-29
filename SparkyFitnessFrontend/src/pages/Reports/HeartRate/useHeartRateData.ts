@@ -141,9 +141,10 @@ export const useHeartRateData = (
       workoutNamesById(
         exerciseEntries,
         relevantWorkouts,
+        hrSampleBuckets,
         t('common.workout', 'Workout')
       ),
-    [exerciseEntries, relevantWorkouts, t]
+    [exerciseEntries, relevantWorkouts, hrSampleBuckets, t]
   );
 
   // Fetch daily health metrics (where synced Apple Health, Garmin, and Polar resting HR live)

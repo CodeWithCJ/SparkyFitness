@@ -14,6 +14,29 @@ const exerciseNameOf = (entry: DailyExerciseEntry): string =>
   (typeof entry['exercise_name'] === 'string' ? entry['exercise_name'] : '');
 
 /**
+ * Whether an entry has time or heart rate of its own: a duration, a heart rate
+ * summary, or readings tagged with its id or exercise name.
+ */
+function ownDataCheck(
+  hrSampleBuckets: readonly HealthMetricSamples[]
+): (entry: DailyExerciseEntry) => boolean {
+  const taggedIds = new Set<string>();
+  for (const bucket of hrSampleBuckets) {
+    if (!Array.isArray(bucket.samples)) continue;
+    for (const sample of bucket.samples) {
+      const { ex } = sample as { ex?: unknown };
+      if (typeof ex === 'string') taggedIds.add(ex);
+    }
+  }
+  return (entry) =>
+    Number(entry.duration_minutes || 0) > 0 ||
+    Number(entry['avg_heart_rate'] || 0) > 0 ||
+    Number(entry['max_heart_rate'] || 0) > 0 ||
+    taggedIds.has(entry.id) ||
+    taggedIds.has(exerciseNameOf(entry));
+}
+
+/**
  * An import with one duration for the whole workout (Liftosaur, Hevy) puts it,
  * and the heart rate, on one entry of the session; the others get 0 minutes
  * and only match readings at the session's start. Those are left out while
@@ -23,20 +46,7 @@ export function withoutSessionPlaceholders(
   entries: DailyExerciseEntry[],
   hrSampleBuckets: readonly HealthMetricSamples[]
 ): DailyExerciseEntry[] {
-  const taggedIds = new Set<string>();
-  for (const bucket of hrSampleBuckets) {
-    if (!Array.isArray(bucket.samples)) continue;
-    for (const sample of bucket.samples) {
-      const { ex } = sample as { ex?: unknown };
-      if (typeof ex === 'string') taggedIds.add(ex);
-    }
-  }
-  const isPlaceholder = (entry: DailyExerciseEntry) =>
-    Number(entry.duration_minutes || 0) <= 0 &&
-    Number(entry['avg_heart_rate'] || 0) <= 0 &&
-    Number(entry['max_heart_rate'] || 0) <= 0 &&
-    !taggedIds.has(entry.id) &&
-    !taggedIds.has(exerciseNameOf(entry));
+  const hasOwnData = ownDataCheck(hrSampleBuckets);
 
   // The entry that stays when a session has nothing but placeholders.
   const keptBySession = new Map<string, DailyExerciseEntry>();
@@ -44,16 +54,14 @@ export function withoutSessionPlaceholders(
     const sessionId = sessionIdOf(entry);
     if (!sessionId) continue;
     const kept = keptBySession.get(sessionId);
-    if (!kept || (isPlaceholder(kept) && !isPlaceholder(entry))) {
+    if (!kept || (!hasOwnData(kept) && hasOwnData(entry))) {
       keptBySession.set(sessionId, entry);
     }
   }
   return entries.filter((entry) => {
     const sessionId = sessionIdOf(entry);
     return (
-      !sessionId ||
-      !isPlaceholder(entry) ||
-      keptBySession.get(sessionId) === entry
+      !sessionId || hasOwnData(entry) || keptBySession.get(sessionId) === entry
     );
   });
 }
@@ -68,8 +76,10 @@ export function withoutSessionPlaceholders(
 export function workoutNamesById(
   entries: DailyExerciseEntry[],
   listed: DailyExerciseEntry[],
+  hrSampleBuckets: readonly HealthMetricSamples[],
   fallback: string
 ): Map<string, string> {
+  const hasOwnData = ownDataCheck(hrSampleBuckets);
   const listedPerSession = new Map<string, number>();
   for (const entry of listed) {
     const sessionId = sessionIdOf(entry);
@@ -86,14 +96,11 @@ export function workoutNamesById(
       const sessionName = entry['exercise_preset_entry_name'];
       const standsForSession =
         sessionId !== null && (listedPerSession.get(sessionId) ?? 0) <= 1;
-      const hasOwnData =
-        Number(entry.duration_minutes || 0) > 0 ||
-        Number(entry['avg_heart_rate'] || 0) > 0 ||
-        Number(entry['max_heart_rate'] || 0) > 0;
       const loggedInApp = isUserOriginatedSource(
         String(entry['exercise_source'] ?? '')
       );
-      const useSessionName = standsForSession && !(loggedInApp && hasOwnData);
+      const useSessionName =
+        standsForSession && !(loggedInApp && hasOwnData(entry));
       return [
         entry.id,
         (useSessionName && typeof sessionName === 'string'
