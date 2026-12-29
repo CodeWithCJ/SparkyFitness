@@ -797,17 +797,15 @@ const CalorieSettingsScreen: React.FC<CalorieSettingsScreenProps> = () => {
           layout={optionsLayout}
         >
           <View className="mb-4">
-            <SettingsTarget id="workoutRefuel">
-              <WorkoutRefuelFields
-                rules={preferences ?? {}}
-                percentage={normalized.workoutRefuelPercentage}
-                weightUnit={preferences?.default_weight_unit}
-                energyUnit={normalized.energyUnit}
-                onSave={(percentage) =>
-                  mutation.mutate({ workout_refuel_percentage: percentage })
-                }
-              />
-            </SettingsTarget>
+            <WorkoutRefuelFields
+              rules={preferences ?? {}}
+              percentage={normalized.workoutRefuelPercentage}
+              weightUnit={preferences?.default_weight_unit}
+              energyUnit={normalized.energyUnit}
+              onSave={(percentage) =>
+                mutation.mutate({ workout_refuel_percentage: percentage })
+              }
+            />
           </View>
           <View className="mb-4">
             <SettingsTarget id="exerciseMacros">

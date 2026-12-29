@@ -25,7 +25,7 @@ describe('WorkoutRefuelFields', () => {
   it('shows the effect before it is on, and turns on at 50%', () => {
     const { onSave, screen } = show();
     expect(screen.getByTestId('workout-refuel-effect')).toHaveTextContent(
-      /50% adds 200 kcal.*0\.22 lbs less a week/
+      /50% adds 200 kcal.*0\.22 lb less a week/
     );
     fireEvent(screen.getByLabelText('Workout refuel'), 'valueChange', true);
     expect(onSave).toHaveBeenCalledWith(50);

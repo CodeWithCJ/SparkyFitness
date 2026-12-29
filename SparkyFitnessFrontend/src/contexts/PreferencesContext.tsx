@@ -502,6 +502,9 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
   const loadedWeightTrendEmaAlpha = useRef<number>(
     DEFAULT_WEIGHT_TREND_EMA_ALPHA
   );
+  // Likewise for Workout refuel: another device's newer percentage is not
+  // overwritten by an unrelated save here.
+  const loadedWorkoutRefuelPercentage = useRef(0);
   const [temperatureUnit, setTemperatureUnitState] = useState<TemperatureUnit>(
     DEFAULT_TEMPERATURE_UNIT
   );
@@ -1050,8 +1053,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
               data.exercise_macro_split ?? [...DEFAULT_EXERCISE_MACRO_SPLIT]
             );
             setCalorieBurnDedupModeState(data.calorie_burn_dedup_mode ?? 'off');
+            loadedWorkoutRefuelPercentage.current =
+              data.workout_refuel_percentage ?? 0;
             setWorkoutRefuelPercentageState(
-              data.workout_refuel_percentage ?? 0
+              loadedWorkoutRefuelPercentage.current
             );
             setBreastfeedingOwnerKey(requestAccount);
             setBreastfeedingModeState(data.breastfeeding_mode ?? 'off');
@@ -1345,8 +1350,6 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
         exercise_macro_split: edits.exerciseMacroSplit ?? exerciseMacroSplit,
         calorie_burn_dedup_mode:
           edits.calorieBurnDedupMode ?? calorieBurnDedupMode,
-        workout_refuel_percentage:
-          edits.workoutRefuelPercentage ?? workoutRefuelPercentage,
         // Sent only when edited: the server refuses a date that has become too
         // old, and a delegate never receives the setting (#1929).
         ...(edits.breastfeedingMode !== undefined
@@ -1390,6 +1393,8 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
       const smoothingMethod =
         edits.weightTrendSmoothing ?? weightTrendSmoothing;
       const smoothingAlpha = edits.weightTrendEmaAlpha ?? weightTrendEmaAlpha;
+      const refuelPercentage =
+        edits.workoutRefuelPercentage ?? workoutRefuelPercentage;
 
       try {
         // The reload stays in the queue too, so the last reload always runs
@@ -1407,6 +1412,10 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
               ...(smoothingAlpha !== loadedWeightTrendEmaAlpha.current
                 ? { weight_trend_ema_alpha: smoothingAlpha }
                 : {}),
+              // 0 is sent too: it turns refuel off.
+              ...(refuelPercentage !== loadedWorkoutRefuelPercentage.current
+                ? { workout_refuel_percentage: refuelPercentage }
+                : {}),
             };
             await updatePreferences({ ...prefsToSave, ...smoothing });
             // The server accepted it, so it is the new baseline even if the reload
@@ -1414,6 +1423,7 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({
             if (currentAccount.current === account) {
               loadedWeightTrendSmoothing.current = smoothingMethod;
               loadedWeightTrendEmaAlpha.current = smoothingAlpha;
+              loadedWorkoutRefuelPercentage.current = refuelPercentage;
             }
             // A save queued while the reload waits has newer edits and
             // reloads itself, so this answer is dropped then.

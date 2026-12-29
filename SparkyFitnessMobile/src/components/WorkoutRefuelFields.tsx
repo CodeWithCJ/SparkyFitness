@@ -10,8 +10,10 @@ import {
   type EnergyUnit,
   type WorkoutRefuelRules,
 } from '@workspace/shared';
+import { formatLocalizedNumber } from '../localization/i18n';
 import { energyUnitLabel, formatEnergyNumber } from '../utils/energyUnit';
 import SegmentedControl from './SegmentedControl';
+import { SettingsTarget } from './SettingsTarget';
 import Switch from './ui/Switch';
 
 interface WorkoutRefuelFieldsProps {
@@ -43,8 +45,13 @@ const WorkoutRefuelFields: React.FC<WorkoutRefuelFieldsProps> = ({
     defaultValue: 'Workout refuel',
   });
 
+  const weeklyUnit =
+    weekly.unit === 'kg'
+      ? t('calorieSettings.weeklyGoal.kilograms', { defaultValue: 'kg' })
+      : t('calorieSettings.weeklyGoal.pounds', { defaultValue: 'lb' });
+
   return (
-    <View>
+    <SettingsTarget id="workoutRefuel">
       <View className="flex-row items-center justify-between gap-3">
         <Text className="flex-1 text-base font-semibold text-text-primary">
           {title}
@@ -73,7 +80,7 @@ const WorkoutRefuelFields: React.FC<WorkoutRefuelFieldsProps> = ({
           <SegmentedControl<string>
             segments={workoutRefuelChoices(percentage).map((choice) => ({
               key: String(choice),
-              label: `${choice}%`,
+              label: formatLocalizedNumber(choice / 100, { style: 'percent' }),
             }))}
             activeKey={String(percentage)}
             onSelect={(key) => {
@@ -96,7 +103,7 @@ const WorkoutRefuelFields: React.FC<WorkoutRefuelFieldsProps> = ({
             percentage: shown,
             added: formatEnergyNumber((workoutKcal * shown) / 100, energyUnit),
             rate: weekly.amount,
-            rateUnit: weekly.unit,
+            rateUnit: weeklyUnit,
           })}
         </Text>
       ) : (
@@ -117,7 +124,7 @@ const WorkoutRefuelFields: React.FC<WorkoutRefuelFieldsProps> = ({
           </Text>
         </View>
       )}
-    </View>
+    </SettingsTarget>
   );
 };
 
