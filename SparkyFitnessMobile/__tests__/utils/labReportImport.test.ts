@@ -595,6 +595,7 @@ describe('fasting, built-in names and glucose (#4045)', () => {
       noMarkers,
       withLabMarkerNames({}, [{ marker_key: 'hba1c', display_name: 'My A1C' }]),
       null,
+      {},
       labMarkerAliasLookups(
         [],
         [{ marker_key: 'hba1c', display_name: 'My A1C' }]

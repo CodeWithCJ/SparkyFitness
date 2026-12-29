@@ -177,7 +177,7 @@ const planRow = (
     reportRange,
     fasting:
       result.fasting ??
-      (labNameSuggestsFasting(name) ||
+      (labNameSuggestsFasting(result.name) ||
       (preset !== undefined && FASTING_PRESET_KEYS.has(preset.key))
         ? true
         : null),

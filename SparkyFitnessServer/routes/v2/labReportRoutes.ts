@@ -208,6 +208,7 @@ const startScanJob: RequestHandler = async (req, res, next) => {
             report: {
               lab_name: result.report.lab_name,
               collected_on: result.report.collected_on,
+              fasting: result.report.fasting ?? null,
               results: matchLabReportResults(result.report),
             },
           });

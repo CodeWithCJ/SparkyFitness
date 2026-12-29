@@ -962,5 +962,7 @@ export function findLabMarkerPreset(name: string): LabMarkerPreset | undefined {
  */
 export function labNameSuggestsFasting(name: string): boolean {
   const text = name.trim().toLowerCase();
+  // "Non-fasting glucose" and "Not fasting" say the opposite.
+  if (/\b(?:non|not|un)[-\s]?fasting\b/.test(text)) return false;
   return /\bfasting\b/.test(text) || /^f\s+\S/.test(text);
 }

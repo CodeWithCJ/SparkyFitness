@@ -443,7 +443,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
               }
             />
             {report.fasting === null &&
-              report.rows.some((row) => row.fasting !== null) && (
+              rows.some((row) => row.fasting !== null) && (
                 <Text className="text-text-muted text-xs">
                   {t('labs.fasting.rowHint', {
                     defaultValue:
