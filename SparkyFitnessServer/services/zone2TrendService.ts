@@ -16,7 +16,6 @@ import {
 } from '@workspace/shared';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
-import { effectiveLinkSql } from '../utils/exerciseLoadSql.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
 
@@ -33,7 +32,11 @@ interface RunRow {
   provider_name: string | null;
   detail_data: unknown;
   laps: TimedLap[];
-  /** The calorie link of the workout, shared by both entries of a linked one. */
+  /**
+   * The entry's own calorie link, shared by both entries of a linked workout.
+   * Entries without one, such as two logged runs of a repeated preset, are
+   * separate runs.
+   */
   link_id: string | null;
 }
 
@@ -75,7 +78,7 @@ async function getZone2Trend(
                 to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_day,
                 ee.entry_time::text AS entry_time, ee.record_timezone,
                 ee.duration_minutes, d.provider_name, d.detail_data, l.laps,
-                ${effectiveLinkSql('ee')} AS link_id
+                ee.calorie_link_id AS link_id
          FROM public.exercise_entries ee
          JOIN LATERAL (
            SELECT jsonb_agg(jsonb_build_object(
@@ -142,12 +145,14 @@ async function getZone2Trend(
           times.set(run.id, time);
           return time === null;
         });
-        // The days either side as well: samples are filed under the day of
-        // the profile zone, which a run near midnight can fall outside of.
+        // Two days either side as well: samples are filed under the day of the
+        // profile zone, and the record's zone can be up to 25 hours away.
         const daysAround = (day: string) => [
+          addDays(day, -2),
           addDays(day, -1),
           day,
           addDays(day, 1),
+          addDays(day, 2),
         ];
         const days = [
           ...new Set(withoutTrack.flatMap((run) => daysAround(run.entry_day))),
