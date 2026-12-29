@@ -387,24 +387,93 @@ describe('useBackfillRunner', () => {
     expect(mockClearCheckpoint).not.toHaveBeenCalled();
   });
 
-  test('startOver clears the checkpoint and returns to idle WITHOUT auto-starting', async () => {
-    mockLoadCheckpoint.mockResolvedValue(checkpoint());
-    const { result } = renderHook(() => useBackfillRunner());
-    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+  test.each(['before the press', 'during verification'])(
+    'Start Over requires a fresh press if the owner goes stale %s',
+    async (when) => {
+      let current = true;
+      mockGetActiveServerConfig.mockResolvedValueOnce({
+        id: 'server-1',
+        current: () => current,
+      });
+      const saved = checkpoint({ status: 'done' });
+      mockLoadCheckpoint.mockResolvedValue(saved);
+      const { result } = renderHook(() => useBackfillRunner());
+      await waitFor(() => expect(result.current.status).toBe('done'));
 
-    mockLoadCheckpoint.mockResolvedValue(null);
-    await act(async () => {
-      result.current.startOver();
+      // A failed credential save invalidates the owner without an account event.
+      if (when === 'before the press') current = false;
+      else {
+        mockGetActiveServerConfig.mockImplementationOnce(async () => {
+          current = false;
+          return null;
+        });
+      }
+      act(() => result.current.startOver());
+      await waitFor(() => {
+        expect(mockLoadCheckpoint).toHaveBeenCalledTimes(2);
+        expect(result.current.status).toBe('done');
+      });
+      expect(result.current.checkpoint).toEqual(saved);
+      expect(mockClearCheckpoint).not.toHaveBeenCalled();
+
+      act(() => result.current.startOver());
+      await waitFor(() => expect(result.current.status).toBe('idle'));
+      expect(mockClearCheckpoint).toHaveBeenCalledTimes(1);
+      expect(mockClearCheckpoint).toHaveBeenCalledWith('server-1');
+      expect(mockRunBackfill).not.toHaveBeenCalled();
+    }
+  );
+
+  test('Start Over reloads the new profile without clearing it if the owner changes during deletion', async () => {
+    let current = true;
+    mockGetActiveServerConfig.mockResolvedValueOnce({
+      id: 'server-1',
+      current: () => current,
     });
+    mockLoadCheckpoint.mockResolvedValueOnce(checkpoint({ status: 'done' }));
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('done'));
 
-    await waitFor(() => expect(result.current.status).toBe('idle'));
+    const other = checkpoint({ recordsUploaded: 7 });
+    mockClearCheckpoint.mockImplementationOnce(async () => {
+      current = false;
+      mockGetActiveServerConfig.mockResolvedValue({ id: 'server-2' });
+      mockLoadCheckpoint.mockResolvedValue(other);
+    });
+    act(() => result.current.startOver());
+    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+    expect(mockLoadCheckpoint).toHaveBeenLastCalledWith('server-2');
+    expect(result.current.checkpoint).toEqual(other);
+    expect(mockClearCheckpoint).toHaveBeenCalledTimes(1);
     expect(mockClearCheckpoint).toHaveBeenCalledWith('server-1');
-    expect(result.current.checkpoint).toBeNull();
-    expect(result.current.lastOutcome).toBeNull();
     expect(mockRunBackfill).not.toHaveBeenCalled();
-
-    // The user then starts explicitly.
-    act(() => result.current.start());
-    expect(mockRunBackfill).toHaveBeenCalledTimes(1);
   });
+
+  test.each([
+    ['in-progress', 'interrupted'],
+    ['done', 'done'],
+  ] as const)(
+    'Start Over clears a verified %s checkpoint without auto-starting',
+    async (status, initial) => {
+      mockLoadCheckpoint.mockResolvedValue(checkpoint({ status }));
+      const { result } = renderHook(() => useBackfillRunner());
+      await waitFor(() => expect(result.current.status).toBe(initial));
+
+      mockLoadCheckpoint.mockResolvedValue(null);
+      await act(async () => {
+        result.current.startOver();
+      });
+
+      await waitFor(() => expect(result.current.status).toBe('idle'));
+      expect(mockClearCheckpoint).toHaveBeenCalledTimes(1);
+      expect(mockClearCheckpoint).toHaveBeenCalledWith('server-1');
+      expect(result.current.checkpoint).toBeNull();
+      expect(result.current.lastOutcome).toBeNull();
+      expect(mockRunBackfill).not.toHaveBeenCalled();
+
+      // The user then starts explicitly.
+      await act(async () => result.current.start());
+      expect(mockRunBackfill).toHaveBeenCalledTimes(1);
+    }
+  );
 });
