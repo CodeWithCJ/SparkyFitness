@@ -31,12 +31,17 @@ export function useRunLegGps(
   const [measured, setMeasured] = useState({ key: '', meters: 0 });
   const [unavailable, setUnavailable] = useState(false);
   const reached = useRef(onReached);
+  // The latest target, read when a fix comes in: editing the distance of a leg
+  // under way keeps what was measured.
+  const target = useRef(targetMeters);
   useEffect(() => {
     reached.current = onReached;
+    target.current = targetMeters;
   });
+  const measuring = targetMeters > 0;
 
   useEffect(() => {
-    if (legKey == null || !(targetMeters > 0)) return;
+    if (legKey == null || !measuring) return;
     let cancelled = false;
     let stop: (() => void) | null = null;
     let previous: RecordedPoint | undefined;
@@ -49,7 +54,7 @@ export function useRunLegGps(
       if (previous) total += haversineMeters(previous, point);
       previous = point;
       setMeasured({ key: legKey, meters: total });
-      if (!done && total >= targetMeters) {
+      if (!done && total >= target.current) {
         done = true;
         reached.current();
       }
@@ -120,7 +125,7 @@ export function useRunLegGps(
       cancelled = true;
       stop?.();
     };
-  }, [legKey, targetMeters]);
+  }, [legKey, measuring]);
 
   return {
     meters: measured.key === legKey ? measured.meters : 0,

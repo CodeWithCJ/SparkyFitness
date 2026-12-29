@@ -128,11 +128,11 @@ The split clock times a For Time workout part by part, so you see where the time
 | Control | What it does |
 | :--- | :--- |
 | **Start** | Starts the clock on the web (the app starts after its countdown); with transitions on, starts the next part once you get there |
-| **Next** / **Finish** | Ends the current part and starts the next one, or ends the workout |
+| **Next** / **Finish** | Ends the current part and starts the next one. **Finish** ends the last part only; then select **Finish Workout** on the web or **End Workout** in the app to finish the workout |
 | **Transitions on / off** | Times the move between parts on its own; on by default for eight runs and eight stations |
 | **Undo last tap** | Puts the last part back on the clock |
 | **−5** / **+5** | Moves five seconds from a finished part to its neighbour; the total stays the same |
-| **Target time** | A goal total, typed before the first part ends; the clock shows how far ahead or behind you are |
+| **Target time** | A goal total; the clock shows how far ahead or behind you are. On the web, enter it before you select **Start**; in the app, before the first part ends |
 | **GPS ends runs** | App only, on a run with a distance: the run ends itself once your phone has measured it |
 
 **GPS ends runs** works while the workout screen is open and needs location access. Indoors or on a treadmill, tap **Next** when the machine shows the distance.

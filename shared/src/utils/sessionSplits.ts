@@ -153,6 +153,8 @@ export function shiftSplit(
     const nextStart = startOf(index + 1);
     const transitionMs = nextStart - oldEnd;
     const latest = next.endedAtMs! - MIN_PART_MS;
+    // Parts too short to move both ends leave the stamps as they are.
+    if (startOf(index) + MIN_PART_MS > latest) return changes;
     const end = Math.max(
       startOf(index) + MIN_PART_MS,
       Math.min(latest, oldEnd + deltaMs)
@@ -169,9 +171,11 @@ export function shiftSplit(
 
   // The clock still runs: the time goes to or comes from the part under way.
   if (next != null) {
+    const latest = next.startedAtMs ?? nowMs;
+    if (startOf(index) + MIN_PART_MS > latest) return changes;
     const end = Math.max(
       startOf(index) + MIN_PART_MS,
-      Math.min(next.startedAtMs ?? nowMs, part.endedAtMs + deltaMs)
+      Math.min(latest, part.endedAtMs + deltaMs)
     );
     if (end === part.endedAtMs) return changes;
     changes.set(index, { startedAtMs: startOf(index), endedAtMs: end });
@@ -185,6 +189,7 @@ export function shiftSplit(
   const previousEnd = previous.endedAtMs!;
   const transitionMs = oldStart - previousEnd;
   const earliest = startOf(index - 1) + MIN_PART_MS;
+  if (earliest > part.endedAtMs - MIN_PART_MS) return changes;
   const start = Math.max(
     earliest,
     Math.min(part.endedAtMs - MIN_PART_MS, oldStart - deltaMs)

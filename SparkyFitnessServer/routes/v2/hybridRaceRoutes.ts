@@ -80,8 +80,9 @@ router.post('/templates', async (req, res, next) => {
  *                 type: array
  *                 items:
  *                   type: string
- *               excludeSessionId:
+ *               beforeSessionId:
  *                 type: string
+ *                 description: Only workouts older than this one count as a previous attempt.
  *     responses:
  *       200:
  *         description: The attempt's splits, or null.
