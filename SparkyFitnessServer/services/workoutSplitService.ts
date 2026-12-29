@@ -1,7 +1,5 @@
 import {
-  addDays,
   applyTrainerOptions,
-  daysBetween,
   getWorkoutSplit,
   countRunnerSessions,
   runnerPhaseDays,
