@@ -33,6 +33,8 @@ Writing happens during each sync, in the background or when you open the app. Bo
 
 Within that window, the next sync replaces or removes a copy you edited or deleted in SparkyFitness. It skips unchanged days.
 
+**Late measurements.** Each regular sync also checks the previous seven days for a first reading. For example, if an earlier sync found no weight on Monday and your scale sends Monday’s weight on Thursday, SparkyFitness can still export it. This extra check skips days that already had a weight.
+
 **Interrupted exports.** SparkyFitness retries unfinished body measurements even after the day leaves this window. The retry uses the value it reads from SparkyFitness at the start of that day's retry. Once it succeeds, SparkyFitness no longer checks that older day. An edit made during or after the retry may need to be corrected in your health app.
 
 On Android, if you let SparkyFitness read a measurement to check for duplicates, an older retry may need **Allow access to all past data** in Health Connect. The measurement stays pending while other days continue to sync.

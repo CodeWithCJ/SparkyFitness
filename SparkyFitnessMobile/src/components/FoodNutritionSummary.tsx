@@ -9,6 +9,7 @@ import Animated, {
 import { useCSSVariable } from 'uniwind';
 import Button from './ui/Button';
 import VerifiedBadge from './VerifiedBadge';
+import FoodSourceCredit from './FoodSourceCredit';
 import {
   buildNutrientDisplayList,
   type NutrientDisplayItem,
@@ -43,6 +44,8 @@ interface FoodNutritionHeaderProps {
   // enabled.
   showNetCarbs?: boolean;
   provider_verified?: boolean;
+  /** Where the values come from, for a provider that asks for a credit. */
+  provider_type?: string | null;
   calorieGoal?: number;
 }
 
@@ -56,6 +59,7 @@ export const FoodNutritionHeader: React.FC<FoodNutritionHeaderProps> = ({
   goalsLoading,
   showNetCarbs = false,
   provider_verified = false,
+  provider_type,
   calorieGoal,
 }) => {
   const scale = (value: number) => value * servings;
@@ -74,6 +78,7 @@ export const FoodNutritionHeader: React.FC<FoodNutritionHeaderProps> = ({
         {brand ? (
           <Text className="text-text-secondary text-base mt-1">{brand}</Text>
         ) : null}
+        <FoodSourceCredit providerType={provider_type} className="mt-1" />
       </View>
 
       <NutritionMacroCard

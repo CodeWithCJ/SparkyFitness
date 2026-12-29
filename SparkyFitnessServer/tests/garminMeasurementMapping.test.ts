@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import garminMeasurementMapping, {
+  parseGarminBloodPressure,
   parseGarminHealthMeasurements,
 } from '../integrations/garminconnect/garminMeasurementMapping.js';
 
@@ -76,6 +77,22 @@ describe('parseGarminHealthMeasurements', () => {
         measurementType: 'ml',
       },
     ]);
+  });
+});
+
+describe('parseGarminBloodPressure', () => {
+  it.each([
+    ['120/80, 62 bpm', { systolic: 120, diastolic: 80, pulse: 62 }],
+    ['120/80, 62.4 bpm', { systolic: 120, diastolic: 80, pulse: 62.4 }],
+    ['123/81', { systolic: 123, diastolic: 81, pulse: null }],
+    ['123/81, None bpm', { systolic: 123, diastolic: 81, pulse: null }],
+  ])('reads %s (#4700)', (value, expected) => {
+    expect(parseGarminBloodPressure(value)).toEqual(expected);
+  });
+
+  it('refuses anything else', () => {
+    expect(parseGarminBloodPressure('n/a')).toBeNull();
+    expect(parseGarminBloodPressure(120)).toBeNull();
   });
 });
 

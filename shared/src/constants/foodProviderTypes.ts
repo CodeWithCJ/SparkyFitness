@@ -60,6 +60,9 @@ export interface FoodProviderMetadata {
   licenseName?: string;
   licenseUrl?: string;
   attributionText?: string;
+  // A linked credit the provider's terms ask for wherever its nutrition data is
+  // shown. The wording is the provider's own, so it is never translated.
+  nutritionCredit?: { text: string; url: string };
 }
 
 export const FOOD_PROVIDER_REGISTRY: Record<
@@ -317,6 +320,10 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     apiKeyUrl: 'https://food-info.org/developer',
     termsUrl: 'https://food-info.org/terms',
     portalUrl: 'https://food-info.org/developer',
+    nutritionCredit: {
+      text: 'Nutrition data by Food Info', // i18n-ignore
+      url: 'https://food-info.org/?utm_source=api-credit',
+    },
   },
   // Instance-wide HTTP/JSON source configured by an admin (#2455). Credentials
   // live in the admin config, not on each user's provider row.

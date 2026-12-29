@@ -27,6 +27,7 @@ import {
   useSaveCustomMeasurementMutation,
   useUpdateCheckInMeasurementFieldMutation,
 } from '@/hooks/CheckIn/useCheckIn';
+import { useFieldDrafts } from '@/hooks/CheckIn/useFieldDrafts';
 import {
   useCreateMoodCheckinMutation,
   useDeleteMoodCheckinMutation,
@@ -151,32 +152,6 @@ export function buildCheckInMeasurementsPayload(
 }
 
 const NO_FASTS: FastingLog[] = [];
-
-function useDerivedState<T>(derivedValue: T, selectedDate: string) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-
-  const value =
-    stateMap[selectedDate] !== undefined
-      ? stateMap[selectedDate]
-      : derivedValue;
-
-  const setValue = useCallback(
-    (newValue: React.SetStateAction<T>) => {
-      setStateMap((prev) => {
-        const current =
-          prev[selectedDate] !== undefined ? prev[selectedDate] : derivedValue;
-        const resolvedValue =
-          typeof newValue === 'function'
-            ? (newValue as (prevState: T) => T)(current)
-            : newValue;
-        return { ...prev, [selectedDate]: resolvedValue };
-      });
-    },
-    [selectedDate, derivedValue]
-  );
-
-  return [value, setValue] as const;
-}
 
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
@@ -411,73 +386,85 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     () => new Map(customCategories.map((c) => [c.id, c])),
     [customCategories]
   );
-
-  const [customDraftStateByDate, setCustomDraftStateByDate] = useState<
-    Record<
-      string,
-      { values: Record<string, string>; draftUnits: Record<string, string> }
-    >
-  >({});
-  const customDraftState = customDraftStateByDate[selectedDate];
-  const customValues = useMemo(
-    () => ({
-      ...derivedCustomValues,
-      ...(customDraftState?.values ?? {}),
-    }),
-    [derivedCustomValues, customDraftState]
+  const isCustomLoaded =
+    existingCustom !== undefined && customCategories.length > 0;
+  const [customValues, setCustomValuesRaw, markValuesSent] = useFieldDrafts(
+    derivedCustomValues,
+    selectedDate,
+    isCustomLoaded
   );
+  const [customDraftUnitsByDate, setCustomDraftUnitsByDate] = useState<
+    Record<string, Record<string, string>>
+  >({});
   const setCustomValues = useCallback(
-    (newValue: React.SetStateAction<Record<string, string>>) => {
-      setCustomDraftStateByDate((prevByDate) => {
-        const prevEntry = prevByDate[selectedDate];
-        const prevDraftValues = prevEntry?.values ?? {};
-        const prevDraftUnits = prevEntry?.draftUnits ?? {};
-        const currentMerged = { ...derivedCustomValues, ...prevDraftValues };
-        const nextMerged =
-          typeof newValue === 'function' ? newValue(currentMerged) : newValue;
-        const nextDraftValues: Record<string, string> = { ...prevDraftValues };
-        const nextDraftUnits: Record<string, string> = { ...prevDraftUnits };
-        const allIds =
-          typeof newValue === 'function'
-            ? new Set([
-                ...Object.keys(currentMerged),
-                ...Object.keys(nextMerged),
-              ])
-            : new Set(Object.keys(nextMerged));
-        for (const id of allIds) {
-          const prevVal = currentMerged[id] ?? '';
-          const nextVal = nextMerged[id] ?? '';
-          const baselineVal = derivedCustomValues[id] ?? '';
-          if (nextVal === baselineVal) {
-            delete nextDraftValues[id];
-            delete nextDraftUnits[id];
+    (next: React.SetStateAction<Record<string, string>>) => {
+      const resolved = typeof next === 'function' ? next(customValues) : next;
+      setCustomValuesRaw(resolved);
+      setCustomDraftUnitsByDate((prevByDate) => {
+        const prevUnits = prevByDate[selectedDate] ?? {};
+        const nextUnits: Record<string, string> = { ...prevUnits };
+        let changed = false;
+        for (const [id, nextVal] of Object.entries(resolved)) {
+          const prevVal = customValues[id] ?? '';
+          const baseVal = derivedCustomValues[id] ?? '';
+          if (nextVal === baseVal || nextVal === '') {
+            if (id in nextUnits) {
+              delete nextUnits[id];
+              changed = true;
+            }
           } else if (nextVal !== prevVal) {
-            nextDraftValues[id] = nextVal;
-            if (nextVal === '') {
-              delete nextDraftUnits[id];
-            } else {
-              const cat = customCategoriesById.get(id);
-              if (cat && typeof cat.measurement_type === 'string') {
-                nextDraftUnits[id] = cat.measurement_type;
-              }
+            const cat = customCategoriesById.get(id);
+            if (
+              cat &&
+              typeof cat.measurement_type === 'string' &&
+              nextUnits[id] !== cat.measurement_type
+            ) {
+              nextUnits[id] = cat.measurement_type;
+              changed = true;
             }
           }
         }
-        return {
-          ...prevByDate,
-          [selectedDate]: {
-            values: nextDraftValues,
-            draftUnits: nextDraftUnits,
-          },
-        };
+        return changed
+          ? { ...prevByDate, [selectedDate]: nextUnits }
+          : prevByDate;
       });
     },
-    [selectedDate, derivedCustomValues, customCategoriesById]
+    [
+      customValues,
+      derivedCustomValues,
+      customCategoriesById,
+      selectedDate,
+      setCustomValuesRaw,
+    ]
   );
-  const [customNotes, setCustomNotes] = useDerivedState<Record<string, string>>(
+  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
     derivedCustomNotes,
-    selectedDate
+    selectedDate,
+    isCustomLoaded
   );
+
+  // What a save still running reads for the fields that were not edited, per
+  // day so that opening another one meanwhile changes nothing.
+  const latestCustom = useRef(
+    new Map<
+      string,
+      {
+        values: Record<string, string>;
+        notes: Record<string, string>;
+        units: Record<string, string>;
+      }
+    >()
+  );
+  useEffect(() => {
+    if (!isCustomLoaded) return;
+    latestCustom.current.set(dayKey, {
+      values: derivedCustomValues,
+      notes: derivedCustomNotes,
+      units: derivedCustomUnits,
+    });
+  });
+  // Covers the custom saves too: a second Save would mark newer text as sent.
+  const submittingDays = useRef(new Set<string>());
 
   // Latest recorded values (on or before the selected date), shown as input
   // placeholders so past measurements give context without being resubmitted.
@@ -780,7 +767,18 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const handleSubmit = async (e: Pick<React.SubmitEvent, 'preventDefault'>) => {
     e.preventDefault();
 
-    if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
+    if (
+      !currentUserId ||
+      pendingDrafts.current.has(dayKey) ||
+      submittingDays.current.has(dayKey)
+    ) {
+      return;
+    }
+    submittingDays.current.add(dayKey);
+
+    // What is typed after this is a newer edit than what is being saved.
+    markValuesSent();
+    markNotesSent();
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
@@ -828,8 +826,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       const hourlyTimestamp = hourlyDateTime.toISOString();
 
       const categoryMap = new Map(customCategories.map((c) => [c.id, c]));
-      const submittedDraftUnits =
-        customDraftStateByDate[selectedDate]?.draftUnits ?? {};
+      const submittedDraftUnits = customDraftUnitsByDate[selectedDate] ?? {};
 
       const savePromises = Object.entries(customValues)
         .filter(([categoryId, inputValue]) => {
@@ -839,24 +836,42 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
               (derivedCustomNotes[categoryId] || '');
           return isChanged;
         })
-        .map(async ([categoryId, inputValue]) => {
+        .map(async ([categoryId, typedValue]) => {
           const category = categoryMap.get(categoryId);
+          // A scan or a sync may have landed while the check-in was saving.
+          const latest = latestCustom.current.get(dayKey) ?? {
+            values: derivedCustomValues,
+            notes: derivedCustomNotes,
+            units: derivedCustomUnits,
+          };
+          const valueEdited =
+            typedValue !== (derivedCustomValues[categoryId] || '');
+          const inputValue = valueEdited
+            ? typedValue
+            : (latest.values[categoryId] ?? '');
+          const note =
+            (customNotes[categoryId] || '') !==
+            (derivedCustomNotes[categoryId] || '')
+              ? (customNotes[categoryId] ?? '')
+              : (latest.notes[categoryId] ?? '');
 
           if (!category) return;
-          if (!inputValue && !customNotes[categoryId]) return;
+          if (!inputValue && !note) return;
 
           const isHourly = category.frequency === 'Hourly';
-          const draftUnit = submittedDraftUnits[categoryId];
+          const draftUnit = valueEdited
+            ? submittedDraftUnits[categoryId]
+            : undefined;
           const expectedUnit =
             draftUnit ??
-            derivedCustomUnits[categoryId] ??
+            (valueEdited ? undefined : latest.units[categoryId]) ??
             category.measurement_type;
 
           const customMeasurementData: UpdateCustomMeasurementsRequest & {
             expected_unit?: string;
           } = {
             category_id: categoryId,
-            notes: customNotes[categoryId] || '',
+            notes: note,
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
@@ -875,26 +890,28 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           }
 
           const saved = await saveCustomMeasurement(customMeasurementData);
-          setCustomDraftStateByDate((prevByDate) => {
-            const entry = prevByDate[selectedDate];
-            if (!entry || entry.values[categoryId] !== inputValue) {
-              return prevByDate;
-            }
-            const nextValues = { ...entry.values };
-            const nextUnits = { ...entry.draftUnits };
-            delete nextValues[categoryId];
-            delete nextUnits[categoryId];
-            return {
-              ...prevByDate,
-              [selectedDate]: { values: nextValues, draftUnits: nextUnits },
-            };
-          });
+          if (draftUnit !== undefined) {
+            setCustomDraftUnitsByDate((prevByDate) => {
+              const prevUnits = prevByDate[selectedDate];
+              if (!prevUnits || prevUnits[categoryId] !== draftUnit) {
+                return prevByDate;
+              }
+              const nextUnits = { ...prevUnits };
+              delete nextUnits[categoryId];
+              return { ...prevByDate, [selectedDate]: nextUnits };
+            });
+          }
           return saved;
         });
 
-      await Promise.all(savePromises);
+      // All of them, so the day stays locked while any is still out.
+      const results = await Promise.allSettled(savePromises);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
     } catch (error) {
       console.error(error);
+    } finally {
+      submittingDays.current.delete(dayKey);
     }
   };
 

@@ -11,6 +11,7 @@ import type {
   MatchedCoursesResponse,
   ExerciseStatsInterval,
   ExerciseStatsActivityGroup,
+  Zone2TrendResponse,
 } from '@workspace/shared';
 
 export const loadExerciseStatsSummary = async (
@@ -114,3 +115,14 @@ export const getPowerCurve = async (
       suppressErrorToast: true,
     })
   );
+
+export const loadZone2Trend = async (
+  weekStartsOn: number,
+  userId?: string
+): Promise<Zone2TrendResponse> => {
+  const params = new URLSearchParams({ weekStartsOn: String(weekStartsOn) });
+  if (userId) params.append('userId', userId);
+  return await apiCall(`/exercise-stats/zone2-trend?${params.toString()}`, {
+    method: 'GET',
+  });
+};

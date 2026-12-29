@@ -500,4 +500,8 @@
         <item quantity="other">%1$d 項變更需要檢視</item>
     </plurals>
     <string name="number_wheel_type_value">輸入數值</string>
+    <string name="workout_about_reps_label">關於次數</string>
+    <string name="workout_counting_label">計數中</string>
+    <string name="workout_new_field_about_reps">關於次數</string>
+    <string name="workout_new_field_counting">計數中</string>
 </resources>

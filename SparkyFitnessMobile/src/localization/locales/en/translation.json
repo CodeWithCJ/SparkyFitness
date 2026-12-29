@@ -182,6 +182,28 @@
       "korean": "한국어",
       "czech": "Čeština",
       "bulgarian": "Български",
+      "arabic": "العربية",
+      "catalan": "Català",
+      "danish": "Dansk",
+      "greek": "Ελληνικά",
+      "persian": "فارسی",
+      "finnish": "Suomi",
+      "gusii": "Ekegusii",
+      "hebrew": "עברית",
+      "croatian": "Hrvatski",
+      "indonesian": "Bahasa Indonesia",
+      "japanese": "日本語",
+      "kazakh": "Қазақ тілі",
+      "portuguese": "Português",
+      "romanian": "Română",
+      "slovak": "Slovenčina",
+      "slovenian": "Slovenščina",
+      "serbian": "Српски",
+      "swedish": "Svenska",
+      "tamil": "தமிழ்",
+      "telugu": "తెలుగు",
+      "ukrainian": "Українська",
+      "vietnamese": "Tiếng Việt",
       "pickerHint": "Opens language selection menu",
       "changeFailed": "Couldn't change the language",
       "managedByIOS": "Managed by iOS",
@@ -6538,6 +6560,7 @@
       "addPhoto": "Add photo",
       "takePhoto": "Take Photo",
       "chooseFromLibrary": "Choose from Library",
+      "viewPhoto": "View photo",
       "setAsMain": "Set as main",
       "remove": "Remove",
       "photo": "Photo"
@@ -7332,6 +7355,21 @@
     "distanceHint": "Distance in {{unit}} for {{name}}",
     "markIncomplete": "Mark {{name}} incomplete",
     "complete": "Complete {{name}}"
+  },
+  "cardioTargets": {
+    "distance": "Distance",
+    "duration": "Time",
+    "pace": "Pace",
+    "rpe": "RPE",
+    "target": "Target: {{targets}}",
+    "plannedActual": "Planned → actual",
+    "notLogged": "not logged",
+    "targetPace": "Target pace (m:ss /{{unit}})",
+    "targetPaceHint": "Target pace in minutes and seconds per {{unit}} for {{name}}",
+    "targetRpe": "Target RPE (1-10)",
+    "targetRpeHint": "Target RPE from 1 to 10 for {{name}}",
+    "actualRpe": "Your RPE (1-10)",
+    "actualRpeHint": "Your RPE from 1 to 10 for {{name}}"
   },
   "exerciseSetRest": {
     "overwriteTitle": "Overwrite rest times?",
@@ -9327,6 +9365,12 @@
           "rest": "Rest",
           "cooldown": "Cool-down"
         }
+      },
+      "zone2Trend": {
+        "title": "Running in Zone 2, last 12 weeks",
+        "latest": "Week of {{week}}: {{inZone}}% in Zone 2, {{above}}% above, {{below}}% below",
+        "chartA11y": "Share of running in Zone 2 for each of the last 12 weeks",
+        "note": "Running laps only, against your current Zone 2 ({{lower}} to {{upper}} bpm). Runs without labelled laps are left out."
       },
       "trends": {
         "title": "Running, last 12 weeks",
@@ -11969,6 +12013,28 @@
     }
   },
   "dailyScores": {
+    "strainComparison": {
+      "show": "Compare with strain",
+      "tapHint": "Hold a day to see both scores",
+      "scale": "Both scores use a 0–100 scale and are calculated separately.",
+      "loading": "Loading daily strain…",
+      "refreshFailed": "Could not refresh daily strain.",
+      "loadFailed": "Could not load strain for this period.",
+      "noRecovery": "No morning recovery scores for this period.",
+      "noStrain": "No daily strain scores for this period.",
+      "dayValues": "{{date}} · Morning recovery: {{recovery}} · Strain: {{strain}}"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "Latest readings in this period",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Latest reading · {{date}}",
+      "dayAverages": "Previous day averages · shown by recovery date",
+      "nightMeasurements": "Night measurements",
+      "personalRange": "Personal range",
+      "empty": "No comparable readings for this period.",
+      "tapHint": "Hold a day to see its reading",
+      "measuredOn": "Measured {{date}}"
+    },
     "vitalSleepGoalMet": "Sleep goal reached",
     "vitalSleepBelowGoal": "Below sleep goal",
     "scoreStages": {
@@ -12022,7 +12088,7 @@
     "loadFailed": "Could not load your daily scores.",
     "recovery": "Recovery",
     "morningRecovery": "Morning recovery",
-    "morningScaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
+    "morningScaleShort": "Around 50 is normal for you. Higher means better recovery.",
     "weeklyRecovery": "7-night recovery",
     "morningLoadFailed": "Morning recovery unavailable",
     "morningAwaiting": "Awaiting data",
@@ -12119,10 +12185,12 @@
     },
     "trend": {
       "title": "History",
+      "jump": "Jump to history",
       "tapHint": "Hold a day to see its score",
       "showDailyValues": "Show daily values",
       "hideDailyValues": "Hide daily values",
       "loadFailed": "Could not load your score history.",
+      "refreshFailed": "Could not refresh recovery history. Showing last loaded values.",
       "empty": "No scores for this period yet."
     }
   },
@@ -15092,7 +15160,8 @@
     },
     "goal": {
       "muscle": "Build muscle",
-      "strength": "Gain strength"
+      "strength": "Gain strength",
+      "running": "Strength for running"
     },
     "venue": {
       "home": "At home",
@@ -15101,7 +15170,9 @@
     },
     "target": {
       "reps": "{{sets}} x {{reps}}",
-      "hold": "{{sets}} x {{seconds}} s"
+      "hold": "{{sets}} x {{seconds}} s",
+      "repsEachSide": "{{sets}} x {{reps}} each side",
+      "holdEachSide": "{{sets}} x {{seconds}} s each side"
     },
     "page": {
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
@@ -15170,6 +15241,18 @@
       "push_pull_legs_3_home": {
         "name": "Push / pull / legs, 3 days",
         "description": "Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar."
+      },
+      "runner_strength_2": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables."
+      },
+      "runner_strength_2_garage": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step."
+      },
+      "runner_strength_2_home": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step."
       }
     },
     "sessions": {
@@ -15191,7 +15274,9 @@
       "back": "Back",
       "shoulders": "Shoulders",
       "arms": "Arms",
-      "legs": "Legs"
+      "legs": "Legs",
+      "runner_a": "Strength A",
+      "runner_b": "Strength B"
     },
     "finder": {
       "title": "Find my program",
@@ -15214,6 +15299,41 @@
       "arms": "Arms",
       "shoulders": "Shoulders",
       "legs": "Legs"
+    },
+    "runner": {
+      "daysFit": "Picked to suit your runs: never on your long run or the day before it.",
+      "daysOne": "Only one session fits beside your runs, so one is suggested.",
+      "daysNone": "No session fits beside your runs. Pick the days that suit you best.",
+      "daysNoRuns": "You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.",
+      "daysUnknown": "Your runs could not be checked. Leave the days empty to have them picked when you add the program.",
+      "newToLifting": "I am new to lifting",
+      "newToLiftingHint": "Leaves out jumps for the first three weeks.",
+      "message": "This adds its exercises to your library and a dated plan for each part below, with its own presets. You set your starting weights as you log your first workout.",
+      "schedule": "How it runs",
+      "from": "{{phase}}: from {{start}}",
+      "range": "{{phase}}: {{start}} to {{end}}",
+      "raceWeek": "No strength in race week. Your race is on {{date}}.",
+      "afterRace": "Your race on {{date}} is within three weeks, so the program starts after it.",
+      "raceLater": "If you set or move a race later, add the program again to ease off before it.",
+      "phase": {
+        "learn": {
+          "name": "First weeks",
+          "note": "Light sets of 8 to learn the lifts. Every set should feel easy."
+        },
+        "build": {
+          "name": "Full program",
+          "note": "Heavy for few reps. Stop each set with about 2 reps left."
+        },
+        "taper": {
+          "name": "Before the race",
+          "note": "One session a week with half the sets."
+        }
+      },
+      "hint": {
+        "title": "Add strength for runners",
+        "text": "Two short sessions a week, placed around your runs.",
+        "dismiss": "Hide this suggestion"
+      }
     }
   },
   "workoutPrograms": {

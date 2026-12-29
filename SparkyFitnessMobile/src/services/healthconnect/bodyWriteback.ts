@@ -1,6 +1,6 @@
 import {
   DEFERRED_BODY_PREFIX,
-  retryStillEnabled,
+  beginBodyExport,
 } from '../shared/bodyWritebackRecovery';
 import { trackedInsert } from './trackedInsert';
 import { hasLegacyExports } from '../shared/writebackTracking';
@@ -22,6 +22,8 @@ import { bodyReadingTime, isOwnWrittenBodyRecord } from './dataTransformation';
 import {
   BODY_CLIENT_RECORD_PREFIX,
   bodyRecordTime,
+  bodySignatureKey,
+  bodySlotEmpty,
   bodyValueForDay,
   bodyWriteSignature,
   matchesOtherAppValue,
@@ -188,9 +190,6 @@ const capitalized = (metric: string) =>
   metric.charAt(0).toUpperCase() + metric.slice(1);
 const idsKey = (metric: HealthConnectBodyMetricId, date: string) =>
   `writebackBody${capitalized(metric)}Ids:${date}`;
-const sigKey = (metric: HealthConnectBodyMetricId, date: string) =>
-  `writebackBody${capitalized(metric)}Sig:${date}`;
-
 /**
  * The start of the per-day id-list keys for the metric written as this record
  * type, or null for a type body write-back never writes. Removal keeps these
@@ -219,12 +218,16 @@ export const writeBodyMetricForDate = async (
   version: number,
   canReadOthers: boolean,
   now: Date = new Date(),
-  retryPreferenceKey?: string
+  preferenceKey?: string,
+  isRecovery = false
 ): Promise<void> => {
   if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(metric, date)))
     return;
   const label = `[Writeback] Body ${metric} ${date}`;
   const value = bodyValueForDay(metric, row);
+  // A partial or invalid response must neither delete a previously exported
+  // measurement nor establish a baseline for a future first arrival.
+  if (value === null && !bodySlotEmpty(metric, row)) return;
   const time = value === null ? null : bodyRecordTime(date, now);
   if (value !== null && time === null) {
     addLog(`${label}: deferred until noon`, 'DEBUG');
@@ -232,7 +235,7 @@ export const writeBodyMetricForDate = async (
   }
 
   const signature = bodyWriteSignature(value, time);
-  const key = account.key(sigKey(metric, date));
+  const key = account.key(bodySignatureKey(metric, date));
   const stored = await loadHealthPreference<string>(key);
   const completed = stored?.startsWith(DEFERRED_BODY_PREFIX)
     ? stored.slice(DEFERRED_BODY_PREFIX.length)
@@ -243,29 +246,48 @@ export const writeBodyMetricForDate = async (
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
+  const firstReading = value !== null && (stored === null || stored === 'none');
+  const reserveExport = () =>
+    beginBodyExport(
+      account,
+      { loadHealthPreference, saveHealthPreference },
+      preferenceKey,
+      key,
+      firstReading
+    );
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
     // Only an edit to a completed export needs a deferred marker. A first
     // attempt has no previous export, and an interrupted write must stay
     // interrupted even if its duplicate check fails again.
-    if (canReadOthers && stored && !deferred)
+    if (canReadOthers && stored && stored !== 'none' && !deferred)
       await saveHealthPreference(key, DEFERRED_BODY_PREFIX + stored);
     // The bridge exposes no first-grant timestamp. Only the last 30 days
     // are guaranteed readable without history access after a re-grant.
     const start = Date.parse(`${date}T00:00:00Z`) - OFFSET_MARGIN;
-    const requiresHistory =
-      !!retryPreferenceKey && start < now.getTime() - 30 * DAY_MS;
-    const duplicate =
-      canReadOthers &&
-      matchesOtherAppValue(
-        metric,
-        value,
-        await readForDuplicateCheck(
-          RECORD_TYPE[metric],
-          () => otherAppValues(metric, date, start),
-          requiresHistory
-        )
-      );
+    const requiresHistory = isRecovery && start < now.getTime() - 30 * DAY_MS;
+    let duplicate = false;
+    if (canReadOthers) {
+      const values = await readForDuplicateCheck(
+        RECORD_TYPE[metric],
+        () => otherAppValues(metric, date, start),
+        requiresHistory
+      ).catch(async (error: unknown) => {
+        // A first reading may leave the rolling window tomorrow. The planner
+        // cannot reserve an untracked day or one it missed during an index
+        // outage. Recheck consent before leaving a retry for either case.
+        if (firstReading && preferenceKey && account.current()) {
+          try {
+            await reserveExport();
+          } catch {
+            // Preserve the native error so quota exhaustion still stops sync.
+            addLog(`${label}: could not confirm retry reservation`, 'ERROR');
+          }
+        }
+        throw error;
+      });
+      duplicate = matchesOtherAppValue(metric, value, values);
+    }
     if (duplicate) {
       addLog(`${label}: another app has the same value — skipped`, 'INFO');
     } else {
@@ -273,20 +295,7 @@ export const writeBodyMetricForDate = async (
     }
   }
 
-  if (
-    retryPreferenceKey &&
-    !(await retryStillEnabled(
-      account,
-      loadHealthPreference,
-      retryPreferenceKey
-    ))
-  )
-    return;
-
-  // The stored signature describes the last complete write. Drop it before the
-  // old record is touched, so a failure part way never leaves it matching a
-  // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(key, '');
+  if (!(await reserveExport())) return;
 
   const previous =
     (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??

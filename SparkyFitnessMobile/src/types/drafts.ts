@@ -1,4 +1,8 @@
-import type { ExerciseDistanceUnit, ExerciseModality } from '@workspace/shared';
+import type {
+  ExerciseDistanceUnit,
+  ExerciseModality,
+  PlannedSetTargets,
+} from '@workspace/shared';
 
 export type DraftSetType = 'warmup' | 'normal' | 'drop' | 'failure' | string;
 
@@ -14,6 +18,11 @@ export interface WorkoutDraftSet {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  /** Preset form only (#4344): target pace in seconds per km, and target RPE. */
+  targetPace?: number | null;
+  targetRpe?: number | null;
+  /** What the preset or plan asked of a logged cardio set. */
+  planned?: PlannedSetTargets | null;
   side?: 'left' | 'right' | null;
   completedAt?: string | null;
   isPr?: boolean;
@@ -37,6 +46,8 @@ export interface WorkoutSetMetaPatch {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  targetPace?: number | null;
+  targetRpe?: number | null;
   completedAt?: string | null;
 }
 

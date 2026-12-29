@@ -3292,6 +3292,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
           goalsLoading={isGoalsLoading}
           showNetCarbs={showNetCarbs}
           provider_verified={activeItem.provider_verified}
+          provider_type={activeItem.provider_type}
         />
 
         {route.params.barcodeLookup &&

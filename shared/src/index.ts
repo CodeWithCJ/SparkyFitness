@@ -413,6 +413,7 @@ export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
 export * from './utils/exerciseUnits.ts';
 export * from './utils/minutesSeconds.ts';
+export * from './utils/cardioTargets.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';
@@ -449,6 +450,7 @@ export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
 export * from './utils/runnerRoutines.ts';
 export * from './utils/workoutTrainer.ts';
+export * from './utils/runnerStrength.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
@@ -641,3 +643,12 @@ export {
   type NativeRecoveryNight,
   type NativeRecoveryPoint,
 } from './utils/recoveryV4Native.ts';
+
+export {
+  latestRecoveryRowsByDate,
+  recoveryVitalTrend,
+  recoveryVitalUnits,
+  type RecoveryVital,
+} from './utils/recoveryVitalTrend.ts';
+
+export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';

@@ -46,8 +46,8 @@ describe('normalizePreference', () => {
     ['en-GB', 'en'],
     ['pl', 'pl'],
     ['pl-PL', 'pl'],
-    // `sv` has a Weblate directory but is not registered, so it is unsupported.
-    ['sv-SE', 'system'],
+    ['sv-SE', 'sv'],
+    ['xx-XX', 'system'],
     [null, 'system'],
   ])('%s normalizes to %s', (input, expected) => {
     expect(normalizePreference(input)).toBe(expected);
@@ -122,9 +122,9 @@ describe('app language service', () => {
       (getLocales as jest.Mock).mockReturnValue([{ languageCode: 'en' }]);
       (getLocales as jest.Mock).mockReturnValue([
         {
-          languageCode: 'sv',
-          languageTag: 'sv-SE',
-          regionCode: 'SE',
+          languageCode: 'xx',
+          languageTag: 'xx-XX',
+          regionCode: 'XX',
           textDirection: 'ltr',
         },
       ]);
@@ -413,7 +413,7 @@ describe('app language service', () => {
 
     it('repairs an unsupported native locale to system', async () => {
       useAppPreferencesStore.setState({ languagePreference: 'en' });
-      mockNative.getApplicationLanguage.mockResolvedValue('sv-SE');
+      mockNative.getApplicationLanguage.mockResolvedValue('xx-XX');
 
       await initializeAppLanguage();
 
@@ -451,7 +451,7 @@ describe('app language service', () => {
 
     it('falls back to expo-localization when the native value is unsupported', async () => {
       useAppPreferencesStore.setState({ languagePreference: 'system' });
-      mockNative.getEffectiveLanguage.mockResolvedValue('sv-SE');
+      mockNative.getEffectiveLanguage.mockResolvedValue('xx-XX');
       (getLocales as jest.Mock).mockReturnValue([
         {
           languageCode: 'en',

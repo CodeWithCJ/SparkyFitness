@@ -6,10 +6,12 @@ import {
   PresetExerciseMachine,
   PresetSessionResponse,
   WorkoutFormat,
+  WorkoutPresetSetRequest,
 } from '@workspace/shared';
 import { Exercise } from './exercises';
 
-export type WorkoutPresetSet = ExerciseEntrySetRequest;
+export type WorkoutPresetSet = ExerciseEntrySetRequest &
+  Pick<WorkoutPresetSetRequest, 'target_pace' | 'target_rpe'>;
 export interface PresetExercise {
   id: string;
   exercise_id: string;
