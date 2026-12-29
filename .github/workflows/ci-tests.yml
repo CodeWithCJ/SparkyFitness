@@ -85,6 +85,8 @@ jobs:
             # Includes the jobs' own execution path (workflow + script) so a
             # change there can't break migration CI while the jobs gate out.
             migrations:
+              - 'pnpm-workspace.yaml'
+              - 'pnpm-lock.yaml'
               - 'SparkyFitnessServer/db/migrations/**'
               - 'SparkyFitnessServer/utils/mainSleepOrderSql.ts'
               - 'SparkyFitnessServer/tests/**/*.integration.test.ts'
