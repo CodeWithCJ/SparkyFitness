@@ -2,6 +2,7 @@ import {
   filterGpsTrackOutliers,
   haversineMeters,
   mapRawSportValue,
+  MAX_GPS_HOP_SPEED_MPS,
   PAUSE_GAP_SECONDS,
   routeElevationGainMeters,
 } from '@workspace/shared';
@@ -252,7 +253,10 @@ export function transformTrackActivity(
   located.forEach((point, i) => {
     const previous = located[i - 1];
     if (previous && previous.segment === point.segment) {
-      routeMeters += haversineMeters(previous, point);
+      const hop = haversineMeters(previous, point);
+      const seconds = (point.timeMs - previous.timeMs) / 1000;
+      // A faster jump is a GPS glitch, which the charts leave out too.
+      if (hop <= seconds * MAX_GPS_HOP_SPEED_MPS) routeMeters += hop;
     }
   });
   const climbPoints: RoutePoint[] = located.flatMap((s) =>

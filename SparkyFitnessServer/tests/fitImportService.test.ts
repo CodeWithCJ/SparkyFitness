@@ -45,7 +45,7 @@ vi.mock('../models/exercisePresetEntryRepository.js', () => ({
 vi.mock('../models/workoutTelemetryRepository.js', () => ({
   _bulkInsertExerciseEntryLapsWithClient: vi.fn(),
   _bulkInsertExerciseEntryGpsPointsWithClient: vi.fn(),
-  _bulkInsertExerciseEntryHrZonesWithClient: vi.fn(),
+  _replaceExerciseEntryHrZonesWithClient: vi.fn(),
   bulkInsertExerciseEntryLaps: vi.fn(),
   bulkInsertExerciseEntryGpsPoints: vi.fn(),
   bulkInsertExerciseEntryHrZones: vi.fn(),
@@ -491,13 +491,24 @@ describe('importFitFiles with GPX and TCX', () => {
       'workout_file'
     );
     const zones = vi.mocked(
-      workoutTelemetryRepo._bulkInsertExerciseEntryHrZonesWithClient
-    ).mock.calls[0]![2];
+      workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient
+    ).mock.calls[0]![3];
     expect(zones.length).toBeGreaterThan(0);
     expect(zones[0]).toMatchObject({ zone_method: 'percent_max' });
     expect(
       workoutTelemetryRepo._bulkInsertExerciseEntryGpsPointsWithClient
     ).toHaveBeenCalled();
+  });
+
+  it('clears the old zones when an imported file has no heart rate', async () => {
+    const file = gpxFile();
+    const buffer = Buffer.from(
+      file.buffer.toString().replace(/<extensions>.*?<\/extensions>/g, '')
+    );
+    await importFitFiles('user-1', 'actor-1', [{ ...file, buffer }]);
+    expect(
+      workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient
+    ).toHaveBeenCalledWith(mockClient, 'user-1', 'entry-1', []);
   });
 
   it('says why a GPX with no times is not a workout', async () => {

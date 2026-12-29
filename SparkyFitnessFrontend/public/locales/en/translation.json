@@ -1846,8 +1846,8 @@
       "stepCount": "Step {{currentInstructionIndex}} of {{totalInstructions}}"
     },
     "importFit": {
-      "title": "Import Workout Files",
-      "description": "Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.",
+      "filesTitle": "Import Workout Files",
+      "filesDescription": "Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.",
       "importButton": "Import {{count}} file(s)",
       "importing": "Importing...",
       "successTitle": "Import complete",
@@ -3310,7 +3310,7 @@
         "description": "Add reusable foods (with servings and nutrition) to your food library.",
         "title": "Food Database (CSV)"
       },
-      "garminFit": {
+      "workoutFiles": {
         "description": "Import workouts with their route, heart rate and laps from .fit, .gpx and .tcx files.",
         "title": "Workout Activities (FIT, GPX, TCX)"
       },
@@ -4371,7 +4371,7 @@
         "chatModel": "active AI service",
         "visionModel": "photo, label scan",
         "zoneDisplay": "bpm, percentage",
-        "dataImport": "CSV, FIT, GPX, TCX, Flo, diary, exercise",
+        "dataImport": "CSV, FIT, Flo, diary, exercise",
         "allergens": "allergy, Open Food Facts",
         "calculationMethod": "adaptive TDEE, formula",
         "customPercentage": "deficit, surplus",

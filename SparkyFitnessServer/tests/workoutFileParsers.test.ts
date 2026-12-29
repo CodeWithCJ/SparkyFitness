@@ -173,6 +173,14 @@ describe('transformTrackActivity', () => {
     expect(workout.caloriesMissing).toBe(true);
   });
 
+  it('leaves a GPS jump out of the distance', () => {
+    const track = `${run(0, 10, 50)}${point(100, 50.1)}${run(110, 10, 50.0027)}`;
+    const workout = transformed(
+      gpx(`<trk><type>running</type><trkseg>${track}</trkseg></trk>`)
+    );
+    expect(workout.entryData.distance).toBeCloseTo(0.54, 2);
+  });
+
   it('keeps a long gap in which the person kept moving', () => {
     const workout = transformed(
       gpx(

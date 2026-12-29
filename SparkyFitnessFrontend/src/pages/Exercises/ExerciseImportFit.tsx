@@ -66,13 +66,13 @@ const ExerciseImportFit = ({
       <Card>
         <CardHeader>
           <CardTitle>
-            {t('exercise.importFit.title', 'Import Workout Files')}
+            {t('exercise.importFit.filesTitle', 'Import Workout Files')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
             {t(
-              'exercise.importFit.description',
+              'exercise.importFit.filesDescription',
               'Upload FIT, GPX or TCX workout files exported from your device or app (up to 10 at a time, 10 MB each). Each file becomes a diary entry with its route, heart rate and laps. Re-uploading a file updates its entry, and a workout already in your diary is skipped.'
             )}
           </p>
@@ -172,21 +172,23 @@ const ExerciseImportFit = ({
                       {result.duplicateOf ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <span>
-                            {t(
-                              'exercise.importFit.alreadyInDiary',
-                              'Already in your diary: {{name}}, {{date}} ({{source}}).',
-                              {
-                                name: exerciseDisplayLabel(
-                                  result.duplicateOf.name,
-                                  t,
-                                  false
-                                ),
-                                date: result.duplicateOf.entryDate,
-                                source: sourceDisplayName(
-                                  result.duplicateOf.source ?? 'manual'
-                                ),
-                              }
-                            )}
+                            {result.status === 'failed'
+                              ? result.reason
+                              : t(
+                                  'exercise.importFit.alreadyInDiary',
+                                  'Already in your diary: {{name}}, {{date}} ({{source}}).',
+                                  {
+                                    name: exerciseDisplayLabel(
+                                      result.duplicateOf.name,
+                                      t,
+                                      false
+                                    ),
+                                    date: result.duplicateOf.entryDate,
+                                    source: sourceDisplayName(
+                                      result.duplicateOf.source ?? 'manual'
+                                    ),
+                                  }
+                                )}
                           </span>
                           <Button
                             type="button"

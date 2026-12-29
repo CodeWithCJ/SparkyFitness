@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { importFitFiles } from '@/api/Exercises/exerciseService';
+import { renderWithClient } from '@/tests/test-utils';
 import ExerciseImportFit from '@/pages/Exercises/ExerciseImportFit';
 
 jest.mock('@/api/Exercises/exerciseService', () => ({
@@ -41,6 +41,16 @@ describe('ExerciseImportFit', () => {
       })
       .mockResolvedValueOnce({
         message: '',
+        created: 0,
+        updated: 0,
+        skipped: 0,
+        failed: 1,
+        results: [
+          { fileName: 'ride.tcx', status: 'failed', reason: 'Database busy' },
+        ],
+      })
+      .mockResolvedValueOnce({
+        message: '',
         created: 1,
         updated: 0,
         skipped: 0,
@@ -48,10 +58,8 @@ describe('ExerciseImportFit', () => {
         results: [{ fileName: 'ride.tcx', status: 'created' }],
       });
 
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ExerciseImportFit onDirtyChange={jest.fn()} />
-      </QueryClientProvider>
+    const { container } = renderWithClient(
+      <ExerciseImportFit onDirtyChange={jest.fn()} />
     );
     const input = container.querySelector('input[type="file"]')!;
     expect(input.getAttribute('accept')).toBe('.fit,.gpx,.tcx');
@@ -62,9 +70,12 @@ describe('ExerciseImportFit', () => {
     expect(screen.getByText(/Evening Ride.*2026-12-20/)).toBeTruthy();
     expect(mockImport.mock.calls[0]![0]).toEqual({ files: [run, ride] });
 
+    // A failed try says why and can be repeated.
     fireEvent.click(screen.getByRole('button', { name: 'Import anyway' }));
-    await waitFor(() => expect(screen.queryByText('Skipped')).toBeNull());
-    expect(mockImport.mock.calls[1]![0]).toEqual({
+    expect(await screen.findByText('Database busy')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Import anyway' }));
+    await waitFor(() => expect(screen.queryByText('Database busy')).toBeNull());
+    expect(mockImport.mock.calls[2]![0]).toEqual({
       files: [ride],
       allowDuplicates: true,
     });

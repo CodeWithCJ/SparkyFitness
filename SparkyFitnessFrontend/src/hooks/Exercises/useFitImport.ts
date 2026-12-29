@@ -83,7 +83,12 @@ export const useFitImport = () => {
           current && {
             ...current,
             results: current.results.map((row, i) =>
-              i === index ? replacement : row
+              i !== index
+                ? row
+                : replacement.status === 'failed'
+                  ? // Keep the match, so the row can still be tried again.
+                    { ...replacement, duplicateOf: row.duplicateOf }
+                  : replacement
             ),
           }
       );

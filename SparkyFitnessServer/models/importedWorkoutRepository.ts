@@ -1,4 +1,4 @@
-import { getClient } from '../db/poolManager.js';
+import { withClient } from '../db/clientScope.js';
 
 /** A diary entry near an imported workout, with every hint of when it started. */
 export interface NearbyWorkoutRow {
@@ -23,20 +23,20 @@ export async function hasImportedWorkout(
   source: string,
   sourceId: string
 ): Promise<boolean> {
-  const client = await getClient(userId, actingUserId);
-  try {
-    // A strength session is stored as one row per exercise, `<id>_0` onwards.
-    const result = await client.query(
-      `SELECT 1 FROM exercise_entries
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      // A strength session is stored as one row per exercise, `<id>_0` onwards.
+      const result = await client.query(
+        `SELECT 1 FROM exercise_entries
        WHERE user_id = $1 AND source = $2
          AND (source_id = $3 OR source_id = $4)
        LIMIT 1`,
-      [userId, source, sourceId, `${sourceId}_0`]
-    );
-    return result.rows.length > 0;
-  } finally {
-    client.release();
-  }
+        [userId, source, sourceId, `${sourceId}_0`]
+      );
+      return result.rows.length > 0;
+    }
+  );
 }
 
 export async function getWorkoutsBetween(
@@ -45,10 +45,11 @@ export async function getWorkoutsBetween(
   startDay: string,
   endDay: string
 ): Promise<NearbyWorkoutRow[]> {
-  const client = await getClient(userId, actingUserId);
-  try {
-    const result = (await client.query(
-      `SELECT ee.id,
+  return withClient(
+    { targetUserId: userId, actorUserId: actingUserId },
+    async (client) => {
+      const result = await client.query<NearbyWorkoutRow>(
+        `SELECT ee.id,
               ee.exercise_name,
               pe.name AS preset_name,
               ee.exercise_preset_entry_id,
@@ -68,10 +69,9 @@ export async function getWorkoutsBetween(
          AND ee.entry_date BETWEEN $2::date AND $3::date
          AND ee.exercise_name IS DISTINCT FROM 'Active Calories'
        ORDER BY ee.entry_date, ee.sort_order NULLS LAST, ee.created_at`,
-      [userId, startDay, endDay]
-    )) as { rows: NearbyWorkoutRow[] };
-    return result.rows;
-  } finally {
-    client.release();
-  }
+        [userId, startDay, endDay]
+      );
+      return result.rows;
+    }
+  );
 }

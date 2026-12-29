@@ -168,10 +168,13 @@ async function persistFitEntry(
         ...zone,
         zone_method: 'device',
       }));
-    if (hrZones.length > 0) {
-      await workoutTelemetryRepo._bulkInsertExerciseEntryHrZonesWithClient(
+    // Replaced, not added to: zones worked out again after the person changed
+    // theirs would otherwise count next to the old ones.
+    if (computedHrZones || hrZones.length > 0) {
+      await workoutTelemetryRepo._replaceExerciseEntryHrZonesWithClient(
         client,
         targetUserId,
+        entry.id,
         hrZones.map((zone) => ({
           user_id: targetUserId,
           exercise_entry_id: entry.id,
