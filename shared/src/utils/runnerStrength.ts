@@ -213,6 +213,52 @@ export function runnerStrengthPhases(
   return { start, afterRace, phases };
 }
 
+/** Days a plan may span: the longest range a plan with an end date can have. */
+export const RUNNER_MAX_PLAN_DAYS = 366;
+
+/** A phase, or a part of one too long for a single plan. */
+export interface RunnerPlanRange extends RunnerPhase {
+  /** 1 for the first plan of the phase. */
+  part: number;
+}
+
+/**
+ * The phases as plan date ranges. A phase longer than a plan can span, such as
+ * a build phase before a race years away, is cut into plans that follow each
+ * other, numbered from the second.
+ */
+export function runnerPlanRanges(
+  phases: readonly RunnerPhase[]
+): RunnerPlanRange[] {
+  return phases.flatMap((phase) => {
+    const parts: RunnerPlanRange[] = [];
+    let start = phase.start;
+    while (
+      phase.end !== null &&
+      daysBetween(start, phase.end) + 1 > RUNNER_MAX_PLAN_DAYS
+    ) {
+      const end = addDays(start, RUNNER_MAX_PLAN_DAYS - 1);
+      parts.push({ ...phase, start, end, part: parts.length + 1 });
+      start = addDays(end, 1);
+    }
+    parts.push({ ...phase, start, part: parts.length + 1 });
+    return parts;
+  });
+}
+
+/** How many of the weekdays fall in a closed range of days. */
+export function countRunnerSessions(
+  start: string,
+  end: string,
+  weekdays: readonly number[]
+): number {
+  let count = 0;
+  for (let day = start; compareDays(day, end) <= 0; day = addDays(day, 1)) {
+    if (weekdays.includes(dayOfWeek(day))) count++;
+  }
+  return count;
+}
+
 /** The phase a day falls in, or null when it has no strength. */
 export function runnerPhaseOn(
   phases: readonly RunnerPhase[],
@@ -284,7 +330,8 @@ function hasTrainingDay(
   phase: RunnerPhase,
   trainingDays: readonly number[] | undefined
 ): boolean {
-  if (!trainingDays) return true;
+  // No weekdays means the plan is not scheduled: its sessions still come.
+  if (!trainingDays || trainingDays.length === 0) return true;
   if (phase.end === null) return trainingDays.length > 0;
   const days = Math.min(daysBetween(phase.start, phase.end) + 1, 7);
   for (let i = 0; i < days; i++) {
