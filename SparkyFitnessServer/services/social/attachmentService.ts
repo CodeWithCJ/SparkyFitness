@@ -22,7 +22,6 @@ import type { DatabaseClient } from '../../db/clientScope.js';
 import type { PictureOwner } from './photoService.js';
 import { notFound } from './socialError.js';
 import achievementRepository from '../../models/achievementRepository.js';
-import { isAchievementsEnabled } from '../../models/globalSettingsRepository.js';
 import { badgeName } from '../achievementText.js';
 
 export interface BuiltAttachment {
@@ -382,7 +381,11 @@ async function award(
   userId: string,
   request: Of<'award'>
 ): Promise<BuiltAttachment> {
-  if (!(await isAchievementsEnabled())) throw notFound('Award');
+  // Read on the post's connection: taking a second one here can starve the pool.
+  const server = await db.query(
+    'SELECT enable_achievements FROM public.global_settings WHERE id = 1'
+  );
+  if (server.rows[0]?.enable_achievements !== true) throw notFound('Award');
   const profile = await db.query(
     `SELECT total_xp, TO_CHAR(updated_at, 'YYYY-MM-DD') AS date
        FROM public.xp_profile WHERE user_id = $1`,

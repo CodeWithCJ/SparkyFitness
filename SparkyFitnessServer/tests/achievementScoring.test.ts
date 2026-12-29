@@ -132,6 +132,26 @@ describe('day score', () => {
     expect(score({ sleepSeconds: 7 * 3600 }).xp).toBe(10);
   });
 
+  it('scores a tiny goal as the smallest one allowed', () => {
+    const tiny: AchievementDayTargets = {
+      ...targets,
+      stepGoal: 1,
+      proteinGoal: 1,
+      waterGoalMl: 1,
+    };
+    const rulesOf = (input: Partial<AchievementDayInput>) =>
+      scoreAchievementDay({ ...nothing, ...input }, tiny, rules);
+    const low = rulesOf({ steps: 100, proteinG: 39, waterMl: 999 });
+    expect(low.parts).toEqual([]);
+    expect(low.facts.active).toBe(false);
+    const met = rulesOf({ steps: 3000, proteinG: 40, waterMl: 1000 });
+    expect(met.parts.map((p) => [p.rule, p.target])).toEqual([
+      ['steps', 3000],
+      ['protein', 40],
+      ['water', 1000],
+    ]);
+  });
+
   it('stops at 150 a day and says so', () => {
     const record = {
       kind: 'lift' as const,

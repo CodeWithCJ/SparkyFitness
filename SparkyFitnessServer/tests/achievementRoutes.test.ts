@@ -57,6 +57,13 @@ describe('achievement routes', () => {
     expect(svc.getOverview).not.toHaveBeenCalled();
   });
 
+  it('lets a member leave the board while the admin has it off', async () => {
+    svc.achievementsEnabled.mockResolvedValue(false);
+    const res = await request(app).delete('/a/leaderboard/membership');
+    expect(res.status).toBe(204);
+    expect(svc.leaveLeaderboard).toHaveBeenCalledWith('owner');
+  });
+
   it('refuses someone acting for the owner', async () => {
     auth.actor = 'delegate';
     for (const call of [

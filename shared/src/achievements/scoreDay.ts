@@ -102,9 +102,10 @@ export function scoreAchievementDay(
     records,
   });
 
+  const { minGoals } = rules;
   const stepGoal =
     targets.stepGoal && targets.stepGoal > 0
-      ? targets.stepGoal
+      ? Math.max(targets.stepGoal, minGoals.steps)
       : rules.steps.defaultGoal;
   const stepGoalMet = input.steps >= stepGoal;
   add({
@@ -120,8 +121,11 @@ export function scoreAchievementDay(
 
   if (input.foodLogged) add({ rule: 'food', xp: rules.foodLogged });
 
-  const { proteinGoal, waterGoalMl } = targets;
-  if (proteinGoal && proteinGoal > 0 && input.proteinG >= proteinGoal)
+  const atLeast = (goal: number | null, floor: number): number | null =>
+    goal && goal > 0 ? Math.max(goal, floor) : null;
+  const proteinGoal = atLeast(targets.proteinGoal, minGoals.proteinG);
+  const waterGoalMl = atLeast(targets.waterGoalMl, minGoals.waterMl);
+  if (proteinGoal && input.proteinG >= proteinGoal)
     add({
       rule: 'protein',
       xp: rules.protein,
@@ -129,8 +133,7 @@ export function scoreAchievementDay(
       target: round1(proteinGoal),
     });
 
-  const waterMet =
-    !!waterGoalMl && waterGoalMl > 0 && input.waterMl >= waterGoalMl;
+  const waterMet = !!waterGoalMl && input.waterMl >= waterGoalMl;
   if (waterMet)
     add({
       rule: 'water',

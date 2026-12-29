@@ -80,6 +80,26 @@ router.get('/status', async (_req, res, next) => {
 });
 
 router.use(requireSelf);
+
+/**
+ * @swagger
+ * /v2/achievements/leaderboard/membership:
+ *   delete:
+ *     summary: Leave the leaderboard; your handle is removed at once
+ *     tags: [Achievements]
+ *     responses:
+ *       204: { description: Left }
+ */
+// Above the server switch: leaving works while Achievements is off.
+router.delete('/leaderboard/membership', async (req, res, next) => {
+  try {
+    await achievementService.leaveLeaderboard(req.userId);
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.use(requireAchievementsEnabled);
 
 /**
@@ -202,25 +222,12 @@ router.get('/leaderboard', async (req, res, next) => {
  *       400: { description: Invalid or missing handle }
  *       403: { description: A child account cannot join }
  *       409: { description: That handle is taken }
- *   delete:
- *     summary: Leave the leaderboard; your handle is removed at once
- *     tags: [Achievements]
- *     responses:
- *       204: { description: Left }
  */
 router.post('/leaderboard/membership', async (req, res, next) => {
   try {
     const parsed = achievementLeaderboardJoinBodySchema.safeParse(req.body);
     if (!parsed.success) return invalid(res, parsed.error);
     await achievementService.joinLeaderboard(req.userId, parsed.data.handle);
-    res.status(204).end();
-  } catch (error) {
-    next(error);
-  }
-});
-router.delete('/leaderboard/membership', async (req, res, next) => {
-  try {
-    await achievementService.leaveLeaderboard(req.userId);
     res.status(204).end();
   } catch (error) {
     next(error);

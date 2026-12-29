@@ -36,6 +36,8 @@ export interface AchievementRules {
   foodLogged: number;
   protein: number;
   water: number;
+  /** A goal below these is scored as these, so a tiny goal earns nothing extra. */
+  minGoals: { steps: number; proteinG: number; waterMl: number };
   sleep: { xp: number; defaultHours: number };
   /** Each of: a routine ticked, a mood logged, a mindfulness session. */
   wellbeing: number;
@@ -64,6 +66,7 @@ const VERSION_1: AchievementRules = {
   foodLogged: 10,
   protein: 10,
   water: 5,
+  minGoals: { steps: 3000, proteinG: 40, waterMl: 1000 },
   sleep: { xp: 10, defaultHours: 7 },
   wellbeing: 5,
   week: {

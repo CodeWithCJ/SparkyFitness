@@ -257,6 +257,43 @@ describe.skipIf(!reachable)('achievements', () => {
     expect(await badgesOf(user)).not.toContain('early_supporter:1');
   });
 
+  it('keeps a day logged ahead queued until it begins', async () => {
+    const user = await newUser();
+    const tomorrow = addDays(today, 1);
+    await workout(user, tomorrow);
+    await score();
+    expect(await queued(user)).toEqual([tomorrow]);
+    expect((await xpByDay(user))[tomorrow]).toBeUndefined();
+    // Held until then, so the next run does not take it again.
+    const [row] = await system<{ held: boolean }>(
+      `SELECT claimed_until = day::timestamp AT TIME ZONE 'UTC' AS held
+         FROM xp_score_queue WHERE user_id = $1`,
+      [user]
+    );
+    expect(row?.held).toBe(true);
+  });
+
+  it('counts supplement protein toward the protein goal', async () => {
+    const user = await newUser();
+    await score();
+    const take = (status: string) =>
+      system(
+        `INSERT INTO medication_entries (user_id, entry_date, status, dose_amount_snapshot, nutrients_snapshot)
+         VALUES ($1, $2, $3, 2, '{"protein": 100}')`,
+        [user, today, status]
+      );
+    await take('skipped');
+    await score();
+    expect((await xpByDay(user))[today]).toBeUndefined();
+    await take('taken');
+    await score();
+    // Two doses of 100 g against the default 150 g.
+    expect((await xpByDay(user))[today]).toBe(10);
+    await system('DELETE FROM medication_entries WHERE user_id = $1', [user]);
+    await score();
+    expect((await xpByDay(user))[today] ?? 0).toBe(0);
+  });
+
   it('takes a session as one workout and leaves daily totals out', async () => {
     const user = await newUser();
     const [session] = await system<{ id: string }>(

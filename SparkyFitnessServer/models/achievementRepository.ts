@@ -16,6 +16,7 @@ import { withClient, withTransaction } from '../db/clientScope.js';
 import { getSystemClient } from '../db/poolManager.js';
 import type { DatabaseClient } from '../db/clientScope.js';
 import { mainSleepOrderSql } from '../utils/mainSleepOrderSql.js';
+import { supplementCountable, supplementFixedAgg } from './supplementSql.js';
 import { isUniqueViolationOn } from '../utils/uniqueViolation.js';
 
 /**
@@ -183,6 +184,28 @@ async function releaseDays(ids: readonly string[]): Promise<void> {
   );
 }
 
+/**
+ * Keeps the claimed days that have not begun for the person until their
+ * midnight, so an entry logged ahead is scored as its day starts. Returns the
+ * ids held, which must not be acknowledged.
+ */
+async function holdDaysAhead(
+  ids: readonly string[],
+  today: string,
+  timezone: string
+): Promise<Set<string>> {
+  return withSystem(async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `UPDATE xp_score_queue
+          SET claimed_until = day::timestamp AT TIME ZONE $3
+        WHERE id = ANY($1::bigint[]) AND day > $2::date
+       RETURNING id::text AS id`,
+      [ids, today, timezone]
+    );
+    return new Set(rows.map((r) => r.id));
+  });
+}
+
 /** Queues everyone never scored, or marked to be scored again, once each. */
 async function enqueuePending(): Promise<void> {
   await withSystem((client) =>
@@ -190,7 +213,8 @@ async function enqueuePending(): Promise<void> {
       `INSERT INTO xp_score_queue (user_id, day)
        SELECT p.user_id, CURRENT_DATE FROM xp_profile p
         WHERE (p.start_day IS NULL OR p.rescore_from IS NOT NULL)
-          AND NOT EXISTS (SELECT 1 FROM xp_score_queue q WHERE q.user_id = p.user_id)`
+          AND NOT EXISTS (SELECT 1 FROM xp_score_queue q
+                           WHERE q.user_id = p.user_id AND q.day <= CURRENT_DATE)`
     )
   );
 }
@@ -460,6 +484,13 @@ async function getLoggedDays(
            FROM food_entries
           WHERE user_id = $1 AND entry_date BETWEEN $2 AND $3
           GROUP BY entry_date
+       ), supplement AS (
+         SELECT me.entry_date,
+                ${supplementFixedAgg('protein', 'me')}::float8 AS protein
+           FROM medication_entries me
+          WHERE me.user_id = $1 AND me.entry_date BETWEEN $2 AND $3
+            AND ${supplementCountable('me')}
+          GROUP BY me.entry_date
        ), sleep AS (
          SELECT DISTINCT ON (entry_date) entry_date,
                 COALESCE(NULLIF(time_asleep_in_seconds, 0), duration_in_seconds) AS sleep_seconds
@@ -478,9 +509,11 @@ async function getLoggedDays(
            JOIN custom_categories c ON c.id = m.category_id AND c.is_routine
           WHERE m.user_id = $1 AND m.entry_date BETWEEN $2 AND $3 AND m.value = 'true'
        )
-       SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day, protein, food, sleep_seconds,
-              mood, mindfulness, routine
+       SELECT TO_CHAR(entry_date, 'YYYY-MM-DD') AS day,
+              COALESCE(food.protein, 0) + COALESCE(supplement.protein, 0) AS protein,
+              food, sleep_seconds, mood, mindfulness, routine
          FROM food
+         FULL JOIN supplement USING (entry_date)
          FULL JOIN sleep USING (entry_date)
          FULL JOIN mood USING (entry_date)
          FULL JOIN mindful USING (entry_date)
@@ -968,6 +1001,7 @@ export default {
   takeDays,
   ackDays,
   releaseDays,
+  holdDaysAhead,
   enqueuePending,
   enqueueRecentDays,
   enqueueChallengeMembers,

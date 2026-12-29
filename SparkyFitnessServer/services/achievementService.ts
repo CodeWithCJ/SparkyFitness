@@ -506,16 +506,16 @@ async function settlePerson(
 /**
  * Scores the changed days of one person, then their weeks, badges and total.
  * Days before their start day earn nothing and only refresh the bests; days
- * that have not begun for them are left for the nightly catch-up. Goals are
+ * that have not begun for them wait in the queue until they do. Goals are
  * read before the lock, so the lock's connection is the only one held from
  * its pool.
  */
 export async function scorePerson(
   userId: string,
   changed: readonly string[]
-): Promise<void> {
+): Promise<{ today: string; timezone: string } | null> {
   const profile = await achievementRepository.ensureProfile(userId);
-  if (!profile) return;
+  if (!profile) return null;
   const timezone = await personTimezone(userId);
   const today = todayInZone(timezone);
   const startDay =
@@ -575,6 +575,7 @@ export async function scorePerson(
       await settlePerson(lock, profile, startDay, days[0] ?? today, today)
     );
   });
+  return { today, timezone };
 }
 
 /** Scores the people waiting in the queue. Returns how many were scored. */
@@ -600,8 +601,17 @@ export async function processXpQueue(
         break;
       }
       try {
-        await scorePerson(person.userId, person.days);
-        await achievementRepository.ackDays(person.ids);
+        const scored = await scorePerson(person.userId, person.days);
+        const held = scored
+          ? await achievementRepository.holdDaysAhead(
+              person.ids,
+              scored.today,
+              scored.timezone
+            )
+          : new Set<string>();
+        await achievementRepository.ackDays(
+          person.ids.filter((id) => !held.has(id))
+        );
         done += 1;
       } catch (error) {
         // The claim runs out and the days come back, so a person whose data
