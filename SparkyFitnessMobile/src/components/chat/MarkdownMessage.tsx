@@ -77,8 +77,10 @@ function escapeVideoTags(line: string, span: { ticks: number }): string {
 }
 
 const QUOTE_PREFIX = /^(?: {0,3}> ?)*/;
+const ONE_QUOTE = /^ {0,3}> ?/;
 const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const FENCE = /^(`{3,}|~{3,})/;
+const VIDEO_BLOCK = /^<video/i;
 
 type PreparedMarkdown = { markdown: string; hasTable: boolean };
 type OpenFence = {
@@ -87,6 +89,23 @@ type OpenFence = {
   quote: number;
   indent: number;
 };
+
+/** Takes off at most `count` quote markers, the ones the fence sits in. */
+function stripQuotes(line: string, count: number): string {
+  let text = line;
+  for (let i = 0; i < count; i++) {
+    const match = ONE_QUOTE.exec(text);
+    if (!match) {
+      break;
+    }
+    text = text.slice(match[0].length);
+  }
+  return text;
+}
+
+function indentOf(text: string): number {
+  return text.length - text.trimStart().length;
+}
 
 /**
  * One pass over the lines, skipping code: escapes video tags and finds out
@@ -107,8 +126,35 @@ function scanMarkdown(source: string): PreparedMarkdown {
   const lines = source.split('\n').map((line) => {
     const quoteText = QUOTE_PREFIX.exec(line)?.[0] ?? '';
     const quote = quoteText.split('>').length - 1;
+
+    // Inside a fence only its own quote markers come off, so a `>` or a fence
+    // line in the code stays code. It ends with the quote or list item that
+    // holds it.
+    if (fence !== null) {
+      const text = stripQuotes(line, fence.quote);
+      const body = text.trimStart();
+      const left =
+        body.trim() !== '' &&
+        (quote < fence.quote ||
+          (fence.indent > 0 && indentOf(text) < fence.indent));
+      if (!left) {
+        const found = FENCE.exec(body);
+        const closes =
+          found !== null &&
+          indentOf(text) - fence.indent <= 3 &&
+          found[1][0] === fence.char &&
+          found[1].length >= fence.length &&
+          body.slice(found[1].length).trim() === '';
+        if (closes) {
+          fence = null;
+        }
+        return line;
+      }
+      fence = null;
+    }
+
     const afterQuote = line.slice(quoteText.length);
-    const lead = afterQuote.length - afterQuote.trimStart().length;
+    const lead = indentOf(afterQuote);
     let rest = afterQuote;
     const marker = LIST_MARKER.exec(rest);
     if (marker) {
@@ -117,12 +163,6 @@ function scanMarkdown(source: string): PreparedMarkdown {
     const inner = rest.trimStart();
     const blank = inner.trim() === '';
 
-    // A fence ends with the quote or list item that holds it.
-    if (fence !== null && !blank) {
-      if (quote < fence.quote || (fence.indent > 0 && lead < fence.indent)) {
-        fence = null;
-      }
-    }
     if (!marker && !blank && inList && lead < listIndent) {
       inList = false;
       listIndent = 0;
@@ -133,19 +173,11 @@ function scanMarkdown(source: string): PreparedMarkdown {
     }
     const relative = marker ? rest.length - inner.length : lead - listIndent;
     const found = relative <= 3 ? FENCE.exec(inner) : null;
-
-    if (fence !== null) {
-      const closes =
-        found !== null &&
-        found[1][0] === fence.char &&
-        found[1].length >= fence.length &&
-        inner.slice(found[1].length).trim() === '';
-      if (closes) {
-        fence = null;
-      }
-      return line;
-    }
-    if (found) {
+    // A backtick fence cannot have a backtick in its info string.
+    const opens =
+      found !== null &&
+      !(found[1][0] === '`' && inner.slice(found[1].length).includes('`'));
+    if (found && opens) {
       fence = {
         char: found[1][0],
         length: found[1].length,
@@ -167,7 +199,9 @@ function scanMarkdown(source: string): PreparedMarkdown {
     if (header !== null && header.includes('|') && isDelimiterRow(inner)) {
       hasTable = true;
     }
-    if (blank) {
+    // A `<video` at the start of a line is a block of its own to the native
+    // parser, which interrupts any open code span.
+    if (blank || VIDEO_BLOCK.test(inner)) {
       span.ticks = 0;
     }
     header = blank ? null : inner;

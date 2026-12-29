@@ -188,8 +188,27 @@ it.each([
 });
 
 it('keeps a code span that crosses a line break', () => {
-  const text = 'a `x\n<video src="a"> y` b <video src="b">';
-  const expected = 'a `x\n<video src="a"> y` b \\<video src="b">';
+  const text = 'a `x\ny <video src="a"> z` b <video src="b">';
+  const expected = 'a `x\ny <video src="a"> z` b \\<video src="b">';
   const { getByTestId } = render(<MarkdownMessage text={text} />);
   expect(getByTestId('enriched-markdown').props.children).toBe(expected);
+});
+
+it('escapes a video block that starts a line inside an open code span', () => {
+  const text = 'a `x\n<video src="a"> y`';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+});
+
+it('keeps quote markers and fence lines in a fence as code', () => {
+  const text = '```\n> ```\n<video src="a">\n```\n\n| a |\n|---|';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toBe(text);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
+});
+
+it('does not open a backtick fence with a backtick in its info string', () => {
+  const text = '``` a`b\n<video src="a">';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
 });
