@@ -10,7 +10,7 @@ import {
   FOREGROUND_TELEMETRY_BUDGET,
   type TelemetryRunContext,
 } from '../shared/telemetryBudget';
-import type { SyncWindows } from '../../utils/syncUtils';
+import { getRawReadStart, type SyncWindows } from '../../utils/syncUtils';
 import { prefetchSessionRoutes } from './workoutTelemetry';
 import {
   getAggregatedStepsByDateDetailed,
@@ -120,24 +120,20 @@ export const postProcessRaw = async (
  * engine's per-metric timeout without failing the sync when left unanswered.
  */
 export const prepareInteractiveRead = async (
-  metrics: Pick<HealthMetric, 'recordType'>[],
+  metrics: HealthMetric[],
   windows: SyncWindows,
   telemetry?: TelemetryRunContext
 ): Promise<void> => {
-  if (
-    !telemetry ||
-    !metrics.some(
-      (m) => m.recordType === 'ExerciseSession' || m.recordType === 'Workout'
-    )
-  ) {
-    return;
-  }
+  const workout = metrics.find(
+    (m) => m.recordType === 'ExerciseSession' || m.recordType === 'Workout'
+  );
+  if (!telemetry || !workout) return;
   // Bounded by the same budget the enrichment pass will spend. Prefetch runs
   // before that pass and outside its budget, so without this a year-long window
   // would serially resolve consent for far more sessions than enrichment will
   // ever reach (#2191).
   await prefetchSessionRoutes(
-    windows.sessionStart,
+    getRawReadStart(workout, windows),
     windows.end,
     FOREGROUND_TELEMETRY_BUDGET,
     telemetry
