@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { toWeekStart } from '@workspace/shared';
 import { fetchZone2Trend } from '../services/api/exerciseStatsApi';
-import { getTodayDate } from '../utils/dateUtils';
+import { useToday } from './useDeviceClock';
 import { zone2TrendQueryKey } from './queryKeys';
 import { usePreferences } from './usePreferences';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
@@ -14,8 +14,9 @@ import { useRefetchOnFocus } from './useRefetchOnFocus';
 export function useZone2Trend(enabled = true) {
   const { preferences } = usePreferences();
   const weekStartsOn = toWeekStart(preferences?.first_day_of_week);
+  const today = useToday();
   const query = useQuery({
-    queryKey: zone2TrendQueryKey(getTodayDate(), weekStartsOn),
+    queryKey: zone2TrendQueryKey(today, weekStartsOn),
     queryFn: () => fetchZone2Trend(weekStartsOn),
     enabled,
   });

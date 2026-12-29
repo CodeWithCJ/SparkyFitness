@@ -346,6 +346,8 @@ const ExerciseStatisticsScreen: React.FC<ExerciseStatisticsScreenProps> = ({
         <>
           {paceBlock}
           <PowerCurveCard data={powerCurve.data} />
+          {/* A fixed 12-week window, so a run outside the range still counts. */}
+          <Zone2TrendCard trend={zone2Trend.data} />
           {sessionListState}
         </>
       );
