@@ -417,7 +417,17 @@ const BodyCompositionScanScreen: React.FC<Props> = ({ navigation, route }) => {
         return;
       }
     }
-    if (await switched()) return;
+    try {
+      if (await switched()) return;
+    } catch {
+      Toast.show({
+        type: 'error',
+        text1: t('measurements.bodyScan.saveFailed', {
+          defaultValue: 'Could not save these measurements.',
+        }),
+      });
+      return;
+    }
     let kept = 0;
     try {
       const result = await save.mutateAsync({
