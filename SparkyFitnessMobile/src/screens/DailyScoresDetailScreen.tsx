@@ -1,16 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  AccessibilityInfo,
   Linking,
   ScrollView,
   Text,
   TouchableOpacity,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import {
   READINESS_WEIGHTS,
+  latestRecoveryRowsByDate,
   sourceDisplayName,
   type RecoveryScore,
 } from '@workspace/shared';
@@ -29,8 +32,9 @@ import { usePreferences } from '../hooks/usePreferences';
 import DailyScoreTrendChart, {
   type DailyScoreTrendRange,
 } from '../components/DailyScoreTrendChart';
+import RecoveryVitalHistory from '../components/RecoveryVitalHistory';
 import { useToday } from '../hooks/useDeviceClock';
-import { formatDateLabel } from '../utils/dateUtils';
+import { formatDate, formatDateLabel } from '../utils/dateUtils';
 import { formatDateToTimeLabel } from '../utils/entryTimeDisplay';
 import { formatLocalizedNumber, useAppLocale } from '../localization';
 import {
@@ -275,6 +279,9 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const stackTabs = width < 360 || fontScale > 1.15;
   const date = route.params?.date ?? today;
   const dateLocale = useAppLocale();
+  const scrollView = useRef<ScrollViewInstance>(null);
+  const historyOffset = useRef<number | null>(null);
+  const historyHeading = useRef<React.ComponentRef<typeof Text>>(null);
   const { preferences } = usePreferences();
   const activeWorkoutBarPadding = useActiveWorkoutBarPadding('stack');
   const textSecondary = useCSSVariable('--color-text-secondary') as string;
@@ -296,7 +303,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
 
   const header = useScreenHeader({
     title:
-      date === today
+      date === today || stackTabs
         ? t('screens.dailyScores', { defaultValue: 'Daily Scores' })
         : t('screens.dailyScoresForDay', {
             day: formatDateLabel(date, t, dateLocale),
@@ -305,15 +312,44 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     left: { kind: 'back' },
   });
 
-  const { scores, isLoading, isError } = useDailyScores(date);
+  const { scores, isLoading } = useDailyScores(date);
   const [trendRange, setTrendRange] = useState<DailyScoreTrendRange>('7d');
   const [weeklyOpen, setWeeklyOpen] = useState(false);
   const numberOfDays = trendRange === '7d' ? 7 : 30;
   const morning = useMorningRecovery(date, 7, tab === 'recovery');
-  const morningDay =
+  const recentDay =
     morning.isFuture || morning.isUnsupported
       ? undefined
       : morning.rows?.find((row) => row.date === date);
+  const expandedMorning = useMorningRecovery(
+    date,
+    30,
+    tab === 'recovery' &&
+      trendRange === '30d' &&
+      !shouldShowWeeklyRecovery(
+        scores?.recovery.score ?? null,
+        recentDay,
+        morning
+      )
+  );
+  const latest = useMemo(
+    () =>
+      latestRecoveryRowsByDate([
+        { rows: morning.rows, dataUpdatedAt: morning.dataUpdatedAt },
+        {
+          rows: expandedMorning.rows,
+          dataUpdatedAt: expandedMorning.dataUpdatedAt,
+        },
+      ]),
+    [
+      morning.rows,
+      morning.dataUpdatedAt,
+      expandedMorning.rows,
+      expandedMorning.dataUpdatedAt,
+    ]
+  );
+  const morningDay =
+    morning.isFuture || morning.isUnsupported ? undefined : latest.get(date);
   const useLegacyRecovery = shouldShowWeeklyRecovery(
     scores?.recovery.score ?? null,
     morningDay,
@@ -323,12 +359,11 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
     ? morningFallbackReason(t, morningDay)
     : undefined;
   const useMorningTrend = tab === 'recovery' && !useLegacyRecovery;
-  const expandedMorning = useMorningRecovery(
-    date,
-    30,
-    useMorningTrend && trendRange === '30d'
-  );
   const morningHistory = trendRange === '7d' ? morning : expandedMorning;
+  const morningRows = useMemo(
+    () => morningHistory.rows?.map((row) => latest.get(row.date) ?? row),
+    [latest, morningHistory.rows]
+  );
   const snapshot =
     morningDay?.morning.state === 'fixed'
       ? morningDay.morning.point
@@ -348,7 +383,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
   const trendPoints = useMemo(
     () =>
       useMorningTrend
-        ? (morningHistory.rows ?? []).map((day) => {
+        ? (morningRows ?? []).map((day) => {
             const score = morningRecoveryScore(day);
             return {
               day: day.date,
@@ -363,7 +398,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
             day: day.date,
             score: day[tab].score,
           })),
-    [history.days, morningHistory.rows, t, tab, useMorningTrend]
+    [history.days, morningRows, t, tab, useMorningTrend]
   );
   const trendSegments: Segment<DailyScoreTrendRange>[] = [
     { key: '7d', label: t('ranges.7d', { defaultValue: '7d' }) },
@@ -399,7 +434,7 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
         />
       );
     }
-    if (isError || !scores) {
+    if (!scores) {
       return (
         <StatusView
           icon="warning"
@@ -475,11 +510,17 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
 
     return (
       <ScrollView
+        ref={scrollView}
         contentContainerStyle={{
           padding: 16,
           paddingBottom: 24 + activeWorkoutBarPadding,
         }}
       >
+        {stackTabs && date !== today && (
+          <Text className="mb-3 text-sm text-text-secondary">
+            {formatDate(date, dateLocale)}
+          </Text>
+        )}
         <View className="mb-4">
           {stackTabs ? (
             <View className="gap-1 rounded-xl bg-raised p-1">
@@ -532,59 +573,91 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                         : ''
                     }
                   />
-                  {morningScore !== null && (
-                    <Text className="mb-3 text-sm text-text-secondary">
-                      {t('dailyScores.morningScaleExplanation', {
-                        defaultValue:
-                          'Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.',
-                      })}
-                    </Text>
-                  )}
-                  {morningDay?.morning.state === 'provisional' ? (
-                    <Text className="text-sm text-text-secondary mb-3">
-                      {t('dailyScores.morningProvisionalExplain', {
-                        defaultValue:
-                          'This value may change while sleep data syncs.',
-                      })}
-                    </Text>
-                  ) : null}
-                  {morningDay?.morning.fixedAt ? (
-                    <Text className="text-sm text-text-secondary mb-3">
-                      {t('dailyScores.morningFixedAt', {
-                        defaultValue: 'Fixed at {{time}}',
-                        time: formatDateToTimeLabel(
-                          new Date(morningDay.morning.fixedAt),
-                          preferences?.time_format,
-                          dateLocale
-                        ),
-                      })}
-                    </Text>
-                  ) : null}
-                  {recoverySourceLabel ? (
-                    <Text className="text-xs text-text-secondary">
-                      {recoverySourceLabel}
-                    </Text>
-                  ) : null}
+                  <View className="flex-row flex-wrap items-center justify-between gap-x-3">
+                    {morningScore !== null && (
+                      <Text className="text-sm text-text-secondary">
+                        {t('dailyScores.morningScaleShort', {
+                          defaultValue:
+                            'Around 50 is normal for you. Higher means better recovery.',
+                        })}
+                      </Text>
+                    )}
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const y = historyOffset.current;
+                        if (y === null) return;
+                        scrollView.current?.scrollTo({ y, animated: false });
+                        requestAnimationFrame(() => {
+                          const heading = historyHeading.current;
+                          if (heading)
+                            AccessibilityInfo.sendAccessibilityEvent(
+                              heading,
+                              'focus'
+                            );
+                        });
+                      }}
+                      className="min-h-11 justify-center"
+                      activeOpacity={0.7}
+                    >
+                      <Text className="text-sm font-semibold text-text-primary underline">
+                        {t('dailyScores.trend.jump', {
+                          defaultValue: 'Jump to history',
+                        })}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                   <RecoveryScoreMetrics day={morningDay} detailed />
-                  {morningDay?.morning.state === 'fixed' &&
-                  morningDay.score !== null &&
-                  morningDay.score !== morningDay.morning.score ? (
-                    <Text className="mt-3 text-xs leading-snug text-text-secondary">
-                      {t('dailyScores.recoveryRecalculatedScore', {
-                        defaultValue:
-                          'Latest recalculation · {{score}} out of 100',
-                        score: formatLocalizedNumber(
-                          Math.round(morningDay.score)
-                        ),
-                      })}
-                    </Text>
-                  ) : null}
+                  <View className="gap-2 border-t border-border-subtle py-3">
+                    {morningDay?.morning.state === 'provisional' && (
+                      <Text className="text-xs leading-snug text-text-secondary">
+                        {t('dailyScores.morningProvisionalExplain', {
+                          defaultValue:
+                            'This value may change while sleep data syncs.',
+                        })}
+                      </Text>
+                    )}
+                    {(morningDay?.morning.fixedAt || recoverySourceLabel) && (
+                      <View className="flex-row flex-wrap gap-x-3 gap-y-1">
+                        {morningDay?.morning.fixedAt && (
+                          <Text className="text-xs leading-snug text-text-secondary">
+                            {t('dailyScores.morningFixedAt', {
+                              defaultValue: 'Fixed at {{time}}',
+                              time: formatDateToTimeLabel(
+                                new Date(morningDay.morning.fixedAt),
+                                preferences?.time_format,
+                                dateLocale
+                              ),
+                            })}
+                          </Text>
+                        )}
+                        {recoverySourceLabel && (
+                          <Text className="text-xs leading-snug text-text-secondary">
+                            {recoverySourceLabel}
+                          </Text>
+                        )}
+                      </View>
+                    )}
+                    {morningDay?.morning.state === 'fixed' &&
+                      morningDay.score !== null &&
+                      morningDay.score !== morningDay.morning.score && (
+                        <Text className="text-xs leading-snug text-text-secondary">
+                          {t('dailyScores.recoveryRecalculatedScore', {
+                            defaultValue:
+                              'Latest recalculation · {{score}} out of 100',
+                            score: formatLocalizedNumber(
+                              Math.round(morningDay.score)
+                            ),
+                          })}
+                        </Text>
+                      )}
+                  </View>
                   <TouchableOpacity
                     onPress={() => setWeeklyOpen((open) => !open)}
                     activeOpacity={0.7}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: weeklyOpen }}
-                    className="mt-3 min-h-11 flex-row items-center justify-between gap-2 border-t border-border-subtle py-3"
+                    className="min-h-11 flex-row items-center justify-between gap-2 border-t border-border-subtle py-2"
                   >
                     <Text className="text-text-primary text-sm font-semibold">
                       {recoveryTitle(t, true)}
@@ -799,10 +872,18 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
         </View>
         <View
           testID="daily-scores-trend"
+          onLayout={({ nativeEvent }) => {
+            historyOffset.current = nativeEvent.layout.y;
+          }}
           className="mt-3 rounded-xl border border-border-subtle bg-surface p-3"
         >
           <View className="mb-2 flex-row flex-wrap items-center justify-between gap-3">
-            <Text className="text-text-primary text-base font-semibold flex-1">
+            <Text
+              ref={historyHeading}
+              accessible
+              accessibilityRole="header"
+              className="text-text-primary text-base font-semibold flex-1"
+            >
               {t('dailyScores.trend.title', { defaultValue: 'History' })}
             </Text>
             <View className={stackTabs ? 'w-full' : 'min-w-36'}>
@@ -810,29 +891,30 @@ const DailyScoresDetailScreen: React.FC<DailyScoresDetailScreenProps> = ({
                 segments={trendSegments}
                 activeKey={trendRange}
                 onSelect={setTrendRange}
+                comfortable
               />
             </View>
           </View>
-          <DailyScoreTrendChart
-            points={trendPoints}
-            color={scoreColors[tab]}
-            range={trendRange}
-            isLoading={
-              useMorningTrend ? morningHistory.isLoading : history.isLoading
-            }
-            isError={useMorningTrend ? morningHistory.isError : history.isError}
-          />
-          {useMorningTrend &&
-          morningHistory.rows?.some(
-            (day) => day.morning.state === 'historical' && day.score !== null
-          ) ? (
-            <Text className="text-text-muted text-xs mt-2">
-              {t('dailyScores.morningHistoryExplain', {
-                defaultValue:
-                  'Days without a saved value are recalculated from the latest synced data.',
-              })}
-            </Text>
-          ) : null}
+          {useMorningTrend ? (
+            <RecoveryVitalHistory
+              date={date}
+              strainColor={scoreColors.strain}
+              rows={morningRows}
+              points={trendPoints}
+              color={scoreColors[tab]}
+              range={trendRange}
+              isLoading={morningHistory.isLoading}
+              isError={morningHistory.isError}
+            />
+          ) : (
+            <DailyScoreTrendChart
+              points={trendPoints}
+              color={scoreColors[tab]}
+              range={trendRange}
+              isLoading={history.isLoading}
+              isError={history.isError}
+            />
+          )}
         </View>
         <View className="px-2">
           <TouchableOpacity

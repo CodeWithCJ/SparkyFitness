@@ -59,6 +59,9 @@ import {
   SafeImmunizationForm,
   SafeImmunizationImport,
   SafeImmunizations,
+  SafeInjuries,
+  SafeInjuryDetail,
+  SafeInjuryForm,
   SafeLabReportImport,
   SafeBodyCompositionScan,
   SafeLabImportRowEdit,
@@ -917,6 +920,21 @@ function AppContent() {
             name="LabResults"
             component={SafeLabResults}
             options={createStackScreenOptions(t('screens.labResults', { defaultValue: 'Lab results' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="Injuries"
+            component={SafeInjuries}
+            options={createStackScreenOptions(t('injuries.title', { defaultValue: 'Injuries' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
+          />
+          <Stack.Screen
+            name="InjuryDetail"
+            component={SafeInjuryDetail}
+            options={createStackScreenOptions(t('injuries.title', { defaultValue: 'Injuries' }), { headerBackTitle: t('injuries.title', { defaultValue: 'Injuries' }) })}
+          />
+          <Stack.Screen
+            name="InjuryForm"
+            component={SafeInjuryForm}
+            options={createStackScreenOptions(t('injuries.add', { defaultValue: 'Add injury' }))}
           />
           <Stack.Screen
             name="Immunizations"

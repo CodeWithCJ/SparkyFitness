@@ -3,6 +3,7 @@ import type {
   CompletenessCategory,
   CompletenessStatus,
 } from '@workspace/shared';
+import { standaloneCaffeineSql } from '../utils/standaloneCaffeineSql.js';
 
 export interface DailyCompletenessExplicitRow {
   entry_date: string;
@@ -79,7 +80,8 @@ async function getDerivedEntryPresence(
         `SELECT DISTINCT entry_date::text AS entry_date
            FROM food_entries
           WHERE user_id = $1
-            AND entry_date BETWEEN $2::date AND $3::date`,
+            AND entry_date BETWEEN $2::date AND $3::date
+            AND NOT ${standaloneCaffeineSql('food_entries')}`,
         [userId, startDate, endDate]
       ),
       await client.query(

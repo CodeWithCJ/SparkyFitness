@@ -5814,7 +5814,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Aktivität",
-      "duration": "Dauer (min)",
       "distance": "Distanz ({{unit}})",
       "avgHeartRate": "Durchschn. Herzfrequenz (bpm)",
       "notes": "Notizen",
@@ -5836,7 +5835,6 @@
       "useToday": "Heute verwenden",
       "editActivityName": "Aktivitätsname bearbeiten",
       "selectExercise": "Übung auswählen",
-      "duration": "Dauer in Minuten",
       "distance": "Distanz in {{unit}}",
       "calories": "Kalorien",
       "avgHeartRate": "Durchschnittliche Herzfrequenz in Schlägen pro Minute",
@@ -6377,9 +6375,7 @@
   },
   "cardioEffort": {
     "effort": "Belastung für {{name}}",
-    "duration": "Dauer (min)",
     "distance": "Entfernung ({{unit}})",
-    "durationHint": "Dauer in Minuten für {{name}}",
     "distanceHint": "Distanz in {{unit}} für {{name}}",
     "markIncomplete": "{{name}} als unvollständig markieren",
     "complete": "{{name}} abschließen",
@@ -13113,7 +13109,6 @@
     }
   },
   "diarySelection": {
-    "deleteFailed": "Einige Einträge konnten nicht gelöscht werden",
     "move": "Verschieben",
     "moveFailed": "Einträge konnten nicht verschoben werden",
     "moveMeal": "Mahlzeit verschieben",

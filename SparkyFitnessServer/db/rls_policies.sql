@@ -77,6 +77,8 @@ BEGIN
     'lab_report_scan_jobs',
     'action_tags',
     'shopping_list_items',
+    'injuries',
+    'injury_checkins',
     'custom_run_programs',
     'fitness_tests',
     'routes',
@@ -1002,6 +1004,9 @@ SELECT create_owner_policy('food_source_sync_job_items');
 -- owner-only: a delegate must not define an action that logs on the owner's behalf.
 SELECT create_owner_policy('action_tags');
 SELECT create_owner_policy('shopping_list_items');
+-- Injuries and pain ratings are sensitive health notes: owner-only.
+SELECT create_owner_policy('injuries');
+SELECT create_owner_policy('injury_checkins');
 -- Movement guides describe the person's own body (#2758): owner-only.
 SELECT create_owner_policy('exercise_movement_guides');
 -- Custom policy for exercise_entries to allow access if linked to an owned exercise_preset_entry

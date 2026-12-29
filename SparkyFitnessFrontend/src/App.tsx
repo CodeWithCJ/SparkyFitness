@@ -75,6 +75,12 @@ const FoodDatabaseManager = lazyWithChunkRecovery(
 );
 const Reports = lazyWithChunkRecovery(() => import('./pages/Reports/Reports'));
 const Labs = lazyWithChunkRecovery(() => import('./pages/Labs/Labs'));
+const Injuries = lazyWithChunkRecovery(
+  () => import('./pages/Injuries/Injuries')
+);
+const InjuryDetail = lazyWithChunkRecovery(
+  () => import('./pages/Injuries/InjuryDetail')
+);
 const Immunizations = lazyWithChunkRecovery(
   () => import('./pages/Immunizations/Immunizations')
 );
@@ -547,6 +553,24 @@ const router = createBrowserRouter([
             element: (
               <FeatureRoute feature="labResults">
                 <Labs />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'injuries',
+            element: (
+              <FeatureRoute feature="injuries">
+                <Injuries />
+              </FeatureRoute>
+            ),
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'injuries/:id',
+            element: (
+              <FeatureRoute feature="injuries">
+                <InjuryDetail />
               </FeatureRoute>
             ),
             ErrorBoundary: RouteErrorBoundary,

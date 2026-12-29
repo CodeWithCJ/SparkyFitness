@@ -263,6 +263,7 @@ export * from './challenges/scoring.ts';
 export * from './challenges/client.ts';
 export * from './utils/calorieRuleDefaults.ts';
 export * from './utils/exerciseMacroSplit.ts';
+export * from './utils/workoutRefuel.ts';
 export * from './utils/lactationEnergy.ts';
 export * from './utils/calorieCycling.ts';
 export * from './utils/exerciseCalorieLink.ts';
@@ -278,6 +279,7 @@ export * from './utils/recipeScale.ts';
 export * from './utils/ingredientLine.ts';
 export * from './utils/cookMode.ts';
 export * from './utils/shoppingList.ts';
+export * from './injuries/injuries.ts';
 export * from './utils/mealPlanner.ts';
 export * from './utils/saltSodium.ts';
 export * from './utils/nutrientMatching.ts';
@@ -373,6 +375,8 @@ export * from './schemas/database/RunGoals.zod.ts';
 export * from './schemas/database/TrainingBlocks.zod.ts';
 export * from './schemas/database/GarminWeightPushes.zod.ts';
 export * from './schemas/database/ShoppingListItems.zod.ts';
+export * from './schemas/database/Injuries.zod.ts';
+export * from './schemas/database/InjuryCheckins.zod.ts';
 export * from './schemas/database/GarminWaterPushes.zod.ts';
 export * from './schemas/database/IntervalsNutritionPushes.zod.ts';
 export * from './schemas/database/BikeComponents.zod.ts';
@@ -413,6 +417,7 @@ export * from './utils/carryDistance.ts';
 export * from './utils/progressionEngine.ts';
 export * from './utils/exerciseUnits.ts';
 export * from './utils/minutesSeconds.ts';
+export * from './utils/cardioTargets.ts';
 export * from './utils/setTargets.ts';
 export * from './utils/presetLiveStart.ts';
 export * from './utils/intervalEngine.ts';
@@ -449,6 +454,7 @@ export * from './utils/runPrograms.ts';
 export * from './utils/workoutSplits.ts';
 export * from './utils/runnerRoutines.ts';
 export * from './utils/workoutTrainer.ts';
+export * from './utils/runnerStrength.ts';
 export * from './utils/runProgramSchedule.ts';
 export * from './utils/runProgramCatchUp.ts';
 export * from './utils/runProgramTimeline.ts';
@@ -539,6 +545,7 @@ export * from './schemas/api/RecipeImport.api.zod.ts';
 export * from './schemas/api/Recipe.api.zod.ts';
 export * from './schemas/api/RecipeSource.api.zod.ts';
 export * from './schemas/api/ShoppingList.api.zod.ts';
+export * from './schemas/api/Injury.api.zod.ts';
 export * from './schemas/api/MealPlanner.api.zod.ts';
 export * from './schemas/database/RecipeImports.zod.ts';
 export * from './schemas/database/RecipeFoodMappings.zod.ts';
@@ -641,3 +648,12 @@ export {
   type NativeRecoveryNight,
   type NativeRecoveryPoint,
 } from './utils/recoveryV4Native.ts';
+
+export {
+  latestRecoveryRowsByDate,
+  recoveryVitalTrend,
+  recoveryVitalUnits,
+  type RecoveryVital,
+} from './utils/recoveryVitalTrend.ts';
+
+export { recoveryStrainTrend } from './utils/recoveryStrainTrend.ts';

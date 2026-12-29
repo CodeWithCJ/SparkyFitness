@@ -182,6 +182,28 @@
       "korean": "한국어",
       "czech": "Čeština",
       "bulgarian": "Български",
+      "arabic": "العربية",
+      "catalan": "Català",
+      "danish": "Dansk",
+      "greek": "Ελληνικά",
+      "persian": "فارسی",
+      "finnish": "Suomi",
+      "gusii": "Ekegusii",
+      "hebrew": "עברית",
+      "croatian": "Hrvatski",
+      "indonesian": "Bahasa Indonesia",
+      "japanese": "日本語",
+      "kazakh": "Қазақ тілі",
+      "portuguese": "Português",
+      "romanian": "Română",
+      "slovak": "Slovenčina",
+      "slovenian": "Slovenščina",
+      "serbian": "Српски",
+      "swedish": "Svenska",
+      "tamil": "தமிழ்",
+      "telugu": "తెలుగు",
+      "ukrainian": "Українська",
+      "vietnamese": "Tiếng Việt",
       "pickerHint": "Opens language selection menu",
       "changeFailed": "Couldn't change the language",
       "managedByIOS": "Managed by iOS",
@@ -220,6 +242,7 @@
         "healthSync": "apple health connect import steps",
         "family": "share members",
         "goals": "target weight macros protein carbs fat",
+        "injuries": "pain recovery hurt strain",
         "customMeasurements": "categories routines habits",
         "nfc": "sticker tap",
         "whatsNew": "release notes update",
@@ -265,6 +288,7 @@
         "energyUnit": "kcal kilojoules kj",
         "calorieMode": "budget dynamic fixed adaptive tdee",
         "exerciseMacros": "protein carbs fat workout",
+        "workoutRefuel": "exercise eat back run carbs adaptive",
         "weighInMacros": "weight",
         "includeResting": "bmr",
         "goalMode": "cut bulk maintain deficit weekly",
@@ -1274,7 +1298,8 @@
       "workoutSplitsSubtitle": "Ready-made splits like full body, upper/lower and push/pull/legs",
       "shoppingList": "Shopping list",
       "shoppingListSubtitle": "What to buy for your recipes",
-      "socialSubtitle": "Share workouts and meals, and follow others"
+      "socialSubtitle": "Share workouts and meals, and follow others",
+      "injuriesSubtitle": "Pain ratings beside your running and lifting"
     },
     "sleep": "Sleep",
     "healthTrendsSettings": "Health Trends",
@@ -1939,6 +1964,14 @@
       "customShort": "Custom",
       "chartHintTrainingShort": "Tap a bar to see that day. Tap a day below to switch training and rest.",
       "chartHintCustomHandle": "Tap a bar to see that day. Drag the handle on top of a bar to change it."
+    },
+    "workoutRefuel": {
+      "title": "Workout refuel",
+      "hint": "Adds part of the day's logged workouts to your calorie goal, as carbs. Your watch's all-day active calories are not counted. Changes apply from today; earlier days keep their setting.",
+      "amount": "How much to add back",
+      "effect": "Example: with {{workouts}} workouts of {{workout}} {{unit}} a week, {{percentage}}% adds {{added}} {{unit}} on each workout day. Eating it means losing about {{rate}} {{rateUnit}} less a week.",
+      "unavailable": "This does nothing with your current settings. It works with Adaptive goals; Dynamic, Percentage and Device goals already add activity, and Fixed goals stay the same.",
+      "pausedCycling": "Paused while calorie cycling is on, because cycling already gives some days more."
     },
     "exerciseMacroSplit": {
       "title": "Split extra calories",
@@ -3864,6 +3897,9 @@
     "repCounting": {
       "title": "Rep counting (beta)",
       "description": "Count reps with the camera and teach your own movement. You always confirm the number."
+    },
+    "injuries": {
+      "description": "Follow an injury with 0 to 10 pain ratings beside your running and lifting."
     }
   },
   "measurements": {
@@ -4385,7 +4421,8 @@
       "added": "+{{amount}} {{unit}} breastfeeding",
       "included": "Breastfeeding: included in measured expenditure"
     },
-    "fromExercise": "+{{grams}} g from exercise"
+    "fromExercise": "+{{grams}} g from exercise",
+    "workoutRefuel": "+{{amount}} {{unit}} from your workouts"
   },
   "dateRange": {
     "removeTitle": "Select a date range to remove",
@@ -6538,6 +6575,7 @@
       "addPhoto": "Add photo",
       "takePhoto": "Take Photo",
       "chooseFromLibrary": "Choose from Library",
+      "viewPhoto": "View photo",
       "setAsMain": "Set as main",
       "remove": "Remove",
       "photo": "Photo"
@@ -7332,6 +7370,21 @@
     "distanceHint": "Distance in {{unit}} for {{name}}",
     "markIncomplete": "Mark {{name}} incomplete",
     "complete": "Complete {{name}}"
+  },
+  "cardioTargets": {
+    "distance": "Distance",
+    "duration": "Time",
+    "pace": "Pace",
+    "rpe": "RPE",
+    "target": "Target: {{targets}}",
+    "plannedActual": "Planned → actual",
+    "notLogged": "not logged",
+    "targetPace": "Target pace (m:ss /{{unit}})",
+    "targetPaceHint": "Target pace in minutes and seconds per {{unit}} for {{name}}",
+    "targetRpe": "Target RPE (1-10)",
+    "targetRpeHint": "Target RPE from 1 to 10 for {{name}}",
+    "actualRpe": "Your RPE (1-10)",
+    "actualRpeHint": "Your RPE from 1 to 10 for {{name}}"
   },
   "exerciseSetRest": {
     "overwriteTitle": "Overwrite rest times?",
@@ -9327,6 +9380,12 @@
           "rest": "Rest",
           "cooldown": "Cool-down"
         }
+      },
+      "zone2Trend": {
+        "title": "Running in Zone 2, last 12 weeks",
+        "latest": "Week of {{week}}: {{inZone}}% in Zone 2, {{above}}% above, {{below}}% below",
+        "chartA11y": "Share of running in Zone 2 for each of the last 12 weeks",
+        "note": "Running laps only, against your current Zone 2 ({{lower}} to {{upper}} bpm). Runs without labelled laps are left out."
       },
       "trends": {
         "title": "Running, last 12 weeks",
@@ -11982,6 +12041,28 @@
     }
   },
   "dailyScores": {
+    "strainComparison": {
+      "show": "Compare with strain",
+      "tapHint": "Hold a day to see both scores",
+      "scale": "Both scores use a 0–100 scale and are calculated separately.",
+      "loading": "Loading daily strain…",
+      "refreshFailed": "Could not refresh daily strain.",
+      "loadFailed": "Could not load strain for this period.",
+      "noRecovery": "No morning recovery scores for this period.",
+      "noStrain": "No daily strain scores for this period.",
+      "dayValues": "{{date}} · Morning recovery: {{recovery}} · Strain: {{strain}}"
+    },
+    "vitalTrend": {
+      "latestInPeriod": "Latest readings in this period",
+      "value": "{{value}} {{unit}}",
+      "latestReading": "Latest reading · {{date}}",
+      "dayAverages": "Previous day averages · shown by recovery date",
+      "nightMeasurements": "Night measurements",
+      "personalRange": "Personal range",
+      "empty": "No comparable readings for this period.",
+      "tapHint": "Hold a day to see its reading",
+      "measuredOn": "Measured {{date}}"
+    },
     "vitalSleepGoalMet": "Sleep goal reached",
     "vitalSleepBelowGoal": "Below sleep goal",
     "scoreStages": {
@@ -12035,7 +12116,7 @@
     "loadFailed": "Could not load your daily scores.",
     "recovery": "Recovery",
     "morningRecovery": "Morning recovery",
-    "morningScaleExplanation": "Around 50 is normal for you. Higher scores indicate better recovery than usual, and lower scores indicate less recovery than usual.",
+    "morningScaleShort": "Around 50 is normal for you. Higher means better recovery.",
     "weeklyRecovery": "7-night recovery",
     "morningLoadFailed": "Morning recovery unavailable",
     "morningAwaiting": "Awaiting data",
@@ -12132,10 +12213,12 @@
     },
     "trend": {
       "title": "History",
+      "jump": "Jump to history",
       "tapHint": "Hold a day to see its score",
       "showDailyValues": "Show daily values",
       "hideDailyValues": "Hide daily values",
       "loadFailed": "Could not load your score history.",
+      "refreshFailed": "Could not refresh recovery history. Showing last loaded values.",
       "empty": "No scores for this period yet."
     }
   },
@@ -15105,7 +15188,8 @@
     },
     "goal": {
       "muscle": "Build muscle",
-      "strength": "Gain strength"
+      "strength": "Gain strength",
+      "running": "Strength for running"
     },
     "venue": {
       "home": "At home",
@@ -15114,7 +15198,9 @@
     },
     "target": {
       "reps": "{{sets}} x {{reps}}",
-      "hold": "{{sets}} x {{seconds}} s"
+      "hold": "{{sets}} x {{seconds}} s",
+      "repsEachSide": "{{sets}} x {{reps}} each side",
+      "holdEachSide": "{{sets}} x {{seconds}} s each side"
     },
     "page": {
       "intro": "Ready-made strength splits for getting started. Each exercise has a rep range: reach the top on every set and the next session suggests a little more weight. Add one and change anything you like afterwards.",
@@ -15183,6 +15269,18 @@
       "push_pull_legs_3_home": {
         "name": "Push / pull / legs, 3 days",
         "description": "Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar."
+      },
+      "runner_strength_2": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables."
+      },
+      "runner_strength_2_garage": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step."
+      },
+      "runner_strength_2_home": {
+        "name": "Strength for runners, 2 days",
+        "description": "Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step."
       }
     },
     "sessions": {
@@ -15204,7 +15302,9 @@
       "back": "Back",
       "shoulders": "Shoulders",
       "arms": "Arms",
-      "legs": "Legs"
+      "legs": "Legs",
+      "runner_a": "Strength A",
+      "runner_b": "Strength B"
     },
     "finder": {
       "title": "Find my program",
@@ -15227,6 +15327,41 @@
       "arms": "Arms",
       "shoulders": "Shoulders",
       "legs": "Legs"
+    },
+    "runner": {
+      "daysFit": "Picked to suit your runs: never on your long run or the day before it.",
+      "daysOne": "Only one session fits beside your runs, so one is suggested.",
+      "daysNone": "No session fits beside your runs. Pick the days that suit you best.",
+      "daysNoRuns": "You have no run days set, so these are just well apart. Pick days that are not before a hard or long run.",
+      "daysUnknown": "Your runs could not be checked. Leave the days empty to have them picked when you add the program.",
+      "newToLifting": "I am new to lifting",
+      "newToLiftingHint": "Leaves out jumps for the first three weeks.",
+      "message": "This adds its exercises to your library and a dated plan for each part below, with its own presets. You set your starting weights as you log your first workout.",
+      "schedule": "How it runs",
+      "from": "{{phase}}: from {{start}}",
+      "range": "{{phase}}: {{start}} to {{end}}",
+      "raceWeek": "No strength in race week. Your race is on {{date}}.",
+      "afterRace": "Your race on {{date}} is within three weeks, so the program starts after it.",
+      "raceLater": "If you set or move a race later, add the program again to ease off before it.",
+      "phase": {
+        "learn": {
+          "name": "First weeks",
+          "note": "Light sets of 8 to learn the lifts. Every set should feel easy."
+        },
+        "build": {
+          "name": "Full program",
+          "note": "Heavy for few reps. Stop each set with about 2 reps left."
+        },
+        "taper": {
+          "name": "Before the race",
+          "note": "One session a week with half the sets."
+        }
+      },
+      "hint": {
+        "title": "Add strength for runners",
+        "text": "Two short sessions a week, placed around your runs.",
+        "dismiss": "Hide this suggestion"
+      }
     }
   },
   "workoutPrograms": {
@@ -15987,6 +16122,93 @@
     },
     "unknownExercise": "This exercise is not one the camera knows, so it watches your knees. Save a movement guide to choose the joint.",
     "cameraFailed": "The camera could not start"
+  },
+  "injuries": {
+    "saveFailed": "Could not save",
+    "howWas": "How was your {{injury}}?",
+    "rate": "Pain {{pain}} of 10",
+    "scaleHint": "0 is no pain, 10 is the worst.",
+    "saved": "Saved: {{pain}} of 10",
+    "safety": {
+      "title": "See a doctor first if you have any of:",
+      "disclaimer": "This records what you log. It does not diagnose, and it never says you are fit to train."
+    },
+    "edit": "Edit injury",
+    "add": "Add injury",
+    "fields": {
+      "area": "Area",
+      "side": "Side",
+      "started": "Started on",
+      "feeling": "What it feels like (optional)",
+      "advice": "Advice from a professional (optional)",
+      "note": "Note (optional)"
+    },
+    "delete": "Delete injury",
+    "deleteConfirm": "This removes the injury and all its ratings.",
+    "deleteRating": "Delete rating",
+    "deleteRatingConfirm": "This removes the rating from {{date}}.",
+    "title": "Injuries",
+    "moreActions": "More actions",
+    "loadFailed": "Could not load your injuries.",
+    "range": "{{from}} to {{to}}",
+    "since": "Since {{date}}",
+    "adviceTitle": "Advice you were given",
+    "ratings": "Ratings",
+    "noRatings": "No ratings yet.",
+    "pain": "Pain",
+    "outOfTen": "{{pain}} of 10",
+    "runChart": "Running per week ({{unit}})",
+    "liftChart": "Lifting sets per week",
+    "togetherNote": "Shown side by side. A change in pain and training in the same week happened together; that does not show one caused the other.",
+    "markRecovered": "Mark as recovered",
+    "reopen": "Reopen",
+    "empty": "No injuries recorded. Add one to follow how it feels over time.",
+    "status": {
+      "open": "Open",
+      "recovered": "Recovered"
+    },
+    "lastRating": "Last {{pain}} of 10 on {{date}}",
+    "area": {
+      "neck": "Neck",
+      "shoulder": "Shoulder",
+      "elbow": "Elbow",
+      "wrist": "Wrist",
+      "hand": "Hand",
+      "upperBack": "Upper back",
+      "lowerBack": "Lower back",
+      "chest": "Chest",
+      "abdomen": "Abdomen",
+      "hip": "Hip",
+      "groin": "Groin",
+      "glute": "Glute",
+      "quadriceps": "Quadriceps",
+      "hamstring": "Hamstring",
+      "knee": "Knee",
+      "shin": "Shin",
+      "calf": "Calf",
+      "achilles": "Achilles",
+      "ankle": "Ankle",
+      "foot": "Foot",
+      "other": "Other"
+    },
+    "side": {
+      "left": "Left",
+      "right": "Right",
+      "both": "Both"
+    },
+    "moment": {
+      "during": "During training",
+      "after": "After training",
+      "nextMorning": "Next morning",
+      "other": "Other time"
+    },
+    "warning": {
+      "fever": "Fever",
+      "suddenSwelling": "Sudden swelling",
+      "numbness": "Numbness",
+      "bonePain": "Pain in the bone",
+      "cannotBearWeight": "Being unable to bear weight"
+    }
   },
   "mealPlanner": {
     "tabPlanner": "Planner",

@@ -256,6 +256,21 @@ function ImmunizationsFeatureRows() {
   );
 }
 
+function InjuriesFeatureRows() {
+  const { t } = useTranslation();
+  return (
+    <ChoiceFeatureRows
+      feature="injuries"
+      icon="injuries"
+      title={t('injuries.title', { defaultValue: 'Injuries' })}
+      description={t('featureSettings.injuries.description', {
+        defaultValue:
+          'Follow an injury with 0 to 10 pain ratings beside your running and lifting.',
+      })}
+    />
+  );
+}
+
 /** Supplements and GLP-1 tracking are part of it. Reminders stop while it is
  * off; supplement nutrients still count in the day's totals. */
 function MedicationsFeatureRows() {
@@ -515,6 +530,8 @@ function FeatureRows({ feature }: { feature: FeatureKey }): ReactElement {
       return <MedicationsFeatureRows />;
     case 'labResults':
       return <LabResultsFeatureRows />;
+    case 'injuries':
+      return <InjuriesFeatureRows />;
     case 'immunizations':
       return <ImmunizationsFeatureRows />;
     case 'bloodPressure':

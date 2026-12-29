@@ -9,6 +9,13 @@ export const exerciseEntrySetsIdSchema = z.number().and(
 
 const exerciseEntriesIdSchema = z.any();
 
+const plannedSetTargetsSchema = z.object({
+  duration: z.number().nullable().optional(),
+  distance: z.number().nullable().optional(),
+  pace: z.number().nullable().optional(),
+  rpe: z.number().nullable().optional(),
+});
+
 export const exerciseEntrySetsSchema = z.object({
   id: exerciseEntrySetsIdSchema,
   exercise_entry_id: exerciseEntriesIdSchema,
@@ -30,6 +37,8 @@ export const exerciseEntrySetsSchema = z.object({
   is_pr: z.boolean().nullable().optional(),
   rir: z.number().nullable().optional(),
   side: z.enum(['left', 'right']).nullable().optional(),
+  // The template's targets when the workout started; null = no plan.
+  planned: plannedSetTargetsSchema.nullable().optional(),
 });
 
 export const exerciseEntrySetsInitializerSchema = z.object({
@@ -53,6 +62,7 @@ export const exerciseEntrySetsInitializerSchema = z.object({
   is_pr: z.boolean().optional().nullable(),
   rir: z.number().optional().nullable(),
   side: z.enum(['left', 'right']).optional().nullable(),
+  planned: plannedSetTargetsSchema.optional().nullable(),
 });
 
 export const exerciseEntrySetsMutatorSchema = z.object({
@@ -76,6 +86,7 @@ export const exerciseEntrySetsMutatorSchema = z.object({
   is_pr: z.boolean().optional().nullable(),
   rir: z.number().optional().nullable(),
   side: z.enum(['left', 'right']).optional().nullable(),
+  planned: plannedSetTargetsSchema.optional().nullable(),
 });
 
 export type ExerciseEntrySets = z.infer<typeof exerciseEntrySetsSchema>;

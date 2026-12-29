@@ -36,6 +36,7 @@ import ActiveWorkoutSetRow, {
 } from './ActiveWorkoutSetRow';
 import BodyweightBanner from './BodyweightBanner';
 import CardioEffortForm from './CardioEffortForm';
+import CardioSetTargets from './CardioSetTargets';
 import Icon from './Icon';
 import {
   HeroLabel,
@@ -1111,6 +1112,19 @@ function ActiveWorkoutFocusSets({
           onActivateSet={activateSetById}
           onRegisterAccessoryHandle={onRegisterAccessoryHandle}
         />
+        {cardioSet != null && (
+          <CardioSetTargets
+            set={cardioSet}
+            mode="live"
+            distanceUnit={distanceUnit}
+            accountDistanceUnit={workoutDistanceUnit}
+            exerciseName={
+              exercise.exercise_snapshot?.name ??
+              t('workout.exercise', { defaultValue: 'Exercise' })
+            }
+            onCommitField={onCommitField}
+          />
+        )}
       </View>
     );
     // A horizontal swipe reveals Delete, like the strength rows; the only set
@@ -1367,6 +1381,19 @@ function ActiveWorkoutFocusSets({
         return (
           <React.Fragment key={renderKey}>
             {holdSetId === setId ? (holdCard ?? holdReadyCard ?? row) : row}
+            {modality === 'duration_distance' && (
+              <CardioSetTargets
+                set={set}
+                mode="live"
+                distanceUnit={distanceUnit}
+                accountDistanceUnit={workoutDistanceUnit}
+                exerciseName={
+                  exercise.exercise_snapshot?.name ??
+                  t('workout.exercise', { defaultValue: 'Exercise' })
+                }
+                setNumber={index + 1}
+              />
+            )}
             {expandedSetKey === renderKey && (
               <ActiveWorkoutSetDetail
                 set={set}

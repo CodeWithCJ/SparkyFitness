@@ -53,6 +53,12 @@ Once a program is running, the top of the page shows the program card:
 - **Choose a different workout** jumps to any workout, to repeat one or start further in. Finished workouts are ticked.
 - The switch at the top turns the program on or off. Off keeps your place but stops the Diary offering workouts.
 
+### Strength beside your runs
+
+![The Add strength for runners line](/screenshots/exercises/cards/runner-strength-hint.png)
+
+While you follow a run program, a line under the card suggests **Add strength for runners**: two short lifting sessions a week placed around your runs. **See the program** (on mobile, the line itself) opens the [strength programs for runners](/features/exercises/workout-programs#strength-for-runners). The line goes away once you open or hide it.
+
 ### Schedule
 
 - **Run days** are the weekdays you plan to train. The Diary shows the workout on those days, one workout per day. A workout you miss is not skipped: it stays due and the dates after it move along. Leave the days empty to be offered the next workout every day.

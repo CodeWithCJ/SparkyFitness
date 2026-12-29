@@ -19,6 +19,7 @@ import { energyUnitLabel, roundedEnergy } from '../utils/energyUnit';
 import { useEnergyUnit } from '../hooks/useEnergyUnit';
 import { useFoodRowUnits } from '../hooks/useFoodRowUnits';
 import FoodUnitsLine from './FoodUnitsLine';
+import FoodSourceCredit from './FoodSourceCredit';
 
 interface FoodLibraryRowProps {
   food: FoodItem;
@@ -57,84 +58,90 @@ const FoodLibraryRow: React.FC<FoodLibraryRowProps> = ({
   // a Pressable within a Pressable leaves both live, so a tap on the photo can
   // open the detail screen instead of the viewer. Mirrors the exercise rows.
   return (
-    <View
-      className={`flex-row items-center ${showDivider ? 'border-b border-border-subtle' : ''}`}
-    >
-      <View className="pl-4 py-3">
-        <FoodThumbnail
-          image={primaryImageOf(food)}
-          getImageSource={getImageSource}
-          size={40}
-          onPress={openImages}
-        />
-      </View>
-      <Pressable
-        onPress={onPress}
-        disabled={!onPress}
-        className="flex-1 pr-4 py-3"
-        style={({ pressed }) => (pressed && onPress ? { opacity: 0.7 } : null)}
-      >
-        <View className="flex-row justify-between items-center">
-          <View className="flex-1 mr-3">
-            <View className="flex-row items-center gap-1.5">
-              <Text
-                className="text-text-primary text-base font-medium flex-shrink"
-                numberOfLines={1}
-              >
-                {food.name}
-              </Text>
-              {food.default_variant?.source === 'ai_estimate' ? (
-                <AiEstimateBadge style={{ marginLeft: 4 }} />
-              ) : null}
-              {food.provider_verified ? (
-                <VerifiedBadge size="sm" style={{ marginLeft: 4 }} />
-              ) : null}
-              {/* Icons center on the text's full line box (descender included),
-                which reads ~1pt low against the visible letters; lift them. */}
-              <ShareStatusBadge status={status} style={{ marginTop: -1 }} />
-              {isFavorite && (
-                <Icon
-                  name="star"
-                  size={16}
-                  color={goldColor}
-                  style={{ marginTop: -1 }}
-                  accessibilityLabel={t('foodSearch.accessibility.favorite', {
-                    defaultValue: 'Favorite',
-                  })}
-                />
-              )}
-            </View>
-            {food.brand ? (
-              <Text
-                className="text-text-secondary text-sm mt-0.5"
-                numberOfLines={1}
-              >
-                {food.brand}
-              </Text>
-            ) : null}
-            <AllergenBadges
-              allergens={food.default_variant.allergens}
-              traces={food.default_variant.traces}
-            />
-            {/* In this column, not the nutrient one: only here can a long
-                units line wrap instead of running off the screen edge. */}
-            <FoodUnitsLine
-              units={units}
-              defaultVariant={food.default_variant}
-            />
-          </View>
-          <View className="items-end">
-            <Text className="text-text-primary text-base font-semibold">
-              {roundedEnergy(food.default_variant.calories, energyUnit)}{' '}
-              {energyUnitLabel(energyUnit, t)}
-            </Text>
-            <Text className="text-text-secondary text-xs">
-              {food.default_variant.serving_size}{' '}
-              {formatServingUnit(food.default_variant.serving_unit)}
-            </Text>
-          </View>
+    <View className={showDivider ? 'border-b border-border-subtle' : ''}>
+      <View className="flex-row items-center">
+        <View className="pl-4 py-3">
+          <FoodThumbnail
+            image={primaryImageOf(food)}
+            getImageSource={getImageSource}
+            size={40}
+            onPress={openImages}
+          />
         </View>
-      </Pressable>
+        <Pressable
+          onPress={onPress}
+          disabled={!onPress}
+          className="flex-1 pr-4 py-3"
+          style={({ pressed }) =>
+            pressed && onPress ? { opacity: 0.7 } : null
+          }
+        >
+          <View className="flex-row justify-between items-center">
+            <View className="flex-1 mr-3">
+              <View className="flex-row items-center gap-1.5">
+                <Text
+                  className="text-text-primary text-base font-medium flex-shrink"
+                  numberOfLines={1}
+                >
+                  {food.name}
+                </Text>
+                {food.default_variant?.source === 'ai_estimate' ? (
+                  <AiEstimateBadge style={{ marginLeft: 4 }} />
+                ) : null}
+                {food.provider_verified ? (
+                  <VerifiedBadge size="sm" style={{ marginLeft: 4 }} />
+                ) : null}
+                {/* Icons center on the text's full line box (descender included),
+                which reads ~1pt low against the visible letters; lift them. */}
+                <ShareStatusBadge status={status} style={{ marginTop: -1 }} />
+                {isFavorite && (
+                  <Icon
+                    name="star"
+                    size={16}
+                    color={goldColor}
+                    style={{ marginTop: -1 }}
+                    accessibilityLabel={t('foodSearch.accessibility.favorite', {
+                      defaultValue: 'Favorite',
+                    })}
+                  />
+                )}
+              </View>
+              {food.brand ? (
+                <Text
+                  className="text-text-secondary text-sm mt-0.5"
+                  numberOfLines={1}
+                >
+                  {food.brand}
+                </Text>
+              ) : null}
+              <AllergenBadges
+                allergens={food.default_variant.allergens}
+                traces={food.default_variant.traces}
+              />
+              {/* In this column, not the nutrient one: only here can a long
+                units line wrap instead of running off the screen edge. */}
+              <FoodUnitsLine
+                units={units}
+                defaultVariant={food.default_variant}
+              />
+            </View>
+            <View className="items-end">
+              <Text className="text-text-primary text-base font-semibold">
+                {roundedEnergy(food.default_variant.calories, energyUnit)}{' '}
+                {energyUnitLabel(energyUnit, t)}
+              </Text>
+              <Text className="text-text-secondary text-xs">
+                {food.default_variant.serving_size}{' '}
+                {formatServingUnit(food.default_variant.serving_unit)}
+              </Text>
+            </View>
+          </View>
+        </Pressable>
+      </View>
+      <FoodSourceCredit
+        providerType={food.provider_type}
+        className="pl-[68px] pr-4 pb-2"
+      />
     </View>
   );
 };

@@ -15,6 +15,9 @@ vi.mock('../services/workoutSplitService.js', () => {
     WorkoutSplitExercisesUnavailableError,
   };
 });
+vi.mock('../services/runnerStrengthService.js', () => ({
+  loadRunnerSchedule: vi.fn(),
+}));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
 import { WORKOUT_SPLITS } from '@workspace/shared';
@@ -22,6 +25,7 @@ import {
   importWorkoutSplit,
   WorkoutSplitExercisesUnavailableError,
 } from '../services/workoutSplitService.js';
+import { loadRunnerSchedule } from '../services/runnerStrengthService.js';
 import { buildWorkoutSplitTools } from '../ai/tools/workoutSplitTools.js';
 import { isToolCallAllowedReadOnly } from '../ai/mcp/toolAccess.js';
 import { toolOpts } from './helpers/toolExecutionOptions.js';
@@ -218,5 +222,71 @@ describe('sparky_manage_workout_splits', () => {
     expect(allowed('get_workout_split')).toBe(true);
     expect(allowed('recommend_workout_split')).toBe(true);
     expect(allowed('import_workout_split')).toBe(false);
+  });
+});
+
+describe('the program for runners', () => {
+  it('is recommended for running with two days, and not otherwise', async () => {
+    const ask = (goal: string, days: number) =>
+      run({
+        action: 'recommend_workout_split',
+        goal,
+        level: 'beginner',
+        days_per_week: days,
+        venue: 'gym',
+      });
+    expect(await ask('running', 2)).toContain('1. runner_strength_2 ');
+    expect(await ask('muscle', 3)).not.toContain('runner_strength');
+    expect(await ask('muscle', 2)).toContain('at least 3');
+  });
+
+  it('shows the jumps as body weight only', async () => {
+    const text = await run({
+      action: 'get_workout_split',
+      split_id: 'runner_strength_2',
+    });
+    expect(text).toContain('Fast Skipping: 3 x 10 (body weight only');
+    expect(text).toContain('Side Bridge: 2 x 30 s each side hold');
+  });
+
+  it('says the dates and days before adding, then adds without a fit', async () => {
+    vi.mocked(loadRunnerSchedule).mockResolvedValue({
+      hasRunDays: true,
+      trainingDays: [2, 4],
+      raceDay: '2027-01-20',
+      start: '2027-01-28',
+      afterRace: true,
+      phases: [
+        { kind: 'learn', start: '2027-01-28', end: '2027-02-17' },
+        { kind: 'build', start: '2027-02-18', end: null },
+      ],
+      week: { easy: [4], hard: [2], long: [0] },
+    });
+    const args = {
+      action: 'import_workout_split',
+      split_id: 'runner_strength_2',
+      session_minutes: 40,
+      focus: 'core',
+    };
+    const text = await run(args);
+    expect(text).toContain('2 dated workout plans');
+    expect(text).toContain('Tuesday and Thursday');
+    expect(text).toContain('starts after it');
+    expect(importWorkoutSplit).not.toHaveBeenCalled();
+
+    vi.mocked(importWorkoutSplit).mockResolvedValue({
+      planId: 7,
+      presetIds: { 'learn:runner_a': 1 },
+      addedExerciseCount: 10,
+    });
+    await run({ ...args, confirmed: true });
+    expect(importWorkoutSplit).toHaveBeenCalledWith(
+      'user-1',
+      'runner_strength_2',
+      expect.objectContaining({
+        trainer: undefined,
+        runner: { newToLifting: true },
+      })
+    );
   });
 });
