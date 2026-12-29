@@ -1,8 +1,11 @@
 import {
   abvFromLabelText,
   caffeineFromLabelText,
+  caffeineStatedPerServing,
+  foodVolumeToMl,
   labelAlcoholGrams,
   labelCaffeineMg,
+  labelServingInMl,
   labelWaterMl,
 } from '@workspace/shared';
 import OnDeviceNutritionModule, {
@@ -1005,16 +1008,37 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
   // the label's text.
   const text = r.ocr_text ?? '';
   const abvPercent = abvFromLabelText(text);
-  const alcohol = labelAlcoholGrams({
-    ...serving,
-    // An unknown unit stays unknown here; the 'g' above is only for display.
+  // An unknown unit stays unknown for the calculations; the 'g' above is only
+  // for display.
+  const calcServing = {
+    serving_size: serving.serving_size,
     serving_unit: per100 ? serving.serving_unit : rawUnit || null,
+  };
+  const alcohol = labelAlcoholGrams({
+    ...calcServing,
     alcohol_g: null,
     abv_percent: abvPercent,
   });
   const caffeine = caffeineFromLabelText(text);
-  // An amount with no basis beside it may be for the whole can, not for 100 ml.
-  if (per100) caffeine.caffeine_mg = null;
+  if (per100 && caffeine.caffeine_mg !== null) {
+    // The amount is for the printed serving, which is not the 100 returned.
+    // Only one the label says is for the serving can be scaled; a bare amount
+    // may be for the whole can.
+    const volume =
+      r.serving_size && rawUnit
+        ? labelServingInMl(r.serving_size, rawUnit)
+        : null;
+    const printed = volume ? foodVolumeToMl(volume[0], volume[1]) : null;
+    if (
+      caffeineStatedPerServing(text) &&
+      printed &&
+      caffeine.caffeine_mg_per_100ml === null
+    ) {
+      caffeine.caffeine_mg_per_100ml =
+        Math.round((caffeine.caffeine_mg / printed) * 1000) / 10;
+    }
+    caffeine.caffeine_mg = null;
+  }
   return {
     name: r.name,
     brand: r.brand,
@@ -1032,11 +1056,11 @@ export function toLabelScanResult(r: OnDeviceLabelExtraction): LabelScanResult {
     potassium: r.potassium,
     calcium: r.calcium,
     iron: r.iron,
-    caffeine_mg: labelCaffeineMg({ ...caffeine, ...serving }),
+    caffeine_mg: labelCaffeineMg({ ...caffeine, ...calcServing }),
     caffeine_mg_per_100ml: caffeine.caffeine_mg_per_100ml,
     water_ml: labelWaterMl({
       ...r,
-      ...serving,
+      ...calcServing,
       water_ml: null,
       alcohol_g: alcohol,
     }),

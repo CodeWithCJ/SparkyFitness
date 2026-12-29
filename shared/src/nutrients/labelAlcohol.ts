@@ -46,7 +46,7 @@ const VOLUME_TO_ML: readonly [RegExp, number][] = [
 ];
 
 /** A serving in a spelled-out, centi- or decilitre unit as ml; else as given. */
-function servingInMl(size: number, unit: string): [number, string] {
+export function labelServingInMl(size: number, unit: string): [number, string] {
   const name = unit.trim().toLowerCase();
   for (const [pattern, perUnit] of VOLUME_TO_ML) {
     if (pattern.test(name)) return [size * perUnit, 'ml'];
@@ -71,7 +71,7 @@ export function labelAlcoholGrams(label: {
   if (abv_percent === null || abv_percent > MAX_LABEL_ABV) return alcohol_g;
   if (abv_percent === 0) return 0;
   if (serving_size === null || serving_unit === null) return null;
-  const [size, unit] = servingInMl(serving_size, serving_unit);
+  const [size, unit] = labelServingInMl(serving_size, serving_unit);
   const grams = alcoholGramsForServing(size, unit, abv_percent);
   return grams > 0 ? grams : null;
 }

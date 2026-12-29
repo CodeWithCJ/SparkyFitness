@@ -1,5 +1,6 @@
 import { foodVolumeToMl } from '../utils/servingSizeConversions.ts';
 import { ETHANOL_DENSITY_G_PER_ML } from './alcoholUnits.ts';
+import { labelServingInMl } from './labelAlcohol.ts';
 
 /** More caffeine than any one serving holds, in mg; a larger reading is an error. */
 const MAX_LABEL_CAFFEINE_MG = 1000;
@@ -22,16 +23,16 @@ const AMOUNT_THEN_CAFFEINE = new RegExp(
 );
 
 const PER_VOLUME = new RegExp(
-  String.raw`^${GAP}*(?:/|per\b)${GAP}*(\d{1,4}(?:[.,]\d{1,2})?)${GAP}?(ml|l|(?:fl\.?${GAP}*)?oz)\b`,
+  String.raw`^${GAP}*\(?${GAP}*(?:/|per\b)${GAP}*(\d{1,4}(?:[.,]\d{1,2})?)${GAP}?(ml|l|(?:fl\.?${GAP}*)?oz)\b`,
   'i'
 );
 const PER_SERVING = new RegExp(
-  String.raw`^${GAP}*(?:/|per\b)${GAP}*(?:serving|portion)\b`,
+  String.raw`^${GAP}*\(?${GAP}*(?:/|per\b)${GAP}*(?:serving|portion)\b`,
   'i'
 );
 // Another basis ("per can") or a second column, so the amount's basis is unknown.
 const UNKNOWN_BASIS = new RegExp(
-  String.raw`^${GAP}*(?:/|per\b|[|(]?${GAP}*\d)`,
+  String.raw`^${GAP}*[|(]?${GAP}*(?:/|per\b|\d)`,
   'i'
 );
 
@@ -51,9 +52,9 @@ function onlyValue(found: Set<number>): number | null {
   return found.size === 1 && value !== undefined ? value : null;
 }
 
-/** The caffeine printed on a label, per serving and per 100 ml. */
-export function caffeineFromLabelText(text: string): LabelCaffeine {
+function readCaffeine(text: string): LabelCaffeine & { stated: boolean } {
   const perServing = new Set<number>();
+  const stated = new Set<number>();
   const per100Ml = new Set<number>();
   for (const pattern of [CAFFEINE_THEN_AMOUNT, AMOUNT_THEN_CAFFEINE]) {
     for (const match of text.matchAll(pattern)) {
@@ -68,15 +69,31 @@ export function caffeineFromLabelText(text: string): LabelCaffeine {
           : (volume[2] ?? '').toLowerCase();
         const ml = foodVolumeToMl(parseAmount(volume[1] ?? ''), unit);
         if (ml) per100Ml.add(Math.round((mg / ml) * 1000) / 10);
-      } else if (PER_SERVING.test(rest) || !UNKNOWN_BASIS.test(rest)) {
+      } else if (PER_SERVING.test(rest)) {
+        perServing.add(mg);
+        stated.add(mg);
+      } else if (!UNKNOWN_BASIS.test(rest)) {
         perServing.add(mg);
       }
     }
   }
+  const caffeine_mg = onlyValue(perServing);
   return {
-    caffeine_mg: onlyValue(perServing),
+    caffeine_mg,
     caffeine_mg_per_100ml: onlyValue(per100Ml),
+    stated: caffeine_mg !== null && onlyValue(stated) === caffeine_mg,
   };
+}
+
+/** The caffeine printed on a label, per serving and per 100 ml. */
+export function caffeineFromLabelText(text: string): LabelCaffeine {
+  const { caffeine_mg, caffeine_mg_per_100ml } = readCaffeine(text);
+  return { caffeine_mg, caffeine_mg_per_100ml };
+}
+
+/** Whether the label says its caffeine amount is for the serving, not just prints it. */
+export function caffeineStatedPerServing(text: string): boolean {
+  return readCaffeine(text).stated;
 }
 
 /**
@@ -98,10 +115,11 @@ export function labelCaffeineMg(
     caffeine_mg > 0 &&
     caffeine_mg !== caffeine_mg_per_100ml;
   if (printed) return caffeine_mg;
-  const ml =
+  const serving =
     serving_size && serving_unit
-      ? foodVolumeToMl(serving_size, serving_unit)
+      ? labelServingInMl(serving_size, serving_unit)
       : null;
+  const ml = serving ? foodVolumeToMl(serving[0], serving[1]) : null;
   if (!ml) return null;
   const mg = Math.round((caffeine_mg_per_100ml * ml) / 10) / 10;
   return mg <= MAX_LABEL_CAFFEINE_MG ? mg : null;
@@ -130,9 +148,16 @@ export function labelWaterMl(label: {
   serving_size: number | null;
   serving_unit: string | null;
 }): number | null {
-  const { water_ml, serving_size, carbs } = label;
+  const { water_ml, carbs } = label;
   if (water_ml !== null && water_ml > 0) return water_ml;
-  const unit = label.serving_unit?.trim().toLowerCase() ?? '';
+  const serving =
+    label.serving_size && label.serving_unit
+      ? labelServingInMl(label.serving_size, label.serving_unit)
+      : null;
+  const serving_size = serving ? serving[0] : label.serving_size;
+  const unit = (serving ? serving[1] : (label.serving_unit ?? ''))
+    .trim()
+    .toLowerCase();
   if (!serving_size || carbs === null || !DRINK_UNITS.has(unit)) {
     return water_ml;
   }

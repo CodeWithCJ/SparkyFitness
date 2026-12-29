@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   caffeineFromLabelText,
+  caffeineStatedPerServing,
   labelCaffeineMg,
   labelWaterMl,
 } from '@workspace/shared';
@@ -12,6 +13,8 @@ describe('caffeineFromLabelText', () => {
     ['Teneur élevée en caféine (32 mg / 100 ml)', null, 32],
     ['Caffeine content: 160 mg/16 fl oz', null, 33.8],
     ['Caffeine 160 mg per 16 fl. oz', null, 33.8],
+    ['Caffeine 32 mg (per 100 ml)', null, 32],
+    ['Caffeine 80 mg (per serving)', 80, null],
     ['Caffeine 80 mg', 80, null],
     ['Caffeine: 80mg per serving (32 mg/100 ml caffeine)', 80, null],
     ['Contains 160 mg of caffeine', 160, null],
@@ -33,6 +36,7 @@ describe('caffeineFromLabelText', () => {
     'Taurine 1000 mg, caffeine, sugar',
     'Caffeine\n80 mg',
     'Caffeine 80 mg per can',
+    'Caffeine 80 mg (per can)',
     'Caffeine 32 mg 80 mg',
     'Caffeine 32 mg | 80 mg',
     'Caffeine 80 mg\nCaffeine 90 mg',
@@ -42,6 +46,14 @@ describe('caffeineFromLabelText', () => {
       caffeine_mg: null,
       caffeine_mg_per_100ml: null,
     });
+  });
+});
+
+describe('caffeineStatedPerServing', () => {
+  it('is true only when the label says the amount is per serving', () => {
+    expect(caffeineStatedPerServing('Caffeine 80 mg per serving')).toBe(true);
+    expect(caffeineStatedPerServing('Caffeine 80 mg')).toBe(false);
+    expect(caffeineStatedPerServing('Caffeine 32 mg/100 ml')).toBe(false);
   });
 });
 
@@ -65,6 +77,14 @@ describe('labelCaffeineMg', () => {
     expect(
       labelCaffeineMg({ ...can, caffeine_mg: 78, caffeine_mg_per_100ml: null })
     ).toBe(78);
+  });
+
+  it.each([
+    ['milliliters', 250],
+    ['cl', 25],
+    ['dl', 2.5],
+  ])('reads a serving in %s', (serving_unit, serving_size) => {
+    expect(labelCaffeineMg({ ...can, serving_size, serving_unit })).toBe(80);
   });
 
   it('stays empty when the serving has no known volume', () => {
@@ -99,6 +119,14 @@ describe('labelWaterMl', () => {
   it('prefers printed water, but not a 0', () => {
     expect(labelWaterMl({ ...drink, water_ml: 300 })).toBe(300);
     expect(labelWaterMl({ ...drink, water_ml: 0 })).toBe(330);
+  });
+
+  it.each([
+    ['milliliters', 330],
+    ['cl', 33],
+    ['dl', 3.3],
+  ])('reads a serving in %s', (serving_unit, serving_size) => {
+    expect(labelWaterMl({ ...drink, serving_size, serving_unit })).toBe(330);
   });
 
   it('counts fat, protein and alcohol the label left out as none', () => {
