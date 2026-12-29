@@ -13,7 +13,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: nix-cache-${{ github.ref_name }}
+  group: nix-cache-${{ inputs.ref || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -42,6 +42,22 @@ jobs:
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
 
+      - name: Build packages
+        id: build
+        shell: bash
+        run: |
+          paths=$(nix build \
+            .#sparkyfitness-server \
+            .#sparkyfitness-frontend \
+            .#sparkyfitness-garmin \
+            --no-link \
+            --print-out-paths)
+          {
+            echo "paths<<EOF"
+            echo "$paths"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Setup Cachix
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
@@ -49,12 +65,9 @@ jobs:
           authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
           skipPush: true
 
-      - name: Build and push packages
+      - name: Push to Cachix
+        shell: bash
+        env:
+          OUT_PATHS: ${{ steps.build.outputs.paths }}
         run: |
-          nix build \
-            .#sparkyfitness-server \
-            .#sparkyfitness-frontend \
-            .#sparkyfitness-garmin \
-            --no-link \
-            --print-out-paths \
-            | cachix push sparkyfitness
+          printf '%s\n' "$OUT_PATHS" | cachix push sparkyfitness

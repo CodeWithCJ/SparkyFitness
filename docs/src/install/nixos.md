@@ -72,9 +72,13 @@ also used to provision the local PostgreSQL owner role.
 ## 3. Build and switch
 
 Prebuilt binaries for `x86_64-linux` and `aarch64-linux` are published to
-Cachix on each release. `flake.nix` declares `nixConfig` for it (used when you
-accept the prompt or pass `--accept-flake-config`), or you can trust the cache
-permanently in your NixOS configuration:
+Cachix on each release (pin a release tag such as
+`github:CodeWithCJ/SparkyFitness/v1.14.1` in `inputs.sparkyfitness.url` for
+cache hits; commits on `main` between releases build locally).
+
+Because `nixos-rebuild` reads `nixConfig` from your top-level system flake
+rather than from inputs, add the cache to `nix.settings` in your NixOS
+configuration:
 
 ```nix
 nix.settings = {
@@ -84,6 +88,18 @@ nix.settings = {
   ];
 };
 ```
+
+If you enable `services.sparkyfitness` in the same rebuild that adds
+`nix.settings`, pass the substituter on the command line for the first build
+(otherwise the new `nix.settings` only take effect after that rebuild):
+
+```bash
+sudo nixos-rebuild switch --flake .#myhost \
+  --option extra-substituters https://sparkyfitness.cachix.org \
+  --option extra-trusted-public-keys sparkyfitness.cachix.org-1:NNzR7kHLT63PSP8zabIqT7IZhPwewwkNs4vGcVdqITs=
+```
+
+Subsequent rebuilds only need:
 
 ```bash
 sudo nixos-rebuild switch --flake .#myhost
