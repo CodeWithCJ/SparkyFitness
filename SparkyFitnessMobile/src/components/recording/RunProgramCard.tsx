@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import WeekdayPicker from '../WeekdayPicker';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { useCSSVariable } from 'uniwind';
@@ -72,6 +73,14 @@ export function programName(t: TFunction, id: string): string {
     case 'fiveToTenK':
       return t('recordActivity.program.name.fiveToTenK', {
         defaultValue: '5K to 10K',
+      });
+    case 'startRiding':
+      return t('recordActivity.program.name.startRiding', {
+        defaultValue: 'Start riding',
+      });
+    case 'buildEndurance':
+      return t('recordActivity.program.name.buildEndurance', {
+        defaultValue: 'Build endurance',
       });
     case 'zone2Base':
       return t('recordActivity.program.name.zone2Base', {
@@ -153,6 +162,16 @@ export function programName(t: TFunction, id: string): string {
 /** A sentence on who a program is for and what it does. */
 export function programDescription(t: TFunction, id: string): string {
   switch (id) {
+    case 'startRiding':
+      return t('recordActivity.program.startRidingDescription', {
+        defaultValue:
+          'Start riding: eight weeks, three rides a week, for getting going on a bike. Mostly easy riding with one harder day, building to rides of an hour. You do not need a power meter.',
+      });
+    case 'buildEndurance':
+      return t('recordActivity.program.buildEnduranceDescription', {
+        defaultValue:
+          'Build endurance: eight weeks, three rides a week, for when you can ride an hour. Mostly easy riding with one harder day, and a long ride that grows to two hours. You do not need a power meter.',
+      });
     case 'walkFit':
       return t('recordActivity.program.walkFitDescription', {
         defaultValue:
@@ -270,6 +289,13 @@ export function workoutTitle(
   workout: ProgramWorkout
 ): string {
   if (program.custom) return customWorkoutTitle(t, workout);
+  if (program.activity === 'ride') {
+    return t('runPrograms.detail.workoutTitleRide', {
+      week: workout.week + 1,
+      ride: workout.day + 1,
+      defaultValue: 'Week {{week}}, ride {{ride}}',
+    });
+  }
   if (program.activity === 'walk') {
     return t('runPrograms.detail.workoutTitleWalk', {
       week: workout.week + 1,
@@ -296,6 +322,14 @@ export function programWorkoutLabel(
       name: programTitle(t, status.program),
       workout: customWorkoutTitle(t, workout),
       defaultValue: '{{name}} · {{workout}}',
+    });
+  }
+  if (status.program.activity === 'ride') {
+    return t('recordActivity.program.workoutLabelRide', {
+      name: programTitle(t, status.program),
+      week: workout.week + 1,
+      ride: workout.day + 1,
+      defaultValue: '{{name}} · Week {{week}}, ride {{ride}}',
     });
   }
   if (status.program.activity === 'walk') {
@@ -367,29 +401,30 @@ export function workoutPickerSections(
               mark: index < status.done ? '✓ ' : '',
               defaultValue: '{{mark}}{{title}} · {{minutes}} min',
             })
-          : status.program.activity === 'walk'
-            ? t('recordActivity.program.pickOptionWalk', {
-                walk: workout.day + 1,
+          : status.program.activity === 'ride'
+            ? t('recordActivity.program.pickOptionRide', {
+                ride: workout.day + 1,
                 minutes: workoutMinutes(status.program, workout.plan),
                 mark: index < status.done ? '✓ ' : '',
-                defaultValue: '{{mark}}Walk {{walk}} · {{minutes}} min',
+                defaultValue: '{{mark}}Ride {{ride}} · {{minutes}} min',
               })
-            : t('recordActivity.program.pickOption', {
-                run: workout.day + 1,
-                minutes: workoutMinutes(status.program, workout.plan),
-                mark: index < status.done ? '✓ ' : '',
-                defaultValue: '{{mark}}Run {{run}} · {{minutes}} min',
-              }),
+            : status.program.activity === 'walk'
+              ? t('recordActivity.program.pickOptionWalk', {
+                  walk: workout.day + 1,
+                  minutes: workoutMinutes(status.program, workout.plan),
+                  mark: index < status.done ? '✓ ' : '',
+                  defaultValue: '{{mark}}Walk {{walk}} · {{minutes}} min',
+                })
+              : t('recordActivity.program.pickOption', {
+                  run: workout.day + 1,
+                  minutes: workoutMinutes(status.program, workout.plan),
+                  mark: index < status.done ? '✓ ' : '',
+                  defaultValue: '{{mark}}Run {{run}} · {{minutes}} min',
+                }),
         value: index,
       })),
   }));
 }
-
-const weekdayLabel = (day: number, style: 'narrow' | 'long'): string =>
-  // 2024-01-07 was a Sunday, so day 0 is Sunday.
-  new Date(2024, 0, 7 + day).toLocaleDateString(getAppLocale(), {
-    weekday: style,
-  });
 
 /** When the Diary offers the workout: weekdays (none = every day) and first day. */
 export interface RunSchedule {
@@ -426,6 +461,8 @@ interface Props {
   /** Label for the button that uses today's workout; defaults to the Record screen's wording. */
   startLabel?: string;
   onRestart: () => void;
+  /** Opens the runner mobility routines; they never count toward the program. */
+  onMobility?: () => void;
   /** Fill the start button, for the screen whose main job is starting it. */
   prominent?: boolean;
 }
@@ -466,6 +503,7 @@ const RunProgramCard: React.FC<Props> = ({
   onSelect,
   startLabel,
   onRestart,
+  onMobility,
   prominent = false,
 }) => {
   const { t } = useTranslation();
@@ -533,19 +571,26 @@ const RunProgramCard: React.FC<Props> = ({
             const outline = programOutline(program);
             return (
               <Text className="text-text-secondary text-xs mt-2">
-                {program.activity === 'walk'
-                  ? t('recordActivity.program.outlineWalk', {
+                {program.activity === 'ride'
+                  ? t('recordActivity.program.outlineRide', {
                       weekOne: outline.firstWeek.join(', '),
                       peak: outline.peakRunMinutes,
                       defaultValue:
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                        'Week 1: main sets of {{weekOne}} minutes. Builds to a {{peak}} minute main set, with a warm-up and cool-down on top.',
                     })
-                  : t('recordActivity.program.outline', {
-                      weekOne: outline.firstWeek.join(', '),
-                      peak: outline.peakRunMinutes,
-                      defaultValue:
-                        'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
-                    })}
+                  : program.activity === 'walk'
+                    ? t('recordActivity.program.outlineWalk', {
+                        weekOne: outline.firstWeek.join(', '),
+                        peak: outline.peakRunMinutes,
+                        defaultValue:
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of brisk walking.',
+                      })
+                    : t('recordActivity.program.outline', {
+                        weekOne: outline.firstWeek.join(', '),
+                        peak: outline.peakRunMinutes,
+                        defaultValue:
+                          'Week 1: workouts of {{weekOne}} minutes. Builds to {{peak}} minutes of effort.',
+                      })}
               </Text>
             );
           })()}
@@ -720,7 +765,7 @@ const RunProgramCard: React.FC<Props> = ({
                   className="text-text-muted text-xs text-center"
                   numberOfLines={1}
                 >
-                  {workoutFocusLabel(t, focus.focus)}
+                  {workoutFocusLabel(t, focus.focus, status.program.activity)}
                 </Text>
               </>
             ) : null}
@@ -800,6 +845,14 @@ const RunProgramCard: React.FC<Props> = ({
         </Button>
       </View>
 
+      {onMobility ? (
+        <View className="flex-row mt-3">
+          <InlineLink testID="run-program-mobility" onPress={onMobility}>
+            {t('runnerRoutines.mobilityLink', { defaultValue: 'Mobility' })}
+          </InlineLink>
+        </View>
+      ) : null}
+
       <View className="mt-5 pt-4 border-t border-border-subtle">
         <View className="flex-row items-center justify-between">
           <Text className="text-text-primary text-sm font-semibold">
@@ -818,35 +871,10 @@ const RunProgramCard: React.FC<Props> = ({
               : t('runPrograms.hero.everyDay', { defaultValue: 'Every day' })}
           </Text>
         </View>
-        <View className="flex-row justify-between mt-2">
-          {Array.from({ length: 7 }, (_, day) => {
-            const on = schedule.days.includes(day);
-            return (
-              <TouchableOpacity
-                key={day}
-                accessibilityRole="button"
-                accessibilityLabel={weekdayLabel(day, 'long')}
-                accessibilityState={{ selected: on }}
-                onPress={() => onSchedule({ toggleDay: day })}
-                className={`w-10 h-10 rounded-full items-center justify-center ${
-                  on
-                    ? 'bg-accent-primary'
-                    : 'bg-raised border border-border-subtle'
-                }`}
-              >
-                <Text
-                  className={`text-xs ${
-                    on
-                      ? 'text-white font-bold'
-                      : 'text-text-muted font-semibold'
-                  }`}
-                >
-                  {weekdayLabel(day, 'narrow')}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <WeekdayPicker
+          days={schedule.days}
+          onToggle={(day) => onSchedule({ toggleDay: day })}
+        />
         <Text className="text-text-muted text-xs mt-2">
           {schedule.days.length > 0
             ? t('recordActivity.program.diaryDaysSet', {

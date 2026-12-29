@@ -699,6 +699,8 @@ export const exerciseEntryResponseSchema = z.object({
   exercise_preset_entry_id: z.string().nullable().optional(),
   created_at: z.string().nullable().optional(),
   sets: z.array(exerciseEntrySetResponseSchema),
+  /** Changed after it was created. Optional: older servers omit it. */
+  edited: z.boolean().optional(),
   // Entry snapshots outlive the library row they were copied from, so their
   // id can be null. The base schema keeps a required id because it is also
   // used for live library and search results, where one always exists.
@@ -862,6 +864,8 @@ export const presetSessionResponseSchema = z.object({
   location: z.string().nullable().optional(),
   source: z.string(),
   created_at: z.string().nullable().optional(),
+  // The workout row itself was changed after it was made.
+  edited: z.boolean().optional(),
   // Derived lifecycle status (#1995 phase 1). Required on preset-session
   // responses; derived per request from set completion + finished_at.
   status: workoutSessionStatusSchema,
@@ -895,18 +899,29 @@ export const exerciseHistoryResponseSchema = z
 export const importFitFileResultSchema = z
   .object({
     fileName: z.string(),
-    status: z.enum(['created', 'updated', 'failed']),
+    /** `skipped`: the workout is already in the diary, see `duplicateOf`. */
+    status: z.enum(['created', 'updated', 'skipped', 'failed']),
     reason: z.string().optional(),
     warning: z.string().optional(),
     exerciseEntryId: z.string().optional(),
     entryDate: dateStringSchema.optional(),
     activityName: z.string().optional(),
     sport: z.string().optional(),
+    /** The workout already in the diary that a skipped file matches. */
+    duplicateOf: z
+      .object({
+        exerciseEntryId: z.string(),
+        name: z.string(),
+        entryDate: dateStringSchema,
+        source: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
 /**
- * FIT import responses are always 200 with mixed per-file results; per-file
+ * Workout file (FIT, GPX, TCX) import responses are always 200 with mixed per-file results; per-file
  * failures are ordinary rows, not HTTP errors.
  */
 export const importFitResponseSchema = z
@@ -914,6 +929,7 @@ export const importFitResponseSchema = z
     message: z.string(),
     created: z.number().int().min(0),
     updated: z.number().int().min(0),
+    skipped: z.number().int().min(0),
     failed: z.number().int().min(0),
     results: z.array(importFitFileResultSchema),
   })

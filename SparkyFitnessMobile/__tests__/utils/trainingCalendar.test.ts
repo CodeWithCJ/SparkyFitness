@@ -2,10 +2,9 @@ import type {
   CalendarWeekTotals,
   TrainingCalendarResponse,
 } from '@workspace/shared';
+import { calendarItemsByDay, dayMarks } from '@workspace/shared';
 import {
   currentSplits,
-  dayMarks,
-  itemsByDay,
   monthRange,
   orderWeeks,
   sportLoadRange,
@@ -71,7 +70,7 @@ describe('trainingCalendar helpers', () => {
         { id: 'c2', day: '2026-10-13' },
       ],
     } as unknown as TrainingCalendarResponse;
-    const days = itemsByDay(data);
+    const days = calendarItemsByDay(data);
     expect(days.get('2026-10-14')?.planned).toHaveLength(1);
     expect(days.get('2026-10-14')?.completed).toHaveLength(1);
     expect(days.get('2026-10-13')?.planned).toEqual([]);

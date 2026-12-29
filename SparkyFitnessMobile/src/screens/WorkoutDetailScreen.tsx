@@ -1,5 +1,6 @@
 import { serverMayBeDown } from '../utils/serverErrors';
-import ShareToSocialRow from '../components/social/ShareToSocialRow';
+import ShareRow from '../components/share/ShareRow';
+import { workoutShareText } from '../utils/workoutShareText';
 import React, {
   useCallback,
   useEffect,
@@ -52,7 +53,6 @@ import {
   summarizeWorkoutHeartRate,
   getWorkoutSessionStatusLabel,
   normalizeWeightUnit,
-  formatDurationSeconds,
 } from '../utils/workoutSession';
 import { formatLocalizedNumber } from '../localization';
 import {
@@ -88,7 +88,6 @@ import { useBodyWeightKg } from '../hooks/useBodyWeightKg';
 import { weightFromKg } from '../utils/unitConversions';
 import Toast from 'react-native-toast-message';
 import { addLog } from '../services/LogService';
-import { getAppLocale } from '../localization/i18n';
 import { extractActivitySummary } from '../utils/activityDetails';
 import {
   activeWorkoutRunKey,
@@ -117,7 +116,6 @@ import type {
 import {
   canEditGroupedWorkout,
   entryCaloriesCounted,
-  formatWorkoutAsText,
   canOpenWorkoutLink,
   isLoggedWorkoutSource,
   isBodyweightModality,
@@ -1181,28 +1179,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   // #3693: the workout as plain text for the system share sheet (copy,
   // messages, notes), in the person's units.
   const handleShareAsText = () => {
-    const message = formatWorkoutAsText(session, {
-      subtitle: entryDate ? formatDate(entryDate, getAppLocale()) : undefined,
-      weightUnit,
-      distanceUnit,
-      locale: getAppLocale(),
-      labels: {
-        set: (number) =>
-          t('workoutDetail.share.set', {
-            defaultValue: 'Set {{number}}',
-            number,
-          }),
-        warmup: t('workoutDetail.share.warmup', { defaultValue: 'Warm-up' }),
-        reps: (count) =>
-          t('workoutDetail.share.reps', {
-            defaultValue: '{{count}} reps',
-            count,
-          }),
-        weightUnit,
-        distanceUnit: distanceUnit === 'miles' ? 'mi' : 'km',
-      },
-      formatDurationSeconds,
-    });
+    const message = workoutShareText(t, session, { weightUnit, distanceUnit });
     Share.share({ message, title: name }).catch((error) => {
       addLog('Failed to share workout text', 'WARNING', [String(error)]);
     });
@@ -1554,11 +1531,7 @@ const WorkoutDetailScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {!isEditing && (
           <View className="px-4">
-            <ShareToSocialRow
-              kind="session"
-              id={session.id}
-              label={session.name}
-            />
+            <ShareRow request={{ kind: 'strength', session }} />
           </View>
         )}
 

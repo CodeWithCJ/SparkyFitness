@@ -9,9 +9,13 @@ import {
 } from '../../services/familyShareService.js';
 import { authenticate } from '../../middleware/authMiddleware.js';
 import { demoGuard } from '../../middleware/demoGuardMiddleware.js';
+import { requireInteractiveSession } from '../../middleware/requireInteractiveSession.js';
 import authService from '../../services/authService.js';
 import { log } from '../../config/logging.js';
 const router = express.Router();
+const requireSession = requireInteractiveSession(
+  'This action cannot be done with an API key.'
+);
 const shareRateLimit = rateLimit({
   windowMs: 60_000,
   limit: 120,
@@ -268,6 +272,7 @@ router.post(
   '/family-access',
   shareRateLimit,
   authenticate,
+  requireSession,
   demoGuard,
   async (req, res) => {
     const input = createShareSchema.safeParse(req.body);
@@ -275,11 +280,6 @@ router.post(
       return res
         .status(400)
         .json({ error: 'Family Email and Access Permissions are required.' });
-    }
-    if (req.viaApiKey) {
-      return res
-        .status(403)
-        .json({ error: 'This action cannot be done with an API key.' });
     }
     const actor = req.authenticatedUserId || req.userId;
     const { owner_user_id, family_email, ...rest } = input.data;
@@ -345,6 +345,7 @@ router.put(
   '/family-access/:id',
   shareRateLimit,
   authenticate,
+  requireSession,
   demoGuard,
   async (req, res) => {
     const id = z.uuid().safeParse(req.params.id);

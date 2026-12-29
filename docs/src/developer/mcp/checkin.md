@@ -60,12 +60,32 @@ The `sparky_manage_checkin` tool supports the following actions:
     - `entry_date` (string, YYYY-MM-DD, optional): The date of the record. Defaults to today.
 
 ### `log_fasting`
-- **Description:** Logs a fasting window.
+- **Description:** Logs a fasting window. An `end_time` without `fasting_status` is saved as `COMPLETED`; explicit `ACTIVE` with an `end_time` and `COMPLETED` without one are rejected. A `COMPLETED` fast with an `end_time` is saved with its duration, like a past fast added in the app, and is refused when it overlaps another fast. Without `end_time` or `fasting_status`, it starts an `ACTIVE` fast.
 - **Parameters:**
     - `start_time` (string, ISO 8601): Start timestamp of the fasting window.
     - `end_time` (string, ISO 8601, optional): End timestamp of the fasting window.
     - `fasting_status` (enum: "ACTIVE", "COMPLETED", "CANCELLED", optional): Current status of the fast.
     - `fasting_type` (string, optional): Type of fasting (e.g., "Intermittent").
+
+### `list_fasting`
+- **Description:** Lists saved fasts, newest first, with their IDs, times in the user's timezone and duration.
+- **Parameters:**
+    - `limit` (number, optional): Fasts per page, 1-50. Defaults to 20.
+    - `offset` (number, optional): Fasts to skip from the newest.
+
+### `update_fasting`
+- **Description:** Changes a saved fast and recalculates its duration. An `end_time` completes a fast that is still active. Times that overlap another fast are refused, except on a cancelled fast. A finished fast cannot be made active again.
+- **Parameters** (at least one besides `fast_id`):
+    - `fast_id` (string, UUID): ID from `list_fasting`.
+    - `start_time` (string, ISO 8601, optional): New start.
+    - `end_time` (string, ISO 8601, optional): New end.
+    - `fasting_status` (enum: "COMPLETED", "CANCELLED", optional): New status.
+    - `fasting_type` (string, optional): New type.
+
+### `delete_fasting`
+- **Description:** Deletes a fast. When automatic fasting is enabled, syncing can create a fast for the same period again from the food diary (for qualifying meal gaps in the last 14 days without an overlapping or nearby saved fast).
+- **Parameters:**
+    - `fast_id` (string, UUID): ID from `list_fasting`.
 
 ### `log_sleep`
 - **Description:** Logs sleep details for a given date.

@@ -9,6 +9,9 @@ vi.mock('../models/userRepository');
 vi.mock('../models/exerciseRepository');
 vi.mock('../models/exerciseEntry');
 vi.mock('../models/sleepRepository');
+vi.mock('../db/clientScope.js', () => ({
+  withTransaction: (_scope: unknown, run: (db: object) => unknown) => run({}),
+}));
 vi.mock('../models/waterContainerRepository');
 vi.mock('../models/activityDetailsRepository');
 vi.mock('../utils/timezoneLoader', () => ({

@@ -1,6 +1,13 @@
 {
   description = "SparkyFitness - self-hosted nutrition and fitness tracker";
 
+  nixConfig = {
+    extra-substituters = [ "https://sparkyfitness.cachix.org" ];
+    extra-trusted-public-keys = [
+      "sparkyfitness.cachix.org-1:NNzR7kHLT63PSP8zabIqT7IZhPwewwkNs4vGcVdqITs="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";

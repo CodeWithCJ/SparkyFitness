@@ -21,11 +21,12 @@ describe('Measurement Service - Check-In Delete', () => {
       ).mockResolvedValue(true);
       const result = await measurementService.deleteCheckInMeasurements(
         mockUserId,
-        mockEntryId
+        mockEntryId,
+        'delegate'
       );
       expect(
         measurementRepository.deleteCheckInMeasurements
-      ).toHaveBeenCalledWith(mockEntryId, mockUserId);
+      ).toHaveBeenCalledWith(mockEntryId, mockUserId, 'delegate');
       expect(result).toEqual({
         message: 'Check-in measurement deleted successfully.',
       });
@@ -38,7 +39,11 @@ describe('Measurement Service - Check-In Delete', () => {
         measurementRepository.deleteCheckInMeasurements
       ).mockResolvedValue(false);
       await expect(
-        measurementService.deleteCheckInMeasurements(mockUserId, mockEntryId)
+        measurementService.deleteCheckInMeasurements(
+          mockUserId,
+          mockEntryId,
+          mockUserId
+        )
       ).rejects.toThrow('Check-in measurement not found.');
     });
   });

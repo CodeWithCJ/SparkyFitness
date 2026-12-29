@@ -505,6 +505,10 @@ describe('sparky_get_exercise_stats', () => {
         paceSecPerKm: 330,
         previousPaceSecPerKm: 345,
         paceChangePercent: -4.3,
+        runningPaceSecPerKm: 300,
+        runningPaceRuns: 4,
+        previousRunningPaceSecPerKm: 310,
+        runningPaceChangePercent: -3.2,
         lastRunDay: '2026-10-13',
       },
       load: {
@@ -540,6 +544,9 @@ describe('sparky_get_exercise_stats', () => {
       expect(result).toContain('Week of 2026-10-08 rose 20% (10 km to 12 km)');
       expect(result).toContain('- Average pace: 5:30 /km');
       expect(result).toContain('(4.3% faster)');
+      expect(result).toContain('- Running pace: 5:00 /km');
+      expect(result).toContain('from the 4 of 6 runs whose laps are labelled');
+      expect(result).toContain('5:10 /km (3.2% faster)');
       expect(result).toContain('- Status: high');
       expect(result).toContain('- Recovery hint: takeRest');
       expect(result).not.toContain('Not enough data');

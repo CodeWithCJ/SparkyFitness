@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sessionBreathPatternSchema } from '../api/Mindfulness.api.zod.ts';
 
 export const mindfulnessSessionsIdSchema = z.string();
 
@@ -20,6 +21,7 @@ export const mindfulnessSessionsSchema = z.object({
   stress_level_end: z.number().nullable(),
   mood_entry_id: z.string().nullable(),
   notes: z.string().nullable(),
+  breath_pattern: sessionBreathPatternSchema.nullable(),
   created_at: z.coerce.date().nullable(),
   updated_at: z.coerce.date().nullable(),
   created_by_user_id: z.string().nullable(),
@@ -44,6 +46,7 @@ export const mindfulnessSessionsInitializerSchema = z.object({
   stress_level_end: z.number().optional().nullable(),
   mood_entry_id: z.string().optional().nullable(),
   notes: z.string().optional().nullable(),
+  breath_pattern: sessionBreathPatternSchema.optional().nullable(),
   created_at: z.coerce.date().optional().nullable(),
   updated_at: z.coerce.date().optional().nullable(),
   created_by_user_id: z.string().optional().nullable(),

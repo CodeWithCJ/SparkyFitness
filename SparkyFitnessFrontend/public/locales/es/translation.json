@@ -2350,7 +2350,7 @@
       "sendUserIdLabel": "Decir al servidor quién está chateando",
       "sendUserIdHelp": "Envía el ID del usuario con sesión iniciada en el encabezado {{header}}, para servidores que guardan datos por persona.",
       "details": "Detalles",
-      "urlHelp": "Cambiar la URL borra las herramientas marcadas.",
+      "urlHelp": "Cambiar la URL borra las herramientas marcadas y desactiva la confianza.",
       "urlCleared": "Las herramientas marcadas se borraron porque la URL cambió. Carga las herramientas y márcalas de nuevo.",
       "limit": "Has marcado el límite máximo de herramientas permitidas ({{max}}). Desmarca una para añadir otra.",
       "noneTicked": "Aún no hay herramientas marcadas, por lo que Sparky no puede usar este servidor.",
@@ -2444,6 +2444,11 @@
       "overviewNote": "SparkyFitness solo lee desde tu propio servidor de ZeppBridge (ejecuta `zeppbridge-cli serve`). Nunca se conecta con Zepp ni ve tu inicio de sesión de Zepp.",
       "urlNote": "Escribe la dirección completa incluyendo http:// (o https://). Dentro de Docker, coloca ambos contenedores en una misma red y usa el nombre del contenedor, por ejemplo http://zeppbridge-serve:43921.",
       "privateNetworkNote": "Una dirección privada o LAN funciona para cuentas de administrador. En un servidor con varios usuarios, el administrador debe permitir primero los proveedores de red privada."
+    },
+    "search": {
+      "keywords": {
+        "alcohol": "alcohol"
+      }
     }
   },
   "admin": {
@@ -2481,7 +2486,7 @@
       "publicApiDocs": "Documentación pública de la API",
       "publicApiDocsDescription": "Permite acceder a la documentación Swagger de la API (/api/api-docs) sin exigir la autenticación del usuario.",
       "versionCheck": "Buscar nuevas versiones",
-      "versionCheckDescription": "Consultar a GitHub (api.github.com) sobre la última versión y avisar a los usuarios cuando haya una más reciente disponible. Desactiva esto si las actualizaciones se gestionan fuera de la aplicación o si el servidor no debe contactar con GitHub.",
+      "versionCheckDescription": "Consultar a GitHub sobre la última versión y el anuncio del proyecto, y avisar a los usuarios cuando haya una más reciente disponible. Desactiva esto si las actualizaciones se gestionan fuera de la aplicación o si el servidor no debe contactar con GitHub.",
       "versionCheckUpdated": "Ajuste de comprobación de versiones actualizado con éxito.",
       "failedToSaveVersionCheck": "Error al guardar la configuración de comprobación de versiones.",
       "mcpOAuth": "OAuth MCP remoto",
@@ -2524,7 +2529,7 @@
       "error": "Error",
       "downloadBackup": "Descargar copia de seguridad",
       "availableBackups": "Copias de seguridad disponibles",
-      "availableBackupsDescription": "Elige un archivo de copia de seguridad para descargar.",
+      "availableBackupsDescription": "Elige un archivo de copia de seguridad para descargar o restaurar.",
       "noBackupsFound": "No se encontraron archivos de copia de seguridad.",
       "backupFileName": "Nombre de archivo",
       "backupDate": "Iniciada",
@@ -4556,7 +4561,8 @@
       "resetZoom": "Restablecer zoom",
       "windowEvents": "Eventos visibles"
     },
-    "oralCareTab": "Cuidado bucal"
+    "oralCareTab": "Cuidado bucal",
+    "trackingFilterOff": "Desactivado"
   },
   "exerciseReportsDashboard": {
     "loadingExerciseData": "Cargando datos de ejercicio...",
@@ -5109,7 +5115,14 @@
     "addPortionToFood": "Añadir porción al alimento",
     "hidePortionDetails": "Ocultar detalles",
     "editPortionDetails": "Editar unidad",
-    "removePortion": "Eliminar porción"
+    "removePortion": "Eliminar porción",
+    "unknown": "Desconocido",
+    "sharePublicLabel": "Comparte este alimento públicamente",
+    "portionErrors": {
+      "long": "Usa {{max}} caracteres o menos.",
+      "duplicate": "Este alimento ya tiene esta unidad.",
+      "chars": "No utilices paréntesis."
+    }
   },
   "customMeasurements": {
     "title": "Mediciones personalizadas - {{date}}",
@@ -5265,8 +5278,9 @@
     },
     "useExternalBmr": "Usar la TMB medida de los controles y los dispositivos sincronizados",
     "useExternalBmrHint": "Desactivado por defecto: hasta que lo actives se usa siempre la fórmula que hayas elegido. Si lo activas, una TMB registrada en un control o sincronizada desde una báscula inteligente o un proveedor de salud sustituye a la fórmula ese día, siempre que sea fisiológicamente plausible para ti. Algunos dispositivos informan de la TMB como un total diario acumulado en vez de como una tasa, por eso hay que activarlo manualmente.",
-    "adjustMacrosWithExercise": "Ajustar metas de macronutrientes en porcentaje según las calorías del ejercicio",
-    "adjustMacrosWithExerciseHint": "Aumenta los objetivos de proteínas, carbohidratos y grasas usando tus porcentajes guardados cuando el ejercicio añada calorías a tu presupuesto diario. Respeta los ajustes de recuperación por ejercicio. Los objetivos introducidos en gramos permanecen sin cambios. Los cambios se aplican desde hoy; los días anteriores conservan su configuración."
+    "adjustMacrosWithExercise": "Ajustar metas de macronutrientes según las calorías del ejercicio",
+    "adjustMacrosWithExerciseHint": "Aumenta los objetivos de proteínas, carbohidratos y grasas usando tus porcentajes guardados cuando el ejercicio añada calorías a tu presupuesto diario. Respeta los ajustes de recuperación por ejercicio. Los objetivos introducidos en gramos permanecen sin cambios. Los cambios se aplican desde hoy; los días anteriores conservan su configuración.",
+    "calorieBurnDedupModeOff": "Desactivado"
   },
   "sync": {
     "syncAll": "Sincronizar todos los proveedores activos",
@@ -7441,7 +7455,7 @@
   "error": "Error",
   "familyAccess": {
     "createError": "No se pudo conceder el acceso familiar",
-    "createSuccess": "Acceso familiar concedido con éxito",
+    "createSuccess": "Acceso familiar concedido con éxito.",
     "deleteError": "No se pudo eliminar el acceso familiar",
     "deleteSuccess": "Acceso familiar eliminado con éxito",
     "toggleError": "No se pudo actualizar el estado de acceso",
@@ -7532,7 +7546,8 @@
       "error": "No se pudieron guardar las preferencias de ayuno.",
       "errorLoading": "Error al cargar las preferencias.",
       "retry": "Reintentar",
-      "calorieThresholdWithUnit": "Umbral de calorías ({{unit}})"
+      "calorieThresholdWithUnit": "Umbral de calorías ({{unit}})",
+      "mealDurationOff": "Desactivado"
     },
     "endFastDialog": {
       "fastCompleted": "¡Ayuno completado! 🎉",
@@ -9095,7 +9110,7 @@
       "factor": {
         "short_sleep": "Menos de 6 horas de sueño la noche anterior",
         "low_water": "Menos de 1,5 l de agua el día anterior",
-        "alcohol": "Alcohol en los nombres de las comidas",
+        "alcohol": "Alcohol en comidas o bebidas",
         "caffeine": "Cafeína en los nombres de las comidas",
         "menstrual_phase": "Durante la fase menstrual"
       },
@@ -9753,7 +9768,7 @@
       "aliasAdded": "Alias añadido",
       "willNowImportInto": "\"{{label}}\" ahora se importará en {{name}}.",
       "failedToAddAliasPlease": "Error al añadir el alias. Inténtalo de nuevo.",
-      "nutrientFieldsReportedBy": "Campos de nutrientes reportados por {{providerLabel}} ( {{length}})",
+      "nutrientFieldsReportedBy": "Campos de nutrientes reportados por {{providerLabel}} ({{length}})",
       "theseAreTheExactField": "Estos son los nombres exactos de los campos que utiliza {{providerLabel}}. Añade uno como alias para importarlo en tu nutriente personalizado. La coincidencia no distingue mayúsculas ni signos de puntuación.",
       "viewThisFoodOn": "Ver este alimento en {{providerLabel}}",
       "standard": "Estándar: {{standardLabel}}",
@@ -10952,7 +10967,7 @@
       "warning": {
         "unit": "Tus resultados anteriores utilizan {{earlierUnit}}, pero este informe utiliza {{reportUnit}}. Las unidades no se convierten."
       },
-      "chooseFile": "Elegir un PDF o foto",
+      "chooseFile": "Elige un PDF o foto",
       "introWeb": "Elige un informe de laboratorio en PDF o una foto o captura de pantalla del mismo. Tu proveedor de IA lo analizará y podrás revisar los resultados antes de guardarlos. El informe en sí no se almacena.",
       "editHintWeb": "Verifica los valores con tu informe. Cada resultado se guarda con la unidad y el rango de referencia mostrados aquí: los impresos en el informe o los predeterminados del marcador si no aparece ninguno.",
       "tooLarge": "El archivo es demasiado grande para leerse (límite 14 MB).",
@@ -11162,7 +11177,7 @@
     "nutritionSummary": "Vista previa de nutrición para la receta completa",
     "totalEnergyNutrition": "{{calories}} {{energyUnit}} · P {{protein}} g · C {{carbs}} g · G {{fat}} g",
     "nutritionPending": "Confirma todos los ingredientes con la nutrición completa y unidades compatibles para obtener una vista previa de los totales de la receta. Los valores desconocidos no se cuentan como cero.",
-    "title": "Importar ingredientes de Mealie",
+    "title": "Importar ingredientes de la receta",
     "description": "Crea una comida reutilizable a partir de una receta usando alimentos con respaldo nutricional. La sincronización nutricional de Mealie es una acción independiente tras guardar.",
     "provider": "Proveedor de receta",
     "selectProvider": "Elige un proveedor de recetas",
@@ -12165,5 +12180,37 @@
     "refreshDiary": "Actualiza tu diario antes de iniciar una nueva copia.",
     "all": "Todas las comidas",
     "uncertain": "Copia no confirmada. Verifica tu diario o reintenta la copia original."
+  },
+  "machines": {
+    "stack": {
+      "unitLb": "lb"
+    }
+  },
+  "fueling": {
+    "drink": {
+      "amountUnit": "ml",
+      "summary": "{{ml}} ml cada {{interval}} minutos, {{perHour}} ml por hora.",
+      "high": "Esto es demasiado fluido por hora. Beber más de lo que pierdes puede ser peligroso.",
+      "printLine": "Bebida: {{summary}}"
+    }
+  },
+  "immunizations": {
+    "add": "Agregar vacuna",
+    "administeredBy": "Administrada por",
+    "code": "Código de vacuna (opcional)",
+    "deleteFailed": "No se pudo eliminar la vacuna",
+    "deleteMessage": "¿Eliminar este registro de vacunación? Esta acción es irreversible.",
+    "deleteTitle": "Eliminar vacuna",
+    "dose": "Número de dosis",
+    "doseInvalid": "El número de dosis debe estar entre 1 y 20.",
+    "doseShort": "Dosis {{n}}",
+    "edit": "Editar vacuna",
+    "import": {
+      "alreadyRecorded": "Ya registrada",
+      "chooseFile": "Elige un PDF o foto",
+      "intro": "Escoge un registro de vaccunación PDF, o una foto o captura de pantalla de uno. Tu proveedor de IA lo lee y tú examinas las vacuans antes de guardarlas. El archivo en sí no se guarda.",
+      "photoTooLarge": "La foto es demasiado grande para leerse (límite 6 MB). Intenta con una foto más pequeña o una captura de pantalla.",
+      "readFailed": "No se pudo abrir ese archivo."
+    }
   }
 }

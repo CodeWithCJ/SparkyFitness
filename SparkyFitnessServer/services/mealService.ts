@@ -1,9 +1,16 @@
 import mealRepository from '../models/mealRepository.js';
 import foodRepository from '../models/foodRepository.js';
+import * as mealPlannerRepository from '../models/mealPlannerRepository.js';
 import foodEntryRepository from '../models/foodEntry.js';
 import mealPlanTemplateRepository from '../models/mealPlanTemplateRepository.js';
 import mealPlanTemplateService from './mealPlanTemplateService.js';
 import mealTypeRepository from '../models/mealType.js';
+import foodEntryService from './foodEntryService.js';
+import {
+  MealPlannerError,
+  adoptOlderLoggerEntry,
+  plannerLogHooks,
+} from './plannerLineLogging.js';
 import { log } from '../config/logging.js';
 import { ValidationError } from '../utils/errors.js';
 import {
@@ -245,12 +252,23 @@ async function validateMealIngredients(
 // Recursively flattens a meal's ingredient list into leaf food items for
 // meal-plan -> diary logging, composing quantities through any linked sub-meals
 // (a child meal contributes its foods scaled by its own serving yield).
+// Foods are counted against the diary writer's limit of 500 entries, and linked
+// meals visited against a limit of their own, with each child meal read once, so
+// a recipe that repeats a deep chain is refused before it is walked.
+const MAX_PLAN_FOODS = 500;
+const MAX_PLAN_MEAL_VISITS = 500;
+type PlanFlattenBudget = {
+  foods: number;
+  visits: number;
+  meals: Map<string, Awaited<ReturnType<typeof mealRepository.getMealById>>>;
+};
 async function flattenMealFoodsForPlan(
   userId: string,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   foods: any,
   factor: number,
-  depth = 0
+  depth = 0,
+  budget: PlanFlattenBudget = { foods: 0, visits: 0, meals: new Map() }
 ): Promise<
   Array<{ food_id: string; variant_id: string; quantity: number; unit: string }>
 > {
@@ -263,10 +281,19 @@ async function flattenMealFoodsForPlan(
   if (depth > MAX_MEAL_NESTING_DEPTH + 1) return leaves;
   for (const item of foods || []) {
     if (isMealIngredient(item) && item.child_meal_id) {
-      const child = await mealRepository.getMealById(
-        item.child_meal_id,
-        userId
-      );
+      budget.visits += 1;
+      if (budget.visits > MAX_PLAN_MEAL_VISITS) {
+        throw new ValidationError(
+          'Expanded meal links too many meals to log from a plan.'
+        );
+      }
+      if (!budget.meals.has(item.child_meal_id)) {
+        budget.meals.set(
+          item.child_meal_id,
+          await mealRepository.getMealById(item.child_meal_id, userId)
+        );
+      }
+      const child = budget.meals.get(item.child_meal_id);
       if (child) {
         const servingSize = Number(child.serving_size) || 1.0;
         const totalServings = Number(child.total_servings) || 1.0;
@@ -284,11 +311,18 @@ async function flattenMealFoodsForPlan(
             userId,
             child.foods,
             factor * childFactor,
-            depth + 1
+            depth + 1,
+            budget
           ))
         );
         continue;
       }
+    }
+    budget.foods += 1;
+    if (budget.foods > MAX_PLAN_FOODS) {
+      throw new ValidationError(
+        `Expanded meal exceeds the maximum of ${MAX_PLAN_FOODS} food entries.`
+      );
     }
     leaves.push({
       food_id: item.food_id,
@@ -842,10 +876,39 @@ async function deleteMealPlanEntry(userId: string, planId: string) {
 }
 // --- Logging Meal Plan to Food Entries ---
 
+const dayOf = (date: unknown) =>
+  date instanceof Date
+    ? date.toISOString().slice(0, 10)
+    : String(date).slice(0, 10);
+const sameText = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
+const sameNumber = (a: unknown, b: unknown) =>
+  Number(a ?? 0) === Number(b ?? 0);
+
+/** Whether two reads of one plan line hold what a diary entry is made from. */
+function sameLineSnapshot(a: object, b: object): boolean {
+  const first = a as Record<string, unknown>;
+  const second = b as Record<string, unknown>;
+  return (
+    sameText(first.meal_id, second.meal_id) &&
+    sameText(first.food_id, second.food_id) &&
+    sameText(first.variant_id, second.variant_id) &&
+    sameText(first.unit, second.unit) &&
+    sameNumber(first.quantity, second.quantity)
+  );
+}
+
+/**
+ * Logs one plan line to a date. On its own planned date the diary entry and
+ * the planner link are one transaction, as in the dated planner, so neither
+ * logger can log the line again; on another date nothing is linked. A meal is
+ * logged as one logged meal holding the whole recipe. Returns the diary's
+ * food entries, none when the line was already logged.
+ */
 async function logMealPlanEntryToDiary(
   userId: string,
   mealPlanId: string,
-  targetDate: string | Date | null
+  targetDate: string | Date | null,
+  actorId: string = userId
 ) {
   try {
     const mealPlanEntry = await mealRepository.getMealPlanEntryById(
@@ -854,6 +917,22 @@ async function logMealPlanEntryToDiary(
     );
     if (!mealPlanEntry) {
       throw new Error('Meal plan entry not found or not authorized.');
+    }
+    // A line already logged on that date, by either logger, is not logged
+    // again; logging it to a different date still works.
+    const diaryDate = targetDate || mealPlanEntry.plan_date;
+    const diaryDay =
+      diaryDate instanceof Date
+        ? diaryDate.toISOString().slice(0, 10)
+        : String(diaryDate).slice(0, 10);
+    if (
+      await mealPlannerRepository.plannerLineLoggedOn(
+        userId,
+        mealPlanId,
+        diaryDay
+      )
+    ) {
+      return [];
     }
     let mealTypeId = mealPlanEntry.meal_type_id;
     if (!mealTypeId && mealPlanEntry.meal_type) {
@@ -864,9 +943,34 @@ async function logMealPlanEntryToDiary(
         `Invalid meal type configuration for plan entry ${mealPlanId}`
       );
     }
-    const entriesToCreate = [];
+    // Null for a line of the old weekly templates, which is never linked.
+    const plannerLine = await mealPlannerRepository.getPlannerRow(
+      userId,
+      mealPlanId,
+      actorId
+    );
+    const linkedLine =
+      plannerLine?.plan_date === diaryDay ? plannerLine : undefined;
+    // The entry is written from the first read, so the second must agree,
+    // including the line's own date (not the date it is logged to).
+    // A dated line that is gone by the second read was deleted meanwhile; a
+    // weekly template line is never in the planner and is logged unlinked.
+    const deleted = !plannerLine && mealPlanEntry.is_template === false;
+    if (
+      deleted ||
+      (plannerLine &&
+        (dayOf(plannerLine.plan_date) !== dayOf(mealPlanEntry.plan_date) ||
+          !sameLineSnapshot(mealPlanEntry, plannerLine)))
+    ) {
+      throw new MealPlannerError(
+        409,
+        'PLAN_CHANGED',
+        'The line was changed while it was being logged.'
+      );
+    }
+    const link = linkedLine && plannerLogHooks(userId, linkedLine);
+    let createdFoodEntries: Record<string, unknown>[] = [];
     if (mealPlanEntry.meal_id) {
-      // If it's a meal template, expand its foods
       const meal = await mealRepository.getMealById(
         mealPlanEntry.meal_id,
         userId
@@ -874,44 +978,108 @@ async function logMealPlanEntryToDiary(
       if (!meal) {
         throw new Error('Associated meal template not found.');
       }
-      // Flatten the meal (including any linked sub-meals) to leaf foods so the
-      // diary stores only atomic food entries.
-      const leafFoods = await flattenMealFoodsForPlan(userId, meal.foods, 1.0);
-      for (const leaf of leafFoods) {
-        entriesToCreate.push({
-          user_id: userId,
-          food_id: leaf.food_id,
-          meal_type_id: mealTypeId,
-          quantity: leaf.quantity,
-          unit: leaf.unit,
-          entry_date: targetDate || mealPlanEntry.plan_date,
-          variant_id: leaf.variant_id,
-          meal_plan_id: mealPlanId,
-        });
+      if (
+        linkedLine &&
+        (await adoptOlderLoggerEntry(
+          userId,
+          actorId,
+          linkedLine,
+          await flattenMealFoodsForPlan(userId, meal.foods, 1.0)
+        ))
+      ) {
+        return [];
       }
+      const totalServings = Number(meal.total_servings) || 1;
+      const unit = meal.serving_unit || 'serving';
+      await foodEntryService.createFoodEntryMeal(
+        userId,
+        actorId,
+        {
+          user_id: userId,
+          meal_template_id: mealPlanEntry.meal_id,
+          meal_type_id: mealTypeId,
+          entry_date: diaryDay,
+          // The whole recipe, in the meal's own unit.
+          quantity:
+            unit === 'serving'
+              ? totalServings
+              : (Number(meal.serving_size) || 1) * totalServings,
+          unit,
+          _clientMealModelVersion: 2,
+        },
+        {
+          beforeInsert: async (client) => {
+            await link?.beforeInsert(client);
+            // The writer scales the recipe by the yield it read, so it must
+            // still be the one the whole-recipe amount above was worked from.
+            const now = await client.query(
+              `SELECT serving_size, total_servings, serving_unit
+                 FROM meals WHERE id = $1`,
+              [mealPlanEntry.meal_id]
+            );
+            const yieldNow = now.rows[0];
+            if (
+              !yieldNow ||
+              !sameNumber(yieldNow.serving_size, meal.serving_size) ||
+              !sameNumber(yieldNow.total_servings, meal.total_servings) ||
+              !sameText(yieldNow.serving_unit, meal.serving_unit)
+            ) {
+              throw new MealPlannerError(
+                409,
+                'PLAN_CHANGED',
+                'The recipe was changed while it was being logged.'
+              );
+            }
+          },
+          afterInsert: async (client, entryId) => {
+            await link?.afterInsert(client, entryId);
+            const components = await client.query(
+              `SELECT * FROM food_entries
+                WHERE food_entry_meal_id = $1 ORDER BY created_at, id`,
+              [entryId]
+            );
+            createdFoodEntries = components.rows;
+          },
+        }
+      );
     } else if (mealPlanEntry.food_id) {
-      // If it's a direct food entry
-      entriesToCreate.push({
-        user_id: userId,
-        food_id: mealPlanEntry.food_id,
-        meal_type_id: mealTypeId,
-        quantity: mealPlanEntry.quantity,
-        unit: mealPlanEntry.unit,
-        entry_date: targetDate || mealPlanEntry.plan_date,
-        variant_id: mealPlanEntry.variant_id,
-        meal_plan_id: mealPlanId,
-      });
+      if (
+        linkedLine &&
+        (await adoptOlderLoggerEntry(userId, actorId, linkedLine, [
+          {
+            food_id: mealPlanEntry.food_id,
+            variant_id: mealPlanEntry.variant_id,
+            quantity: Number(mealPlanEntry.quantity),
+            unit: mealPlanEntry.unit,
+          },
+        ]))
+      ) {
+        return [];
+      }
+      createdFoodEntries = [
+        await foodRepository.createFoodEntry(
+          {
+            user_id: userId,
+            food_id: mealPlanEntry.food_id,
+            meal_type_id: mealTypeId,
+            quantity: mealPlanEntry.quantity,
+            unit: mealPlanEntry.unit,
+            entry_date: diaryDay,
+            variant_id: mealPlanEntry.variant_id,
+          },
+          actorId,
+          link
+        ),
+      ];
     } else {
       throw new Error('Meal plan entry is neither a meal nor a food.');
     }
-    const createdFoodEntries = [];
-    for (const entryData of entriesToCreate) {
-      // @ts-expect-error TS(2554): Expected 2 arguments, but got 1.
-      const newFoodEntry = await foodRepository.createFoodEntry(entryData);
-      createdFoodEntries.push(newFoodEntry);
-    }
     return createdFoodEntries;
   } catch (error) {
+    // Another request logged the line while this one was preparing to.
+    if (error instanceof MealPlannerError && error.code === 'ALREADY_LOGGED') {
+      return [];
+    }
     log(
       'error',
       `Error in mealService.logMealPlanEntryToDiary for user ${userId}, plan ${mealPlanId}:`,
@@ -924,7 +1092,8 @@ async function logMealPlanEntryToDiary(
 async function logDayMealPlanToDiary(
   userId: string,
   planDate: string,
-  targetDate: string
+  targetDate: string,
+  actorId: string = userId
 ) {
   try {
     const mealPlanEntries = await mealRepository.getMealPlanEntries(
@@ -934,10 +1103,23 @@ async function logDayMealPlanToDiary(
     );
     const createdFoodEntries = [];
     for (const entry of mealPlanEntries) {
+      // A dated planner note has nothing to log, and a line already logged on
+      // the target date, by either logger, would be logged twice.
+      if (
+        (!entry.meal_id && !entry.food_id) ||
+        (await mealPlannerRepository.plannerLineLoggedOn(
+          userId,
+          entry.id,
+          targetDate
+        ))
+      ) {
+        continue;
+      }
       const newEntries = await logMealPlanEntryToDiary(
         userId,
         entry.id,
-        targetDate
+        targetDate,
+        actorId
       );
       createdFoodEntries.push(...newEntries);
     }
@@ -1184,6 +1366,7 @@ export { createMealPlanEntry };
 export { getMealPlanEntries };
 export { updateMealPlanEntry };
 export { deleteMealPlanEntry };
+export { flattenMealFoodsForPlan };
 export { logMealPlanEntryToDiary };
 export { logDayMealPlanToDiary };
 export { searchMeals };

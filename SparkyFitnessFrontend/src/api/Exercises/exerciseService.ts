@@ -380,10 +380,16 @@ export const importExerciseHistory = async (
   });
 };
 
-export const importFitFiles = async (
-  files: File[]
-): Promise<ImportFitResponse> => {
+/** Uploads FIT, GPX or TCX files; the route is named after its first format. */
+export const importFitFiles = async ({
+  files,
+  allowDuplicates = false,
+}: {
+  files: File[];
+  allowDuplicates?: boolean;
+}): Promise<ImportFitResponse> => {
   const formData = new FormData();
+  if (allowDuplicates) formData.append('allowDuplicates', 'true');
   for (const file of files) {
     formData.append('files', file);
   }

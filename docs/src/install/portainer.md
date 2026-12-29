@@ -26,6 +26,8 @@ Before you begin, ensure you have:
 1.  After configuring the stack, click the **Deploy the stack** button.
 2.  Portainer will now pull the necessary Docker images and create the containers for SparkyFitness. This process may take a few minutes depending on your internet connection.
 
+For the first upgrade to Morning Recovery, follow the [backup and rollback instructions](docker-compose.md#first-upgrade-to-morning-recovery).
+
 ## Step 3: Access SparkyFitness
 
 Once the stack is successfully deployed and all containers are running, you can access the SparkyFitness frontend in your web browser.

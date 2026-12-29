@@ -5,9 +5,17 @@ import { log } from '../config/logging.js';
 import {
   dispatchAiRequest,
   type DispatchErrorCategory,
+  type DispatchImage,
+  type DispatchResult,
   type ProviderConfig,
 } from '../ai/providerDispatch.js';
 import { resolveAiNetworkPolicy } from '../utils/outboundUrlPolicy.js';
+import {
+  MAX_IMAGE_DATA_MB,
+  MAX_SCANNED_PAGES,
+  renderScannedPages,
+  type PdfPageImage,
+} from './pdfPageImages.js';
 
 /**
  * Reads a PDF or a photo with the user's AI provider and hands back the JSON
@@ -15,17 +23,25 @@ import { resolveAiNetworkPolicy } from '../utils/outboundUrlPolicy.js';
  * record scans share this; each brings its own prompt and shapes the JSON.
  */
 
-// 'no_ai_configured', 'unreadable_pdf' and 'document_too_large' are the
+// 'no_ai_configured', 'unreadable_pdf', 'document_too_large' and 'busy' are the
 // categories this service mints itself; every dispatch failure passes its
 // category through unchanged for the route's HTTP-status map.
 export type DocumentScanErrorCategory =
   | DispatchErrorCategory
   | 'no_ai_configured'
   | 'unreadable_pdf'
-  | 'document_too_large';
+  | 'document_too_large'
+  | 'busy';
 
 export type DocumentJsonResult =
-  | { success: true; json: unknown }
+  /** `textOnly`: page images were due but could not be made or were refused. */
+  | {
+      success: true;
+      json: unknown;
+      textOnly?: true;
+      /** A PDF's first scanned page, when it was sent as an image. */
+      pageImage?: PdfPageImage;
+    }
   | {
       success: false;
       category: DocumentScanErrorCategory;
@@ -49,6 +65,17 @@ export interface DocumentScanOptions {
   logLabel: string;
   /** Fewest characters of PDF text that count as readable; default 80. */
   minPdfTextChars?: number;
+  /**
+   * Also send a PDF's scanned pages as images, with its text. Off, a PDF is
+   * read from its text layer only.
+   */
+  sendScannedPages?: boolean;
+  /**
+   * The text of a scanned page cannot be trusted at all (its tables come out as
+   * garbled recognised text), so it is never sent in place of, or beside, the
+   * image. A digital PDF is still read from its text.
+   */
+  scannedPagesNeedImages?: boolean;
 }
 
 const PDF_MIME = 'application/pdf';
@@ -205,6 +232,108 @@ async function readPdfText(base64: string): Promise<PdfTextResult> {
   }
 }
 
+/**
+ * Whether a PDF holds no images at all, so its text is everything there is.
+ * Images are streams of their own, whose type is never compressed away, but a
+ * name can be written with `#xx` escapes. When in doubt it says no.
+ */
+function hasNoImages(base64: string): boolean {
+  const pdf = Buffer.from(base64, 'base64')
+    .toString('latin1')
+    .replace(/#([0-9a-f]{2})/gi, (_, hex: string) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
+  // `/Subtype 5 0 R` points to the type instead of naming it.
+  return !/\/Image\b|\/Subtype\s+\d/.test(pdf);
+}
+
+/** Tells the model which pages it sees, and how far to trust the text. */
+function scannedPagesPrompt(
+  images: PdfPageImage[],
+  totalPages: number,
+  textHeading: string,
+  text: string
+): string {
+  const numbers = images.map((image) => image.pageNumber).join(', ');
+  const intro = `The images show these pages of the document, in order: ${numbers} (of ${totalPages}).`;
+  if (text === '') return intro;
+  return (
+    `${intro} The text below was taken from the same PDF. For the pages shown as images it can ` +
+    'come from automatic text recognition and be wrong or incomplete, so where it disagrees ' +
+    `with an image, trust the image.\n\n${textHeading}\n${text}`
+  );
+}
+
+// The image service was never asked because its settings are incomplete.
+const NOT_SET_UP: DispatchErrorCategory[] = [
+  'unsupported_provider',
+  'api_key_missing',
+  'custom_url_missing',
+];
+
+/**
+ * Whether the PDF's text alone may still get through: the image service is not
+ * fully set up, or turned the request down as a text-only model does (a 4xx,
+ * or a 500 from some local servers). An overloaded or slow service, or a wrong
+ * key, is reported instead.
+ */
+function mayWorkWithoutImages(
+  result: Extract<DispatchResult, { ok: false }>
+): boolean {
+  if (
+    NOT_SET_UP.includes(result.category) ||
+    result.category === 'unsupported_media' ||
+    result.category === 'image_too_large'
+  ) {
+    return true;
+  }
+  const { category, status } = result;
+  return (
+    category === 'upstream_error' &&
+    status !== undefined &&
+    status >= 400 &&
+    status <= 500 &&
+    ![401, 402, 403, 408, 429].includes(status)
+  );
+}
+
+type ProviderCall =
+  | { configured: false }
+  | { configured: true; serviceType: string; result: DispatchResult };
+
+/** Sends the prompt to the person's vision service, or their text service. */
+async function askProvider(
+  userId: string,
+  actorIsAdmin: boolean,
+  prompt: string,
+  images: DispatchImage[]
+): Promise<ProviderCall> {
+  const setting =
+    images.length > 0
+      ? await chatRepository.getActiveVisionAiServiceSetting(userId)
+      : await chatRepository.getActiveAiServiceSetting(userId);
+  const aiService =
+    setting &&
+    (await chatRepository.getAiServiceSettingForBackend(setting.id, userId));
+  if (!aiService) return { configured: false };
+
+  const provider: ProviderConfig = {
+    service_type: aiService.service_type,
+    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
+    api_key: aiService.api_key ?? undefined,
+    model_name: aiService.model_name ?? undefined,
+    custom_url: aiService.custom_url ?? undefined,
+  };
+  const result = await dispatchAiRequest({
+    provider,
+    networkPolicy: await resolveAiNetworkPolicy(aiService, actorIsAdmin),
+    prompt,
+    ...(images.length > 0 ? { images } : {}),
+    parseJson: true,
+  });
+  return { configured: true, serviceType: provider.service_type, result };
+}
+
 export async function extractDocumentJson({
   base64Document,
   mimeType,
@@ -216,6 +345,8 @@ export async function extractDocumentJson({
   items,
   logLabel,
   minPdfTextChars = DEFAULT_MIN_PDF_TEXT_CHARS,
+  sendScannedPages = false,
+  scannedPagesNeedImages = false,
 }: DocumentScanOptions): Promise<DocumentJsonResult> {
   const isPdf = mimeType.trim().toLowerCase() === PDF_MIME;
 
@@ -253,6 +384,13 @@ export async function extractDocumentJson({
   }
 
   let prompt = basePrompt;
+  let images: DispatchImage[] = isPdf
+    ? []
+    : [{ base64: base64Document, mimeType: imageMimeType }];
+  // What to send instead when the provider takes no images.
+  let textOnlyPrompt: string | null = null;
+  let isTextOnly = false;
+  let pageImage: PdfPageImage | undefined;
   if (isPdf) {
     if (base64Document.length > MAX_PDF_BASE64_CHARS) {
       return {
@@ -262,7 +400,8 @@ export async function extractDocumentJson({
       };
     }
     // The providers take images, not PDFs, so a PDF's text layer is read here
-    // and sent as text. The document itself is never stored.
+    // and sent as text, with its scanned pages as images when the scan asks
+    // for them. The document itself is never stored.
     const read = await readPdfText(base64Document);
     if (read.kind === 'too_many_pages') {
       return {
@@ -286,55 +425,92 @@ export async function extractDocumentJson({
       };
     }
     const { text } = read;
-    if (text.length < minPdfTextChars) {
+    if (text.length >= minPdfTextChars) {
+      textOnlyPrompt = `${basePrompt}\n\n${textHeading}\n${text}`;
+    }
+    const pages = sendScannedPages
+      ? await renderScannedPages(base64Document)
+      : null;
+    if (
+      scannedPagesNeedImages &&
+      pages?.kind !== 'images' &&
+      !hasNoImages(base64Document)
+    ) {
+      textOnlyPrompt = null;
+    }
+    // The text is no way out here: whatever else a scanned page has on it, such
+    // as a footer, does not say what its image shows.
+    if (pages?.kind === 'too_many_pages') {
+      return {
+        success: false,
+        category: 'document_too_large',
+        error: `This PDF has more than ${MAX_SCANNED_PAGES} scanned pages. Send just the pages with ${items}.`,
+      };
+    }
+    if (pages?.kind === 'too_much_image_data') {
+      return {
+        success: false,
+        category: 'document_too_large',
+        error: `The scanned pages of this PDF come to more than ${MAX_IMAGE_DATA_MB} MB of images. Send just the pages with ${items}.`,
+      };
+    }
+    if (
+      pages?.kind === 'busy' &&
+      !(textOnlyPrompt && hasNoImages(base64Document))
+    ) {
+      return {
+        success: false,
+        category: 'busy',
+        error: 'Too many PDFs are being read right now. Try again in a minute.',
+      };
+    }
+    if (pages?.kind === 'images' && pages.images.length > 0) {
+      images = pages.images.map(({ base64, mimeType: type }) => ({
+        base64,
+        mimeType: type,
+      }));
+      pageImage = pages.images[0];
+      if (scannedPagesNeedImages) textOnlyPrompt = null;
+      // In a mixed PDF the other pages are only in the text, so it still goes.
+      const isAllScanned = pages.images.length >= pages.totalPages;
+      prompt = `${basePrompt}\n\n${scannedPagesPrompt(pages.images, pages.totalPages, textHeading, scannedPagesNeedImages && isAllScanned ? '' : text)}`;
+    } else if (textOnlyPrompt) {
+      prompt = textOnlyPrompt;
+      // Busy: the no-image check is a quick look at the file, so whether
+      // the pages would have been sent is not known.
+      isTextOnly = pages?.kind === 'failed' || pages?.kind === 'busy';
+    } else {
       return {
         success: false,
         category: 'unreadable_pdf',
         error: `This PDF has no readable text. Take a photo or screenshot of the ${noun} instead.`,
       };
     }
-    prompt = `${basePrompt}\n\n${textHeading}\n${text}`;
   }
 
-  const setting = isPdf
-    ? await chatRepository.getActiveAiServiceSetting(userId)
-    : await chatRepository.getActiveVisionAiServiceSetting(userId);
-  if (!setting) {
+  let call = await askProvider(userId, actorIsAdmin, prompt, images);
+  if (
+    images.length > 0 &&
+    textOnlyPrompt &&
+    call.configured &&
+    !call.result.ok &&
+    mayWorkWithoutImages(call.result)
+  ) {
+    log(
+      'warn',
+      `${logLabel}: ${call.serviceType} did not take the page images for user ${userId} (${call.result.category}); using the PDF text only`
+    );
+    call = await askProvider(userId, actorIsAdmin, textOnlyPrompt, []);
+    isTextOnly = true;
+  }
+  if (!call.configured) {
     return {
       success: false,
       category: 'no_ai_configured',
       error: 'No AI service configured',
     };
   }
-  const aiService = await chatRepository.getAiServiceSettingForBackend(
-    setting.id,
-    userId
-  );
-  if (!aiService) {
-    return {
-      success: false,
-      category: 'no_ai_configured',
-      error: 'No AI service configured',
-    };
-  }
-
-  const provider: ProviderConfig = {
-    service_type: aiService.service_type,
-    request_timeout_seconds: aiService.request_timeout_seconds ?? undefined,
-    api_key: aiService.api_key ?? undefined,
-    model_name: aiService.model_name ?? undefined,
-    custom_url: aiService.custom_url ?? undefined,
-  };
-
-  const result = await dispatchAiRequest({
-    provider,
-    networkPolicy: await resolveAiNetworkPolicy(aiService, actorIsAdmin),
-    prompt,
-    ...(isPdf
-      ? {}
-      : { images: [{ base64: base64Document, mimeType: imageMimeType }] }),
-    parseJson: true,
-  });
+  const { result, serviceType } = call;
 
   if (!result.ok) {
     // Only the category and provider are logged. The detail is built from the
@@ -345,10 +521,15 @@ export async function extractDocumentJson({
       result.category === 'refused' || result.category === 'no_content'
         ? 'warn'
         : 'error',
-      `${logLabel}: ${provider.service_type} failed for user ${userId} (${result.category})`
+      `${logLabel}: ${serviceType} failed for user ${userId} (${result.category})`
     );
     return { success: false, category: result.category, error: result.detail };
   }
 
-  return { success: true, json: result.json };
+  return {
+    success: true,
+    json: result.json,
+    ...(isTextOnly && { textOnly: true }),
+    ...(pageImage && { pageImage }),
+  };
 }

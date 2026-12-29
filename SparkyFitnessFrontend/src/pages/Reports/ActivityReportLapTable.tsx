@@ -7,6 +7,7 @@ import {
   FaWalking,
   FaFire,
   FaHeartbeat,
+  FaBicycle,
   FaRunning,
   FaRoad,
   FaHourglassHalf,
@@ -14,16 +15,20 @@ import {
 } from 'react-icons/fa';
 import { useTranslation } from 'react-i18next';
 import { LapDTO } from '@/types/exercises';
+import { lapTypeFromProvider, type LapType } from '@workspace/shared';
 import { paceMinPerUnit } from '@/utils/activityReportUtil';
 
 interface LapTableProps {
   lapDTOs: LapDTO[];
   isMaximized?: boolean;
   zoomLevel?: number;
+  /** A ride: cadence columns read in rpm. */
+  isCycling?: boolean;
 }
 
 interface ProcessedLap {
   lapIndex: number;
+  lapType: LapType | null;
   lapDistance: number;
   lapDurationSeconds: number;
   cumulativeDistance: number;
@@ -44,8 +49,10 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
   lapDTOs,
   isMaximized,
   zoomLevel = 1,
+  isCycling = false,
 }) => {
   const { t } = useTranslation();
+  const CadenceIcon = isCycling ? FaBicycle : FaRunning;
   const [sortColumn, setSortColumn] = useState<string>('lapIndex');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const {
@@ -101,6 +108,8 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
       const durSec = lap.duration ?? 0;
       acc.push({
         lapIndex: lap.lapIndex ?? i + 1,
+        lapType:
+          lap.lapType ?? lapTypeFromProvider(lap['intensityType']) ?? null,
         lapDistance: dist,
         lapDurationSeconds: durSec,
         cumulativeDistance: (prev?.cumulativeDistance ?? 0) + dist,
@@ -132,6 +141,17 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
   // Rows written before the moving-telemetry columns existed have neither, and
   // without this guard the column rendered a full stripe of N/A.
   const showMovingPace = processedLaps.some((l) => l.avgMovingPace > 0);
+  // Every lap of a plain run is an active one, which says nothing.
+  const showLapType = processedLaps.some(
+    (l) => l.lapType !== null && l.lapType !== 'active'
+  );
+  const lapTypeLabels: Record<LapType, string> = {
+    warmup: t('reports.activityReportLapTable.type.warmup', 'Warm-up'),
+    active: t('reports.activityReportLapTable.type.active', 'Active'),
+    recovery: t('reports.activityReportLapTable.type.recovery', 'Recovery'),
+    rest: t('reports.activityReportLapTable.type.rest', 'Rest'),
+    cooldown: t('reports.activityReportLapTable.type.cooldown', 'Cool-down'),
+  };
   const showCalories = processedLaps.some((l) => l.calories > 0);
 
   const sortedLaps = [...processedLaps].sort((a, b) => {
@@ -361,22 +381,32 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
                     className="py-3 px-4 text-center text-sm font-bold text-muted-foreground cursor-pointer"
                     onClick={() => handleSort('averageRunCadence')}
                   >
-                    {t(
-                      'reports.activityReportLapTable.avgCadenceSpm',
-                      'Avg Cadence (spm)'
-                    )}
-                    <FaRunning className="block text-orange-500 mx-auto" />
+                    {isCycling
+                      ? t(
+                          'reports.activityReportLapTable.avgCadenceRpm',
+                          'Avg Cadence (rpm)'
+                        )
+                      : t(
+                          'reports.activityReportLapTable.avgCadenceSpm',
+                          'Avg Cadence (spm)'
+                        )}
+                    <CadenceIcon className="block text-orange-500 mx-auto" />
                     <span>{getSortIndicator('averageRunCadence')}</span>
                   </th>
                   <th
                     className="py-3 px-4 text-center text-sm font-bold text-muted-foreground cursor-pointer"
                     onClick={() => handleSort('maxRunCadence')}
                   >
-                    {t(
-                      'reports.activityReportLapTable.maxCadenceSpm',
-                      'Max Cadence (spm)'
-                    )}
-                    <FaRunning className="block text-orange-500 mx-auto" />
+                    {isCycling
+                      ? t(
+                          'reports.activityReportLapTable.maxCadenceRpm',
+                          'Max Cadence (rpm)'
+                        )
+                      : t(
+                          'reports.activityReportLapTable.maxCadenceSpm',
+                          'Max Cadence (spm)'
+                        )}
+                    <CadenceIcon className="block text-orange-500 mx-auto" />
                     <span>{getSortIndicator('maxRunCadence')}</span>
                   </th>
                 </>
@@ -418,6 +448,11 @@ const ActivityReportLapTable: React.FC<LapTableProps> = ({
               <tr key={index} className="hover:bg-muted">
                 <td className="py-2 px-4 border-b border-border text-left">
                   {lap.lapIndex}
+                  {showLapType && lap.lapType && (
+                    <span className="block text-xs text-muted-foreground">
+                      {lapTypeLabels[lap.lapType]}
+                    </span>
+                  )}
                 </td>
                 <td className="py-2 px-4 border-b border-border text-center">
                   {formatTime(lap.lapDurationSeconds)}

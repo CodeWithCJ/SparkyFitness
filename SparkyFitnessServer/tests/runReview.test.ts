@@ -112,4 +112,40 @@ describe('buildRunReview', () => {
     expect(review.weeks[0]!.start).toBe(review.window.from);
     expect(review.jumps).toEqual([]);
   });
+
+  it('gives the running pace of labelled runs apart from the overall pace', () => {
+    const labelled = {
+      ...run('2026-10-13', 5, 40),
+      running: { distanceKm: 4, durationMinutes: 24 },
+    };
+    const review = buildRunReview(
+      [
+        labelled,
+        run('2026-10-10', 5, 30),
+        // Too short a running part to give a pace.
+        {
+          ...run('2026-10-09', 2, 20),
+          running: { distanceKm: 0.5, durationMinutes: 2 },
+        },
+        {
+          ...labelled,
+          day: '2026-09-10',
+          running: { distanceKm: 4, durationMinutes: 25 },
+        },
+      ],
+      TODAY
+    );
+    expect(review.runningPaceSecPerKm).toBe(360);
+    expect(review.runningPaceRuns).toBe(1);
+    expect(review.previousRunningPaceSecPerKm).toBe(375);
+    expect(review.runningPaceChangePercent).toBe(-4);
+    expect(review.paceSecPerKm).toBe(450);
+  });
+
+  it('has no running pace when no run has labelled laps', () => {
+    const review = buildRunReview([run('2026-10-13', 5, 30)], TODAY);
+    expect(review.runningPaceSecPerKm).toBeNull();
+    expect(review.runningPaceRuns).toBe(0);
+    expect(review.runningPaceChangePercent).toBeNull();
+  });
 });

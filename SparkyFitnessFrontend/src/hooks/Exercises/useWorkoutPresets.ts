@@ -1,3 +1,4 @@
+import { reportKeys } from '@/api/keys/reports';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -59,6 +60,7 @@ export const useCreateWorkoutPresetMutation = () => {
       queryClient.invalidateQueries({ queryKey: presetKeys.lists() });
       // Machines count the presets that link them (#3990).
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
     },
     meta: {
       successMessage: t(
@@ -84,6 +86,7 @@ export const useUpdateWorkoutPresetMutation = () => {
       queryClient.invalidateQueries({ queryKey: presetKeys.lists() });
       // Machines count the presets that link them (#3990).
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
       queryClient.invalidateQueries({
         queryKey: presetKeys.detail(variables.id),
       });
@@ -111,6 +114,7 @@ export const useDeleteWorkoutPresetMutation = () => {
       queryClient.invalidateQueries({ queryKey: presetKeys.lists() });
       // Machines count the presets that link them (#3990).
       queryClient.invalidateQueries({ queryKey: gymMachineKeys.all });
+      queryClient.invalidateQueries({ queryKey: reportKeys.trainingCalendars });
     },
     meta: {
       successMessage: t(

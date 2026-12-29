@@ -113,21 +113,21 @@ describe('TrainingLoadDashboardCard', () => {
     ).toBeNull();
   });
 
-  it('adds readiness to the card once it is known', () => {
-    mockLoad(load());
-    mockFitness(readiness());
-    render(<TrainingLoadDashboardCard navigation={navigation} />);
-    expect(
-      screen.getByText('Readiness 78 · ready for a hard session')
-    ).toBeTruthy();
-  });
-
-  it('tells the person to go easy when readiness is low', () => {
-    mockLoad(load());
-    mockFitness(readiness({ score: 30, level: 'low' }));
-    render(<TrainingLoadDashboardCard navigation={navigation} />);
-    expect(screen.getByText('Readiness 30 · go easy today')).toBeTruthy();
-  });
+  it.each([
+    { score: 78, level: 'high', label: 'High' },
+    { score: 69, level: 'moderate', label: 'Moderate' },
+    { score: 30, level: 'low', label: 'Low' },
+  ] as const)(
+    'labels $score as a $level 7-night score',
+    ({ score, level, label }) => {
+      mockLoad(load());
+      mockFitness(readiness({ score, level }));
+      render(<TrainingLoadDashboardCard navigation={navigation} />);
+      expect(
+        screen.getByText(`${score} · ${label} 7-night score`)
+      ).toBeTruthy();
+    }
+  );
 
   it('leaves readiness out when there is no score', () => {
     mockLoad(load());

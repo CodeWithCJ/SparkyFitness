@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View, Text, TouchableOpacity, Platform } from 'react-native';
+import { Alert, View, Text, TouchableOpacity, Platform } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -399,6 +399,30 @@ const FoodPhotoEstimateReviewScreen: React.FC<Props> = ({
     return items;
   };
 
+  const confirmRemoveRow = (id: string, name: string) => {
+    Alert.alert(
+      t('foodPhotoEstimate.ingredients.removeTitle', {
+        defaultValue: 'Remove ingredient?',
+      }),
+      t('foodPhotoEstimate.ingredients.removeMessage', {
+        defaultValue:
+          '“{{name}}” will be left out of this meal. To get it back, you have to add it again.',
+        name,
+      }),
+      [
+        {
+          text: t('common.cancel', { defaultValue: 'Cancel' }),
+          style: 'cancel',
+        },
+        {
+          text: t('common.remove', { defaultValue: 'Remove' }),
+          style: 'destructive',
+          onPress: () => dispatch({ type: 'REMOVE_ROW', id }),
+        },
+      ]
+    );
+  };
+
   const handleGroupedNext = () => {
     if (!servingsAreValid) {
       Toast.show({
@@ -783,7 +807,9 @@ const FoodPhotoEstimateReviewScreen: React.FC<Props> = ({
             row={row}
             expanded={expandedId === row.id}
             onToggle={() => dispatch({ type: 'TOGGLE_EXPANDED', id: row.id })}
-            onRemove={() => dispatch({ type: 'REMOVE_ROW', id: row.id })}
+            onRemove={() =>
+              confirmRemoveRow(row.id, row.name.trim() || row.canonicalName)
+            }
             onChangeGrams={(grams) =>
               dispatch({ type: 'SET_GRAMS', id: row.id, grams })
             }

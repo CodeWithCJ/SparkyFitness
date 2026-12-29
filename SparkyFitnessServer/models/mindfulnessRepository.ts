@@ -1,9 +1,10 @@
 import { getClient } from '../db/poolManager.js';
-import type {
-  CreateMindfulnessSessionBody,
-  UpdateMindfulnessSessionBody,
-  MindfulnessSessionResponse,
-  MindfulnessDaySummaryResponse,
+import {
+  sessionBreathPatternSchema,
+  type CreateMindfulnessSessionBody,
+  type UpdateMindfulnessSessionBody,
+  type MindfulnessSessionResponse,
+  type MindfulnessDaySummaryResponse,
 } from '@workspace/shared';
 
 function mapRowToSession(
@@ -49,6 +50,8 @@ function mapRowToSession(
         : null,
     mood_entry_id: row.mood_entry_id ? String(row.mood_entry_id) : null,
     notes: row.notes ? String(row.notes) : null,
+    breath_pattern:
+      sessionBreathPatternSchema.safeParse(row.breath_pattern).data ?? null,
     created_at: row.created_at
       ? new Date(row.created_at as string).toISOString()
       : null,
@@ -70,12 +73,12 @@ export async function createMindfulnessSession(
         user_id, entry_date, start_time, end_time, duration_seconds,
         session_type, provider, external_id, heart_rate_avg, heart_rate_start,
         heart_rate_end, hrv_rmssd, stress_level_start, stress_level_end,
-        mood_entry_id, notes, created_by_user_id
+        mood_entry_id, notes, created_by_user_id, breath_pattern
       ) VALUES (
         $1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10,
         $11, $12, $13, $14,
-        $15, $16, $17
+        $15, $16, $17, $18
       )
       ON CONFLICT (user_id, provider, external_id)
         WHERE external_id IS NOT NULL
@@ -93,6 +96,7 @@ export async function createMindfulnessSession(
         stress_level_end = COALESCE(EXCLUDED.stress_level_end, mindfulness_sessions.stress_level_end),
         mood_entry_id = COALESCE(EXCLUDED.mood_entry_id, mindfulness_sessions.mood_entry_id),
         notes = COALESCE(EXCLUDED.notes, mindfulness_sessions.notes),
+        breath_pattern = COALESCE(EXCLUDED.breath_pattern, mindfulness_sessions.breath_pattern),
         updated_by_user_id = EXCLUDED.created_by_user_id,
         updated_at = NOW()
       RETURNING *`,
@@ -114,6 +118,7 @@ export async function createMindfulnessSession(
         data.mood_entry_id ?? null,
         data.notes ?? null,
         authenticatedUserId ?? userId,
+        data.breath_pattern ? JSON.stringify(data.breath_pattern) : null,
       ]
     );
 
@@ -204,6 +209,7 @@ export async function updateMindfulnessSession(
         stress_level_start = COALESCE($13, stress_level_start),
         stress_level_end = COALESCE($14, stress_level_end),
         mood_entry_id = COALESCE($15, mood_entry_id),
+        breath_pattern = COALESCE($17::jsonb, breath_pattern),
         updated_by_user_id = $16,
         updated_at = NOW()
        WHERE user_id = $1 AND id = $2
@@ -225,6 +231,7 @@ export async function updateMindfulnessSession(
         data.stress_level_end ?? null,
         data.mood_entry_id ?? null,
         authenticatedUserId ?? userId,
+        data.breath_pattern ? JSON.stringify(data.breath_pattern) : null,
       ]
     );
     if (result.rows.length === 0) return null;

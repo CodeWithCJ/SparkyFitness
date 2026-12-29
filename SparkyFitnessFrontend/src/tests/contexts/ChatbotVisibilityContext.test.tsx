@@ -68,3 +68,68 @@ describe('ChatbotVisibilityContext showTokenStats', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe('false');
   });
 });
+
+const TIMESTAMPS_STORAGE_KEY = 'chat_message_timestamps';
+
+const TimestampsProbe = () => {
+  const { showMessageTimestamps, setShowMessageTimestamps } =
+    useChatbotVisibility();
+  return (
+    <div>
+      <span data-testid="timestamps-value">
+        {String(showMessageTimestamps)}
+      </span>
+      <button type="button" onClick={() => setShowMessageTimestamps(true)}>
+        enable-ts
+      </button>
+      <button type="button" onClick={() => setShowMessageTimestamps(false)}>
+        disable-ts
+      </button>
+    </div>
+  );
+};
+
+describe('ChatbotVisibilityContext showMessageTimestamps', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('defaults to true when nothing is persisted', () => {
+    render(
+      <ChatbotVisibilityProvider>
+        <TimestampsProbe />
+      </ChatbotVisibilityProvider>
+    );
+    expect(screen.getByTestId('timestamps-value')).toHaveTextContent('true');
+  });
+
+  it('initializes from a persisted "false"', () => {
+    localStorage.setItem(TIMESTAMPS_STORAGE_KEY, 'false');
+    render(
+      <ChatbotVisibilityProvider>
+        <TimestampsProbe />
+      </ChatbotVisibilityProvider>
+    );
+    expect(screen.getByTestId('timestamps-value')).toHaveTextContent('false');
+  });
+
+  it('persists the toggle to localStorage on change', () => {
+    render(
+      <ChatbotVisibilityProvider>
+        <TimestampsProbe />
+      </ChatbotVisibilityProvider>
+    );
+
+    act(() => {
+      fireEvent.click(screen.getByText('disable-ts'));
+    });
+    expect(screen.getByTestId('timestamps-value')).toHaveTextContent('false');
+    expect(localStorage.getItem(TIMESTAMPS_STORAGE_KEY)).toBe('false');
+
+    act(() => {
+      fireEvent.click(screen.getByText('enable-ts'));
+    });
+    expect(screen.getByTestId('timestamps-value')).toHaveTextContent('true');
+    expect(localStorage.getItem(TIMESTAMPS_STORAGE_KEY)).toBe('true');
+  });
+});

@@ -50,6 +50,6 @@ Follow this checklist whenever you add or change a server database migration —
 ## 8. Validation
 
 - [ ] Run `pnpm run validate` in `SparkyFitnessServer/` — typecheck, lint, format.
-- [ ] Run tests nearest the touched surface: `pnpm exec vitest run tests/<domain>*.test.ts`.
-- [ ] For a new table or policy, run `tests/rlsPermissionMatrix.integration.test.ts` against a Postgres that has the schema and `rls_policies.sql` applied (the same `SPARKY_FITNESS_DB_*` and `SPARKY_FITNESS_APP_DB_*` env the server uses). It skips silently when no database is reachable, so a plain `pnpm test` can pass without ever running it; CI runs it in the migration-check job.
+- [ ] Run tests nearest the touched surface: `pnpm exec vitest run tests/<domain>*.test.ts`, or `pnpm run test:db tests/<name>.integration.test.ts` for a database test.
+- [ ] For a new table or policy, run `pnpm run test:db tests/rlsPermissionMatrix.integration.test.ts` against a Postgres that has the schema and `rls_policies.sql` applied (the same `SPARKY_FITNESS_DB_*` and `SPARKY_FITNESS_APP_DB_*` env the server uses). It skips silently when no database is reachable, and a plain `pnpm test` never runs it; CI runs it in the migration-check job.
 - [ ] If the API changed, validate from the consuming packages (frontend, mobile) too.

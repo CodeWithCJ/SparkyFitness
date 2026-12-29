@@ -4,13 +4,13 @@ import {
   resolveHeartRateZones,
 } from '@workspace/shared';
 import {
-  garminWorkoutName,
   pushNextRunWorkoutToGarmin,
   pushPresetToGarmin,
   pushRunProgramWeekToGarmin,
   pushWorkoutPlanToGarmin,
   toGarminRunSteps,
 } from '../services/garminWorkoutPushService.js';
+import { garminWorkoutName } from '../services/garmin/garminWorkoutName.js';
 import heartRateZoneService from '../services/heartRateZoneService.js';
 import { getRunProgram } from '../models/runProgramRepository.js';
 import { getWorkoutPresetById } from '../models/workoutPresetRepository.js';
@@ -119,6 +119,17 @@ describe('garmin workout push', () => {
       '10K build W1D4: Tempo'
     );
     expect(garminWorkoutName(null, 2, 0, null)).toBe('Sparky run W3D1');
+  });
+
+  it('never sends a ride program, as a run or otherwise', async () => {
+    vi.mocked(getRunProgram).mockResolvedValue({
+      ...program,
+      program_id: 'startRiding',
+      activity: null as unknown as 'run',
+    });
+    const result = await pushNextRunWorkoutToGarmin('u', 'u', '2026-12-05');
+    expect(result).toEqual({ status: 'no_workout' });
+    expect(garminConnectService.pushRunWorkout).not.toHaveBeenCalled();
   });
 
   it('uploads the due workout on the given day', async () => {

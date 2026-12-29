@@ -1,8 +1,13 @@
-import type {
-  HealthMetricSamplesWriteBody,
-  HealthMetricSamplesWriteResponse,
+import {
+  addDays,
+  type DailyHealthMetrics,
+  type HealthMetricSamples,
+  type HealthMetricSamplesWriteBody,
+  type HealthMetricSamplesWriteResponse,
 } from '@workspace/shared';
+import type { SleepEntry } from '../../types/sleep';
 import { apiFetch } from './apiClient';
+import { fetchSleepEntries } from './sleepApi';
 import type { ServerConfig } from '../storage';
 
 /**
@@ -37,4 +42,42 @@ export async function fetchGlucoseSamples(startDate: string, endDate: string) {
     operation: 'fetch glucose samples',
   });
   return response?.data ?? [];
+}
+
+export interface BodyBatteryStressRows {
+  bodyBatteryRows: HealthMetricSamples[];
+  stressRows: HealthMetricSamples[];
+  metrics: DailyHealthMetrics[];
+  /** The day's sleep and the next day's, which can start before midnight. */
+  sleep: SleepEntry[];
+}
+
+/** One day's Body Battery and stress readings with the device's own totals. */
+export async function fetchBodyBatteryStress(
+  date: string
+): Promise<BodyBatteryStressRows> {
+  const range = { startDate: date, endDate: date };
+  const samples = (metric: 'body_battery' | 'stress') =>
+    apiFetch<{ data?: HealthMetricSamples[] }>({
+      endpoint: `/api/generic-health/samples?${new URLSearchParams({ metric, ...range })}`,
+      serviceName: 'Health Samples API',
+      operation: `fetch ${metric} samples`,
+    });
+  const [bodyBattery, stress, metrics, sleep] = await Promise.all([
+    samples('body_battery'),
+    samples('stress'),
+    apiFetch<{ data?: DailyHealthMetrics[] }>({
+      endpoint: `/api/generic-health/metrics?${new URLSearchParams(range)}`,
+      serviceName: 'Health Samples API',
+      operation: 'fetch daily health metrics',
+    }),
+    // Only marks the timeline, so the card is drawn without it.
+    fetchSleepEntries(date, addDays(date, 1)).catch(() => []),
+  ]);
+  return {
+    bodyBatteryRows: bodyBattery?.data ?? [],
+    stressRows: stress?.data ?? [],
+    metrics: metrics?.data ?? [],
+    sleep: sleep ?? [],
+  };
 }

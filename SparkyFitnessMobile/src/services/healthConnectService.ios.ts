@@ -1,3 +1,4 @@
+import type { WritebackAccount } from './shared/writebackAccount';
 import { currentAppSource } from '@kingstinct/react-native-healthkit';
 import * as HealthKit from './healthkit/index';
 import * as HealthKitAggregation from './healthkit/dataAggregation';
@@ -31,14 +32,15 @@ try {
 
 export const initHealthConnect = HealthKit.initHealthConnect;
 export const requestHealthPermissions = HealthKit.requestHealthPermissions;
-// HealthKit never reveals which read permissions were granted, so a request
-// either covers everything asked for or nothing.
+// Sheet completion does not imply write authorization. Only reads are opaque.
 export const requestGrantedHealthPermissions = async (
   permissionsToRequest: PermissionRequest[],
   options?: { requireMedicationGrant?: boolean }
 ): Promise<PermissionRequest[]> =>
   (await HealthKit.requestHealthPermissions(permissionsToRequest, options))
-    ? permissionsToRequest
+    ? permissionsToRequest.filter(
+        (p) => p.accessType === 'read' || HealthKit.hasWriteGrant(p)
+      )
     : [];
 // HealthKit grants unlimited history with the normal read authorization — there is
 // no separate history permission to request (Android Health Connect counterpart).
@@ -116,6 +118,7 @@ export const enrichExerciseSessions = async (
 export const transformHealthRecords =
   HealthKitTransformation.transformHealthRecords;
 
+export { HEALTH_PREFERENCE_PREFIX } from './healthkit/preferences';
 export const saveHealthPreference = HealthKitPreferences.saveHealthPreference;
 export const loadHealthPreference = HealthKitPreferences.loadHealthPreference;
 export const saveStringPreference = HealthKitPreferences.saveStringPreference;
@@ -127,14 +130,14 @@ export const loadSyncDuration = HealthKitPreferences.loadSyncDuration;
 // (e.g. caffeine in Nutrition) is requested without one. Android keeps the version.
 export const refreshEnabledMetricPermissions = async (
   healthMetricStates: HealthMetricStates,
-  writebackStates: Record<string, boolean> = {}
+  writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> => {
   // Read and write in one request; see shared/healthPermissionSets.
   const permissions = [
     ...HEALTH_METRICS.filter(
       (metric) => healthMetricStates[metric.stateKey]
     ).flatMap((metric) => healthMetricPermissions(metric)),
-    ...enabledWritebackPermissions(writebackStates),
+    ...enabledWritebackPermissions(writebackStates ?? {}),
   ];
   if (!(await HealthKit.hasUnrequestedHealthPermissions(permissions))) {
     return true;
@@ -142,9 +145,9 @@ export const refreshEnabledMetricPermissions = async (
   return requestHealthPermissions(permissions);
 };
 
-/** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = (): Promise<PermissionRequest[]> =>
-  loadAllEnabledPermissionsShared(loadHealthPreference);
+export const loadAllEnabledPermissions = (
+  owner: WritebackAccount | null = null
+) => loadAllEnabledPermissionsShared(loadHealthPreference, owner);
 
 // Background delivery (iOS only)
 export {

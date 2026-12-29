@@ -73,7 +73,7 @@ export function draftFromProgram(
  * since a custom plan has no weeks to say where a workout came from.
  */
 export function draftFromBuiltIn(
-  program: RunProgram,
+  program: Omit<RunProgram, 'activity'> & { activity: DraftActivity },
   name: string,
   titleOf: (workout: RunProgram['workouts'][number]) => string
 ): ProgramDraft {

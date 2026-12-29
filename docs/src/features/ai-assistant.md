@@ -34,6 +34,7 @@ If the reply says no AI service is set, check **Settings → Developer & Integra
 - **Chatbot tools** (web): choose which kinds of tools the assistant may use. While Medications is turned off on the website (**Settings → Features**), its chip is left out, with one "Some features are turned off · Manage" line. Only the chip leaves: your selection stays as it was, and turning Medications off does not take the assistant's medication tools away
 
 - **AI Coaches** (web): coaches that check your data at your chosen times and leave a short message in their own thread of this chat (website and app). See [AI Coaches](/features/ai-coaches). While Coaches are on, what you saved in **About me** (diet, foods to avoid, tone) is also shared with normal Sparky chat.
+- **Message timestamps**: shows the date and time on Sparky chat and coach messages (on by default). Turn **Show message timestamps** off per device in **Settings → Developer & Integrations → AI Service** on the web or **Settings → AI** in the mobile app.
 
 ### Choosing and adding AI services
 

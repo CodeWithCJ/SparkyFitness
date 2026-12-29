@@ -228,6 +228,7 @@ export const waterIntakeRangeQueryKey = (startDate: string, endDate: string) =>
 export const sleepRangeQueryKeyRoot = ['sleepRange'] as const;
 /** Tonight's sleep need; it moves with both synced sleep and logged workouts. */
 export const sleepNeedQueryKey = ['sleepNeed'] as const;
+export const bedtimeQueryKey = ['bedtime'] as const;
 export const sleepRangeQueryKey = (startDate: string, endDate: string) =>
   [...sleepRangeQueryKeyRoot, startDate, endDate] as const;
 
@@ -420,6 +421,11 @@ export const workoutSessionQueryKey = (sessionId: string) =>
 
 export const workoutPresetsQueryKey = ['workoutPresets'] as const;
 
+/** Under the preset keys, so changing a preset refreshes it. */
+export const runnerRoutinesQueryKey = [
+  'workoutPresets',
+  'runnerRoutines',
+] as const;
 export const workoutPresetSearchQueryKey = (searchTerm: string) =>
   ['workoutPresetSearch', searchTerm] as const;
 
@@ -513,6 +519,14 @@ export const dailyScoresQueryKey = (date: string) =>
 
 export const dailyScoresRangeQueryKey = (start: string, end: string) =>
   [...dailyScoresRootQueryKey, 'range', start, end] as const;
+
+export const morningRecoveryQueryKey = (end: string, days: 7 | 30) =>
+  [...dailyScoresRootQueryKey, 'morningRecovery', end, days] as const;
+
+export const bodyBatteryStressRootQueryKey = ['bodyBatteryStress'] as const;
+
+export const bodyBatteryStressQueryKey = (date: string) =>
+  [...bodyBatteryStressRootQueryKey, date] as const;
 
 export const trainingLoadQueryKey = (today: string) =>
   [...trainingLoadRootQueryKey, today] as const;
@@ -670,6 +684,8 @@ export const fitnessTestCandidatesQueryKey = (exerciseEntryId: string) =>
 
 /** The person's weekly running distance target and race (server-backed). */
 export const runGoalsQueryKey = ['runGoals'] as const;
+/** The blocks of training that lead up to the person's race. */
+export const seasonPlanQueryKey = ['seasonPlan'] as const;
 /** The person's own saved run programs. */
 export const customRunProgramsQueryKey = ['customRunPrograms'] as const;
 
@@ -686,6 +702,11 @@ export const routeGenerationCapabilitiesQueryKey = [
 
 /** One saved route with its points and cues. */
 export const routeQueryKey = (id: string) => ['routes', id] as const;
+
+/** "What affects me", for the features switched on. */
+export const insightsQueryKeyRoot = ['compare', 'insights'] as const;
+export const insightsQueryKey = (routines: boolean, mindfulness: boolean) =>
+  [...insightsQueryKeyRoot, routines, mindfulness] as const;
 
 /** One Compare answer: the two metrics, how they are paired, and the window. */
 export const compareQueryKey = (p: CompareParams) =>
@@ -736,3 +757,8 @@ export const shoppingListQueryKey = ['shoppingList'] as const;
 
 export const yearInReviewQueryKey = (year: number) =>
   ['yearInReview', year] as const;
+
+/** The dated meal planner, one key per range asked for. */
+export const mealPlannerQueryKeyRoot = ['mealPlanner'] as const;
+export const mealPlannerQueryKey = (start: string, end: string) =>
+  [...mealPlannerQueryKeyRoot, start, end] as const;

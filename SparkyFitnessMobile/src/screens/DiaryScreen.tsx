@@ -1,4 +1,5 @@
 import { useCopyTime } from '../hooks/useCopyTime';
+import ShareRow from '../components/share/ShareRow';
 import DiaryMealSections, {
   YesterdayChoiceModal,
 } from '../components/DiaryMealSections';
@@ -8,6 +9,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   hasSupplementNutrition,
+  normalizeEnergyUnit,
   isCardioModality,
   isRawSeriesCategory,
   resolveExerciseModality,
@@ -496,6 +498,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     return (
       measurements.weight != null ||
       measurements.body_fat_percentage != null ||
+      measurements.muscle_mass_kg != null ||
+      measurements.bone_mass_kg != null ||
+      measurements.body_water_percentage != null ||
+      measurements.bmr != null ||
       measurements.height != null ||
       measurements.neck != null ||
       measurements.waist != null ||
@@ -909,6 +915,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             onPressWorkout={openWorkout}
           />
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };
@@ -1079,6 +1089,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
               measurements={measurements}
               customMeasurements={manualCustomMeasurements}
               weightMode={weightMode}
+              energyUnit={normalizeEnergyUnit(preferences?.energy_unit)}
               bodyUnit={bodyUnit}
               heightMode={heightMode}
               onPress={() =>
@@ -1097,6 +1108,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             />
           </>
         )}
+        <ShareRow
+          request={{ kind: 'day', date: selectedDate }}
+          label={t('share.shareDay', { defaultValue: 'Share this day' })}
+        />
       </ScrollView>
     );
   };

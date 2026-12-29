@@ -1,4 +1,7 @@
-import { CustomCategoriesResponse } from '@workspace/shared';
+import type {
+  CustomCategoriesResponse,
+  RecentCheckInMeasurementsResponse,
+} from '@workspace/shared';
 import { FastingLog } from './fasting';
 
 // Latest recorded value per standard measurement (metric), shown as input
@@ -26,6 +29,7 @@ export interface CombinedMeasurement {
   fasting_type?: string;
   duration_minutes?: number;
   originalId?: string;
+  standardField?: keyof RecentCheckInMeasurementsResponse;
   exercise_name?: string;
   calories_burned?: number;
   originalFast?: FastingLog;

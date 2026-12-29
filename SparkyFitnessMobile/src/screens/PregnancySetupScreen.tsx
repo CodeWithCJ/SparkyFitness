@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { View, Text, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { useTranslation } from 'react-i18next';
 import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePregnancyMutations } from '../hooks/usePregnancy';
+import { useCycleSettings } from '../hooks/useCycleSettings';
+import { serverOnScreen } from '../hooks/serverOnScreen';
+import { accountGeneration } from '../offline/accountGeneration';
 import Button from '../components/ui/Button';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import SettingsRow from '../components/SettingsRow';
@@ -23,7 +27,13 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
   const existing = route.params?.pregnancy;
   const isEdit = !!existing?.id;
 
-  const form = usePregnancyDueDateForm(existing);
+  const form = usePregnancyDueDateForm(existing, route.params?.prefill);
+  const { updateSettingsAsync, isUpdating: isSavingSettings } =
+    useCycleSettings();
+  const queryClient = useQueryClient();
+  // Set once the pregnancy is saved, so a retry updates it instead.
+  // It belongs to the account signed in then, which can change before a retry.
+  const createdRef = useRef<{ id: string; account: number } | null>(null);
   const [fetusCount, setFetusCount] = useState(existing?.fetus_count ?? 1);
 
   const fetusCountProps = useStepperDraft({
@@ -34,7 +44,7 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const { createPregnancyAsync, isCreating, updatePregnancyAsync, isUpdating } =
     usePregnancyMutations();
-  const isSaving = isCreating || isUpdating;
+  const isSaving = isCreating || isUpdating || isSavingSettings;
 
   const handleSave = async () => {
     const error = form.validate();
@@ -63,7 +73,37 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
           }),
         });
       } else {
-        await createPregnancyAsync({ body });
+        // Both writes go to the account on screen now, whatever it is later.
+        const serverConfig = serverOnScreen(queryClient);
+        const target = { serverConfig: serverConfig ?? undefined };
+        // Nothing more is written or reported once another account signs in.
+        const stopForAccountChange = (account: number) => {
+          if (account === accountGeneration()) return false;
+          Toast.show({
+            type: 'error',
+            text1: t('pregnancySetup.accountChanged', {
+              defaultValue: 'The signed-in account changed',
+            }),
+          });
+          navigation.goBack();
+          return true;
+        };
+        const created = createdRef.current;
+        // The account this setup belongs to, checked after every write.
+        const account = created?.account ?? accountGeneration();
+        if (created) {
+          if (stopForAccountChange(account)) return;
+          await updatePregnancyAsync({ id: created.id, body, ...target });
+          if (stopForAccountChange(account)) return;
+        } else {
+          const saved = await createPregnancyAsync({ body, ...target });
+          createdRef.current = saved.id ? { id: saved.id, account } : null;
+          if (stopForAccountChange(account)) return;
+        }
+        if (route.params?.fromPositiveTest) {
+          await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);
+          if (stopForAccountChange(account)) return;
+        }
         Toast.show({
           type: 'success',
           text1: t('pregnancySetup.created', {

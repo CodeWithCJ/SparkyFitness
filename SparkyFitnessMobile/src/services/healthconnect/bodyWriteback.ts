@@ -1,19 +1,29 @@
 import {
-  insertRecords,
+  DEFERRED_BODY_PREFIX,
+  retryStillEnabled,
+} from '../shared/bodyWritebackRecovery';
+import { trackedInsert } from './trackedInsert';
+import { hasLegacyExports } from '../shared/writebackTracking';
+import type { WritebackAccount } from '../shared/writebackAccount';
+import { readForDuplicateCheck } from './duplicateCheck';
+import {
   deleteRecordsByUuids,
   readRecords,
   RecordingMethod,
   type HealthConnectRecord,
 } from 'react-native-health-connect';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
-import { isOwnWrittenBodyRecord } from './dataTransformation';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
+import { bodyReadingTime, isOwnWrittenBodyRecord } from './dataTransformation';
 import {
   BODY_CLIENT_RECORD_PREFIX,
   bodyRecordTime,
   bodyValueForDay,
   bodyWriteSignature,
-  localDayBounds,
   matchesOtherAppValue,
   type BodyWritebackMetricId,
 } from '../shared/bodyWriteback';
@@ -139,25 +149,33 @@ export const bodyValueFromRecord = (
   }
 };
 
+// Include all java.time.ZoneOffset values (±18h), then filter by the
+// recorded day. Visibility must cover the entire padded query.
+const DAY_MS = 86_400_000;
+const OFFSET_MARGIN = 18 * 3_600_000;
+
 /** Values other apps recorded on the day, never this write-back's own. */
 const otherAppValues = async (
   metric: HealthConnectBodyMetricId,
-  date: string
+  date: string,
+  start: number
 ): Promise<number[]> => {
-  const { start, end } = localDayBounds(date);
+  const startTime = new Date(start).toISOString();
+  const endTime = new Date(start + DAY_MS + 2 * OFFSET_MARGIN).toISOString();
   const values: number[] = [];
   let pageToken: string | undefined;
   do {
     const page = await readRecords(RECORD_TYPE[metric], {
       timeRangeFilter: {
         operator: 'between',
-        startTime: start.toISOString(),
-        endTime: end.toISOString(),
+        startTime,
+        endTime,
       },
       pageToken,
     });
     for (const rec of page.records as unknown as Record<string, unknown>[]) {
-      if (isOwnWrittenBodyRecord(rec)) continue;
+      if (isOwnWrittenBodyRecord(rec) || bodyReadingTime(rec)?.date !== date)
+        continue;
       const value = bodyValueFromRecord(metric, rec);
       if (value !== null) values.push(value);
     }
@@ -194,13 +212,17 @@ export const bodyIdsKeyPrefixFor = (recordType: string): string | null => {
  * on a quota error.
  */
 export const writeBodyMetricForDate = async (
+  account: WritebackAccount,
   metric: HealthConnectBodyMetricId,
   date: string,
   row: CheckInMeasurementRange | undefined,
   version: number,
   canReadOthers: boolean,
-  now: Date = new Date()
+  now: Date = new Date(),
+  retryPreferenceKey?: string
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(metric, date)))
+    return;
   const label = `[Writeback] Body ${metric} ${date}`;
   const value = bodyValueForDay(metric, row);
   const time = value === null ? null : bodyRecordTime(date, now);
@@ -210,22 +232,40 @@ export const writeBodyMetricForDate = async (
   }
 
   const signature = bodyWriteSignature(value, time);
-  if (
-    signature === (await loadHealthPreference<string>(sigKey(metric, date)))
-  ) {
+  const key = account.key(sigKey(metric, date));
+  const stored = await loadHealthPreference<string>(key);
+  const completed = stored?.startsWith(DEFERRED_BODY_PREFIX)
+    ? stored.slice(DEFERRED_BODY_PREFIX.length)
+    : stored;
+  const deferred = completed !== stored;
+  if (signature === completed) {
+    if (deferred) await saveHealthPreference(key, signature);
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
-  // The stored signature describes the last complete write. Drop it before the
-  // old record is touched, so a failure part way never leaves it matching a
-  // record that is gone: a later restore of that value must write again.
-  await saveHealthPreference(sigKey(metric, date), '');
-
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
+    // Only an edit to a completed export needs a deferred marker. A first
+    // attempt has no previous export, and an interrupted write must stay
+    // interrupted even if its duplicate check fails again.
+    if (canReadOthers && stored && !deferred)
+      await saveHealthPreference(key, DEFERRED_BODY_PREFIX + stored);
+    // The bridge exposes no first-grant timestamp. Only the last 30 days
+    // are guaranteed readable without history access after a re-grant.
+    const start = Date.parse(`${date}T00:00:00Z`) - OFFSET_MARGIN;
+    const requiresHistory =
+      !!retryPreferenceKey && start < now.getTime() - 30 * DAY_MS;
     const duplicate =
       canReadOthers &&
-      matchesOtherAppValue(metric, value, await otherAppValues(metric, date));
+      matchesOtherAppValue(
+        metric,
+        value,
+        await readForDuplicateCheck(
+          RECORD_TYPE[metric],
+          () => otherAppValues(metric, date, start),
+          requiresHistory
+        )
+      );
     if (duplicate) {
       addLog(`${label}: another app has the same value — skipped`, 'INFO');
     } else {
@@ -233,21 +273,30 @@ export const writeBodyMetricForDate = async (
     }
   }
 
+  if (
+    retryPreferenceKey &&
+    !(await retryStillEnabled(
+      account,
+      loadHealthPreference,
+      retryPreferenceKey
+    ))
+  )
+    return;
+
+  // The stored signature describes the last complete write. Drop it before the
+  // old record is touched, so a failure part way never leaves it matching a
+  // record that is gone: a later restore of that value must write again.
+  await saveHealthPreference(key, '');
+
   const previous =
-    (await loadHealthPreference<string[]>(idsKey(metric, date))) ?? [];
+    (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
+    [];
   if (previous.length > 0) {
+    account.check();
     await deleteRecordsByUuids(RECORD_TYPE[metric], [], previous);
-    await saveHealthPreference(idsKey(metric, date), []);
+    await saveHealthPreference(account.key(idsKey(metric, date)), []);
   }
-  if (records.length > 0) {
-    await insertRecords(records);
-  }
-  await saveHealthPreference(
-    idsKey(metric, date),
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => id != null)
-  );
-  await saveHealthPreference(sigKey(metric, date), signature);
+  await trackedInsert(account, idsKey(metric, date), records);
+  await saveHealthPreference(key, signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

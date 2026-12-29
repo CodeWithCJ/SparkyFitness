@@ -45,7 +45,7 @@ function assertSessionNames(
   }
 }
 
-function presetExercise(
+export function presetExercise(
   exercise: WorkoutSplitExercise
 ): WorkoutProgramPreset['exercises'][number] {
   const timed = exercise.durationSeconds !== undefined;
@@ -148,7 +148,11 @@ export async function importWorkoutSplit(
   const result = await importWorkoutProgram(
     userId,
     splitAsProgram(split, request),
-    { activate: request.activate, allowCustomExercises: false }
+    {
+      activate: request.activate,
+      allowCustomExercises: false,
+      ...(request.trainingDays ? { trainingDays: request.trainingDays } : {}),
+    }
   );
   return {
     planId: result.planId as number,
