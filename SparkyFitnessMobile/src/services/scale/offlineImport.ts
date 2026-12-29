@@ -2,7 +2,7 @@ import type { FoodItem } from '../../types/foods';
 import type { MealType } from '../../types/mealTypes';
 import { newUuid } from '../../utils/ids';
 import type { CreateFoodEntryPayload } from '../api/foodEntriesApi';
-import { gramsToQuantity } from './massUnits';
+import { gramsToExactQuantity, gramsToQuantity } from './massUnits';
 import type {
   ScaleNutritionProfile,
   ScaleOfflineRecord,
@@ -13,10 +13,6 @@ const OFFLINE_ENTRY_NOTE = 'Logged offline via Cosori Smart Scale';
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
-}
-
-function round2(value: number): number {
-  return Math.round(value * 100) / 100;
 }
 
 function pad2(n: number): string {
@@ -152,14 +148,16 @@ export function buildOfflineFoodEntryPayload(
   const resolvedClientId = clientId ?? newUuid();
 
   if (matchedFood && matchedFood.default_variant?.id) {
-    const converted = gramsToQuantity(
+    const converted = gramsToExactQuantity(
       record.grams,
       matchedFood.default_variant.serving_unit
     );
-    if (converted !== null) {
+    if (converted !== null && converted > 0) {
+      const rounded = Math.round(converted * 10000) / 10000;
+      const linkedQty = rounded > 0 ? rounded : converted;
       return {
         meal_type_id: mealTypeId,
-        quantity: Math.max(0.01, round2(converted)),
+        quantity: linkedQty,
         unit: matchedFood.default_variant.serving_unit,
         entry_date: formatLocalDate(date),
         entry_time: formatLocalTime(date),

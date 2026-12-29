@@ -136,8 +136,49 @@ describe('connectPairedScale', () => {
       expect(secondOutcome).toEqual({ kind: 'failed', reason: 'not-found' });
       expect(mockConnect).toHaveBeenCalledTimes(1);
 
-      // Release the module-level chain so later tests are not delayed.
+      // A third attempt started while the first is still open must also wait
+      // rather than slipping past the timed-out waiter.
+      const third = connectPairedScale(paired, jest.fn());
+      await flushPromises();
+      expect(mockConnect).toHaveBeenCalledTimes(1);
+
       if (first.kind === 'connected') await first.close();
+      const thirdOutcome = await third;
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+      expect(thirdOutcome.kind).toBe('connected');
+      if (thirdOutcome.kind === 'connected') await thirdOutcome.close();
+    });
+
+    it('releases ownership on passive disconnect without affecting a newer attempt', async () => {
+      jest.useFakeTimers();
+      let emitFirst: (event: { kind: 'disconnected' }) => void = () =>
+        undefined;
+      start.mockImplementationOnce(async (cb) => {
+        emitFirst = cb as typeof emitFirst;
+      });
+      await connectPairedScale(paired, jest.fn());
+      emitFirst({ kind: 'disconnected' });
+
+      let emitSecond: (event: { kind: 'disconnected' }) => void = () =>
+        undefined;
+      start.mockImplementationOnce(async (cb) => {
+        emitSecond = cb as typeof emitSecond;
+      });
+      const secondOutcome = await connectPairedScale(paired, jest.fn());
+      expect(secondOutcome.kind).toBe('connected');
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+
+      // A stale disconnect from attempt 1 must not release attempt 2.
+      emitFirst({ kind: 'disconnected' });
+      const third = connectPairedScale(paired, jest.fn());
+      await flushPromises();
+      expect(mockConnect).toHaveBeenCalledTimes(2);
+
+      emitSecond({ kind: 'disconnected' });
+      const thirdOutcome = await third;
+      expect(mockConnect).toHaveBeenCalledTimes(3);
+      expect(thirdOutcome.kind).toBe('connected');
+      if (thirdOutcome.kind === 'connected') await thirdOutcome.close();
     });
   });
 
@@ -153,8 +194,14 @@ describe('connectPairedScale', () => {
 
   it('starts the session with the event callback and closes session then link', async () => {
     const onEvent = jest.fn();
+    let forwarded: Parameters<typeof connectPairedScale>[1] = () => undefined;
+    start.mockImplementationOnce(async (cb) => {
+      forwarded = cb;
+    });
     const outcome = await connectPairedScale(paired, onEvent);
-    expect(start).toHaveBeenCalledWith(onEvent);
+    expect(start).toHaveBeenCalledTimes(1);
+    forwarded({ kind: 'live', grams: 42 });
+    expect(onEvent).toHaveBeenCalledWith({ kind: 'live', grams: 42 });
     if (outcome.kind !== 'connected') throw new Error('expected a connection');
     await outcome.close();
     expect(stop).toHaveBeenCalledTimes(1);

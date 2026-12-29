@@ -78,6 +78,7 @@ export function useKitchenScale({
   );
   const [follow, dispatch] = useReducer(followReducer, INITIAL_FOLLOW_STATE);
   const [attempt, setAttempt] = useState(0);
+  const [sessionSeq, setSessionSeq] = useState(0);
   // A new attempt (new scale, toggled, retried, refocused) has no result yet: "connecting".
   const attemptKey = `${paired?.deviceId ?? ''}|${enabled}|${active}|${attempt}`;
   const connectionStatus: ConnectionStatus =
@@ -167,6 +168,7 @@ export function useKitchenScale({
         }
         close = outcome.close;
         setNutritionProfileRef.current = outcome.setNutritionProfile;
+        setSessionSeq((seq) => seq + 1);
         setAttemptResult({ key: attemptKey, status: 'ready' });
       })
       .catch(() => {
@@ -188,7 +190,7 @@ export function useKitchenScale({
     void setNutritionProfileRef
       .current(nutritionProfileRef.current)
       .catch(() => undefined);
-  }, [connectionStatus, nutritionKey]);
+  }, [connectionStatus, nutritionKey, sessionSeq]);
 
   const unitSupported = gramsToQuantity(0, servingUnit) !== null;
 

@@ -25,6 +25,19 @@ const MASS_UNITS: ReadonlyMap<string, MassUnit> = new Map([
 ]);
 
 /**
+ * Exact (unrounded) quantity for `grams` in `unit`, for persisted entries,
+ * or null when the unit is not a mass (cup, slice, serving, ml...).
+ */
+export function gramsToExactQuantity(
+  grams: number,
+  unit: string
+): number | null {
+  const mass = MASS_UNITS.get(unit.trim().toLowerCase());
+  if (mass === undefined) return null;
+  return grams / mass.gramsPerUnit;
+}
+
+/**
  * The quantity to show for `grams` when the food's serving unit is `unit`,
  * or null when the unit is not a mass (cup, slice, serving, ml...).
  */

@@ -1481,6 +1481,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
     isFocusedRef.current = isFocused;
   }, [isFocused]);
   const scaleSubmitRef = useRef<(() => void) | null>(null);
+  const [scaleConfirmNonce, setScaleConfirmNonce] = useState(0);
   const scaleNutritionProfile = useMemo(
     () =>
       quantityLocked
@@ -1506,10 +1507,7 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       if (converted === null) return;
       setQuantityEdited(true);
       setQuantityText(formatServingSizeDisplay(converted));
-      setTimeout(() => {
-        if (!isFocusedRef.current) return;
-        scaleSubmitRef.current?.();
-      }, 0);
+      setScaleConfirmNonce((n) => n + 1);
     },
   });
 
@@ -3378,6 +3376,10 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
   useEffect(() => {
     scaleSubmitRef.current = handleSubmitEntry;
   });
+  useEffect(() => {
+    if (scaleConfirmNonce === 0 || !isFocusedRef.current) return;
+    scaleSubmitRef.current?.();
+  }, [scaleConfirmNonce]);
 
   return (
     <View className="flex-1 bg-background">

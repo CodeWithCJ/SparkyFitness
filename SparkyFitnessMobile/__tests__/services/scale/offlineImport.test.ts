@@ -190,5 +190,30 @@ describe('offlineImport helpers', () => {
     expect(ozLinked.unit).toBe('oz');
     expect(ozLinked.quantity).toBeCloseTo(1, 2);
     expect(ozLinked.client_id).toBe('replay-id-123');
+
+    const kgFood: FoodItem = {
+      ...SAMPLE_FOOD,
+      default_variant: {
+        ...SAMPLE_FOOD.default_variant,
+        id: 'var-kg',
+        serving_size: 1,
+        serving_unit: 'kg',
+      },
+    };
+    const kgLinked = buildOfflineFoodEntryPayload(
+      { ...SAMPLE_RECORD, grams: 1 },
+      'mt-breakfast',
+      kgFood
+    );
+    expect(kgLinked.unit).toBe('kg');
+    expect(kgLinked.quantity).toBeCloseTo(0.001, 4);
+
+    const halfGramLinked = buildOfflineFoodEntryPayload(
+      { ...SAMPLE_RECORD, grams: 0.5 },
+      'mt-breakfast',
+      SAMPLE_FOOD
+    );
+    expect(halfGramLinked.unit).toBe('g');
+    expect(halfGramLinked.quantity).toBeCloseTo(0.5, 4);
   });
 });

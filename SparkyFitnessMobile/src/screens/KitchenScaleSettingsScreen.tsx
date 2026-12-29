@@ -135,7 +135,10 @@ const KitchenScaleSettingsScreen: React.FC<KitchenScaleSettingsScreenProps> = ({
         )}
 
         <SettingsRowGroup>
-          <SettingsTarget id="kitchenScaleScan">
+          <SettingsTarget
+            id="kitchenScaleScan"
+            standsInFor={[!paired && 'kitchenScaleUse']}
+          >
             <SettingsRow
               icon="scale"
               title={t('kitchenScale.scan', {

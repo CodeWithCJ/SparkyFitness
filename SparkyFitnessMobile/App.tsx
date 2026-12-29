@@ -623,6 +623,8 @@ function AppContent() {
         ChatSettings: 'settings/voice',
         HeartRateZonesSettings: 'settings/heart-rate-zones',
         AppIconShortcutsSettings: 'settings/app-icon-shortcuts',
+        KitchenScaleSettings: 'settings/kitchen-scale',
+        CosoriScaleManage: 'settings/kitchen-scale/cosori',
         // Tapping the workout Live Activity opens its associated URL.
         ActiveWorkout: 'active-workout',
         // The run Live Activity opens the recording screen.

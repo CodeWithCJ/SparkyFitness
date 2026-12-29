@@ -480,7 +480,11 @@ const CosoriScaleManageScreen: React.FC<CosoriScaleManageScreenProps> = ({
     try {
       const outcome = await connectPairedScale(paired, (event) => {
         if (event.kind === 'disconnected' && mountedRef.current) {
+          const active = connectionRef.current;
           connectionRef.current = null;
+          if (active) {
+            void active.close().catch(() => undefined);
+          }
           setConnState('idle');
           setPresetsState('idle');
           setHistoryState('idle');

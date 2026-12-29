@@ -122,10 +122,16 @@ export async function connectPairedScale(
   onEvent: (event: ScaleEvent) => void
 ): Promise<ConnectOutcome> {
   const previous = attempts.get(paired.deviceId);
+  let settled = false;
   let release: () => void = () => undefined;
   const mine = new Promise<void>((resolve) => {
     release = resolve;
   });
+  const releaseMine = (): void => {
+    if (settled) return;
+    settled = true;
+    release();
+  };
   attempts.set(paired.deviceId, mine);
   void mine.then(() => {
     if (attempts.get(paired.deviceId) === mine)
@@ -138,18 +144,26 @@ export async function connectPairedScale(
       `[scale] previous connection attempt for ${paired.deviceId} did not finish in time`,
       'WARNING'
     );
-    release();
+    if (previous) {
+      void previous.finally(releaseMine);
+    } else {
+      releaseMine();
+    }
     return { kind: 'failed', reason: 'not-found' };
   }
+  const wrappedOnEvent = (event: ScaleEvent): void => {
+    if (event.kind === 'disconnected') releaseMine();
+    onEvent(event);
+  };
   let outcome: ConnectOutcome;
   try {
-    outcome = await openConnection(paired, onEvent);
+    outcome = await openConnection(paired, wrappedOnEvent);
   } catch (error) {
-    release();
+    releaseMine();
     throw error;
   }
   if (outcome.kind === 'failed') {
-    release();
+    releaseMine();
     return outcome;
   }
   return {
@@ -162,7 +176,7 @@ export async function connectPairedScale(
       try {
         await outcome.close();
       } finally {
-        release();
+        releaseMine();
       }
     },
   };
