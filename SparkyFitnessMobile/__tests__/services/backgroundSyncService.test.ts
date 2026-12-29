@@ -1428,6 +1428,21 @@ describe('performBackgroundSync (via triggerManualSync)', () => {
       expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
     });
 
+    test('an observer wake-up still requires a live account before reading or uploading', async () => {
+      const { healthImportAccount } = jest.requireMock(
+        '../../src/services/shared/writebackAccount'
+      );
+      healthImportAccount.mockResolvedValueOnce(null);
+      healthService.loadHealthPreference.mockResolvedValue(true);
+      await performBackgroundSync('healthkit-observer');
+      expect(healthImportAccount).toHaveBeenCalled();
+      expect(healthService.initHealthConnect).not.toHaveBeenCalled();
+      expect(healthService.readHealthRecords).not.toHaveBeenCalled();
+      expect(healthService.readCumulativeByDay).not.toHaveBeenCalled();
+      expect(api.syncHealthData).not.toHaveBeenCalled();
+      expect(storage.saveLastSyncedTime).not.toHaveBeenCalled();
+    });
+
     test('does not replace an unreadable cursor with a first sync window', async () => {
       storage.loadLastSyncedTime.mockResolvedValueOnce(undefined);
       healthService.loadHealthPreference.mockResolvedValue(true);
