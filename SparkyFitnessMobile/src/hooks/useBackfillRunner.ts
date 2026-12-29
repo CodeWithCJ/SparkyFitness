@@ -146,6 +146,17 @@ export const useBackfillRunner = (): BackfillRunner => {
     };
   }, [refreshFromCheckpoint, reload]);
 
+  const finishAction = useCallback(
+    (token: number, account: WritebackAccount) => {
+      // An account change already triggered a reload. A failed credential
+      // save can invalidate the account without that event, so reload here.
+      if (generation.current !== token) return;
+      if (account.current()) runningRef.current = false;
+      else reload();
+    },
+    [reload]
+  );
+
   const start = useCallback(() => {
     if (runningRef.current) return;
     if (!owner?.current() || !enabled) {
@@ -195,22 +206,23 @@ export const useBackfillRunner = (): BackfillRunner => {
       if (generation.current !== token) return;
       setLastOutcome(result.outcome);
       setLastError(result.error);
-      // A failed credential save invalidates the owner without emitting an
-      // account change. Reverify in that case, even if it happened during
-      // the checkpoint read. A current owner can still resume offline.
+      // A current owner can still resume from the local checkpoint offline.
       if (owner.current()) await refreshFromCheckpoint(token, owner);
-      if (generation.current !== token) return;
-      if (!owner.current()) reload();
-      else runningRef.current = false;
+      finishAction(token, owner);
     })();
-  }, [refreshFromCheckpoint, owner, enabled, reload]);
+  }, [refreshFromCheckpoint, owner, enabled, reload, finishAction]);
 
   const cancel = useCallback(() => {
     cancelRef.current = true;
   }, []);
 
   const startOver = useCallback(() => {
-    if (runningRef.current || !owner?.current()) return;
+    if (runningRef.current) return;
+    if (!owner?.current()) {
+      // Never carry a request to clear progress over to a refreshed profile.
+      reload();
+      return;
+    }
     const token = generation.current;
     runningRef.current = true;
     void (async () => {
@@ -231,10 +243,10 @@ export const useBackfillRunner = (): BackfillRunner => {
         setEstimatedMsRemaining(null);
         setStatus('idle');
       } finally {
-        if (generation.current === token) runningRef.current = false;
+        finishAction(token, owner);
       }
     })();
-  }, [owner]);
+  }, [owner, reload, finishAction]);
 
   const frozen =
     checkpoint?.status === 'in-progress' ? checkpoint.enabledRecordTypes : null;
