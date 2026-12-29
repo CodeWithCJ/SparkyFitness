@@ -8,6 +8,7 @@ import { useScreenHeader } from '../hooks/useScreenHeader';
 import { usePregnancyMutations } from '../hooks/usePregnancy';
 import { useCycleSettings } from '../hooks/useCycleSettings';
 import { serverOnScreen } from '../hooks/serverOnScreen';
+import { accountGeneration } from '../offline/accountGeneration';
 import Button from '../components/ui/Button';
 import StepperInput, { useStepperDraft } from '../components/StepperInput';
 import SettingsRow from '../components/SettingsRow';
@@ -31,7 +32,8 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
     useCycleSettings();
   const queryClient = useQueryClient();
   // Set once the pregnancy is saved, so a retry updates it instead.
-  const createdIdRef = useRef<string | null>(null);
+  // It belongs to the account signed in then, which can change before a retry.
+  const createdRef = useRef<{ id: string; account: number } | null>(null);
   const [fetusCount, setFetusCount] = useState(existing?.fetus_count ?? 1);
 
   const fetusCountProps = useStepperDraft({
@@ -74,15 +76,23 @@ const PregnancySetupScreen: React.FC<Props> = ({ navigation, route }) => {
         // Both writes go to the account on screen now, whatever it is later.
         const serverConfig = serverOnScreen(queryClient);
         const target = { serverConfig: serverConfig ?? undefined };
-        if (createdIdRef.current) {
-          await updatePregnancyAsync({
-            id: createdIdRef.current,
-            body,
-            ...target,
+        const created = createdRef.current;
+        if (created && created.account !== accountGeneration()) {
+          Toast.show({
+            type: 'error',
+            text1: t('pregnancySetup.accountChanged', {
+              defaultValue: 'The signed-in account changed',
+            }),
           });
+          navigation.goBack();
+          return;
+        }
+        if (created) {
+          await updatePregnancyAsync({ id: created.id, body, ...target });
         } else {
-          const created = await createPregnancyAsync({ body, ...target });
-          createdIdRef.current = created.id ?? null;
+          const account = accountGeneration();
+          const saved = await createPregnancyAsync({ body, ...target });
+          createdRef.current = saved.id ? { id: saved.id, account } : null;
         }
         if (route.params?.fromPositiveTest) {
           await updateSettingsAsync({ mode: 'pregnant' }, serverConfig);

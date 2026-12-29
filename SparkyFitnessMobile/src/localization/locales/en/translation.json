@@ -7327,7 +7327,8 @@
     "editTitle": "Edit Pregnancy",
     "title": "Pregnancy Setup",
     "description": "Tell us how to estimate your due date. You can change this later.",
-    "numberOfBabies": "Number of babies"
+    "numberOfBabies": "Number of babies",
+    "accountChanged": "The signed-in account changed"
   },
   "foodEntryCopy": {
     "failed": "Failed to copy meal",

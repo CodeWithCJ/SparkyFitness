@@ -30,6 +30,19 @@ jest.mock('../../src/hooks/usePregnancy', () => ({
   }),
 }));
 
+const mockUpdateSettings = jest.fn();
+jest.mock('../../src/hooks/useCycleSettings', () => ({
+  useCycleSettings: () => ({
+    updateSettingsAsync: mockUpdateSettings,
+    isUpdating: false,
+  }),
+}));
+
+let mockAccount = 0;
+jest.mock('../../src/offline/accountGeneration', () => ({
+  accountGeneration: () => mockAccount,
+}));
+
 // useScreenHeader returns a React node; stub to null so the screen renders headless.
 jest.mock('../../src/hooks/useScreenHeader', () => ({
   useScreenHeader: () => null,
@@ -113,5 +126,29 @@ describe('PregnancySetupScreen', () => {
       );
     });
     expect(mockCreateAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not retry under another account after a failed mode switch', async () => {
+    mockUpdateSettings.mockRejectedValueOnce(new Error('offline'));
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+    mockAccount += 1;
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(mockCreateAsync).toHaveBeenCalledTimes(1);
+    expect(mockUpdateAsync).not.toHaveBeenCalled();
+    expect(mockUpdateSettings).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack).toHaveBeenCalled();
   });
 });
