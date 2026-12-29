@@ -5,6 +5,7 @@ import {
   exportExerciseEntries,
   exportFoodDiary,
   formatCustomChartData,
+  resolveCustomCategoryDisplayUnit,
 } from '@/utils/reportUtil';
 import { toCsvLine } from '@/utils/csvLine';
 import { DailyExerciseEntry, DailyFoodEntry } from '@/types/reports';
@@ -555,16 +556,16 @@ describe('formatCustomChartData', () => {
     );
     expect(convertMeasurement).not.toHaveBeenCalled();
     expect(convertWeight).toHaveBeenCalledWith(60, 'kg', 'lbs');
-    expect(points[0].value).toBeCloseTo(132.277, 2);
+    expect(points[0]?.value).toBeCloseTo(132.277, 2);
   });
 
-  it('converts length categories to inches when preference is ft_in', () => {
+  it('converts cm categories to inches when preference is ft_in', () => {
     const convertMeasurement = jest.fn((v: number) => v / 2.54);
     const points = formatCustomChartData(
       {
         id: 'cat-len',
         name: 'Stride',
-        measurement_type: 'length',
+        measurement_type: 'cm',
         frequency: 'Daily',
       } as unknown as CustomCategoriesResponse,
       [reading('2026-03-01', '2026-03-01T08:00:00Z', 100, 'manual')],
@@ -573,6 +574,42 @@ describe('formatCustomChartData', () => {
       'ft_in'
     );
     expect(convertMeasurement).toHaveBeenCalledWith(100, 'cm', 'inches');
-    expect(points[0].value).toBeCloseTo(39.37, 2);
+    expect(points[0]?.value).toBeCloseTo(39.37, 2);
+  });
+
+  it('does not assume length, distance, or legacy lbs categories are stored in metric', () => {
+    const convertMeasurement = jest.fn((v: number) => v / 2.54);
+    const convertWeight = jest.fn((v: number) => v * 2.20462);
+    for (const measurementType of ['length', 'distance', 'lbs']) {
+      const points = formatCustomChartData(
+        {
+          id: `cat-${measurementType}`,
+          name: `Test ${measurementType}`,
+          measurement_type: measurementType,
+          frequency: 'Daily',
+        } as unknown as CustomCategoriesResponse,
+        [reading('2026-03-01', '2026-03-01T08:00:00Z', 132.28, 'manual')],
+        'ERROR',
+        convertMeasurement,
+        'inches',
+        convertWeight,
+        'lbs'
+      );
+      expect(points[0]?.value).toBeCloseTo(132.28, 2);
+    }
+    expect(convertMeasurement).not.toHaveBeenCalled();
+    expect(convertWeight).not.toHaveBeenCalled();
+  });
+
+  it('resolves display units consistently for charts and parent widget titles', () => {
+    expect(resolveCustomCategoryDisplayUnit('kg', 'cm', 'lbs')).toBe('lbs');
+    expect(resolveCustomCategoryDisplayUnit('kg', 'cm', 'st_lbs')).toBe('lbs');
+    expect(resolveCustomCategoryDisplayUnit('cm', 'ft_in', 'kg')).toBe(
+      'inches'
+    );
+    expect(resolveCustomCategoryDisplayUnit('length', 'inches', 'lbs')).toBe(
+      'length'
+    );
+    expect(resolveCustomCategoryDisplayUnit('lbs', 'cm', 'lbs')).toBe('lbs');
   });
 });

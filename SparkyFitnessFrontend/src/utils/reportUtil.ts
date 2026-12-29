@@ -1017,6 +1017,23 @@ export const exportCustomMeasurement = async ({
   }
 };
 
+export const resolveCustomCategoryDisplayUnit = (
+  measurementType: string,
+  defaultMeasurementUnit: MeasurementUnit,
+  defaultWeightUnit?: WeightUnit
+): string => {
+  const unitLower = measurementType.trim().toLowerCase();
+  if (unitLower === 'kg' && defaultWeightUnit) {
+    return defaultWeightUnit === 'st_lbs' ? 'lbs' : defaultWeightUnit;
+  }
+  if (unitLower === 'cm') {
+    return defaultMeasurementUnit === 'ft_in'
+      ? 'inches'
+      : defaultMeasurementUnit;
+  }
+  return measurementType;
+};
+
 export const formatCustomChartData = (
   category: CustomCategoriesResponse,
   data: CustomMeasurementsResponse[],
@@ -1034,15 +1051,9 @@ export const formatCustomChartData = (
     loggingLevel,
     `Reports: Formatting custom chart data for category: ${category.name} (${category.frequency})`
   );
-  const unitLower = category.measurement_type.toLowerCase();
-  const isConvertibleWeight = ['kg', 'lbs', 'st_lbs'].includes(unitLower);
-  const isConvertibleLength = [
-    'cm',
-    'inches',
-    'ft_in',
-    'length',
-    'distance',
-  ].includes(unitLower);
+  const unitLower = category.measurement_type.trim().toLowerCase();
+  const isConvertibleWeight = unitLower === 'kg';
+  const isConvertibleLength = unitLower === 'cm';
   const targetWeightUnit: WeightUnit =
     defaultWeightUnit === 'st_lbs' ? 'lbs' : (defaultWeightUnit ?? 'kg');
   const targetLengthUnit: MeasurementUnit =

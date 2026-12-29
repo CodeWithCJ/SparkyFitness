@@ -15,7 +15,10 @@ import { MedicationMarkLines } from '@/components/MedicationMarkLines';
 import type { MedicationMark } from '@/utils/medicationMarks';
 import { useTranslation } from 'react-i18next';
 import { usePreferences } from '@/contexts/PreferencesContext';
-import { formatCustomChartData } from '@/utils/reportUtil';
+import {
+  formatCustomChartData,
+  resolveCustomCategoryDisplayUnit,
+} from '@/utils/reportUtil';
 import {
   ReadingSourceDot,
   ReadingSourceLegend,
@@ -91,24 +94,11 @@ export default function CustomMeasurementChart({
     category.display_name,
     t
   );
-  const unitLower = category.measurement_type.toLowerCase();
-  const isConvertibleWeight = ['kg', 'lbs', 'st_lbs'].includes(unitLower);
-  const isConvertibleLength = [
-    'cm',
-    'inches',
-    'ft_in',
-    'length',
-    'distance',
-  ].includes(unitLower);
-  const resolvedDisplayUnit = isConvertibleWeight
-    ? defaultWeightUnit === 'st_lbs'
-      ? 'lbs'
-      : defaultWeightUnit
-    : isConvertibleLength
-      ? defaultMeasurementUnit === 'ft_in'
-        ? 'inches'
-        : defaultMeasurementUnit
-      : category.measurement_type;
+  const resolvedDisplayUnit = resolveCustomCategoryDisplayUnit(
+    category.measurement_type,
+    defaultMeasurementUnit,
+    defaultWeightUnit
+  );
   const categoryUnit = healthMetricUnitLabel(resolvedDisplayUnit, t);
 
   const chartData = useMemo(
@@ -214,7 +204,7 @@ export default function CustomMeasurementChart({
                     domain={getCustomYAxisDomain(chartData) || undefined}
                     tickFormatter={(value) =>
                       value.toFixed(
-                        getPrecision('measurement', category.measurement_type)
+                        getPrecision('measurement', resolvedDisplayUnit)
                       )
                     }
                   />
@@ -231,14 +221,14 @@ export default function CustomMeasurementChart({
                           <div className="p-2 bg-background border rounded-md shadow-md">
                             <p className="label">{`${formatChartDate(label)} `}</p>
                             {!isNaN(numericValue) ? (
-                              <p className="intro">{`${numericValue.toFixed(getPrecision('measurement', unit))} ${unit} `}</p>
+                              <p className="intro">{`${numericValue.toFixed(getPrecision('measurement', unit))} ${categoryUnit} `}</p>
                             ) : (
                               <p className="intro">
                                 {t('reports.notApplicable', 'N/A')}
                               </p>
                             )}
                             {typeof trendValue === 'number' && (
-                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${unit}`}</p>
+                              <p className="desc">{`${t('reports.weightTrend', 'Trend')}: ${trendValue.toFixed(getPrecision('measurement', unit))} ${categoryUnit}`}</p>
                             )}
                             {sourceName && (
                               <p className="desc">

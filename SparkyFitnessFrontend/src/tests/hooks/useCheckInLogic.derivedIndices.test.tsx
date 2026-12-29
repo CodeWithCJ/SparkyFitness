@@ -71,7 +71,13 @@ const mockLatestBase = { weight: 90, height: 175 };
 let mockLatest: Record<string, number>;
 const mockSaveDay = jest.fn();
 const mockSaveCustom = jest.fn();
-const mockCategories = [
+let mockCategories: Array<{
+  id: string;
+  name: string;
+  data_type: string;
+  frequency: string;
+  measurement_type?: string;
+}> = [
   {
     id: 'grip',
     name: 'Grip strength',
@@ -79,6 +85,14 @@ const mockCategories = [
     frequency: 'Daily',
   },
 ];
+let mockExistingCustom:
+  | Array<{
+      category_id: string;
+      value: string | number;
+      notes?: string;
+      custom_categories?: { measurement_type?: string };
+    }>
+  | undefined;
 let mockDay: Record<string, number> | undefined;
 jest.mock('@/hooks/CheckIn/useCheckIn', () => {
   const query = () => ({ data: undefined });
@@ -89,7 +103,7 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => {
     useRecentStandardMeasurements: query,
     useLatestCheckInMeasurements: () => ({ data: mockLatest }),
     useCheckInMeasurementsForDate: () => ({ data: mockDay }),
-    useExistingCustomMeasurements: query,
+    useExistingCustomMeasurements: () => ({ data: mockExistingCustom }),
     useLatestManualCustomEntriesOnOrBefore: query,
     useDeleteCustomMeasurementMutation: mutation,
     useUpdateCheckInMeasurementFieldMutation: mutation,
@@ -131,7 +145,16 @@ describe('useCheckInLogic derived indices', () => {
     mockAlgorithm = 'U.S. Navy';
     mockLatest = mockLatestBase;
     mockDay = undefined;
+    mockExistingCustom = undefined;
     mockPregnancyOverview = undefined;
+    mockCategories = [
+      {
+        id: 'grip',
+        name: 'Grip strength',
+        data_type: 'numeric',
+        frequency: 'Daily',
+      },
+    ];
   });
 
   it.each([
@@ -154,6 +177,97 @@ describe('useCheckInLogic derived indices', () => {
         category_id: 'grip',
         entry_date: '2026-05-15',
         value: '42',
+      })
+    );
+  });
+
+  it('keeps the original source unit on a custom draft across category refreshes', async () => {
+    mockCategories = [
+      {
+        id: 'mass',
+        name: 'Fat Free Mass',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        measurement_type: 'kg',
+      },
+    ];
+    const { result, rerender } = renderHook(() => useCheckInLogic('u1'));
+    act(() => result.current.setCustomValues({ mass: '60' }));
+
+    // Category refreshes to lb while the user's draft in kg is still unsaved.
+    mockCategories = [
+      {
+        id: 'mass',
+        name: 'Fat Free Mass',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        measurement_type: 'lb',
+      },
+    ];
+    rerender();
+
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      mockSaveCustom.mockRejectedValueOnce(new Error('Unit changed'));
+      await act(async () => {
+        await result.current.handleSubmit({ preventDefault: jest.fn() });
+      });
+    } finally {
+      errorSpy.mockRestore();
+    }
+
+    expect(mockSaveCustom).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category_id: 'mass',
+        value: '60',
+        expected_unit: 'kg',
+      })
+    );
+    // Draft is preserved on failed save; explicitly re-entering under lb captures lb.
+    expect(result.current.customValues['mass']).toBe('60');
+
+    act(() => result.current.setCustomValues({ mass: '132' }));
+    await act(async () => {
+      await result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    expect(mockSaveCustom).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        category_id: 'mass',
+        value: '132',
+        expected_unit: 'lb',
+      })
+    );
+  });
+
+  it('uses the loaded reading unit on notes-only edits when category metadata refreshed first', async () => {
+    mockCategories = [
+      {
+        id: 'mass',
+        name: 'Fat Free Mass',
+        data_type: 'numeric',
+        frequency: 'Daily',
+        measurement_type: 'lb',
+      },
+    ];
+    mockExistingCustom = [
+      {
+        category_id: 'mass',
+        value: '60',
+        notes: 'morning',
+        custom_categories: { measurement_type: 'kg' },
+      },
+    ];
+    const { result } = renderHook(() => useCheckInLogic('u1'));
+    act(() => result.current.setCustomNotes({ mass: 'morning note updated' }));
+    await act(async () => {
+      await result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    expect(mockSaveCustom).toHaveBeenCalledWith(
+      expect.objectContaining({
+        category_id: 'mass',
+        value: '60',
+        notes: 'morning note updated',
+        expected_unit: 'kg',
       })
     );
   });

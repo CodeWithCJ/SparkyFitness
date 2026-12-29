@@ -1217,9 +1217,8 @@ async function updateCustomCategory(
       );
       if (!category.rows.length) return undefined;
       const oldRawUnit = String(category.rows[0].measurement_type ?? '');
-      const dataType = String(
-        updateData.data_type ?? category.rows[0].data_type ?? 'numeric'
-      );
+      const oldDataType = String(category.rows[0].data_type ?? 'numeric');
+      const dataType = String(updateData.data_type ?? oldDataType);
       const requestedNewUnit = updateData.measurement_type!;
       if (
         oldRawUnit.trim().toLowerCase() ===
@@ -1242,10 +1241,26 @@ async function updateCustomCategory(
         const nonEmpty = entries.rows.filter(
           (row) => String(row.value ?? '').trim() !== ''
         );
-        const numeric = nonEmpty.filter((row) =>
-          isValidNumericMeasurementValue(row.value)
-        );
-        if (dataType === 'numeric' && numeric.length !== nonEmpty.length) {
+        if (
+          oldDataType !== 'numeric' &&
+          dataType === 'numeric' &&
+          nonEmpty.length > 0
+        ) {
+          throw new ValidationError(
+            'Cannot change both data type and measurement unit while readings exist.'
+          );
+        }
+        const numeric =
+          oldDataType === 'numeric' && dataType === 'numeric'
+            ? nonEmpty.filter((row) =>
+                isValidNumericMeasurementValue(row.value)
+              )
+            : [];
+        if (
+          oldDataType === 'numeric' &&
+          dataType === 'numeric' &&
+          numeric.length !== nonEmpty.length
+        ) {
           throw new ValidationError(
             'Cannot change measurement unit because one or more readings are not valid numbers.'
           );
@@ -1868,26 +1883,41 @@ async function upsertCustomMeasurement(
           'Value must be a valid number for a numeric category.'
         );
       }
-      if (incomingUnit !== undefined && typeof value === 'number') {
-        if (!Number.isFinite(value)) {
-          await client.query('COMMIT');
-          return null;
+      if (incomingUnit !== undefined && dataType === 'numeric') {
+        let numericValue: number | null = null;
+        if (typeof value === 'number') {
+          if (!Number.isFinite(value)) {
+            await client.query('COMMIT');
+            return null;
+          }
+          numericValue = value;
+        } else if (typeof value === 'string' && value.trim() !== '') {
+          if (!isValidNumericMeasurementValue(value)) {
+            throw new ValidationError(
+              'Value must be a valid number for a numeric category.'
+            );
+          }
+          numericValue = Number(value);
         }
-        // Legacy mixed-unit categories store 'health' as a placeholder marker;
-        // preserve existing imports into them unchanged instead of rejecting.
-        if (storedUnit.trim().toLowerCase() !== 'health') {
-          if (isAmbiguousLegacyWebUnit(storedUnit)) {
-            await client.query('COMMIT');
-            return null;
+        if (numericValue !== null) {
+          // Legacy mixed-unit categories store 'health' as a placeholder marker;
+          // preserve existing imports into them unchanged instead of rejecting.
+          if (storedUnit.trim().toLowerCase() !== 'health') {
+            if (isAmbiguousLegacyWebUnit(storedUnit)) {
+              await client.query('COMMIT');
+              return null;
+            }
+            const converted = category.rows.length
+              ? convertCustomMeasurement(numericValue, incomingUnit, storedUnit)
+              : null;
+            if (converted === null || !Number.isFinite(converted)) {
+              await client.query('COMMIT');
+              return null;
+            }
+            value = converted;
+          } else {
+            value = numericValue;
           }
-          const converted = category.rows.length
-            ? convertCustomMeasurement(value, incomingUnit, storedUnit)
-            : null;
-          if (converted === null || !Number.isFinite(converted)) {
-            await client.query('COMMIT');
-            return null;
-          }
-          value = converted;
         }
       }
     }
@@ -2023,29 +2053,46 @@ async function bulkUpsertCustomMeasurements(
             'Value must be a valid number for a numeric category.'
           );
         }
-        if (
-          row.incomingUnit !== undefined &&
-          typeof resolvedValue === 'number'
-        ) {
-          if (!Number.isFinite(resolvedValue)) {
-            skippedIndexes.add(idx);
-          } else if (storedUnit.trim().toLowerCase() !== 'health') {
-            if (isAmbiguousLegacyWebUnit(storedUnit)) {
+        if (row.incomingUnit !== undefined && dataType === 'numeric') {
+          let numericValue: number | null = null;
+          if (typeof resolvedValue === 'number') {
+            if (!Number.isFinite(resolvedValue)) {
               skippedIndexes.add(idx);
             } else {
-              const converted =
-                meta !== undefined
-                  ? convertCustomMeasurement(
-                      resolvedValue,
-                      row.incomingUnit,
-                      storedUnit
-                    )
-                  : null;
-              if (converted === null || !Number.isFinite(converted)) {
+              numericValue = resolvedValue;
+            }
+          } else if (
+            typeof resolvedValue === 'string' &&
+            resolvedValue.trim() !== ''
+          ) {
+            if (!isValidNumericMeasurementValue(resolvedValue)) {
+              throw new ValidationError(
+                'Value must be a valid number for a numeric category.'
+              );
+            }
+            numericValue = Number(resolvedValue);
+          }
+          if (numericValue !== null) {
+            if (storedUnit.trim().toLowerCase() !== 'health') {
+              if (isAmbiguousLegacyWebUnit(storedUnit)) {
                 skippedIndexes.add(idx);
               } else {
-                resolvedValue = converted;
+                const converted =
+                  meta !== undefined
+                    ? convertCustomMeasurement(
+                        numericValue,
+                        row.incomingUnit,
+                        storedUnit
+                      )
+                    : null;
+                if (converted === null || !Number.isFinite(converted)) {
+                  skippedIndexes.add(idx);
+                } else {
+                  resolvedValue = converted;
+                }
               }
+            } else {
+              resolvedValue = numericValue;
             }
           }
         }

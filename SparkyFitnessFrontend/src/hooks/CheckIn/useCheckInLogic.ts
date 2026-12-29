@@ -365,44 +365,115 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   const setBodyFatPercentage = (value: string) =>
     edit('bodyFatPercentage', value);
 
-  const { derivedCustomValues, derivedCustomNotes } = useMemo(() => {
-    const newCustomValues: Record<string, string> = {};
-    const newCustomNotes: Record<string, string> = {};
+  const { derivedCustomValues, derivedCustomNotes, derivedCustomUnits } =
+    useMemo(() => {
+      const newCustomValues: Record<string, string> = {};
+      const newCustomNotes: Record<string, string> = {};
+      const newCustomUnits: Record<string, string> = {};
 
-    if (
-      existingCustom &&
-      existingCustom.length > 0 &&
-      customCategories &&
-      customCategories.length > 0
-    ) {
-      existingCustom.forEach((measurement: CustomMeasurementsResponse) => {
-        const category = customCategories.find(
-          (c) => c.id === measurement.category_id
-        );
-        if (category && category.frequency !== 'Unlimited') {
-          if (category.data_type === 'numeric') {
-            // Keep value in Metric (cm/kg) as stored in DB. UnitInput handles preferred display.
-            newCustomValues[measurement.category_id] =
-              measurement.value !== null && measurement.value !== undefined
-                ? measurement.value.toString()
-                : '';
-          } else {
-            newCustomValues[measurement.category_id] =
-              measurement.value?.toString() || '';
+      if (
+        existingCustom &&
+        existingCustom.length > 0 &&
+        customCategories &&
+        customCategories.length > 0
+      ) {
+        existingCustom.forEach((measurement: CustomMeasurementsResponse) => {
+          const category = customCategories.find(
+            (c) => c.id === measurement.category_id
+          );
+          if (category && category.frequency !== 'Unlimited') {
+            if (category.data_type === 'numeric') {
+              // Keep value in Metric (cm/kg) as stored in DB. UnitInput handles preferred display.
+              newCustomValues[measurement.category_id] =
+                measurement.value !== null && measurement.value !== undefined
+                  ? measurement.value.toString()
+                  : '';
+            } else {
+              newCustomValues[measurement.category_id] =
+                measurement.value?.toString() || '';
+            }
+            newCustomNotes[measurement.category_id] = measurement.notes || '';
+            const readingUnit = measurement.custom_categories?.measurement_type;
+            if (typeof readingUnit === 'string') {
+              newCustomUnits[measurement.category_id] = readingUnit;
+            }
           }
-          newCustomNotes[measurement.category_id] = measurement.notes || '';
-        }
-      });
-    }
-    return {
-      derivedCustomValues: newCustomValues,
-      derivedCustomNotes: newCustomNotes,
-    };
-  }, [existingCustom, customCategories]);
+        });
+      }
+      return {
+        derivedCustomValues: newCustomValues,
+        derivedCustomNotes: newCustomNotes,
+        derivedCustomUnits: newCustomUnits,
+      };
+    }, [existingCustom, customCategories]);
 
-  const [customValues, setCustomValues] = useDerivedState<
-    Record<string, string>
-  >(derivedCustomValues, selectedDate);
+  const customCategoriesById = useMemo(
+    () => new Map(customCategories.map((c) => [c.id, c])),
+    [customCategories]
+  );
+
+  const [customDraftStateByDate, setCustomDraftStateByDate] = useState<
+    Record<
+      string,
+      { values: Record<string, string>; draftUnits: Record<string, string> }
+    >
+  >({});
+  const customDraftState = customDraftStateByDate[selectedDate];
+  const customValues = useMemo(
+    () => ({
+      ...derivedCustomValues,
+      ...(customDraftState?.values ?? {}),
+    }),
+    [derivedCustomValues, customDraftState]
+  );
+  const setCustomValues = useCallback(
+    (newValue: React.SetStateAction<Record<string, string>>) => {
+      setCustomDraftStateByDate((prevByDate) => {
+        const prevEntry = prevByDate[selectedDate];
+        const prevDraftValues = prevEntry?.values ?? {};
+        const prevDraftUnits = prevEntry?.draftUnits ?? {};
+        const currentMerged = { ...derivedCustomValues, ...prevDraftValues };
+        const nextMerged =
+          typeof newValue === 'function' ? newValue(currentMerged) : newValue;
+        const nextDraftValues: Record<string, string> = { ...prevDraftValues };
+        const nextDraftUnits: Record<string, string> = { ...prevDraftUnits };
+        const allIds =
+          typeof newValue === 'function'
+            ? new Set([
+                ...Object.keys(currentMerged),
+                ...Object.keys(nextMerged),
+              ])
+            : new Set(Object.keys(nextMerged));
+        for (const id of allIds) {
+          const prevVal = currentMerged[id] ?? '';
+          const nextVal = nextMerged[id] ?? '';
+          const baselineVal = derivedCustomValues[id] ?? '';
+          if (nextVal === baselineVal) {
+            delete nextDraftValues[id];
+            delete nextDraftUnits[id];
+          } else if (nextVal !== prevVal) {
+            nextDraftValues[id] = nextVal;
+            if (nextVal === '') {
+              delete nextDraftUnits[id];
+            } else {
+              const cat = customCategoriesById.get(id);
+              if (cat && typeof cat.measurement_type === 'string') {
+                nextDraftUnits[id] = cat.measurement_type;
+              }
+            }
+          }
+        }
+        return {
+          ...prevByDate,
+          [selectedDate]: {
+            values: nextDraftValues,
+            draftUnits: nextDraftUnits,
+          },
+        };
+      });
+    },
+    [selectedDate, derivedCustomValues, customCategoriesById]
+  );
   const [customNotes, setCustomNotes] = useDerivedState<Record<string, string>>(
     derivedCustomNotes,
     selectedDate
@@ -757,6 +828,8 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
       const hourlyTimestamp = hourlyDateTime.toISOString();
 
       const categoryMap = new Map(customCategories.map((c) => [c.id, c]));
+      const submittedDraftUnits =
+        customDraftStateByDate[selectedDate]?.draftUnits ?? {};
 
       const savePromises = Object.entries(customValues)
         .filter(([categoryId, inputValue]) => {
@@ -773,6 +846,11 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
           if (!inputValue && !customNotes[categoryId]) return;
 
           const isHourly = category.frequency === 'Hourly';
+          const draftUnit = submittedDraftUnits[categoryId];
+          const expectedUnit =
+            draftUnit ??
+            derivedCustomUnits[categoryId] ??
+            category.measurement_type;
 
           const customMeasurementData: UpdateCustomMeasurementsRequest & {
             expected_unit?: string;
@@ -782,7 +860,7 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             entry_date: selectedDate,
             entry_hour: isHourly ? currentHour : null,
             entry_timestamp: isHourly ? hourlyTimestamp : currentTimestamp,
-            expected_unit: category.measurement_type,
+            expected_unit: expectedUnit,
           };
 
           if (category.data_type === 'numeric') {
@@ -796,7 +874,22 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
             customMeasurementData.value = inputValue;
           }
 
-          return saveCustomMeasurement(customMeasurementData);
+          const saved = await saveCustomMeasurement(customMeasurementData);
+          setCustomDraftStateByDate((prevByDate) => {
+            const entry = prevByDate[selectedDate];
+            if (!entry || entry.values[categoryId] !== inputValue) {
+              return prevByDate;
+            }
+            const nextValues = { ...entry.values };
+            const nextUnits = { ...entry.draftUnits };
+            delete nextValues[categoryId];
+            delete nextUnits[categoryId];
+            return {
+              ...prevByDate,
+              [selectedDate]: { values: nextValues, draftUnits: nextUnits },
+            };
+          });
+          return saved;
         });
 
       await Promise.all(savePromises);

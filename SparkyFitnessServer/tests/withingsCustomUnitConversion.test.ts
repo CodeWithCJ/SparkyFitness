@@ -10,6 +10,24 @@ import {
   isValidNumericMeasurementValue,
 } from '../utils/customMeasurementUnits.js';
 
+const capturedBulkInsertRows: unknown[][][] = [];
+vi.mock('pg-format', async (importOriginal) => {
+  const actual = await importOriginal<{
+    default: (...args: unknown[]) => string;
+  }>();
+  return {
+    default: (sql: string, ...args: unknown[]) => {
+      if (
+        typeof sql === 'string' &&
+        sql.includes('INSERT INTO custom_measurements') &&
+        Array.isArray(args[0])
+      ) {
+        capturedBulkInsertRows.push(args[0] as unknown[][]);
+      }
+      return actual.default(sql, ...args);
+    },
+  };
+});
 vi.mock('../db/poolManager.js', () => ({ getClient: vi.fn() }));
 vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
@@ -32,6 +50,7 @@ describe('Withings custom category unit changes (#4703)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    capturedBulkInsertRows.length = 0;
     category = {
       id: 'category',
       name: 'Fat Free Mass',
@@ -97,6 +116,21 @@ describe('Withings custom category unit changes (#4703)', () => {
         };
       }
       if (sql.includes('INSERT INTO custom_measurements')) {
+        if (params.length === 0) {
+          const batch = capturedBulkInsertRows.shift() ?? [];
+          const inserted = batch.map((cols) => {
+            const row = {
+              id: String(rows.length + 1),
+              category_id: String(cols[1] ?? ''),
+              value: String(cols[2] ?? ''),
+              date: String(cols[3] ?? ''),
+              source: String(cols[11] ?? ''),
+            };
+            rows.push(row);
+            return row;
+          });
+          return { rows: inserted, rowCount: inserted.length };
+        }
         const row = {
           id: String(rows.length + 1),
           category_id: String(params[1]),
@@ -350,6 +384,12 @@ describe('Withings custom category unit changes (#4703)', () => {
       ]
     );
     expect(bulkResult[0]).toBeTruthy();
+    expect(Number((bulkResult[0] as { value: string }).value)).toBeCloseTo(
+      132.28,
+      2
+    );
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0].value)).toBeCloseTo(132.28, 2);
     expect(bulkResult[1]).toBeNull();
 
     await expect(
@@ -363,6 +403,83 @@ describe('Withings custom category unit changes (#4703)', () => {
           expectedCategoryUnit: 'kg',
         },
       ])
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+  });
+
+  it('does not convert or reject text categories when changing unit labels', async () => {
+    category.data_type = 'text';
+    category.measurement_type = 'kg';
+    rows.push({
+      id: 'text-1',
+      category_id: 'category',
+      value: '001.00',
+      date: '2025-06-15',
+      source: 'manual',
+    });
+
+    const toGrams = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'g' }
+    );
+    expect(toGrams?.measurement_type).toBe('g');
+    expect(rows[0].value).toBe('001.00');
+
+    const toCustomLabel = await measurementRepository.updateCustomCategory(
+      'category',
+      'user',
+      'user',
+      { measurement_type: 'foo' }
+    );
+    expect(toCustomLabel?.measurement_type).toBe('foo');
+    expect(rows[0].value).toBe('001.00');
+
+    await expect(
+      measurementRepository.updateCustomCategory('category', 'user', 'user', {
+        data_type: 'numeric',
+        measurement_type: 'g',
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(rows[0].value).toBe('001.00');
+  });
+
+  it('validates and converts string values when incomingUnit is provided', async () => {
+    category.measurement_type = 'lb';
+    const converted = await measurementRepository.upsertCustomMeasurement(
+      'user',
+      'user',
+      'category',
+      '60',
+      '2025-06-15',
+      0,
+      '2025-06-15T00:00:00Z',
+      null,
+      'Daily',
+      'Withings',
+      undefined,
+      'kg'
+    );
+    expect(Number((converted as { value: string }).value)).toBeCloseTo(
+      132.28,
+      2
+    );
+
+    await expect(
+      measurementRepository.upsertCustomMeasurement(
+        'user',
+        'user',
+        'category',
+        'oops',
+        '2025-06-16',
+        0,
+        '2025-06-16T00:00:00Z',
+        null,
+        'Daily',
+        'Withings',
+        undefined,
+        'kg'
+      )
     ).rejects.toMatchObject({ name: 'ValidationError' });
   });
 
