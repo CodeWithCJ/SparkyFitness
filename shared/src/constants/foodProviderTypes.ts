@@ -27,6 +27,7 @@ export const FOOD_PROVIDER_TYPES = [
   'frida',
   'ausnut',
   'ciqual',
+  'opennutrition',
   'cooktool',
   'nutrientgraph',
   'food-info',
@@ -359,6 +360,24 @@ export const FOOD_PROVIDER_REGISTRY: Record<
     licenseUrl: 'https://www.etalab.gouv.fr/licence-ouverte-open-licence/',
     attributionText:
       'ANSES: Table de composition nutritionnelle des aliments Ciqual. Licensed under Etalab Open Licence 2.0. Adapted for SparkyFitness: fibre is added to available carbohydrate.',
+  },
+  // OpenNutrition open food and nutrition dataset, imported from ZIP/TSV (#3788).
+  opennutrition: {
+    id: 'opennutrition',
+    displayName: 'OpenNutrition',
+    shortName: 'OpenNutrition',
+    credentials: 'none',
+    isPublic: true,
+    needsDetailFetch: true,
+    supportsBarcode: false,
+    supportsBulkImport: true,
+    portalUrl: 'https://www.opennutrition.app',
+    supportedLanguages: ['en'],
+    defaultLanguage: 'en',
+    licenseName: 'ODbL v1.0 / DbCL v1.0',
+    licenseUrl: 'https://opendatacommons.org/licenses/odbl/1.0/',
+    attributionText:
+      'OpenNutrition (https://www.opennutrition.app), licensed under the Open Database License (ODbL v1.0) and Database Contents License (DbCL v1.0).',
   },
   cooktool: {
     id: 'cooktool',
