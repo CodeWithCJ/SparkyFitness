@@ -120,6 +120,7 @@ describe('useHeartRateData with a grouped workout', () => {
       duration_minutes: 0,
       exercise_preset_entry_id: 'session-1',
       exercise_preset_entry_name: 'Upper Body A',
+      exercise_source: 'Liftosaur',
       ...over,
     }) as unknown as DailyExerciseEntry;
   const latPulldown = sessionEntry('Lat Pulldown', {
@@ -169,6 +170,24 @@ describe('useHeartRateData with a grouped workout', () => {
       ['entry-1', 'Lat Pulldown'],
       ['entry-4', 'Bench Press'],
     ]);
+  });
+
+  it('keeps the exercise name of the only timed exercise logged in the app', () => {
+    const logged = {
+      exercise_source: 'manual',
+      exercise_preset_entry_name: 'Monday Workout',
+    };
+    const data = render(readings, [
+      sessionEntry('Treadmill', {
+        id: 'entry-6',
+        duration_minutes: 10,
+        ...logged,
+      }),
+      sessionEntry('Bench Press', { id: 'entry-7', ...logged }),
+      sessionEntry('Squat', { id: 'entry-8', ...logged }),
+    ]);
+
+    expect(listed(data)).toEqual([['entry-6', 'Treadmill']]);
   });
 
   it('names a workout outside a session after its exercise', () => {

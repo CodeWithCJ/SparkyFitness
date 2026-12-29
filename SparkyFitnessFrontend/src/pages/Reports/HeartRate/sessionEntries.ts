@@ -1,4 +1,7 @@
-import type { HealthMetricSamples } from '@workspace/shared';
+import {
+  isUserOriginatedSource,
+  type HealthMetricSamples,
+} from '@workspace/shared';
 import type { DailyExerciseEntry } from '@/types/reports';
 
 const sessionIdOf = (entry: DailyExerciseEntry): string | null =>
@@ -57,8 +60,10 @@ export function withoutSessionPlaceholders(
 
 /**
  * Display name per entry id. An entry listed alone for its session stands for
- * the whole workout and gets the session's name. When several exercises of a
- * session are listed, each keeps its own name so they can be told apart.
+ * the whole workout and gets the session's name, except in a session logged in
+ * the app, where time or heart rate on an entry is that exercise's own. When
+ * several exercises of a session are listed, each keeps its own name so they
+ * can be told apart.
  */
 export function workoutNamesById(
   entries: DailyExerciseEntry[],
@@ -81,9 +86,17 @@ export function workoutNamesById(
       const sessionName = entry['exercise_preset_entry_name'];
       const standsForSession =
         sessionId !== null && (listedPerSession.get(sessionId) ?? 0) <= 1;
+      const hasOwnData =
+        Number(entry.duration_minutes || 0) > 0 ||
+        Number(entry['avg_heart_rate'] || 0) > 0 ||
+        Number(entry['max_heart_rate'] || 0) > 0;
+      const loggedInApp = isUserOriginatedSource(
+        String(entry['exercise_source'] ?? '')
+      );
+      const useSessionName = standsForSession && !(loggedInApp && hasOwnData);
       return [
         entry.id,
-        (standsForSession && typeof sessionName === 'string'
+        (useSessionName && typeof sessionName === 'string'
           ? sessionName
           : '') ||
           exerciseNameOf(entry) ||
