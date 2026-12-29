@@ -766,10 +766,32 @@ function checkInEntrySource(entry: {
 }
 
 // Health Connect only exposes body water as a mass (BodyWaterMassRecord, kg),
-// while check_in_measurements stores it as body_water_percentage. The bulk
-// write calls this under its lock with the weight the day will keep. Without a
-// weight for that day the record is skipped rather than estimated from another
-// day.
+// while check_in_measurements stores it as body_water_percentage. When a
+// timestamped reading shares its source and instant with a unique weight in
+// the batch, convert against that paired reading; otherwise the bulk write
+// converts under its lock with the weight the day will keep. Without a weight
+// for that day the record is skipped rather than estimated from another day.
+function explicitEntryInstant(entry: { timestamp?: unknown }): string | null {
+  const raw = entry?.timestamp;
+  if (typeof raw === 'number') {
+    if (!Number.isFinite(raw)) return null;
+    const date = new Date(raw);
+    return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+  }
+  if (raw instanceof Date) {
+    return Number.isFinite(raw.getTime()) ? raw.toISOString() : null;
+  }
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || isDayString(trimmed)) {
+    return null;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+}
+
 function bodyWaterFromWeight(
   type: string,
   massKg: number,
@@ -895,6 +917,36 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
     }
   }
 
+  const hasBodyWaterMass = entries.some(
+    (e) => (TYPE_ALIASES[e.entry?.type] ?? e.entry?.type) === 'body_water_mass'
+  );
+  const uniqueWeightBySourceAndInstant = new Map<string, number | null>();
+  if (hasBodyWaterMass) {
+    for (const { entry, parsedDate } of entries) {
+      if ((TYPE_ALIASES[entry?.type] ?? entry?.type) !== 'weight') continue;
+      const instant = explicitEntryInstant(entry);
+      if (!instant) continue;
+      const entrySource = checkInEntrySource(entry);
+      if ('error' in entrySource) continue;
+      const preparedWeight = prepareCheckInMeasurement(entry);
+      if (
+        'error' in preparedWeight ||
+        preparedWeight.measurements.weight === undefined
+      ) {
+        continue;
+      }
+      const key = `${parsedDate}\0${entrySource.source}\0${instant}`;
+      if (uniqueWeightBySourceAndInstant.has(key)) {
+        uniqueWeightBySourceAndInstant.set(key, null);
+      } else {
+        uniqueWeightBySourceAndInstant.set(
+          key,
+          preparedWeight.measurements.weight
+        );
+      }
+    }
+  }
+
   for (let i = 0; i < entries.length; i++) {
     const entrySource = checkInEntrySource(entries[i].entry);
     if ('error' in entrySource) {
@@ -909,6 +961,30 @@ const checkInHandleBatch: HandleBatchFn = async (entries, ctx) => {
           status: 'error',
           error: `Invalid value for ${entry.type}. Must be a positive number.`,
         };
+        continue;
+      }
+      const instant = explicitEntryInstant(entry);
+      const matchedWeight = instant
+        ? (uniqueWeightBySourceAndInstant.get(
+            `${parsedDate}\0${entrySource.source}\0${instant}`
+          ) ?? undefined)
+        : undefined;
+      if (matchedWeight !== undefined) {
+        const converted = bodyWaterFromWeight(
+          entry.type,
+          massKg,
+          matchedWeight
+        );
+        if (!('measurements' in converted)) {
+          outcomes[i] = converted.outcome;
+          continue;
+        }
+        writes.push({
+          index: i,
+          entryDate: parsedDate,
+          measurements: converted.measurements,
+          source: entrySource.source,
+        });
         continue;
       }
       writes.push({
