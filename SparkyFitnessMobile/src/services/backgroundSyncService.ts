@@ -238,51 +238,6 @@ const runBackgroundSync = async (taskId: string): Promise<void> => {
       });
   return runSerializedSync(async () => {
     if (!owner.current()) return;
-    const lastSyncedTimeStr = await loadLastSyncedTime(owner.importKey(''));
-    // Only a confirmed first sync may fall back to the 24-hour window.
-    if (lastSyncedTimeStr === undefined) {
-      addLog(
-        '[Background Sync] Could not read the sync timestamp. Will retry next cycle.',
-        'WARNING'
-      );
-      return;
-    }
-    addLog(
-      `[Background Sync] Last synced: ${lastSyncedTimeStr ?? 'never (defaulting to 24h ago)'}`,
-      'INFO'
-    );
-
-    // Session reads use the cursor minus a 6h overlap so late-arriving records are
-    // still picked up; day-aggregated reads align to start-of-day so complete daily
-    // values are sent, never partial-window slices (see buildBackgroundWindows).
-    const windows = buildBackgroundWindows(lastSyncedTimeStr);
-
-    addLog(
-      `[Background Sync] Syncing sessions from ${windows.sessionStart.toISOString()}, aggregated from ${windows.aggregatedStart.toISOString()} to ${windows.end.toISOString()}`,
-      'INFO'
-    );
-
-    // The clamp stops a stuck cursor from widening the window every cycle until
-    // it can never finish, but the span it drops is genuinely not read by the
-    // background task — say so rather than silently skipping it (#2191).
-    if (windows.clampedFrom) {
-      const skippedDays = Math.round(
-        (windows.sessionStart.getTime() - windows.clampedFrom.getTime()) /
-          (24 * 60 * 60 * 1000)
-      );
-      addLog(
-        `[Background Sync] Last sync was ${MAX_BACKGROUND_LOOKBACK_DAYS}+ days ago — reading only the last ` +
-          `${MAX_BACKGROUND_LOOKBACK_DAYS} days. About ${skippedDays} earlier day(s) ` +
-          `(${windows.clampedFrom.toISOString()} to ${windows.sessionStart.toISOString()}) are NOT covered here. ` +
-          `Run History Import, or a manual sync with a wider time range, to bring them in.`,
-        'WARNING'
-      );
-    }
-
-    const allData: HealthDataPayload = [];
-    const collectedCounts: string[] = [];
-    let syncErrors = 0;
-
     resetDatabaseInaccessibleCount();
 
     // Filter to enabled metrics first (preferences are fast AsyncStorage reads)
@@ -334,6 +289,53 @@ const runBackgroundSync = async (taskId: string): Promise<void> => {
         await exportEnabledMetrics();
       return;
     }
+
+    // The import cursor is irrelevant to export-only profiles.
+    if (!owner.current()) return;
+    const lastSyncedTimeStr = await loadLastSyncedTime(owner.importKey(''));
+    // Only a confirmed first sync may fall back to the 24-hour window.
+    if (lastSyncedTimeStr === undefined) {
+      addLog(
+        '[Background Sync] Could not read the sync timestamp. Will retry next cycle.',
+        'WARNING'
+      );
+      return;
+    }
+    addLog(
+      `[Background Sync] Last synced: ${lastSyncedTimeStr ?? 'never (defaulting to 24h ago)'}`,
+      'INFO'
+    );
+
+    // Session reads use the cursor minus a 6h overlap so late-arriving records are
+    // still picked up; day-aggregated reads align to start-of-day so complete daily
+    // values are sent, never partial-window slices (see buildBackgroundWindows).
+    const windows = buildBackgroundWindows(lastSyncedTimeStr);
+
+    addLog(
+      `[Background Sync] Syncing sessions from ${windows.sessionStart.toISOString()}, aggregated from ${windows.aggregatedStart.toISOString()} to ${windows.end.toISOString()}`,
+      'INFO'
+    );
+
+    // The clamp stops a stuck cursor from widening the window every cycle until
+    // it can never finish, but the span it drops is genuinely not read by the
+    // background task — say so rather than silently skipping it (#2191).
+    if (windows.clampedFrom) {
+      const skippedDays = Math.round(
+        (windows.sessionStart.getTime() - windows.clampedFrom.getTime()) /
+          (24 * 60 * 60 * 1000)
+      );
+      addLog(
+        `[Background Sync] Last sync was ${MAX_BACKGROUND_LOOKBACK_DAYS}+ days ago — reading only the last ` +
+          `${MAX_BACKGROUND_LOOKBACK_DAYS} days. About ${skippedDays} earlier day(s) ` +
+          `(${windows.clampedFrom.toISOString()} to ${windows.sessionStart.toISOString()}) are NOT covered here. ` +
+          `Run History Import, or a manual sync with a wider time range, to bring them in.`,
+        'WARNING'
+      );
+    }
+
+    const allData: HealthDataPayload = [];
+    const collectedCounts: string[] = [];
+    let syncErrors = 0;
 
     if (!owner.current()) return;
     const healthConnectInitialized = await initHealthConnect();

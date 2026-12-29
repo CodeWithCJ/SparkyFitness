@@ -349,7 +349,10 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
   });
 
   const startDisabled = !isHealthStoreInitialized || syncClaimed;
-  const idleNotice = idleNoticeCopy(t, lastOutcome);
+  const idleNotice =
+    preferencesUnavailable && lastOutcome === 'no-metrics'
+      ? null
+      : idleNoticeCopy(t, lastOutcome);
   const locale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
 
   // Live progress while a run is importing; the checkpoint carries the same
@@ -379,7 +382,9 @@ const ImportHistoryScreen: React.FC<ImportHistoryScreenProps> = () => {
           }
         : null;
 
-  const noOverlap = noResumableMetrics || lastOutcome === 'no-metrics';
+  const noOverlap =
+    !preferencesUnavailable &&
+    (noResumableMetrics || lastOutcome === 'no-metrics');
   const pausedReason = pausedReasonCopy(t, lastOutcome, lastError);
   const iconWarning = useCSSVariable('--color-icon-warning') as string;
 

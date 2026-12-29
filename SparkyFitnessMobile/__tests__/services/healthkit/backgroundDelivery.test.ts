@@ -370,6 +370,56 @@ it('retries incomplete setup when the same profile is verified again', async () 
   }
 });
 
+it.each(['observer', 'rejected delivery', 'false delivery', 'toggle'] as const)(
+  'retries failed native setup on the next verification and stops retrying after success (%s)',
+  async (failure) => {
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const verify = async () => {
+      jest.mocked(apiFetch).mockResolvedValueOnce({ id: 'A' });
+      return writebackAccount();
+    };
+    const owner = (await verify())!;
+    const key = owner.importKey('syncStepsEnabled');
+    let enabled = failure !== 'toggle';
+    mockLoadHealthPreference.mockImplementation(
+      async (name: string) => enabled && name === key
+    );
+    mockSubscribeToChanges.mockReturnValue({ remove: jest.fn() });
+    mockEnableBgDelivery.mockResolvedValue(true);
+    if (failure === 'observer') {
+      mockSubscribeToChanges.mockImplementationOnce(() => {
+        throw new Error('observer failed');
+      });
+    } else if (failure === 'false delivery') {
+      mockEnableBgDelivery.mockResolvedValueOnce(false);
+    } else {
+      mockEnableBgDelivery.mockRejectedValueOnce(new Error('delivery failed'));
+    }
+    try {
+      startObservers(jest.fn(), owner);
+      await flush();
+      if (!enabled) {
+        enabled = true;
+        refreshSubscriptions(owner, { recordType: 'Steps', enabled: true });
+        await flush();
+      }
+      expect(mockSubscribeToChanges).toHaveBeenCalledTimes(1);
+      expect(mockEnableBgDelivery).toHaveBeenCalledTimes(1);
+      await verify();
+      await flush();
+      expect(mockSubscribeToChanges).toHaveBeenCalledTimes(2);
+      expect(mockEnableBgDelivery).toHaveBeenCalledTimes(2);
+      await verify();
+      await flush();
+      expect(mockSubscribeToChanges).toHaveBeenCalledTimes(2);
+      expect(mockEnableBgDelivery).toHaveBeenCalledTimes(2);
+    } finally {
+      stopObservers();
+      await flush();
+    }
+  }
+);
+
 it('uses the verified profile for offline toggles, shared identifiers and bulk reconciliation', async () => {
   const profile = jest.mocked(apiFetch);
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));

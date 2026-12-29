@@ -22,7 +22,7 @@ jest.mock('../../src/services/shared/writebackAccount', () => {
         serverConfig,
         key: (name: string) => name || serverConfig.id,
         importKey: (name: string) => name || serverConfig.id,
-        current: () => true,
+        current: () => serverConfig.current?.() ?? true,
         check: () => {},
       }
     );
@@ -206,6 +206,49 @@ describe('useBackfillRunner', () => {
     await waitFor(() => expect(result.current.status).toBe('done'));
     expect(result.current.lastOutcome).toBe('completed');
     expect(mockRunBackfill).toHaveBeenCalledTimes(1);
+  });
+
+  test('re-verifies after a failed config save invalidates the owner without an account event', async () => {
+    let current = true;
+    mockGetActiveServerConfig.mockResolvedValueOnce({
+      id: 'server-1',
+      current: () => current,
+    });
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    mockRunBackfill.mockImplementationOnce(async () => {
+      current = false;
+      mockLoadCheckpoint.mockResolvedValue(checkpoint());
+      return { outcome: 'server-changed', recordsUploaded: 0 };
+    });
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.status).toBe('interrupted'));
+    expect(mockGetActiveServerConfig).toHaveBeenCalledTimes(2);
+    expect(result.current.checkpoint).toEqual(checkpoint());
+    act(() => result.current.start());
+    await waitFor(() => expect(mockRunBackfill).toHaveBeenCalledTimes(2));
+  });
+
+  test('discards prior progress if verification changes while refreshing the checkpoint', async () => {
+    let current = true;
+    mockGetActiveServerConfig.mockResolvedValueOnce({
+      id: 'server-1',
+      current: () => current,
+    });
+    const { result } = renderHook(() => useBackfillRunner());
+    await waitFor(() => expect(result.current.status).toBe('idle'));
+    mockLoadCheckpoint.mockImplementationOnce(async () => {
+      current = false;
+      mockGetActiveServerConfig.mockResolvedValue({ id: 'server-2' });
+      return checkpoint();
+    });
+    act(() => result.current.start());
+    await waitFor(() =>
+      expect(mockLoadCheckpoint).toHaveBeenCalledWith('server-2')
+    );
+    expect(result.current.status).toBe('idle');
+    expect(result.current.checkpoint).toBeNull();
+    expect(result.current.lastOutcome).toBeNull();
   });
 
   test('an interrupting outcome with a surviving checkpoint lands on interrupted', async () => {
