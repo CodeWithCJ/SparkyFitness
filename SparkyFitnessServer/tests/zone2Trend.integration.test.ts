@@ -47,6 +47,7 @@ describe.runIf(RUN)('zone 2 trend', () => {
   const db = ownerClient();
   const userId = randomUUID();
   const otherUserId = randomUUID();
+  const linkedUserId = randomUUID();
   // A Monday three weeks back, so no run falls on a later day than today.
   const thisWeek = startOfWeek(todayInZone('UTC'));
   const monday = addDays(thisWeek, -21);
@@ -63,15 +64,21 @@ describe.runIf(RUN)('zone 2 trend', () => {
   const addRun = async (
     owner: string,
     day: string,
-    options: { track?: number[]; labelled?: boolean; name?: string } = {}
+    options: {
+      track?: number[];
+      labelled?: boolean;
+      name?: string;
+      link?: string;
+    } = {}
   ) => {
     const id = randomUUID();
     await db.query(
       `INSERT INTO exercise_entries
          (id, user_id, duration_minutes, calories_burned, entry_date,
-          entry_time, record_timezone, exercise_name, source, distance)
-       VALUES ($1, $2, 15, 200, $3, '10:00', 'UTC', $4, 'garmin', 2)`,
-      [id, owner, day, options.name ?? 'Running']
+          entry_time, record_timezone, exercise_name, source, distance,
+          calorie_link_id)
+       VALUES ($1, $2, 15, 200, $3, '10:00', 'UTC', $4, 'garmin', 2, $5)`,
+      [id, owner, day, options.name ?? 'Running', options.link ?? null]
     );
     const start = Date.parse(`${day}T10:00:00Z`);
     for (const [index, type, from, to] of [
@@ -120,7 +127,7 @@ describe.runIf(RUN)('zone 2 trend', () => {
 
   beforeAll(async () => {
     await db.connect();
-    for (const id of [userId, otherUserId]) {
+    for (const id of [userId, otherUserId, linkedUserId]) {
       await db.query(
         `INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
          VALUES ($1, 'Test', $2, true, now(), now())`,
@@ -161,11 +168,17 @@ describe.runIf(RUN)('zone 2 trend', () => {
     await addRun(userId, addDays(monday, 2), { track: hard, labelled: false });
     await addRun(userId, addDays(monday, 2), { track: hard, name: 'Cycling' });
     await addRun(userId, addDays(monday, -7 * 12), { track: hard });
+    // Both entries of one linked workout, and a run of its own.
+    const link = randomUUID();
+    const easy = Array<number>(11).fill(120);
+    await addRun(linkedUserId, addDays(monday, 1), { track: easy, link });
+    await addRun(linkedUserId, addDays(monday, 1), { track: easy, link });
+    await addRun(linkedUserId, addDays(monday, 3), { track: easy });
   });
 
   afterAll(async () => {
     await db.query('DELETE FROM "user" WHERE id = ANY($1::uuid[])', [
-      [userId, otherUserId],
+      [userId, otherUserId, linkedUserId],
     ]);
     await db.end();
     await endPool();
@@ -185,6 +198,11 @@ describe.runIf(RUN)('zone 2 trend', () => {
       belowPercent: 0,
     });
     expect(trend.weeks.filter((week) => week.runs > 0)).toHaveLength(1);
+  });
+
+  it('counts the two entries of a linked workout once', async () => {
+    const trend = await zone2TrendService.getZone2Trend(linkedUserId, 6, 1);
+    expect(trend.weeks[2]?.runs).toBe(2);
   });
 
   it('puts the Sunday run in the next week when weeks start on Sunday', async () => {

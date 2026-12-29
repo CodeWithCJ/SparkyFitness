@@ -16,6 +16,7 @@ import {
 } from '@workspace/shared';
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
+import { effectiveLinkSql } from '../utils/exerciseLoadSql.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import heartRateZoneService from './heartRateZoneService.js';
 
@@ -32,6 +33,8 @@ interface RunRow {
   provider_name: string | null;
   detail_data: unknown;
   laps: TimedLap[];
+  /** The calorie link of the workout, shared by both entries of a linked one. */
+  link_id: string | null;
 }
 
 /** Runs whose track or samples are loaded per query. */
@@ -71,7 +74,8 @@ async function getZone2Trend(
         `SELECT ee.id, ee.exercise_name, ee.category, ee.notes,
                 to_char(ee.entry_date, 'YYYY-MM-DD') AS entry_day,
                 ee.entry_time::text AS entry_time, ee.record_timezone,
-                ee.duration_minutes, d.provider_name, d.detail_data, l.laps
+                ee.duration_minutes, d.provider_name, d.detail_data, l.laps,
+                ${effectiveLinkSql('ee')} AS link_id
          FROM public.exercise_entries ee
          JOIN LATERAL (
            SELECT jsonb_agg(jsonb_build_object(
@@ -105,6 +109,7 @@ async function getZone2Trend(
           }).sport === 'running'
       );
 
+      const linked = new Set<string>();
       for (let i = 0; i < runs.length; i += BATCH_SIZE) {
         const batch = runs.slice(i, i + BATCH_SIZE);
         const tracks = await client.query<{
@@ -126,18 +131,26 @@ async function getZone2Trend(
             ),
           ])
         );
-        const withoutTrack = batch.filter(
-          (run) => !seriesById.get(run.id)?.length
-        );
-        // The following day as well: a run near midnight, or a zone far from
-        // the one the samples were filed under.
+        // A track with too little heart rate does not measure the run, so the
+        // day's samples are tried next, as on the run itself.
+        const times = new Map<string, RunZone2Time | null>();
+        const withoutTrack = batch.filter((run) => {
+          const track = seriesById.get(run.id) ?? [];
+          const time = track.length
+            ? zone2TimeOfRun(run.laps, track, resolved)
+            : null;
+          times.set(run.id, time);
+          return time === null;
+        });
+        // The days either side as well: samples are filed under the day of
+        // the profile zone, which a run near midnight can fall outside of.
+        const daysAround = (day: string) => [
+          addDays(day, -1),
+          day,
+          addDays(day, 1),
+        ];
         const days = [
-          ...new Set(
-            withoutTrack.flatMap((run) => [
-              run.entry_day,
-              addDays(run.entry_day, 1),
-            ])
-          ),
+          ...new Set(withoutTrack.flatMap((run) => daysAround(run.entry_day))),
         ];
         const samples =
           days.length > 0
@@ -151,33 +164,30 @@ async function getZone2Trend(
               )
             : { rows: [] };
         for (const run of withoutTrack) {
-          const nextDay = addDays(run.entry_day, 1);
-          seriesById.set(
+          const near = daysAround(run.entry_day);
+          const series = buildWorkoutHeartRateSeries(
+            samples.rows.filter((row) => near.includes(row.sample_day)),
             run.id,
-            buildWorkoutHeartRateSeries(
-              samples.rows.filter(
-                (row) =>
-                  row.sample_day === run.entry_day || row.sample_day === nextDay
-              ),
-              run.id,
-              {
-                entry_date: run.entry_day,
-                entry_time: run.entry_time,
-                record_timezone: run.record_timezone,
-                duration_minutes: Number(run.duration_minutes ?? 0),
-              },
-              timezone
-            )
+            {
+              entry_date: run.entry_day,
+              entry_time: run.entry_time,
+              record_timezone: run.record_timezone,
+              duration_minutes: Number(run.duration_minutes ?? 0),
+            },
+            timezone
           );
+          times.set(run.id, zone2TimeOfRun(run.laps, series, resolved));
         }
         for (const run of batch) {
-          const time = zone2TimeOfRun(
-            run.laps,
-            seriesById.get(run.id) ?? [],
-            resolved
-          );
+          const time = times.get(run.id) ?? null;
           const week = totals.get(startOfWeek(run.entry_day, weekStartsOn));
           if (!time || !week) continue;
+          // Two entries of one linked workout are one run.
+          if (run.link_id) {
+            const key = `${run.link_id}|${run.entry_day}`;
+            if (linked.has(key)) continue;
+            linked.add(key);
+          }
           week.inZoneMs += time.inZoneMs;
           week.aboveMs += time.aboveMs;
           week.belowMs += time.belowMs;
