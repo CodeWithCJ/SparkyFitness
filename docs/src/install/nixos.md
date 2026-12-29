@@ -72,9 +72,9 @@ also used to provision the local PostgreSQL owner role.
 ## 3. Build and switch
 
 Prebuilt binaries for `x86_64-linux` and `aarch64-linux` are published to
-Cachix on each release (pin a release tag such as
-`github:CodeWithCJ/SparkyFitness/v1.14.1` in `inputs.sparkyfitness.url` for
-cache hits; commits on `main` between releases build locally).
+Cachix on each release (pin a release tag published with this workflow, such as
+`github:CodeWithCJ/SparkyFitness/<release-tag>`, in `inputs.sparkyfitness.url`
+for cache hits; commits on `main` between releases build locally).
 
 Because `nixos-rebuild` reads `nixConfig` from your top-level system flake
 rather than from inputs, add the cache to `nix.settings` in your NixOS

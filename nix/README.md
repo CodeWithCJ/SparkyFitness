@@ -19,8 +19,8 @@ This directory contains a Nix flake and a NixOS module for running SparkyFitness
 
 Prebuilt binaries for `x86_64-linux` and `aarch64-linux` are pushed to
 [Cachix](https://app.cachix.org/cache/sparkyfitness) on each release (check out
-a release tag such as `v1.14.1` for cache hits; unreleased commits on `main`
-build locally). On a multi-user installation, configure the cache system-wide in
+a release tag published with this workflow, e.g. `<release-tag>`, for cache
+hits; unreleased commits on `main` build locally). On a multi-user installation, configure the cache system-wide in
 `/etc/nixos/configuration.nix` on NixOS (and rebuild once to activate
 `nix.settings` before building SparkyFitness):
 
