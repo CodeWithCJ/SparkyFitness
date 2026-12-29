@@ -360,6 +360,15 @@ BEGIN
     p_admin_user_id, 'German Nutrient Database (BLS)', 'bls', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'bls';
+
+  -- Finnish Food Composition Database (Fineli). Ships disabled like the BLS:
+  -- the first completed import turns it on.
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'Finnish Food Composition Database (Fineli)', 'fineli', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'fineli';
 END;
 $$;
 
@@ -2557,6 +2566,34 @@ CREATE TABLE public.bikes (
     CONSTRAINT bikes_starting_check CHECK (((starting_distance_km >= (0)::numeric) AND (starting_moving_time_seconds >= 0))),
     CONSTRAINT bikes_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'retired'::character varying])::text[])))
 );
+
+
+--
+-- Name: breathing_patterns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.breathing_patterns (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid NOT NULL,
+    name character varying(60) NOT NULL,
+    inhale smallint NOT NULL,
+    hold_in smallint DEFAULT 0 NOT NULL,
+    exhale smallint NOT NULL,
+    hold_out smallint DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT breathing_patterns_exhale_check CHECK (((exhale >= 1) AND (exhale <= 60))),
+    CONSTRAINT breathing_patterns_hold_in_check CHECK (((hold_in >= 0) AND (hold_in <= 60))),
+    CONSTRAINT breathing_patterns_hold_out_check CHECK (((hold_out >= 0) AND (hold_out <= 60))),
+    CONSTRAINT breathing_patterns_inhale_check CHECK (((inhale >= 1) AND (inhale <= 60)))
+);
+
+
+--
+-- Name: TABLE breathing_patterns; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.breathing_patterns IS 'Breathing patterns a person saved for the breathing guide, in seconds per step.';
 
 
 --
@@ -5449,8 +5486,16 @@ CREATE TABLE public.mindfulness_sessions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by_user_id uuid,
-    updated_by_user_id uuid
+    updated_by_user_id uuid,
+    breath_pattern jsonb
 );
+
+
+--
+-- Name: COLUMN mindfulness_sessions.breath_pattern; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.mindfulness_sessions.breath_pattern IS 'The breathing pattern used: {key, name, inhale, hold_in, exhale, hold_out}. A copy, not a reference to breathing_patterns. NULL when not known.';
 
 
 --
@@ -8813,6 +8858,14 @@ ALTER TABLE ONLY public.bikes
 
 
 --
+-- Name: breathing_patterns breathing_patterns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.breathing_patterns
+    ADD CONSTRAINT breathing_patterns_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: challenge_activity_cards challenge_activity_cards_entry_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11017,6 +11070,13 @@ CREATE INDEX idx_bikes_user_status ON public.bikes USING btree (user_id, status)
 
 
 --
+-- Name: idx_breathing_patterns_user_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX idx_breathing_patterns_user_name ON public.breathing_patterns USING btree (user_id, lower((name)::text));
+
+
+--
 -- Name: idx_challenge_activity_cards_challenge_day; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12599,6 +12659,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 
 
 --
+-- Name: uq_external_data_providers_global_fineli; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_fineli ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'fineli'::text));
+
+
+--
 -- Name: uq_external_data_providers_user_dexcom; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13473,6 +13540,14 @@ ALTER TABLE ONLY public.bikes
 
 ALTER TABLE ONLY public.bikes
     ADD CONSTRAINT bikes_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
+
+
+--
+-- Name: breathing_patterns breathing_patterns_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.breathing_patterns
+    ADD CONSTRAINT breathing_patterns_user_id_fkey FOREIGN KEY (user_id) REFERENCES public."user"(id) ON DELETE CASCADE;
 
 
 --
@@ -16397,6 +16472,12 @@ ALTER TABLE public.bike_components ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bikes ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: breathing_patterns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.breathing_patterns ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: challenge_activity_cards; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -17135,6 +17216,13 @@ CREATE POLICY modify_policy ON public.bike_components USING (public.has_diary_ac
 --
 
 CREATE POLICY modify_policy ON public.bikes USING (public.has_diary_access(user_id)) WITH CHECK (public.has_diary_access(user_id));
+
+
+--
+-- Name: breathing_patterns modify_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY modify_policy ON public.breathing_patterns USING (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text))) WITH CHECK (((public.authenticated_user_id() = user_id) OR public.has_family_access(user_id, 'can_manage_checkin'::text)));
 
 
 --
@@ -18379,6 +18467,13 @@ CREATE POLICY select_policy ON public.bike_components FOR SELECT USING (public.h
 --
 
 CREATE POLICY select_policy ON public.bikes FOR SELECT USING (public.has_diary_read_access(user_id));
+
+
+--
+-- Name: breathing_patterns select_policy; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY select_policy ON public.breathing_patterns FOR SELECT USING (public.has_checkin_read_access(user_id));
 
 
 --
@@ -20262,6 +20357,13 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bike_components TO sparky_app;
 --
 
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.bikes TO sparky_app;
+
+
+--
+-- Name: TABLE breathing_patterns; Type: ACL; Schema: public; Owner: -
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE public.breathing_patterns TO sparky_app;
 
 
 --

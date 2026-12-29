@@ -217,4 +217,34 @@ describe('NumericInput arithmetic', () => {
     expect(input).toBeInvalid();
     expect(screen.getByLabelText('calculated quantity')).toBeEmptyDOMElement();
   });
+
+  it('syncs external value changes while focused before the user edits', () => {
+    const onValueChange = jest.fn();
+    const { rerender } = render(
+      <NumericInput
+        aria-label="quantity"
+        value={250}
+        onValueChange={onValueChange}
+      />
+    );
+    const input = screen.getByLabelText('quantity');
+    fireEvent.focus(input);
+    rerender(
+      <NumericInput
+        aria-label="quantity"
+        value={undefined}
+        onValueChange={onValueChange}
+      />
+    );
+    expect(input).toHaveValue(null);
+
+    rerender(
+      <NumericInput
+        aria-label="quantity"
+        value={600}
+        onValueChange={onValueChange}
+      />
+    );
+    expect(input).toHaveValue(600);
+  });
 });

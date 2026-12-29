@@ -1,6 +1,18 @@
 import type { TFunction } from 'i18next';
 import { formatLocalizedNumber } from '../localization';
 
+/**
+ * A nutrient amount as text. Whole numbers are precise enough for large
+ * amounts, but a small one (3.4 g of salt, 0.6 mg of iron) keeps a decimal so
+ * it does not round away to nothing.
+ */
+export function formatNutrientAmount(value: number): string {
+  const size = Math.abs(value);
+  return formatLocalizedNumber(value, {
+    maximumFractionDigits: size >= 10 ? 0 : size >= 0.1 ? 1 : 2,
+  });
+}
+
 export function formatNutrientGoalProgress(
   t: TFunction,
   consumed: number,
@@ -9,7 +21,7 @@ export function formatNutrientGoalProgress(
 ): string {
   const diff = goal - consumed;
   const amount = {
-    value: formatLocalizedNumber(Math.round(Math.abs(diff))),
+    value: formatNutrientAmount(Math.abs(diff)),
     unit,
   };
   const remaining =

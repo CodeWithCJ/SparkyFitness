@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -9,13 +9,20 @@ import {
   View,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useCSSVariable } from 'uniwind';
 import Toast from 'react-native-toast-message';
-import { labRangeStatus } from '@workspace/shared';
+import {
+  labRangeStatus,
+  type ImportLabReportBody,
+  type LabReportScanResult,
+} from '@workspace/shared';
 import CalendarSheet, {
   type CalendarSheetRef,
 } from '../components/CalendarSheet';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import Button from '../components/ui/Button';
+import Icon from '../components/Icon';
+import LabMarkerSourceTag from '../components/labs/LabMarkerSourceTag';
 import LabStatusBadge from '../components/labs/LabStatusBadge';
 import { useNativeIOSHeadersActive } from '../services/nativeTabBarPreference';
 import { useScreenHeader } from '../hooks/useScreenHeader';
@@ -41,6 +48,7 @@ import {
   labImportBody,
   planLabImport,
   type LabImportBlock,
+  type LabImportEdit,
   type LabImportRow,
   type LabImportWarning,
 } from '../utils/labReportImport';
@@ -57,7 +65,7 @@ type Props = RootStackScreenProps<'LabReportImport'>;
 
 interface ScannedReport {
   labName: string | null;
-  rows: LabImportRow[];
+  results: LabReportScanResult[];
   date: string;
   /**
    * Made once per scanned report and sent with every try to save it, so a
@@ -70,16 +78,30 @@ interface ScannedReport {
    * under the same key. Choosing the report again starts a new review.
    */
   locked: boolean;
+  /**
+   * What that save sent. A retry sends it again as it was, even if the
+   * markers or the profile have changed what the rows would plan to.
+   */
+  sentBody?: ImportLabReportBody;
+  /**
+   * The rows that body was made from. A locked review shows them, so a
+   * marker refetched in the meantime does not show a range the retry does
+   * not send.
+   */
+  sentRows?: LabImportRow[];
 }
 
 const todayOrEarlier = (date: string | null): string =>
   date && getDateRelationToToday(date) !== 'future' ? date : getTodayDate();
 
-const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
+const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
   const { t, i18n } = useTranslation();
   const usesNativeHeader = useNativeIOSHeadersActive();
   const dateLocale = i18n.language.startsWith('pl') ? 'pl-PL' : 'en-US';
   const calendarRef = useRef<CalendarSheetRef>(null);
+  const [textSecondary] = useCSSVariable(['--color-text-secondary']) as [
+    string,
+  ];
 
   const { markers } = useLabMarkers();
   const labels = useLabMarkerLabels();
@@ -89,16 +111,56 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
   const importReport = useImportLabReport();
 
   const [report, setReport] = useState<ScannedReport | null>(null);
+  // Rows the person unticked. A blocked row is left out until a correction
+  // unblocks it, its own or another row's, and then counts again.
   const [excluded, setExcluded] = useState<ReadonlySet<string>>(new Set());
   const [pickMessage, setPickMessage] = useState<string | null>(null);
   // Typed corrections to a scanned value, by row key.
   const [valueEdits, setValueEdits] = useState<Record<string, string>>({});
+  // Marker, unit and range corrections from the row form, by row key.
+  const [edits, setEdits] = useState<Record<string, LabImportEdit>>({});
+
+  const plannedRows = useMemo(
+    () =>
+      report ? planLabImport(report.results, markers, labels, sex, edits) : [],
+    [report, markers, labels, sex, edits]
+  );
+  const rows = (report?.locked && report.sentRows) || plannedRows;
+
+  // The report on screen, for a save that finishes after another was chosen.
+  const shownRequestId = useRef<string | null>(null);
+  useEffect(() => {
+    shownRequestId.current = report?.requestId ?? null;
+  }, [report?.requestId]);
+
+  // A row form hands its corrections back through the route. Each one
+  // arrives as a new params object and is applied once.
+  const rowEdit = route.params?.rowEdit;
+  const [appliedRowEdit, setAppliedRowEdit] = useState(rowEdit);
+  if (rowEdit !== appliedRowEdit) {
+    setAppliedRowEdit(rowEdit);
+    // A form still open when the review was locked brings nothing back.
+    if (rowEdit && !report?.locked && !importReport.isPending) {
+      setEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.edit }));
+      setValueEdits((prev) => ({ ...prev, [rowEdit.key]: rowEdit.value }));
+    }
+  }
 
   const blockedText = (reason: LabImportBlock): string => {
     switch (reason) {
       case 'duplicate':
         return t('labs.import.blocked.duplicate', {
           defaultValue: 'Already included from this report.',
+        });
+      case 'name_too_long':
+        return t('labs.import.blocked.nameTooLong', {
+          defaultValue:
+            'This name is too long for a marker. Pick a marker, or search for a shorter name and add it.',
+        });
+      case 'unit_too_long':
+        return t('labs.import.blocked.unitTooLong', {
+          defaultValue:
+            'This unit is too long. Shorten it to 40 characters or fewer.',
         });
     }
   };
@@ -152,12 +214,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
         document: picked.document,
         mimeType: picked.mimeType,
       });
-      const rows = planLabImport(response.report.results, markers, labels, sex);
-      setExcluded(new Set(rows.filter((r) => r.blocked).map((r) => r.key)));
+      setExcluded(new Set());
       setValueEdits({});
+      setEdits({});
       setReport({
         labName: response.report.lab_name,
-        rows,
+        results: response.report.results,
         date: todayOrEarlier(response.report.collected_on),
         requestId: newUuid(),
         locked: false,
@@ -172,17 +234,20 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
       ? parseLabValue(valueEdits[row.key])
       : row.result.value;
 
+  const valueText = (row: LabImportRow): string =>
+    row.key in valueEdits ? valueEdits[row.key] : String(row.result.value);
+
   const included = useMemo(
     () =>
-      report?.rows.filter(
+      rows.filter(
         (r) =>
           !excluded.has(r.key) &&
           !r.blocked &&
           (r.key in valueEdits
             ? parseLabValue(valueEdits[r.key]) !== null
             : true)
-      ) ?? [],
-    [report, excluded, valueEdits]
+      ),
+    [rows, excluded, valueEdits]
   );
 
   const handleSave = async () => {
@@ -191,15 +256,16 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
     for (const row of included) {
       values[row.key] = rowValue(row) ?? row.result.value;
     }
+    const body =
+      (report.locked && report.sentBody) ||
+      labImportBody(included, {
+        labName: report.labName,
+        date: report.date,
+        values,
+        clientRequestId: report.requestId,
+      });
     try {
-      await importReport.mutateAsync(
-        labImportBody(included, {
-          labName: report.labName,
-          date: report.date,
-          values,
-          clientRequestId: report.requestId,
-        })
-      );
+      await importReport.mutateAsync(body);
     } catch (error) {
       // A 4xx answer means the server refused it and nothing was saved; any
       // other failure may have been stored, so the review is locked.
@@ -208,7 +274,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
         error.statusCode >= 400 &&
         error.statusCode < 500;
       if (!refused) {
-        setReport((prev) => (prev ? { ...prev, locked: true } : prev));
+        // A different report chosen while this one was saving is not locked.
+        setReport((prev) =>
+          prev && prev.requestId === report.requestId
+            ? { ...prev, locked: true, sentBody: body, sentRows: rows }
+            : prev
+        );
       }
       Toast.show({
         type: 'error',
@@ -229,13 +300,17 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
         defaultValue_one: 'Saved {{count}} result',
         defaultValue_other: 'Saved {{count}} results',
         defaultValue: 'Saved {{count}} results',
-        count: included.length,
+        count: body.results.length,
       }),
     });
-    navigation.goBack();
+    // A different report chosen while this one was saving stays on screen.
+    if (shownRequestId.current === report.requestId) navigation.goBack();
   };
 
   const canSave = included.length > 0 && !importReport.isPending;
+  // While a save is under way, or after one that may have been stored, the
+  // rows cannot be changed: the report being saved is the one on screen.
+  const frozen = !!report?.locked || importReport.isPending;
 
   const header = useScreenHeader({
     title: t('screens.labReportImport', { defaultValue: 'Import report' }),
@@ -336,7 +411,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
               </Text>
               <TouchableOpacity
                 onPress={() => calendarRef.current?.present()}
-                disabled={report.locked}
+                disabled={frozen}
                 className="flex-row items-center px-3 py-2.5 rounded-lg border border-border-subtle bg-raised min-h-11"
                 accessibilityRole="button"
                 accessibilityLabel={t('labs.date', {
@@ -361,12 +436,12 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
             <Text className="text-xs text-text-muted">
               {t('labs.import.editHint', {
                 defaultValue:
-                  'Check the values against your report. Tap a value to correct it. Each result is saved with the unit and reference range the report printed.',
+                  'Check the values against your report. Tap a value to correct it, or tap a name to change its marker, unit or range. Each result is saved with the unit and reference range the report printed.',
               })}
             </Text>
 
             <View className="bg-surface rounded-xl overflow-hidden">
-              {report.rows.map((row, index) => {
+              {rows.map((row, index) => {
                 const rangeText = formatLabRange(
                   row.range.low,
                   row.range.high,
@@ -376,8 +451,6 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                 const valueInvalid = value === null;
                 const isIncluded =
                   !excluded.has(row.key) && !row.blocked && !valueInvalid;
-                const isNewMarker =
-                  row.target.kind === 'custom' && !row.target.existing;
                 return (
                   <View
                     key={row.key}
@@ -386,45 +459,68 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                     }`}
                     style={{ opacity: row.blocked ? 0.6 : 1 }}
                   >
-                    <View className="flex-1 mr-3">
-                      <Text className="text-base font-semibold text-text-primary">
-                        {row.title}
-                      </Text>
-                      <Text className="text-xs text-text-muted mt-0.5">
-                        {isNewMarker
-                          ? t('labs.import.newMarker', {
-                              defaultValue: 'New marker',
-                            })
-                          : ''}
-                        {isNewMarker && rangeText ? ' · ' : ''}
-                        {rangeText ?? ''}
-                      </Text>
+                    <TouchableOpacity
+                      className="flex-1 mr-3"
+                      activeOpacity={0.7}
+                      disabled={frozen}
+                      onPress={() =>
+                        navigation.navigate('LabImportRowEdit', {
+                          row,
+                          edit: edits[row.key] ?? {},
+                          value: valueText(row),
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel={t('labs.import.editRow', {
+                        defaultValue: 'Edit {{name}}',
+                        name: row.title,
+                      })}
+                    >
+                      <View className="flex-row items-center gap-1">
+                        <Text
+                          className="text-base font-semibold text-text-primary shrink"
+                          numberOfLines={2}
+                        >
+                          {row.title}
+                        </Text>
+                        {!frozen && (
+                          <Icon
+                            name="chevron-forward"
+                            size={16}
+                            color={textSecondary}
+                          />
+                        )}
+                      </View>
+                      <View className="flex-row items-center flex-wrap gap-1.5 mt-1">
+                        <LabMarkerSourceTag target={row.target} />
+                        {rangeText && (
+                          <Text className="text-xs text-text-muted">
+                            {rangeText}
+                          </Text>
+                        )}
+                      </View>
                       {row.blocked && (
-                        <Text className="text-xs text-warning mt-0.5">
+                        <Text className="text-xs text-icon-warning mt-0.5">
                           {blockedText(row.blocked)}
                         </Text>
                       )}
                       {!row.blocked && row.warning && (
-                        <Text className="text-xs text-warning mt-0.5">
+                        <Text className="text-xs text-icon-warning mt-0.5">
                           {warningText(row, row.warning)}
                         </Text>
                       )}
-                    </View>
+                    </TouchableOpacity>
                     <View className="items-end mr-3">
                       <View className="flex-row items-center gap-1">
                         <TextInput
-                          value={
-                            row.key in valueEdits
-                              ? valueEdits[row.key]
-                              : String(row.result.value)
-                          }
+                          value={valueText(row)}
                           onChangeText={(text) =>
                             setValueEdits((prev) => ({
                               ...prev,
                               [row.key]: text,
                             }))
                           }
-                          editable={row.blocked === null && !report.locked}
+                          editable={row.blocked === null && !frozen}
                           keyboardType="decimal-pad"
                           selectTextOnFocus
                           className={`min-w-14 text-right text-base font-bold border-b px-1 py-0.5 ${
@@ -453,7 +549,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
                     </View>
                     <Switch
                       value={isIncluded}
-                      disabled={row.blocked !== null || report.locked}
+                      disabled={row.blocked !== null || frozen}
                       onValueChange={(on) => toggleRow(row.key, on)}
                       accessibilityLabel={t('labs.import.includeRow', {
                         defaultValue: 'Include {{name}}',
@@ -468,6 +564,7 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
             <TouchableOpacity
               onPress={() => {
                 setReport(null);
+                setEdits({});
                 scan.reset();
               }}
               accessibilityRole="button"
@@ -499,6 +596,11 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation }) => {
         selectedDate={report?.date ?? getTodayDate()}
         onSelectDate={(d) => {
           if (getDateRelationToToday(d) === 'future') return;
+          // A calendar still open when the save started changes nothing.
+          if (frozen) {
+            calendarRef.current?.dismiss();
+            return;
+          }
           setReport((prev) => (prev ? { ...prev, date: d } : prev));
           calendarRef.current?.dismiss();
         }}

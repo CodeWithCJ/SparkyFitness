@@ -1,3 +1,4 @@
+import { addLog } from '../LogService';
 import type { WritebackAccount } from './writebackAccount';
 import type { PreferenceFunctions } from './preferences';
 import { HEALTH_METRICS } from '../../HealthMetrics';
@@ -25,6 +26,34 @@ import type {
  * opt-ins with independent prefs, the sheet still exposes a per-row toggle, and a
  * direction that is switched off is never requested for.
  */
+
+// Re-read consent for each recovery day. A failed read holds the cursor,
+// but other explicitly enabled metrics can still be exported.
+export async function loadActiveWritebackMetrics(
+  account: WritebackAccount,
+  load: PreferenceFunctions['loadHealthPreference'],
+  retryMetrics?: ReadonlySet<string>
+) {
+  const candidates = retryMetrics
+    ? WRITEBACK_METRICS.filter((metric) => retryMetrics.has(metric.id))
+    : WRITEBACK_METRICS;
+  const settings = await Promise.allSettled(
+    candidates.map((metric) =>
+      load<boolean>(account.key(metric.preferenceKey), 'permission')
+    )
+  );
+  const active = candidates.filter((_, index) => {
+    const setting = settings[index];
+    return setting.status === 'fulfilled' && setting.value === true;
+  });
+  const failed = settings.some((setting) => setting.status === 'rejected');
+  if (failed)
+    addLog(
+      '[Writeback] Could not read all export settings. Skipping affected metrics and keeping the sync cursor.',
+      'WARNING'
+    );
+  return { active, failed };
+}
 
 /** Write permissions for writeback metrics that are enabled, optionally scoped to record types. */
 export const enabledWritebackPermissions = (

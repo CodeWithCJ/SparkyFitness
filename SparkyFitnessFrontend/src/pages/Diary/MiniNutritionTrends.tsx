@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { SALT_NUTRIENT_KEY, sodiumMgToSaltGrams } from '@workspace/shared';
 import { parseISO, subDays } from 'date-fns';
 import { usePreferences } from '@/contexts/PreferencesContext';
 import type { UserCustomNutrient } from '@/types/customNutrient';
@@ -241,12 +242,13 @@ const MiniNutritionTrends = ({
     ? summaryPreferences.visible_nutrients
     : ['calories', 'protein', 'carbs', 'fat', 'dietary_fiber'];
 
-  const displayChartData = showNetCarbs
-    ? chartData.map((day) => ({
-        ...day,
-        carbs: getNetCarbsValue(day.carbs, day.dietary_fiber),
-      }))
-    : chartData;
+  const displayChartData = chartData.map((day) => ({
+    ...day,
+    carbs: showNetCarbs
+      ? getNetCarbsValue(day.carbs, day.dietary_fiber)
+      : day.carbs,
+    [SALT_NUTRIENT_KEY]: sodiumMgToSaltGrams(day.sodium),
+  }));
 
   const getDisplayLabel = (nutrient: string) => {
     if (nutrient === 'carbs' && showNetCarbs) {

@@ -61,6 +61,7 @@ import {
   SafeImmunizations,
   SafeLabReportImport,
   SafeBodyCompositionScan,
+  SafeLabImportRowEdit,
   SafeBloodPressure,
   SafeBloodPressureAdd,
   SafeLabResultAdd,
@@ -1010,6 +1011,15 @@ function AppContent() {
             name="BodyCompositionScan"
             component={SafeBodyCompositionScan}
             options={createStackScreenOptions(t('screens.bodyCompositionScan', { defaultValue: 'Scan result sheet' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabImportRowEdit"
+            component={SafeLabImportRowEdit}
+            options={createStackScreenOptions(t('screens.labImportRowEdit', { defaultValue: 'Edit result' }), {
               presentation: 'modal',
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),

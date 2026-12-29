@@ -106,7 +106,7 @@ SparkyFitness با پلتفرم‌های خارجی، دستگاه‌های پو
 
 ### پایگاه‌های دادهٔ غذا و تغذیه
 
-سیزده ارائه‌دهنده در برنامه در دسترس هستند: پایگاه‌های داده زیر (به‌جز Nutritionix) و همچنین Mealie و Tandoor در بخش مدیران دستور پخت.
+پانزده ارائه‌دهنده در برنامه در دسترس هستند: پایگاه‌های داده زیر (به‌جز Nutritionix) و همچنین Mealie و Tandoor در بخش مدیران دستور پخت.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,12 @@ SparkyFitness با پلتفرم‌های خارجی، دستگاه‌های پو
 - **NutrientGraph** (پایگاه دادهٔ گرافی چندزبانه با مجموعه‌داده‌های USDA و CIQUAL فرانسه)
 - **food-info.org** (پنل ترکیبات غذایی)
 - **FatSecret**
-- **Nutritionix** (قدیمی؛ در جایی که ارائه‌دهندهٔ فعال Nutritionix از قبل پیکربندی شده باشد هنوز جست‌وجو می‌کند و جزو ۱۳ مورد نیست)
+- **Nutritionix** (قدیمی؛ در جایی که ارائه‌دهندهٔ فعال Nutritionix از قبل پیکربندی شده باشد هنوز جست‌وجو می‌کند و جزو ۱۵ مورد نیست)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
 - **Norish**
 - **Yazio** (از API غیررسمی استفاده می‌کند)
 

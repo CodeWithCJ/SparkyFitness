@@ -6,6 +6,9 @@ export interface NutrientSourceEntry {
   amount: number;
 }
 
+/** Key of the source that stands for the day's supplement doses. */
+export const SUPPLEMENTS_SOURCE_KEY = 'supplements';
+
 export interface NutrientSource {
   /** Stable grouping key: the library food id, else the snapshot name + brand. */
   key: string;
@@ -20,9 +23,20 @@ export interface NutrientSource {
   entries: NutrientSourceEntry[];
 }
 
+/** The foods too small to name, as one remainder. */
+export interface OtherSources {
+  /** How many foods it holds; never 1, as a single one is named instead. */
+  count: number;
+  amount: number;
+  /** Fraction (0-1) of the filtered selection's total for this nutrient. */
+  share: number;
+}
+
 export interface TopSources {
   sources: NutrientSource[];
-  /** Total of the nutrient across the whole filtered selection, not just the top N. */
+  /** What the named sources leave over, or null when they cover everything. */
+  other: OtherSources | null;
+  /** Total of the nutrient across the whole filtered selection. */
   total: number;
 }
 
@@ -31,10 +45,20 @@ export interface TopSourcesOptions {
   day?: string | null;
   /** Restrict to one meal type, matched on `meal_type` name; omit for all meals. */
   mealType?: string | null;
-  limit?: number;
+  /**
+   * What logged supplement doses gave, ranked as one source of its own and
+   * always named, never counted among the other foods. Doses belong to no meal,
+   * so they are left out while `mealType` is set.
+   */
+  supplementAmount?: number;
+  /** Foods named however small they are. */
+  minSources?: number;
+  /** Foods keep being named until the rest is at most this fraction (0-1). */
+  maxOtherShare?: number;
 }
 
-const DEFAULT_LIMIT = 3;
+const DEFAULT_MIN_SOURCES = 3;
+const DEFAULT_MAX_OTHER_SHARE = 0.1;
 
 /**
  * One entry's contribution to a nutrient, scaled from its per-serving snapshot
@@ -66,13 +90,20 @@ export function mealTypesInEntries(entries: FoodEntry[]): string[] {
 }
 
 /**
- * The foods contributing most to a nutrient, largest first. Entries of the same
- * food are combined, so a food eaten on several days counts once.
+ * The foods contributing most to a nutrient, largest first, and what is left
+ * over. Entries of the same food are combined, so a food eaten on several days
+ * counts once.
  */
 export function buildTopSources(
   entries: FoodEntry[],
   nutrientKey: string,
-  { day, mealType, limit = DEFAULT_LIMIT }: TopSourcesOptions = {}
+  {
+    day,
+    mealType,
+    supplementAmount = 0,
+    minSources = DEFAULT_MIN_SOURCES,
+    maxOtherShare = DEFAULT_MAX_OTHER_SHARE,
+  }: TopSourcesOptions = {}
 ): TopSources {
   const groups = new Map<string, Omit<NutrientSource, 'share'>>();
   let total = 0;
@@ -104,18 +135,46 @@ export function buildTopSources(
     }
   }
 
-  const sources = [...groups.values()]
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, limit)
-    .map((group) => ({
-      ...group,
-      entries: [...group.entries].sort(
-        (a, b) =>
-          b.entry.entry_date.localeCompare(a.entry.entry_date) ||
-          b.amount - a.amount
-      ),
-      share: total > 0 ? group.amount / total : 0,
-    }));
+  const named = [...groups.values()].sort((a, b) => b.amount - a.amount);
+  const supplements = mealType ? 0 : Math.max(0, supplementAmount);
+  total += supplements;
 
-  return { sources, total };
+  // Fold foods into the rest from the smallest up, while it stays small enough.
+  let count = 0;
+  let otherAmount = 0;
+  while (named.length - count > minSources) {
+    const next = otherAmount + named[named.length - 1 - count].amount;
+    if (next > total * maxOtherShare) break;
+    otherAmount = next;
+    count += 1;
+  }
+  // A single food left over is named: its row would take the same space.
+  const other =
+    count > 1
+      ? { count, amount: otherAmount, share: otherAmount / total }
+      : null;
+  if (other) named.splice(-count);
+
+  if (supplements > 0) {
+    named.push({
+      key: SUPPLEMENTS_SOURCE_KEY,
+      name: '',
+      amount: supplements,
+      entryCount: 0,
+      entries: [],
+    });
+    named.sort((a, b) => b.amount - a.amount);
+  }
+
+  const sources = named.map((group) => ({
+    ...group,
+    entries: [...group.entries].sort(
+      (a, b) =>
+        b.entry.entry_date.localeCompare(a.entry.entry_date) ||
+        b.amount - a.amount
+    ),
+    share: total > 0 ? group.amount / total : 0,
+  }));
+
+  return { sources, other, total };
 }

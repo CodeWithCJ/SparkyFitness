@@ -40,7 +40,8 @@ export const fetchNutrientDisplayPreferences = (): Promise<
 export const updateNutrientDisplayPreference = (
   viewGroup: string,
   platform: string,
-  visibleNutrients: string[]
+  visibleNutrients: string[],
+  serverConfig?: ServerConfig
 ): Promise<NutrientDisplayPreference> =>
   apiFetch<NutrientDisplayPreference>({
     endpoint: `/api/preferences/nutrient-display/${viewGroup}/${platform}`,
@@ -48,6 +49,7 @@ export const updateNutrientDisplayPreference = (
     operation: 'update nutrient display preference',
     method: 'PUT',
     body: { visible_nutrients: visibleNutrients },
+    serverConfig,
   });
 
 /**

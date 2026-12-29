@@ -1307,6 +1307,7 @@
     "transFat": "Trans Fat",
     "cholesterol": "Cholesterol",
     "sodium": "Sodium",
+    "salt": "Salt",
     "potassium": "Potassium",
     "dietaryFiber": "Dietary Fiber",
     "fiber": "Fiber",
@@ -4411,6 +4412,22 @@
       "aiConversions": "AI-assisted unit conversions",
       "tokenStats": "Show token usage",
       "messageTimestamps": "Show message timestamps"
+    },
+    "fineli": {
+      "dialogTitle": "Finnish Food Database (Fineli) Import",
+      "dialogDescription": "Import or update the Fineli food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No Fineli release has been imported on this instance yet.",
+      "stepOpen": "Open the Fineli open data page.",
+      "stepDownload": "Download Basic package 2 (ZIP, 1.9 MB). Don't unpack it.",
+      "stepUpload": "Upload the ZIP here.",
+      "openWebsite": "Open Fineli website",
+      "zipFileLabel": "Fineli ZIP archive",
+      "uploadHelp": "Basic package 1 also works, but has 19 fewer nutrients: importing it over package 2 removes them from the catalog.",
+      "clearCatalog": "Delete Fineli Catalog",
+      "confirmDeleteTitle": "Delete the Fineli catalog?",
+      "confirmDeleteDesc": "This removes the imported Fineli release from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Release {{version}}.",
+      "credit": "Food data: Finnish Institute for Health and Welfare (THL), <site>Fineli</site>. Licensed under <licence>Creative Commons Attribution 4.0 (CC BY 4.0)</licence>. Adapted for SparkyFitness: energy units, carbohydrates and name formatting. THL is not responsible for errors in the data."
     }
   },
   "admin": {
@@ -5977,6 +5994,25 @@
       "relaxDesc": "Deep Calm & Sleep Prep",
       "coherenceName": "Coherent Resonance",
       "coherenceDesc": "HRV Maximization",
+      "extendedExhaleName": "Extended Exhale",
+      "extendedExhaleDesc": "Longer breath out, no holds",
+      "customName": "Custom",
+      "customDesc": "Your own seconds for each step",
+      "savedDesc": "Saved pattern",
+      "holdAfterInhale": "Hold after inhale",
+      "holdAfterExhale": "Hold after exhale",
+      "stepSeconds": "{{step}} (sec)",
+      "customHint": "Whole seconds: 1 to {{max}} to breathe in and out, 0 to {{max}} to hold.",
+      "patternName": "Pattern name",
+      "patternNamePlaceholder": "e.g. Evening breathing",
+      "savePattern": "Save pattern",
+      "saveHint": "Saving under a name you already use replaces that pattern.",
+      "editPattern": "Edit pattern",
+      "deletePattern": "Delete pattern",
+      "deletePatternTitle": "Delete “{{name}}”?",
+      "deletePatternDescription": "Sessions you already logged with it stay as they are.",
+      "saveError": "Could not save the pattern.",
+      "deleteError": "Could not delete the pattern.",
       "inhale": "Inhale",
       "hold": "Hold",
       "exhale": "Exhale",
@@ -11428,6 +11464,11 @@
       "updatedOfFoodS": "Updated {{updated}} of {{total}} food(s).",
       "syncFailed": "Sync failed",
       "couldNotSyncAllergensPlease": "Could not sync allergens. Please try again."
+    },
+    "useFineli": {
+      "fineliImport": "Fineli Import",
+      "catalogDeleted": "Fineli Catalog Deleted",
+      "catalogRemoved": "The Fineli catalog was removed from this instance."
     }
   },
   "allergenBadges": {
@@ -12031,6 +12072,8 @@
       "rangeBelow": "Below range",
       "rangeAbove": "Above range",
       "rangeUnavailable": "No comparison yet",
+      "vsUsual": "Compared with your usual",
+      "vsUsualShort": "vs usual",
       "dailyAverage": "Day average · {{date}}",
       "dailyAverageShort": "Day avg.",
       "lateAverage": "Shown separately from the saved morning inputs.",
@@ -13525,7 +13568,9 @@
     "rangeFromReport": "Use the range printed on your report. It is saved with this result.",
     "import": {
       "blocked": {
-        "duplicate": "Already included from this report."
+        "duplicate": "Already included from this report.",
+        "nameTooLong": "This name is too long for a marker. Pick a marker, or search for a shorter name and add it.",
+        "unitTooLong": "This unit is too long. Shorten it to 40 characters or fewer."
       },
       "chooseAnother": "Choose a different report",
       "cta": "Import from a report",
@@ -13552,14 +13597,20 @@
       },
       "chooseFile": "Choose a PDF or photo",
       "introWeb": "Choose a lab report PDF, or a photo or screenshot of one. Your AI provider reads it and you review the results before anything is saved. The report itself is not stored.",
-      "editHintWeb": "Check the values against your report. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
+      "editHintWeb": "Check the values against your report. Click a name to change its marker, unit or range. Each result is saved with the unit and reference range shown here: the ones the report printed, or the marker's default when the report printed none.",
       "tooLarge": "That file is too large to read (limit 14 MB).",
       "nothingFound": "No results were found in that report.",
       "readFailed": "Could not open that file.",
       "photoTooLarge": "That photo is too large to read (limit 6 MB). Try a smaller photo or a screenshot.",
       "lockedAfterFailedSave": "Saving did not finish, so this review is locked: Save again sends exactly the same report, and it is stored only once. To change values, choose the report again.",
       "unconfirmedNoKey": "Saving did not finish, and this browser cannot mark the report so that saving again stores it once. The report may still be saving. Close this window and check your lab results in a few minutes before importing anything again, so it is not saved twice.",
-      "scanTookTooLong": "The scan took too long. Try again."
+      "scanTookTooLong": "The scan took too long. Try again.",
+      "builtInMarker": "Built-in",
+      "ownMarker": "Your marker",
+      "editRow": "Edit {{name}}",
+      "marker": "Marker",
+      "readAs": "On the report: {{text}}",
+      "valueInvalid": "Enter the result as a number."
     },
     "moreActions": "More actions",
     "deleteMarker": "Delete marker and all results",

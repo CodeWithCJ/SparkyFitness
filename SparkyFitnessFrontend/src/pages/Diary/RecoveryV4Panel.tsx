@@ -151,6 +151,11 @@ export default function RecoveryV4Panel({ end, userId }: Props) {
             ? current.nightInputs
             : undefined
         }
+        temperatureDeviation={
+          !fixed || fixed.point?.source === current?.source
+            ? current?.skinTempDeviationC
+            : undefined
+        }
       />
       <section className="space-y-3 border-t border-border/70 pt-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

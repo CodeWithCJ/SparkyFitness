@@ -1,3 +1,4 @@
+import { retryStillEnabled } from '../shared/bodyWritebackRecovery';
 import { replaceSamples } from './trackedSamples';
 import { hasLegacyExports } from '../shared/writebackTracking';
 import type { WritebackAccount } from '../shared/writebackAccount';
@@ -131,7 +132,8 @@ export const writeBodyMetricForDate = async (
   date: string,
   row: CheckInMeasurementRange | undefined,
   version: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  retryPreferenceKey?: string
 ): Promise<void> => {
   if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, uuidsKey(metric, date)))
     return;
@@ -179,6 +181,16 @@ export const writeBodyMetricForDate = async (
     save && value !== null && time !== null
       ? [{ ...bodyQuantityFor(metric, value), time }]
       : [];
+  if (
+    retryPreferenceKey &&
+    !(await retryStillEnabled(
+      account,
+      loadHealthPreference,
+      retryPreferenceKey
+    ))
+  )
+    return;
+
   await replaceSamples(
     account,
     uuidsKey(metric, date),
