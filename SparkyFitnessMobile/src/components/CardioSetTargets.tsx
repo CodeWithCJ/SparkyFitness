@@ -142,9 +142,7 @@ export default function CardioSetTargets({
             const seconds = filledSeconds(text);
             // A pace of 0:00 is no pace; one over the limit is not taken, since
             // the server refuses it.
-            const pace = seconds
-              ? paceToSecondsPerKm(seconds, paceUnit)
-              : null;
+            const pace = seconds ? paceToSecondsPerKm(seconds, paceUnit) : null;
             if (pace === null || pace <= TARGET_PACE_MAX) {
               onCommitTargets(setId, { targetPace: pace });
             }
