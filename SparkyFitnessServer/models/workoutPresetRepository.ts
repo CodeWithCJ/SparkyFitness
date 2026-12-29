@@ -165,6 +165,61 @@ async function resolveUpdatedMachineIds(
   return resolved;
 }
 
+interface StoredSetTargets {
+  pace: number | null;
+  rpe: number | null;
+}
+
+/**
+ * The pace and RPE targets the sets of each exercise had before a preset save,
+ * one map per incoming exercise, by set number. The save replaces every set,
+ * and apps from before the targets existed leave them out, so an omitted
+ * target keeps the one the same set had: the n-th occurrence of an exercise
+ * takes the n-th earlier exercise's sets. null clears it.
+ */
+async function loadStoredSetTargets(
+  client: PoolClient,
+  presetId: number | string,
+  exercises: readonly { exercise_id: string }[]
+): Promise<Map<number, StoredSetTargets>[]> {
+  const previous = await client.query<{
+    preset_exercise_id: string;
+    exercise_id: string;
+    set_number: number;
+    target_pace: string | number | null;
+    target_rpe: string | number | null;
+  }>(
+    `SELECT pe.id AS preset_exercise_id, pe.exercise_id, ps.set_number,
+            ps.target_pace, ps.target_rpe
+     FROM workout_preset_exercises pe
+     JOIN workout_preset_exercise_sets ps
+       ON ps.workout_preset_exercise_id = pe.id
+     WHERE pe.workout_preset_id = $1
+     ORDER BY pe.sort_order ASC, pe.id ASC`,
+    [presetId]
+  );
+  const byExercise = new Map<string, Map<number, StoredSetTargets>>();
+  const earlier = new Map<string, Map<number, StoredSetTargets>[]>();
+  for (const row of previous.rows) {
+    const id = String(row.preset_exercise_id);
+    let sets = byExercise.get(id);
+    if (!sets) {
+      sets = new Map();
+      byExercise.set(id, sets);
+      const key = String(row.exercise_id).toLowerCase();
+      earlier.set(key, [...(earlier.get(key) ?? []), sets]);
+    }
+    sets.set(row.set_number, {
+      pace: row.target_pace === null ? null : Number(row.target_pace),
+      rpe: row.target_rpe === null ? null : Number(row.target_rpe),
+    });
+  }
+  return exercises.map(
+    (exercise) =>
+      earlier.get(String(exercise.exercise_id).toLowerCase())?.shift() ??
+      new Map()
+  );
+}
 type CreateWorkoutPresetData = Omit<
   WorkoutPresetCreateRequest,
   'exercises' | 'workout_format'
@@ -579,6 +634,11 @@ async function updateWorkoutPreset(
         userId,
         updateData.exercises
       );
+      const storedTargets = await loadStoredSetTargets(
+        client,
+        presetId,
+        updateData.exercises
+      );
       // Delete old exercises and sets (cascade will handle sets)
       await client.query(
         'DELETE FROM workout_preset_exercises WHERE workout_preset_id = $1',
@@ -638,19 +698,26 @@ async function updateWorkoutPreset(
               exercise.sets
             );
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const setsValues = exercise.sets.map((set: any) => [
-              newExerciseId,
-              set.set_number,
-              set.set_type,
-              set.reps,
-              set.weight,
-              set.duration,
-              set.distance,
-              set.target_pace ?? null,
-              set.target_rpe ?? null,
-              set.rest_time,
-              set.notes,
-            ]);
+            const setsValues = exercise.sets.map((set: any) => {
+              const kept = storedTargets[index]?.get(set.set_number);
+              return [
+                newExerciseId,
+                set.set_number,
+                set.set_type,
+                set.reps,
+                set.weight,
+                set.duration,
+                set.distance,
+                set.target_pace === undefined
+                  ? (kept?.pace ?? null)
+                  : set.target_pace,
+                set.target_rpe === undefined
+                  ? (kept?.rpe ?? null)
+                  : set.target_rpe,
+                set.rest_time,
+                set.notes,
+              ];
+            });
             const setsQuery = format(
               'INSERT INTO workout_preset_exercise_sets (workout_preset_exercise_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
               setsValues

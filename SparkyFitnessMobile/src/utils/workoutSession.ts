@@ -2570,11 +2570,16 @@ function canonicalizeSessionSet(
       : null,
     rest_time: isCardioModality(modality) ? 0 : (set.rest_time ?? null),
     notes: set.notes ?? null,
+    // A set added during the workout has planned: null and no targets, whatever
+    // preset set shares its position. Only a set without the field (older data)
+    // falls back to its place in the preset.
     ...canonicalTargets(
       modality,
       set.planned
         ? { target_pace: set.planned.pace, target_rpe: set.planned.rpe }
-        : presetSet
+        : set.planned === null
+          ? { target_pace: null, target_rpe: null }
+          : presetSet
     ),
   };
 }

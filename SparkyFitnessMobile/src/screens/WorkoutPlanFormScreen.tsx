@@ -372,6 +372,7 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
         activeSetKeys.add(rawSetKey(assignment.key, i, 'reps'));
         activeSetKeys.add(rawSetKey(assignment.key, i, 'weight'));
         activeSetKeys.add(rawSetKey(assignment.key, i, 'rest_time'));
+        activeSetKeys.add(rawSetKey(assignment.key, i, 'distance'));
       }
     }
     const hasInvalidSetInput = Object.entries(rawSetInputs).some(
@@ -732,6 +733,13 @@ const WorkoutPlanFormScreen: React.FC<WorkoutPlanFormScreenProps> = ({
               ...(duration !== undefined ? { duration } : {}),
               ...(distance !== undefined ? { distance } : {}),
             })
+          }
+          // Text that does not parse commits as no distance, so Save checks it.
+          onDistanceText={(text) =>
+            setRawSetInputs((current) => ({
+              ...current,
+              [rawSetKey(assignment.key, setIndex, 'distance')]: text,
+            }))
           }
         />
         <CardioSetTargets

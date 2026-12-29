@@ -7711,6 +7711,53 @@ describe('workoutSession', () => {
       ).toBeNull();
     });
 
+    it('gives a set added during the workout no targets (#4344)', () => {
+      const run = { name: 'Run', modality: 'duration_distance' as const };
+      const session = makePreset({
+        exercises: [
+          makeSessionExercise({
+            exercise_snapshot: { ...strengthSnapshot, ...run },
+            sets: [
+              makeSessionSet({
+                reps: null,
+                weight: null,
+                duration: 700,
+                rest_time: 0,
+                planned: null,
+              }),
+            ],
+          }),
+        ],
+      });
+      const preset = makeTargetPreset({
+        exercises: [
+          makeTargetPresetExercise({
+            modality: 'duration_distance',
+            sets: [
+              makeTargetPresetSet({
+                reps: null,
+                weight: null,
+                duration: 720,
+                rest_time: 0,
+                target_pace: 298.258,
+                target_rpe: 8,
+              }),
+            ],
+          }),
+        ],
+      });
+      const payload = buildPresetUpdateExercises(
+        session,
+        preset,
+        allCompleted(session)
+      );
+      expect(payload![0].sets[0]).toMatchObject({
+        duration: 700,
+        target_pace: null,
+        target_rpe: null,
+      });
+    });
+
     it('flags a superset regrouping', () => {
       const session = makePreset({
         exercises: [makeSessionExercise({ superset_group: 1 })],

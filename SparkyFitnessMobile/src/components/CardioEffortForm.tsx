@@ -83,6 +83,11 @@ interface CardioEffortFormProps {
    * commits to the store; the form lists convert back to draft text.
    */
   onCommitField?: (setId: string, patch: ActiveSetPatch) => void;
+  /**
+   * The distance text as typed, so a form can tell an empty distance from one
+   * that does not parse (which is committed as no distance).
+   */
+  onDistanceText?: (text: string) => void;
   /** Live only: the completion affordance, so the workout cursor advances. */
   onComplete?: (setId: string) => void;
   onUncomplete?: (setId: string) => void;
@@ -125,6 +130,7 @@ export default function CardioEffortForm({
   state = 'upcoming',
   assumed,
   onCommitField,
+  onDistanceText,
   onComplete,
   onUncomplete,
   renderKey,
@@ -238,9 +244,10 @@ export default function CardioEffortForm({
   const handleDistanceChange = useCallback(
     (text: string) => {
       setDistanceDraft(text);
+      onDistanceText?.(text);
       if (mode === 'edit') commitDistance(text);
     },
-    [mode, commitDistance]
+    [mode, commitDistance, onDistanceText]
   );
 
   const logLocked = useFocusLogLocked();

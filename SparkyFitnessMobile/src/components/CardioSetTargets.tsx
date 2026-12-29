@@ -1,4 +1,5 @@
 import {
+  TARGET_PACE_MAX,
   TARGET_RPE_MAX,
   TARGET_RPE_MIN,
   cardioPaceUnit,
@@ -122,6 +123,8 @@ export default function CardioSetTargets({
     return (
       <View className="px-1 pb-2 flex-row items-end gap-3">
         <TargetField
+          // A new unit shows the pace in it, not the text typed in the old one.
+          key={`pace-${unit}`}
           label={t('cardioTargets.targetPace', {
             defaultValue: 'Target pace (m:ss /{{unit}})',
             unit,
@@ -137,12 +140,14 @@ export default function CardioSetTargets({
           clean={fillMinutesSeconds}
           onCommit={(text) => {
             const seconds = filledSeconds(text);
-            onCommitTargets(setId, {
-              // A pace of 0:00 is no pace.
-              targetPace: seconds
-                ? paceToSecondsPerKm(seconds, paceUnit)
-                : null,
-            });
+            // A pace of 0:00 is no pace; one over the limit is not taken, since
+            // the server refuses it.
+            const pace = seconds
+              ? paceToSecondsPerKm(seconds, paceUnit)
+              : null;
+            if (pace === null || pace <= TARGET_PACE_MAX) {
+              onCommitTargets(setId, { targetPace: pace });
+            }
           }}
         />
         <TargetField
