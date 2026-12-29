@@ -351,32 +351,127 @@ function readSpO2Percentage(raw: unknown): number | null {
   return num;
 }
 
+interface SpO2Sample {
+  ms: number;
+  value: number;
+}
+
 function readDailySpO2(
   point: Record<string, unknown>
 ): DailySpO2Summary | null {
   const payload = point.dailyOxygenSaturation as
     | {
         averagePercentage?: unknown;
-        lowerBoundPercentage?: unknown;
-        upperBoundPercentage?: unknown;
       }
     | undefined;
   if (!payload) return null;
   const average = readSpO2Percentage(payload.averagePercentage);
   if (average === null) return null;
-  const lowest = readSpO2Percentage(payload.lowerBoundPercentage);
-  const highest = readSpO2Percentage(payload.upperBoundPercentage);
+  // Google Health v4 lowerBoundPercentage / upperBoundPercentage are
+  // confidence-interval bounds rather than observed min/max readings, so only
+  // the daily average is extracted here.
   return {
     average: Math.round(average * 10) / 10,
-    ...(lowest !== null && { lowest: Math.round(lowest * 10) / 10 }),
-    ...(highest !== null && { highest: Math.round(highest * 10) / 10 }),
   };
 }
 
 /**
- * Daily overnight SpO2 keyed by the same date `processGoogleSpO2` stores.
- * Prefers Google Health's `daily-oxygen-saturation` sleep summary when present
- * and falls back to aggregating instantaneous `oxygen-saturation` samples.
+ * Extracts timestamped instantaneous `oxygen-saturation` samples so sleep
+ * enrichment can aggregate strictly within each session's [bedtime, wake_time]
+ * interval without midnight-splitting or next-night bleed.
+ */
+function extractSpO2Samples(
+  sampleData: GoogleDataResult | null | undefined
+): SpO2Sample[] {
+  const out: SpO2Sample[] = [];
+  for (const point of sampleData?.dataPoints ?? []) {
+    const o2 = point.oxygenSaturation as
+      | {
+          percentage?: unknown;
+          sampleTime?: string | Record<string, unknown>;
+          interval?: { startTime?: string | Record<string, unknown> };
+        }
+      | undefined;
+    const pct = readSpO2Percentage(o2?.percentage);
+    if (pct === null) continue;
+    const rawSampleTime =
+      o2?.sampleTime ??
+      o2?.interval?.startTime ??
+      (point.sampleTime as string | Record<string, unknown> | undefined) ??
+      (
+        point.interval as
+          { startTime?: string | Record<string, unknown> } | undefined
+      )?.startTime;
+    const physicalTime =
+      typeof rawSampleTime === 'object' &&
+      rawSampleTime !== null &&
+      typeof (rawSampleTime as { physicalTime?: unknown }).physicalTime ===
+        'string'
+        ? (rawSampleTime as { physicalTime: string }).physicalTime
+        : rawSampleTime;
+    const iso = googleTimeToIso(physicalTime);
+    if (!iso) continue;
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) {
+      out.push({ ms, value: pct });
+    }
+  }
+  return out;
+}
+
+/**
+ * Daily overnight SpO2 summaries from Google Health's `daily-oxygen-saturation`
+ * endpoint only, keyed by their payload date (which Google documents as the
+ * UTC date of the sleep session's `endTime`).
+ */
+function dailySpO2SummariesByDate(
+  dailyData: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, DailySpO2Summary> {
+  const byDate = new Map<string, DailySpO2Summary>();
+  for (const point of dailyData?.dataPoints ?? []) {
+    const entryDate = extractDate(point as Record<string, unknown>, tz);
+    if (!entryDate) continue;
+    const summary = readDailySpO2(point as Record<string, unknown>);
+    if (summary) byDate.set(entryDate, summary);
+  }
+  return byDate;
+}
+
+function summarizeSpO2SamplesForInterval(
+  samples: readonly SpO2Sample[] | undefined,
+  startIso: string | null,
+  endIso: string | null
+): DailySpO2Summary | undefined {
+  if (!samples?.length || !startIso || !endIso) return undefined;
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
+    return undefined;
+  }
+  const values = samples
+    .filter((s) => s.ms >= startMs && s.ms <= endMs)
+    .map((s) => s.value);
+  if (values.length === 0) return undefined;
+  const average =
+    Math.round((values.reduce((sum, v) => sum + v, 0) / values.length) * 10) /
+    10;
+  const summary: DailySpO2Summary = { average };
+  if (values.length > 1) {
+    summary.lowest = Math.round(Math.min(...values) * 10) / 10;
+    summary.highest = Math.round(Math.max(...values) * 10) / 10;
+  }
+  return summary;
+}
+
+/**
+ * Daily calendar-day SpO2 keyed by the same date `processGoogleSpO2` stores.
+ * Prefers Google Health's `daily-oxygen-saturation` summary when present and
+ * falls back to aggregating instantaneous `oxygen-saturation` samples by day.
  */
 function dailySpO2ByDate(
   dailyData: GoogleDataResult | null | undefined,
@@ -410,11 +505,8 @@ function dailySpO2ByDate(
     byDate.set(entryDate, summary);
   }
 
-  for (const point of dailyData?.dataPoints ?? []) {
-    const entryDate = extractDate(point as Record<string, unknown>, tz);
-    if (!entryDate) continue;
-    const summary = readDailySpO2(point as Record<string, unknown>);
-    if (summary) byDate.set(entryDate, summary);
+  for (const [entryDate, summary] of dailySpO2SummariesByDate(dailyData, tz)) {
+    byDate.set(entryDate, summary);
   }
 
   return byDate;
@@ -802,6 +894,7 @@ interface SleepBiometricsByDate {
   restingHrByDate?: Map<string, number>;
   respiratoryRateByDate?: Map<string, number>;
   spo2ByDate?: Map<string, DailySpO2Summary>;
+  spo2Samples?: SpO2Sample[];
   skinTempByDate?: Map<string, DailySkinTempSummary>;
 }
 
@@ -956,7 +1049,20 @@ async function processGoogleSleep(
   }
 
   for (const [sleepDate, { entryData, stages, restless }] of bestPerDate) {
-    const spo2 = biometrics.spo2ByDate?.get(sleepDate);
+    // Google Health v4 keys `daily-oxygen-saturation` by the UTC date of the
+    // sleep session's endTime rather than the local wake date.
+    const wakeRaw = entryData.wake_time ?? entryData.bedtime;
+    const wakeInstantMs = wakeRaw ? Date.parse(wakeRaw) : Number.NaN;
+    const utcWakeDate = Number.isFinite(wakeInstantMs)
+      ? new Date(wakeInstantMs).toISOString().slice(0, 10)
+      : sleepDate;
+    const spo2 =
+      biometrics.spo2ByDate?.get(utcWakeDate) ??
+      summarizeSpO2SamplesForInterval(
+        biometrics.spo2Samples,
+        entryData.bedtime,
+        entryData.wake_time
+      );
     const skinTemp = biometrics.skinTempByDate?.get(sleepDate);
     const result = await sleepRepository.upsertSleepEntry(
       userId,
@@ -1620,9 +1726,16 @@ export {
   dailyRestingHeartRateByDate,
   dailyRespiratoryRateByDate,
   dailySpO2ByDate,
+  dailySpO2SummariesByDate,
+  extractSpO2Samples,
   dailySkinTemperatureByDate,
 };
-export type { DailySpO2Summary, DailySkinTempSummary, SleepBiometricsByDate };
+export type {
+  DailySpO2Summary,
+  DailySkinTempSummary,
+  SleepBiometricsByDate,
+  SpO2Sample,
+};
 export { processGoogleActivities };
 export { processGoogleBodyFat };
 export { processGoogleWater };
@@ -1637,6 +1750,8 @@ export default {
   dailyRestingHeartRateByDate,
   dailyRespiratoryRateByDate,
   dailySpO2ByDate,
+  dailySpO2SummariesByDate,
+  extractSpO2Samples,
   dailySkinTemperatureByDate,
   processGoogleHeartRate,
   processGoogleSteps,

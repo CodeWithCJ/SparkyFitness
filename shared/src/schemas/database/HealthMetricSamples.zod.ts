@@ -73,7 +73,12 @@ export const bodyBatterySampleSchema = baseSampleSchema.extend({
  * overnight Body Temperature mean both arrive from `healthkit`, so a baseline
  * built per source has to keep them apart. Older samples have none.
  */
-export const SKIN_TEMPERATURE_SITES = ['wrist', 'body'] as const;
+export const SKIN_TEMPERATURE_SITES = [
+  'wrist',
+  'body',
+  'finger',
+  'toe',
+] as const;
 export type SkinTemperatureSite = (typeof SKIN_TEMPERATURE_SITES)[number];
 export const isSkinTemperatureSite = (
   value: unknown

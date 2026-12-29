@@ -63,6 +63,7 @@ import {
   dailyRestingHeartRateByDate,
   dailyRespiratoryRateByDate,
   dailySpO2ByDate,
+  extractSpO2Samples,
   dailySkinTemperatureByDate,
   processGoogleActiveZoneMinutes,
   processGoogleSleep,
@@ -217,10 +218,10 @@ describe('processGoogleSpO2', () => {
     );
 
     const byDate = dailySpO2ByDate(daily, samples, 'UTC');
+    // Confidence bounds (lowerBoundPercentage / upperBoundPercentage) are not
+    // stored as observed min/max extrema on daily-oxygen-saturation summaries.
     expect(byDate.get('2026-05-01')).toEqual({
       average: 97.4,
-      lowest: 94,
-      highest: 99,
     });
     expect(byDate.get('2026-05-02')).toEqual({
       average: 96,
@@ -962,6 +963,82 @@ describe('processGoogleSleep — overnight biometrics', () => {
     expect(mergeSleepDeviceDetails).toHaveBeenCalledWith(UID, CID, 'sleep-1', {
       skin_temp_deviation_c: 0.35,
     });
+  });
+
+  it('matches daily-oxygen-saturation by UTC wake date and aggregates fallback SpO2 samples strictly inside the sleep interval', async () => {
+    const utcPlus9Night = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    // Wake is 2026-11-24 07:00 Asia/Tokyo, whose UTC wake date is 2026-11-23.
+    await processGoogleSleep(UID, CID, utcPlus9Night, 'Asia/Tokyo', {
+      spo2ByDate: new Map([
+        ['2026-11-23', { average: 97.6 }],
+        ['2026-11-24', { average: 91.0 }],
+      ]),
+    });
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledWith(
+      UID,
+      CID,
+      expect.objectContaining({
+        entry_date: '2026-11-24',
+        average_spo2_value: 97.6,
+      }),
+      { keepExistingBiometrics: true }
+    );
+
+    vi.mocked(sleepRepository.upsertSleepEntry).mockClear();
+
+    const crossingMidnightNight = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-05-01T23:00:00Z',
+          endTime: '2026-05-02T07:00:00Z',
+        },
+        summary: { minutesAsleep: '460' },
+      },
+    });
+    const spo2Samples = extractSpO2Samples(
+      dataPoints(
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-01T23:30:00Z' },
+            percentage: 94,
+          },
+        },
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-02T03:00:00Z' },
+            percentage: 98,
+          },
+        },
+        {
+          oxygenSaturation: {
+            sampleTime: { physicalTime: '2026-05-02T23:30:00Z' },
+            percentage: 90,
+          },
+        }
+      )
+    );
+    await processGoogleSleep(UID, CID, crossingMidnightNight, 'UTC', {
+      spo2Samples,
+    });
+    expect(sleepRepository.upsertSleepEntry).toHaveBeenCalledWith(
+      UID,
+      CID,
+      expect.objectContaining({
+        entry_date: '2026-05-02',
+        average_spo2_value: 96,
+        lowest_spo2_value: 94,
+        highest_spo2_value: 98,
+      }),
+      { keepExistingBiometrics: true }
+    );
   });
 
   it('still saves the night when merging skin temperature deviation fails', async () => {

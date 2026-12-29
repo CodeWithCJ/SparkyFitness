@@ -2296,10 +2296,18 @@ describe('transformHealthRecords', () => {
           startTime: '2026-12-29T06:00:00Z',
           endTime: '2026-12-29T14:00:00Z',
           endZoneOffset: { totalSeconds: -21600 },
-          measurementLocation: 3,
+          measurementLocation: 1,
           deltas: [
             { time: '2026-12-29T10:00:00Z', delta: { inCelsius: -0.3 } },
           ],
+        },
+        {
+          startTime: '2026-12-29T06:00:00Z',
+          endTime: '2026-12-29T14:00:00Z',
+          endZoneOffset: { totalSeconds: -21600 },
+          measurementLocation: 2,
+          baseline: { inCelsius: 32.5 },
+          deltas: [],
         },
         {
           startTime: '2026-12-29T06:00:00Z',
@@ -2313,7 +2321,7 @@ describe('transformHealthRecords', () => {
         type: 'skin_temperature',
       });
 
-      expect(result).toHaveLength(2);
+      expect(result).toHaveLength(3);
       expect(result[0]).toMatchObject({
         type: 'skin_temperature',
         date: '2026-12-29',
@@ -2326,9 +2334,15 @@ describe('transformHealthRecords', () => {
         type: 'skin_temperature',
         date: '2026-12-29',
         deviation: -0.3,
-        site: 'wrist',
+        site: 'finger',
       });
       expect(result[1]).not.toHaveProperty('value');
+      expect(result[2]).toMatchObject({
+        type: 'skin_temperature',
+        date: '2026-12-29',
+        value: 32.5,
+        site: 'toe',
+      });
     });
 
     test('Hydration converts volume.inLiters to integer ml and maps to water intake', () => {

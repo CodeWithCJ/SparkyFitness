@@ -170,12 +170,14 @@ async function syncGoogleHealthData(
                   { dataPoints: Record<string, unknown>[] } | undefined,
                 tz
               ),
-            spo2ByDate: googleHealthDataProcessor.dailySpO2ByDate(
+            spo2ByDate: googleHealthDataProcessor.dailySpO2SummariesByDate(
               r['raw_daily_oxygen_saturation']?.data as
                 { dataPoints: Record<string, unknown>[] } | undefined,
-              r['raw_oxygen_saturation']?.data as
-                { dataPoints: Record<string, unknown>[] } | undefined,
               tz
+            ),
+            spo2Samples: googleHealthDataProcessor.extractSpO2Samples(
+              r['raw_oxygen_saturation']?.data as
+                { dataPoints: Record<string, unknown>[] } | undefined
             ),
             skinTempByDate:
               googleHealthDataProcessor.dailySkinTemperatureByDate(
@@ -377,12 +379,14 @@ async function syncGoogleHealthData(
     );
 
     log('debug', `[googleHealthService] Fetching daily SpO2 for ${userId}...`);
+    // Google keys daily-oxygen-saturation by the UTC date of sleep endTime,
+    // which can sit one day off from the local sync window in non-UTC zones.
     const dailySpO2Data = await safeFetch(
       () =>
         googleHealthIntegrationService.fetchDailySpO2(
           userId,
-          startDate,
-          endDate,
+          addDays(startDate, -1),
+          addDays(endDate, 1),
           accessToken
         ),
       'daily SpO2'
@@ -668,11 +672,11 @@ async function syncGoogleHealthData(
               respiratoryRateData,
               tz
             ),
-          spo2ByDate: googleHealthDataProcessor.dailySpO2ByDate(
+          spo2ByDate: googleHealthDataProcessor.dailySpO2SummariesByDate(
             dailySpO2Data,
-            spo2Data,
             tz
           ),
+          spo2Samples: googleHealthDataProcessor.extractSpO2Samples(spo2Data),
           skinTempByDate: googleHealthDataProcessor.dailySkinTemperatureByDate(
             tempData,
             tz

@@ -411,7 +411,7 @@ function healthConnectSkinTemperatureField(
     return null;
   }
   const nearWindow = new Set<number>();
-  const all = new Set<number>();
+  const untimed = new Set<number>();
   const start = row.bedtime.getTime() - twoHours;
   const end = row.wake_time.getTime() + twoHours;
   for (const sample of samples) {
@@ -421,16 +421,19 @@ function healthConnectSkinTemperatureField(
     const valid =
       field === 'celsius' ? raw >= 20 && raw <= 45 : Math.abs(raw) <= 10;
     if (!valid) continue;
-    all.add(raw);
     const t = (sample as Record<string, unknown>).t;
     if (typeof t === 'string') {
       const instant = Date.parse(t);
-      if (Number.isFinite(instant) && instant >= start && instant <= end) {
-        nearWindow.add(raw);
+      if (Number.isFinite(instant)) {
+        if (instant >= start && instant <= end) {
+          nearWindow.add(raw);
+        }
+        continue;
       }
     }
+    untimed.add(raw);
   }
-  const selected = nearWindow.size ? nearWindow : all;
+  const selected = nearWindow.size ? nearWindow : untimed;
   return selected.size === 1 ? ([...selected][0] ?? null) : null;
 }
 

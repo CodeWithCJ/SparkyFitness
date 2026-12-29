@@ -704,3 +704,36 @@ it('falls back to Health Connect skin_temperature deviation_celsius when absolut
     skinTempDeviationC: -0.4,
   });
 });
+
+it('ignores daytime Health Connect skin_temperature samples outside the sleep window', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+  };
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            {
+              t: '2024-02-29T18:00:00Z',
+              site: 'wrist',
+              celsius: 36.2,
+              deviation_celsius: 0.9,
+            },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [hc] = await getRecoveryV4Nights('user-x', date, date);
+  expect(hc?.wrist).toBeNull();
+  expect(hc).not.toHaveProperty('skinTempDeviationC');
+});

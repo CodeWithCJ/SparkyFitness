@@ -973,8 +973,15 @@ const DIRECT_TRANSFORMERS: Record<string, DirectTransformer> = {
 
     if (value === undefined && deviation === undefined) return;
 
-    // SkinTemperatureMeasurementLocation.WRIST === 3
-    const site = rec.measurementLocation === 3 ? 'wrist' : undefined;
+    // SkinTemperatureMeasurementLocation: 1 = FINGER, 2 = TOE, 3 = WRIST, 0 = UNKNOWN
+    const site =
+      rec.measurementLocation === 3
+        ? 'wrist'
+        : rec.measurementLocation === 1
+          ? 'finger'
+          : rec.measurementLocation === 2
+            ? 'toe'
+            : undefined;
 
     const transformed: TransformedSkinTemperatureRecord = {
       type: metricConfig.type as 'skin_temperature',

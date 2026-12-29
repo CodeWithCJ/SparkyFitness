@@ -208,11 +208,12 @@ describe('native Recovery V4', () => {
     expect(estimate.measurements?.ranges.spo2).toBeDefined();
 
     nights[0] = { ...nights[0]!, resp: 15.4, spo2: 98 };
-    expect(lastScore(nights).measurements).toMatchObject({
+    const direct = lastScore(nights);
+    expect(direct.measurements).toMatchObject({
       resp: 15.4,
       spo2: 98,
-      dailyFallback: {},
     });
+    expect(direct.measurements?.dailyFallback).toEqual({});
   });
 
   it('constrains the displayed oxygen reference to the percentage scale', () => {
