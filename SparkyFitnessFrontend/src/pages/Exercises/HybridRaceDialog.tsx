@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   HYBRID_RACE_DIVISIONS,
@@ -28,12 +28,15 @@ import { useAddHybridRaceTemplateMutation } from '@/hooks/Exercises/useHybridRac
 interface HybridRaceDialogProps {
   open: boolean;
   onClose: () => void;
+  /** Where focus goes when the dialog closes: the button that opened it. */
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
 /** Makes a hybrid race preset from a template, weights by division. */
 export default function HybridRaceDialog({
   open,
   onClose,
+  returnFocusTo,
 }: HybridRaceDialogProps) {
   const { t } = useTranslation();
   const [template, setTemplate] = useState<HybridRaceTemplateId>('full');
@@ -89,7 +92,14 @@ export default function HybridRaceDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          if (!returnFocusTo?.current) return;
+          event.preventDefault();
+          returnFocusTo.current.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{t('splitClock.hybridRace', 'Hybrid race')}</DialogTitle>
           <DialogDescription>

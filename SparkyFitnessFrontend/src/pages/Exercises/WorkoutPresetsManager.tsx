@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useOnChange } from '@/hooks/useOnChange';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -143,6 +143,7 @@ const WorkoutPresetsManager = () => {
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
   const [isRaceDialogOpen, setIsRaceDialogOpen] = useState(false);
+  const raceOpenerRef = useRef<HTMLButtonElement>(null);
 
   const editablePresetIds = presets
     .filter((p) => p.user_id === user?.id)
@@ -557,6 +558,7 @@ const WorkoutPresetsManager = () => {
             </Button>
             {!isActingOnBehalf && (
               <Button
+                ref={raceOpenerRef}
                 variant="outline"
                 size={isMobile ? 'icon' : 'default'}
                 onClick={() => setIsRaceDialogOpen(true)}
@@ -643,7 +645,11 @@ const WorkoutPresetsManager = () => {
           )}
         </CardContent>
         {isRaceDialogOpen && (
-          <HybridRaceDialog open onClose={() => setIsRaceDialogOpen(false)} />
+          <HybridRaceDialog
+            open
+            onClose={() => setIsRaceDialogOpen(false)}
+            returnFocusTo={raceOpenerRef}
+          />
         )}
         <ImportWorkoutProgramDialog
           open={isImportDialogOpen}
