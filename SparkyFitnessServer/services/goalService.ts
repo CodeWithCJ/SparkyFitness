@@ -194,7 +194,7 @@ async function getUserGoalsForRange(
   let activityByDate = new Map<string, DailyActivity>();
   let deviceTotalsByDate = new Map<string, DeviceProjectionTotal | null>();
   let usualActivityCalories: number | null = null;
-  let plannedCaloriesByDate: Record<string, number> = {};
+  let startedCaloriesByDate: Record<string, number> | null = null;
   const actorUserId =
     activityAccess.actorUserId ??
     dbContextStorage.getStore()?.authenticatedUserId ??
@@ -266,12 +266,12 @@ async function getUserGoalsForRange(
     if (anyRefuelDay) {
       // Plan rows nobody started carry estimated calories and are not workouts
       // done, so they earn no refuel.
-      plannedCaloriesByDate =
-        (await exerciseEntryRepository.getPlannedExerciseCaloriesByDay(
+      startedCaloriesByDate =
+        (await exerciseEntryRepository.getStartedExerciseCaloriesByDay(
           userId,
           startDate,
           endDate
-        )) ?? {};
+        )) ?? null;
     }
     if (anyAdaptiveDay) {
       try {
@@ -640,15 +640,15 @@ async function getUserGoalsForRange(
       // Workout refuel: part of the day's logged workouts on top of an adaptive
       // target, which is the same on a workout day and a rest day. After the
       // safety floor, so a target held at the floor still gets all of it.
+      // The day's counted workout calories, but never more than the workouts
+      // actually started.
+      const countedKcal =
+        activityByDate.get(dateStr)?.exercise.otherCalories ?? 0;
+      const refuelInput = startedCaloriesByDate
+        ? Math.min(countedKcal, startedCaloriesByDate[dateStr] ?? 0)
+        : countedKcal;
       const refuel = dayPreferences
-        ? workoutRefuelForDay(
-            dayPreferences,
-            Math.max(
-              0,
-              (activityByDate.get(dateStr)?.exercise.otherCalories ?? 0) -
-                (plannedCaloriesByDate[dateStr] ?? 0)
-            )
-          )
+        ? workoutRefuelForDay(dayPreferences, refuelInput)
         : null;
       if (refuel) {
         refuelKcal = refuel.addedKcal;

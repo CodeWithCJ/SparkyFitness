@@ -3212,11 +3212,12 @@ async function getWaterEstimatedSumForDateRange(
 }
 
 /**
- * Calories per day of workout plan rows nobody started. A plan saves its rows
- * ahead of time with estimated calories, so they are not workouts done; the
- * same rows Reports leave out with isPlannedEntryRow.
+ * Calories per day of workouts actually done: every logged row except the
+ * device's daily Active Calories summary and the plan rows nobody started. A
+ * plan saves its rows ahead of time with estimated calories, so they are not
+ * workouts done; the same rows Reports leave out with isPlannedEntryRow.
  */
-async function getPlannedExerciseCaloriesByDay(
+async function getStartedExerciseCaloriesByDay(
   userId: string,
   startDate: string,
   endDate: string
@@ -3238,14 +3239,16 @@ async function getPlannedExerciseCaloriesByDay(
                    ELSE ${plannedSessionJsonSql('epe', 'ee')}
               END AS session
          FROM exercise_entries ee
+         LEFT JOIN exercises ex ON ex.id = ee.exercise_id
          LEFT JOIN exercise_preset_entries epe
            ON epe.id = ee.exercise_preset_entry_id AND epe.user_id = ee.user_id
-        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3`,
+        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3
+          AND COALESCE(ee.exercise_name, ex.name, '') <> 'Active Calories'`,
       [userId, startDate, endDate]
     );
     const map: Record<string, number> = {};
     for (const row of result.rows) {
-      if (!isPlannedEntryRow(row)) continue;
+      if (isPlannedEntryRow(row)) continue;
       const value = Number(row.value);
       if (Number.isFinite(value) && value > 0) {
         map[row.day] = (map[row.day] ?? 0) + value;
@@ -3316,7 +3319,7 @@ export { getExerciseDiaryPage };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
 export { getWaterEstimatedSumForDateRange };
-export { getPlannedExerciseCaloriesByDay };
+export { getStartedExerciseCaloriesByDay };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
@@ -3354,6 +3357,6 @@ export default {
   getExerciseUsage,
   getWaterEstimatedSumForDate,
   getWaterEstimatedSumForDateRange,
-  getPlannedExerciseCaloriesByDay,
+  getStartedExerciseCaloriesByDay,
   getExistingSourceIds,
 };
