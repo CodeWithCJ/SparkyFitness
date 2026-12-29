@@ -904,18 +904,29 @@ export const exerciseHistoryResponseSchema = z
 export const importFitFileResultSchema = z
   .object({
     fileName: z.string(),
-    status: z.enum(['created', 'updated', 'failed']),
+    /** `skipped`: the workout is already in the diary, see `duplicateOf`. */
+    status: z.enum(['created', 'updated', 'skipped', 'failed']),
     reason: z.string().optional(),
     warning: z.string().optional(),
     exerciseEntryId: z.string().optional(),
     entryDate: dateStringSchema.optional(),
     activityName: z.string().optional(),
     sport: z.string().optional(),
+    /** The workout already in the diary that a skipped file matches. */
+    duplicateOf: z
+      .object({
+        exerciseEntryId: z.string(),
+        name: z.string(),
+        entryDate: dateStringSchema,
+        source: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
 /**
- * FIT import responses are always 200 with mixed per-file results; per-file
+ * Workout file (FIT, GPX, TCX) import responses are always 200 with mixed per-file results; per-file
  * failures are ordinary rows, not HTTP errors.
  */
 export const importFitResponseSchema = z
@@ -923,6 +934,7 @@ export const importFitResponseSchema = z
     message: z.string(),
     created: z.number().int().min(0),
     updated: z.number().int().min(0),
+    skipped: z.number().int().min(0),
     failed: z.number().int().min(0),
     results: z.array(importFitFileResultSchema),
   })

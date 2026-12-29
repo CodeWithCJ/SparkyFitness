@@ -404,6 +404,12 @@ export const USER_ORIGINATED_SOURCES = [
   'workout plan',
 ] as const;
 
+/**
+ * Source tag of a workout imported from a GPX or TCX file. FIT files keep their
+ * own `garmin_fit` tag.
+ */
+export const WORKOUT_FILE_SOURCE = 'workout_file';
+
 /** True when a source string represents user-created data, regardless of casing. */
 export function isUserOriginatedSource(
   source: string | null | undefined

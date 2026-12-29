@@ -98,6 +98,15 @@ describe('estimateOvulation', () => {
     expect(est.basis).toBe('opk');
   });
 
+  it('ignores an invalid test', () => {
+    const tests = [
+      { entry_date: '2026-03-10', test_type: 'opk', result: 'invalid' },
+    ];
+    expect(estimateOvulation(cycle, [], tests, settings).basis).toBe(
+      'calendar'
+    );
+  });
+
   it('prefers BBT shifts over OPK and calendar', () => {
     const logs = [
       { entry_date: '2026-03-01', bbt: 36.2 } as SharedCycleDailyLog,
