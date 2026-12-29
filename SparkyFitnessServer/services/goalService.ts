@@ -194,6 +194,7 @@ async function getUserGoalsForRange(
   let activityByDate = new Map<string, DailyActivity>();
   let deviceTotalsByDate = new Map<string, DeviceProjectionTotal | null>();
   let usualActivityCalories: number | null = null;
+  let plannedCaloriesByDate: Record<string, number> = {};
   const actorUserId =
     activityAccess.actorUserId ??
     dbContextStorage.getStore()?.authenticatedUserId ??
@@ -261,6 +262,16 @@ async function getUserGoalsForRange(
           totals.map((row) => [row.entry_date, deviceProjectionTotalOf(row)])
         );
       }
+    }
+    if (anyRefuelDay) {
+      // Plan rows nobody started carry estimated calories and are not workouts
+      // done, so they earn no refuel.
+      plannedCaloriesByDate =
+        (await exerciseEntryRepository.getPlannedExerciseCaloriesByDay(
+          userId,
+          startDate,
+          endDate
+        )) ?? {};
     }
     if (anyAdaptiveDay) {
       try {
@@ -632,7 +643,11 @@ async function getUserGoalsForRange(
       const refuel = dayPreferences
         ? workoutRefuelForDay(
             dayPreferences,
-            activityByDate.get(dateStr)?.exercise.otherCalories ?? 0
+            Math.max(
+              0,
+              (activityByDate.get(dateStr)?.exercise.otherCalories ?? 0) -
+                (plannedCaloriesByDate[dateStr] ?? 0)
+            )
           )
         : null;
       if (refuel) {

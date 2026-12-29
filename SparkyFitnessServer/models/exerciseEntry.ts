@@ -4,6 +4,7 @@ import {
   EXERCISE_ENTRY_MAX_SETS,
   DEFAULT_EXERCISE_LOAD_CONVENTION,
   isAppLoggedWorkoutSource,
+  isPlannedEntryRow,
   type ExerciseEntryHrZonesInitializer,
   type HeartRateSource,
   type PlannedSetTargets,
@@ -3211,6 +3212,51 @@ async function getWaterEstimatedSumForDateRange(
 }
 
 /**
+ * Calories per day of workout plan rows nobody started. A plan saves its rows
+ * ahead of time with estimated calories, so they are not workouts done; the
+ * same rows Reports leave out with isPlannedEntryRow.
+ */
+async function getPlannedExerciseCaloriesByDay(
+  userId: string,
+  startDate: string,
+  endDate: string
+): Promise<Record<string, number>> {
+  const client = await getClient(userId);
+  try {
+    const result = await client.query(
+      `SELECT TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS day,
+              COALESCE(ee.calories_applied, ee.calories_burned) AS value,
+              ee.source,
+              ${plannedEntryEditedSql('ee')} AS edited,
+              COALESCE((
+                SELECT json_agg(json_build_object(
+                         'completed_at', s.completed_at,
+                         'started_at', s.started_at))
+                  FROM exercise_entry_sets s
+                 WHERE s.exercise_entry_id = ee.id), '[]'::json) AS sets,
+              CASE WHEN epe.id IS NULL THEN NULL
+                   ELSE ${plannedSessionJsonSql('epe', 'ee')}
+              END AS session
+         FROM exercise_entries ee
+         LEFT JOIN exercise_preset_entries epe
+           ON epe.id = ee.exercise_preset_entry_id AND epe.user_id = ee.user_id
+        WHERE ee.user_id = $1 AND ee.entry_date BETWEEN $2 AND $3`,
+      [userId, startDate, endDate]
+    );
+    const map: Record<string, number> = {};
+    for (const row of result.rows) {
+      if (!isPlannedEntryRow(row)) continue;
+      const value = Number(row.value);
+      if (Number.isFinite(value) && value > 0) {
+        map[row.day] = (map[row.day] ?? 0) + value;
+      }
+    }
+    return map;
+  } finally {
+    client.release();
+  }
+}
+/**
  * Queries which sourceIds already exist for a given user and source.
  */
 async function getExistingSourceIds(
@@ -3270,6 +3316,7 @@ export { getExerciseDiaryPage };
 export { getExerciseUsage };
 export { getWaterEstimatedSumForDate };
 export { getWaterEstimatedSumForDateRange };
+export { getPlannedExerciseCaloriesByDay };
 export { getExistingSourceIds };
 export default {
   getDailyExerciseCalorieSplitRange,
@@ -3307,5 +3354,6 @@ export default {
   getExerciseUsage,
   getWaterEstimatedSumForDate,
   getWaterEstimatedSumForDateRange,
+  getPlannedExerciseCaloriesByDay,
   getExistingSourceIds,
 };
