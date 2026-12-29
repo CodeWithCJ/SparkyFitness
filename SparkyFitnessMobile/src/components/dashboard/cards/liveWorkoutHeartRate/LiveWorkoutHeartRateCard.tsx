@@ -195,7 +195,11 @@ export default function LiveWorkoutHeartRateCard({
     strength ? workout.name : activity,
     exercise?.exercise_snapshot?.name,
     distance != null && distance > 0
-      ? `${number(distance, 2)} ${distanceUnit}`
+      ? distance.toLocaleString(locale, {
+          style: 'unit',
+          unit: distanceUnit === 'miles' ? 'mile' : 'kilometer',
+          maximumFractionDigits: 2,
+        })
       : null,
   ]
     .filter(Boolean)
@@ -255,7 +259,9 @@ export function Sample({
       elapsed={1122}
       zone={showLatest ? null : 3}
       context={
-        t('recordActivity.activity.run', { defaultValue: 'Run' }) + ' · 3.2 km'
+        t('recordActivity.activity.run', { defaultValue: 'Run' }) +
+        ' · ' +
+        (3.2).toLocaleString(locale, { style: 'unit', unit: 'kilometer' })
       }
     />
   );

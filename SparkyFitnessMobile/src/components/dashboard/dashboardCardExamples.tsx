@@ -2,7 +2,8 @@ import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useCSSVariable } from 'uniwind';
 import { addDays } from '../../utils/dateUtils';
-import { formatLocalizedNumber } from '../../localization';
+import { formatLocalizedTimeOfDay } from '../../utils/medicationScheduleLocalization';
+import { formatLocalizedNumber, useAppLocale } from '../../localization';
 import { getNutrientLabel } from '../../constants/nutrients';
 import type { DashboardCardInstance } from '../../utils/dashboardLayout';
 import { dashboardCardDefinition } from '../../constants/dashboardCards';
@@ -137,6 +138,7 @@ function CycleExample({ date }: { date: string }) {
 
 function MedicationsExample() {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   return (
     <MedicationsCardFrame>
       <DoseRow
@@ -145,7 +147,7 @@ function MedicationsExample() {
         title={t('dashboardPages.sampleMorningMedication', {
           defaultValue: 'Morning medication',
         })}
-        time="08:30"
+        time={formatLocalizedTimeOfDay('08:30', locale)}
         onToggle={noop}
         onTake={noop}
         onSkip={noop}
@@ -156,7 +158,7 @@ function MedicationsExample() {
         title={t('dashboardPages.sampleEveningMedication', {
           defaultValue: 'Evening medication',
         })}
-        time="19:00"
+        time={formatLocalizedTimeOfDay('19:00', locale)}
         onToggle={noop}
         onTake={noop}
         onSkip={noop}
