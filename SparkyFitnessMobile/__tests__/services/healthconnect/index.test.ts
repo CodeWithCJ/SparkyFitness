@@ -3478,6 +3478,76 @@ describe('enrichExerciseSessions bounded fan-out and reuse (#2191)', () => {
     expect(aggregates.peak).toBeLessThanOrEqual(28);
   });
 
+  test('All Sync prepares consent for the same uncached and least recently collected workouts it reads', async () => {
+    const pending = (id: string, day: number) => ({
+      ...session(id, `2024-01-0${day}T10:00:00.000Z`),
+      exerciseRoute: { type: 'CONSENT_REQUIRED' },
+    });
+    const unseen = pending('unseen', 1);
+    const oldestReceipt = pending('oldest-receipt', 2);
+    const recentReceipt = pending('recent-receipt', 3);
+    const records = [recentReceipt, unseen, oldestReceipt];
+    await markEnrichedSessions('owner', [
+      sessionCacheKey(oldestReceipt),
+      sessionCacheKey(recentReceipt),
+    ]);
+    mockReadRecords.mockResolvedValueOnce({ records });
+    const request = jest.mocked(requestExerciseRoute);
+    request.mockResolvedValue([]);
+    const run = scopedRun({ force: true, budget: 2 });
+
+    await prefetchSessionRoutes(
+      new Date('2024-01-01'),
+      new Date('2024-01-04'),
+      2,
+      run
+    );
+    expect(request.mock.calls.map(([id]) => id)).toEqual([
+      'unseen',
+      'oldest-receipt',
+    ]);
+
+    // Preflight must not spend the actual collection budget or leave a
+    // permission dialog for the timed metric read.
+    request.mockClear();
+    await enrichExerciseSessions(records, run);
+    expect(request).not.toHaveBeenCalled();
+    expect(run.drainCollected().sort()).toEqual(
+      [sessionCacheKey(unseen), sessionCacheKey(oldestReceipt)].sort()
+    );
+  });
+
+  test.each(['late arrival', 'failed prefetch'])(
+    'defers unprepared route consent to the next sync after a %s',
+    async (scenario) => {
+      if (scenario === 'failed prefetch')
+        mockReadRecords.mockRejectedValueOnce(new Error('unavailable'));
+      const run = scopedRun({ budget: 1 });
+      const arriving = {
+        ...session('arriving', '2024-01-01T10:00:00.000Z'),
+        exerciseRoute: { type: 'CONSENT_REQUIRED' },
+      };
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date('2024-01-04'),
+        1,
+        run
+      );
+      await enrichExerciseSessions([arriving], run);
+      expect(requestExerciseRoute).not.toHaveBeenCalled();
+      expect(run.drainCollected()).toEqual([]);
+
+      mockReadRecords.mockResolvedValueOnce({ records: [arriving] });
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date('2024-01-04'),
+        1,
+        scopedRun({ budget: 1 })
+      );
+      expect(requestExerciseRoute).toHaveBeenCalledWith('arriving');
+    }
+  );
+
   test('a session whose route consent threw stays uncached across 24h cooldown without re-prompting, then re-prompts and caches after DENIAL_EXPIRY_MS', async () => {
     const mockRequestRoute = requestExerciseRoute as unknown as jest.Mock;
     const nowSpy = jest.spyOn(Date, 'now');

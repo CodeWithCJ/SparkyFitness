@@ -150,6 +150,52 @@ describe('prefetchSessionRoutes is bounded', () => {
     expect(mockRequestRoute).toHaveBeenCalledWith('session-20');
   });
 
+  test('Quick Sync skips Sparky exports and reserves room for the backlog', async () => {
+    const now = Date.parse('2024-01-28T16:00:00.000Z');
+    const recent = consentRequired(27);
+    const another = {
+      ...consentRequired(26),
+      startTime: '2024-01-28T08:00:00.000Z',
+      endTime: '2024-01-28T09:00:00.000Z',
+    };
+    const own = {
+      ...consentRequired(25),
+      startTime: '2024-01-28T12:00:00.000Z',
+      endTime: '2024-01-28T13:00:00.000Z',
+      metadata: { id: 'own', clientRecordId: 'sparky-exercise-1' },
+    };
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      mockReadRecords.mockResolvedValue({
+        records: [recent, another, own, consentRequired(0)],
+      });
+      await prefetchSessionRoutes(
+        new Date('2024-01-01'),
+        new Date(now),
+        2,
+        createTelemetryRunContext({ budget: 2 })
+      );
+      expect(mockRequestRoute.mock.calls.map(([id]) => id)).toEqual([
+        'session-27',
+        'session-0',
+      ]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('a headless run never reads sessions or prompts for routes during prefetch', async () => {
+    mockReadRecords.mockResolvedValue({ records: [consentRequired(0)] });
+    await prefetchSessionRoutes(
+      new Date('2024-01-01'),
+      new Date('2024-02-01'),
+      2,
+      createTelemetryRunContext({ interactive: false })
+    );
+    expect(mockReadRecords).not.toHaveBeenCalled();
+    expect(mockRequestRoute).not.toHaveBeenCalled();
+  });
+
   test('skips sessions whose telemetry was already collected', async () => {
     const already = consentRequired(3);
     await markEnrichedSessions('owner', [
