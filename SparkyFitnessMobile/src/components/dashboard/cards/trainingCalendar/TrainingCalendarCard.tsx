@@ -58,13 +58,9 @@ function CalendarForDate({
   isConnected,
 }: DashboardCardProps<Settings>) {
   const navigation = useNavigation<DashboardNavigation>();
-  const first = useTrainingFirstDay(isConnected);
+  const first = useTrainingFirstDay();
   const days = calendarDays(date, size, first);
-  const query = useTrainingCalendar(
-    days[0]!,
-    days[days.length - 1]!,
-    isConnected
-  );
+  const query = useTrainingCalendar(days[0]!, days[days.length - 1]!);
   return (
     <CalendarView
       {...{ date, settings, size, isConnected, first, days }}

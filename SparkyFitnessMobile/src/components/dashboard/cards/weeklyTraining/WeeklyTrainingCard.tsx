@@ -39,15 +39,11 @@ export default function WeeklyTrainingCard({
   onPress,
   isConnected,
 }: DashboardCardProps<Settings>) {
-  const first = useTrainingFirstDay(isConnected);
+  const first = useTrainingFirstDay();
   const selected = weekStartOf(date, first);
   const start = addDays(selected, -(Number(settings.weeks) - 1) * 7);
   const end = addDays(selected, 6);
-  const { data, isLoading, isError } = useTrainingCalendar(
-    start,
-    end,
-    isConnected
-  );
+  const { data, isLoading, isError } = useTrainingCalendar(start, end);
   return (
     <WeeklyTrainingView
       {...{ date, settings, size, onPress, isConnected, first, data }}
