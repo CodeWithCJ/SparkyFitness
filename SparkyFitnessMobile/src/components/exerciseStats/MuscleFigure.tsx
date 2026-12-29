@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { useCSSVariable } from 'uniwind';
 import {
   heatLevel,
@@ -103,10 +103,9 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
     .map(Number);
 
   const width = side === 'both' ? viewBoxWidth : viewBoxWidth / 2;
+  const left = side === 'back' ? width : 0;
   const visibleBox =
-    side === 'both'
-      ? viewBox
-      : `${side === 'back' ? width : 0} 0 ${width} ${viewBoxHeight}`;
+    side === 'both' ? viewBox : `${left} 0 ${width} ${viewBoxHeight}`;
 
   return (
     <View
@@ -123,36 +122,49 @@ const MuscleFigure: React.FC<MuscleFigureProps> = ({
       testID={`muscle-figure-${figure}-body`}
     >
       <Svg width="100%" height="100%" viewBox={visibleBox}>
-        {paths.map((path, index) => {
-          if (path.outline) {
+        {side !== 'both' && (
+          <Defs>
+            <ClipPath id="visible-muscle-side">
+              <Rect x={left} y={0} width={width} height={viewBoxHeight} />
+            </ClipPath>
+          </Defs>
+        )}
+        <G clipPath={side === 'both' ? undefined : 'url(#visible-muscle-side)'}>
+          {paths.map((path, index) => {
+            if (path.outline) {
+              return (
+                <Path
+                  key={index}
+                  d={path.d}
+                  fill={bodyFill}
+                  stroke={outlineStroke}
+                  strokeWidth={1}
+                />
+              );
+            }
+            const { muscle } = path;
+            const selected = muscle !== null && muscle === selectedKey;
+            const dimmed = selectedKey !== null && muscle !== null && !selected;
             return (
               <Path
                 key={index}
                 d={path.d}
-                fill={bodyFill}
-                stroke={outlineStroke}
-                strokeWidth={1}
+                fill={
+                  path.level > 0
+                    ? MUSCLE_HEAT_COLORS[path.level - 1]
+                    : emptyFill
+                }
+                stroke={selected ? selectedStroke : regionStroke}
+                strokeWidth={selected ? 1.75 : 0.5}
+                opacity={dimmed ? 0.22 : 1}
+                testID={muscle ? `muscle-figure-${muscle}` : undefined}
+                onPress={
+                  muscle && onSelect ? () => onSelect(muscle) : undefined
+                }
               />
             );
-          }
-          const { muscle } = path;
-          const selected = muscle !== null && muscle === selectedKey;
-          const dimmed = selectedKey !== null && muscle !== null && !selected;
-          return (
-            <Path
-              key={index}
-              d={path.d}
-              fill={
-                path.level > 0 ? MUSCLE_HEAT_COLORS[path.level - 1] : emptyFill
-              }
-              stroke={selected ? selectedStroke : regionStroke}
-              strokeWidth={selected ? 1.75 : 0.5}
-              opacity={dimmed ? 0.22 : 1}
-              testID={muscle ? `muscle-figure-${muscle}` : undefined}
-              onPress={muscle && onSelect ? () => onSelect(muscle) : undefined}
-            />
-          );
-        })}
+          })}
+        </G>
       </Svg>
     </View>
   );
