@@ -27,6 +27,7 @@ import {
   useSaveCustomMeasurementMutation,
   useUpdateCheckInMeasurementFieldMutation,
 } from '@/hooks/CheckIn/useCheckIn';
+import { useFieldDrafts } from '@/hooks/CheckIn/useFieldDrafts';
 import {
   useCreateMoodCheckinMutation,
   useDeleteMoodCheckinMutation,
@@ -151,32 +152,6 @@ export function buildCheckInMeasurementsPayload(
 }
 
 const NO_FASTS: FastingLog[] = [];
-
-function useDerivedState<T>(derivedValue: T, selectedDate: string) {
-  const [stateMap, setStateMap] = useState<Record<string, T>>({});
-
-  const value =
-    stateMap[selectedDate] !== undefined
-      ? stateMap[selectedDate]
-      : derivedValue;
-
-  const setValue = useCallback(
-    (newValue: React.SetStateAction<T>) => {
-      setStateMap((prev) => {
-        const current =
-          prev[selectedDate] !== undefined ? prev[selectedDate] : derivedValue;
-        const resolvedValue =
-          typeof newValue === 'function'
-            ? (newValue as (prevState: T) => T)(current)
-            : newValue;
-        return { ...prev, [selectedDate]: resolvedValue };
-      });
-    },
-    [selectedDate, derivedValue]
-  );
-
-  return [value, setValue] as const;
-}
 
 export const useCheckInLogic = (currentUserId: string | undefined) => {
   const { t } = useTranslation();
@@ -400,12 +375,17 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     };
   }, [existingCustom, customCategories]);
 
-  const [customValues, setCustomValues] = useDerivedState<
-    Record<string, string>
-  >(derivedCustomValues, selectedDate);
-  const [customNotes, setCustomNotes] = useDerivedState<Record<string, string>>(
+  const isCustomLoaded =
+    existingCustom !== undefined && customCategories !== undefined;
+  const [customValues, setCustomValues] = useFieldDrafts(
+    derivedCustomValues,
+    selectedDate,
+    isCustomLoaded
+  );
+  const [customNotes, setCustomNotes] = useFieldDrafts(
     derivedCustomNotes,
-    selectedDate
+    selectedDate,
+    isCustomLoaded
   );
 
   // Latest recorded values (on or before the selected date), shown as input
