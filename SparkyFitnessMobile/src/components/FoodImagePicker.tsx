@@ -59,6 +59,8 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
   // The picker has its own viewer: the app-wide one sits behind a form that is
   // itself presented as a modal on iOS.
   const { lightboxProps, openLightbox } = useImageLightbox();
+  // Photos not uploaded yet, which the viewer opens from the device.
+  const localUris = useRef<Set<string>>(new Set());
   const [textMuted, borderSubtle] = useCSSVariable([
     '--color-text-muted',
     '--color-border-subtle',
@@ -162,21 +164,15 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
   };
 
   const viewPhoto = (index: number) => {
-    const localUris = new Set(
+    localUris.current = new Set(
       items.flatMap((item) => (item.kind === 'new' ? [item.uri] : []))
     );
     openLightbox(
       items.map((item) => (item.kind === 'saved' ? item.path : item.uri)),
       index,
       undefined,
-      {
-        // Opened to look at one photo, so it stays on it.
-        autoPlay: false,
-        getImageSource: (image) =>
-          localUris.has(image)
-            ? { uri: image, headers: {} }
-            : getImageSource(image),
-      }
+      // Opened to look at one photo, so it stays on it.
+      { autoPlay: false }
     );
   };
 
@@ -297,7 +293,16 @@ const FoodImagePicker: React.FC<FoodImagePickerProps> = ({
       {helpText ? (
         <Text className="text-text-muted text-xs mt-2">{helpText}</Text>
       ) : null}
-      <ImageLightbox {...lightboxProps} />
+      <ImageLightbox
+        {...lightboxProps}
+        // Saved photos go through the current provider's resolver, which may
+        // finish loading after the viewer opened.
+        getImageSource={(image) =>
+          localUris.current.has(image)
+            ? { uri: image, headers: {} }
+            : getImageSource(image)
+        }
+      />
     </View>
   );
 };
