@@ -17,6 +17,7 @@ import {
   savePlateInventory,
 } from '../services/api/plateInventoryApi';
 import { ApiError } from '../services/api/errors';
+import { accountGeneration } from '../offline/accountGeneration';
 import { plateInventoryQueryKey } from './queryKeys';
 import { useRefetchOnFocus } from './useRefetchOnFocus';
 import { invalidateEquipmentLinkCaches } from './useExerciseMutations';
@@ -78,42 +79,52 @@ export function isPlateInventoryChanged(error: unknown): boolean {
 
 export function usePlateInventoryMutations() {
   const queryClient = useQueryClient();
-  const refresh = () => {
-    void queryClient.invalidateQueries({
+  const refresh = () =>
+    queryClient.invalidateQueries({
       queryKey: [...plateInventoryQueryKey],
     });
+  // Cache what a save or reset left, before the refresh, so the screen opened
+  // again while it is on its way starts from the new updated_at, not a stale
+  // one that the next save would be refused for. A read that started before
+  // the write (a focus refresh joins one) is cancelled first, so its older
+  // answer cannot land on top.
+  const showStored = async (
+    inventory: GetPlateInventoryResponse['inventory']
+  ) => {
+    await queryClient.cancelQueries({ queryKey: plateInventoryQueryKey });
+    queryClient.setQueryData<GetPlateInventoryResponse>(
+      plateInventoryQueryKey,
+      { inventory }
+    );
+    void refresh();
   };
 
   const saveMutation = useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: (saved) => {
-      // Cache what was saved before the refresh, so the screen opened again
-      // while it is on its way starts from the new updated_at, not a stale
-      // one that the next save would be refused for.
-      queryClient.setQueryData<GetPlateInventoryResponse>(
-        plateInventoryQueryKey,
-        { inventory: saved }
-      );
-      refresh();
+    // A write that answers after an account change was made for the previous
+    // account, whose inventory must not be shown. The account generation
+    // tells, whether or not the inventory had been read when the save began.
+    onMutate: () => accountGeneration(),
+    onSuccess: async (saved, _data, startedUnder) => {
+      if (startedUnder !== accountGeneration()) return;
+      await showStored(saved);
       // A removed bar loses its exercise links, and a bar's kind decides the
       // equipment its linked exercises count as.
       invalidateEquipmentLinkCaches(queryClient);
     },
-    onError: (error) => {
-      // Read the latest, so opening the screen again starts from it.
-      if (isPlateInventoryChanged(error)) refresh();
+    onError: async (error) => {
+      // Read the latest before the save settles, so the screen opened again
+      // after the message starts from it.
+      if (isPlateInventoryChanged(error)) await refresh();
     },
   });
   const resetMutation = useMutation({
     mutationFn: deletePlateInventory,
-    onSuccess: () => {
-      // Nothing is saved now; the screen opened again before the refresh
-      // lands must not send the deleted inventory's updated_at.
-      queryClient.setQueryData<GetPlateInventoryResponse>(
-        plateInventoryQueryKey,
-        { inventory: null }
-      );
-      refresh();
+    onMutate: () => accountGeneration(),
+    onSuccess: async (_result, _data, startedUnder) => {
+      if (startedUnder !== accountGeneration()) return;
+      // Nothing is saved now, so no updated_at is sent next time.
+      await showStored(null);
       // The bars are gone, and so are the exercise links to them.
       invalidateEquipmentLinkCaches(queryClient);
     },

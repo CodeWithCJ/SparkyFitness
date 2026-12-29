@@ -1,5 +1,10 @@
 import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import i18n from 'i18next';
 import {
   PLATE_INVENTORY_CHANGED,
@@ -17,6 +22,7 @@ import { plateInventoryKeys } from '@/api/keys/plateInventory';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useInvalidateExerciseEquipmentLinks } from '@/hooks/ExerciseEquipmentLinks/useExerciseEquipmentLinks';
 import { useGymMachines } from '@/hooks/GymMachines/useGymMachines';
+import { startedOn } from '@/utils/queryOwner';
 import { OPTIONAL_READ_WAIT_MS, withDeadline } from '@/utils/withDeadline';
 
 // The inventory is the signed-in person's own; the server refuses anyone acting
@@ -79,20 +85,41 @@ export const isPlateInventoryChanged = (error: unknown): boolean =>
   error.status === 409 &&
   error.code === PLATE_INVENTORY_CHANGED;
 
+// Cache what a save or reset left, before the refresh, so a form reopened while
+// it is on its way starts from the new updated_at, not a stale one that the
+// next save would be refused for. A read that started before the write is
+// cancelled first, so its older answer cannot land on top.
+const showStoredInventory = async (
+  queryClient: QueryClient,
+  inventory: GetPlateInventoryResponse['inventory']
+) => {
+  await queryClient.cancelQueries({ queryKey: plateInventoryKeys.all });
+  queryClient.setQueryData<GetPlateInventoryResponse>(plateInventoryKeys.all, {
+    inventory,
+  });
+  void queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+};
+
+// useAuth clears the whole cache when another account or profile takes over, so
+// a save or reset notes the cached inventory it started on and an answer that
+// arrives after a clear is not shown. The entry is made first when nothing has
+// read the inventory yet, so a clear in between is seen then too.
+const startedOnInventory = (queryClient: QueryClient) => {
+  queryClient
+    .getQueryCache()
+    .build(queryClient, { queryKey: plateInventoryKeys.all });
+  return startedOn(queryClient, plateInventoryKeys.all);
+};
+
 export const useSavePlateInventoryMutation = () => {
   const queryClient = useQueryClient();
   const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: (data: SavePlateInventoryBody) => savePlateInventory(data),
-    onSuccess: (saved) => {
-      // Cache what was saved before the refresh, so a form reopened while it
-      // is on its way starts from the new updated_at, not a stale one that
-      // the next save would be refused for.
-      queryClient.setQueryData<GetPlateInventoryResponse>(
-        plateInventoryKeys.all,
-        { inventory: saved }
-      );
-      queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+    onMutate: () => startedOnInventory(queryClient),
+    onSuccess: async (saved, _data, started) => {
+      if (!started?.isCurrent()) return;
+      await showStoredInventory(queryClient, saved);
       // A removed bar loses its exercise links, and a bar's kind decides the
       // equipment its linked exercises count as.
       invalidateLinks();
@@ -119,14 +146,11 @@ export const useResetPlateInventoryMutation = () => {
   const invalidateLinks = useInvalidateExerciseEquipmentLinks();
   return useMutation({
     mutationFn: deletePlateInventory,
-    onSuccess: () => {
-      // Nothing is saved now; a form reopened before the refresh lands must
-      // not send the deleted inventory's updated_at.
-      queryClient.setQueryData<GetPlateInventoryResponse>(
-        plateInventoryKeys.all,
-        { inventory: null }
-      );
-      queryClient.invalidateQueries({ queryKey: plateInventoryKeys.all });
+    onMutate: () => startedOnInventory(queryClient),
+    onSuccess: async (_result, _data, started) => {
+      if (!started?.isCurrent()) return;
+      // Nothing is saved now, so no updated_at is sent next time.
+      await showStoredInventory(queryClient, null);
       // The bars are gone, and so are the exercise links to them.
       invalidateLinks();
     },

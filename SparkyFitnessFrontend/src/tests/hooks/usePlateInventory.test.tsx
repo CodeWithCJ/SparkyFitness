@@ -115,6 +115,116 @@ describe('useSavePlateInventoryMutation', () => {
     });
   });
 
+  const accountSaved = {
+    weight_unit: 'kg',
+    bars: [{ id: 'b', name: null, kind: 'barbell', weight: 20 }],
+    plates: [],
+    collars_enabled: false,
+    collar_weight: 0,
+    updated_at: '2026-12-28T10:00:00.000Z',
+  };
+
+  // Saves with the answer held; `takeOver` lets another account take over (as
+  // useAuth does: the cache is cleared and refilled) before it answers. Returns
+  // what the cache holds afterwards.
+  const saveWithHeldAnswer = async (
+    cachedBefore: unknown,
+    takeOver: ((client: QueryClient) => void) | null
+  ) => {
+    let answer!: (value: unknown) => void;
+    (savePlateInventory as jest.Mock).mockReturnValue(
+      new Promise((resolve) => (answer = resolve))
+    );
+    (fetchPlateInventory as jest.Mock).mockReturnValue(new Promise(() => {}));
+    const client = new QueryClient();
+    if (cachedBefore !== undefined) {
+      client.setQueryData(plateInventoryKeys.all, cachedBefore);
+    }
+    const { result } = renderHook(() => useSavePlateInventoryMutation(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    let saving!: Promise<unknown>;
+    act(() => {
+      saving = result.current.mutateAsync(accountSaved as never);
+    });
+    takeOver?.(client);
+    await act(async () => {
+      answer(accountSaved);
+      await saving;
+    });
+    return client.getQueryData(plateInventoryKeys.all);
+  };
+
+  const next = { inventory: { ...accountSaved, bars: [] } };
+  const anotherAccount = (client: QueryClient) => {
+    client.clear();
+    client.setQueryData(plateInventoryKeys.all, next);
+  };
+
+  it('leaves the next account alone when a save answers after an account change', async () => {
+    expect(
+      await saveWithHeldAnswer({ inventory: accountSaved }, anotherAccount)
+    ).toEqual(next);
+    expect(mockInvalidateLinks).not.toHaveBeenCalled();
+  });
+
+  it('leaves the next account alone also when neither account read the inventory', async () => {
+    // The next account has not read its inventory yet either, so nothing in
+    // the cache would show the switch.
+    const cached = await saveWithHeldAnswer(undefined, (client) =>
+      client.clear()
+    );
+    expect(cached).toBeUndefined();
+    expect(mockInvalidateLinks).not.toHaveBeenCalled();
+  });
+
+  it('caches what was saved when the inventory was never read', async () => {
+    expect(await saveWithHeldAnswer(undefined, null)).toEqual({
+      inventory: accountSaved,
+    });
+    expect(mockInvalidateLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a read from before the save replace what was saved', async () => {
+    const saved = {
+      weight_unit: 'kg',
+      bars: [],
+      plates: [],
+      collars_enabled: false,
+      collar_weight: 0,
+      updated_at: '2026-12-28T10:00:00.000Z',
+    };
+    const old = {
+      inventory: { ...saved, updated_at: '2026-12-01T10:00:00.000Z' },
+    };
+    (savePlateInventory as jest.Mock).mockResolvedValue(saved);
+    const client = new QueryClient();
+    client.setQueryData(plateInventoryKeys.all, old);
+    let answerRead!: (value: unknown) => void;
+    // A read on its way when the save is made, with no form watching.
+    const reading = client
+      .fetchQuery({
+        queryKey: plateInventoryKeys.all,
+        queryFn: () => new Promise((resolve) => (answerRead = resolve)),
+      })
+      .catch(() => undefined);
+    const { result } = renderHook(() => useSavePlateInventoryMutation(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(() => result.current.mutateAsync(saved as never));
+    await act(async () => {
+      answerRead(old);
+      await reading;
+    });
+    expect(client.getQueryData(plateInventoryKeys.all)).toEqual({
+      inventory: saved,
+    });
+  });
+
   it('reads the inventory again when a save is refused as changed elsewhere', async () => {
     (savePlateInventory as jest.Mock).mockRejectedValue(
       new HttpApiError('changed', 409, 'PLATE_INVENTORY_CHANGED')
