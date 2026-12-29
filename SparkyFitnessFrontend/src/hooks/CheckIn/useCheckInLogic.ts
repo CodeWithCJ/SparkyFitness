@@ -376,13 +376,13 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
   }, [existingCustom, customCategories]);
 
   const isCustomLoaded =
-    existingCustom !== undefined && customCategories !== undefined;
-  const [customValues, setCustomValues] = useFieldDrafts(
+    existingCustom !== undefined && customCategories.length > 0;
+  const [customValues, setCustomValues, markValuesSent] = useFieldDrafts(
     derivedCustomValues,
     selectedDate,
     isCustomLoaded
   );
-  const [customNotes, setCustomNotes] = useFieldDrafts(
+  const [customNotes, setCustomNotes, markNotesSent] = useFieldDrafts(
     derivedCustomNotes,
     selectedDate,
     isCustomLoaded
@@ -690,6 +690,10 @@ export const useCheckInLogic = (currentUserId: string | undefined) => {
     e.preventDefault();
 
     if (!currentUserId || pendingDrafts.current.has(dayKey)) return;
+
+    // What is typed after this is a newer edit than what is being saved.
+    markValuesSent();
+    markNotesSent();
 
     try {
       const measurementData = buildCheckInMeasurementsPayload(
