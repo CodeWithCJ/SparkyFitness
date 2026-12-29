@@ -205,24 +205,17 @@ export const useDailyScores = (date: string, userId?: string | null) => {
   });
 };
 
-/** The scores of the `days` days ending on `end`, for the history chart. */
+/** The scores for the history chart. Both chart consumers show errors inline. */
 export const useDailyScoresRange = (
   end: string,
   days: number,
   userId?: string | null
 ) => {
-  const { t } = useTranslation();
   const start = addDays(end, -(days - 1));
   return useQuery({
     queryKey: reportKeys.dailyScoresRange(start, end, userId ?? undefined),
     queryFn: () => getDailyScoresRange(start, end, userId ?? undefined),
     enabled: !!userId && !!end,
-    meta: {
-      errorMessage: t(
-        'dailyScores.trend.loadFailed',
-        'Could not load your score history.'
-      ),
-    },
   });
 };
 
