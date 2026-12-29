@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  manageCheckinInput,
+  manageCheckinSchema,
+} from '../ai/tools/schemas/checkin.js';
+import {
   UpsertCheckInBodySchema,
   UpdateCheckInBodySchema,
 } from '../schemas/measurementSchemas.js';
@@ -118,4 +122,88 @@ describe('check-in body schemas cover smart-scale composition', () => {
 
     expect(result.success).toBe(true);
   });
+});
+
+describe.each([
+  ['POST', UpsertCheckInBodySchema],
+  ['PUT', UpdateCheckInBodySchema],
+] as const)('%s check-in input', (_, schema) => {
+  const entry_date = '2026-07-31';
+  it.each([
+    { weight: -1 },
+    { weight: '0' },
+    { body_fat_percentage: 101 },
+    { body_fat_percentage: '-2' },
+    { body_fat_percentage: 0 },
+  ])('rejects values outside the health import bounds %o', (values) => {
+    expect(schema.safeParse({ entry_date, ...values }).success).toBe(false);
+  });
+  it('preserves a queued edit without overwriting readings with legacy zeros', () => {
+    expect(
+      schema.parse({
+        entry_date,
+        weight: '0',
+        body_fat_percentage: 0,
+        waist: '82',
+      })
+    ).toStrictEqual({ entry_date, waist: 82 });
+  });
+  it('rejects empty updates and omits blank resting heart rates', () => {
+    expect(
+      schema.safeParse({ entry_date, resting_heart_rate: ' ', weight: '' })
+        .success
+    ).toBe(false);
+    expect(
+      schema.parse({ entry_date, resting_heart_rate: ' ', waist: null })
+    ).toStrictEqual({ entry_date, waist: null });
+    expect(
+      schema.parse({ entry_date, resting_heart_rate: '60' })
+    ).toStrictEqual({ entry_date, resting_heart_rate: 60 });
+    for (const pulse of [24, 251, 70.5])
+      expect(
+        schema.safeParse({ entry_date, resting_heart_rate: pulse }).success
+      ).toBe(false);
+  });
+  it('preserves numeric strings, explicit null and omitted fields', () => {
+    expect(
+      schema.parse({
+        entry_date,
+        weight: ' 80.05 ',
+        body_fat_percentage: '100',
+        waist: null,
+      })
+    ).toStrictEqual({
+      entry_date,
+      weight: 80.05,
+      body_fat_percentage: 100,
+      waist: null,
+    });
+  });
+  it('removes blank keys before the repository can bind them as SQL NULL', () => {
+    expect(
+      schema.parse({
+        entry_date,
+        weight: '',
+        body_water_percentage: '',
+        body_fat_percentage: '  ',
+        steps: '',
+        waist: '86',
+      })
+    ).toStrictEqual({ entry_date, waist: 86 });
+  });
+});
+
+describe('biometric tool validation', () => {
+  it.each([{ weight: 0 }, { body_fat: 101 }, { body_fat: 0 }])(
+    'applies the check-in bounds to %o',
+    (values) => {
+      for (const schema of [manageCheckinInput, manageCheckinSchema]) {
+        const entry = { action: 'log_biometrics', entry_date: '2026-07-31' };
+        expect(
+          schema.safeParse({ ...entry, weight: 80, body_fat: 20 }).success
+        ).toBe(true);
+        expect(schema.safeParse({ ...entry, ...values }).success).toBe(false);
+      }
+    }
+  );
 });

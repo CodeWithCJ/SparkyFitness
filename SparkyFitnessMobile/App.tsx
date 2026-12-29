@@ -63,6 +63,8 @@ import {
   SafeInjuryDetail,
   SafeInjuryForm,
   SafeLabReportImport,
+  SafeBodyCompositionScan,
+  SafeLabImportRowEdit,
   SafeBloodPressure,
   SafeBloodPressureAdd,
   SafeLabResultAdd,
@@ -84,6 +86,7 @@ import {
   SafeFuelingPlan,
   SafeWorkoutSplits,
   SafeWorkoutFinder,
+  SafeRunnerRoutines,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -92,6 +95,7 @@ import {
   SafeRouteDraw,
   SafeRouteGenerate,
   SafeRunProgramRace,
+  SafeSeasonPlan,
   SafeRunProgramBrowse,
   SafeFitnessTest,
   SafeFitnessTestResult,
@@ -217,6 +221,7 @@ import {
   SafeReportsSettings,
   SafeCardioSession,
   SafeActivityShare,
+  SafeShareCard,
   SafeRecordActivity,
   SafeRunSummary,
   SafeFamilyMembers,
@@ -274,6 +279,7 @@ import MedicationReminderReconciler from './src/components/MedicationReminderRec
 import MoodCheckinReminderReconciler from './src/components/MoodCheckinReminderReconciler';
 import ImmunizationReminderReconciler from './src/components/ImmunizationReminderReconciler';
 import OralCareReminderReconciler from './src/components/OralCareReminderReconciler';
+import BedtimeReminderReconciler from './src/components/BedtimeReminderReconciler';
 import RoutineReminderReconciler from './src/components/RoutineReminderReconciler';
 import FastingGoalReconciler from './src/components/FastingGoalReconciler';
 import TrackerWidgetSync from './src/components/TrackerWidgetSync';
@@ -812,6 +818,11 @@ function AppContent() {
             options={createStackScreenOptions(t('screens.workoutSplits', { defaultValue: 'Workout programs' }), { headerBackTitle: t('navigation.library', { defaultValue: 'Library' }) })}
           />
           <Stack.Screen
+            name="RunnerRoutines"
+            component={SafeRunnerRoutines}
+            options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
             name="WorkoutFinder"
             component={SafeWorkoutFinder}
             options={createStackScreenOptions(t('workoutSplits.finder.title', { defaultValue: 'Find my program' }), { headerBackTitle: t('screens.workoutSplits', { defaultValue: 'Workout programs' }) })}
@@ -835,6 +846,11 @@ function AppContent() {
             name="RunProgramRace"
             component={SafeRunProgramRace}
             options={createStackScreenOptions(t('screens.runProgramRace', { defaultValue: 'Plan a race' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
+          />
+          <Stack.Screen
+            name="SeasonPlan"
+            component={SafeSeasonPlan}
+            options={createStackScreenOptions(t('screens.seasonPlan', { defaultValue: 'Season plan' }), { headerBackTitle: t('screens.runPrograms', { defaultValue: 'Training programs' }) })}
           />
           <Stack.Screen
             name="FitnessTest"
@@ -1010,6 +1026,24 @@ function AppContent() {
             name="LabReportImport"
             component={SafeLabReportImport}
             options={createStackScreenOptions(t('screens.labReportImport', { defaultValue: 'Import report' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="BodyCompositionScan"
+            component={SafeBodyCompositionScan}
+            options={createStackScreenOptions(t('screens.bodyCompositionScan', { defaultValue: 'Scan result sheet' }), {
+              presentation: 'modal',
+              headerBackButtonDisplayMode: 'minimal',
+              ...(Platform.OS === 'android' ? androidModalAnimation : {}),
+            })}
+          />
+          <Stack.Screen
+            name="LabImportRowEdit"
+            component={SafeLabImportRowEdit}
+            options={createStackScreenOptions(t('screens.labImportRowEdit', { defaultValue: 'Edit result' }), {
               presentation: 'modal',
               headerBackButtonDisplayMode: 'minimal',
               ...(Platform.OS === 'android' ? androidModalAnimation : {}),
@@ -1341,6 +1375,11 @@ function AppContent() {
               // press-and-drag scrubbing on the charts.
               fullScreenGestureEnabled: false,
             })}
+          />
+          <Stack.Screen
+            name="ShareCard"
+            component={SafeShareCard}
+            options={createStackScreenOptions(t('screens.shareCard', { defaultValue: 'Share' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="ActivityShare"
@@ -1991,6 +2030,7 @@ function AppContent() {
         <MedicationReminderReconciler />
         <MoodCheckinReminderReconciler />
         <OralCareReminderReconciler />
+          <BedtimeReminderReconciler />
         <RoutineReminderReconciler />
         <ImmunizationReminderReconciler />
         <FastingGoalReconciler />

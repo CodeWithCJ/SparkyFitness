@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  exerciseDistanceUnitSchema,
   exerciseLoadConventionSchema,
   exerciseModalitySchema,
 } from './Exercises.api.zod.ts';
@@ -18,6 +19,11 @@ import {
   EXERCISE_SESSION_MAX_EXERCISES,
   WORKOUT_PRESET_MAX_TOTAL_SETS,
 } from '../../constants/exercise.ts';
+import {
+  TARGET_PACE_MAX,
+  TARGET_RPE_MAX,
+  TARGET_RPE_MIN,
+} from '../../utils/cardioTargets.ts';
 
 // --- Response contracts ---
 //
@@ -38,6 +44,10 @@ export const workoutPresetSetResponseSchema = z.object({
   // Km, meaningful on duration_distance sets. Optional: pre-distance servers
   // omit it.
   distance: z.number().nullable().optional(),
+  // Cardio targets (#4344), seconds per km and RPE. Servers that store them
+  // always send the keys; a missing key means the server keeps no plans.
+  target_pace: z.number().nullable().optional(),
+  target_rpe: z.number().nullable().optional(),
   rest_time: z.number().nullable(),
   notes: z.string().nullable(),
 });
@@ -52,6 +62,8 @@ export const workoutPresetExerciseResponseSchema = z.object({
   category: z.string().nullable(),
   modality: exerciseModalitySchema.optional(),
   load_convention: exerciseLoadConventionSchema.optional(),
+  /** Own distance unit (#4307). Optional: older servers omit it. */
+  distance_unit: exerciseDistanceUnitSchema.nullable().optional(),
   superset_group: z.number().int().nullable(),
   // Progression & Equipment Fields
   progression_mode: z
@@ -145,6 +157,14 @@ export const workoutPresetSetRequestSchema = z.object({
   duration: z.number().int().nullable().optional(),
   // Km, meaningful on duration_distance sets.
   distance: z.number().nullable().optional(),
+  // Cardio targets (#4344): seconds per km, and RPE.
+  target_pace: z.number().positive().max(TARGET_PACE_MAX).nullable().optional(),
+  target_rpe: z
+    .number()
+    .min(TARGET_RPE_MIN)
+    .max(TARGET_RPE_MAX)
+    .nullable()
+    .optional(),
   rest_time: z.number().nullable().optional(),
   notes: z.string().nullable().optional(),
 });

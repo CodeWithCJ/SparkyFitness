@@ -1,3 +1,15 @@
+import { DurationInput } from '@/components/DurationInput';
+import { NumericInput } from '@/components/NumericInput';
+import { CardioTargetLine } from '@/components/CardioTargets';
+import {
+  exerciseDistanceFromKm,
+  exerciseDistanceToKm,
+  exerciseDistanceDecimals,
+  exerciseDistanceUnitLabel,
+  type AccountDistanceUnit,
+  type ExerciseDistanceUnit,
+  type PlannedSetTargets,
+} from '@workspace/shared';
 import { useTranslation } from 'react-i18next';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import type { WeightUnit } from '@/contexts/PreferencesContext';
@@ -59,6 +71,15 @@ interface WorkoutPlaybackSetRowProps {
   reps: number | null | undefined;
   weight: number | null | undefined;
   duration: number | null | undefined;
+  /** Target or logged distance (km) of a cardio set. */
+  distanceKm?: number | null;
+  /** The unit a cardio set's distance is shown in; null when not cardio. */
+  distanceUnit?: ExerciseDistanceUnit | null;
+  /** The unit pace is shown per for an exercise measured in metres. */
+  accountDistanceUnit?: AccountDistanceUnit;
+  /** What the template asks of a cardio set (#4344). */
+  planned?: PlannedSetTargets | null;
+  rpe?: number | null;
   /** Epoch ms the set's stopwatch started; null when not running. */
   timerStartedAtMs: number | null;
   restTime: number | null | undefined;
@@ -94,6 +115,11 @@ const WorkoutPlaybackSetRow = ({
   reps,
   weight,
   duration,
+  distanceKm,
+  distanceUnit = null,
+  accountDistanceUnit = 'km',
+  planned,
+  rpe,
   timerStartedAtMs,
   restTime,
   notes,
@@ -235,35 +261,59 @@ const WorkoutPlaybackSetRow = ({
           </Select>
 
           {isTimedExercise ? (
-            <div className="col-span-2 flex items-center gap-1.5 sm:col-start-3 sm:col-span-2">
-              <Input
-                id={`set-duration-${exerciseIndex}-${setIndex}`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                step={1}
-                aria-label={t(
-                  'workout.durationSet',
-                  'Duration set {{setNumber}}',
-                  { setNumber }
-                )}
-                value={
-                  stopwatchStartedAt != null
-                    ? stopwatchElapsedSec
-                    : (duration ?? '')
-                }
-                readOnly={stopwatchStartedAt != null}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) =>
-                  onSetFieldChange(
-                    pointer,
-                    'duration',
-                    parseNullableInteger(event.target.value)
-                  )
-                }
-                placeholder={t('workout.durationSecShort', 'Sec')}
-                className="w-full focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
+            <div
+              className={`${distanceUnit ? 'col-span-4' : 'col-span-2'} flex items-center gap-1.5 sm:col-start-3 sm:col-span-2`}
+            >
+              {distanceUnit ? (
+                <DurationInput
+                  id={`set-duration-${exerciseIndex}-${setIndex}`}
+                  aria-label={t(
+                    'workout.durationSet',
+                    'Duration set {{setNumber}}',
+                    { setNumber }
+                  )}
+                  seconds={
+                    stopwatchStartedAt != null
+                      ? stopwatchElapsedSec
+                      : (duration ?? null)
+                  }
+                  readOnly={stopwatchStartedAt != null}
+                  onClick={(event) => event.stopPropagation()}
+                  onSecondsChange={(value) =>
+                    onSetFieldChange(pointer, 'duration', value)
+                  }
+                  className="w-full min-w-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              ) : (
+                <Input
+                  id={`set-duration-${exerciseIndex}-${setIndex}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  step={1}
+                  aria-label={t(
+                    'workout.durationSet',
+                    'Duration set {{setNumber}}',
+                    { setNumber }
+                  )}
+                  value={
+                    stopwatchStartedAt != null
+                      ? stopwatchElapsedSec
+                      : (duration ?? '')
+                  }
+                  readOnly={stopwatchStartedAt != null}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) =>
+                    onSetFieldChange(
+                      pointer,
+                      'duration',
+                      parseNullableInteger(event.target.value)
+                    )
+                  }
+                  placeholder={t('workout.durationSecShort', 'Sec')}
+                  className="w-full focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              )}
               {!completed && (
                 <Button
                   type="button"
@@ -288,6 +338,44 @@ const WorkoutPlaybackSetRow = ({
                     <Play className="h-3.5 w-3.5 fill-current" />
                   )}
                 </Button>
+              )}
+              {distanceUnit && (
+                <NumericInput
+                  id={`set-distance-${exerciseIndex}-${setIndex}`}
+                  aria-label={t(
+                    'workout.distanceSet',
+                    'Distance set {{setNumber}} ({{distanceUnit}})',
+                    {
+                      setNumber,
+                      distanceUnit: exerciseDistanceUnitLabel(distanceUnit),
+                    }
+                  )}
+                  min={0}
+                  step={distanceUnit === 'm' ? 1 : 0.01}
+                  decimals={exerciseDistanceDecimals(distanceUnit)}
+                  placeholder={exerciseDistanceUnitLabel(distanceUnit)}
+                  value={
+                    distanceKm == null
+                      ? null
+                      : exerciseDistanceFromKm(distanceKm, distanceUnit)
+                  }
+                  onClick={(event) => event.stopPropagation()}
+                  onValueChange={(value) =>
+                    onSetFieldChange(
+                      pointer,
+                      'distance',
+                      value === undefined
+                        ? null
+                        : exerciseDistanceToKm(value, distanceUnit)
+                    )
+                  }
+                  className="w-full min-w-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                />
+              )}
+              {distanceUnit && (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {exerciseDistanceUnitLabel(distanceUnit)}
+                </span>
               )}
             </div>
           ) : (
@@ -414,6 +502,42 @@ const WorkoutPlaybackSetRow = ({
               <Trash2 className="h-4 w-4" />
             </Button>
           </div>
+
+          {distanceUnit && planned && (
+            <div className="col-span-full flex flex-wrap items-center gap-x-4 gap-y-1">
+              <CardioTargetLine
+                planned={planned}
+                exerciseUnit={distanceUnit}
+                accountUnit={accountDistanceUnit}
+              />
+              {planned.rpe != null && (
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  {t('workout.rpe', 'RPE')}
+                  <Input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={0.5}
+                    aria-label={t('workout.rpeSet', 'RPE set {{setNumber}}', {
+                      setNumber,
+                    })}
+                    value={rpe ?? ''}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      const value =
+                        event.target.value === ''
+                          ? null
+                          : Number(event.target.value);
+                      if (value === null || (value >= 0 && value <= 10)) {
+                        onSetFieldChange(pointer, 'rpe', value);
+                      }
+                    }}
+                    className="h-8 w-20"
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
           {isNotesVisible && (
             <Textarea

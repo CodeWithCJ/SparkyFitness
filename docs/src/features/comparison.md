@@ -91,7 +91,7 @@ These are the projects most people compare SparkyFitness against when they want 
 | Exercise & workout logging | ✅ | ✅ | 🟡 | ❌ | ❌ | ✅ |
 | Structured routines with progression | ✅ | ⭐ | ❌ | ❌ | ❌ | ❌ |
 | Workout presets & plan templates | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
-| GPS activity tracking with route maps | ✅ phone & watch recording, saved routes, GPX & FIT import | ❌ | ❌ | ❌ | ❌ | ⭐ GPX & more |
+| GPS activity tracking with route maps | ✅ phone & watch recording, saved routes, FIT, GPX & TCX import | ❌ | ❌ | ❌ | ❌ | ⭐ GPX & more |
 | Lap splits & activity telemetry | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Race-date training plan that rebuilds itself after missed weeks | ✅ | ? | ? | ? | ? | ? |
 | Personal records & 1RM progression | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |

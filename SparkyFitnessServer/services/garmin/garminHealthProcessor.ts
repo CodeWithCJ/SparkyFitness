@@ -1,4 +1,8 @@
 import { log } from '../../config/logging.js';
+import {
+  SINGLE_ENTRY_SOURCES,
+  SOURCES_WITHOUT_HEART_RATE,
+} from '../../constants/heartRateFillSources.js';
 import measurementService from '../measurementService.js';
 import moodRepository from '../../models/moodRepository.js';
 import sleepRepository from '../../models/sleepRepository.js';
@@ -560,7 +564,14 @@ export async function processGarminHealthAndWellnessData(
       actingUserId,
       'heart_rate',
       'garmin',
-      hrSamples
+      hrSamples,
+      {
+        // Readings the heart rate fill gave to an imported workout stay its own.
+        keepTagsOfSources: [
+          ...SOURCES_WITHOUT_HEART_RATE,
+          ...SINGLE_ENTRY_SOURCES,
+        ],
+      }
     );
     if (hrBuckets > 0) {
       processedResults.push({
@@ -993,6 +1004,7 @@ export async function processGarminHealthAndWellnessData(
         timestamp: Date;
         systolic_mmhg: number | null;
         diastolic_mmhg: number | null;
+        pulse_bpm: number | null;
         source_provider: string;
         device_name: string;
       }> = [];
@@ -1015,6 +1027,7 @@ export async function processGarminHealthAndWellnessData(
           timestamp,
           systolic_mmhg: reading.systolic,
           diastolic_mmhg: reading.diastolic,
+          pulse_bpm: reading.pulse,
           source_provider: 'garmin',
           device_name: 'Garmin Device',
         });

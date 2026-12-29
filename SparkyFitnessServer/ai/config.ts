@@ -3,6 +3,13 @@ import pkg from '../package.json' with { type: 'json' };
 // OpenCode asks clients to identify themselves rather than send a generic SDK name.
 const OPENCODE_GO_USER_AGENT = `${pkg.name}/${pkg.version} (https://github.com/CodeWithCJ/SparkyFitness)`;
 
+// OpenRouter names the app of a request after these. Every request there sends them,
+// so that all usage shows up under one app.
+const OPENROUTER_APP_HEADERS = {
+  'HTTP-Referer': 'https://github.com/CodeWithCJ/SparkyFitness',
+  'X-Title': 'Sparky Fitness',
+};
+
 function getDefaultModel(serviceType?: string | null): string {
   switch (serviceType) {
     case 'openai':
@@ -120,6 +127,7 @@ export { getDefaultVisionModel };
 export { getOpenAiCompatibleBaseUrl };
 export { getPerplexityPreset };
 export { OPENCODE_GO_USER_AGENT };
+export { OPENROUTER_APP_HEADERS };
 export default {
   getDefaultModel,
   getDefaultVisionModel,

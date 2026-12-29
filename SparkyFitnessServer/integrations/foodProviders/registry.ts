@@ -33,6 +33,10 @@ export const FOOD_PROVIDER_ADAPTERS: Record<
   'canadian-nutrient-file': legacyCanadianNutrientFileAdapter,
   livsmedelsverket: legacyLivsmedelsverketAdapter,
   bls: createCatalogAdapter('bls', { carbsExcludeFiber: true }),
+  fineli: createCatalogAdapter('fineli', { carbsExcludeFiber: true }),
+  matvaretabellen: createCatalogAdapter('matvaretabellen', {
+    carbsExcludeFiber: true,
+  }),
   cooktool: cooktoolAdapter,
   nutrientgraph: nutrientGraphAdapter,
   'food-info': foodInfoAdapter,

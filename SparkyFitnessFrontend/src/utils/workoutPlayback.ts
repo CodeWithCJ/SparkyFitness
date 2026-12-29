@@ -8,6 +8,7 @@ import {
   liveExerciseConfigFromPreset,
   makeDefaultStartSet,
   progressionIncrementKgFor,
+  plannedTargetsFromTemplate,
   resolveExerciseModality,
   resolveLiveSetTargets,
   setsDurationMinutes,
@@ -66,6 +67,8 @@ export interface WorkoutPlaybackExerciseDraft {
   modality?: ExerciseModality;
   /** How logged weight and reps count toward volume (#3157); absent = total. */
   load_convention?: string | null;
+  /** Own distance unit (#4307); absent or null follows the account. */
+  distance_unit?: string | null;
   /** Gym machine from the preset (#3990), shown under the exercise name. */
   machine?: PresetExerciseMachine | null;
   image_url?: string;
@@ -157,6 +160,8 @@ export type WorkoutSetEditableField =
   | 'reps'
   | 'weight'
   | 'duration'
+  | 'distance'
+  | 'rpe'
   | 'rest_time'
   | 'set_type'
   | 'notes'
@@ -510,6 +515,8 @@ export function createWorkoutPlaybackDraftFromPreset(
           exercise.load_convention ??
           exercise.exercise?.load_convention ??
           null,
+        distance_unit:
+          exercise.distance_unit ?? exercise.exercise?.distance_unit ?? null,
         notes:
           'notes' in exercise
             ? ((exercise as { notes?: string | null }).notes ?? null)
@@ -622,6 +629,13 @@ export function createWorkoutPlaybackDraftFromPreset(
               rest_time: set.rest_time ?? DEFAULT_REST_SECONDS,
               notes: set.notes ?? null,
               rpe: set.rpe ?? null,
+              planned: plannedTargetsFromTemplate(
+                set,
+                resolveExerciseModality(
+                  exercise.modality ?? exercise.exercise?.modality,
+                  exercise.category ?? exercise.exercise?.category
+                )
+              ),
               completed: false,
               completed_at: null,
             };
@@ -1387,6 +1401,7 @@ export function replaceExerciseInWorkoutDraft(
     exercise_name: exercise.name,
     modality,
     load_convention: exercise.load_convention ?? null,
+    distance_unit: exercise.distance_unit ?? null,
     image_url: firstExerciseImage(exercise.images),
     images: exercise.images ?? undefined,
     instructions: exercise.instructions ?? undefined,
@@ -1597,6 +1612,7 @@ function buildSessionExercisesFromDraft(
           rir: toNullableNumber(set.rir),
           // Sent only for a set that has one, as older servers refuse the key.
           ...(set.side ? { side: set.side } : {}),
+          ...(set.planned ? { planned: set.planned } : {}),
           // `?? null` also covers persisted drafts that predate the field.
           completed_at: set.completed_at ?? null,
           // Web playback makes no PR claims — drafts never carry PRs, and the
@@ -1726,7 +1742,18 @@ export function createWorkoutPlaybackDraftFromSession(
     image_url: firstExerciseImage(
       (exercise as { image_url?: string | null }).image_url
     ),
+    // Without it a resumed cardio session loses its distance and m:ss inputs.
+    // Only cardio is restored: the player picks other timed inputs (a loaded
+    // hold) from the recorded set values when the modality is unset.
+    modality:
+      resolveExerciseModality(
+        exercise.exercise_snapshot?.modality,
+        exercise.exercise_snapshot?.category
+      ) === 'duration_distance'
+        ? 'duration_distance'
+        : undefined,
     load_convention: exercise.exercise_snapshot?.load_convention ?? null,
+    distance_unit: exercise.exercise_snapshot?.distance_unit ?? null,
     notes: exercise.notes ?? null,
     started_at: null,
     ended_at: null,
@@ -1734,6 +1761,7 @@ export function createWorkoutPlaybackDraftFromSession(
     sets: (exercise.sets ?? []).map((set, setIndex) => ({
       id: set.id,
       side: set.side ?? null,
+      planned: set.planned ?? null,
       set_number: set.set_number ?? setIndex + 1,
       set_type: set.set_type ?? 'Working Set',
       reps: set.reps ?? null,

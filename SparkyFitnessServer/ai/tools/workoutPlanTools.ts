@@ -80,6 +80,7 @@ interface WorkoutPlanTemplateRow {
   is_active?: boolean;
   schedule_type?: 'weekly' | 'sequential' | null;
   entry_mode?: 'prompt' | 'prefill' | null;
+  training_days?: number[] | null;
   assignments?: WorkoutPlanAssignmentRow[];
   next_assignment?: WorkoutPlanAssignmentRow | null;
   next_assignments?: WorkoutPlanAssignmentRow[];
@@ -289,6 +290,8 @@ async function resolvePlanAssignments(
             weight: s.weight ?? null,
             duration: s.duration ?? null,
             distance: s.distance ?? null,
+            target_pace: s.target_pace ?? null,
+            target_rpe: s.target_rpe ?? null,
             rest_time: s.rest_time ?? null,
             notes: s.notes ?? null,
           }))
@@ -387,8 +390,8 @@ Actions:
 - action: 'list_workout_plans' — returns every saved workout plan template (name, active state, mode, session/day count, ID)
 - action: 'get_workout_plan' (fields: plan_id) — returns one plan with its full session/day assignments
 - action: 'get_active_workout_plan' (fields: date?) — returns the user's active workout plan progression and upcoming session/assignments for today or the specified date
-- action: 'create_workout_plan' (fields: plan_name, schedule_type?, is_active?, description?, start_date?, end_date?, sessions) — creates a workout plan. "sessions" is an array of assignments (preset_name/workout_preset_id or exercise_name/exercise_id). Default schedule_type is sequential.
-- action: 'update_workout_plan' (fields: plan_id, confirmed, plan_name?, schedule_type?, is_active?, description?, start_date?, end_date?, sessions?) — updates a plan. confirmed=true required. If sessions is provided, replaces all assignments.
+- action: 'create_workout_plan' (fields: plan_name, schedule_type?, training_days?, is_active?, description?, start_date?, end_date?, sessions) — creates a workout plan. "sessions" is an array of assignments (preset_name/workout_preset_id or exercise_name/exercise_id). Default schedule_type is sequential.
+- action: 'update_workout_plan' (fields: plan_id, confirmed, plan_name?, schedule_type?, training_days?, is_active?, description?, start_date?, end_date?, sessions?) — updates a plan. confirmed=true required. If sessions is provided, replaces all assignments.
 - action: 'delete_workout_plan' (fields: plan_id, confirmed) — permanently deletes the plan with the given ID. confirmed=true required.
 - action: 'propose_plan_changes' (fields: plan_id?) — read-only: reviews the active (or given) plan against recent training and proposes planned-weight changes (add a step, lighten, or hold) with the reason for each. Changes nothing.
 - action: 'apply_plan_changes' (fields: plan_id, assignment_ids, confirmed) — writes the planned weights proposed by propose_plan_changes for the assignment_ids the user agreed to. confirmed=true required. Weights come from the rules, never from you.`,
@@ -474,6 +477,11 @@ Actions:
                 const sections: string[] = [
                   `# Workout Plan: ${plan.plan_name} (Sequential)\n`,
                 ];
+                if (plan.training_days && plan.training_days.length > 0) {
+                  sections.push(
+                    `Training days: ${plan.training_days.map((d) => DAY_NAMES[d] ?? d).join(', ')}\n`
+                  );
+                }
                 for (const sIdx of sortedIndexes) {
                   const sAssignments = sessionMap.get(sIdx)!;
                   const sName = sAssignments.find(
@@ -618,6 +626,7 @@ Actions:
                     description: args.description,
                     schedule_type: scheduleType,
                     entry_mode: entryMode,
+                    training_days: args.training_days,
                     is_active: args.is_active ?? false,
                     start_date: args.start_date,
                     end_date: args.end_date,
@@ -694,6 +703,7 @@ Actions:
                     schedule_type:
                       args.schedule_type ?? existing.schedule_type ?? undefined,
                     entry_mode: entryMode ?? existing.entry_mode ?? undefined,
+                    training_days: args.training_days,
                     is_active: args.is_active ?? existing.is_active ?? false,
                     start_date: args.start_date ?? existing.start_date ?? null,
                     end_date: args.end_date ?? existing.end_date ?? null,

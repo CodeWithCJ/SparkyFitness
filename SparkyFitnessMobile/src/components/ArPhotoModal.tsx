@@ -16,6 +16,11 @@ import {
   type ArFoodPhotoCapture,
   type ArScaleStatus,
 } from '../../modules/ar-food-camera';
+import {
+  logArCapture,
+  logArCaptureError,
+  logArUnavailable,
+} from '../services/arScaleLog';
 import ArScaleBadge from './ArScaleBadge';
 import ArScaleGuide from './ArScaleGuide';
 import Icon from './Icon';
@@ -48,6 +53,9 @@ const ArPhotoModal: React.FC<Props> = ({
   const failed = useRef(false);
   // A capture still running when the camera is closed must not add a photo.
   const closed = useRef(false);
+  // Counts camera openings, so a capture started in an earlier one is dropped
+  // even if the modal has been reopened since.
+  const opening = useRef(0);
 
   const close = () => {
     closed.current = true;
@@ -62,11 +70,14 @@ const ArPhotoModal: React.FC<Props> = ({
   const capture = async () => {
     if (capturing.current) return;
     capturing.current = true;
+    const startedIn = opening.current;
     try {
-      const photo = await captureArFoodPhoto();
-      if (closed.current) return;
-      if (photo) onCapture(photo);
-      else fail();
+      const photo = await captureArFoodPhoto(logArCaptureError);
+      if (closed.current || opening.current !== startedIn) return;
+      if (photo) {
+        logArCapture(photo.scaleMetadata);
+        onCapture(photo);
+      } else fail();
     } finally {
       capturing.current = false;
     }
@@ -79,6 +90,7 @@ const ArPhotoModal: React.FC<Props> = ({
       onShow={() => {
         failed.current = false;
         closed.current = false;
+        opening.current += 1;
       }}
       onRequestClose={close}
       onDismiss={() => {
@@ -97,7 +109,10 @@ const ArPhotoModal: React.FC<Props> = ({
             style={StyleSheet.absoluteFill}
             onScaleStatus={(next) => {
               if (next.available) setStatus(next);
-              else fail();
+              else {
+                logArUnavailable(next);
+                fail();
+              }
             }}
           />
         ) : null}
@@ -179,7 +194,7 @@ const ArPhotoModal: React.FC<Props> = ({
               <Text className="text-text-secondary text-sm">
                 {t('foodPhotoIntro.tableScaleHelp', {
                   defaultValue:
-                    'Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 25 to 35 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.',
+                    'Turn it on with the badge at the top of the camera. Point down at the food on a table, from about 35 to 50 cm up, and slide the phone slowly side to side until the scale is ready. The measured size helps judge portions. It is approximate and does not weigh food.',
                 })}
               </Text>
               <ArScaleGuide />

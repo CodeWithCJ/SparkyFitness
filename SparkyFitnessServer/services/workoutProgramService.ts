@@ -83,6 +83,8 @@ interface SetRow {
   weight?: number | string | null;
   duration?: number | null;
   distance?: number | string | null;
+  target_pace?: number | string | null;
+  target_rpe?: number | string | null;
   rest_time?: number | null;
   notes?: string | null;
 }
@@ -140,6 +142,8 @@ function exportSet(set: SetRow): WorkoutProgramSet {
     weight: numberOrNull(set.weight),
     duration: numberOrNull(set.duration),
     distance: numberOrNull(set.distance),
+    targetPace: numberOrNull(set.target_pace),
+    targetRpe: numberOrNull(set.target_rpe),
     restTime: numberOrNull(set.rest_time),
     notes: set.notes ?? null,
   };
@@ -352,6 +356,11 @@ export interface ImportWorkoutProgramOptions {
   /** Replaces the plan's name. */
   planName?: string;
   activate: boolean;
+  /** Weekdays to train a sequential plan on, 0 = Sunday. */
+  trainingDays?: number[];
+  /** First and last day of the plan; from today and without an end if unset. */
+  startDate?: string;
+  endDate?: string | null;
   /**
    * When an exercise database exercise cannot be fetched, build it as a
    * custom exercise from the file's definition instead of failing. Off for
@@ -569,6 +578,8 @@ function setPayload(set: WorkoutProgramSet) {
     weight: set.weight ?? null,
     duration: set.duration ?? null,
     distance: set.distance ?? null,
+    target_pace: set.targetPace ?? null,
+    target_rpe: set.targetRpe ?? null,
     rest_time: set.restTime ?? null,
     notes: set.notes ?? null,
   };
@@ -695,6 +706,11 @@ export async function importWorkoutProgram(
           is_active: options.activate,
           schedule_type: plan.scheduleType,
           entry_mode: plan.entryMode,
+          ...(options.trainingDays
+            ? { training_days: options.trainingDays }
+            : {}),
+          ...(options.startDate ? { start_date: options.startDate } : {}),
+          ...(options.endDate ? { end_date: options.endDate } : {}),
           assignments: plan.sessions.map((session, index) => ({
             day_of_week:
               plan.scheduleType === 'weekly'

@@ -97,6 +97,8 @@ export const CACHE_COLLECTIONS = {
   journal: 'journal',
   /** The person's feature switches (one document). */
   featureChoices: 'feature_choices',
+  /** Which runner routines the person has added (one document). */
+  runnerRoutines: 'runner_routines',
   /** Markers the offline pack writes about itself. */
   pack: 'pack',
 } as const;

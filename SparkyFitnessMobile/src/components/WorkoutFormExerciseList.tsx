@@ -23,6 +23,7 @@ import Animated, {
 import { useCSSVariable } from 'uniwind';
 import Icon from './Icon';
 import ActiveWorkoutExerciseCard from './ActiveWorkoutExerciseCard';
+import type { CardioTargetPatch } from './CardioSetTargets';
 import { MetricColumnMenu, SetTypeMenu } from './WorkoutMenus';
 import PlateCalculatorSheet from './PlateCalculatorSheet';
 import ActionSheet, {
@@ -42,6 +43,7 @@ import {
   exerciseFromDraft,
   rendersCardioEffortForm,
   resolveSnapshotModality,
+  draftDistanceUnit,
   setDistanceFromKm,
 } from '../utils/workoutSession';
 import { useAppPreferencesStore } from '../stores/appPreferencesStore';
@@ -86,6 +88,8 @@ interface WorkoutFormExerciseListProps {
    * form, whose sets have no distance column. See ActiveWorkoutExerciseCard.
    */
   cardioFormEnabled?: boolean;
+  /** The preset form: cardio sets get target pace and RPE fields (#4344). */
+  cardioTargetsEditable?: boolean;
   getImageSource: GetImageSource;
   /**
    * When editing a saved workout: its preset-entry id, forwarded to every card
@@ -222,6 +226,7 @@ const WorkoutFormExerciseList = forwardRef<
     distanceUnit = 'km',
     switchExerciseUnit,
     cardioFormEnabled = true,
+    cardioTargetsEditable = false,
     getImageSource,
     excludePresetEntryId,
     activeSetKey,
@@ -365,7 +370,7 @@ const WorkoutFormExerciseList = forwardRef<
         category: ownerExercise?.exerciseCategory,
       });
       const ownerWeightUnit = ownerExercise?.weightUnit ?? weightUnit;
-      const ownerDistanceUnit = ownerExercise?.distanceUnit ?? distanceUnit;
+      const ownerDistanceUnit = draftDistanceUnit(ownerExercise, distanceUnit);
       if (patch.weight !== undefined) {
         const text =
           patch.weight == null
@@ -422,6 +427,14 @@ const WorkoutFormExerciseList = forwardRef<
       weightUnit,
       distanceUnit,
     ]
+  );
+
+  const handleCommitCardioTargets = useCallback(
+    (setId: string, patch: CardioTargetPatch) => {
+      const owner = setOwnerByClientId.get(setId);
+      if (owner) updateSetMeta(owner, setId, patch);
+    },
+    [setOwnerByClientId, updateSetMeta]
   );
 
   const handleDeleteSet = useCallback(
@@ -864,6 +877,9 @@ const WorkoutFormExerciseList = forwardRef<
               distance: cardDistanceUnit !== distanceUnit,
             }}
             cardioFormEnabled={cardioFormEnabled}
+            onCommitCardioTargets={
+              cardioTargetsEditable ? handleCommitCardioTargets : undefined
+            }
             getImageSource={getImageSource}
             rpeEditable={rpeEditable}
             eligibleForPrefill={isEligibleForPrefill?.(clientId) ?? false}

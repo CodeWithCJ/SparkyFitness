@@ -893,25 +893,13 @@ router.put(
       return res.status(400).json({ error: 'Entry date is required.' });
     }
     try {
-      const existingMeasurement =
-        await measurementService.getCheckInMeasurements(
-          req.userId,
-
-          req.userId,
-          entry_date
-        );
-      if (!existingMeasurement || existingMeasurement.id !== id) {
-        return res.status(404).json({
-          error: 'Check-in measurement not found or not authorized to update.',
-        });
-      }
       const updatedMeasurement =
         await measurementService.updateCheckInMeasurements(
           req.userId,
-
           req.originalUserId || req.userId,
           entry_date,
-          updateData
+          updateData,
+          id
         );
       clearUserTdeeCache(req.userId);
       res.status(200).json(updatedMeasurement);
@@ -967,7 +955,8 @@ router.delete(
     try {
       const result = await measurementService.deleteCheckInMeasurements(
         req.userId,
-        id
+        id,
+        req.originalUserId || req.userId
       );
       clearUserTdeeCache(req.userId);
       res.status(200).json(result);

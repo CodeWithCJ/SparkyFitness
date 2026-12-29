@@ -1,7 +1,10 @@
 import { api } from '@/api/api';
 import type {
+  BreathingPatternResponse,
+  BreathingPatternsResponse,
   CreateMindfulnessSessionBody,
   MindfulnessDaySummaryResponse,
+  SaveBreathingPatternBody,
 } from '@workspace/shared';
 
 export const fetchMindfulnessDaySummary = async (
@@ -33,4 +36,19 @@ export const deleteMindfulnessSession = async (
   id: string
 ): Promise<{ success: boolean }> => {
   return api.delete(`/v2/mindfulness/entries/${id}`);
+};
+
+export const fetchBreathingPatterns =
+  async (): Promise<BreathingPatternsResponse> => {
+    return api.get('/v2/mindfulness/breathing-patterns');
+  };
+
+export const saveBreathingPattern = async (
+  data: SaveBreathingPatternBody
+): Promise<BreathingPatternResponse> => {
+  return api.post('/v2/mindfulness/breathing-patterns', { body: data });
+};
+
+export const deleteBreathingPattern = async (id: string): Promise<void> => {
+  await api.delete(`/v2/mindfulness/breathing-patterns/${id}`);
 };

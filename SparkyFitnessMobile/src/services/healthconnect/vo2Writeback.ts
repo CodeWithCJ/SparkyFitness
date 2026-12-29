@@ -1,5 +1,8 @@
+import { trackedInsert } from './trackedInsert';
+import { hasLegacyExports } from '../shared/writebackTracking';
+import type { WritebackAccount } from '../shared/writebackAccount';
+import { readForDuplicateCheck } from './duplicateCheck';
 import {
-  insertRecords,
   deleteRecordsByUuids,
   readRecords,
   RecordingMethod,
@@ -7,7 +10,11 @@ import {
   type HealthConnectRecord,
 } from 'react-native-health-connect';
 import { addLog } from '../LogService';
-import { loadHealthPreference, saveHealthPreference } from './preferences';
+import {
+  HEALTH_PREFERENCE_PREFIX,
+  loadHealthPreference,
+  saveHealthPreference,
+} from './preferences';
 import { isOwnWrittenVo2Record } from './dataTransformation';
 import {
   bodyRecordTime,
@@ -90,12 +97,14 @@ export const VO2_IDS_KEY_PREFIX = 'writebackVo2MaxIds:';
  * on a quota error.
  */
 export const writeVo2MaxForDate = async (
+  account: WritebackAccount,
   date: string,
   value: number | null,
   version: number,
   canReadOthers: boolean,
   now: Date = new Date()
 ): Promise<void> => {
+  if (await hasLegacyExports(HEALTH_PREFERENCE_PREFIX, idsKey(date))) return;
   const label = `[Writeback] VO2 max ${date}`;
   const time = value === null ? null : bodyRecordTime(date, now);
   if (value !== null && time === null) {
@@ -112,41 +121,44 @@ export const writeVo2MaxForDate = async (
   // before anything is changed.
   let target = value;
   if (value !== null && canReadOthers) {
-    if (hasOtherAppVo2Reading(await otherAppReadings(date))) {
+    if (
+      hasOtherAppVo2Reading(
+        await readForDuplicateCheck(VO2_RECORD_TYPE, () =>
+          otherAppReadings(date)
+        )
+      )
+    ) {
       addLog(`${label}: another app has a reading — skipped`, 'INFO');
       target = null;
     }
   }
 
   const signature = bodyWriteSignature(target, target === null ? null : time);
-  if (signature === (await loadHealthPreference<string>(sigKey(date)))) {
+  if (
+    signature ===
+    (await loadHealthPreference<string>(account.key(sigKey(date))))
+  ) {
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
   // The stored signature describes the last complete write. Drop it before the
   // old record is touched, so a failure part way never leaves it matching a
   // record that is gone.
-  await saveHealthPreference(sigKey(date), '');
+  await saveHealthPreference(account.key(sigKey(date)), '');
 
   const records: HealthConnectRecord[] = [];
   if (target !== null && time !== null) {
     records.push(vo2ValueToRecord(date, target, time, version));
   }
 
-  const previous = (await loadHealthPreference<string[]>(idsKey(date))) ?? [];
+  const previous =
+    (await loadHealthPreference<string[]>(account.key(idsKey(date)))) ?? [];
   if (previous.length > 0) {
+    account.check();
     await deleteRecordsByUuids(VO2_RECORD_TYPE, [], previous);
-    await saveHealthPreference(idsKey(date), []);
+    await saveHealthPreference(account.key(idsKey(date)), []);
   }
-  if (records.length > 0) {
-    await insertRecords(records);
-  }
-  await saveHealthPreference(
-    idsKey(date),
-    records
-      .map((r) => r.metadata?.clientRecordId)
-      .filter((id): id is string => id != null)
-  );
-  await saveHealthPreference(sigKey(date), signature);
+  await trackedInsert(account, idsKey(date), records);
+  await saveHealthPreference(account.key(sigKey(date)), signature);
   addLog(`${label}: wrote ${records.length} record(s)`, 'INFO');
 };

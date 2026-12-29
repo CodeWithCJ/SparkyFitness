@@ -4,7 +4,8 @@ import { useTranslation } from 'react-i18next';
 import {
   applyTrainerOptions,
   recommendWorkoutSplits,
-  TRAINER_DAYS_PER_WEEK,
+  trainerDaysPerWeek,
+  trainerFitsSessions,
   TRAINER_FOCUSES,
   TRAINER_SESSION_MINUTES,
   WORKOUT_SPLIT_GOALS,
@@ -94,7 +95,15 @@ const WorkoutFinder = () => {
     );
   }
 
-  const focusValue = focus === BALANCED ? undefined : focus;
+  const fitsSessions = trainerFitsSessions(goal);
+  const focusValue = focus === BALANCED || !fitsSessions ? undefined : focus;
+
+  // Each goal has its own days: a runner's program is two, the rest three up.
+  const chooseGoal = (next: WorkoutSplitGoal) => {
+    setGoal(next);
+    const options = trainerDaysPerWeek(next);
+    if (!options.includes(days)) setDays(options[0] ?? days);
+  };
   const recommendations = recommendWorkoutSplits({
     goal,
     level,
@@ -143,7 +152,7 @@ const WorkoutFinder = () => {
       id: 'goal',
       label: t('workoutSplits.filters.goal', 'Goal'),
       value: goal,
-      onChange: (value) => setGoal(value as WorkoutSplitGoal),
+      onChange: (value) => chooseGoal(value as WorkoutSplitGoal),
       options: WORKOUT_SPLIT_GOALS.map((value) => ({
         value,
         label: goalLabel(t, value),
@@ -170,7 +179,7 @@ const WorkoutFinder = () => {
       label: t('workoutSplits.filters.days', 'Days a week'),
       value: String(days),
       onChange: (value) => setDays(Number(value)),
-      options: TRAINER_DAYS_PER_WEEK.map((value) => ({
+      options: trainerDaysPerWeek(goal).map((value) => ({
         value: String(value),
         label: String(value),
       })),
@@ -215,6 +224,11 @@ const WorkoutFinder = () => {
     },
   ];
 
+  // A runner's sessions are kept as they are, so length and focus do not apply.
+  const shownQuestions = questions.filter(
+    ({ id }) => fitsSessions || (id !== 'minutes' && id !== 'focus')
+  );
+
   return (
     <div className="space-y-6">
       {heading}
@@ -231,7 +245,7 @@ const WorkoutFinder = () => {
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
-        {questions.map((question) => (
+        {shownQuestions.map((question) => (
           <div key={question.id} className="space-y-1.5">
             <Label htmlFor={`workout-finder-${question.id}`}>
               {question.label}
@@ -285,21 +299,24 @@ const WorkoutFinder = () => {
 
       <ImportWorkoutSplitDialog
         split={pending?.split ?? null}
+        newToLifting={level === 'beginner'}
         busy={importSplit.isPending}
         onCancel={() => setPending(null)}
-        onImport={(split, planName, sessionNames, activate) =>
+        onImport={(split, body) =>
           pending &&
           importSplit.mutate(
             {
               splitId: split.id,
               body: {
-                planName,
-                sessionNames,
-                activate,
+                ...body,
                 trainer: {
                   venue: pending.venue,
-                  sessionMinutes: pending.sessionMinutes,
-                  focus: pending.focus,
+                  ...(trainerFitsSessions(split.goal)
+                    ? {
+                        sessionMinutes: pending.sessionMinutes,
+                        focus: pending.focus,
+                      }
+                    : {}),
                 },
               },
             },

@@ -48,10 +48,28 @@ const router = express.Router();
 router.use(requireSelfActor);
 
 /**
+ * Apps that predate ride programs would treat one as a run, so a ride is only
+ * handed to a client that says it knows them (`rides=1`). To the others the
+ * person has no program.
+ */
+function visibleTo(
+  program: RunProgramResponse | null,
+  query: express.Request['query']
+): RunProgramResponse | null {
+  if (!program || query.rides === '1') return program;
+  return programActivity(program.program_id) === 'ride' ? null : program;
+}
+
+/**
  * @swagger
  * /v2/run-program:
  *   get:
  *     summary: Get the run program
+ *     parameters:
+ *       - in: query
+ *         name: rides
+ *         schema: { type: string, enum: ['1'] }
+ *         description: The client understands ride programs. Without it a ride program reads as none.
  *     description: Returns the person's run program and place in it, or null.
  *     tags: [Exercise]
  *     responses:
@@ -69,7 +87,7 @@ router.use(requireSelfActor);
 router.get('/', async (req, res, next) => {
   try {
     const program = await getRunProgram(req.userId, req.authenticatedUserId);
-    res.json({ program });
+    res.json({ program: visibleTo(program, req.query) });
   } catch (error) {
     next(error);
   }
@@ -88,7 +106,10 @@ router.get('/', async (req, res, next) => {
  */
 router.get('/next', async (req, res, next) => {
   try {
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = visibleTo(
+      await getRunProgram(req.userId, req.authenticatedUserId),
+      req.query
+    );
     const due = program?.enabled ? program.workouts[program.next_index] : null;
     if (!program || !due) {
       const empty: RunProgramNextResponse = { workout: null };
@@ -160,6 +181,11 @@ router.post('/complete', async (req, res, next) => {
         details: parsed.error.format(),
       });
     }
+    // A client that does not know rides must not advance one it cannot see.
+    const existing = await getRunProgram(req.userId, req.authenticatedUserId);
+    if (existing && !visibleTo(existing, req.query)) {
+      return res.json({ program: null });
+    }
     await completeRunProgramWorkout(
       req.userId,
       parsed.data.index,
@@ -170,7 +196,10 @@ router.post('/complete', async (req, res, next) => {
         entryId: parsed.data.entry_id,
       }
     );
-    const program = await getRunProgram(req.userId, req.authenticatedUserId);
+    const program = visibleTo(
+      await getRunProgram(req.userId, req.authenticatedUserId),
+      req.query
+    );
     res.json({ program });
   } catch (error) {
     next(error);

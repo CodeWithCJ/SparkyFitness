@@ -5,6 +5,11 @@ import {
   REP_STEP_MAX,
   doubleProgressionRangeProblem,
 } from '../../types/progression.ts';
+import {
+  TARGET_PACE_MAX,
+  TARGET_RPE_MAX,
+  TARGET_RPE_MIN,
+} from '../../utils/cardioTargets.ts';
 import { DOUBLE_PROGRESSION_RANGE_MESSAGES } from './WorkoutPresets.api.zod.ts';
 
 /**
@@ -72,6 +77,15 @@ export const workoutProgramSetSchema = z.object({
   duration: z.number().int().min(0).max(86400).nullable().optional(),
   /** km. */
   distance: z.number().min(0).max(10000).nullable().optional(),
+  /** Cardio target pace, seconds per km. */
+  targetPace: z.number().positive().max(TARGET_PACE_MAX).nullable().optional(),
+  /** Cardio target effort. */
+  targetRpe: z
+    .number()
+    .min(TARGET_RPE_MIN)
+    .max(TARGET_RPE_MAX)
+    .nullable()
+    .optional(),
   /** Seconds. */
   restTime: z.number().int().min(0).max(86400).nullable().optional(),
   notes: z.string().trim().max(1000).nullable().optional(),

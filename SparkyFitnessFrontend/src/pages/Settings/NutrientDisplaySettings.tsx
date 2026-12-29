@@ -29,8 +29,8 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { CENTRAL_NUTRIENT_CONFIG } from '@/constants/nutrients';
-import { NON_GOAL_NUTRIENT_KEYS } from '@workspace/shared';
+import { CENTRAL_NUTRIENT_CONFIG, SALT_METADATA } from '@/constants/nutrients';
+import { NON_GOAL_NUTRIENT_KEYS, SALT_NUTRIENT_KEY } from '@workspace/shared';
 
 const baseNutrients = [
   'calories',
@@ -129,7 +129,8 @@ function SortableNutrientRow({
   };
 
   const getNutrientLabel = (key: string) => {
-    const config = CENTRAL_NUTRIENT_CONFIG[key];
+    const config =
+      key === SALT_NUTRIENT_KEY ? SALT_METADATA : CENTRAL_NUTRIENT_CONFIG[key];
     if (config) {
       return t(config.label, { defaultValue: config.defaultLabel });
     }

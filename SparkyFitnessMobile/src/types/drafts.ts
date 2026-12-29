@@ -1,4 +1,8 @@
-import type { ExerciseModality } from '@workspace/shared';
+import type {
+  ExerciseDistanceUnit,
+  ExerciseModality,
+  PlannedSetTargets,
+} from '@workspace/shared';
 
 export type DraftSetType = 'warmup' | 'normal' | 'drop' | 'failure' | string;
 
@@ -14,6 +18,11 @@ export interface WorkoutDraftSet {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  /** Preset form only (#4344): target pace in seconds per km, and target RPE. */
+  targetPace?: number | null;
+  targetRpe?: number | null;
+  /** What the preset or plan asked of a logged cardio set. */
+  planned?: PlannedSetTargets | null;
   side?: 'left' | 'right' | null;
   completedAt?: string | null;
   isPr?: boolean;
@@ -26,7 +35,7 @@ export interface WorkoutDraftSet {
   unitOrigin?: {
     weightUnit: 'kg' | 'lbs';
     weight: string;
-    distanceUnit: 'km' | 'miles';
+    distanceUnit: ExerciseDistanceUnit;
     distance: string;
   };
 }
@@ -37,6 +46,8 @@ export interface WorkoutSetMetaPatch {
   notes?: string | null;
   rpe?: number | null;
   rir?: number | null;
+  targetPace?: number | null;
+  targetRpe?: number | null;
   completedAt?: string | null;
 }
 
@@ -67,6 +78,11 @@ export interface WorkoutDraftExercise {
    */
   weightUnit?: 'kg' | 'lbs';
   distanceUnit?: 'km' | 'miles';
+  /**
+   * The exercise's own distance unit (#4307). While set, the distance text is
+   * in it and the switch above leaves it alone.
+   */
+  ownDistanceUnit?: ExerciseDistanceUnit | null;
   sets: WorkoutDraftSet[];
   /** Round-tripped from the session on edit; the form has no duration UI. */
   durationMinutes?: number | null;
@@ -129,7 +145,13 @@ export interface ActivityDraft {
   name: string;
   nameManuallySet?: boolean;
   entryDate: string;
+  /** `m:ss` / `h:mm:ss`; drafts from older versions hold decimal minutes. */
   duration: string;
+  /**
+   * An edited entry's stored minutes and the text they show as, so leaving the
+   * field alone sends the stored value back and not the rounded text.
+   */
+  storedDuration?: { text: string; minutes: number };
   durationMinutes?: string;
   calories: string;
   caloriesBurned?: string;
@@ -139,6 +161,8 @@ export interface ActivityDraft {
   distance: string;
   /** The unit `distance` is typed in when switched on the form (#4049). */
   distanceUnit?: 'km' | 'miles';
+  /** The exercise's own distance unit (#4307); `distance` is in it while set. */
+  ownDistanceUnit?: ExerciseDistanceUnit | null;
   avgHeartRate: string;
   notes: string;
 }

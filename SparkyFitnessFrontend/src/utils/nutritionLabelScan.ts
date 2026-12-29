@@ -68,6 +68,7 @@ export function labelScanToFood(result: NutritionLabelScanResult): Food {
     caffeine_mg: optionalAmount(result.caffeine_mg),
     water_ml: optionalAmount(result.water_ml),
     alcohol_g: optionalAmount(result.alcohol_g),
+    abv_percent: optionalAmount(result.abv_percent),
     is_default: true,
   };
   return {

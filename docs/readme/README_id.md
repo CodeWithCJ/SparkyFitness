@@ -106,7 +106,7 @@ SparkyFitness terintegrasi dengan platform eksternal, perangkat wearable, dan ba
 
 ### Basis Data Makanan & Nutrisi
 
-Tiga belas penyedia tersedia di aplikasi: basis data di bawah ini (kecuali Nutritionix), ditambah Mealie dan Tandoor di bawah Pengelola Resep.
+Enam belas penyedia tersedia di aplikasi: basis data di bawah ini (kecuali Nutritionix), ditambah Mealie dan Tandoor di bawah Pengelola Resep.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ Tiga belas penyedia tersedia di aplikasi: basis data di bawah ini (kecuali Nutri
 - **NutrientGraph** (basis data graf multibahasa dengan dataset USDA & CIQUAL Prancis)
 - **food-info.org** (panel komposisi makanan)
 - **FatSecret**
-- **Nutritionix** (lama; masih dapat dicari jika penyedia Nutritionix aktif sudah dikonfigurasi, tidak termasuk dalam 13)
+- **Nutritionix** (lama; masih dapat dicari jika penyedia Nutritionix aktif sudah dikonfigurasi, tidak termasuk dalam 16)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (menggunakan API tidak resmi)
 

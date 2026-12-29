@@ -525,7 +525,7 @@ it('requires an explicit mass amount for a volume ingredient in the real unit se
     {},
     { timeout: 10000 }
   );
-  expect(quantity).toHaveValue('');
+  await waitFor(() => expect(quantity).toHaveValue(''));
   expect(screen.getByRole('button', { name: 'Update Food' })).toBeDisabled();
   expect(
     screen.getByText(

@@ -2,6 +2,8 @@ import {
   type CompareMetricKey,
   type CompareResponse,
   compareResponseSchema,
+  type CompareSinceMedicationResponse,
+  compareSinceMedicationResponseSchema,
   type CompareSinceResponse,
   compareSinceResponseSchema,
   type CompareSpanMode,
@@ -25,6 +27,15 @@ export interface CompareSinceParams {
   /** The day the habit started; null asks the server for its suggestion. */
   habitStart: string | null;
   /** A line in the outcome's raw scale; null leaves the server's default. */
+  line: number | null;
+}
+
+export interface CompareSinceMedicationParams {
+  medicationId: string;
+  /** The outcome. */
+  b: CompareMetricKey;
+  /** The day to compare around; null asks the server for its suggestion. */
+  habitStart: string | null;
   line: number | null;
 }
 
@@ -72,4 +83,18 @@ export async function fetchCompareSince(
     ...(p.line === null ? [] : [['line', String(p.line)] as const]),
   ]);
   return compareSinceResponseSchema.parse(raw);
+}
+
+/** Asks whether the outcome changed since a medication started, changed dose or stopped. */
+export async function fetchCompareSinceMedication(
+  p: CompareSinceMedicationParams
+): Promise<CompareSinceMedicationResponse> {
+  const raw = await getCompare([
+    ['mode', 'sinceMedication'],
+    ['medicationId', p.medicationId],
+    ['b', p.b],
+    ...(p.habitStart === null ? [] : [['habitStart', p.habitStart] as const]),
+    ...(p.line === null ? [] : [['line', String(p.line)] as const]),
+  ]);
+  return compareSinceMedicationResponseSchema.parse(raw);
 }

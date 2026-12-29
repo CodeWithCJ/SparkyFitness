@@ -26,6 +26,20 @@
       "actionPrompt": "Kliknij poniższy link, aby zweryfikować adres e-mail:",
       "expiry": "Ten link wygaśnie po {{expiresInMinutes}} min.",
       "ignoreNotice": "Jeśli nie utworzyłeś konta, zignoruj tę wiadomość."
+    },
+    "accountInvite": {
+      "subject": "Zaproszenie do SparkyFitness",
+      "intro": "Administrator zaprosił Cię do SparkyFitness.",
+      "actionPrompt": "Otwórz poniższy link, aby wybrać nazwę i hasło:",
+      "expiry": "Ten link wygaśnie po {{expiresInDays}} dniach.",
+      "ignoreNotice": "Jeśli nie spodziewałeś się tego zaproszenia, zignoruj tę wiadomość."
+    },
+    "recoveryStarted": {
+      "subject": "Rozpoczęto resetowanie hasła do Twojego konta SparkyFitness",
+      "intro": "Twój zaufany kontakt {{contactEmail}} rozpoczął resetowanie hasła. Link będzie można użyć od {{availableDate}}.",
+      "actionPrompt": "Jeśli nie prosiłeś o to, zaloguj się i anuluj reset:",
+      "expiry": "Do tej daty nic się nie zmienia.",
+      "ignoreNotice": "Jeśli poprosiłeś swój kontakt o wykonanie tej czynności, zignoruj tę wiadomość."
     }
   }
 }

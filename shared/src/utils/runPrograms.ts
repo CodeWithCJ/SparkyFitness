@@ -22,11 +22,23 @@ export interface ProgramWorkout {
   title?: string;
 }
 
+/** What a program's workouts are recorded as. */
+export type ProgramActivity = 'run' | 'walk' | 'ride';
+
+/**
+ * The value for a program's activity. Use this rather than testing for a walk,
+ * so a ride is never treated as a run by falling through.
+ */
+export const byProgramActivity = <T>(
+  activity: ProgramActivity,
+  values: Record<ProgramActivity, T>
+): T => values[activity];
+
 export interface RunProgram {
   /** Stable id, also the translation key suffix. */
   id: string;
-  /** What the person records for its workouts: a walking program is recorded as a walk. */
-  activity: 'run' | 'walk';
+  /** What the person records for its workouts: a walk, a run or a ride. */
+  activity: ProgramActivity;
   workouts: ProgramWorkout[];
   weeks: number;
   workoutsPerWeek: number;
@@ -601,6 +613,71 @@ function buildProgram(
   };
 }
 
+// Riding. Easy riding is a recovery step held to Zone 2 (spoken "Easy"), the
+// harder day has work steps (spoken "Fast"): a tempo effort sits below
+// threshold, a plain hard one at it. No pace and no power is needed.
+const RIDE: Shape = { style: 'fastEasy', warmup: 600, cooldown: 600 };
+type RidePart = readonly ['easy' | 'tempo' | 'hard', number];
+const ridePieces = (parts: readonly RidePart[]): Spec => ({
+  pieces: parts.map(([kind, seconds]): Piece =>
+    kind === 'easy'
+      ? ['walk', seconds, 'zone2']
+      : ['run', seconds, kind === 'tempo' ? 'tempo' : undefined]
+  ),
+  shape: RIDE,
+});
+/** An easy ride of `minutes` in all, warm-up and cool-down included. */
+const easyRide = (minutes: number): Spec =>
+  ridePieces([['easy', (minutes - 20) * 60]]);
+/** `count` efforts of `minutes`, with 5 minutes of easy riding between them. */
+const rideEfforts = (
+  kind: 'tempo' | 'hard',
+  count: number,
+  minutes: number
+): Spec =>
+  ridePieces(
+    Array.from({ length: count }, (_, i): RidePart[] =>
+      i === 0
+        ? [[kind, minutes * 60]]
+        : [
+            ['easy', 300],
+            [kind, minutes * 60],
+          ]
+    ).flat()
+  );
+
+/** A riding week: an easy ride, the harder day, then the longer easy ride. */
+const rideWeek = (short: number, harder: Spec, long: number): Spec[] => [
+  easyRide(short),
+  harder,
+  easyRide(long),
+];
+
+// Eight weeks, three rides, the longest reaching an hour, with an easier
+// fourth week.
+const START_RIDING_WEEKS: readonly (readonly Spec[])[] = [
+  rideWeek(30, rideEfforts('tempo', 2, 4), 35),
+  rideWeek(30, rideEfforts('tempo', 3, 4), 40),
+  rideWeek(35, rideEfforts('tempo', 3, 5), 45),
+  rideWeek(30, rideEfforts('tempo', 2, 5), 35),
+  rideWeek(40, rideEfforts('tempo', 3, 6), 50),
+  rideWeek(40, rideEfforts('tempo', 2, 10), 55),
+  rideWeek(45, rideEfforts('tempo', 3, 8), 60),
+  rideWeek(40, rideEfforts('tempo', 2, 10), 60),
+];
+
+// Eight weeks for someone who rides an hour: the long ride grows to two hours.
+const BUILD_ENDURANCE_WEEKS: readonly (readonly Spec[])[] = [
+  rideWeek(50, rideEfforts('tempo', 2, 10), 70),
+  rideWeek(55, rideEfforts('tempo', 3, 10), 80),
+  rideWeek(60, rideEfforts('tempo', 2, 15), 90),
+  rideWeek(45, rideEfforts('tempo', 2, 10), 70),
+  rideWeek(60, rideEfforts('hard', 3, 8), 100),
+  rideWeek(65, rideEfforts('hard', 3, 10), 110),
+  rideWeek(60, rideEfforts('hard', 2, 20), 120),
+  rideWeek(45, rideEfforts('tempo', 2, 10), 90),
+];
+
 /** Easiest first: the order the picker lists them. */
 export const RUN_PROGRAMS: readonly RunProgram[] = [
   buildProgram('walkFit', WALK_FIT_WEEKS, 'walk'),
@@ -629,6 +706,8 @@ export const RUN_PROGRAMS: readonly RunProgram[] = [
   ),
   buildProgram('marathon', MARATHON_WEEKS),
   buildProgram('advancedMarathon', ADVANCED_MARATHON_WEEKS),
+  buildProgram('startRiding', START_RIDING_WEEKS, 'ride'),
+  buildProgram('buildEndurance', BUILD_ENDURANCE_WEEKS, 'ride'),
 ];
 
 /** Whether a program is the Zone 2 base-building program, in either version. */
@@ -766,7 +845,11 @@ export interface ProgramOutline {
 
 /** Minutes the card quotes, so week 1 and the peak use one unit. */
 function quotedMinutes(program: RunProgram, plan: IntervalPlan): number {
-  const countRecovery = program.activity !== 'walk';
+  const countRecovery = byProgramActivity(program.activity, {
+    run: true,
+    walk: false,
+    ride: true,
+  });
   return Math.round(
     plan.steps
       .filter(

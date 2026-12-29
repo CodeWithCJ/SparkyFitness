@@ -2,7 +2,7 @@
 
 ![The Training programs page with its plans](/screenshots/exercises/training-programs.png)
 
-Follow a run or walk plan that builds up week by week. Pick a program, start it, and SparkyFitness keeps your place, shows when each workout falls and puts the workout in your Diary on the days you train.
+Follow a run, walk or ride plan that builds up week by week. Pick a program, start it, and SparkyFitness keeps your place, shows when each workout falls and puts the workout in your Diary on the days you train.
 
 The same program is on web and mobile. It is stored on your account, so a change on one device (or by the Sparky assistant) shows on the other. A program is personal: someone acting on your behalf cannot see or change it.
 
@@ -17,7 +17,7 @@ Training programs are personal. They are not available while you are acting on b
 
 ## Starting a program
 
-With no program yet, the page lists the built-in programs with a short description, how the weeks are laid out, and what week 1 looks like. They run from walking for fitness and return-to-running plans, through 5K and 10K plans, to half marathon and marathon plans.
+With no program yet, the page lists the built-in programs with a short description, how the weeks are laid out, and what week 1 looks like. They run from walking for fitness and return-to-running plans, through 5K and 10K plans, to half marathon and marathon plans, and two [riding programs](#riding-programs).
 
 Some programs come in two versions. Use **3 runs a week** or **4 runs a week** on the card to choose; the four-run version adds a short easy run so the long run is a smaller share of your week.
 
@@ -28,6 +28,21 @@ If you already have a program, choosing a different one asks first. Switching st
 
 The programs you made in the mobile app appear under **Your plans** and start the same way. Creating and editing your own plans, and the race plan builder, are in the mobile app only for now.
 
+Training for a race further away? A [season plan](/features/exercises/season-plan) lines up several programs that lead to it.
+
+## Riding programs
+
+| Program         | Length                  | Longest ride |
+| --------------- | ----------------------- | ------------ |
+| Start riding    | 8 weeks, 3 rides a week | 1 hour       |
+| Build endurance | 8 weeks, 3 rides a week | 2 hours      |
+
+Each week has mostly easy riding and one harder day. Every step is held to a heart rate zone, and shows watts as well when a [threshold power](/features/exercises/gps-activity-recording#cycling-power) is set or can be estimated, so you do not need a power meter. There are no pace targets.
+
+- A ride program is not sent to Garmin, and is not offered on the watch.
+- It cannot be copied into your own plan, and it shows no fitness tests, running goals or race paces.
+- An older app, one that only knows runs and walks, shows no program while you follow a ride.
+
 ## Following the program
 
 Once a program is running, the top of the page shows the program card:
@@ -37,6 +52,12 @@ Once a program is running, the top of the page shows the program card:
 - **Skip** moves on without doing the workout. **Start over** goes back to the first workout.
 - **Choose a different workout** jumps to any workout, to repeat one or start further in. Finished workouts are ticked.
 - The switch at the top turns the program on or off. Off keeps your place but stops the Diary offering workouts.
+
+### Strength beside your runs
+
+![The Add strength for runners line](/screenshots/exercises/cards/runner-strength-hint.png)
+
+While you follow a run program, a line under the card suggests **Add strength for runners**: two short lifting sessions a week placed around your runs. **See the program** (on mobile, the line itself) opens the [strength programs for runners](/features/exercises/workout-programs#strength-for-runners). The line goes away once you open or hide it.
 
 ### Schedule
 
@@ -72,9 +93,11 @@ The Diary shows no workout. Check two things: the switch at the top of the progr
 
 ## Sending a workout to a Garmin watch
 
-With Garmin Connect linked (Settings → External Providers), the next workout of your program can be sent to Garmin Connect as a structured workout, scheduled on today's date. Garmin Connect then delivers it to your watch with its next sync, and it appears under Training → Workouts on the watch, with its warm-up, run, recovery and cool-down steps. Steps with your own pace or heart-rate range carry it as the step's target. A step set in metres (such as 400 m repeats) ends on distance on the watch, and identical work and recovery pairs are sent as one repeat block, so a 6 × 400 m session shows as a single "repeat 6" step. A finished run syncs back through the normal Garmin sync.
+With Garmin Connect linked (Settings → External Providers), the next workout of your program can be sent to Garmin Connect as a structured workout, scheduled on today's date. Garmin Connect then delivers it to your watch with its next sync, and it appears under Training → Workouts on the watch, with its warm-up, run, recovery and cool-down steps. Steps with your own pace or heart-rate range carry it as the step's target. A Zone 2 run or recovery step carries your Zone 2 range from [Heart rate zones](/features/exercises/heart-rate-zones) when it can be worked out (it needs your heart-rate settings or date of birth), so the watch warns you when you leave it; an outdoor pace target takes priority, and warm-up and cool-down steps carry no automatic range. If you change your zones, send the workout again. A step set in metres (such as 400 m repeats) ends on distance on the watch, and identical work and recovery pairs are sent as one repeat block, so a 6 × 400 m session shows as a single "repeat 6" step. A finished run syncs back through the normal Garmin sync.
 
-In the Diary, the program's banner shows a **Send to Garmin** button on the day the next workout is due. **Send week to Garmin** puts every workout your program schedules in the next 7 days on your Garmin calendar, each on its day (with no weekdays chosen the week button is not shown; use **Send to Garmin** to send the next workout for today). Sending again, from either button, replaces the workout on Garmin instead of adding a copy, and does not schedule it twice on the same day. The API is `POST /api/integrations/garmin/push-run-week` (optional `{ "indoor": true }`). You can also call `POST /api/integrations/garmin/push-run-workout` (optional body `{ "date": "YYYY-MM-DD", "indoor": true }`). Garmin Connect has no walking workout type, so a walking program is sent as a running-type workout.
+When that run syncs back, Sparky marks the program workout done for you and links it to the run in your diary. This happens when the run was recorded from the workout Sparky sent, that workout is the next one in your program, and the run covers at least 80% of it before the cool-down. Each run is checked once, when it first syncs, up to 7 days after the run, so going back to repeat a week never counts an old run again. If you ran a different workout first, stopped early or renamed the run on Garmin, use **Mark as done**.
+
+In the Diary, the program's banner shows a **Send to Garmin** button on the day the next workout is due. **Send week to Garmin** puts every workout your program schedules in the next 7 days on your Garmin calendar, each on its day (with no weekdays chosen the week button is not shown; use **Send to Garmin** to send the next workout for today). Sending again, from either button, replaces the workout on Garmin instead of adding a copy, and does not schedule it twice on the same day. The API is `POST /api/integrations/garmin/push-run-week` (optional `{ "indoor": true }`). You can also call `POST /api/integrations/garmin/push-run-workout` (optional body `{ "date": "YYYY-MM-DD", "indoor": true }`). Garmin Connect has no walking workout type, so a walking program is sent as a running-type workout. A ride program is not sent.
 
 The program calendar (on the web's training program page and in the app's run program screen) has **Send all to Garmin** and **Send all indoor runs to Garmin** buttons that put the remaining workouts on your Garmin calendar at once, each on the day the calendar shows, up to the program's goal date (a workout that would fall after it is not sent). They need run days to be chosen. Garmin takes at most 14 workouts per request, so a long program is sent in batches; sending again replaces the workouts rather than duplicating them. Over the API this is `POST /api/integrations/garmin/push-run-week` with `{ "scope": "program" }` (optionally with `"indoor": true`). The app remembers, on that phone or browser only, the last day it sent, so the Diary stops offering **Send to Garmin**, **Send indoor run to Garmin** and **Send week to Garmin** through that day and the calendar says when the program was sent. Sending all again still works and replaces the workouts.
 

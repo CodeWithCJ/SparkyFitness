@@ -4,6 +4,7 @@ import sleepRepository from '../models/sleepRepository.js';
 import userRepository from '../models/userRepository.js';
 import exerciseEntryDb from '../models/exerciseEntry.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
+import { MAX_SLEEP_STAGES_PER_ENTRY } from '../utils/sleepStageLimits.js';
 import {
   sleepStageMergeWindow,
   reconcileStoredStagesForMerge,
@@ -13,6 +14,9 @@ vi.mock('../models/userRepository');
 vi.mock('../models/exerciseRepository');
 vi.mock('../models/exerciseEntry');
 vi.mock('../models/sleepRepository');
+vi.mock('../db/clientScope.js', () => ({
+  withTransaction: (_scope: unknown, run: (db: object) => unknown) => run({}),
+}));
 vi.mock('../models/waterContainerRepository');
 vi.mock('../models/activityDetailsRepository');
 vi.mock('../utils/timezoneLoader', () => ({
@@ -111,6 +115,30 @@ describe('processHealthData sleep re-sync merge (issue #1180)', () => {
     exerciseEntryDb.deleteExerciseEntriesByEntrySourceAndDate = vi
       .fn()
       .mockResolvedValue(undefined);
+  });
+
+  it('rejects a stage array over the entry budget before writing', async () => {
+    const stage = {
+      stage_type: 'light',
+      start_time: '2024-01-15T22:00:00Z',
+      end_time: '2024-01-15T22:00:30Z',
+      duration_in_seconds: 30,
+    };
+    await expect(
+      measurementService.processSleepEntry(userId, actingUserId, {
+        entry_date: '2024-01-15',
+        bedtime: stage.start_time,
+        wake_time: stage.end_time,
+        duration_in_seconds: 30,
+        source: 'manual',
+        stage_events: Array.from(
+          { length: MAX_SLEEP_STAGES_PER_ENTRY + 1 },
+          () => stage
+        ),
+      })
+    ).rejects.toMatchObject({ name: 'ValidationError' });
+    expect(sleepRepository.upsertSleepEntry).not.toHaveBeenCalled();
+    expect(sleepRepository.mergeSleepStageEvents).not.toHaveBeenCalled();
   });
 
   it('preserves the full-night data when a second sync covers only post-midnight stages', async () => {
@@ -676,7 +704,22 @@ describe('processHealthData sleep re-sync merge (issue #1180)', () => {
         mock: { calls: unknown[][] };
       }
     ).mock.calls[0];
-    const details = updateCall[3] as { time_asleep_in_seconds: number };
+    const details = updateCall[3] as {
+      time_asleep_in_seconds: number;
+      stage_events: Array<{ stage_type: string }>;
+    };
+    expect(details.stage_events.map((stage) => stage.stage_type)).toEqual([
+      'in_bed',
+      'light',
+      'deep',
+      'rem',
+      'awake',
+      'unknown',
+    ]);
+    expect(
+      sleepRepository.deleteSleepStageEventsByEntryId
+    ).not.toHaveBeenCalled();
+    expect(sleepRepository.upsertSleepStageEvent).not.toHaveBeenCalled();
     // deep (5400) + light (3600) + rem (3600) = 12600; awake/in_bed/unknown excluded.
     expect(details.time_asleep_in_seconds).toBe(12600);
   });

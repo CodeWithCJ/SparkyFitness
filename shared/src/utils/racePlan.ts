@@ -24,7 +24,8 @@ export const RACE_LEVELS: readonly RaceLevel[] = [
   'experienced',
 ];
 
-const KM: Record<RaceDistance, number> = {
+/** Each race in kilometres. */
+export const RACE_KM: Record<RaceDistance, number> = {
   '5k': 5,
   '10k': 10,
   half: 21.0975,
@@ -38,6 +39,9 @@ const MIN_WEEKS: Record<RaceDistance, Record<RaceLevel, number>> = {
   half: { new: 14, some: 12, regular: 10, experienced: 8 },
   marathon: { new: 24, some: 18, regular: 14, experienced: 12 },
 };
+
+export const minRaceWeeks = (distance: RaceDistance, level: RaceLevel) =>
+  MIN_WEEKS[distance][level];
 
 /** The most weeks a plan spans; a race further off starts later. */
 export const MAX_RACE_PLAN_WEEKS = 30;
@@ -67,7 +71,7 @@ const TAPER_WEEKS: Record<RaceDistance, number> = {
 };
 
 /** A guess at an easy-ish race pace, seconds per kilometre, by level. */
-const RACE_PACE: Record<RaceLevel, number> = {
+export const RACE_PACE: Record<RaceLevel, number> = {
   new: 450,
   some: 405,
   regular: 360,
@@ -253,7 +257,7 @@ export function buildRacePlan(input: RacePlanInput): RacePlan {
   const start = START_LONG_MINUTES[level];
   const peak = Math.max(PEAK_LONG_MINUTES[distance], start);
   const racePace = usablePace(input.racePaceSecondsPerKm) ?? RACE_PACE[level];
-  const raceMinutes = Math.round((KM[distance] * racePace) / 60);
+  const raceMinutes = Math.round((RACE_KM[distance] * racePace) / 60);
 
   const longFor = (block: number): number => {
     if (block >= buildBlocks) {

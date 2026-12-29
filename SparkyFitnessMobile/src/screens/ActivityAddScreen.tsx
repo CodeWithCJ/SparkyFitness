@@ -21,6 +21,7 @@ import DateSelectRow from '../components/DateSelectRow';
 import { FooterSaveBar } from '../components/FormScreenChrome';
 import {
   useActivityForm,
+  activityDistanceUnit,
   getActivityDraftSubmission,
 } from '../hooks/useActivityForm';
 import { useSelectedExercise } from '../hooks/useSelectedExercise';
@@ -39,7 +40,10 @@ import {
   buildActivitySetsPayload,
   isCardioModality,
 } from '../utils/workoutSession';
-import { resolveExerciseModality } from '@workspace/shared';
+import {
+  resolveExerciseModality,
+  exerciseDistanceUnitLabel,
+} from '@workspace/shared';
 import { useDiaryDateStore } from '../stores/diaryDateStore';
 import type { Exercise } from '../types/exercise';
 import type { RootStackScreenProps } from '../types/navigation';
@@ -71,6 +75,7 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
     setExercise,
     setName,
     setDuration,
+    normalizeDuration,
     setDistance,
     switchDistanceUnit,
     setCalories,
@@ -151,7 +156,8 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
   );
 
   const submission = getActivityDraftSubmission(state, distanceUnit);
-  const shownDistanceUnit = state.distanceUnit ?? distanceUnit;
+  const shownDistanceUnit = activityDistanceUnit(state, distanceUnit);
+  const ownsDistanceUnit = state.ownDistanceUnit != null;
   const canSave = submission.canSave;
 
   const handleCancel = useCallback(async () => {
@@ -423,18 +429,19 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
           {/* Duration */}
           <View className="mb-4">
             <Text className="text-sm font-medium text-text-secondary mb-1.5">
-              {t('activityAdd.fields.duration', {
-                defaultValue: 'Duration (min)',
+              {t('activityAdd.fields.durationClock', {
+                defaultValue: 'Duration (m:ss)',
               })}
             </Text>
             <FormInput
               value={state.duration}
               onChangeText={setDuration}
-              accessibilityLabel={t('activityAdd.accessibility.duration', {
-                defaultValue: 'Duration in minutes',
+              onBlur={() => normalizeDuration(state.duration)}
+              accessibilityLabel={t('activityAdd.accessibility.durationClock', {
+                defaultValue: 'Duration in minutes and seconds',
               })}
-              placeholder="0"
-              keyboardType="decimal-pad"
+              placeholder="0:00"
+              keyboardType="number-pad"
               returnKeyType="done"
             />
           </View>
@@ -445,20 +452,31 @@ const ActivityAddScreen: React.FC<Props> = ({ navigation, route }) => {
               <Text className="text-sm font-medium text-text-secondary">
                 {t('cardioEffort.distanceLabel', { defaultValue: 'Distance' })}
               </Text>
-              <UnitChip
-                kind="distance"
-                weightUnit="kg"
-                distanceUnit={shownDistanceUnit}
-                switched={shownDistanceUnit !== distanceUnit}
-                onPress={() => switchDistanceUnit(distanceUnit)}
-              />
+              {ownsDistanceUnit || shownDistanceUnit === 'm' ? (
+                <Text className="text-sm font-medium text-text-secondary">
+                  ({exerciseDistanceUnitLabel(shownDistanceUnit)})
+                </Text>
+              ) : (
+                <UnitChip
+                  kind="distance"
+                  weightUnit="kg"
+                  distanceUnit={shownDistanceUnit}
+                  switched={shownDistanceUnit !== distanceUnit}
+                  onPress={() => switchDistanceUnit(distanceUnit)}
+                />
+              )}
             </View>
             <FormInput
               value={state.distance}
               onChangeText={setDistance}
               accessibilityLabel={t('activityAdd.accessibility.distance', {
                 defaultValue: 'Distance in {{unit}}',
-                unit: shownDistanceUnit === 'miles' ? 'miles' : 'kilometers',
+                unit:
+                  shownDistanceUnit === 'm'
+                    ? 'meters'
+                    : shownDistanceUnit === 'miles'
+                      ? 'miles'
+                      : 'kilometers',
               })}
               placeholder="0"
               keyboardType="decimal-pad"

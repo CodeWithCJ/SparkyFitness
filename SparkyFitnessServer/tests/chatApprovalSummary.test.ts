@@ -8,6 +8,7 @@ import { getEntryById } from '../models/medicationEntryRepository.js';
 import { getMealPlanTemplatesByUserId } from '../models/mealPlanTemplateRepository.js';
 import { getChatApprovalSummary } from '../ai/chatApprovalSummary.js';
 import { listPreferences } from '../models/foodAssistantRepository.js';
+import { getWorkoutPlanTemplateById } from '../models/workoutPlanTemplateRepository.js';
 import { actorUserIdFor } from '../db/poolManager.js';
 vi.mock('../models/foodAssistantRepository.js', () => ({
   listPreferences: vi.fn(),
@@ -36,6 +37,9 @@ vi.mock('../models/medicationRepository.js', () => ({
 }));
 vi.mock('../models/workoutPresetRepository.js', () => ({
   getWorkoutPresetById: vi.fn(),
+}));
+vi.mock('../models/workoutPlanTemplateRepository.js', () => ({
+  getWorkoutPlanTemplateById: vi.fn(),
 }));
 vi.mock('../ai/checkinOverrides.js', () => ({
   findReplacedCheckinValues: vi.fn(),
@@ -494,4 +498,55 @@ it('describes a delete_food wrapped as update_food', async () => {
       'owner'
     )
   ).toEqual({ text: 'Library eggs', kind: 'delete' });
+});
+
+it('names the plan and the days a better week would change', async () => {
+  vi.mocked(getWorkoutPlanTemplateById).mockResolvedValue({
+    id: 7,
+    plan_name: 'Gym',
+  });
+  const input = {
+    action: 'apply_training_week',
+    plan_id: 7,
+    moves: [
+      { from: 'fri', to: 'sun' },
+      { from: 3, to: null },
+    ],
+  };
+  expect(
+    await getChatApprovalSummary('sparky_plan_training_week', input, 'owner')
+  ).toEqual({
+    text: 'Lifting days: Fri to Sun, drop Wed in Gym',
+    kind: 'change',
+  });
+  expect(
+    await getChatApprovalSummary(
+      'sparky_plan_training_week',
+      { ...input, moves: 'everything' },
+      'owner'
+    )
+  ).toBeUndefined();
+});
+
+it('says what planning a season or starting a block changes', async () => {
+  const summary = (input: object) =>
+    getChatApprovalSummary('sparky_plan_season', input, 'owner');
+  expect(
+    await summary({ action: 'create_season_plan', race_date: '2027-05-02' })
+  ).toEqual({ text: 'Season plan to your race on May 2', kind: 'change' });
+  expect(
+    await summary({ action: 'start_season_block', block_id: 'x' })
+  ).toEqual({
+    text: 'Start the next block and replace your run program',
+    kind: 'change',
+  });
+  expect(await summary({ action: 'change_season_blocks' })).toEqual({
+    text: 'The blocks of your season plan still to come',
+    kind: 'change',
+  });
+  expect(await summary({ action: 'skip_season_block' })).toEqual({
+    text: 'Skip the next block of your season plan',
+    kind: 'change',
+  });
+  expect(await summary({ action: 'get_season_plan' })).toBeUndefined();
 });

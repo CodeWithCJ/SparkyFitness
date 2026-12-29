@@ -1,7 +1,9 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
-import { todayInZone } from '@workspace/shared';
+import { todayInZone, type InsightFinding } from '@workspace/shared';
 import { buildCoachTools } from '../ai/tools/coachTools.js';
 import coachRepository from '../models/coachRepository.js';
+import { getInsights } from '../services/insightsService.js';
+import { actorUserIdFor } from '../db/poolManager.js';
 import reportRepository from '../models/reportRepository.js';
 import { getResolvedExerciseCaloriesTotal } from '../services/exerciseCalorieRangeService.js';
 import goalService from '../services/goalService.js';
@@ -22,9 +24,12 @@ vi.mock('../models/coachRepository', () => ({
     get30DayMoodAggregates: vi.fn(),
     get30DaySleepAggregates: vi.fn(),
     get30DayWeightSeries: vi.fn(),
-    getDailyCorrelationRows: vi.fn(),
     getFrequentHighProteinFoods: vi.fn(),
   },
+}));
+vi.mock('../services/insightsService', () => ({ getInsights: vi.fn() }));
+vi.mock('../db/poolManager', () => ({
+  actorUserIdFor: vi.fn((userId: string) => userId),
 }));
 vi.mock('../models/reportRepository', () => ({
   default: {
@@ -827,183 +832,92 @@ describe('sparky_get_30_day_trends', () => {
   });
 });
 
-// Full correlation row as returned by coachRepository.getDailyCorrelationRows.
-function makeCorrelationRow(
-  date: string,
-  overrides: Record<string, unknown> = {}
-) {
-  return {
-    entry_date: date,
-    calories: '2000',
-    protein: '90',
-    carbs: '250',
-    fat: '70',
-    sugars: '40',
-    sodium: '1000',
-    fiber: '30',
-    sat_fat: '20',
-    cholesterol: '300',
-    potassium: '3500',
-    vit_a: '700',
-    vit_c: '60',
-    calcium: '1000',
-    iron: '8',
-    duration_in_seconds: 28800,
-    sleep_score: 80,
-    // Stored on the 10-100 scale the column holds: a calm 6/10.
-    mood_value: 60,
-    ...overrides,
-  };
-}
-
-// The nutrition projection detectPatterns emits for a default makeCorrelationRow.
-function expectedCorrelation(
-  date: string,
-  overrides: Record<string, unknown> = {}
-) {
-  return {
-    date,
-    nutrition: {
-      calories: 2000,
-      protein: 90,
-      carbs: 250,
-      fat: 70,
-      sugars: 40,
-      sodium: 1000,
-      fiber: 30,
-      saturated_fat: 20,
-      cholesterol: 300,
-      potassium: 3500,
-      vitamin_a: 700,
-      vitamin_c: 60,
-      calcium: 1000,
-      iron: 8,
-      ...(overrides.nutrition as Record<string, unknown>),
-    },
-    sleep_score: 'sleep_score' in overrides ? overrides.sleep_score : 80,
-    mood_value: 'mood_value' in overrides ? overrides.mood_value : 60,
-  };
-}
+const finding: InsightFinding = {
+  thing: { kind: 'routine', id: 'r1', name: 'Evening stretch' },
+  outcome: 'timeAsleep',
+  timing: 1,
+  split: 'yesNo',
+  with: { count: 18, mean: 7.4 },
+  without: { count: 22, mean: 7 },
+  difference: 0.4,
+};
 
 describe('sparky_detect_patterns', () => {
-  it('defaults days to 30 and reports no patterns for sparse data', async () => {
-    vi.mocked(coachRepository.getDailyCorrelationRows).mockResolvedValue([
-      makeCorrelationRow('2026-06-10'),
-      makeCorrelationRow('2026-06-09', { sleep_score: null, mood_value: null }),
-    ]);
-
-    const result = await tools.sparky_detect_patterns.execute!(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      {} as any,
+  const run = () =>
+    tools.sparky_detect_patterns.execute!(
+      { days: 30 },
       opts
+    ) as Promise<string>;
+
+  it('returns the tested findings in readable units', async () => {
+    vi.mocked(getInsights).mockResolvedValue({
+      through: '2026-06-10',
+      tested: 20,
+      findings: [finding],
+      needed: [
+        {
+          thing: { kind: 'metric', key: 'alcohol' },
+          reason: 'with',
+          more: 2,
+        },
+      ],
+    });
+
+    const parsed = JSON.parse(
+      (await run()).replace('# Pattern Detection\n\n', '')
     );
 
-    expect(result).toBe(
-      '# Pattern Detection\n\n' +
-        JSON.stringify(
-          {
-            period_days: 30,
-            data_points: 2,
-            detected_patterns: [
-              'No strong patterns detected in the current data range.',
-            ],
-            raw_correlations: [
-              expectedCorrelation('2026-06-10'),
-              expectedCorrelation('2026-06-09', {
-                sleep_score: null,
-                mood_value: null,
-              }),
-            ],
-          },
-          null,
-          2
-        )
-    );
-    expect(coachRepository.getDailyCorrelationRows).toHaveBeenCalledWith(
-      'user-1',
-      30,
-      todayInZone('UTC')
-    );
+    expect(getInsights).toHaveBeenCalledWith('user-1');
+    expect(parsed.period_days).toBe(90);
+    expect(parsed.pairs_tested).toBe(20);
+    expect(parsed.findings).toEqual([
+      {
+        summary:
+          'On days with Evening stretch, the following night, time asleep averaged 24 min higher (18 days against 22).',
+        thing: 'Evening stretch',
+        outcome: 'time asleep',
+        unit: 'min',
+        average_with: 444,
+        average_without: 420,
+        days_with: 18,
+        days_without: 22,
+      },
+    ]);
+    expect(parsed.still_needed).toEqual([
+      'more alcohol needs 2 more days with it.',
+    ]);
+    expect(parsed.note).toContain('does not mean one causes the other');
   });
 
-  it('detects sugar/sleep, calorie/mood, and sodium patterns and caps raw rows at 7', async () => {
-    const highDays = ['2026-06-10', '2026-06-09', '2026-06-08'].map((d) =>
-      makeCorrelationRow(d, {
-        sugars: '60',
-        sodium: '2400',
-        calories: '2600',
-        sleep_score: 60,
-        mood_value: 80,
-      })
-    );
-    const normalDays = [
-      '2026-06-07',
-      '2026-06-06',
-      '2026-06-05',
-      '2026-06-04',
-      '2026-06-03',
-    ].map((d) => makeCorrelationRow(d));
-    vi.mocked(coachRepository.getDailyCorrelationRows).mockResolvedValue([
-      ...highDays,
-      ...normalDays,
-    ]);
+  it('tells the model not to invent a pattern when none is strong enough', async () => {
+    vi.mocked(getInsights).mockResolvedValue({
+      through: '2026-06-10',
+      tested: 3,
+      findings: [],
+      needed: [],
+    });
 
-    const result = (await tools.sparky_detect_patterns.execute!(
-      { days: 14 },
-      opts
-    )) as string;
-
-    const parsed = JSON.parse(result.replace('# Pattern Detection\n\n', ''));
-    expect(parsed.period_days).toBe(14);
-    expect(parsed.data_points).toBe(8);
-    expect(parsed.detected_patterns).toEqual([
-      'High sugar intake (>50g) correlates with a lower sleep score.',
-      'High calorie days (>2500) are associated with higher reported mood.',
-      'Frequent high sodium intake (>2300mg) detected; this may impact morning weight fluctuations.',
-    ]);
-    expect(parsed.raw_correlations).toHaveLength(7);
-    expect(parsed.raw_correlations[0]).toEqual(
-      expectedCorrelation('2026-06-10', {
-        nutrition: { sugars: 60, sodium: 2400, calories: 2600 },
-        sleep_score: 60,
-        mood_value: 80,
-      })
+    const parsed = JSON.parse(
+      (await run()).replace('# Pattern Detection\n\n', '')
     );
+
+    expect(parsed.findings).toEqual([]);
+    expect(parsed.note).toContain('Do not infer one');
   });
 
-  // The threshold was written for a 1-10 score but compared against the stored
-  // 10-100 value, which every mood on record clears. The pattern was reported
-  // whenever three high-calorie days existed, whatever the mood on them was.
-  it('does not claim a mood pattern when the high-calorie days were low mood', async () => {
-    vi.mocked(coachRepository.getDailyCorrelationRows).mockResolvedValue(
-      ['2026-06-10', '2026-06-09', '2026-06-08'].map((d) =>
-        makeCorrelationRow(d, { calories: '2600', mood_value: 20 })
-      )
-    );
+  it('refuses someone acting for the owner', async () => {
+    vi.mocked(actorUserIdFor).mockReturnValueOnce('someone-else');
 
-    const result = (await tools.sparky_detect_patterns.execute!(
-      { days: 14 },
-      opts
-    )) as string;
+    const result = await run();
 
-    const parsed = JSON.parse(result.replace('# Pattern Detection\n\n', ''));
-    expect(parsed.detected_patterns).not.toContain(
-      'High calorie days (>2500) are associated with higher reported mood.'
-    );
+    expect(result).toContain('only available to the account owner');
+    expect(getInsights).not.toHaveBeenCalled();
   });
 
-  it('maps repository failures to DB_ERROR', async () => {
-    vi.mocked(coachRepository.getDailyCorrelationRows).mockRejectedValue(
-      new Error('boom')
-    );
+  it('maps failures to DB_ERROR', async () => {
+    vi.mocked(getInsights).mockRejectedValue(new Error('boom'));
 
-    const result = await tools.sparky_detect_patterns.execute!(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      {} as any,
-      opts
-    );
-
-    expect(result).toBe(DB_ERROR_TEXT);
+    expect(await run()).toBe(DB_ERROR_TEXT);
   });
 });
 

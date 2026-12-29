@@ -14,6 +14,8 @@ const ProgramRetestPrompt: React.FC<{
 }> = ({ date, today, onRetest }) => {
   const { enabled, status } = useRunProgram();
   if (date !== today || !enabled || !status || status.finished) return null;
+  // The test is a running one.
+  if (status.program.activity === 'ride') return null;
   return <FitnessRetestPrompt today={today} onRetest={onRetest} dismissible />;
 };
 

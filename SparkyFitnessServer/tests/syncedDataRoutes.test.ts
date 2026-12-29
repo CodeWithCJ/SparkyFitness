@@ -1,9 +1,9 @@
 import { vi, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'supertest'
 import request from 'supertest';
-import express from 'express';
+import { createTestApp, getSession } from './helpers/createTestApp.js';
 import syncedDataService from '../services/syncedDataService.js';
-import syncedDataRoutes from '../routes/syncedDataRoutes.js';
+import { canActForUser } from '../utils/actForUser.js';
 
 vi.mock('../services/syncedDataService.js', () => ({
   default: {
@@ -12,31 +12,54 @@ vi.mock('../services/syncedDataService.js', () => ({
   },
 }));
 
-vi.mock('../middleware/authMiddleware.js', () => ({
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  authenticate: (req: any, _res: any, next: any) => {
-    req.userId = 'test-user-id';
-    req.authenticatedUserId = 'test-user-id';
-    next();
+vi.mock('../models/userRepository.js', () => ({
+  default: {
+    ensureUserInitialization: vi.fn(),
+    findAuthIdentityById: vi.fn(async () => ({ id: 'admin-id' })),
   },
 }));
 
-vi.mock('../config/logging.js', () => ({
-  log: vi.fn(),
+vi.mock('../utils/actForUser.js', () => ({ canActForUser: vi.fn() }));
+vi.mock('../services/accountEventService.js', () => ({
+  noteAccountAccess: vi.fn(),
 }));
+vi.mock('../config/logging.js', () => ({ log: vi.fn() }));
 
-const app = express();
-app.use(express.json());
-app.use('/api/synced-data', syncedDataRoutes);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-app.use((err: any, _req: any, res: any, _next: any) => {
-  res.status(err.status || 500).json({ error: err.message });
-});
+const app = createTestApp();
+const user = { id: 'test-user-id', lastLoginAt: new Date() };
 
 describe('Synced Data Routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    getSession.mockResolvedValue({ user });
+    vi.mocked(canActForUser).mockResolvedValue(false);
   });
+
+  it.each(['impersonated', 'delegated'])(
+    'keeps snapshot source listing and deletion out of %s contexts',
+    async (actor) => {
+      if (actor === 'impersonated') {
+        getSession.mockResolvedValue({
+          user,
+          session: { impersonatedBy: 'admin-id' },
+        });
+      } else {
+        vi.mocked(canActForUser).mockResolvedValue(true);
+      }
+      const cookies =
+        actor === 'delegated' ? 'sparky_active_user_id=shared-account-id' : '';
+      const summary = await request(app)
+        .get('/api/synced-data/sources')
+        .set('Cookie', cookies);
+      const deleted = await request(app)
+        .delete('/api/synced-data/sources/healthkit')
+        .set('Cookie', cookies);
+      expect(summary.statusCode).toBe(403);
+      expect(deleted.statusCode).toBe(403);
+      expect(syncedDataService.getSyncedSources).not.toHaveBeenCalled();
+      expect(syncedDataService.deleteSyncedSource).not.toHaveBeenCalled();
+    }
+  );
 
   describe('GET /api/synced-data/sources', () => {
     it('returns the synced source summary for the user', async () => {

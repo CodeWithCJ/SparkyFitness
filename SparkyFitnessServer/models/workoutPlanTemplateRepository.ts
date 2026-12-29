@@ -1,7 +1,13 @@
 import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { log } from '../config/logging.js';
-import { MAX_CALENDAR_PLANS, MAX_PLAN_ASSIGNMENTS } from '@workspace/shared';
+import { workoutPlanTemplateLockKey } from '../utils/workoutPresetLocks.js';
+import {
+  EXERCISE_ENTRY_MAX_SETS,
+  MAX_CALENDAR_PLANS,
+  MAX_PLAN_ASSIGNMENTS,
+  type PlannedExerciseSets,
+} from '@workspace/shared';
 // @ts-expect-error TS(7016): Could not find a declaration file for module 'pg-format'.
 import format from 'pg-format';
 import {
@@ -16,6 +22,12 @@ export interface WorkoutPlanAssignmentSetInput {
   reps?: number | null;
   weight?: number | null;
   duration?: number | null;
+  /** Target distance in km (#4344). */
+  distance?: number | null;
+  /** Target pace of a cardio set, seconds per km (#4344). */
+  target_pace?: number | null;
+  /** Target effort of a cardio set, RPE 1-10 (#4344). */
+  target_rpe?: number | null;
   rest_time?: number | null;
   notes?: string | null;
 }
@@ -40,6 +52,8 @@ export interface WorkoutPlanTemplateCreateInput {
   is_active?: boolean | null;
   schedule_type?: 'weekly' | 'sequential' | null;
   entry_mode?: 'prompt' | 'prefill' | null;
+  /** Weekdays a sequential plan is trained on, 0 = Sunday; empty = none set. */
+  training_days?: number[] | null;
   assignments?: WorkoutPlanAssignmentInput[] | null;
 }
 
@@ -51,6 +65,8 @@ export interface WorkoutPlanTemplateUpdateInput {
   is_active?: boolean | null;
   schedule_type?: 'weekly' | 'sequential' | null;
   entry_mode?: 'prompt' | 'prefill' | null;
+  /** Weekdays a sequential plan is trained on, 0 = Sunday; empty = none set. */
+  training_days?: number[] | null;
   assignments?: WorkoutPlanAssignmentInput[] | null;
 }
 
@@ -81,6 +97,8 @@ export interface WorkoutPlanTemplateRow {
   is_active?: boolean | null;
   schedule_type?: 'weekly' | 'sequential' | null;
   entry_mode?: 'prompt' | 'prefill' | null;
+  /** Weekdays a sequential plan is trained on, 0 = Sunday; empty = none set. */
+  training_days?: number[] | null;
   created_at?: string | Date | null;
   updated_at?: string | Date | null;
   assignments?: WorkoutPlanAssignmentRow[];
@@ -101,8 +119,8 @@ async function createWorkoutPlanTemplate(
   try {
     await client.query('BEGIN');
     const insertTemplateQuery = `
-            INSERT INTO workout_plan_templates (user_id, plan_name, description, start_date, end_date, is_active, schedule_type, entry_mode)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`;
+            INSERT INTO workout_plan_templates (user_id, plan_name, description, start_date, end_date, is_active, schedule_type, entry_mode, training_days)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`;
     const templateValues = [
       planData.user_id,
       planData.plan_name ?? '',
@@ -114,6 +132,7 @@ async function createWorkoutPlanTemplate(
       (planData.schedule_type || 'sequential') === 'sequential'
         ? 'prompt'
         : planData.entry_mode || 'prompt',
+      planData.training_days ?? [],
     ];
     const templateResult = await client.query(
       insertTemplateQuery,
@@ -144,11 +163,14 @@ async function createWorkoutPlanTemplate(
             set.reps,
             set.weight,
             set.duration,
+            set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -165,11 +187,11 @@ async function createWorkoutPlanTemplate(
                         FROM (
                             SELECT 
                                 a.id, a.day_of_week, a.sort_order, a.session_index, a.session_name, a.workout_preset_id, wp.name as workout_preset_name, wp.workout_format as workout_preset_format,
-                                a.exercise_id, e.name as exercise_name, e.modality as modality, a.proposals_applied_at,
+                                a.exercise_id, e.name as exercise_name, e.modality as modality, e.category as category, e.distance_unit as distance_unit, a.proposals_applied_at,
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -215,11 +237,11 @@ async function getWorkoutPlanTemplatesByUserId(
                         FROM (
                             SELECT 
                                 a.id, a.day_of_week, a.sort_order, a.session_index, a.session_name, a.workout_preset_id, wp.name as workout_preset_name, wp.workout_format as workout_preset_format,
-                                a.exercise_id, e.name as exercise_name, e.modality as modality,
+                                a.exercise_id, e.name as exercise_name, e.modality as modality, e.category as category, e.distance_unit as distance_unit,
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -259,11 +281,11 @@ async function getWorkoutPlanTemplateById(
                         FROM (
                             SELECT 
                                 a.id, a.day_of_week, a.sort_order, a.session_index, a.session_name, a.workout_preset_id, wp.name as workout_preset_name,
-                                a.exercise_id, e.name as exercise_name, e.modality as modality, a.proposals_applied_at,
+                                a.exercise_id, e.name as exercise_name, e.modality as modality, e.category as category, e.distance_unit as distance_unit, a.proposals_applied_at,
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -298,11 +320,12 @@ async function updateWorkoutPlanTemplateWithClient(
   if (shouldUnlinkHistoricalEntries) {
     await unlinkExerciseEntriesByTemplateId(templateId, userId, client);
   }
-  await client.query(
+  const updated = await client.query(
     `UPDATE workout_plan_templates SET
               plan_name = $1, description = $2, start_date = $3, end_date = $4, is_active = $5,
               schedule_type = COALESCE($6, schedule_type),
               entry_mode = COALESCE($7, entry_mode),
+              training_days = COALESCE($10::smallint[], training_days),
               updated_at = now()
            WHERE id = $8 AND user_id = $9 RETURNING *`,
     [
@@ -315,8 +338,14 @@ async function updateWorkoutPlanTemplateWithClient(
       updateData.entry_mode ?? null,
       templateId,
       userId,
+      updateData.training_days ?? null,
     ]
   );
+  // Row-level security can filter the plan out (a delegate, another person's
+  // plan) without an error; nothing below may change its rows then.
+  if (updated.rows.length === 0) {
+    throw new Error('Workout plan template not found.');
+  }
   // Instead of deleting and recreating, we will update the assignments
   if (updateData.assignments) {
     // First, get the existing assignments
@@ -357,7 +386,8 @@ async function updateWorkoutPlanTemplateWithClient(
         a.id !== undefined &&
         a.id !== '' &&
         !isNaN(Number(a.id)) &&
-        Number.isInteger(Number(a.id))
+        Number.isInteger(Number(a.id)) &&
+        existingAssignmentIds.includes(Number(a.id))
       ) {
         // This is an existing assignment, so we update it
         await client.query(
@@ -385,11 +415,14 @@ async function updateWorkoutPlanTemplateWithClient(
             set.reps,
             set.weight,
             set.duration,
+            set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -418,11 +451,14 @@ async function updateWorkoutPlanTemplateWithClient(
             set.reps,
             set.weight,
             set.duration,
+            set.distance ?? null,
+            set.target_pace ?? null,
+            set.target_rpe ?? null,
             set.rest_time,
             set.notes,
           ]);
           const setsQuery = format(
-            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, rest_time, notes) VALUES %L',
+            'INSERT INTO workout_plan_assignment_sets (assignment_id, set_number, set_type, reps, weight, duration, distance, target_pace, target_rpe, rest_time, notes) VALUES %L',
             setsValues
           );
           await client.query(setsQuery);
@@ -439,11 +475,11 @@ async function updateWorkoutPlanTemplateWithClient(
                       FROM (
                           SELECT 
                               a.id, a.day_of_week, a.sort_order, a.session_index, a.session_name, a.workout_preset_id, wp.name as workout_preset_name, wp.workout_format as workout_preset_format,
-                              a.exercise_id, e.name as exercise_name, e.modality as modality,
+                              a.exercise_id, e.name as exercise_name, e.modality as modality, e.category as category, e.distance_unit as distance_unit,
                               (
                                   SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                   FROM (
-                                      SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.rest_time, wpas.notes
+                                      SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                       FROM workout_plan_assignment_sets wpas
                                       WHERE wpas.assignment_id = a.id
                                   ) AS set_data
@@ -556,11 +592,11 @@ async function getActiveWorkoutPlanForDate(
                         FROM (
                             SELECT 
                                 a.id, a.day_of_week, a.sort_order, a.session_index, a.session_name, a.workout_preset_id, wp.name as workout_preset_name, wp.workout_format as workout_preset_format,
-                                a.exercise_id, e.name as exercise_name, e.modality as modality,
+                                a.exercise_id, e.name as exercise_name, e.modality as modality, e.category as category, e.distance_unit as distance_unit,
                                 (
                                     SELECT COALESCE(json_agg(set_data ORDER BY set_data.set_number), '[]'::json)
                                     FROM (
-                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.rest_time, wpas.notes
+                                        SELECT wpas.id, wpas.set_number, wpas.set_type, wpas.reps, wpas.weight, wpas.duration, wpas.distance, wpas.target_pace, wpas.target_rpe, wpas.rest_time, wpas.notes
                                         FROM workout_plan_assignment_sets wpas
                                         WHERE wpas.assignment_id = a.id
                                     ) AS set_data
@@ -644,11 +680,16 @@ async function getActiveWorkoutPlanForDate(
   }
 }
 
+/** Most exercises read per assignment, for its leg sets. */
+const MAX_CALENDAR_EXERCISES = 100;
+
 /** An active plan with each assignment's name and planned minutes. */
 export interface PlanCalendarTemplateRow {
   id: number;
   plan_name: string;
   schedule_type: 'weekly' | 'sequential';
+  training_days?: number[] | null;
+  updated_at?: string | Date | null;
   start_day: string;
   end_day: string | null;
   assignments: {
@@ -660,18 +701,22 @@ export interface PlanCalendarTemplateRow {
     modality: string | null;
     is_preset: boolean;
     minutes: number | null;
+    /** The planned exercises, with their muscles and set types. */
+    exercises?: PlannedExerciseSets[];
   }[];
 }
 
 /**
  * The active plans that run on any day between two local days, for the training
  * calendar: each assignment with the preset or exercise it names and the
- * minutes its sets add up to (set times are seconds).
+ * minutes its sets add up to (set times are seconds), and the muscles and set
+ * types of its exercises.
  */
 async function getPlanTemplatesForCalendar(
   userId: string,
   startDate: string,
-  endDate: string
+  endDate: string,
+  planId?: string | number
 ): Promise<PlanCalendarTemplateRow[]> {
   const client = await getClient(userId);
   try {
@@ -680,7 +725,7 @@ async function getPlanTemplatesForCalendar(
       // most MAX_CALENDAR_PLANS plans, and for each at most
       // MAX_PLAN_ASSIGNMENTS assignments (in the order the calendar reads
       // them), so an oversized plan costs a bounded amount of work and transfer.
-      `SELECT t.id, t.plan_name, t.schedule_type,
+      `SELECT t.id, t.plan_name, t.schedule_type, t.training_days, t.updated_at,
               TO_CHAR(t.start_date, 'YYYY-MM-DD') AS start_day,
               TO_CHAR(t.end_date, 'YYYY-MM-DD') AS end_day,
               COALESCE((
@@ -700,6 +745,38 @@ async function getPlanTemplatesForCalendar(
                              SELECT NULLIF(SUM(COALESCE(s.duration, 0)), 0) / 60.0
                              FROM workout_plan_assignment_sets s
                              WHERE s.assignment_id = a.id
+                           ),
+                           'exercises', (
+                             SELECT COALESCE(json_agg(json_build_object(
+                                      'name', x2.name,
+                                      'category', x2.category,
+                                      'primary_muscles', x2.primary_muscles,
+                                      'secondary_muscles', x2.secondary_muscles,
+                                      'set_types', x2.set_types)), '[]'::json)
+                             FROM (
+                               SELECT pex.name, pex.category,
+                                      pex.primary_muscles, pex.secondary_muscles,
+                                      ARRAY(
+                                        SELECT ps.set_type
+                                        FROM workout_preset_exercise_sets ps
+                                        WHERE ps.workout_preset_exercise_id = pe.id
+                                        LIMIT $6
+                                      ) AS set_types
+                               FROM workout_preset_exercises pe
+                               JOIN exercises pex ON pex.id = pe.exercise_id
+                               WHERE pe.workout_preset_id = a.workout_preset_id
+                               UNION ALL
+                               SELECT e.name, e.category,
+                                      e.primary_muscles, e.secondary_muscles,
+                                      ARRAY(
+                                        SELECT s.set_type
+                                        FROM workout_plan_assignment_sets s
+                                        WHERE s.assignment_id = a.id
+                                        LIMIT $6
+                                      ) AS set_types
+                               WHERE a.workout_preset_id IS NULL AND e.id IS NOT NULL
+                               LIMIT $7
+                             ) x2
                            )
                          ) AS item,
                          a.session_index, a.sort_order, a.id
@@ -714,14 +791,24 @@ async function getPlanTemplatesForCalendar(
        FROM (
          SELECT * FROM workout_plan_templates
          WHERE user_id = $1
-           AND is_active = TRUE
+           AND (is_active = TRUE OR $8::text IS NOT NULL)
            AND start_date <= $3
            AND COALESCE(end_date, '9999-12-31') >= $2
+           AND ($8::text IS NULL OR id::text = $8::text)
          ORDER BY created_at ASC
          LIMIT $4
        ) t
        ORDER BY t.created_at ASC`,
-      [userId, startDate, endDate, MAX_CALENDAR_PLANS, MAX_PLAN_ASSIGNMENTS]
+      [
+        userId,
+        startDate,
+        endDate,
+        MAX_CALENDAR_PLANS,
+        MAX_PLAN_ASSIGNMENTS,
+        EXERCISE_ENTRY_MAX_SETS,
+        MAX_CALENDAR_EXERCISES,
+        planId === undefined ? null : String(planId),
+      ]
     );
     return result.rows as PlanCalendarTemplateRow[];
   } finally {
@@ -769,6 +856,12 @@ async function updatePlannedSetWeights(
   const client = await getClient(userId);
   try {
     await client.query('BEGIN');
+    // The plan's own lock, so a better week being saved cannot put back the
+    // weights it read earlier; the new timestamp also refuses one already read.
+    await client.query("SET LOCAL lock_timeout = '2s'");
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+      workoutPlanTemplateLockKey(templateId),
+    ]);
     const result = await client.query(
       `UPDATE workout_plan_assignment_sets s
        SET weight = c.weight
@@ -790,6 +883,10 @@ async function updatePlannedSetWeights(
         `Only ${updated} of ${changes.length} planned set weights were updated; the plan may have changed. Review the plan and try again.`
       );
     }
+    await client.query(
+      'UPDATE workout_plan_templates SET updated_at = now() WHERE id = $1',
+      [templateId]
+    );
     await client.query(
       `UPDATE workout_plan_template_assignments
        SET proposals_applied_at = now()

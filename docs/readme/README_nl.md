@@ -106,7 +106,7 @@ SparkyFitness integreert met externe platforms, wearables en referentiedatabases
 
 ### Databases voor voeding en levensmiddelen
 
-Dertien aanbieders zijn beschikbaar in de app: de databases hieronder (behalve Nutritionix), plus Mealie en Tandoor onder Receptbeheerders.
+Zestien aanbieders zijn beschikbaar in de app: de databases hieronder (behalve Nutritionix), plus Mealie en Tandoor onder Receptbeheerders.
 
 - **Open Food Facts**
 - **USDA FoodData Central**
@@ -114,10 +114,13 @@ Dertien aanbieders zijn beschikbaar in de app: de databases hieronder (behalve N
 - **NutrientGraph** (meertalige grafendatabase met datasets van de USDA en het Franse CIQUAL)
 - **food-info.org** (paneel voor voedingssamenstelling)
 - **FatSecret**
-- **Nutritionix** (verouderd; nog doorzoekbaar waar al een actieve Nutritionix-aanbieder is ingesteld, niet meegeteld in de 13)
+- **Nutritionix** (verouderd; nog doorzoekbaar waar al een actieve Nutritionix-aanbieder is ingesteld, niet meegeteld in de 16)
 - **Swiss Food Database**
 - **Canadian Nutrient File (Health Canada)**
 - **Swedish Food Agency (Livsmedelsverket)**
+- **German Nutrient Database (BLS)**
+- **Finnish Food Composition Database (Fineli)**
+- **Norwegian Food Composition Table (Matvaretabellen)**
 - **Norish**
 - **Yazio** (gebruikt een onofficiële API)
 

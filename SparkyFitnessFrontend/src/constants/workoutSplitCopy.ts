@@ -65,6 +65,21 @@ export const WORKOUT_SPLIT_COPY: Readonly<Record<string, WorkoutSplitCopy>> = {
     description:
       'Push, pull and legs once each, three days a week. Needs dumbbells, a bench and a pull-up bar.',
   },
+  runner_strength_2: {
+    name: 'Strength for runners, 2 days',
+    description:
+      'Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Uses a barbell, dumbbells, machines and cables.',
+  },
+  runner_strength_2_garage: {
+    name: 'Strength for runners, 2 days',
+    description:
+      'Two short sessions a week beside your running: heavy lifts for few reps and a few quick jumps, to run faster for the same effort. Starts with three easy weeks and eases off before a race. Needs a barbell, squat rack, dumbbells and a step.',
+  },
+  runner_strength_2_home: {
+    name: 'Strength for runners, 2 days',
+    description:
+      'Two short sessions a week beside your running, mostly one leg at a time so dumbbells are enough. Take three seconds to lower each lift to keep it hard. Starts with three easy weeks and eases off before a race. Needs dumbbells and a bench or step.',
+  },
 };
 
 /** English names of the sessions, by session id (shared between splits). */
@@ -88,4 +103,6 @@ export const WORKOUT_SPLIT_SESSION_NAMES: Readonly<Record<string, string>> = {
   shoulders: 'Shoulders',
   arms: 'Arms',
   legs: 'Legs',
+  runner_a: 'Strength A',
+  runner_b: 'Strength B',
 };

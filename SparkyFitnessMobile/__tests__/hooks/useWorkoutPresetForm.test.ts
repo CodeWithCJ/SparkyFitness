@@ -94,6 +94,7 @@ describe('presetFormReducer', () => {
       exerciseName: 'Bench Press',
       exerciseCategory: 'strength',
       exerciseModality: null,
+      ownDistanceUnit: null,
       loadConvention: null,
       bodyweightPercentage: null,
       exerciseEquipment: [],

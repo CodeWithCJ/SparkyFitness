@@ -144,7 +144,13 @@ export function useCoachPreview() {
 export function useMarkCoachThreadRead() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (coachId: string) => markCoachThreadRead(coachId),
+    mutationFn: ({
+      coachId,
+      upToMessageId,
+    }: {
+      coachId: string;
+      upToMessageId: string;
+    }) => markCoachThreadRead(coachId, upToMessageId),
     onSuccess: (unread) => {
       queryClient.setQueryData(coachKeys.unread(), unread);
       void queryClient.invalidateQueries({ queryKey: coachKeys.settings() });

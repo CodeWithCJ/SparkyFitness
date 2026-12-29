@@ -415,7 +415,12 @@ describe('Reports > Measurements medication marks', () => {
       expect.objectContaining({
         date: '2026-11-01',
         changes: [
-          { medicationId: 'med-1', name: 'Medication A', dose: '5 mg' },
+          {
+            medicationId: 'med-1',
+            name: 'Medication A',
+            kind: 'start',
+            dose: '5 mg',
+          },
         ],
       }),
     ]);

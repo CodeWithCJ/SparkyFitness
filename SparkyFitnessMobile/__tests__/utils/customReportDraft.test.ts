@@ -8,14 +8,14 @@ import {
   checkReportDraft,
   formulaProblem,
   newFormulaSeries,
-  newMetricSeries,
+  newDataSeries,
   nextSeriesColor,
   uniqueSeriesId,
-  withSeriesMetric,
+  withSeriesSource,
 } from '../../src/utils/customReportDraft';
 
 const weight = (): CustomReportSeries =>
-  newMetricSeries('weight', 'Weight', []);
+  newDataSeries({ kind: 'metric', metric: 'weight' }, 'Weight', []);
 
 describe('uniqueSeriesId', () => {
   it('keeps a free base name', () => {
@@ -45,7 +45,7 @@ describe('uniqueSeriesId', () => {
 
   it('gives every metric a valid id', () => {
     for (const metric of CUSTOM_REPORT_METRIC_KEYS) {
-      const series = newMetricSeries(metric, metric, []);
+      const series = newDataSeries({ kind: 'metric', metric }, metric, []);
       expect(CUSTOM_REPORT_SERIES_ID_PATTERN.test(series.id)).toBe(true);
     }
   });
@@ -58,14 +58,18 @@ describe('new series', () => {
   });
 
   it('puts a metric with another unit on the right axis', () => {
-    const second = newMetricSeries('mood', 'Mood', [weight()]);
+    const second = newDataSeries({ kind: 'metric', metric: 'mood' }, 'Mood', [
+      weight(),
+    ]);
     expect(second.axis).toBe('right');
   });
 
   it('keeps a metric with the same unit on the left axis', () => {
-    const second = newMetricSeries('bodyFat', 'Body fat', [
-      newMetricSeries('bodyFat', 'Body fat', []),
-    ]);
+    const second = newDataSeries(
+      { kind: 'metric', metric: 'bodyFat' },
+      'Body fat',
+      [newDataSeries({ kind: 'metric', metric: 'bodyFat' }, 'Body fat', [])]
+    );
     expect(second.axis).toBe('left');
     expect(second.id).toBe('body_fat_2');
   });
@@ -76,6 +80,19 @@ describe('new series', () => {
     expect(nextSeriesColor([a, b])).toBe(1);
     const all = Array.from({ length: 8 }, (_, i) => ({ ...a, color: i }));
     expect(nextSeriesColor(all)).toBe(0);
+  });
+
+  it("puts one of the person's own measurements on the axis its unit needs", () => {
+    const source = (categoryId: string) =>
+      ({ kind: 'category', categoryId }) as const;
+    const units = { a: 'L/min', b: 'L/min', c: 'points' };
+    const a = newDataSeries(source('a'), 'Peak flow', [], units);
+    expect(a).toMatchObject({ id: 'peak_flow', axis: 'left' });
+    expect(newDataSeries(source('b'), 'Peak flow', [a], units)).toMatchObject({
+      id: 'peak_flow_2',
+      axis: 'left',
+    });
+    expect(newDataSeries(source('c'), 'Pain', [a], units).axis).toBe('right');
   });
 
   it('builds an empty formula series', () => {
@@ -90,7 +107,11 @@ describe('new series', () => {
       axis: 'right' as const,
       chart: 'bar' as const,
     };
-    const swapped = withSeriesMetric(series, 'mood', 'Mood');
+    const swapped = withSeriesSource(
+      series,
+      { kind: 'metric', metric: 'mood' },
+      'Mood'
+    );
     expect(swapped).toMatchObject({
       id: 'weight',
       axis: 'right',

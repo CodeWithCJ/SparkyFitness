@@ -241,8 +241,9 @@ const UPLOAD_FILL_DAYS = 31;
  * Fills in heart rate for imported strength workouts (Liftosaur, Hevy) on
  * these days that may have been waiting for these readings. That writes the
  * owner's diary, which this route's check-in permission does not cover, so a
- * delegate also needs diary access; without it the readings are stored and
- * the workouts are left alone. Best effort: it never fails the upload.
+ * delegate also needs diary access; without it the readings are stored as
+ * `checkin_only`, which no later fill uses, and the workouts are left alone.
+ * Best effort: it never fails the upload.
  */
 async function fillImportedWorkoutHeartRate(
   userId: string,
@@ -302,6 +303,13 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
     const userId = req.userId;
     const actorUserId = req.originalUserId || req.userId;
 
+    // A later sync fills workouts as the owner, from whatever is stored, so
+    // readings from someone without diary access are marked to keep them out.
+    const checkinOnly =
+      body.metric === 'heart_rate' &&
+      actorUserId !== userId &&
+      !(await canAccessUserData(userId, 'diary', actorUserId));
+
     const tz = await loadUserTimezone(userId);
     const flatSamples: FlatHealthSample[] = body.samples.map(
       ({ t, ...fields }) => ({
@@ -309,6 +317,7 @@ const postHealthMetricSamplesHandler: RequestHandler = async (
         timestamp: new Date(t),
         device_name: body.device_name ?? null,
         ...fields,
+        ...(checkinOnly ? { checkin_only: true } : {}),
       })
     );
     let options: SampleWriteOptions = { mode: 'replace', keepLinked: true };

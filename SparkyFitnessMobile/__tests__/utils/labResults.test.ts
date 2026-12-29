@@ -606,6 +606,22 @@ describe('buildLabPickerOptions', () => {
     expect(keys[0]).toBe('hba1c');
     expect(keys[keys.length - 1]).toBe('ldl');
   });
+
+  it('puts an exact match first, ahead of the user markers that contain it', () => {
+    const many = buildLabMarkers(
+      Array.from({ length: 40 }, (_, i) =>
+        custom({ id: `m${i}`, name: `Ferritin lab ${i + 1}` })
+      ),
+      [],
+      {}
+    );
+    const [first, second] = buildLabPickerOptions(many, 'ferritin');
+    expect(first).toMatchObject({
+      kind: 'preset',
+      preset: { key: 'ferritin' },
+    });
+    expect(second).toMatchObject({ kind: 'custom' });
+  });
 });
 
 describe('labPresetName', () => {

@@ -1,3 +1,6 @@
+import { addLog } from '../LogService';
+import type { WritebackAccount } from './writebackAccount';
+import type { PreferenceFunctions } from './preferences';
 import { HEALTH_METRICS } from '../../HealthMetrics';
 import { healthMetricPermissions } from '../../utils/healthPermissionGrants';
 import {
@@ -23,6 +26,39 @@ import type {
  * opt-ins with independent prefs, the sheet still exposes a per-row toggle, and a
  * direction that is switched off is never requested for.
  */
+
+// Re-read consent for each recovery day. A failed read holds the cursor,
+// but other explicitly enabled metrics can still be exported.
+export async function loadActiveWritebackMetrics(
+  account: WritebackAccount,
+  load: PreferenceFunctions['loadHealthPreference'],
+  retryMetrics?: ReadonlySet<string>
+) {
+  const candidates = retryMetrics
+    ? WRITEBACK_METRICS.filter((metric) => retryMetrics.has(metric.id))
+    : WRITEBACK_METRICS;
+  const settings = await Promise.allSettled(
+    candidates.map((metric) =>
+      load<boolean>(account.key(metric.preferenceKey), 'permission')
+    )
+  );
+  const active = candidates.filter((_, index) => {
+    const setting = settings[index];
+    return setting.status === 'fulfilled' && setting.value === true;
+  });
+  const unreadable = new Set(
+    candidates
+      .filter((_, index) => settings[index].status === 'rejected')
+      .map((metric) => metric.id)
+  );
+  const failed = unreadable.size > 0;
+  if (failed)
+    addLog(
+      '[Writeback] Could not read all export settings. Skipping affected metrics and keeping the sync cursor.',
+      'WARNING'
+    );
+  return { active, failed, unreadable };
+}
 
 /** Write permissions for writeback metrics that are enabled, optionally scoped to record types. */
 export const enabledWritebackPermissions = (
@@ -61,35 +97,50 @@ export const enabledReadPermissionsForRecordType = (
       healthMetricStates[metric.stateKey] === true
   ).flatMap((metric) => healthMetricPermissions(metric));
 
-/**
- * Every permission the user currently has enabled, across both read metrics and
- * writeback metrics, read directly from persisted preferences.
- *
- * Unlike the two helpers above, this does not take React state — it is meant for
- * callers with no component state to read from (e.g. a dev seed action), and for
- * toggle handlers to fold into their own request so enabling or seeding one thing
- * always re-affirms everything else already granted, instead of asking narrowly and
- * risking the authorization sheet committing an omitted-but-enabled direction back to
- * off (see the module comment above).
- */
-export const loadAllEnabledPermissions = async (
-  loadHealthPreference: <T>(key: string) => Promise<T | null>
-): Promise<PermissionRequest[]> => {
+// Local read setup also works without a verified export profile. Native
+// request adapters preserve existing OS write grants independently.
+async function loadEnabledReads(
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference']
+) {
   const read: PermissionRequest[] = [];
   for (const metric of HEALTH_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        metric.preferenceKey,
+        'permission'
+      )) === true
+    ) {
       read.push(...healthMetricPermissions(metric));
     }
   }
 
+  return read;
+}
+
+// Device reads are independent of the current profile. Profile preferences
+// can only add requests for that verified account. Native adapters separately
+// preserve granted write types even when the profile is unavailable.
+export const loadAllEnabledPermissions = async (
+  loadHealthPreference: PreferenceFunctions['loadHealthPreference'],
+  account: WritebackAccount | null
+): Promise<PermissionRequest[]> => {
+  account?.check();
+  const read = await loadEnabledReads(loadHealthPreference);
+  if (!account) return read;
   const write: PermissionRequest[] = [];
   for (const metric of WRITEBACK_METRICS) {
-    if ((await loadHealthPreference<boolean>(metric.preferenceKey)) === true) {
+    if (
+      (await loadHealthPreference<boolean>(
+        account.key(metric.preferenceKey),
+        'permission'
+      )) === true
+    ) {
       write.push(
         ...(writebackMetricPermissions(metric) as PermissionRequest[])
       );
     }
   }
 
+  account.check();
   return [...read, ...write];
 };

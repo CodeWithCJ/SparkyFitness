@@ -1025,12 +1025,12 @@ export interface ActiveWorkoutState {
   /**
    * An exercise's library settings were edited while a workout is running: the
    * workout copied them when the exercise was added, so refresh the copy.
-   * Today that is how weight and reps count (`load_convention`), which also
+   * Today that is its distance unit and how weight and reps count (`load_convention`), which also
    * decides whether the set menu offers left and right sides. A server that
    * does not send the setting (undefined) leaves the workout as it is.
    */
   refreshExerciseSettings: (
-    exercise: Pick<Exercise, 'id' | 'load_convention'>,
+    exercise: Pick<Exercise, 'id' | 'load_convention' | 'distance_unit'>,
     options?: { onlyIfMissing?: boolean }
   ) => void;
   /** Append a client-built exercise entry (client uuid) with one default set. */
@@ -3199,6 +3199,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
                 : {}),
               notes: null,
               rpe: null,
+              // An added set was not in the plan.
+              planned: null,
               completed_at: null,
               is_pr: false,
             }
@@ -3515,12 +3517,14 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         const state = get();
         const session = state.session;
         if (!session || exercise.load_convention === undefined) return;
+        const distanceUnit = exercise.distance_unit ?? null;
         let changed = false;
         const exercises = session.exercises.map((e) => {
           const snapshot = e.exercise_snapshot;
           if (
             snapshot?.id !== exercise.id ||
-            snapshot.load_convention === exercise.load_convention ||
+            (snapshot.load_convention === exercise.load_convention &&
+              (snapshot.distance_unit ?? null) === distanceUnit) ||
             // A late answer to a fetch only fills a gap: a value the workout
             // got meanwhile (the exercise was edited) is newer.
             (options?.onlyIfMissing === true &&
@@ -3534,6 +3538,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
             exercise_snapshot: {
               ...snapshot,
               load_convention: exercise.load_convention,
+              distance_unit: distanceUnit,
             },
           };
         });
@@ -3575,6 +3580,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
           load_convention: exercise.load_convention,
+          distance_unit: exercise.distance_unit ?? null,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,
@@ -3668,6 +3674,7 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           category: exercise.category ?? null,
           modality: exercise.modality ?? null,
           load_convention: exercise.load_convention,
+          distance_unit: exercise.distance_unit ?? null,
           images: exercise.images ?? null,
           primary_muscles: exercise.primary_muscles ?? null,
           secondary_muscles: exercise.secondary_muscles ?? null,

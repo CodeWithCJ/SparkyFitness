@@ -200,6 +200,7 @@ describe('workoutPlanTemplateService', () => {
           is_active: false,
           schedule_type: 'weekly',
           entry_mode: 'prompt',
+          training_days: [],
         },
         false
       );
@@ -565,6 +566,49 @@ describe('workoutPlanTemplateService', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['a sequential plan', 'sequential' as const, [5, 1, 5], [1, 5]],
+      ['a weekly plan', 'weekly' as const, [1, 5], []],
+      ['a plan without them', 'sequential' as const, undefined, []],
+    ])(
+      'stores the training days of %s',
+      async (_label, schedule_type, training_days, stored) => {
+        vi.mocked(
+          workoutPlanTemplateRepository.createWorkoutPlanTemplate
+        ).mockResolvedValue({ id: TEMPLATE_ID, is_active: false });
+        await workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Plan',
+          schedule_type,
+          training_days,
+          assignments: [
+            {
+              day_of_week: schedule_type === 'weekly' ? 1 : null,
+              sort_order: 0,
+            },
+          ],
+        });
+        expect(
+          workoutPlanTemplateRepository.createWorkoutPlanTemplate
+        ).toHaveBeenCalledWith(
+          expect.objectContaining({ training_days: stored })
+        );
+      }
+    );
+
+    it('refuses training days that are not weekdays', async () => {
+      await expect(
+        workoutPlanTemplateService.createWorkoutPlanTemplate(USER_ID, {
+          plan_name: 'Plan',
+          schedule_type: 'sequential',
+          training_days: [7],
+          assignments: [{ day_of_week: null, sort_order: 0 }],
+        })
+      ).rejects.toThrow('training_days must be weekdays');
+      expect(
+        workoutPlanTemplateRepository.createWorkoutPlanTemplate
+      ).not.toHaveBeenCalled();
+    });
+
     it('defaults omitted schedule_type to sequential and entry_mode to prompt', async () => {
       const mockCreated = {
         id: TEMPLATE_ID,
@@ -883,6 +927,41 @@ describe('workoutPlanTemplateService', () => {
       expect(
         deleteExerciseEntriesByTemplateIdWithClient
       ).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['keeps the stored training days when an update omits them', {}, null],
+      [
+        'clears the training days when sent empty',
+        { training_days: [] },
+        [] as number[],
+      ],
+      [
+        'saves new training days',
+        { training_days: [4, 2] },
+        [2, 4] as number[],
+      ],
+    ])('%s', async (_label, sent, stored) => {
+      vi.mocked(
+        workoutPlanTemplateRepository.getWorkoutPlanTemplateById
+      ).mockResolvedValue(storedPlan('prompt', 'sequential'));
+      vi.mocked(updateWorkoutPlanTemplateWithClient).mockResolvedValue(
+        storedPlan('prompt', 'sequential')
+      );
+
+      await workoutPlanTemplateService.updateWorkoutPlanTemplate(
+        USER_ID,
+        TEMPLATE_ID,
+        { plan_name: 'Existing Plan', ...sent }
+      );
+
+      const written = JSON.stringify(
+        vi.mocked(updateWorkoutPlanTemplateWithClient).mock.calls[0]
+      );
+      if (stored === null) expect(written).not.toContain('training_days');
+      else {
+        expect(written).toContain(`"training_days":${JSON.stringify(stored)}`);
+      }
     });
 
     it('updating a weekly prefill plan regenerates its generated entries', async () => {

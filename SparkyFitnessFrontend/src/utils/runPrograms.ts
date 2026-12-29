@@ -44,6 +44,16 @@ export const workoutTitle = (
   workout: ProgramWorkout
 ): string => {
   if (program.custom) return customWorkoutTitle(t, workout);
+  if (program.activity === 'ride') {
+    return t(
+      'trainingPrograms.workout.titleRide',
+      'Week {{week}}, ride {{ride}}',
+      {
+        week: workout.week + 1,
+        ride: workout.day + 1,
+      }
+    );
+  }
   if (program.activity === 'walk') {
     return t(
       'trainingPrograms.workout.titleWalk',

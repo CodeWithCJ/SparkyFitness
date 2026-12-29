@@ -36,25 +36,27 @@ export const PrVisualizationWidget = ({
       </CardHeader>
       <CardContent>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="flex flex-col items-center justify-center p-4 border rounded-lg">
-            <span className="text-xl font-bold">
-              {formatWeight(data.oneRM, weightUnit)}
-            </span>
-            <span className="text-sm text-muted-foreground">
-              {t('exerciseReportsDashboard.estimated1RM', 'Estimated 1RM')}
-            </span>
-            <span className="text-xs text-muted-foreground">
-              {t(
-                'exerciseReportsDashboard.repsOn',
-                '({{reps}} reps @ {{weight}} on {{date}})',
-                {
-                  reps: data.reps,
-                  weight: formatWeight(data.weight, weightUnit),
-                  date: formatDate(data.date, 'MMM dd, yyyy'),
-                }
-              )}
-            </span>
-          </div>
+          {data.oneRM > 0 && (
+            <div className="flex flex-col items-center justify-center p-4 border rounded-lg">
+              <span className="text-xl font-bold">
+                {formatWeight(data.oneRM, weightUnit)}
+              </span>
+              <span className="text-sm text-muted-foreground">
+                {t('exerciseReportsDashboard.estimated1RM', 'Estimated 1RM')}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                {t(
+                  'exerciseReportsDashboard.repsOn',
+                  '({{reps}} reps @ {{weight}} on {{date}})',
+                  {
+                    reps: data.reps,
+                    weight: formatWeight(data.weight, weightUnit),
+                    date: formatDate(data.date, 'MMM dd, yyyy'),
+                  }
+                )}
+              </span>
+            </div>
+          )}
           <div className="flex flex-col items-center justify-center p-4 border rounded-lg">
             <span className="text-xl font-bold">
               {formatWeight(data.weight, weightUnit)}

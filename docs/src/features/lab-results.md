@@ -24,9 +24,11 @@ Each result keeps its own unit and range, and is judged against the range it cam
 
 **Import data** opens a menu: **From a report (PDF / image)** takes a PDF, a photo or a screenshot, and **From C-CDA (XML / zip)** takes a clinical document. A file may be up to 14 MB and a photo up to 6 MB. Your active AI provider reads it and returns the rows for review.
 
-- Each row is matched to a built-in marker, one of yours, or a new one.
+- Each row is matched to a built-in marker, one of yours, or a new one, and says which: **Built-in**, **Your marker** or **New marker**.
 - Check or correct each value, and untick the rows you do not want.
-- Two results for the same marker in one report are blocked.
+- Tap a row's name to pick another marker or correct its unit and range, then press **Done**. On the web, click the name, use **Change** to pick the marker and press **Apply**, or **Cancel** to leave the row as it was. **Save** stays off while a row's form is open. A row read as "Fasting Glucose (飯前血糖)" can go to the built-in Fasting Glucose this way. The unit and range printed on the report stay; the marker's own range fills in only when the report printed none, and not once you clear the unit. A unit can be up to 40 characters.
+- Two results for the same marker in one report are blocked. Picking another marker for one of them unblocks it.
+- A name longer than 120 characters cannot become a new marker: pick a marker for it, or add it under a shorter name.
 - A unit that differs from earlier results shows a warning.
 
 Nothing is saved until you confirm, and the report file itself is not kept. A report saves in one step: if it fails, none of it is stored. If the connection drops while saving, the review locks and **Save** again sends the same report, which is stored once. Opening or scanning the report again starts a new import, so check the list before you import it twice. AI import needs a provider in **Settings → AI Service**.

@@ -22,7 +22,7 @@ Narrow the list with the filters at the top:
   - **Garage gym:** adds a barbell and a squat rack.
   - **Gym:** adds machines and cables.
 - **Level:** beginner or intermediate.
-- **Goal:** build muscle or gain strength.
+- **Goal:** build muscle, gain strength or strength for running.
 - **Days a week:** how often you want to train.
 
 Select **Show sessions** on a program to see every session, with each exercise's sets and reps. Exercises show as plain names from the free exercise database until you add the program, then they appear in your library with their images.
@@ -41,17 +41,50 @@ Select **Show sessions** on a program to see every session, with each exercise's
 | Full body, 3 days | Beginner | Build muscle | 3 | At home |
 | Upper / lower, 4 days | Beginner | Build muscle | 4 | At home |
 | Push / pull / legs, 3 days | Beginner | Build muscle | 3 | At home |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | Gym |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | Garage gym |
+| Strength for runners, 2 days | Beginner | Strength for running | 2 | At home |
+
+## Strength for runners
+
+Two short sessions a week (about 35 minutes) to go beside a [run program](/features/exercises/training-programs). It is for running faster at the same effort, not for building muscle. The home version needs dumbbells and a bench or step.
+
+![Adding Strength for runners, with the suggested days and the dates of each part](/screenshots/exercises/cards/runner-strength-add.png)
+
+| On the add dialog | What it does |
+| :--- | :--- |
+| **Training days** | Two days are picked from your run program: after a hard run or on an easy day, never on the long run or the day before it. If only one fits, one is picked. Change them if you like. |
+| **I am new to lifting** | On, there are no jumps for the first three weeks. Off, they start in week 1. |
+| **How it runs** | The dates of each part, worked out from your race day. |
+
+In the app, open it from **Training programs** or **Workout programs**. The sessions then show in the training calendar beside your runs:
+
+![Strength for runners in the app: the suggestion, the program list, the add screen and the training calendar](/screenshots/exercises/cards/runner-strength-mobile.png)
+
+The program is added as one plan for each part, so it changes by itself on those dates:
+
+- **First weeks:** three weeks of easy sets of 8 to learn the lifts.
+- **Full program:** heavy for few reps, stopping with about 2 reps left, with 2 to 3 minutes of rest on the first two lifts and a few quick jumps. Jumps never have a weight.
+- **Before the race:** in the last weeks, one session a week with half the sets. There is none in race week.
+
+The race day is the one in your running goals, or your run program's goal date. If it is three weeks away or sooner, the program starts after the race.
+
+::: info
+The dates are set when you add the program. If you set or move a race later, change the dates of the plans or add the program again. It also ends before the race, so add it again when you start training for the next one.
+:::
 
 ## Find my program
 
 Not sure which program to pick? Choose **Find my program** on the programs page (or on the Exercises page, on web) and answer six questions:
 
-- **Goal:** build muscle or gain strength.
+- **Goal:** build muscle, gain strength or strength for running.
 - **Training experience:** beginner (up to a year) or intermediate.
-- **Days a week:** 3 to 6.
+- **Days a week:** 3 to 6, or 2 for running.
 - **Workout length:** 40, 60 or 80 minutes.
 - **Where I train:** at home, a garage gym or a gym.
 - **Muscle to focus on:** a balanced program, or core, chest, arms, shoulders or legs.
+
+For running, workout length and muscle focus are not asked, because the sessions stay as they are.
 
 You get the three closest programs, best first, with a note when one differs from what you asked for, for example "Closest match: 4 days a week". There is no program for every combination, so the closest one may have a different number of days, goal or level.
 
@@ -66,17 +99,45 @@ Adding it works as below. Only your answers are sent, and the same program is re
 
 1. Choose **Add to my workouts** on a program.
 2. Give the plan a name. It starts as the program's name and where it is done, such as "Full body, 3 days (At home)".
-3. Choose whether to **Make it my active plan**. Leave it off to keep your current plan.
-4. Read and accept the medical disclaimer: check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury. A program does not replace medical advice.
-5. Choose **Add program**.
+3. Pick your **training days**, or leave them empty.
+4. Choose whether to **Make it my active plan**. Leave it off to keep your current plan.
+5. Read and accept the medical disclaimer: check with a doctor or healthcare professional before starting a new workout program, especially with a medical condition or an injury. A program does not replace medical advice.
+6. Choose **Add program**.
 
 This adds the program's exercises to your exercise library (the ones you do not already have), one workout preset for each session, and a **sequential** workout plan that runs the sessions in order and then starts over, however many days a week you train. Starting weights are left empty: you enter them as you log your first workout, and the progression suggestions follow from there.
+
+### Training days
+
+With training days set, the plan's coming sessions show on those days in the [training calendar](/features/exercises/training-calendar), next to your runs. Change them any time by editing the plan (**Exercises > Workout Plans** on the web, **Library > Workout plans** on mobile).
+
+- The sessions stay in order and start over after the last one.
+- A session you miss stays next, and the rest move along with it. The calendar does not mark it as missed.
+- Your Diary still offers the next session on any day, so you can train on another day.
+- With no days picked, the calendar shows only the next session, on today.
+- Weekly plans already have a weekday for each workout, so they have no training days to pick.
 
 You can change anything afterwards. The presets and plan are ordinary ones, so edit, rename or delete them like your own.
 
 ::: info
 The exercises come from the free exercise database. If it cannot be reached, nothing is added and you see an error. Try again once you are connected; exercises already added are not added twice.
 :::
+
+## For runners
+
+Three short mobility and strength routines. Find them under **For runners** on **Workout programs** (on mobile, or from the **Mobility** link on your training program card).
+
+| Routine | About | When | What is in it |
+| :--- | :--- | :--- | :--- |
+| Before a run | 5 min | Before any run | Leg swings, walking lunges, ankle circles, high knees |
+| After a run | 8 min | After any run | Calf, hamstring, quad and hip flexor stretches, 30 seconds a side |
+| Runner's strength and balance | 15 min | 2 days a week, not before a hard run | Glute bridges, side planks, calf raises, step-ups |
+
+- **Add** saves the routine as an ordinary workout preset you can change. Adding it again gives you the one you already have, unless you have added or removed an exercise.
+- **Start** (mobile) opens it as a normal live workout. Turn on guided mode in Workout settings to have each hold timed and read out.
+- **Stretch now** (mobile) shows after you save a recorded run, once you have added **After a run**.
+- The routines are not part of a training program: finishing one does not complete or move a program workout.
+
+Stretches count in the Mobility view of Exercise Statistics. Strength moves count toward muscle volume.
 
 ## Sharing your own workouts
 

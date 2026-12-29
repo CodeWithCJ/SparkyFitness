@@ -1,3 +1,4 @@
+import type { WritebackAccount } from './shared/writebackAccount';
 import * as HealthConnect from './healthconnect/index';
 import * as HealthConnectAggregation from './healthconnect/dataAggregation';
 import * as HealthConnectTransformation from './healthconnect/dataTransformation';
@@ -14,7 +15,6 @@ import {
   HealthMetricStates,
   type MetricConfig,
   type TransformedRecord,
-  type PermissionRequest,
 } from '../types/healthRecords';
 import { SyncDuration } from './healthconnect/preferences';
 import { migrateEnabledMetricPermissionsIfNeeded } from './shared/healthPermissionMigration';
@@ -98,6 +98,7 @@ export const enrichExerciseSessions = HealthConnect.enrichExerciseSessions;
 export const transformHealthRecords =
   HealthConnectTransformation.transformHealthRecords;
 
+export { HEALTH_PREFERENCE_PREFIX } from './healthconnect/preferences';
 export const saveHealthPreference =
   HealthConnectPreferences.saveHealthPreference;
 export const loadHealthPreference =
@@ -110,13 +111,15 @@ export const saveSyncDuration = HealthConnectPreferences.saveSyncDuration;
 export const loadSyncDuration = HealthConnectPreferences.loadSyncDuration;
 export const refreshEnabledMetricPermissions = async (
   healthMetricStates: HealthMetricStates,
-  writebackStates: Record<string, boolean> = {}
+  writebackStates: Record<string, boolean> | null = {}
 ): Promise<boolean> =>
   migrateEnabledMetricPermissionsIfNeeded({
     healthMetricStates,
-    extraPermissions: enabledWritebackPermissions(writebackStates),
-    requiredExtraPermissions:
-      enabledRequiredWritebackPermissions(writebackStates),
+    extraPermissions: enabledWritebackPermissions(writebackStates ?? {}),
+    requiredExtraPermissions: enabledRequiredWritebackPermissions(
+      writebackStates ?? {}
+    ),
+    readOnly: writebackStates === null,
     metrics: HEALTH_METRICS,
     loadHealthPreference,
     saveHealthPreference,
@@ -126,9 +129,9 @@ export const refreshEnabledMetricPermissions = async (
     logTag: '[HealthConnectService]',
   });
 
-/** Every permission currently enabled (read metrics + writeback), read from storage. */
-export const loadAllEnabledPermissions = (): Promise<PermissionRequest[]> =>
-  loadAllEnabledPermissionsShared(loadHealthPreference);
+export const loadAllEnabledPermissions = (
+  owner: WritebackAccount | null = null
+) => loadAllEnabledPermissionsShared(loadHealthPreference, owner);
 
 // Locked-device detection stubs for Android (iOS-only feature)
 export const resetDatabaseInaccessibleCount = (): void => {};

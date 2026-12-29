@@ -19,6 +19,27 @@
       "actionPrompt": "Haz clic en el siguiente enlace para iniciar sesión:",
       "expiry": "Este enlace caducará en {{expiresInMinutes}} minutos y solo se puede utilizar una vez.",
       "ignoreNotice": "Si no solicitaste esto, ignora este correo electrónico."
+    },
+    "emailVerification": {
+      "subject": "Verifica tu dirección de correo electrónico de SparkyFitness",
+      "intro": "Por favor verifica tu dirección de correo electrónico para tu cuenta de SparkyFitness.",
+      "actionPrompt": "Haz click en el enlace a continuación para verificar tu dirección de correo electrónico:",
+      "expiry": "Este enlace expirará en {{expiresInMinutes}} minutos.",
+      "ignoreNotice": "Si no creaste una cuenta, puedes ignorar este correo electrónico."
+    },
+    "accountInvite": {
+      "subject": "Estás invitado a SparkyFitness",
+      "intro": "Un administrador te ha invitado a SparkyFitness.",
+      "actionPrompt": "Abre este enlace para escoger tu nombre y contraseña:",
+      "expiry": "Este enlace expirará en {{expiresInDays}} días.",
+      "ignoreNotice": "Si no estabas esperando esta invitación, puedes ignorar este correo electrónico."
+    },
+    "recoveryStarted": {
+      "subject": "Se inició un restablecimiento de contraseña en tu cuenta SparkyFitness",
+      "intro": "Tu contacto de confianza {{contactEmail}} inició un restablecimiento de contraseña. Puede ser utilizado desde el {{availableDate}}.",
+      "actionPrompt": "Si no pediste esto, inicia sesión y cancélalo:",
+      "expiry": "Nada cambia antes de esa fecha.",
+      "ignoreNotice": "Si le pediste a tu contacto que hiciera esto, puedes ignorar este correo electrónico."
     }
   }
 }

@@ -188,13 +188,15 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 
-// UserChatPreferences also renders a pure-local "Show token usage" toggle that
-// reads showTokenStats from ChatbotVisibilityContext. Stub the hook so the suite
-// doesn't need a real ChatbotVisibilityProvider.
+// UserChatPreferences also renders pure-local chat display toggles that read
+// from ChatbotVisibilityContext. Stub the hook so the suite doesn't need a real
+// ChatbotVisibilityProvider.
 jest.mock('@/contexts/ChatbotVisibilityContext', () => ({
   useChatbotVisibility: () => ({
     showTokenStats: false,
     setShowTokenStats: jest.fn(),
+    showMessageTimestamps: true,
+    setShowMessageTimestamps: jest.fn(),
   }),
 }));
 

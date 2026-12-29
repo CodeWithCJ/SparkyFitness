@@ -2,6 +2,7 @@ import {
   CUSTOM_REPORT_COLOR_COUNT,
   CUSTOM_REPORT_MAX_SERIES,
   CUSTOM_REPORT_SERIES_ID_PATTERN,
+  customReportCategorySeriesId,
   customReportFormulaName,
   customReportMetricMeta,
   customReportFormulaVariables,
@@ -10,7 +11,7 @@ import {
   saveCustomReportBodySchema,
   type CustomReportBucket,
   type CustomReportConfig,
-  type CustomReportMetricKey,
+  type CustomReportDataSource,
   type CustomReportSeries,
   type SaveCustomReportBody,
 } from '@workspace/shared';
@@ -65,28 +66,43 @@ function takenIds(series: readonly CustomReportSeries[]): Set<string> {
   return new Set(series.map((s) => s.id));
 }
 
+/** The unit two series must share to go on one scale; `categoryUnits` is by category id. */
+function sourceUnit(
+  source: CustomReportSeries['source'],
+  categoryUnits: Readonly<Record<string, string>>
+): string | undefined {
+  if (source.kind === 'metric')
+    return customReportMetricMeta(source.metric).unit;
+  return source.kind === 'category'
+    ? categoryUnits[source.categoryId]
+    : undefined;
+}
+
 /**
- * A new series for a metric. It goes on the right axis when its unit differs from the
+ * A new series for a metric or one of the person's own categories. It goes on the right axis when its unit differs from the
  * first series' (so a weight and a calorie line do not share a scale), else on the left.
  */
-export function newMetricSeries(
-  metric: CustomReportMetricKey,
+export function newDataSeries(
+  source: CustomReportDataSource,
   label: string,
-  existing: readonly CustomReportSeries[]
+  existing: readonly CustomReportSeries[],
+  categoryUnits: Readonly<Record<string, string>> = {}
 ): CustomReportSeries {
   const first = existing[0];
-  const firstUnit =
-    first?.source.kind === 'metric'
-      ? customReportMetricMeta(first.source.metric).unit
-      : undefined;
+  const firstUnit = first && sourceUnit(first.source, categoryUnits);
   const axis =
-    firstUnit !== undefined && firstUnit !== customReportMetricMeta(metric).unit
+    firstUnit !== undefined && firstUnit !== sourceUnit(source, categoryUnits)
       ? 'right'
       : 'left';
   return {
-    id: uniqueSeriesId(customReportFormulaName(metric), takenIds(existing)),
+    id: uniqueSeriesId(
+      source.kind === 'metric'
+        ? customReportFormulaName(source.metric)
+        : customReportCategorySeriesId(label),
+      takenIds(existing)
+    ),
     label,
-    source: { kind: 'metric', metric },
+    source,
     axis,
     chart: 'line',
     color: nextSeriesColor(existing),
@@ -109,13 +125,13 @@ export function newFormulaSeries(
   };
 }
 
-/** Swaps the metric of a series, keeping its id (formulas may name it) and settings. */
-export function withSeriesMetric(
+/** Swaps what a series plots, keeping its id (formulas may name it) and settings. */
+export function withSeriesSource(
   series: CustomReportSeries,
-  metric: CustomReportMetricKey,
+  source: CustomReportDataSource,
   label: string
 ): CustomReportSeries {
-  return { ...series, label, source: { kind: 'metric', metric } };
+  return { ...series, label, source };
 }
 
 export type DraftCheck =
@@ -132,11 +148,18 @@ export function checkReportDraft(
   name: string,
   bucket: CustomReportBucket,
   series: readonly CustomReportSeries[],
-  base?: CustomReportConfig
+  base?: CustomReportConfig,
+  medicationIds?: readonly string[]
 ): DraftCheck {
   const parsed = saveCustomReportBodySchema.safeParse({
     name,
-    config: { ...base, version: 1, bucket, series },
+    config: {
+      ...base,
+      version: 1,
+      bucket,
+      series,
+      ...(medicationIds ? { medicationIds } : {}),
+    },
   });
   if (parsed.success) return { ok: true, body: parsed.data };
   return { ok: false, message: parsed.error.issues[0]?.message ?? null };

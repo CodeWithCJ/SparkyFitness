@@ -80,6 +80,30 @@ describe('buildCheckInMeasurementsPayload', () => {
     expect(payload).toEqual({ entry_date: '2026-07-14', waist: null });
   });
 
+  it('omits loaded measurements when editing another field, even if formatted differently', () => {
+    const day = dayRecord({
+      weight: 80,
+      body_water_percentage: 55.85,
+      steps: 0,
+      waist: 85,
+      bmr: 1600,
+    });
+    expect(
+      buildCheckInMeasurementsPayload(
+        '2026-07-14',
+        {
+          ...emptyForm,
+          weight: '80.0',
+          bodyWaterPercentage: '55.85',
+          steps: '0',
+          waist: '86',
+          bmr: '1600',
+        },
+        day
+      )
+    ).toEqual({ entry_date: '2026-07-14', waist: 86 });
+  });
+
   it('parses steps as an integer', () => {
     const payload = buildCheckInMeasurementsPayload(
       '2026-07-14',

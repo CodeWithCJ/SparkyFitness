@@ -1,3 +1,4 @@
+import { WATCH_SERIES_SOURCE } from '../constants/heartRateFillSources.js';
 import crypto from 'crypto';
 import { log } from '../config/logging.js';
 import exerciseRepository from '../models/exercise.js';
@@ -27,12 +28,14 @@ import {
   type SetExerciseEntryEffortRequest,
   type SetExerciseEntryVo2EstimateRequest,
 } from '@workspace/shared';
+import type { PoolClient } from 'pg';
 import { getClient } from '../db/poolManager.js';
 import { loadUserTimezone } from '../utils/timezoneLoader.js';
 import { describeError } from '../utils/errors.js';
 import { attachWeatherToExerciseEntry } from './weatherService.js';
-import { upsertSamplesByDay } from './healthMetricSampleWriter.js';
+import { upsertSamplesByDayWithClient } from './healthMetricSampleWriter.js';
 import * as workoutTelemetryRepo from '../models/workoutTelemetryRepository.js';
+import type { WorkoutEntryWithoutHeartRate } from '../models/workoutTelemetryRepository.js';
 import {
   deriveLaps,
   deriveWorkoutTelemetry,
@@ -443,8 +446,12 @@ async function importExerciseEntriesFromCsvUnlocked(
  * `options.onlyIfSessionHasNoHeartRate` writes nothing when the workout's
  * session has heart rate by the time the entry's row is locked.
  * `options.onlyIfSessionFinished` writes nothing when the entry belongs to an
- * unfinished workout session by the time the entry's row is locked. Returns
- * whether heart rate was written.
+ * unfinished workout session by the time the entry's row is locked.
+ * `options.onlyIfUnchanged` writes nothing when the entry's day, time, duration
+ * or session was edited, or its average heart rate filled in, since the caller
+ * read it. `options.onlyIfConfirmed` writes nothing when it answers false; it
+ * runs under the same lock, on that transaction's client.
+ * Returns whether heart rate was written.
  */
 async function attachWatchTelemetryToExerciseEntry(
   userId: string,
@@ -456,11 +463,13 @@ async function attachWatchTelemetryToExerciseEntry(
   appleZones?: unknown,
   strideLengthCm?: number | null,
   avgCadence?: number | null,
-  seriesSource = 'SparkyFitness Watch',
+  seriesSource = WATCH_SERIES_SOURCE,
   hrSource?: HeartRateSource,
   options: {
     onlyIfSessionHasNoHeartRate?: boolean;
     onlyIfSessionFinished?: boolean;
+    onlyIfUnchanged?: WorkoutEntryWithoutHeartRate;
+    onlyIfConfirmed?: (client: PoolClient) => Promise<boolean>;
     /** Fail the whole write when the series cannot be stored. */
     requireHeartRateSeries?: boolean;
   } = {}
@@ -556,10 +565,16 @@ async function attachWatchTelemetryToExerciseEntry(
 
   const onlyIfSessionHasNoHeartRate =
     options.onlyIfSessionHasNoHeartRate === true;
+  // Read before the write below takes its connection, and as the owner: a
+  // delegate's own access may not show the owner's preferences.
+  const timezone =
+    hrSamples && hrSamples.length > 0 ? await loadUserTimezone(userId) : 'UTC';
   const onHrAccepted =
     hrSamples && hrSamples.length > 0
-      ? () =>
+      ? (client: PoolClient) =>
           storeHeartRateSeries(
+            client,
+            timezone,
             userId,
             actingUserId,
             exerciseEntryId,
@@ -568,6 +583,19 @@ async function attachWatchTelemetryToExerciseEntry(
             options.requireHeartRateSeries === true
           )
       : undefined;
+  const lockedChecks: [
+    boolean?,
+    WorkoutEntryWithoutHeartRate?,
+    ((client: PoolClient) => Promise<boolean>)?,
+  ] = options.onlyIfConfirmed
+    ? [
+        options.onlyIfSessionFinished === true,
+        options.onlyIfUnchanged,
+        options.onlyIfConfirmed,
+      ]
+    : options.onlyIfSessionFinished === true || options.onlyIfUnchanged
+      ? [options.onlyIfSessionFinished === true, options.onlyIfUnchanged]
+      : [];
   return exerciseEntryRepository.applyWatchTelemetryAtomically(
     exerciseEntryId,
     userId,
@@ -577,7 +605,7 @@ async function attachWatchTelemetryToExerciseEntry(
     onHrAccepted,
     sessionZones,
     onlyIfSessionHasNoHeartRate,
-    ...(options.onlyIfSessionFinished === true ? ([true] as const) : [])
+    ...lockedChecks
   );
 }
 
@@ -586,10 +614,16 @@ async function attachWatchTelemetryToExerciseEntry(
  * rate chart works without waiting for (or depending on) a later Health sync.
  * Only the span the workout covers is replaced, and only samples tagged with
  * this entry: another workout overlapping that span keeps its own readings.
+ * Runs in the telemetry write's transaction, so the tags that say these
+ * readings are taken are stored only if the entry's heart rate is.
  * Best effort unless `required`: a failure is logged and the telemetry post
- * still succeeds. A snapshot the row lock rejected never reaches here.
+ * still succeeds, which takes a savepoint, since a failed statement would
+ * otherwise abort the whole transaction. A snapshot the row lock rejected
+ * never reaches here.
  */
 async function storeHeartRateSeries(
+  client: PoolClient,
+  timezone: string,
   userId: string,
   actingUserId: string,
   exerciseEntryId: string,
@@ -597,18 +631,19 @@ async function storeHeartRateSeries(
   source: string,
   required = false
 ): Promise<void> {
+  const valid = hrSamples.filter((s) => Number.isFinite(Date.parse(s.t)));
+  if (valid.length === 0) return;
+  const times = valid.map((s) => Date.parse(s.t));
+  if (!required) await client.query('SAVEPOINT heart_rate_series');
   try {
-    const tz = await loadUserTimezone(userId);
-    const valid = hrSamples.filter((s) => Number.isFinite(Date.parse(s.t)));
-    if (valid.length === 0) return;
-    const times = valid.map((s) => Date.parse(s.t));
-    await upsertSamplesByDay(
+    await upsertSamplesByDayWithClient(
+      client,
       userId,
       actingUserId,
       'heart_rate',
       source,
       valid.map((s) => ({
-        entry_date: instantToDay(s.t, tz),
+        entry_date: instantToDay(s.t, timezone),
         timestamp: new Date(s.t),
         ex: exerciseEntryId,
         bpm: Math.round(s.bpm),
@@ -622,13 +657,15 @@ async function storeHeartRateSeries(
         ex: exerciseEntryId,
       }
     );
+    if (!required) await client.query('RELEASE SAVEPOINT heart_rate_series');
   } catch (error) {
     log(
       'warn',
       `Could not store the heart rate series for exercise entry ${exerciseEntryId}: ${describeError(error)}`
     );
-    // Thrown before the commit, so the next sync can store the same samples.
+    // Rolls the entry back too, so the next sync can store the same samples.
     if (required) throw error;
+    await client.query('ROLLBACK TO SAVEPOINT heart_rate_series');
   }
 }
 

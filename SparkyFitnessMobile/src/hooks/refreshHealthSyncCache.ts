@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import {
   adaptiveTdeeRangeQueryKeyRoot,
   bloodAlcoholRootQueryKey,
+  bodyBatteryStressRootQueryKey,
   customReportDataQueryKeyRoot,
   exerciseHistoryResetQueryKey,
   exerciseStatsQueryKeyRoot,
@@ -20,6 +21,7 @@ import {
   shoesQueryKey,
   mobilitySessionsRootQueryKey,
   watchTrainingRootQueryKey,
+  zone2TrendRootQueryKey,
 } from './queryKeys';
 
 const dailySummaryQueryFamily = ['dailySummary'] as const;
@@ -52,6 +54,10 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   void queryClient.invalidateQueries({
     queryKey: skinTemperatureQueryKeyRoot,
   });
+  // A Garmin sync started from the app brings the day's Body Battery and stress.
+  void queryClient.invalidateQueries({
+    queryKey: bodyBatteryStressRootQueryKey,
+  });
   // The heart rate report's day timeline reads its own sleep query
   void queryClient.invalidateQueries({
     queryKey: heartRateDaySleepQueryKeyRoot,
@@ -74,6 +80,8 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: heartRateRangeQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: heartRateReportQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
+  // The Zone 2 trend reads the runs and heart rate this sync uploaded.
+  void queryClient.invalidateQueries({ queryKey: zone2TrendRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: watchTrainingRootQueryKey });
   void queryClient.invalidateQueries({
     queryKey: mobilitySessionsRootQueryKey,

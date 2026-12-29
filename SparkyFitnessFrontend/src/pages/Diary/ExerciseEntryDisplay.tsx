@@ -5,6 +5,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { PlannedVersusActual } from '@/components/CardioTargets';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -53,6 +54,9 @@ import LinkedEntriesChip from './LinkedEntriesChip';
 import {
   entryCaloriesCounted,
   resolveExerciseModality,
+  exerciseDistanceFromKm,
+  exerciseDistanceDecimals,
+  ownDistanceUnit,
 } from '@workspace/shared';
 import { entryDurationMinutes } from '@/utils/exerciseDuration';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
@@ -60,7 +64,8 @@ import { exerciseDisplayLabel } from '@/utils/exerciseDisplayLabels';
 import { localizeMuscle, localizeEquipment } from '@/utils/exerciseTaxonomy';
 
 import i18n from 'i18next';
-import { ShareToSocialButton } from '@/pages/Social/ShareToSocialButton';
+import { ShareButton } from '@/components/share/ShareButton';
+import { ExerciseShare } from '@/components/share/DiaryShares';
 interface ExerciseEntryDisplayProps {
   /** Set on a row listed inside a workout card, which has its own strip. */
   inWorkout?: boolean;
@@ -126,13 +131,16 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
   getEnergyUnitString,
 }) => {
   const { t } = useTranslation();
-  const { weightUnit, distanceUnit, convertDistance, timeFormat } =
-    usePreferences();
+  const { weightUnit, distanceUnit, timeFormat } = usePreferences();
   const snapshot = exerciseEntry.exercise_snapshot;
 
-  // Distances are stored in km; render in the user's display unit.
+  // Distances are stored in km; render in the exercise's own unit (#4307), else
+  // the user's display unit.
+  const entryDistanceUnit = ownDistanceUnit(snapshot) ?? distanceUnit;
   const formatDistance = (km: number) =>
-    `${convertDistance(km, 'km', distanceUnit).toFixed(2)} ${distanceUnit}`;
+    `${exerciseDistanceFromKm(km, entryDistanceUnit).toFixed(
+      exerciseDistanceDecimals(entryDistanceUnit)
+    )} ${entryDistanceUnit}`;
 
   const [imageError, setImageError] = useState(false);
   const sourceBadge = snapshot?.source
@@ -473,6 +481,14 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
             </div>
           )}
 
+          {hasSets && entryModality === 'duration_distance' && (
+            <PlannedVersusActual
+              sets={exerciseEntry.sets!}
+              exerciseUnit={entryDistanceUnit}
+              accountUnit={distanceUnit}
+            />
+          )}
+
           {/* Meta pills: level / force / mechanic */}
           {metaPills.length > 0 && (
             <div className="flex items-center gap-1 flex-wrap mb-1">
@@ -605,13 +621,9 @@ const ExerciseEntryDisplay: React.FC<ExerciseEntryDisplayProps> = ({
                 colorClass="hover:text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700"
               />
             )}
-          <ShareToSocialButton
-            kind="workout"
-            id={exerciseEntry.id}
-            label={snapshot?.name ?? ''}
-            className="h-7 w-7"
-            iconClassName="w-3.5 h-3.5"
-          />
+          <ShareButton className="h-7 w-7" iconClassName="w-3.5 h-3.5">
+            {(close) => <ExerciseShare entry={exerciseEntry} onClose={close} />}
+          </ShareButton>
           <ActionButton
             icon={<Trash2 className="w-3.5 h-3.5" />}
             label={t('exerciseCard.deleteEntry', 'Delete Entry')}

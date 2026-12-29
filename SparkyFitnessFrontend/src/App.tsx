@@ -103,6 +103,9 @@ const CyclePage = lazyWithChunkRecovery(
 const ExerciseDatabaseManager = lazyWithChunkRecovery(
   () => import('./pages/Exercises/Exercises')
 );
+const TrainingCalendar = lazyWithChunkRecovery(
+  () => import('./pages/Exercises/TrainingCalendar/TrainingCalendar')
+);
 const TrainingPrograms = lazyWithChunkRecovery(
   () => import('./pages/Exercises/TrainingPrograms/TrainingPrograms')
 );
@@ -509,6 +512,15 @@ const router = createBrowserRouter([
           {
             path: 'exercises',
             Component: ExerciseDatabaseManager,
+            ErrorBoundary: RouteErrorBoundary,
+          },
+          {
+            path: 'exercises/training-calendar',
+            element: (
+              <PermissionRoute permission="reports">
+                <TrainingCalendar />
+              </PermissionRoute>
+            ),
             ErrorBoundary: RouteErrorBoundary,
           },
           {

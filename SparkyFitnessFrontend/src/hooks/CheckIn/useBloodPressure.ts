@@ -11,6 +11,7 @@ import {
   updateBloodPressure,
 } from '@/api/CheckIn/bloodPressureService';
 import { bloodPressureKeys } from '@/api/keys/checkin';
+import { reportKeys } from '@/api/keys/reports';
 
 export const useBloodPressureRange = (startDate: string, endDate: string) =>
   useQuery({
@@ -19,11 +20,20 @@ export const useBloodPressureRange = (startDate: string, endDate: string) =>
     enabled: Boolean(startDate && endDate),
   });
 
-// A write changes every range that includes it, so the whole family refreshes.
+// A write changes every range that includes it, so the whole family refreshes, and so do
+// the comparisons (Compare, Since, and the doctor report's before and after averages)
+// that read the same readings.
 const useInvalidateBloodPressure = () => {
   const queryClient = useQueryClient();
   return () =>
-    queryClient.invalidateQueries({ queryKey: bloodPressureKeys.all });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: bloodPressureKeys.all }),
+      queryClient.invalidateQueries({ queryKey: reportKeys.compareAll }),
+      queryClient.invalidateQueries({ queryKey: reportKeys.compareSinceAll }),
+      queryClient.invalidateQueries({
+        queryKey: reportKeys.compareSinceMedicationAll,
+      }),
+    ]);
 };
 
 export const useCreateBloodPressureMutation = () => {

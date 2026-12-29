@@ -5,6 +5,7 @@
  * tables. Re-syncing a range is safe: every write updates in place.
  */
 import { log } from '../../config/logging.js';
+import { withTransaction } from '../../db/clientScope.js';
 import exerciseRepository from '../../models/exercise.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
 import * as genericHealthRepo from '../../models/genericHealthRepository.js';
@@ -139,37 +140,48 @@ async function processSleepSession(
       ? (deep ?? 0) + (light ?? 0) + (rem ?? 0)
       : null;
 
-  const entry = await sleepRepository.upsertSleepEntry(
-    userId,
-    createdByUserId,
-    {
-      entry_date: wake.day,
-      bedtime: bed.toISOString(),
-      wake_time: wake.time.toISOString(),
-      record_utc_offset_minutes: wake.offset,
-      duration_in_seconds: inBed,
-      time_asleep_in_seconds:
-        stagedAsleep ??
-        minutesToSeconds(session.duration_minutes) ??
-        (awake !== null ? Math.max(inBed - awake, 0) : null),
-      sleep_score: round(session.score),
-      source: ZEPPBRIDGE_SOURCE,
-      deep_sleep_seconds: deep,
-      light_sleep_seconds: light,
-      rem_sleep_seconds: rem,
-      awake_sleep_seconds: awake,
-      awake_count: round(session.wake_count),
+  const stages = sleepStages(session);
+  const entry = await withTransaction(
+    { targetUserId: userId },
+    async (client) => {
+      const savedEntry = await sleepRepository.upsertSleepEntry(
+        userId,
+        createdByUserId,
+        {
+          entry_date: wake.day,
+          bedtime: bed.toISOString(),
+          wake_time: wake.time.toISOString(),
+          record_utc_offset_minutes: wake.offset,
+          duration_in_seconds: inBed,
+          time_asleep_in_seconds:
+            stagedAsleep ??
+            minutesToSeconds(session.duration_minutes) ??
+            (awake !== null ? Math.max(inBed - awake, 0) : null),
+          sleep_score: round(session.score),
+          source: ZEPPBRIDGE_SOURCE,
+          deep_sleep_seconds: deep,
+          light_sleep_seconds: light,
+          rem_sleep_seconds: rem,
+          awake_sleep_seconds: awake,
+          awake_count: round(session.wake_count),
+        },
+        {},
+        client
+      );
+      // Replaced as one set inside a transaction: stages a re-sync no longer reports
+      // for this window are removed, not left next to the new ones. With no stages
+      // (a summary-only night) nothing is written and earlier stages are kept.
+      await sleepRepository.mergeSleepStageEvents(
+        userId,
+        savedEntry.id,
+        stages,
+        createdByUserId,
+        client
+      );
+      return savedEntry;
     }
   );
-  // Replaced as one set inside a transaction: stages a re-sync no longer reports
-  // for this window are removed, not left next to the new ones. With no stages
-  // (a summary-only night) nothing is written and earlier stages are kept.
-  await sleepRepository.mergeSleepStageEvents(
-    userId,
-    entry.id,
-    sleepStages(session),
-    createdByUserId
-  );
+  await sleepRepository.rescoreSleepEntry(userId, entry.id);
   return true;
 }
 
