@@ -179,6 +179,27 @@ describe('National food catalog parsers', () => {
     expect(n.VITAMIN_A_RETINOL_EQUIVALENTS_UG).toBe(30);
   });
 
+  it('parseAusnutWorkbook rejects a workbook without usable nutrient data', async () => {
+    mockWorkbook.sheetNames = ['Food nutrient profiles'];
+    mockWorkbook.rowsBySheet = new Map([
+      [
+        'Food nutrient profiles',
+        [
+          ['Public food key', 'Food name', 'Protein (g)'],
+          ['F0001', 'Sample Bread', ''],
+        ],
+      ],
+    ]);
+
+    await expect(
+      parseAusnutWorkbook('/tmp/ausnut.xlsx', {
+        version: '2023',
+        minFoods: 1,
+        measuresPath: '/tmp/nonexistent-measures.xlsx',
+      })
+    ).rejects.toThrow(/foods with nutrient data/i);
+  });
+
   it('parseCiqualArchive parses bilingual XML tables and comma decimals', async () => {
     mockZip.files.set(
       'const_2020_07_07.xml',
