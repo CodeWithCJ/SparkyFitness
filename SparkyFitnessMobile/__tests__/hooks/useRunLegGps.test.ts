@@ -1,6 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import * as Location from 'expo-location';
+import * as LocationNext from 'expo-location/next';
 import { useRunLegGps } from '../../src/hooks/useRunLegGps';
+import { usesFrameworkLocation } from '../../src/services/location/deviceLocation';
 
 jest.mock('expo-location', () => ({
   Accuracy: { BestForNavigation: 6 },
@@ -8,9 +10,17 @@ jest.mock('expo-location', () => ({
   watchPositionAsync: jest.fn(),
 }));
 jest.mock('../../src/services/LogService', () => ({ addLog: jest.fn() }));
+jest.mock('expo-location/next', () => ({
+  LocationProfile: { FITNESS: 'fitness' },
+  Location: { watchPosition: jest.fn() },
+}));
+jest.mock('../../src/services/location/deviceLocation', () => ({
+  usesFrameworkLocation: jest.fn(() => false),
+}));
 
 const permission = jest.mocked(Location.requestForegroundPermissionsAsync);
 const watch = jest.mocked(Location.watchPositionAsync);
+const watchFramework = jest.mocked(LocationNext.Location.watchPosition);
 
 describe('useRunLegGps', () => {
   let emit: (latitude: number, seconds: number) => void;
@@ -45,6 +55,17 @@ describe('useRunLegGps', () => {
     expect(result.current.meters).toBeGreaterThan(100);
     unmount();
     expect(remove).toHaveBeenCalled();
+  });
+
+  it('uses the Android provider without Play Services', async () => {
+    jest.mocked(usesFrameworkLocation).mockReturnValueOnce(true);
+    const dispose = jest.fn();
+    watchFramework.mockReturnValue({ dispose } as never);
+    const { unmount } = renderHook(() => useRunLegGps('1', 100, jest.fn()));
+    await waitFor(() => expect(watchFramework).toHaveBeenCalled());
+    expect(watch).not.toHaveBeenCalled();
+    unmount();
+    expect(dispose).toHaveBeenCalled();
   });
 
   it('leaves the leg to be ended by hand without permission', async () => {

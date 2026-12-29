@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Location from 'expo-location';
+import * as LocationNext from 'expo-location/next';
 import { addLog } from '../services/LogService';
+import { usesFrameworkLocation } from '../services/location/deviceLocation';
 import {
   acceptFix,
   haversineMeters,
+  type RawFix,
   type RecordedPoint,
 } from '../utils/gpsRecording';
 
@@ -35,10 +38,69 @@ export function useRunLegGps(
   useEffect(() => {
     if (legKey == null || !(targetMeters > 0)) return;
     let cancelled = false;
-    let subscription: Location.LocationSubscription | null = null;
+    let stop: (() => void) | null = null;
     let previous: RecordedPoint | undefined;
     let total = 0;
     let done = false;
+
+    const take = (fix: RawFix) => {
+      const point = acceptFix(previous, fix, 0, 'run');
+      if (!point || cancelled) return;
+      if (previous) total += haversineMeters(previous, point);
+      previous = point;
+      setMeasured({ key: legKey, meters: total });
+      if (!done && total >= targetMeters) {
+        done = true;
+        reached.current();
+      }
+    };
+    const fail = (error: unknown) => {
+      if (cancelled) return;
+      setUnavailable(true);
+      void addLog(
+        `[RunLegGps] Could not watch position: ${String(error)}`,
+        'ERROR'
+      );
+    };
+
+    /** Returns how to stop watching. */
+    const watch = async (): Promise<() => void> => {
+      // Phones without Google Play Services use Android's own provider, as
+      // run recording does.
+      if (usesFrameworkLocation()) {
+        const handle = LocationNext.Location.watchPosition({
+          profile: LocationNext.LocationProfile.FITNESS,
+          onPosition: (position) =>
+            take({
+              t: position.timestamp,
+              lat: position.coordinates.latitude,
+              lon: position.coordinates.longitude,
+              alt: position.altitude,
+              hacc: position.horizontalAccuracy,
+              speed: position.speed,
+            }),
+          onError: (error) => fail(`${error.code} ${error.message}`),
+        });
+        return () => handle.dispose();
+      }
+      const handle = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 1000,
+          distanceInterval: 0,
+        },
+        ({ coords, timestamp }) =>
+          take({
+            t: timestamp,
+            lat: coords.latitude,
+            lon: coords.longitude,
+            alt: coords.altitude,
+            hacc: coords.accuracy,
+            speed: coords.speed,
+          })
+      );
+      return () => handle.remove();
+    };
 
     const start = async () => {
       const permission = await Location.requestForegroundPermissionsAsync();
@@ -48,51 +110,15 @@ export function useRunLegGps(
         return;
       }
       setUnavailable(false);
-      const watching = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.BestForNavigation,
-          timeInterval: 1000,
-          distanceInterval: 0,
-        },
-        ({ coords, timestamp }) => {
-          const point = acceptFix(
-            previous,
-            {
-              t: timestamp,
-              lat: coords.latitude,
-              lon: coords.longitude,
-              alt: coords.altitude,
-              hacc: coords.accuracy,
-              speed: coords.speed,
-            },
-            0,
-            'run'
-          );
-          if (!point || cancelled) return;
-          if (previous) total += haversineMeters(previous, point);
-          previous = point;
-          setMeasured({ key: legKey, meters: total });
-          if (!done && total >= targetMeters) {
-            done = true;
-            reached.current();
-          }
-        }
-      );
-      if (cancelled) watching.remove();
-      else subscription = watching;
+      const stopWatching = await watch();
+      if (cancelled) stopWatching();
+      else stop = stopWatching;
     };
 
-    start().catch((error: unknown) => {
-      if (cancelled) return;
-      setUnavailable(true);
-      void addLog(
-        `[RunLegGps] Could not watch position: ${String(error)}`,
-        'ERROR'
-      );
-    });
+    start().catch(fail);
     return () => {
       cancelled = true;
-      subscription?.remove();
+      stop?.();
     };
   }, [legKey, targetMeters]);
 
