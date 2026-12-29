@@ -49,14 +49,31 @@ function isDelimiterRow(line: string): boolean {
   );
 }
 
-// A `<video>` tag outside inline code, escaped like the image opener.
-function escapeVideoTags(line: string): string {
-  return line
-    .split(/(`[^`]*`)/)
-    .map((part, index) =>
-      index % 2 === 1 ? part : part.replace(/\\*<(?=video)/gi, '\\<')
-    )
-    .join('');
+function escapeText(text: string): string {
+  return text.replace(/\\*<(?=video)/gi, '\\<');
+}
+
+// Escapes `<video>` tags like the image opener, except inside inline code. The
+// span state carries over lines, as a code span can cross a line break.
+function escapeVideoTags(line: string, span: { ticks: number }): string {
+  const runs = /`+/g;
+  let out = '';
+  let last = 0;
+  let match = runs.exec(line);
+  while (match) {
+    const text = line.slice(last, match.index);
+    out += span.ticks === 0 ? escapeText(text) : text;
+    out += match[0];
+    if (span.ticks === 0) {
+      span.ticks = match[0].length;
+    } else if (span.ticks === match[0].length) {
+      span.ticks = 0;
+    }
+    last = match.index + match[0].length;
+    match = runs.exec(line);
+  }
+  const tail = line.slice(last);
+  return out + (span.ticks === 0 ? escapeText(tail) : tail);
 }
 
 const QUOTE_PREFIX = /^(?: {0,3}> ?)*/;
@@ -64,23 +81,35 @@ const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const FENCE = /^(`{3,}|~{3,})/;
 
 type PreparedMarkdown = { markdown: string; hasTable: boolean };
+type OpenFence = {
+  char: string;
+  length: number;
+  quote: number;
+  indent: number;
+};
 
 /**
  * One pass over the lines, skipping code: escapes video tags and finds out
  * whether the text holds a table, meaning a delimiter row right under a line
- * with a pipe. Fences are found inside quotes and list items too, and a line
- * indented in a list continues the item rather than starting code. Linear in
- * the length of the text.
+ * with a pipe. Fences are found inside quotes and list items too and end with
+ * their container, and a line indented in a list continues the item rather
+ * than starting code. Linear in the length of the text.
  */
 function scanMarkdown(source: string): PreparedMarkdown {
-  let fence: string | null = null;
+  let fence: OpenFence | null = null;
   let hasTable = false;
   let prevBlank = true;
   let prevCode = false;
   let inList = false;
+  let listIndent = 0;
   let header: string | null = null;
+  const span = { ticks: 0 };
   const lines = source.split('\n').map((line) => {
-    let rest = line.slice(QUOTE_PREFIX.exec(line)?.[0].length ?? 0);
+    const quoteText = QUOTE_PREFIX.exec(line)?.[0] ?? '';
+    const quote = quoteText.split('>').length - 1;
+    const afterQuote = line.slice(quoteText.length);
+    const lead = afterQuote.length - afterQuote.trimStart().length;
+    let rest = afterQuote;
     const marker = LIST_MARKER.exec(rest);
     if (marker) {
       rest = rest.slice(marker[0].length);
@@ -88,21 +117,41 @@ function scanMarkdown(source: string): PreparedMarkdown {
     const inner = rest.trimStart();
     const blank = inner.trim() === '';
 
+    // A fence ends with the quote or list item that holds it.
+    if (fence !== null && !blank) {
+      if (quote < fence.quote || (fence.indent > 0 && lead < fence.indent)) {
+        fence = null;
+      }
+    }
+    if (!marker && !blank && inList && lead < listIndent) {
+      inList = false;
+      listIndent = 0;
+    }
+    if (marker) {
+      inList = true;
+      listIndent = marker[0].length;
+    }
+    const relative = marker ? rest.length - inner.length : lead - listIndent;
+    const found = relative <= 3 ? FENCE.exec(inner) : null;
+
     if (fence !== null) {
-      const close = FENCE.exec(inner);
       const closes =
-        close !== null &&
-        close[1][0] === fence[0] &&
-        close[1].length >= fence.length &&
-        inner.slice(close[1].length).trim() === '';
+        found !== null &&
+        found[1][0] === fence.char &&
+        found[1].length >= fence.length &&
+        inner.slice(found[1].length).trim() === '';
       if (closes) {
         fence = null;
       }
       return line;
     }
-    const open = FENCE.exec(inner);
-    if (open) {
-      fence = open[1];
+    if (found) {
+      fence = {
+        char: found[1][0],
+        length: found[1].length,
+        quote,
+        indent: inList ? listIndent : 0,
+      };
       prevBlank = false;
       prevCode = true;
       header = null;
@@ -115,22 +164,19 @@ function scanMarkdown(source: string): PreparedMarkdown {
       header = null;
       return line;
     }
-    if (marker) {
-      inList = true;
-    } else if (!blank && !indented) {
-      inList = false;
-    }
     if (header !== null && header.includes('|') && isDelimiterRow(inner)) {
       hasTable = true;
+    }
+    if (blank) {
+      span.ticks = 0;
     }
     header = blank ? null : inner;
     prevBlank = blank;
     prevCode = false;
-    return escapeVideoTags(line);
+    return escapeVideoTags(line, span);
   });
   return { markdown: lines.join('\n'), hasTable };
 }
-
 function prepareMarkdown(text: string): PreparedMarkdown {
   const repaired = remend(text, REMEND_OPTIONS);
   return scanMarkdown(repaired.replace(/\\*!\[/g, '\\!['));
