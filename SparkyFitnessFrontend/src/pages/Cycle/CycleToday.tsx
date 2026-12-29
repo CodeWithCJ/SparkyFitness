@@ -41,7 +41,6 @@ import CycleCalendar from './CycleCalendar';
 import CycleHistoryList from './CycleHistoryList';
 import FertilityCard from './ttc/FertilityCard';
 import FertileWindowChart from './ttc/FertileWindowChart';
-import TestQuickLog from './ttc/TestQuickLog';
 import TwoWeekWait from './ttc/TwoWeekWait';
 import BbtStatusCard from './ttc/BbtStatusCard';
 
@@ -515,7 +514,6 @@ export default function CycleToday() {
                 <FertilityCard fertility={fertility} stats={stats} />
               )}
               <FertileWindowChart series={fertility.fertileWindowSeries} />
-              <TestQuickLog currentCycleStart={currentCycleStart} />
             </div>
           )}
 

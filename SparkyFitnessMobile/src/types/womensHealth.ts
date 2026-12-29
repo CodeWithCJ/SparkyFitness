@@ -89,11 +89,7 @@ export interface CycleOverview {
   insightKey: string;
 }
 
-export interface FertilityDetails {
-  fertileWindow: string[];
-  ovulationDate: string | null;
-  daysUntilNextPeriod: number;
-}
+export type { FertilityDetails } from '@workspace/shared';
 
 export interface CycleCorrelations {
   correlations: CorrelationResult[];

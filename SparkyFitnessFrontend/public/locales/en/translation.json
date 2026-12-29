@@ -8892,28 +8892,21 @@
       "congratsTitle": "Congratulations! 🎉",
       "dpo": "Days Past Ovulation (DPO)",
       "fertileWindowChart": "Fertile Window Conception Chance",
-      "hptTestTitle": "Pregnancy Test (HPT)",
       "implantationDesc": "A fertilized egg typically implants 6–12 days after ovulation. During this window, it is common to feel no symptoms at all, or mild cramping and spotting. These can feel identical to regular PMS.",
       "implantationTitle": "Implantation Window",
       "irregularCaveatDesc": "Predictions may be less accurate due to cycle variation. Logging daily BBT and OPK tests will provide the most precise fertile window.",
       "irregularCaveatTitle": "Irregular Cycle Detected",
       "logNegativeHpt": "Log Negative HPT",
       "logPositiveHpt": "Log Positive HPT",
-      "logTestError": "Failed to log your test. Please try again.",
       "noOvulationEstimate": "No ovulation estimate available yet. Keep logging to predict.",
-      "opkTestTitle": "Ovulation Test (OPK / LH Surge)",
       "ovulationEstimateBasis": " based on ",
       "ovulationEstimateDetail": "Ovulation is estimated on ",
       "pregnancyModeStubDesc": "Pregnancy Mode is coming soon in Phase 4! We will transition your stats then.",
       "pregnancyModeStubTitle": "Pregnancy Mode",
       "startPregnancyMode": "Start Pregnancy Mode",
       "testCountdown": "Testing is most accurate starting at 10 DPO (in {{n}} days). Try to wait to avoid disappointment or faint line confusion.",
-      "testDeleted": "Test Deleted",
-      "testDeletedDesc": "Removed test entry.",
       "testLogged": "Test Logged",
       "testLoggedDesc": "Successfully logged your test result.",
-      "testLoggingTitle": "Ovulation & Pregnancy Tests",
-      "testLogsHistory": "This Cycle's Test Logs",
       "testReady": "You have reached {{dpo}} DPO! A pregnancy test logged now is highly accurate. Use first morning urine for the best concentration.",
       "twoWeekWaitTitle": "Two-Week Wait (TWW)",
       "ovulationIsEstimatedOnBased": "Ovulation is estimated on <strong>{{ovulationDate}}</strong> based on <span>{{basis}}</span>."
@@ -8951,6 +8944,41 @@
       "energyLevel": "Energy level",
       "displayNameCapacityMlml": "{{displayName}} (<span>{{capacityMl}}</span>ml)",
       "energy": "Energy: {{energy}}"
+    },
+    "tests": {
+      "title": "Tests",
+      "addTitle": "Add test",
+      "editTitle": "Edit test",
+      "empty": "No tests logged.",
+      "earlierCycle": "Earlier this cycle ({{total}})",
+      "earlier": "Earlier tests ({{total}})",
+      "ovulation": "Ovulation",
+      "ovulationLh": "Ovulation (LH)",
+      "pregnancy": "Pregnancy",
+      "resultLabel": "Result",
+      "result": {
+        "negative": "Negative",
+        "low": "Low",
+        "high": "High",
+        "peak": "Peak",
+        "invalid": "Invalid",
+        "faint": "Faint",
+        "positive": "Positive"
+      },
+      "peakHint": "Peak = positive (LH surge)",
+      "date": "Date",
+      "time": "Time",
+      "ratio": "T/C ratio (optional)",
+      "ratioError": "Enter a number from 0 to 10.",
+      "ratioValue": "T/C {{ratio}}",
+      "note": "Note",
+      "disclaimer": "For tracking only. Results and estimates may not be accurate. This is not a diagnosis or a method of birth control. Talk with your healthcare provider.",
+      "positiveTitle": "Positive pregnancy test logged",
+      "positiveConfirm": "Confirm the result with your healthcare provider.",
+      "startPregnancy": "Start pregnancy tracking",
+      "notNow": "Not now",
+      "loadError": "Could not load tests.",
+      "switchMode": "Switch to pregnancy mode"
     }
   },
   "healthDataImport": {
@@ -11358,7 +11386,8 @@
       "failedToLoadCorrelations": "Failed to load correlations.",
       "couldNotExportYourData": "Could not export your data.",
       "failedToLoadDisplayPreferences": "Failed to load display preferences.",
-      "couldNotSaveDisplayPreferences": "Could not save display preferences."
+      "couldNotSaveDisplayPreferences": "Could not save display preferences.",
+      "couldNotSaveTestEntry": "Could not save test entry."
     },
     "useGenericHealth": {
       "failedToLoadHealthMetric": "Failed to load health metric samples.",
@@ -11896,18 +11925,7 @@
   "mainLayout": {
     "sparkyFitnessLogo": "SparkyFitness Logo"
   },
-  "ttc": {
-    "testQuickLog": {
-      "opkLH": "OPK (LH)",
-      "pregnancyHPT": "Pregnancy (HPT)",
-      "negative": "Negative",
-      "lowLH": "Low LH",
-      "highLH": "High LH",
-      "peakSurge": "Peak Surge",
-      "faintLine": "Faint Line",
-      "positive": "Positive ✓"
-    }
-  },
+  "ttc": {},
   "errors": {
     "chartErrorFallback": {
       "failedToLoadComponent": "Failed to load component",
@@ -15153,7 +15171,7 @@
       "flow": "spotting, light, medium or heavy. yes means medium.",
       "symptoms": "Names such as cramps or headache, split by ;",
       "moods": "Names such as happy or sad, split by ;",
-      "ovulation_test": "negative, low, high or peak.",
+      "ovulation_test": "negative, low, high, peak or invalid.",
       "pregnancy_test": "negative, faint or positive.",
       "intercourse": "protected, unprotected or yes.",
       "notes": "Any text."

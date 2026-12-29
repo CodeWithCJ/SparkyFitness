@@ -1,3 +1,4 @@
+import type { CycleTestEntryBody } from '@workspace/shared';
 import { apiFetch } from './apiClient';
 import type { ServerConfig } from '../storage';
 import type {
@@ -168,15 +169,26 @@ export const listTestEntries = async (
 };
 
 export const createTestEntry = async (
-  body: Omit<SharedCycleTestEntry, 'id' | 'user_id' | 'tested_at'> & {
-    tested_at?: string;
-  }
+  body: CycleTestEntryBody
 ): Promise<SharedCycleTestEntry> => {
   return apiFetch<SharedCycleTestEntry>({
     endpoint: '/api/v2/cycle/tests',
     serviceName: 'Cycle API',
     operation: 'create test entry',
     method: 'POST',
+    body,
+  });
+};
+
+export const updateTestEntry = async (
+  id: string,
+  body: CycleTestEntryBody
+): Promise<SharedCycleTestEntry> => {
+  return apiFetch<SharedCycleTestEntry>({
+    endpoint: `/api/v2/cycle/tests/${encodeURIComponent(id)}`,
+    serviceName: 'Cycle API',
+    operation: 'update test entry',
+    method: 'PUT',
     body,
   });
 };
