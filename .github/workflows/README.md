@@ -40,6 +40,7 @@ Two kinds of existing reports deserve special attention during review.
 **What it does**:
 
 - Detects which components changed using path filters
+- Runs Shared Validate, Frontend Tests, Mobile Tests and Server Tests whenever the root `package.json`, `pnpm-workspace.yaml` or `pnpm-lock.yaml` changes. A single lockfile update can affect several apps. Changes to `pnpm-workspace.yaml` or `pnpm-lock.yaml` also run both migration jobs. Fresh-install Migrations checks the Better Auth schema.
 - Runs component-specific test suites:
   - **Frontend**: `pnpm run validate` + `pnpm run test:ci` (type check, lint, format, tests)
   - **Backend**: Format check, lint, tests

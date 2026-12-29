@@ -194,7 +194,7 @@ const CalorieBar: React.FC<CalorieBarProps> = ({
 interface DiaryCalorieMacroSummaryProps {
   summary: DailySummary;
   showNetCarbs: boolean;
-  /** Diary-specific custom nutrient keys (view_group='diary'), already capped to 4. */
+  /** Nutrients pinned to the diary (view_group='diary'), built-in or custom, already capped to 4. */
   customNutrientKeys: string[];
   customNutrients: UserCustomNutrient[];
 }
@@ -531,9 +531,12 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 ? getNutrientLabel(t, name)
                 : (customDef?.name ?? name);
               const unit = meta?.unit ?? customDef?.unit ?? 'g';
-              const consumed = summary.customNutrientTotals[name] ?? 0;
-              const nutrientGoal =
-                summary.customNutrientGoals[name] || undefined;
+              // A pinned nutrient can be a built-in one (caffeine, alcohol), whose
+              // amounts are not among the custom totals (#4581).
+              const { consumed, goal: nutrientGoal } = dayNutrient(
+                summary,
+                name
+              );
               return (
                 <TouchableOpacity
                   key={name}
@@ -565,20 +568,7 @@ const DiaryCalorieMacroSummary: React.FC<DiaryCalorieMacroSummaryProps> = ({
                 const meta = NUTRIENT_META[key];
                 const label = getNutrientLabel(t, key);
                 const unit = meta?.unit ?? 'g';
-                const consumed = (summary.foodEntries ?? []).reduce(
-                  (sum, entry) => {
-                    const raw = Number(
-                      (entry as unknown as Record<string, unknown>)[key] ?? 0
-                    );
-                    if (!Number.isFinite(raw) || raw === 0) return sum;
-                    const scale =
-                      entry.serving_size && entry.serving_size > 0
-                        ? entry.quantity / entry.serving_size
-                        : 1;
-                    return sum + raw * scale;
-                  },
-                  0
-                );
+                const { consumed } = dayNutrient(summary, key);
                 return (
                   <TouchableOpacity
                     key={key}

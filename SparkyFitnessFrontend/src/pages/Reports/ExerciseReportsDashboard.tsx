@@ -79,6 +79,8 @@ import {
 import { useRunningTrends } from '@/hooks/Reports/useRunningTrends';
 import { useVo2MaxReadings } from '@/hooks/Reports/useVo2MaxReadings';
 import { useProfileQuery } from '@/hooks/Settings/useProfile';
+import { useZone2Trend } from '@/hooks/Reports/useZone2Trend';
+import { Zone2TrendCard } from '@/components/ExerciseCharts/Zone2TrendCard';
 import { usePaceByZone } from '@/hooks/Reports/usePaceByZone';
 import { PaceByZoneCard } from '@/components/ExerciseCharts/PaceByZoneCard';
 import { RunningTrendsCard } from '@/components/ExerciseCharts/RunningTrendsCard';
@@ -231,6 +233,11 @@ const ExerciseReportsDashboard = ({
     unitSystem
   );
   const { trends: runningTrends } = useRunningTrends(
+    heatmapToday,
+    toWeekStart(firstDayOfWeek),
+    activeUserId ?? undefined
+  );
+  const { data: zone2Trend } = useZone2Trend(
     heatmapToday,
     toWeekStart(firstDayOfWeek),
     activeUserId ?? undefined
@@ -1000,6 +1007,14 @@ const ExerciseReportsDashboard = ({
               raceTimes={raceTimes}
               distanceUnit={distanceUnit === 'miles' ? 'miles' : 'km'}
               convertDistance={convertDistance}
+              formatWeekLabel={(weekStart) =>
+                formatDateInUserTimezone(weekStart, 'MMM d')
+              }
+            />
+          )}
+          {zone2Trend && (
+            <Zone2TrendCard
+              trend={zone2Trend}
               formatWeekLabel={(weekStart) =>
                 formatDateInUserTimezone(weekStart, 'MMM d')
               }

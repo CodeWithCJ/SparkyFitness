@@ -369,6 +369,15 @@ BEGIN
     p_admin_user_id, 'Finnish Food Composition Database (Fineli)', 'fineli', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'fineli';
+
+  -- Norwegian Food Composition Table (Matvaretabellen). Ships disabled like the BLS:
+  -- the first completed import turns it on.
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'Norwegian Food Composition Table (Matvaretabellen)', 'matvaretabellen', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'matvaretabellen';
 END;
 $$;
 
@@ -3114,7 +3123,8 @@ CREATE TABLE public.cycle_test_entries (
     result character varying(10) NOT NULL,
     notes text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    tc_ratio numeric(4,2)
 );
 
 
@@ -3559,7 +3569,8 @@ CREATE TABLE public.exercise_entry_sets (
     distance numeric,
     rir numeric(3,1),
     started_at timestamp with time zone,
-    side text
+    side text,
+    planned jsonb
 );
 
 
@@ -3603,6 +3614,13 @@ COMMENT ON COLUMN public.exercise_entry_sets.started_at IS 'Client-recorded mome
 --
 
 COMMENT ON COLUMN public.exercise_entry_sets.side IS 'Side the set was performed on: left or right. NULL = both sides together (bilateral).';
+
+
+--
+-- Name: COLUMN exercise_entry_sets.planned; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.exercise_entry_sets.planned IS 'The template''s targets when the workout was started: {duration (s), distance (km), pace (s/km), rpe}. NULL = no plan.';
 
 
 --
@@ -8233,7 +8251,9 @@ CREATE TABLE public.workout_plan_assignment_sets (
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    distance numeric
+    distance numeric,
+    target_pace numeric,
+    target_rpe numeric(3,1)
 );
 
 
@@ -8242,6 +8262,20 @@ CREATE TABLE public.workout_plan_assignment_sets (
 --
 
 COMMENT ON COLUMN public.workout_plan_assignment_sets.distance IS 'Target distance in km; meaningful on duration_distance and weight_distance sets.';
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.target_pace; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.target_pace IS 'Target pace of a cardio set in seconds per km.';
+
+
+--
+-- Name: COLUMN workout_plan_assignment_sets.target_rpe; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_plan_assignment_sets.target_rpe IS 'Target effort (RPE 1-10) of a cardio set.';
 
 
 --
@@ -8363,8 +8397,24 @@ CREATE TABLE public.workout_preset_exercise_sets (
     notes text,
     created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
-    distance numeric
+    distance numeric,
+    target_pace numeric,
+    target_rpe numeric(3,1)
 );
+
+
+--
+-- Name: COLUMN workout_preset_exercise_sets.target_pace; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercise_sets.target_pace IS 'Target pace of a cardio set in seconds per km.';
+
+
+--
+-- Name: COLUMN workout_preset_exercise_sets.target_rpe; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.workout_preset_exercise_sets.target_rpe IS 'Target effort (RPE 1-10) of a cardio set.';
 
 
 --
@@ -10809,6 +10859,22 @@ ALTER TABLE ONLY public.workout_plan_assignment_sets
 
 
 --
+-- Name: workout_plan_assignment_sets workout_plan_assignment_sets_target_pace_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_plan_assignment_sets
+    ADD CONSTRAINT workout_plan_assignment_sets_target_pace_check CHECK ((target_pace > (0)::numeric)) NOT VALID;
+
+
+--
+-- Name: workout_plan_assignment_sets workout_plan_assignment_sets_target_rpe_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_plan_assignment_sets
+    ADD CONSTRAINT workout_plan_assignment_sets_target_rpe_check CHECK (((target_rpe >= (1)::numeric) AND (target_rpe <= (10)::numeric))) NOT VALID;
+
+
+--
 -- Name: workout_plan_template_assignments workout_plan_template_assignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10830,6 +10896,22 @@ ALTER TABLE ONLY public.workout_plan_templates
 
 ALTER TABLE ONLY public.workout_preset_exercise_sets
     ADD CONSTRAINT workout_preset_exercise_sets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workout_preset_exercise_sets workout_preset_exercise_sets_target_pace_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_preset_exercise_sets
+    ADD CONSTRAINT workout_preset_exercise_sets_target_pace_check CHECK ((target_pace > (0)::numeric)) NOT VALID;
+
+
+--
+-- Name: workout_preset_exercise_sets workout_preset_exercise_sets_target_rpe_check; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workout_preset_exercise_sets
+    ADD CONSTRAINT workout_preset_exercise_sets_target_rpe_check CHECK (((target_rpe >= (1)::numeric) AND (target_rpe <= (10)::numeric))) NOT VALID;
 
 
 --
@@ -12710,6 +12792,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_bls ON public.external_dat
 --
 
 CREATE UNIQUE INDEX uq_external_data_providers_global_fineli ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'fineli'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_matvaretabellen; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_matvaretabellen ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'matvaretabellen'::text));
 
 
 --

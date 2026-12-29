@@ -6115,7 +6115,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Активност",
-      "duration": "Продължителност (мин)",
       "distance": "Разстояние ({{unit}})",
       "avgHeartRate": "Среден пулс (уд./мин)",
       "notes": "Бележки",
@@ -6136,7 +6135,6 @@
       "useToday": "Използвай днешната дата",
       "editActivityName": "Редактирай името на активността",
       "selectExercise": "Избор на упражнение",
-      "duration": "Продължителност в минути",
       "distance": "Разстояние в {{unit}}",
       "calories": "Калории",
       "avgHeartRate": "Среден пулс в удари в минута",
@@ -6616,9 +6614,7 @@
   },
   "cardioEffort": {
     "effort": "Усилие за {{name}}",
-    "duration": "Продължителност (мин)",
     "distance": "Разстояние ({{unit}})",
-    "durationHint": "Продължителност в минути за {{name}}",
     "distanceHint": "Разстояние в {{unit}} за {{name}}",
     "markIncomplete": "Отбележи {{name}} като незавършено",
     "complete": "Завърши {{name}}"

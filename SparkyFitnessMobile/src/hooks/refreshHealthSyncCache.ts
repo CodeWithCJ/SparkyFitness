@@ -21,6 +21,7 @@ import {
   shoesQueryKey,
   mobilitySessionsRootQueryKey,
   watchTrainingRootQueryKey,
+  zone2TrendRootQueryKey,
 } from './queryKeys';
 
 const dailySummaryQueryFamily = ['dailySummary'] as const;
@@ -79,6 +80,8 @@ export function refreshHealthSyncCache(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: heartRateRangeQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: heartRateReportQueryKeyRoot });
   void queryClient.invalidateQueries({ queryKey: exerciseStatsQueryKeyRoot });
+  // The Zone 2 trend reads the runs and heart rate this sync uploaded.
+  void queryClient.invalidateQueries({ queryKey: zone2TrendRootQueryKey });
   void queryClient.invalidateQueries({ queryKey: watchTrainingRootQueryKey });
   void queryClient.invalidateQueries({
     queryKey: mobilitySessionsRootQueryKey,

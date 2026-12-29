@@ -83,6 +83,11 @@ interface CardioEffortFormProps {
    * commits to the store; the form lists convert back to draft text.
    */
   onCommitField?: (setId: string, patch: ActiveSetPatch) => void;
+  /**
+   * The distance text as typed, so a form can tell an empty distance from one
+   * that does not parse (which is committed as no distance).
+   */
+  onDistanceText?: (text: string) => void;
   /** Live only: the completion affordance, so the workout cursor advances. */
   onComplete?: (setId: string) => void;
   onUncomplete?: (setId: string) => void;
@@ -125,6 +130,7 @@ export default function CardioEffortForm({
   state = 'upcoming',
   assumed,
   onCommitField,
+  onDistanceText,
   onComplete,
   onUncomplete,
   renderKey,
@@ -140,6 +146,14 @@ export default function CardioEffortForm({
   const distanceLabel = setDistanceUnitLabel(distanceUnit);
 
   const setId = set != null ? String(set.id) : null;
+  // The typed distance text goes with the form: when it unmounts, such as on a
+  // change of weekday, the field shows the stored value again, so the screen
+  // must not keep a record of text nobody can see.
+  const reportDistanceText = useRef(onDistanceText);
+  useEffect(() => {
+    reportDistanceText.current = onDistanceText;
+  });
+  useEffect(() => () => reportDistanceText.current?.(''), []);
   const [durationDraft, setDurationDraft] = useState(() =>
     durationDisplayText(set?.duration)
   );
@@ -192,6 +206,19 @@ export default function CardioEffortForm({
     }
   }
 
+  // A re-seeded distance replaces the text the screen was told about, so it
+  // is told the new text rather than keeping a record of what is gone.
+  const seededSignature = useRef(signature);
+  useEffect(() => {
+    if (seededSignature.current === signature) return;
+    seededSignature.current = signature;
+    if (focusedField !== 'distance') {
+      reportDistanceText.current?.(
+        distanceDisplayText(set?.distance, distanceUnit)
+      );
+    }
+  }, [signature, focusedField, set?.distance, distanceUnit]);
+
   const commitDuration = useCallback(
     (text: string) => {
       if (setId == null) return;
@@ -238,9 +265,10 @@ export default function CardioEffortForm({
   const handleDistanceChange = useCallback(
     (text: string) => {
       setDistanceDraft(text);
+      onDistanceText?.(text);
       if (mode === 'edit') commitDistance(text);
     },
-    [mode, commitDistance]
+    [mode, commitDistance, onDistanceText]
   );
 
   const logLocked = useFocusLogLocked();

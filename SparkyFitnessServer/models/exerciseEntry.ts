@@ -6,7 +6,9 @@ import {
   isAppLoggedWorkoutSource,
   type ExerciseEntryHrZonesInitializer,
   type HeartRateSource,
+  type PlannedSetTargets,
   classifyActivitySport,
+  plannedSetTargetsSchema,
 } from '@workspace/shared';
 import { exerciseLockKey } from '../utils/exerciseLockKey.js';
 import { getClient, getSystemClient } from '../db/poolManager.js';
@@ -241,7 +243,7 @@ async function _getExerciseEntryByIdWithClient(client: any, id: any) {
              COALESCE(
                (SELECT json_agg(set_data ORDER BY set_data.set_number)
                 FROM (
-                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+                  SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance, ees.planned
                   FROM exercise_entry_sets ees
                   WHERE ees.exercise_entry_id = ee.id
                 ) AS set_data
@@ -962,6 +964,25 @@ function resolveReplacedSetSide(
   return storedId === null ? null : (storedSide.get(storedId) ?? null);
 }
 
+/** The `planned` column (jsonb) of a set; anything not a plan is no plan. */
+function plannedColumnValue(planned: unknown): string | null {
+  if (planned === null || planned === undefined) return null;
+  const parsed = plannedSetTargetsSchema.safeParse(planned);
+  return parsed.success ? JSON.stringify(parsed.data) : null;
+}
+
+// Same rule for the plan a set was started from (#4344).
+function resolveReplacedSetPlanned(
+  set: SetStartedAtInput & { planned?: unknown },
+  storedPlanned: ReadonlyMap<number, unknown>
+): string | null {
+  if (set.planned !== undefined) return plannedColumnValue(set.planned);
+  const storedId = toStoredSetId(set.id);
+  return storedId === null
+    ? null
+    : plannedColumnValue(storedPlanned.get(storedId));
+}
+
 async function _updateExerciseEntryWithClient(
   client: PoolClient,
   id: string,
@@ -1305,12 +1326,17 @@ async function _updateExerciseEntryWithClient(
     // Only modify sets if they are explicitly provided. The rows are replaced,
     // so read the stored started_at first to keep it for sets sent back by id.
     const storedStartedAtResult = await client.query(
-      'SELECT id, started_at, side FROM exercise_entry_sets WHERE exercise_entry_id = $1',
+      'SELECT id, started_at, side, planned FROM exercise_entry_sets WHERE exercise_entry_id = $1',
       [id]
     );
     const storedSide = new Map<number, string | null>(
       (storedStartedAtResult.rows as { id: number; side: string | null }[]).map(
         (row) => [row.id, row.side]
+      )
+    );
+    const storedPlanned = new Map<number, unknown>(
+      (storedStartedAtResult.rows as { id: number; planned: unknown }[]).map(
+        (row) => [row.id, row.planned]
       )
     );
     const storedStartedAt = new Map<number, Date | string | null>(
@@ -1343,10 +1369,11 @@ async function _updateExerciseEntryWithClient(
         set.completed_at ?? null,
         set.is_pr ?? false,
         set.distance ?? null,
+        resolveReplacedSetPlanned(set, storedPlanned),
         resolveReplacedSetStartedAt(set, storedStartedAt),
       ]);
       const setsQuery = format(
-        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
+        'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, planned, started_at) VALUES %L',
         setsValues
       );
       await client.query(setsQuery);
@@ -1410,6 +1437,8 @@ interface ExerciseEntrySetInput {
   is_pr?: boolean | null;
   distance?: number | null;
   started_at?: string | Date | null;
+  /** What the template asked of this set (#4344). */
+  planned?: PlannedSetTargets | null;
 }
 
 /**
@@ -1775,10 +1804,11 @@ async function _createExerciseEntryWithClient(
           set.completed_at ?? null,
           set.is_pr ?? false,
           set.distance ?? null,
+          plannedColumnValue(set.planned),
           set.started_at ?? null,
         ]);
         const setsQuery = format(
-          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
+          'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, planned, started_at) VALUES %L',
           setsValues
         );
         await client.query(setsQuery);
@@ -2192,6 +2222,7 @@ async function _reconcileExerciseEntrySetsWithClient(
            distance = $11,
            rir = $12,
            side = CASE WHEN $18::boolean THEN $13 ELSE side END,
+           planned = CASE WHEN $19::boolean THEN $20::jsonb ELSE planned END,
            started_at = CASE WHEN $16::boolean THEN $17::timestamptz ELSE started_at END
        WHERE id = $14 AND exercise_entry_id = $15`,
       [
@@ -2215,6 +2246,9 @@ async function _reconcileExerciseEntrySetsWithClient(
         set.started_at ?? null,
         // Omitted keeps the stored side; null means both sides.
         set.side !== undefined,
+        // Omitted keeps the stored plan.
+        set.planned !== undefined,
+        plannedColumnValue(set.planned),
       ]
     );
   }
@@ -2236,10 +2270,11 @@ async function _reconcileExerciseEntrySetsWithClient(
       set.completed_at ?? null,
       set.is_pr ?? false,
       set.distance ?? null,
+      plannedColumnValue(set.planned),
       set.started_at ?? null,
     ]);
     const setsQuery = format(
-      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, started_at) VALUES %L',
+      'INSERT INTO exercise_entry_sets (exercise_entry_id, set_number, set_type, reps, weight, duration, rest_time, notes, rpe, rir, side, completed_at, is_pr, distance, planned, started_at) VALUES %L',
       setsValues
     );
     await client.query(setsQuery);
@@ -2326,7 +2361,7 @@ async function getExerciseProgressData(
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance, ees.planned
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
                 -- Sets the other side of a calorie link already provides.
@@ -2370,7 +2405,7 @@ async function getExerciseHistory(userId: any, exerciseId: any, limit = 5) {
          COALESCE(
            (SELECT json_agg(set_data ORDER BY set_data.set_number)
             FROM (
-              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance
+              SELECT ees.id, ees.set_number, ees.set_type, ees.reps, ees.weight, ees.duration, ees.rest_time, ees.notes, ees.rpe, ees.rir, ees.side, to_char(ees.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at, to_char(ees.started_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS started_at, ees.is_pr, ees.distance, ees.planned
               FROM exercise_entry_sets ees
               WHERE ees.exercise_entry_id = ee.id
                 -- Sets the other side of a calorie link already provides.

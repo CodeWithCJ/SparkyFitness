@@ -335,6 +335,8 @@ const WorkoutPresetDetailScreen: React.FC<WorkoutPresetDetailScreenProps> = ({
             weight: set.weight,
             duration: set.duration,
             distance: set.distance,
+            target_pace: set.target_pace,
+            target_rpe: set.target_rpe,
             rest_time: set.rest_time,
             notes: set.notes,
           })),

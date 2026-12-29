@@ -770,6 +770,7 @@ describe('SyncScreen optional workout enrichment permissions', () => {
 });
 
 jest.mock('../../src/services/shared/writebackAccount', () => ({
+  resetEmptyBodyDays: jest.fn(),
   writebackAccount: jest.fn(async () => ({
     key: (name: string) => name,
     importKey: (name: string) => name,

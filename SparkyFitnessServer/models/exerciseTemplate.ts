@@ -7,7 +7,10 @@ import {
   compareDays,
   dayOfWeek,
   localDateToDay,
+  plannedTargetsFromTemplate,
+  resolveExerciseModality,
   setsDurationMinutes,
+  type TemplateSetTargets,
   WORKOUT_PLAN_MAX_GENERATED_SETS,
 } from '@workspace/shared';
 import { toolDateRangeError } from '../ai/tools/schemas/common.js';
@@ -256,7 +259,16 @@ async function createExerciseEntriesFromTemplate(
                 calories_burned: caloriesBurned,
                 entry_date: entryDate,
                 notes: notes,
-                sets: sets,
+                sets: sets.map((set: TemplateSetTargets) => ({
+                  ...set,
+                  planned: plannedTargetsFromTemplate(
+                    set,
+                    resolveExerciseModality(
+                      exerciseDetails.modality,
+                      exerciseDetails.category
+                    )
+                  ),
+                })),
                 workout_plan_assignment_id: assignment.id,
               },
               // Always insert: the dedupe lookup matches on assignment and

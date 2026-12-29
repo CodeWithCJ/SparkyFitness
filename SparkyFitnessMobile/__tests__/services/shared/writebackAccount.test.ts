@@ -8,6 +8,7 @@ import { apiFetch } from '../../../src/services/api/apiClient';
 import {
   enqueueWriteback,
   healthImportAccount,
+  resetEmptyBodyDays,
   writebackAccount,
   removeTracked,
 } from '../../../src/services/shared/writebackAccount';
@@ -177,4 +178,30 @@ describe('import consent', () => {
     expect(() => run.check()).toThrow('consent changed');
     expect((await healthImportAccount())!.current()).toBe(true);
   });
+});
+
+it('on re-enable forgets only recent empty days for this account and body switch', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 27, 14) });
+  try {
+    const owner = (await writebackAccount())!;
+    const prefix = '@HealthKit:' + owner.key('writebackBodyWeightSig:2026-12-');
+    const empty = prefix + '23';
+    const others = [
+      [prefix + '22', ''],
+      [prefix + '24', 'deferred:none'],
+      [prefix + '25', '80.0000@1'],
+      [empty.replace('Weight', 'Height'), 'none'],
+      ['@HealthKit:wb:other:writebackBodyWeightSig:2026-12-23', 'none'],
+    ];
+    for (const [key, value] of [...others, [empty, 'none']]) {
+      await AsyncStorage.setItem(key, JSON.stringify(value));
+    }
+    await resetEmptyBodyDays(owner, '@HealthKit', 'weight');
+    expect(await AsyncStorage.getItem(empty)).toBeNull();
+    for (const [key, value] of others) {
+      expect(await AsyncStorage.getItem(key)).toBe(JSON.stringify(value));
+    }
+  } finally {
+    jest.useRealTimers();
+  }
 });

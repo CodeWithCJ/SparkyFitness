@@ -42,7 +42,7 @@ const series = `{${Array.from(
 
 const allCategories = [stressCategory, moodCategory, hrvCategory];
 let mockCustomCategories: typeof allCategories = allCategories;
-const mockExistingCustom = [
+let mockExistingCustom = [
   { id: 'e1', category_id: 'cat-stress', value: series, notes: '' },
   { id: 'e2', category_id: 'cat-mood', value: 'calm', notes: '' },
 ];
@@ -100,6 +100,7 @@ const mockRecentCustom = [
 const mockReadDay = jest.fn().mockResolvedValue(null);
 const mockUpdateField = jest.fn();
 const mockSave = jest.fn();
+const mockSaveCustom = jest.fn();
 let mockFasts: Record<string, unknown>[] = [];
 let mockRecentStandard: Record<string, unknown>[] = [];
 const mutation = () => ({ mutateAsync: jest.fn(), isPending: false });
@@ -164,7 +165,10 @@ jest.mock('@/hooks/CheckIn/useCheckIn', () => ({
     ...mutation(),
     mutateAsync: mockSave,
   }),
-  useSaveCustomMeasurementMutation: () => mutation(),
+  useSaveCustomMeasurementMutation: () => ({
+    ...mutation(),
+    mutateAsync: mockSaveCustom,
+  }),
   useUpdateCheckInMeasurementFieldMutation: jest.requireActual(
     '@/hooks/CheckIn/useCheckIn'
   ).useUpdateCheckInMeasurementFieldMutation,
@@ -274,6 +278,43 @@ describe('standard check-ins in Recent Measurements', () => {
       body_water_percentage: 51,
     });
     await act(async () => refresh());
+  });
+
+  it('saves a note with the value that arrived while the check-in saved', async () => {
+    // An earlier test leaves the category list empty.
+    mockCustomCategories = allCategories;
+    const stored = mockExistingCustom;
+    let finish!: () => void;
+    mockSave.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+    );
+    const { result, rerender } = renderCheckIn(saved);
+    act(() => result.current.setBmr('1600'));
+    act(() => result.current.setCustomNotes({ 'cat-mood': 'note' }));
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    act(() => {
+      second = result.current.handleSubmit({ preventDefault: jest.fn() });
+    });
+    mockExistingCustom = [
+      { id: 'e2', category_id: 'cat-mood', value: 'happy', notes: '' },
+    ];
+    rerender();
+    await act(async () => {
+      finish();
+      await first;
+      await second;
+    });
+    expect(mockSaveCustom).toHaveBeenCalledTimes(1);
+    expect(mockSaveCustom).toHaveBeenCalledWith(
+      expect.objectContaining({ value: 'happy', notes: 'note' })
+    );
+    mockExistingCustom = stored;
   });
 
   it('ignores a late initial day read after deleting a recent measurement', async () => {

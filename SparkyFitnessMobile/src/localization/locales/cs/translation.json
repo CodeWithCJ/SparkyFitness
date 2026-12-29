@@ -5281,7 +5281,6 @@
   "activityAdd": {
     "fields": {
       "activity": "Aktivita",
-      "duration": "Doba trvání (min)",
       "distance": "Vzdálenost ({{unit}})",
       "avgHeartRate": "Prům. tepová frekvence (tepů/min)",
       "notes": "Poznámky",
@@ -5303,7 +5302,6 @@
       "useToday": "Použít dnešek",
       "editActivityName": "Upravit název aktivity",
       "selectExercise": "Vybrat cvik",
-      "duration": "Doba trvání v minutách",
       "distance": "Vzdálenost v jednotce {{unit}}",
       "calories": "Kalorie",
       "avgHeartRate": "Průměrná tepová frekvence v tepech za minutu",
@@ -5824,9 +5822,7 @@
   },
   "cardioEffort": {
     "effort": "Úsilí: {{name}}",
-    "duration": "Doba trvání (min)",
     "distance": "Vzdálenost ({{unit}})",
-    "durationHint": "Doba trvání v minutách pro {{name}}",
     "distanceHint": "Vzdálenost v jednotce {{unit}} pro {{name}}",
     "markIncomplete": "Označit {{name}} jako nedokončené",
     "complete": "Dokončit {{name}}"

@@ -11,7 +11,7 @@ import type {
   SharedCycleSettings,
   SharedCycleDailyLog,
   SharedCycle,
-  SharedCycleTestEntry,
+  CycleTestEntryBody,
 } from '@workspace/shared';
 
 import i18n from 'i18next';
@@ -318,21 +318,21 @@ export const useTestEntriesQuery = (start: string, end: string) =>
     },
   });
 
+// A test moves the ovulation estimate, so everything built on it reloads.
+const invalidateTestQueries = (queryClient: QueryClient) => {
+  queryClient.invalidateQueries({ queryKey: ['cycle-overview'] });
+  queryClient.invalidateQueries({ queryKey: ['cycle-fertility'] });
+  queryClient.invalidateQueries({ queryKey: ['cycle-tests'] });
+  queryClient.invalidateQueries({ queryKey: cycleKeys.cycles() });
+  queryClient.invalidateQueries({ queryKey: cycleKeys.insights() });
+};
+
 export const useCreateTestEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (
-      body: Omit<SharedCycleTestEntry, 'id' | 'user_id' | 'tested_at'> & {
-        tested_at?: string;
-      }
-    ) => cycleService.createTestEntry(body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cycle-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['cycle-fertility'] });
-      queryClient.invalidateQueries({ queryKey: ['cycle-tests'] });
-      queryClient.invalidateQueries({ queryKey: cycleKeys.cycles() });
-      queryClient.invalidateQueries({ queryKey: cycleKeys.insights() });
-    },
+    mutationFn: (body: CycleTestEntryBody) =>
+      cycleService.createTestEntry(body),
+    onSuccess: () => invalidateTestQueries(queryClient),
     meta: {
       errorMessage: i18n.t(
         'hooks.useCycle.couldNotLogTestEntry',
@@ -342,17 +342,26 @@ export const useCreateTestEntry = () => {
   });
 };
 
+export const useUpdateTestEntry = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CycleTestEntryBody }) =>
+      cycleService.updateTestEntry(id, body),
+    onSuccess: () => invalidateTestQueries(queryClient),
+    meta: {
+      errorMessage: i18n.t(
+        'hooks.useCycle.couldNotSaveTestEntry',
+        'Could not save test entry.'
+      ),
+    },
+  });
+};
+
 export const useDeleteTestEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => cycleService.deleteTestEntry(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cycle-overview'] });
-      queryClient.invalidateQueries({ queryKey: ['cycle-fertility'] });
-      queryClient.invalidateQueries({ queryKey: ['cycle-tests'] });
-      queryClient.invalidateQueries({ queryKey: cycleKeys.cycles() });
-      queryClient.invalidateQueries({ queryKey: cycleKeys.insights() });
-    },
+    onSuccess: () => invalidateTestQueries(queryClient),
     meta: {
       errorMessage: i18n.t(
         'hooks.useCycle.couldNotDeleteTestEntry',
