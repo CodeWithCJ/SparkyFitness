@@ -87,7 +87,6 @@ describe('the finder', () => {
 });
 
 describe('runnerWeekOf', () => {
-
   it('sorts the weekdays by their run', () => {
     // 2027-01-05 is a Tuesday.
     const slots = [
