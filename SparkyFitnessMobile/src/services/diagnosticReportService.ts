@@ -127,16 +127,20 @@ export const collectDeviceInfo = (): DiagnosticDeviceInfo => ({
 export const collectSyncStatus = async (
   account = writebackAccount()
 ): Promise<DiagnosticSyncStatus> => {
-  const [lastSyncedTime, backgroundSyncEnabled, configuredTimeRange] =
+  const [owner, lastSyncedTime, backgroundSyncEnabled, configuredTimeRange] =
     await Promise.all([
-      account.then((owner) =>
-        owner ? loadLastSyncedTime(owner.importKey('')) : null
+      account,
+      account.then((scope) =>
+        scope?.current() ? loadLastSyncedTime(scope.importKey('')) : undefined
       ),
       loadBackgroundSyncEnabled(),
       loadTimeRange(),
     ]);
   return {
-    lastSyncedTime: lastSyncedTime ?? null,
+    lastSyncedTime:
+      owner?.current() && lastSyncedTime !== undefined
+        ? lastSyncedTime
+        : 'unavailable',
     backgroundSyncEnabled,
     configuredTimeRange,
   };
@@ -160,19 +164,23 @@ export const collectLogInfo = async (): Promise<DiagnosticLogInfo> => {
 
 export const collectEnabledHealthMetrics = async (
   account = writebackAccount()
-): Promise<string[]> => {
+): Promise<DiagnosticReport['enabledHealthMetrics']> => {
   const owner = await account;
-  if (!owner) return [];
+  if (!owner?.current()) return 'unavailable';
   const enabled: string[] = [];
-  for (const metric of HEALTH_METRICS) {
-    const isEnabled = await loadHealthPreference<boolean>(
-      owner.importKey(metric.preferenceKey)
-    );
-    if (isEnabled === true) {
-      enabled.push(metric.id);
+  try {
+    for (const metric of HEALTH_METRICS) {
+      // Strict reads distinguish missing switches from unreadable settings.
+      const isEnabled = await loadHealthPreference<boolean>(
+        owner.importKey(metric.preferenceKey),
+        'permission'
+      );
+      if (isEnabled === true) enabled.push(metric.id);
     }
+  } catch {
+    return 'unavailable';
   }
-  return owner.current() ? enabled : [];
+  return owner.current() ? enabled : 'unavailable';
 };
 
 export const collectTheme = async (): Promise<string | null> => {
@@ -184,13 +192,17 @@ export const buildDiagnosticReport = async (
   hookData: DiagnosticHookData
 ): Promise<DiagnosticReport> => {
   const account = writebackAccount();
-  const [syncStatus, logInfo, enabledHealthMetrics, theme] = await Promise.all([
-    collectSyncStatus(account),
-    collectLogInfo(),
-    collectEnabledHealthMetrics(account),
-    collectTheme(),
-  ]);
+  const [owner, syncStatus, logInfo, enabledHealthMetrics, theme] =
+    await Promise.all([
+      account,
+      collectSyncStatus(account),
+      collectLogInfo(),
+      collectEnabledHealthMetrics(account),
+      collectTheme(),
+    ]);
 
+  // A profile can change while unrelated log or theme reads are pending.
+  const current = owner?.current();
   return {
     metadata: {
       generatedAt: new Date().toISOString(),
@@ -198,10 +210,12 @@ export const buildDiagnosticReport = async (
     },
     app: collectAppInfo(),
     device: collectDeviceInfo(),
-    syncStatus,
+    syncStatus: current
+      ? syncStatus
+      : { ...syncStatus, lastSyncedTime: 'unavailable' },
     theme,
     logs: logInfo,
-    enabledHealthMetrics,
+    enabledHealthMetrics: current ? enabledHealthMetrics : 'unavailable',
     serverConnected: hookData.isServerConnected,
     userPreferences: hookData.userPreferences
       ? pickSafePreferences(hookData.userPreferences)

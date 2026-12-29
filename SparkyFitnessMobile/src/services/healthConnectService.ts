@@ -161,7 +161,7 @@ export const startObservers = (
   _onDataAvailable: () => void,
   _owner?: WritebackAccount
 ): void => {};
-export const stopObservers = (): void => {};
+export const stopObservers = (_reason?: 'disabled' | 'unmount'): void => {};
 
 export const syncHealthData = (
   syncDuration: SyncDuration,
