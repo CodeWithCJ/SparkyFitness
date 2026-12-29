@@ -15,7 +15,7 @@ import { useToday } from '../../../../hooks/useDeviceClock';
 import { usePreferences } from '../../../../hooks/usePreferences';
 import { useStartPlanAssignment } from '../../../../hooks/useStartPlanAssignment';
 import { useTrainingCalendar } from '../../../../hooks/useTrainingCalendar';
-import { useWorkoutPlans } from '../../../../hooks/useWorkoutPlans';
+import { useActiveWorkoutPlans } from '../../../../hooks/useActiveWorkoutPlan';
 import { useAppLocale } from '../../../../localization';
 import {
   buildDailySummary,
@@ -108,20 +108,18 @@ export default function NextWorkoutCard({
       Number(b.planned?.status === 'upcoming') -
         Number(a.planned?.status === 'upcoming')
   );
-  const { workoutPlans } = useWorkoutPlans({
-    enabled:
-      isConnected && planned.some((item) => item.source === 'workoutPlan'),
-  });
-  const startAssignment = useStartPlanAssignment(
-    navigation,
+  const hasDueWorkoutPlan =
     isConnected &&
-      planned.some(
-        (item) =>
-          item.day === calendarToday &&
-          item.status === 'upcoming' &&
-          item.source === 'workoutPlan'
-      )
-  );
+    planned.some(
+      (item) =>
+        item.day === calendarToday &&
+        item.status === 'upcoming' &&
+        item.source === 'workoutPlan'
+    );
+  const { plans: workoutPlans } = useActiveWorkoutPlans(calendarToday, {
+    enabled: hasDueWorkoutPlan,
+  });
+  const startAssignment = useStartPlanAssignment(navigation, hasDueWorkoutPlan);
   const runProgram = useRunProgram(
     isConnected &&
       planned.some(
@@ -180,10 +178,15 @@ export default function NextWorkoutCard({
     const plan = workoutPlans.find(
       (candidate) => String(candidate.id) === planId
     );
+    const candidates =
+      plan?.schedule_type === 'sequential'
+        ? (plan.next_assignments ??
+          (plan.next_assignment ? [plan.next_assignment] : []))
+        : plan?.assignments;
     const assignments =
-      plan?.assignments?.filter(
+      candidates?.filter(
         (assignment) =>
-          (plan.schedule_type === 'sequential' ||
+          (plan?.schedule_type === 'sequential' ||
             assignment.day_of_week === dayOfWeek(item.day)) &&
           (assignment.session_index ?? 0) === Number(sessionIndex)
       ) ?? [];
