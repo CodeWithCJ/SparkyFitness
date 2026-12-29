@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useCSSVariable } from 'uniwind';
 import { useFitnessFatigue } from '../../../../hooks/useFitnessFatigue';
 import { readinessGuidance } from '../../../../utils/readinessGuidance';
 import {
@@ -21,22 +22,16 @@ import { title, type Settings } from './index';
 
 const faces = {
   high: {
-    fill: '#99edce',
-    shade: '#55bca0',
     shape:
       'M12 41C12 23 25 12 43 13C62 14 74 28 72 46C70 63 59 74 41 74C23 74 12 62 12 41Z',
     eyes: 'M28 42q4-6 8 0m13 0q4-6 8 0M36 51q7 9 14 0',
   },
   moderate: {
-    fill: '#cec0ff',
-    shade: '#9685d8',
     shape:
       'M14 37C14 21 25 14 39 15L56 17C68 19 74 27 73 42L71 53C69 66 59 72 45 71L29 69C17 67 11 58 13 46Z',
     eyes: 'M31 40v3m22-3v3M37 53h10',
   },
   low: {
-    fill: '#ffd0aa',
-    shade: '#da9c6f',
     shape:
       'M10 48C10 35 18 27 29 24C39 21 45 25 52 25C63 26 74 34 74 47C74 61 63 68 43 68C23 68 10 61 10 48Z',
     eyes: 'M27 45q5 4 10 0m11 0q5 4 10 0M40 56a3 2 0 1 0 6 0a3 2 0 1 0-6 0',
@@ -105,6 +100,15 @@ function ReadinessView({
   const { t } = useTranslation();
   const { wide, tall } = useCardLayout(size);
   const level = readiness?.level ?? 'noData';
+  const [fill, eyes, high, moderate, low] = useCSSVariable([
+    '--color-raised',
+    '--color-text-primary',
+    '--color-cat-teal',
+    '--color-cat-violet',
+    '--color-cat-orange',
+  ]) as string[];
+  const shades = { high, moderate, low, noData: undefined };
+  const shade = shades[level];
   const face = level === 'noData' ? null : faces[level];
   const today = t('exerciseStatistics.recovery.today', {
     defaultValue: 'Today',
@@ -141,22 +145,18 @@ function ReadinessView({
               viewBox="0 0 86 86"
               accessible={false}
             >
-              <Path
-                d={face.shape}
-                fill={face.shade}
-                transform="translate(0 5)"
-              />
-              <Path d={face.shape} fill={face.fill} />
+              <Path d={face.shape} fill={shade} transform="translate(0 5)" />
+              <Path d={face.shape} fill={fill} stroke={shade} strokeWidth={2} />
               <Path
                 d={face.eyes}
-                stroke="#303445"
+                stroke={eyes}
                 fill="none"
                 strokeWidth={3}
                 strokeLinecap="round"
               />
               <Path
                 d="M75 10v12m-6-6h12M8 61v8m-4-4h8"
-                stroke={face.shade}
+                stroke={shade}
                 strokeWidth={2}
                 strokeLinecap="round"
               />
