@@ -459,6 +459,46 @@ describe.skipIf(!reachable)('achievements', () => {
     expect(await queued(user)).toEqual([day]);
   });
 
+  it('queues the ticked days of a routine when it is deleted', async () => {
+    const user = await newUser();
+    const [category] = await system<{ id: string }>(
+      `INSERT INTO custom_categories (user_id, name, measurement_type, frequency, data_type, is_routine)
+       VALUES ($1, 'Stretch', 'yes/no', 'Daily', 'boolean', true) RETURNING id`,
+      [user]
+    );
+    const day = addDays(today, -10);
+    await system(
+      `INSERT INTO custom_measurements (user_id, category_id, value, entry_date, entry_timestamp)
+       VALUES ($1, $2, 'true', $3, now())`,
+      [user, category!.id, day]
+    );
+    await clearQueue();
+    await system('DELETE FROM custom_categories WHERE id = $1', [category!.id]);
+    expect(await queued(user)).toEqual([day]);
+  });
+
+  it('keeps the rescore mark for a run that reads it after the switch went off', async () => {
+    const user = await newUser();
+    await workout(user, addDays(today, -5));
+    await score();
+    const mark = async () =>
+      (
+        await system<{ rescore_from: string | null }>(
+          'SELECT rescore_from FROM xp_profile WHERE user_id = $1',
+          [user]
+        )
+      )[0]!.rescore_from;
+    await system('UPDATE global_settings SET enable_achievements = FALSE');
+    try {
+      await achievements.scorePerson(user, []);
+      expect(await mark()).not.toBeNull();
+    } finally {
+      await system('UPDATE global_settings SET enable_achievements = TRUE');
+    }
+    await achievements.scorePerson(user, []);
+    expect(await mark()).toBeNull();
+  });
+
   it('queues nothing while switched off and catches up once on again', async () => {
     const user = await newUser();
     await workout(user, addDays(today, -5));

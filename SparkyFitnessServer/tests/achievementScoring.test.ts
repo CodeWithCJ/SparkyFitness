@@ -23,6 +23,8 @@ import {
   type AchievementStreak,
   type ChallengeEntry,
 } from '@workspace/shared';
+import type { MemberEntryRow } from '../models/challengeRepository.js';
+import { achievementEntriesByDay } from '../services/achievementService.js';
 
 const rules = achievementRules();
 const DAY = '2027-01-04'; // a Monday
@@ -480,6 +482,41 @@ describe('review regressions', () => {
         rules
       )
     ).toEqual([]);
+  });
+
+  it('tells a live workout not yet ended from one typed into the diary', () => {
+    const typed = (source: string, finishedAt: string | null) =>
+      achievementEntriesByDay([
+        {
+          id: 'e1',
+          entry_date: DAY,
+          exercise_name: 'Bench Press',
+          category: 'Strength',
+          source,
+          session_id: 's1',
+          duration_minutes: 0,
+          sets: [1, 2, 3].map(() => ({
+            weight: 60,
+            reps: 5,
+            set_type: null,
+            completed_at: null,
+            started_at: null,
+          })),
+          session: {
+            source,
+            finished_at: finishedAt,
+            edited: true,
+            has_plan_assignment: false,
+            sets: [],
+          },
+        } as unknown as MemberEntryRow,
+      ]).get(DAY)!;
+    const workouts = (source: string, finishedAt: string | null) =>
+      achievementWorkouts(typed(source, finishedAt), rules);
+
+    expect(workouts('sparky', null)).toEqual([]);
+    expect(workouts('sparky', `${DAY}T10:00:00Z`)).toHaveLength(1);
+    expect(workouts('manual', null)).toHaveLength(1);
   });
 
   it('never chains two workouts of one source through a third', () => {

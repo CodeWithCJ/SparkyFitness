@@ -153,14 +153,14 @@ describe('refreshAwardEvents', () => {
 
   it('uses the shipped list when GitHub fails or answers nonsense', async () => {
     vi.mocked(axios.get).mockRejectedValueOnce(new Error('offline'));
+    const bundled = readAwardEvents(BUNDLED_AWARD_EVENTS);
+    expect(bundled?.length).toBeGreaterThan(0);
     await refreshAwardEvents(now);
+    expect(save.mock.calls).toEqual([[bundled, false]]);
+    save.mockClear();
     vi.mocked(axios.get).mockResolvedValueOnce({ data: '<html>' });
     await refreshAwardEvents(now + 2 * 60 * 60 * 1000);
-    expect(save).toHaveBeenCalledTimes(2);
-    for (const [events, current] of save.mock.calls) {
-      expect(events.length).toBeGreaterThan(0);
-      expect(current).toBe(false);
-    }
+    expect(save.mock.calls).toEqual([[bundled, false]]);
   });
 
   it('does nothing while Achievements is off', async () => {

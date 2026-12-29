@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { unseenAchievements } from '@workspace/shared';
+import { startedOn } from '../../hooks/queryOwner';
 import {
+  achievementsOverviewQueryKey,
   useAchievements,
   useAchievementsStatus,
   useMarkAchievementsSeen,
@@ -19,23 +22,27 @@ const AchievementNews: React.FC = () => {
   const { isAvailable } = useAchievementsStatus();
   const { data } = useAchievements({ enabled: isAvailable });
   const { mutate: markSeen } = useMarkAchievementsSeen();
-  const announced = useRef('');
+  const queryClient = useQueryClient();
+  const announced = useRef<{
+    key: string;
+    account: ReturnType<typeof startedOn>;
+  } | null>(null);
 
   useEffect(() => {
-    // No data also means the account changed: the next one gets its own news.
-    if (!data) {
-      announced.current = '';
-      return;
-    }
-    if (!isAvailable) return;
+    if (!isAvailable || !data) return;
     const { level, badges } = unseenAchievements(data);
     if (level === null && badges.length === 0) return;
     const key = JSON.stringify([
       level,
       badges.map((b) => `${b.badge}:${b.tier}`),
     ]);
-    if (announced.current === key) return;
-    announced.current = key;
+    // Another account or server can have the same news: it gets its own.
+    const last = announced.current;
+    if (last?.key === key && last.account.isCurrent()) return;
+    announced.current = {
+      key,
+      account: startedOn(queryClient, achievementsOverviewQueryKey),
+    };
     const levelText =
       level === null
         ? null
@@ -71,7 +78,7 @@ const AchievementNews: React.FC = () => {
       ...(level === null ? {} : { level }),
       badges: badges.map(({ badge, tier }) => ({ badge, tier })),
     });
-  }, [isAvailable, data, markSeen, t]);
+  }, [isAvailable, data, markSeen, queryClient, t]);
 
   return null;
 };

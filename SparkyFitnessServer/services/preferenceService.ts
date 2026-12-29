@@ -834,18 +834,17 @@ async function updateFeatureChoices(
   patch: FeatureChoicesPatch
 ): Promise<FeatureChoicesMergeResult> {
   try {
-    const result = await preferenceRepository.mergeFeatureChoices(
-      userId,
-      patch
-    );
     // Nobody stays ranked on a screen they cannot see (Achievements).
     if (
-      result.status === 'ok' &&
-      (patch.web?.achievements !== undefined ||
-        patch.mobile?.achievements !== undefined)
+      patch.web?.achievements !== undefined ||
+      patch.mobile?.achievements !== undefined
     )
-      await achievementRepository.syncLeaderboardVisibility(userId);
-    return result;
+      return await achievementRepository.syncLeaderboardVisibility(
+        userId,
+        (client) =>
+          preferenceRepository.mergeFeatureChoices(userId, patch, client)
+      );
+    return await preferenceRepository.mergeFeatureChoices(userId, patch);
   } catch (error) {
     log('error', `Error updating feature choices for user ${userId}:`, error);
     throw error;

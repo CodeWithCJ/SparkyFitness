@@ -23,6 +23,7 @@ import {
   evaluateAchievementBadges,
   instantToDay,
   isAwardEventOpen,
+  isLiveWorkoutSource,
   isPlannedEntryRow,
   nextAchievementStreak,
   planAchievementWeek,
@@ -107,10 +108,18 @@ export function achievementEntriesByDay(
   const byDay = new Map<string, AchievementEntry[]>();
   // A workout with any set checked off or started was tracked live, so its
   // unchecked sets were never lifted and must not count as a best.
+  // A live workout not yet ended counts only what was checked off, even with
+  // nothing checked off yet: its typed values are not lifts done.
+  const unfinished = (row: MemberEntryRow) =>
+    row.session !== null &&
+    row.session.finished_at === null &&
+    isLiveWorkoutSource(row.session.source);
   const tracked = new Set(
     rows
-      .filter((row) =>
-        (row.sets ?? []).some((s) => s.completed_at || s.started_at)
+      .filter(
+        (row) =>
+          unfinished(row) ||
+          (row.sets ?? []).some((s) => s.completed_at || s.started_at)
       )
       .map((row) => row.session_id ?? row.id)
   );
@@ -129,7 +138,9 @@ export function achievementEntriesByDay(
         setType: s.set_type,
         completed: s.completed_at !== null,
         started: s.started_at !== null,
-        recorded: [s.reps, s.duration, s.distance].some((v) => Number(v) > 0),
+        recorded:
+          !unfinished(row) &&
+          [s.reps, s.duration, s.distance].some((v) => Number(v) > 0),
       })),
     });
     byDay.set(row.entry_date, list);

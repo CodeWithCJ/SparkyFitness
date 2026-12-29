@@ -263,21 +263,25 @@ BEGIN
 END;
 $do$;
 
--- Turning a routine off (or on) changes what its past ticks are worth.
+-- Turning a routine off (or on), or deleting it, changes what its past ticks
+-- are worth.
 CREATE OR REPLACE FUNCTION public.queue_xp_days_for_routine() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
-    RETURN NULL;
+  IF EXISTS (SELECT 1 FROM public.global_settings WHERE enable_achievements) THEN
+    INSERT INTO public.xp_score_queue (user_id, day)
+    SELECT DISTINCT m.user_id, m.entry_date
+      FROM public.custom_measurements m
+     WHERE m.category_id = OLD.id AND m.value = 'true'
+       AND m.user_id IS NOT NULL AND m.entry_date IS NOT NULL;
   END IF;
-  INSERT INTO public.xp_score_queue (user_id, day)
-  SELECT DISTINCT m.user_id, m.entry_date
-    FROM public.custom_measurements m
-   WHERE m.category_id = NEW.id AND m.value = 'true'
-     AND m.user_id IS NOT NULL AND m.entry_date IS NOT NULL;
+  -- A delete has to hand the row back to go ahead.
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
   RETURN NULL;
 END;
 $$;
@@ -286,6 +290,12 @@ DROP TRIGGER IF EXISTS queue_xp_days_routine ON public.custom_categories;
 CREATE TRIGGER queue_xp_days_routine AFTER UPDATE ON public.custom_categories
     FOR EACH ROW
     WHEN (OLD.is_routine IS DISTINCT FROM NEW.is_routine)
+    EXECUTE FUNCTION public.queue_xp_days_for_routine();
+-- Before the delete, while the ticks are still there to read.
+DROP TRIGGER IF EXISTS queue_xp_days_routine_delete ON public.custom_categories;
+CREATE TRIGGER queue_xp_days_routine_delete BEFORE DELETE ON public.custom_categories
+    FOR EACH ROW
+    WHEN (OLD.is_routine)
     EXECUTE FUNCTION public.queue_xp_days_for_routine();
 
 -- Sets carry no owner or day, so both come from the entry. A set removed with

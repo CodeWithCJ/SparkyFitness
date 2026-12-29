@@ -403,7 +403,10 @@ async function loggedBefore(userId: string, at: Date): Promise<boolean> {
         OR EXISTS (SELECT 1 FROM custom_measurements m
                      JOIN custom_categories c ON c.id = m.category_id
                     WHERE m.user_id = $1 AND m.created_at < $2
-                      AND c.is_routine AND m.value = 'true') AS logged`,
+                      AND c.is_routine AND m.value = 'true')
+        OR EXISTS (SELECT 1 FROM daily_health_metrics
+                    WHERE user_id = $1 AND created_at < $2
+                      AND total_steps > 0) AS logged`,
       [userId, at]
     );
     return rows[0]?.logged === true;
@@ -711,10 +714,16 @@ async function savePerson(
       `UPDATE xp_profile
           SET start_day = COALESCE(start_day, $2),
               total_xp = (SELECT COALESCE(SUM(xp + quest_xp), 0) FROM xp_daily WHERE user_id = $1),
+              -- The mark stays while the server switch is off: what is logged
+              -- meanwhile is not queued.
               rescore_from = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date
-                                   AND rescore_reason IS NOT DISTINCT FROM $5 THEN NULL ELSE rescore_from END,
+                                   AND rescore_reason IS NOT DISTINCT FROM $5
+                                   AND (SELECT bool_and(enable_achievements) FROM global_settings)
+                                   THEN NULL ELSE rescore_from END,
               rescore_reason = CASE WHEN rescore_from IS NOT DISTINCT FROM $3::date
-                                     AND rescore_reason IS NOT DISTINCT FROM $5 THEN NULL ELSE rescore_reason END,
+                                     AND rescore_reason IS NOT DISTINCT FROM $5
+                                     AND (SELECT bool_and(enable_achievements) FROM global_settings)
+                                     THEN NULL ELSE rescore_reason END,
               badge_progress = $4::jsonb,
               updated_at = now()
         WHERE user_id = $1`,
@@ -872,15 +881,29 @@ async function leaveLeaderboard(userId: string): Promise<void> {
  * row is locked while the board is updated, so two quick switches cannot leave
  * the older answer behind.
  */
-async function syncLeaderboardVisibility(userId: string): Promise<void> {
-  await withSystem((client) =>
+async function syncLeaderboardVisibility(userId: string): Promise<void>;
+async function syncLeaderboardVisibility<T>(
+  userId: string,
+  write: (client: PoolClient) => Promise<T>
+): Promise<T>;
+async function syncLeaderboardVisibility<T>(
+  userId: string,
+  write?: (client: PoolClient) => Promise<T>
+): Promise<T | undefined> {
+  return withSystem((client) =>
     transactionOn(client, async () => {
-      const { rows } = await client.query<{
-        feature_choices: FeatureChoices | null;
-      }>(
-        'SELECT feature_choices FROM user_preferences WHERE user_id = $1 FOR UPDATE',
+      await client.query(
+        'SELECT 1 FROM user_preferences WHERE user_id = $1 FOR UPDATE',
         [userId]
       );
+      // A change to the choices commits together with what it does to the
+      // leaderboard, or not at all.
+      const result = await write?.(client);
+      const { rows } = await client.query<{
+        feature_choices: FeatureChoices | null;
+      }>('SELECT feature_choices FROM user_preferences WHERE user_id = $1', [
+        userId,
+      ]);
       const shown = isFeatureEnabledAnywhere('achievements', {
         choices: rows[0]?.feature_choices ?? {},
         // Only the cycle feature reads this.
@@ -890,6 +913,7 @@ async function syncLeaderboardVisibility(userId: string): Promise<void> {
         'UPDATE xp_leaderboard_members SET hidden = $2 WHERE user_id = $1 AND hidden <> $2',
         [userId, !shown]
       );
+      return result;
     })
   );
 }

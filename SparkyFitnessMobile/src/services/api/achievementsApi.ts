@@ -89,9 +89,10 @@ export const joinAchievementLeaderboard = (
   });
 
 /** The saved copy must not bring the membership back while offline. */
-async function forgetSavedMembership(): Promise<void> {
+async function forgetSavedMembership(
+  serverConfigId: string | null
+): Promise<void> {
   try {
-    const serverConfigId = await getActiveServerConfigId();
     if (!serverConfigId) return;
     const db = await getOfflineDb();
     const collection = CACHE_COLLECTIONS.achievements;
@@ -112,11 +113,13 @@ async function forgetSavedMembership(): Promise<void> {
 }
 
 export const leaveAchievementLeaderboard = async (): Promise<void> => {
+  // Taken before the request: the account on screen can change while it runs.
+  const serverConfigId = await getActiveServerConfigId();
   await apiFetch<void>({
     endpoint: `${BASE}/leaderboard/membership`,
     method: 'DELETE',
     serviceName: SERVICE,
     operation: 'leave leaderboard',
   });
-  await forgetSavedMembership();
+  await forgetSavedMembership(serverConfigId);
 };
