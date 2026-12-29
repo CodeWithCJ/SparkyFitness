@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { checkInKeys } from '@/api/keys/checkin';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { useCheckInLogic } from '@/hooks/CheckIn/useCheckInLogic';
+import { toast } from '@/hooks/use-toast';
 
 // #3848: Garmin syncs store each day's stress readings as one text value of
 // the "Raw Stress Data" category, for the stress chart. The check-in must not
@@ -254,6 +255,26 @@ describe('useCheckInLogic with a raw data series', () => {
 
     expect(mockDeleteCustom.mock.calls).toEqual([['e2']]);
     expect(result.current.customNotes['cat-mood']).toBe('');
+  });
+
+  it('asks for Yes or No when only a note was typed, and keeps it', async () => {
+    mockCustomCategories = [
+      { ...moodCategory, id: 'cat-new', data_type: 'boolean' },
+    ];
+    mockSaveCustom.mockClear();
+    jest.mocked(toast).mockClear();
+    const { result } = renderCheckIn();
+
+    act(() => result.current.setCustomNotes({ 'cat-new': 'after lunch' }));
+    await act(() => result.current.handleSubmit({ preventDefault: jest.fn() }));
+
+    expect(mockSaveCustom).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: 'Choose Yes or No to save the note.',
+      })
+    );
+    expect(result.current.customNotes['cat-new']).toBe('after lunch');
   });
 
   it('does not offer the series category as a check-in field', () => {

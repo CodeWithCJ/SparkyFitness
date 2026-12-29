@@ -5809,6 +5809,7 @@
     "editingTemporarilyUnavailable": "Editing food details is temporarily unavailable due to schema changes."
   },
   "checkIn": {
+    "chooseYesNoForNote": "Choose Yes or No to save the note.",
     "newCheckin": "New check-in",
     "editCheckin": "Edit check-in",
     "addCheckin": "Add check-in",
