@@ -98,6 +98,8 @@ async function syncGoogleHealthData(
             { dataPoints: Record<string, unknown>[] } | undefined) ?? null,
           tz,
           (r['raw_daily_oxygen_saturation']?.data as
+            { dataPoints: Record<string, unknown>[] } | undefined) ?? null,
+          (r['raw_sleep']?.data as
             { dataPoints: Record<string, unknown>[] } | undefined) ?? null
         );
       if (r['raw_daily_sleep_temperature_derivations'])
@@ -616,7 +618,8 @@ async function syncGoogleHealthData(
         userId,
         spo2Data,
         tz,
-        dailySpO2Data
+        dailySpO2Data,
+        sleepData
       );
     if (tempData)
       await googleHealthDataProcessor.processGoogleTemperature(

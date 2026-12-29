@@ -737,3 +737,63 @@ it('ignores daytime Health Connect skin_temperature samples outside the sleep wi
   expect(hc?.wrist).toBeNull();
   expect(hc).not.toHaveProperty('skinTempDeviationC');
 });
+
+it('preserves Health Connect measurement site for finger-only nights and prefers wrist on mixed-site nights', async () => {
+  const hcNight = {
+    ...block('2024-02-28T23:00:00Z', '2024-02-29T07:00:00Z', 28800, 42),
+    source: 'Health Connect',
+  };
+
+  // Finger-only night carries wristSite='finger'
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2024-02-29T07:00:00Z', site: 'finger', celsius: 32.6 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [fingerOnly] = await getRecoveryV4Nights('user-x', date, date);
+  expect(fingerOnly).toMatchObject({
+    source: 'Health Connect',
+    wrist: 32.6,
+    wristSite: 'finger',
+  });
+
+  // Mixed finger + wrist readings on the same night keep the wrist reading
+  query
+    .mockResolvedValueOnce({ rows: [hcNight] })
+    .mockResolvedValueOnce({
+      rows: [
+        {
+          date,
+          source_provider: 'health_connect',
+          samples: [
+            { t: '2024-02-29T07:00:00Z', site: 'finger', celsius: 32.6 },
+            { t: '2024-02-29T07:00:00Z', site: 'wrist', celsius: 34.2 },
+          ],
+        },
+      ],
+    })
+    .mockResolvedValueOnce({ rows: [] })
+    .mockResolvedValueOnce({
+      rows: [{ mood: null, energy: null, focus: null }],
+    });
+
+  const [mixed] = await getRecoveryV4Nights('user-x', date, date);
+  expect(mixed).toMatchObject({
+    source: 'Health Connect',
+    wrist: 34.2,
+    wristSite: 'wrist',
+  });
+});

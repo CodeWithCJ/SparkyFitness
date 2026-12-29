@@ -216,6 +216,34 @@ describe('native Recovery V4', () => {
     expect(direct.measurements?.dailyFallback).toEqual({});
   });
 
+  it('keeps skin temperature baselines separated across measurement sites', () => {
+    const nights = history().map((entry) => ({
+      ...entry,
+      source: 'Health Connect',
+      wrist: 34.0,
+      wristSite: 'wrist',
+    }));
+    // Switching to a finger reading must not compare against the wrist baseline.
+    nights[0] = {
+      ...nights[0]!,
+      wrist: 32.0,
+      wristSite: 'finger',
+    };
+    const switched = lastScore(nights);
+    expect(switched.vitalLoss).toBe(0);
+    expect(switched.measurements?.wrist).toBe(32.0);
+    expect(switched.measurements?.ranges.wrist).toBeUndefined();
+    expect(switched.missing).toContain('wrist');
+
+    // Same-site wrist history still builds a range and scores deviations.
+    nights[0] = { ...nights[0]!, wrist: 34.1, wristSite: 'wrist' };
+    const sameSite = lastScore(nights);
+    expect(sameSite.measurements?.ranges.wrist).toEqual({
+      low: 33.7,
+      high: 34.3,
+    });
+  });
+
   it('constrains the displayed oxygen reference to the percentage scale', () => {
     const nights = history().map((entry) => ({ ...entry, spo2: 99 }));
     expect(lastScore(nights).measurements?.ranges.spo2).toEqual({

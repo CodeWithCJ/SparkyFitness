@@ -258,6 +258,131 @@ describe('processGoogleSpO2', () => {
       'Google Health'
     );
   });
+
+  it('remaps UTC-dated daily-oxygen-saturation summaries onto the local wake date before merging with intraday samples', async () => {
+    const sleep = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    const samples = dataPoints({
+      oxygenSaturation: {
+        sampleTime: { physicalTime: '2026-11-23T18:00:00Z' },
+        percentage: 95.5,
+      },
+    });
+    const daily = dataPoints({
+      dailyOxygenSaturation: {
+        date: { year: 2026, month: 11, day: 23 },
+        averagePercentage: 97.6,
+      },
+    });
+
+    await processGoogleSpO2(UID, CID, samples, 'Asia/Tokyo', daily, sleep);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
+
+  it('prefers the main sleep summary over a same-local-day nap or unmapped UTC summary', async () => {
+    // Main sleep ends UTC 2026-11-23T22:00Z (local 2026-11-24 07:00, 450 min);
+    // nap ends UTC 2026-11-24T05:00Z (local 2026-11-24 14:00, 45 min).
+    const sleepWithNap = dataPoints(
+      {
+        sleep: {
+          interval: {
+            startTime: '2026-11-23T14:00:00Z',
+            endTime: '2026-11-23T22:00:00Z',
+          },
+          summary: { minutesAsleep: '450' },
+        },
+      },
+      {
+        sleep: {
+          interval: {
+            startTime: '2026-11-24T04:00:00Z',
+            endTime: '2026-11-24T05:00:00Z',
+          },
+          summary: { minutesAsleep: '45' },
+        },
+      }
+    );
+    const daily = dataPoints(
+      {
+        dailyOxygenSaturation: {
+          date: { year: 2026, month: 11, day: 23 },
+          averagePercentage: 97.6,
+        },
+      },
+      {
+        dailyOxygenSaturation: {
+          date: { year: 2026, month: 11, day: 24 },
+          averagePercentage: 94.2,
+        },
+      }
+    );
+
+    await processGoogleSpO2(UID, CID, null, 'Asia/Tokyo', daily, sleepWithNap);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+
+    // Unmapped UTC 2026-11-24 summary must not overwrite mapped UTC 2026-11-23 -> local 2026-11-24
+    vi.clearAllMocks();
+    const mainSleepOnly = dataPoints({
+      sleep: {
+        interval: {
+          startTime: '2026-11-23T14:00:00Z',
+          endTime: '2026-11-23T22:00:00Z',
+        },
+        summary: { minutesAsleep: '450' },
+      },
+    });
+    await processGoogleSpO2(UID, CID, null, 'Asia/Tokyo', daily, mainSleepOnly);
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledTimes(
+      1
+    );
+    expect(measurementRepository.upsertCustomMeasurement).toHaveBeenCalledWith(
+      UID,
+      CID,
+      'cat-1',
+      97.6,
+      '2026-11-24',
+      0,
+      expect.any(String),
+      expect.any(String),
+      'Daily',
+      'Google Health'
+    );
+  });
 });
 
 // ─── Skin temperature ────────────────────────────────────────────────────────

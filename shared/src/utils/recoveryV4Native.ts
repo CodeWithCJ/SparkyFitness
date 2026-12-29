@@ -10,6 +10,7 @@ export interface NativeRecoveryNight {
   sleepMinutes: number | null;
   mainNightCandidate?: boolean;
   wrist?: number | null;
+  wristSite?: string | null;
   resp?: number | null;
   spo2?: number | null;
   daily?: { date: string; resp?: number; spo2?: number };
@@ -258,6 +259,12 @@ function vitalDeviations(
       const reading = night ? vitalReading(night, field) : undefined;
       const base = reference.flatMap((day) => {
         const historical = byDate.get(day);
+        if (
+          field === 'wrist' &&
+          (historical?.wristSite ?? null) !== (night?.wristSite ?? null)
+        ) {
+          return [];
+        }
         const measured = reading?.fallbackDate
           ? dailyVital(historical, field)
           : vitalValue(historical, field);

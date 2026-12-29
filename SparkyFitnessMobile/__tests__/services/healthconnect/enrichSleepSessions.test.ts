@@ -3,7 +3,10 @@ import {
   readRecords,
 } from 'react-native-health-connect';
 import { loadHealthPreference } from '../../../src/services/healthconnect/preferences';
-import { enrichSleepSessions } from '../../../src/services/healthconnect';
+import {
+  clipSkinTemperatureToSleep,
+  enrichSleepSessions,
+} from '../../../src/services/healthconnect';
 import { postProcessRaw } from '../../../src/services/healthconnect/provider';
 import { createTelemetryRunContext } from '../../../src/services/shared/telemetryBudget';
 import { atLocalTime } from '../../helpers/localTime';
@@ -43,6 +46,7 @@ const setReads = (outcomes: {
   RestingHeartRate?: ReadOutcome;
   RespiratoryRate?: ReadOutcome;
   OxygenSaturation?: ReadOutcome;
+  SleepSession?: ReadOutcome;
 }) => {
   mockReadRecords.mockImplementation(async (recordType: string) => {
     const outcome = outcomes[recordType as keyof typeof outcomes];
@@ -433,5 +437,87 @@ describe('enrichSleepSessions', () => {
       createTelemetryRunContext()
     )) as Record<string, unknown>[];
     expect(result[0].avg_overnight_hrv).toBe(50);
+  });
+
+  test('clipSkinTemperatureToSleep filters out daytime deltas from wide-interval records', async () => {
+    grant('SleepSession');
+    setReads({
+      SleepSession: {
+        records: [
+          {
+            startTime: '2026-12-28T23:00:00Z',
+            endTime: '2026-12-29T06:00:00Z',
+          },
+        ],
+      },
+    });
+    const wideRecord = {
+      startTime: '2026-12-28T06:00:00Z',
+      endTime: '2026-12-29T06:00:00Z',
+      baseline: { inCelsius: 34.0 },
+      measurementLocation: 3,
+      deltas: [
+        { time: '2026-12-28T12:00:00Z', delta: { inCelsius: 2.0 } },
+        { time: '2026-12-29T02:00:00Z', delta: { inCelsius: 0.0 } },
+      ],
+    };
+    const [clipped] = (await postProcessRaw(
+      { recordType: 'SkinTemperature' },
+      [wideRecord],
+      createTelemetryRunContext()
+    )) as {
+      deltas: { time: string; delta: { inCelsius: number } }[];
+    }[];
+    expect(clipped.deltas).toEqual([
+      { time: '2026-12-29T02:00:00Z', delta: { inCelsius: 0.0 } },
+    ]);
+
+    // Without SleepSession permission, records pass through unchanged
+    grant('SkinTemperature');
+    const [unchanged] = (await clipSkinTemperatureToSleep(
+      [wideRecord],
+      createTelemetryRunContext()
+    )) as { deltas: unknown[] }[];
+    expect(unchanged.deltas).toHaveLength(2);
+  });
+
+  test('clipSkinTemperatureToSleep selects an overlapping session with deltas and clears stale endZoneOffset', async () => {
+    grant('SleepSession');
+    setReads({
+      SleepSession: {
+        records: [
+          {
+            startTime: '2026-12-28T23:00:00Z',
+            endTime: '2026-12-29T07:00:00Z',
+          },
+          {
+            startTime: '2026-12-29T23:00:00Z',
+            endTime: '2026-12-30T07:00:00Z',
+          },
+        ],
+      },
+    });
+    const wideRecord = {
+      startTime: '2026-12-29T00:00:00Z',
+      endTime: '2026-12-30T00:00:00Z',
+      endZoneOffset: { totalSeconds: -18000 },
+      baseline: { inCelsius: 34.0 },
+      measurementLocation: 3,
+      deltas: [{ time: '2026-12-29T23:30:00Z', delta: { inCelsius: -0.2 } }],
+    };
+    const [clipped] = (await clipSkinTemperatureToSleep(
+      [wideRecord],
+      createTelemetryRunContext()
+    )) as {
+      endTime: string;
+      endZoneOffset?: unknown;
+      deltas: { time: string; delta: { inCelsius: number } }[];
+    }[];
+    expect(clipped).toBeDefined();
+    expect(clipped.endTime).toBe('2026-12-30T07:00:00Z');
+    expect(clipped.endZoneOffset).toBeUndefined();
+    expect(clipped.deltas).toEqual([
+      { time: '2026-12-29T23:30:00Z', delta: { inCelsius: -0.2 } },
+    ]);
   });
 });

@@ -469,14 +469,60 @@ function summarizeSpO2SamplesForInterval(
 }
 
 /**
+ * Maps each Google Health sleep session's UTC wake date (the key Google uses
+ * for `daily-oxygen-saturation`) to its local wake date in `tz`, so daily SpO2
+ * summaries merge onto the same calendar day as local-dated intraday samples.
+ */
+interface UtcWakeMapping {
+  localDate: string;
+  minutesAsleep: number;
+}
+
+function sleepLocalWakeDateByUtcWakeDate(
+  sleepData: GoogleDataResult | null | undefined,
+  tz: string
+): Map<string, UtcWakeMapping> {
+  const best = new Map<string, UtcWakeMapping>();
+  for (const point of sleepData?.dataPoints ?? []) {
+    const sleep = point.sleep as Record<string, unknown> | undefined;
+    if (!sleep) continue;
+    const interval = (sleep.interval as Record<string, unknown>) || {};
+    const summary = (sleep.summary as Record<string, unknown>) || {};
+    const startIso = googleTimeToIso(
+      (interval.startTime ?? point.startTime) as
+        string | Record<string, unknown> | undefined
+    );
+    const endIso = googleTimeToIso(
+      (interval.endTime ?? point.endTime) as
+        string | Record<string, unknown> | undefined
+    );
+    const wakeIso = endIso ?? startIso;
+    if (!wakeIso) continue;
+    const wakeMs = Date.parse(wakeIso);
+    if (!Number.isFinite(wakeMs)) continue;
+    const utcWakeDate = new Date(wakeMs).toISOString().slice(0, 10);
+    const localDate = instantToDay(wakeIso, tz);
+    const minutesAsleep = parseInt(summary.minutesAsleep as string, 10) || 0;
+    const existing = best.get(utcWakeDate);
+    if (!existing || minutesAsleep > existing.minutesAsleep) {
+      best.set(utcWakeDate, { localDate, minutesAsleep });
+    }
+  }
+  return best;
+}
+
+/**
  * Daily calendar-day SpO2 keyed by the same date `processGoogleSpO2` stores.
- * Prefers Google Health's `daily-oxygen-saturation` summary when present and
- * falls back to aggregating instantaneous `oxygen-saturation` samples by day.
+ * Prefers Google Health's `daily-oxygen-saturation` summary when present
+ * (remapped from its UTC wake date to the local wake date when sleep sessions
+ * are supplied) and falls back to aggregating instantaneous `oxygen-saturation`
+ * samples by local day.
  */
 function dailySpO2ByDate(
   dailyData: GoogleDataResult | null | undefined,
   sampleData: GoogleDataResult | null | undefined,
-  tz: string
+  tz: string,
+  utcToLocalWakeDate?: Map<string, UtcWakeMapping>
 ): Map<string, DailySpO2Summary> {
   const byDate = new Map<string, DailySpO2Summary>();
 
@@ -505,8 +551,26 @@ function dailySpO2ByDate(
     byDate.set(entryDate, summary);
   }
 
-  for (const [entryDate, summary] of dailySpO2SummariesByDate(dailyData, tz)) {
-    byDate.set(entryDate, summary);
+  const dailyBest = new Map<
+    string,
+    { summary: DailySpO2Summary; mapped: boolean; minutesAsleep: number }
+  >();
+  for (const [utcDate, summary] of dailySpO2SummariesByDate(dailyData, tz)) {
+    const mapping = utcToLocalWakeDate?.get(utcDate);
+    const localDate = mapping?.localDate ?? utcDate;
+    const mapped = mapping !== undefined;
+    const minutesAsleep = mapping?.minutesAsleep ?? -1;
+    const existing = dailyBest.get(localDate);
+    if (
+      !existing ||
+      (mapped && !existing.mapped) ||
+      (mapped && existing.mapped && minutesAsleep > existing.minutesAsleep)
+    ) {
+      dailyBest.set(localDate, { summary, mapped, minutesAsleep });
+    }
+  }
+  for (const [localDate, { summary }] of dailyBest) {
+    byDate.set(localDate, summary);
   }
 
   return byDate;
@@ -517,9 +581,13 @@ async function processGoogleSpO2(
   createdByUserId: UserId,
   data: GoogleDataResult | null | undefined,
   tz = 'UTC',
-  dailyData: GoogleDataResult | null | undefined = null
+  dailyData: GoogleDataResult | null | undefined = null,
+  sleepData: GoogleDataResult | null | undefined = null
 ) {
-  const byDate = dailySpO2ByDate(dailyData, data, tz);
+  const utcToLocalWakeDate = sleepData
+    ? sleepLocalWakeDateByUtcWakeDate(sleepData, tz)
+    : undefined;
+  const byDate = dailySpO2ByDate(dailyData, data, tz, utcToLocalWakeDate);
   if (byDate.size === 0) {
     log('info', `No Google Health SpO2 data for user ${userId}.`);
     return;

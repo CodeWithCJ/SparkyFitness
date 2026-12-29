@@ -399,42 +399,70 @@ function googleHealthSkinTemperature(samples: unknown, row: SleepRow) {
   return values.size === 1 ? ([...values][0] ?? null) : null;
 }
 
-function healthConnectSkinTemperatureField(
+const HEALTH_CONNECT_SITE_ORDER: readonly (string | null)[] = [
+  'wrist',
+  null,
+  'finger',
+  'toe',
+  'body',
+];
+
+function healthConnectSkinTemperatureReading(
   samples: unknown,
   row: SleepRow,
   field: 'celsius' | 'deviation_celsius'
-): number | null {
+): { value: number; site: string | null } | null {
   if (
     row.source.toLowerCase() !== 'health connect' ||
     !Array.isArray(samples)
   ) {
     return null;
   }
-  const nearWindow = new Set<number>();
-  const untimed = new Set<number>();
+  const nearBySite = new Map<string | null, Set<number>>();
+  const untimedBySite = new Map<string | null, Set<number>>();
   const start = row.bedtime.getTime() - twoHours;
   const end = row.wake_time.getTime() + twoHours;
   for (const sample of samples) {
     if (!sample || typeof sample !== 'object') continue;
-    const raw = (sample as Record<string, unknown>)[field];
+    const rec = sample as Record<string, unknown>;
+    const raw = rec[field];
     if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
     const valid =
       field === 'celsius' ? raw >= 20 && raw <= 45 : Math.abs(raw) <= 10;
     if (!valid) continue;
-    const t = (sample as Record<string, unknown>).t;
+    const site =
+      typeof rec.site === 'string' && rec.site.trim() !== ''
+        ? rec.site.trim().toLowerCase()
+        : null;
+    const t = rec.t;
     if (typeof t === 'string') {
       const instant = Date.parse(t);
       if (Number.isFinite(instant)) {
         if (instant >= start && instant <= end) {
-          nearWindow.add(raw);
+          const set = nearBySite.get(site) ?? new Set<number>();
+          set.add(raw);
+          nearBySite.set(site, set);
         }
         continue;
       }
     }
-    untimed.add(raw);
+    const set = untimedBySite.get(site) ?? new Set<number>();
+    set.add(raw);
+    untimedBySite.set(site, set);
   }
-  const selected = nearWindow.size ? nearWindow : untimed;
-  return selected.size === 1 ? ([...selected][0] ?? null) : null;
+  const pool = nearBySite.size ? nearBySite : untimedBySite;
+  const candidateSites = [
+    ...HEALTH_CONNECT_SITE_ORDER,
+    ...[...pool.keys()].filter((s) => !HEALTH_CONNECT_SITE_ORDER.includes(s)),
+  ];
+  for (const site of candidateSites) {
+    const values = pool.get(site);
+    if (values && values.size === 1) {
+      const value = [...values][0];
+      if (value !== undefined) return { value, site };
+    }
+  }
+  return null;
 }
 
 function googleHealthSkinTemperatureDeviation(
@@ -461,15 +489,24 @@ function googleHealthSkinTemperatureDeviation(
 function nightSkinTemperature(
   bySourceAndDate: Map<string, unknown[]>,
   row: SleepRow
-) {
+): { value: number | null; site: string | null } {
   const source = normalizeSkinTempSource(row.source);
   const samples = bySourceAndDate.get(`${source}:${row.date}`);
-  if (source === 'healthkit') return healthKitWristTemperature(samples, row);
-  if (source === 'google health')
-    return googleHealthSkinTemperature(samples, row);
-  if (source === 'health connect')
-    return healthConnectSkinTemperatureField(samples, row, 'celsius');
-  return null;
+  if (source === 'healthkit') {
+    return { value: healthKitWristTemperature(samples, row), site: null };
+  }
+  if (source === 'google health') {
+    return { value: googleHealthSkinTemperature(samples, row), site: null };
+  }
+  if (source === 'health connect') {
+    const reading = healthConnectSkinTemperatureReading(
+      samples,
+      row,
+      'celsius'
+    );
+    return reading ? reading : { value: null, site: null };
+  }
+  return { value: null, site: null };
 }
 
 function nightSkinTemperatureDeviation(
@@ -482,10 +519,11 @@ function nightSkinTemperatureDeviation(
     return googleHealthSkinTemperatureDeviation(samples, row);
   }
   if (source === 'health connect') {
-    return (
-      healthConnectSkinTemperatureField(samples, row, 'deviation_celsius') ??
-      undefined
-    );
+    return healthConnectSkinTemperatureReading(
+      samples,
+      row,
+      'deviation_celsius'
+    )?.value;
   }
   return undefined;
 }
@@ -556,7 +594,10 @@ export function prepareRecoveryV4Nights(
       dailyBySourceAndDay.size > 0 && DAILY_VITAL_SOURCES.has(sourceKey)
         ? dailyBySourceAndDay.get(`${sourceKey}:${addDays(row.date, -1)}`)
         : undefined;
-    const wrist = nightSkinTemperature(skinTempBySourceAndDay, row);
+    const { value: wrist, site: wristSite } = nightSkinTemperature(
+      skinTempBySourceAndDay,
+      row
+    );
     const deviation =
       skinTemperatureDeviation(row.skin_temp_deviation) ??
       (wrist === null
@@ -574,6 +615,7 @@ export function prepareRecoveryV4Nights(
       ...(overflowDates.has(row.date) && { stagesOverflowed: true }),
       sleepEntryIds: row.entryIds,
       wrist,
+      ...(wristSite !== null && { wristSite }),
       resp: row.resp,
       spo2: row.spo2,
       mood: null,

@@ -2426,6 +2426,133 @@ export const enrichSleepSessions = async (
 };
 
 /**
+ * Clips multi-hour or full-day Health Connect `SkinTemperature` records to the
+ * overlapping sleep session when `SleepSession` read permission is granted, so
+ * daytime deltas never contaminate an overnight temperature deviation. Records
+ * already confined to sleep, or when no sleep session overlaps, pass through
+ * unchanged.
+ */
+export const clipSkinTemperatureToSleep = async (
+  records: unknown[],
+  telemetry: TelemetryRunContext
+): Promise<unknown[]> => {
+  void telemetry;
+  if (records.length === 0) return records;
+
+  try {
+    const parsed = records.map((record) => {
+      const rec = record as {
+        startTime?: unknown;
+        endTime?: unknown;
+        deltas?: unknown;
+      };
+      const startMs =
+        typeof rec.startTime === 'string' ? Date.parse(rec.startTime) : NaN;
+      const endMs =
+        typeof rec.endTime === 'string' ? Date.parse(rec.endTime) : NaN;
+      const hasDeltas = Array.isArray(rec.deltas) && rec.deltas.length > 0;
+      return Number.isFinite(startMs) &&
+        Number.isFinite(endMs) &&
+        endMs > startMs &&
+        hasDeltas
+        ? { startMs, endMs }
+        : null;
+    });
+    const valid = parsed.filter(
+      (p): p is { startMs: number; endMs: number } => p !== null
+    );
+    if (valid.length === 0) return records;
+
+    let granted: ReadonlySet<string> = new Set();
+    try {
+      granted = new Set(
+        (await getGrantedPermissions())
+          .filter((p) => p.accessType === 'read')
+          .map((p) => p.recordType)
+      );
+    } catch {
+      return records;
+    }
+    if (!granted.has('SleepSession')) return records;
+
+    const minStartMs = Math.min(...valid.map((v) => v.startMs));
+    const maxEndMs = Math.max(...valid.map((v) => v.endMs));
+    const padMs = 12 * 60 * 60 * 1000;
+    const sleepRecords = await readOptionalSleepBiometric(
+      'SleepSession',
+      granted,
+      new Date(minStartMs - padMs),
+      new Date(maxEndMs + padMs)
+    );
+    const sleepWindows = sleepRecords.flatMap((s) => {
+      const w = sleepEnrichmentWindow(s);
+      const rec = s as { endTime?: unknown; endZoneOffset?: HCZoneOffset };
+      return w && typeof rec.endTime === 'string'
+        ? [{ ...w, endTime: rec.endTime, endZoneOffset: rec.endZoneOffset }]
+        : [];
+    });
+    if (sleepWindows.length === 0) return records;
+
+    return records.flatMap((record, i) => {
+      const span = parsed[i];
+      if (!span) return [record];
+      const overlapping = sleepWindows
+        .filter((w) => w.startMs < span.endMs && w.endMs > span.startMs)
+        .sort((a, b) => {
+          const overlapA =
+            Math.min(a.endMs, span.endMs) - Math.max(a.startMs, span.startMs);
+          const overlapB =
+            Math.min(b.endMs, span.endMs) - Math.max(b.startMs, span.startMs);
+          return overlapB - overlapA || b.asleepMs - a.asleepMs;
+        });
+      const rec = record as Record<string, unknown> & {
+        deltas: { time?: unknown; delta?: unknown }[];
+      };
+      const overlappingWithDeltas = overlapping.map((w) => ({
+        sleep: w,
+        inSleepDeltas: rec.deltas.filter((d) => {
+          const ms = typeof d?.time === 'string' ? Date.parse(d.time) : NaN;
+          return Number.isFinite(ms) && ms >= w.startMs && ms <= w.endMs;
+        }),
+      }));
+      const matched =
+        overlappingWithDeltas.find((entry) => entry.inSleepDeltas.length > 0) ??
+        overlappingWithDeltas[0];
+      if (!matched) return [record];
+      const { sleep, inSleepDeltas } = matched;
+      const extendsOutsideSleep =
+        span.startMs < sleep.startMs - 2 * 60 * 60 * 1000 ||
+        span.endMs > sleep.endMs + 2 * 60 * 60 * 1000;
+      if (inSleepDeltas.length === 0) {
+        // A wide record containing only daytime deltas should not manufacture
+        // an overnight reading from baseline alone.
+        return extendsOutsideSleep ? [] : [record];
+      }
+      if (!extendsOutsideSleep) {
+        return [{ ...rec, deltas: inSleepDeltas }];
+      }
+      const clipped: Record<string, unknown> = {
+        ...rec,
+        deltas: inSleepDeltas,
+        endTime: sleep.endTime,
+      };
+      if (sleep.endZoneOffset) {
+        clipped.endZoneOffset = sleep.endZoneOffset;
+      } else {
+        delete clipped.endZoneOffset;
+      }
+      return [clipped];
+    });
+  } catch (error) {
+    addLog(
+      `[HealthConnectService] SkinTemperature sleep-window clipping skipped: ${getErrorMessage(error)}`,
+      'DEBUG'
+    );
+    return records;
+  }
+};
+
+/**
  * Enriches raw exercise session records with calories and distance data.
  * Health Connect stores these as separate record types, so we query
  * ActiveCaloriesBurned, TotalCaloriesBurned, BasalMetabolicRate, and Distance
