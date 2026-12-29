@@ -246,6 +246,15 @@ export const writeBodyMetricForDate = async (
     addLog(`${label}: unchanged — skipped`, 'DEBUG');
     return;
   }
+  const firstReading = value !== null && (stored === null || stored === 'none');
+  const reserveExport = () =>
+    beginBodyExport(
+      account,
+      { loadHealthPreference, saveHealthPreference },
+      preferenceKey,
+      key,
+      firstReading
+    );
   const records: HealthConnectRecord[] = [];
   if (value !== null && time !== null) {
     // Only an edit to a completed export needs a deferred marker. A first
@@ -257,17 +266,28 @@ export const writeBodyMetricForDate = async (
     // are guaranteed readable without history access after a re-grant.
     const start = Date.parse(`${date}T00:00:00Z`) - OFFSET_MARGIN;
     const requiresHistory = isRecovery && start < now.getTime() - 30 * DAY_MS;
-    const duplicate =
-      canReadOthers &&
-      matchesOtherAppValue(
-        metric,
-        value,
-        await readForDuplicateCheck(
-          RECORD_TYPE[metric],
-          () => otherAppValues(metric, date, start),
-          requiresHistory
-        )
-      );
+    let duplicate = false;
+    if (canReadOthers) {
+      const values = await readForDuplicateCheck(
+        RECORD_TYPE[metric],
+        () => otherAppValues(metric, date, start),
+        requiresHistory
+      ).catch(async (error: unknown) => {
+        // A first reading may leave the rolling window tomorrow. The planner
+        // cannot reserve an untracked day or one it missed during an index
+        // outage. Recheck consent before leaving a retry for either case.
+        if (firstReading && preferenceKey && account.current()) {
+          try {
+            await reserveExport();
+          } catch {
+            // Preserve the native error so quota exhaustion still stops sync.
+            addLog(`${label}: could not confirm retry reservation`, 'ERROR');
+          }
+        }
+        throw error;
+      });
+      duplicate = matchesOtherAppValue(metric, value, values);
+    }
     if (duplicate) {
       addLog(`${label}: another app has the same value — skipped`, 'INFO');
     } else {
@@ -275,16 +295,7 @@ export const writeBodyMetricForDate = async (
     }
   }
 
-  if (
-    !(await beginBodyExport(
-      account,
-      { loadHealthPreference, saveHealthPreference },
-      preferenceKey,
-      key,
-      value !== null && stored === null
-    ))
-  )
-    return;
+  if (!(await reserveExport())) return;
 
   const previous =
     (await loadHealthPreference<string[]>(account.key(idsKey(metric, date)))) ??
