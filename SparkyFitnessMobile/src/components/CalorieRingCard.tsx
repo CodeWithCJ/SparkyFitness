@@ -56,8 +56,9 @@ const CalorieRingCard: React.FC<CalorieRingCardProps> = ({
   const { t } = useTranslation();
   const { width, fontScale } = useWindowDimensions();
   const [cardWidth, setCardWidth] = useState(0);
-  const stacked =
-    (cardWidth || width - 32) / fontScale < 340 || fontScale > 1.25;
+  const availableWidth = cardWidth || width - 32;
+  // The 160 dp ring, 32 dp card padding and 16 dp ring margins stay fixed.
+  const stacked = availableWidth < 208 + 2 * 60 * fontScale || fontScale > 1.25;
   const energyUnit = useEnergyUnit();
   const [progressTrackColor, progressFillColor] = useCSSVariable([
     '--color-progress-track',

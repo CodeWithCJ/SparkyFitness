@@ -30,6 +30,7 @@ afterEach(() => {
 
 it.each([
   ['default text', 402, 370, 1, 160],
+  ['default text on a compact phone', 360, 328, 1, 160],
   ['maximum iOS text', 402, 370, 3.571, 60],
   ['larger text on a compact phone', 360, 328, 1.235, 60],
   ['a narrow card within a wide window', 1024, 320, 1, 60],
