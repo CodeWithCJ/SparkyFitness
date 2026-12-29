@@ -401,6 +401,74 @@ describe('runWriteback (cursor)', () => {
       prefs({});
     }
   });
+  it.each(['known empty', 'untracked'])(
+    'retries a day-seven arrival exactly once after a failed duplicate check (%s)',
+    async (baseline) => {
+      const real = jest.requireActual<
+        typeof import('../../../src/services/healthconnect/preferences')
+      >('../../../src/services/healthconnect/preferences');
+      const previous = AppState.currentState;
+      AppState.currentState = 'active';
+      jest.useFakeTimers({ now: new Date(2026, 11, 27, 14) });
+      mockScope = 'wb:owner:';
+      try {
+        await AsyncStorage.clear();
+        mockLoadPref.mockImplementation(real.loadHealthPreference);
+        mockSavePref.mockImplementation(real.saveHealthPreference);
+        mockGranted.mockResolvedValue([
+          { recordType: 'Weight', accessType: 'read' },
+          { recordType: 'Weight', accessType: 'write' },
+        ]);
+        await real.saveHealthPreference(
+          mockScope + 'writebackWeightEnabled',
+          true
+        );
+        const day = '2026-12-20';
+        const signature = mockScope + 'writebackBodyWeightSig:' + day;
+        if (baseline === 'known empty') {
+          // The planner normally reserves a known arrival before the writer
+          // runs. Simulate that one lookup failing while individual keys work.
+          await real.saveHealthPreference(signature, 'none');
+          jest
+            .mocked(AsyncStorage.getAllKeys)
+            .mockRejectedValueOnce(new Error('index unavailable'));
+        }
+        loadLastWritebackTime.mockResolvedValue(
+          new Date(2026, 11, 21, 14).toISOString()
+        );
+        const range = fetchMeasurementsRange as jest.Mock;
+        range.mockImplementation(async (start: string) =>
+          start === day ? [{ entry_date: day, weight: 82.47 }] : []
+        );
+        jest
+          .mocked(readRecords)
+          .mockRejectedValueOnce(new Error('read failed'));
+        mockInsert.mockResolvedValue(['weight-id']);
+        await runWriteback();
+        expect(readRecords).toHaveBeenCalledTimes(1);
+        expect(mockInsert).not.toHaveBeenCalled();
+        expect(mockSaveCursor).not.toHaveBeenCalled();
+        expect(await real.loadHealthPreference(signature)).toBe('');
+
+        // Holding the cursor alone cannot reach this day after midnight.
+        jest.setSystemTime(new Date(2026, 11, 28, 14));
+        await runWriteback();
+        await runWriteback();
+        expect(readRecords).toHaveBeenCalledTimes(2);
+        expect(range).toHaveBeenCalledWith(day, day);
+        expect(mockInsert).toHaveBeenCalledTimes(1);
+        expect(mockInsert.mock.calls[0][0][0].weight.value).toBe(82.47);
+      } finally {
+        AppState.currentState = previous;
+        mockScope = '';
+        jest.useRealTimers();
+        await AsyncStorage.clear();
+        prefs({});
+        loadLastWritebackTime.mockResolvedValue(null);
+      }
+    }
+  );
+
   it.each([21, 27])(
     'reserves day-seven arrivals before a quota stop with last sync Dec %i',
     async (lastSync) => {
@@ -920,9 +988,8 @@ describe('runWriteback (cursor)', () => {
       );
       expect(mockInsert).not.toHaveBeenCalled();
       expect(mockDelete).not.toHaveBeenCalled();
-      // A first export has no prior signature to defer. Interrupted writes stay pending.
-      expect(await real.loadHealthPreference(signature(current))).toBeNull();
-      for (const day of older)
+      // The first reading and the older interrupted writes all need retries.
+      for (const day of [current, ...older])
         expect(await real.loadHealthPreference(signature(day))).toBe('');
 
       AppState.currentState = 'active';
@@ -1223,7 +1290,12 @@ describe('runWriteback (cursor)', () => {
       await expect(writebackPhase(['2026-06-01'])).resolves.toBe(false);
       expect(warnings()[0]).toContain('read permission unavailable');
       expect(mockInsert).not.toHaveBeenCalled();
-      expect(mockSavePref).not.toHaveBeenCalled();
+      // Read access disappeared, but export consent remains enabled. Only
+      // the pending marker may be stored, never a completed signature.
+      expect(mockDelete).not.toHaveBeenCalled();
+      expect(mockSavePref.mock.calls).toEqual([
+        ['writebackBodyWeightSig:2026-06-01', ''],
+      ]);
     } finally {
       AppState.currentState = previous;
     }
