@@ -26,6 +26,7 @@ import {
 import { WeatherProviderFields } from './WeatherProviderFields';
 import { getProviderBaseUrlExample } from '@/utils/settings';
 import { FineliCredit } from './FineliCredit';
+import { MatvaretabellenCredit } from './MatvaretabellenCredit';
 
 // Developer dashboards where each OAuth provider's Client ID/Secret and callback
 // URL are configured. Kept in sync with the per-provider text in EditProviderForm.
@@ -1054,6 +1055,14 @@ export const ProviderSpecificFields = ({
         <div className="col-span-2 space-y-2">
           <p className="text-sm text-muted-foreground">
             <FineliCredit />
+          </p>
+        </div>
+      )}
+
+      {provider.provider_type === 'matvaretabellen' && (
+        <div className="col-span-2 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            <MatvaretabellenCredit />
           </p>
         </div>
       )}

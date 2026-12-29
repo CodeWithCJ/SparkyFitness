@@ -19,7 +19,7 @@ jest.mock('react-native-toast-message', () => ({
   default: { show: jest.fn() },
 }));
 
-const mockCreateAsync = jest.fn().mockResolvedValue({});
+const mockCreateAsync = jest.fn().mockResolvedValue({ id: 'new-pregnancy' });
 const mockUpdateAsync = jest.fn().mockResolvedValue({});
 jest.mock('../../src/hooks/usePregnancy', () => ({
   usePregnancyMutations: () => ({
@@ -28,6 +28,19 @@ jest.mock('../../src/hooks/usePregnancy', () => ({
     updatePregnancyAsync: mockUpdateAsync,
     isUpdating: false,
   }),
+}));
+
+const mockUpdateSettings = jest.fn();
+jest.mock('../../src/hooks/useCycleSettings', () => ({
+  useCycleSettings: () => ({
+    updateSettingsAsync: mockUpdateSettings,
+    isUpdating: false,
+  }),
+}));
+
+let mockAccount = 0;
+jest.mock('../../src/offline/accountGeneration', () => ({
+  accountGeneration: () => mockAccount,
 }));
 
 // useScreenHeader returns a React node; stub to null so the screen renders headless.
@@ -113,5 +126,79 @@ describe('PregnancySetupScreen', () => {
       );
     });
     expect(mockCreateAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not retry under another account after a failed mode switch', async () => {
+    mockUpdateSettings.mockRejectedValueOnce(new Error('offline'));
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+    mockAccount += 1;
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(mockCreateAsync).toHaveBeenCalledTimes(1);
+    expect(mockUpdateAsync).not.toHaveBeenCalled();
+    expect(mockUpdateSettings).toHaveBeenCalledTimes(1);
+    expect(navigation.goBack).toHaveBeenCalled();
+  });
+
+  it('stops when the account changes while the create is pending', async () => {
+    mockCreateAsync.mockImplementationOnce(async () => {
+      mockAccount += 1;
+      return { id: 'new-pregnancy' };
+    });
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(mockUpdateSettings).not.toHaveBeenCalled();
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'The signed-in account changed' })
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' })
+    );
+  });
+
+  it('reports no success when the account changes during the mode write', async () => {
+    mockUpdateSettings.mockImplementationOnce(async () => {
+      mockAccount += 1;
+    });
+    const route = { params: { fromPositiveTest: true } } as any;
+    const { Wrapper } = queryProviderForPreferences({ first_day_of_week: 0 });
+    const { getByText } = render(
+      <Wrapper>
+        <PregnancySetupScreen navigation={navigation} route={route} />
+      </Wrapper>
+    );
+
+    await act(async () => {
+      fireEvent.press(getByText('Save'));
+    });
+
+    expect(Toast.show).toHaveBeenCalledWith(
+      expect.objectContaining({ text1: 'The signed-in account changed' })
+    );
+    expect(Toast.show).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'success' })
+    );
   });
 });

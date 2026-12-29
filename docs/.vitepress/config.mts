@@ -370,6 +370,7 @@ export default defineConfig({
             { text: 'Swedish Food Agency', link: '/features/settings/livsmedelsverket' },
             { text: 'German Nutrient Database (BLS)', link: '/features/settings/bls' },
             { text: 'Finnish Food Database (Fineli)', link: '/features/settings/fineli' },
+            { text: 'Norwegian Food Database (Matvaretabellen)', link: '/features/settings/matvaretabellen' },
             { text: 'CookTool', link: '/features/settings/cooktool' },
             { text: 'NutrientGraph', link: '/features/settings/nutrientgraph' },
             { text: 'Food Info', link: '/features/settings/food-info' },

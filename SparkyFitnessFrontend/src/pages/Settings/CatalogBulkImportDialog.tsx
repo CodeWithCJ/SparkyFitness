@@ -36,10 +36,13 @@ export interface CatalogDialogTexts {
   title: string;
   description: string;
   noCatalog: string;
-  /** Above the file input: where to get the file. */
-  uploadIntro: ReactNode;
-  fileLabel: string;
-  uploadHelp: string;
+  /** The file input's texts; left out by a source that takes no upload. */
+  upload?: {
+    /** Above the file input: where to get the file. */
+    intro: ReactNode;
+    fileLabel: string;
+    help: string;
+  };
   licenceNotice: ReactNode;
   clearCatalog: string;
   confirmDeleteTitle: string;
@@ -289,7 +292,7 @@ export function CatalogBulkImportDialog({
 
               {/* Data Source Selection */}
               <div className="space-y-2">
-                {hasOfficialDownload && (
+                {hasOfficialDownload && texts.upload && (
                   <>
                     <Label
                       htmlFor={`${idPrefix}-source`}
@@ -322,11 +325,11 @@ export function CatalogBulkImportDialog({
                   </>
                 )}
 
-                {sourceType === 'upload' && (
+                {sourceType === 'upload' && texts.upload && (
                   <div className="space-y-2 pt-2">
-                    {texts.uploadIntro}
+                    {texts.upload.intro}
                     <Label htmlFor={`${idPrefix}-zip-file`} className="text-xs">
-                      {texts.fileLabel}
+                      {texts.upload.fileLabel}
                     </Label>
                     <Input
                       id={`${idPrefix}-zip-file`}
@@ -338,7 +341,7 @@ export function CatalogBulkImportDialog({
                       }}
                     />
                     <p className="text-xs text-muted-foreground">
-                      {texts.uploadHelp}
+                      {texts.upload.help}
                     </p>
                   </div>
                 )}
@@ -350,7 +353,7 @@ export function CatalogBulkImportDialog({
             </div>
           )}
 
-          <DialogFooter className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pt-2 border-t">
+          <DialogFooter className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 pt-2 border-t">
             {!isRunning && catalog && (
               <Button
                 variant="ghost"

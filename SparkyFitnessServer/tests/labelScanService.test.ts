@@ -207,6 +207,79 @@ describe('extractNutritionFromLabel', () => {
     );
   });
 
+  describe('drinks', () => {
+    const scan = async (payload: unknown) => {
+      mockGetVisionSetting.mockResolvedValue(makeAiSetting());
+      mockGetBackendSetting.mockResolvedValue(makeAiServiceDetail());
+      mockFetch(bodyFor('openai', payload));
+      const result = await extractNutritionFromLabel(
+        TEST_BASE64,
+        TEST_MIME,
+        TEST_USER_ID
+      );
+      if (!result.success) throw new Error(result.error);
+      return result.nutrition;
+    };
+    const beer = { ...sampleNutrition, serving_size: 330, serving_unit: 'ml' };
+
+    it('asks for the strength, caffeine and water on the label', async () => {
+      await scan(beer);
+      const body = String(vi.mocked(global.fetch).mock.calls[0]?.[1]?.body);
+      for (const field of [
+        'abv_percent',
+        'alcohol_g',
+        'caffeine_mg',
+        'caffeine_mg_per_100ml',
+        'water_ml',
+      ]) {
+        expect(body).toContain(field);
+      }
+    });
+
+    it('works out the grams from the printed strength', async () => {
+      expect(
+        await scan({ ...beer, alcohol_g: null, abv_percent: '5' })
+      ).toMatchObject({ alcohol_g: 13.019, abv_percent: 5 });
+    });
+
+    it('scales caffeine printed per 100 ml and works out the water', async () => {
+      const energyDrink = {
+        ...sampleNutrition,
+        serving_size: 250,
+        serving_unit: 'ml',
+        carbs: 27.5,
+        protein: 0,
+        fat: 0,
+      };
+      expect(
+        await scan({
+          ...energyDrink,
+          caffeine_mg: null,
+          caffeine_mg_per_100ml: 32,
+          water_ml: null,
+        })
+      ).toMatchObject({ caffeine_mg: 80, water_ml: 233 });
+    });
+
+    it('never passes the per 100 ml caffeine on as a serving', async () => {
+      expect(
+        await scan({
+          ...sampleNutrition,
+          serving_size: 1,
+          serving_unit: 'can',
+          caffeine_mg: 32,
+          caffeine_mg_per_100ml: 32,
+        })
+      ).toMatchObject({ caffeine_mg: null });
+    });
+
+    it('keeps grams the label printed', async () => {
+      expect(
+        await scan({ ...beer, alcohol_g: 12.8, abv_percent: 5 })
+      ).toMatchObject({ alcohol_g: 12.8 });
+    });
+  });
+
   describe('service plumbing', () => {
     it('returns no_ai_configured when getActiveVisionAiServiceSetting returns null', async () => {
       mockGetVisionSetting.mockResolvedValue(null);
