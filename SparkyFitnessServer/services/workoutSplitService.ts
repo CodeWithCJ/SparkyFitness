@@ -28,6 +28,8 @@ import {
 import workoutPresetService from './workoutPresetService.js';
 
 const WORKING_SET = 'Working Set';
+/** The longest plan name a workout program file allows. */
+const PLAN_NAME_MAX = 120;
 
 export class UnknownWorkoutSplitError extends Error {
   constructor(splitId: string) {
@@ -85,6 +87,8 @@ export function presetExercise(
       weight: null,
       duration: exercise.durationSeconds ?? null,
       restTime: exercise.restSeconds ?? null,
+      // Each side is a hold or lift done on both sides, so say it on the set.
+      notes: exercise.eachSide ? 'Each side' : null,
     })),
   };
 }
@@ -144,6 +148,12 @@ const ENGLISH_PHASES: NonNullable<RunnerImportOptions['phases']> = {
   },
 };
 
+/** The plan name a phase gets, kept within what a plan file allows. */
+function phasePlanName(planName: string, phaseName: string): string {
+  const suffix = `: ${phaseName}`;
+  return `${planName.slice(0, PLAN_NAME_MAX - suffix.length).trimEnd()}${suffix}`;
+}
+
 /** Takes back the phases already made when a later one fails. */
 async function removePhases(
   userId: string,
@@ -200,10 +210,14 @@ async function importRunnerStrength(
             split,
             phase,
             schedule.phases,
-            request.runner?.newToLifting ?? true
+            request.runner?.newToLifting ?? true,
+            runnerPhaseDays('build', trainingDays, schedule.week)
           ),
         },
-        { ...request, planName: `${request.planName}: ${text[phase].name}` }
+        {
+          ...request,
+          planName: phasePlanName(request.planName, text[phase].name),
+        }
       );
       const result = await importWorkoutProgram(
         userId,

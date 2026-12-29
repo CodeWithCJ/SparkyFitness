@@ -67,7 +67,7 @@ The program is added as one plan for each part, so it changes by itself on those
 - **Full program:** heavy for few reps, stopping with about 2 reps left, with 2 to 3 minutes of rest on the first two lifts and a few quick jumps. Jumps never have a weight.
 - **Before the race:** in the last weeks, one session a week with half the sets. There is none in race week.
 
-The race day is the one in your running goals, or your run program's goal date. If it is less than three weeks away, the program starts after the race.
+The race day is the one in your running goals, or your run program's goal date. If it is three weeks away or sooner, the program starts after the race.
 
 ::: info
 The dates are set when you add the program. If you set or move a race later, change the dates of the plans or add the program again. It also ends before the race, so add it again when you start training for the next one.
