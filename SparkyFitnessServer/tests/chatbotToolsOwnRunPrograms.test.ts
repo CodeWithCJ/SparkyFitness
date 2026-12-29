@@ -218,6 +218,8 @@ describe("the person's own run programs", () => {
       confirmed: true,
     };
     expect(await run(edit)).toContain('saved since it was read');
+    // The version the person read goes to the save, which checks it under the lock.
+    expect(mocks.updateCustomRunProgram.mock.calls.at(-1)?.[4]).toBe(VERSION);
   });
 
   it('deletes one only when confirmed', async () => {
