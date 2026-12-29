@@ -520,6 +520,7 @@ describe('LabReportImportScreen', () => {
     await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
     expect(importAsync.mock.calls[0][0].results[0]).toEqual({
       marker_name: 'LDL direct',
+      explicit_marker: true,
       value_numeric: 3.4,
       unit: 'mmol/L',
       ref_range_low: null,
