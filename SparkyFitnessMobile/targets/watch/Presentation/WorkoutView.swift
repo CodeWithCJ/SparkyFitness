@@ -289,8 +289,8 @@ private struct WaitingForWorkoutView: View {
 /// Rounds added on the phone are not in this yet: the watch still has only
 /// the sets it was armed with.
 private func intervalCaption(plan: ActiveWorkoutPlan?, partStartedAt: Date?, now: Date) -> String? {
-    if plan?.splitClock == true, let started = plan?.startedAt {
-        // Part time, then the race clock.
+    if plan?.splitClock == true, let started = plan?.splitStartedAt ?? plan?.startedAt {
+        // Part time, then the race clock, both from when the race clock began.
         let part = max(0, Int(now.timeIntervalSince(partStartedAt ?? started)))
         let total = max(0, Int(now.timeIntervalSince(started)))
         return String(format: "%d:%02d · %d:%02d", part / 60, part % 60, total / 60, total % 60)

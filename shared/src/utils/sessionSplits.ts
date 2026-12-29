@@ -171,7 +171,10 @@ export function shiftSplit(
 
   // The clock still runs: the time goes to or comes from the part under way.
   if (next != null) {
-    const latest = next.startedAtMs ?? nowMs;
+    // A part reopened by Undo starts where this one ended: the boundary is
+    // shared, so it moves with it and the time goes to or comes from that part.
+    const shared = next.startedAtMs === part.endedAtMs;
+    const latest = shared ? nowMs : (next.startedAtMs ?? nowMs);
     if (startOf(index) + MIN_PART_MS > latest) return changes;
     const end = Math.max(
       startOf(index) + MIN_PART_MS,
@@ -179,6 +182,9 @@ export function shiftSplit(
     );
     if (end === part.endedAtMs) return changes;
     changes.set(index, { startedAtMs: startOf(index), endedAtMs: end });
+    if (shared) {
+      changes.set(index + 1, { startedAtMs: end, endedAtMs: next.endedAtMs });
+    }
     return changes;
   }
 
@@ -259,7 +265,7 @@ export function summarizeSavedSplits(
     const ms = iso ? Date.parse(iso) : NaN;
     return Number.isNaN(ms) ? null : ms;
   };
-  const parts: SplitPartInput[] = exercises.flatMap((exercise) =>
+  const flattened: SplitPartInput[] = exercises.flatMap((exercise) =>
     (exercise.sets ?? []).map((set) => ({
       name: exercise.exercise_snapshot?.name ?? '',
       kind: splitPartKind(
@@ -274,6 +280,14 @@ export function summarizeSavedSplits(
         exercise.sets?.length === 1 ? exercise.avg_heart_rate : undefined,
     }))
   );
+  // Supersets save their sets by exercise, not in the order the clock ran
+  // them, so the order is read back from the stamps (stable for ties).
+  const when = (part: SplitPartInput) =>
+    part.startedAtMs ?? part.endedAtMs ?? Number.POSITIVE_INFINITY;
+  const parts = flattened
+    .map((part, index) => ({ part, index }))
+    .sort((a, b) => when(a.part) - when(b.part) || a.index - b.index)
+    .map(({ part }) => part);
   const origin = parts[0]?.startedAtMs;
   if (origin == null) return null;
   const summary = summarizeSessionSplits(parts, origin);

@@ -656,6 +656,11 @@ export interface WatchWorkoutStartPayload {
    * the current part's time and takes no rest between parts.
    */
   splitClock?: boolean;
+  /**
+   * When the race clock started, ISO 8601: after the countdown, so later than
+   * startedAt. The watch counts the split total and the first part from it.
+   */
+  splitStartedAt?: string;
   /** When the phone started the live session, ISO 8601. */
   startedAt?: string | null;
   /**

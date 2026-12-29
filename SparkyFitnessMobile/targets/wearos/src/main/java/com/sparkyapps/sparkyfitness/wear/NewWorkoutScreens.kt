@@ -847,7 +847,8 @@ private fun NewWorkoutSetScreen(
     if (formatTag != null && !isGetReady && !isHoldRunning) {
       val caption = if (plan?.splitClock == true) {
         // Part time, then the race clock.
-        "${formatCompactElapsed(maxOf(0, elapsedSec - partStartSec))} · ${formatCompactElapsed(elapsedSec)}"
+        val origin = plan.splitOffsetSec()
+        "${formatCompactElapsed(maxOf(0, elapsedSec - maxOf(partStartSec, origin)))} · ${formatCompactElapsed(maxOf(0, elapsedSec - origin))}"
       } else if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
       Text(
         text = caption,

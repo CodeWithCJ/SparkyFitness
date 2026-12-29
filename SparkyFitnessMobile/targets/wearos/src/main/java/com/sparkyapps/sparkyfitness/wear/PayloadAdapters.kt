@@ -577,6 +577,7 @@ object ContextPayloadMapper {
       workoutFormat = obj.optStringOrNull("workoutFormat"),
       timeCapSeconds = obj.optIntOrNull("timeCapSeconds"),
       splitClock = obj.optBoolean("splitClock", false),
+      splitStartedAtMs = parseIsoMs(obj.optStringOrNull("splitStartedAt")),
       startedAtMs = parseIsoMs(obj.optStringOrNull("startedAt")),
       armedAtMs = parseIsoMs(obj.optStringOrNull("armedAt")),
       capEndsAtMs = parseIsoMs(obj.optStringOrNull("capEndsAt")),

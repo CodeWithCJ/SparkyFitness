@@ -896,7 +896,8 @@ private fun ActiveWorkoutView(
       val formatTag = curPlan?.workoutFormat?.takeIf { it != "standard" }?.uppercase(Locale.US)
       val leftText = if (curPlan?.splitClock == true) {
         // Part time, then the race clock.
-        "${formatDuration(maxOf(0, elapsedSec - partStartSec))} · ${formatDuration(elapsedSec)}"
+        val origin = curPlan.splitOffsetSec()
+        "${formatDuration(maxOf(0, elapsedSec - maxOf(partStartSec, origin)))} · ${formatDuration(maxOf(0, elapsedSec - origin))}"
       } else if (formatTag != null && capRemainingSec != null) {
         "$formatTag ${formatDuration(capRemainingSec!!)}"
       } else {

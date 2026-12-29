@@ -27,7 +27,7 @@ import type {
   ActiveWorkoutRunKey,
   PendingSessionCreate,
 } from '../stores/activeWorkoutStore';
-import { isSplitClockOn } from '../utils/splitClock';
+import { isSplitClockOn, splitOriginMs } from '../utils/splitClock';
 import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
@@ -320,6 +320,7 @@ export function buildWatchWorkoutStartPayload(
   const repCounting = isRepCountingOn();
   // Timed part by part: the clock runs through, so the watch must not rest.
   const splitClock = isSplitClockOn(state);
+  const splitOrigin = splitClock ? splitOriginMs(state) : null;
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
     for (const entryId of run.entryIds) {
@@ -402,6 +403,9 @@ export function buildWatchWorkoutStartPayload(
     workoutFormat,
     timeCapSeconds: safeTimeCapSeconds,
     ...(splitClock ? { splitClock: true } : {}),
+    ...(splitOrigin != null
+      ? { splitStartedAt: new Date(splitOrigin).toISOString() }
+      : {}),
     startedAt:
       startedAt != null && Number.isFinite(startedAt)
         ? new Date(startedAt).toISOString()

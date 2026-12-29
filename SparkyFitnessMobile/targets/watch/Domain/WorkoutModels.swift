@@ -131,6 +131,9 @@ struct ActiveWorkoutPlan: Codable, Equatable {
     /// Timed part by part: each set is one part, with no rest between. Nil
     /// from an older phone.
     let splitClock: Bool?
+    /// When the race clock started: after the countdown, so later than
+    /// startedAt. Nil from an older phone.
+    let splitStartedAt: Date?
 
     init(
         sessionId: String,
@@ -146,7 +149,8 @@ struct ActiveWorkoutPlan: Codable, Equatable {
         excludedPauseSeconds: Int? = nil,
         intervalRevision: Int? = nil,
         fromPreset: Bool? = nil,
-        splitClock: Bool? = nil
+        splitClock: Bool? = nil,
+        splitStartedAt: Date? = nil
     ) {
         self.sessionId = sessionId
         self.workoutName = workoutName
@@ -162,6 +166,7 @@ struct ActiveWorkoutPlan: Codable, Equatable {
         self.intervalRevision = intervalRevision
         self.fromPreset = fromPreset
         self.splitClock = splitClock
+        self.splitStartedAt = splitStartedAt
     }
 }
 
