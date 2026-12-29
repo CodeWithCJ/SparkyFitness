@@ -27,6 +27,7 @@ import type {
   ActiveWorkoutRunKey,
   PendingSessionCreate,
 } from '../stores/activeWorkoutStore';
+import { isSplitClockOn } from '../utils/splitClock';
 import { newUuid } from '../utils/ids';
 import { serverMayBeDown } from '../utils/serverErrors';
 import { flushActiveWorkoutBeforeClear } from './useActiveWorkoutAutosave';
@@ -317,6 +318,8 @@ export function buildWatchWorkoutStartPayload(
       ? Math.max(...finitePhaseEnds)
       : null;
   const repCounting = isRepCountingOn();
+  // Timed part by part: the clock runs through, so the watch must not rest.
+  const splitClock = isSplitClockOn(state);
   const supersetRunByEntryId = new Map<string, number>();
   getSupersetRuns(session.exercises).forEach((run, index) => {
     for (const entryId of run.entryIds) {
@@ -378,13 +381,17 @@ export function buildWatchWorkoutStartPayload(
           ...(carry ? { carry: true } : {}),
           ...(isWeightDurationModality(modality) ? { weighted: true } : {}),
           targetDistanceKm: finiteNumberOrNull(target?.distanceKm),
-          restSeconds: finiteNumberOr(restSecBySetId.get(setId), 0),
+          restSeconds: splitClock
+            ? 0
+            : finiteNumberOr(restSecBySetId.get(setId), 0),
           // No rest between the two sides of a pair; the full rest follows the
           // second side.
-          restAfterSeconds: finiteNumberOr(
-            set.rest_time,
-            finiteNumberOr(getDefaultRestSec(), 0)
-          ),
+          restAfterSeconds: splitClock
+            ? 0
+            : finiteNumberOr(
+                set.rest_time,
+                finiteNumberOr(getDefaultRestSec(), 0)
+              ),
           sideSwitchSetId,
           setType: set.set_type ?? null,
           side: set.side ?? null,
@@ -394,6 +401,7 @@ export function buildWatchWorkoutStartPayload(
     setOrder: steps.map((step) => step.setId),
     workoutFormat,
     timeCapSeconds: safeTimeCapSeconds,
+    ...(splitClock ? { splitClock: true } : {}),
     startedAt:
       startedAt != null && Number.isFinite(startedAt)
         ? new Date(startedAt).toISOString()

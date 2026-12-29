@@ -82,6 +82,7 @@ import {
   SafeWorkoutSplits,
   SafeWorkoutFinder,
   SafeRunnerRoutines,
+  SafeHybridRace,
   SafeWorkoutSplitImport,
   SafeWorkoutProgramImport,
   SafeRunProgramEdit,
@@ -814,6 +815,11 @@ function AppContent() {
             name="RunnerRoutines"
             component={SafeRunnerRoutines}
             options={createStackScreenOptions(t('screens.runnerRoutines', { defaultValue: 'For runners' }), { headerBackButtonDisplayMode: 'minimal' })}
+          />
+          <Stack.Screen
+            name="HybridRace"
+            component={SafeHybridRace}
+            options={createStackScreenOptions(t('splitClock.hybridRace', { defaultValue: 'Hybrid race' }), { headerBackButtonDisplayMode: 'minimal' })}
           />
           <Stack.Screen
             name="WorkoutFinder"

@@ -972,6 +972,7 @@ const WorkoutPlaybackPage = ({ ownerId }: { ownerId: string | null }) => {
         totalSets: finalStats.totalSets,
         volume: totalVolume,
         splitSummary: draftSplitSummary(draft),
+        splitTargetSeconds: draft.split_target_seconds,
         sessionId: saved?.id,
         exercises: (saved?.exercises ?? []).map((exercise) => ({
           id: exercise.id,

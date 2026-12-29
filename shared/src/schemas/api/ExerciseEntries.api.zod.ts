@@ -292,6 +292,8 @@ export const wodScoreDetailDataSchema = z.object({
   workout_format: workoutFormatSchema,
   /** How a For Time result was clocked; older apps ignore it. */
   kind: z.enum(SPLIT_CLOCK_KINDS).optional(),
+  /** The finish time aimed for on the split clock. */
+  target_seconds: z.number().int().positive().nullable().optional(),
   time_cap_seconds: z.number().int().nullable().optional(),
   score_type: z.enum(['time', 'rounds_reps', 'total_reps', 'completion']),
   rounds_completed: z.number().int().nullable().optional(),

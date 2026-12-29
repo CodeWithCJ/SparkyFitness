@@ -804,6 +804,12 @@ export interface ActiveWorkoutState {
   splitClockEnabled: boolean;
   /** Time the move between parts too: a tap to end one, a tap to start. */
   splitTransitions: boolean;
+  /** The finish time aimed for on the split clock, in seconds. */
+  splitTargetSeconds: number | null;
+  setSplitTarget: (seconds: number | null) => void;
+  /** End run parts by GPS distance. */
+  splitGpsRuns: boolean;
+  setSplitGpsRuns: (enabled: boolean) => void;
   setSplitClockEnabled: (enabled: boolean) => void;
   setSplitTransitions: (enabled: boolean) => void;
   /** Take back the last split-clock tap. */
@@ -1230,6 +1236,8 @@ const initialData: Pick<
   | 'intervalScalingNotes'
   | 'splitClockEnabled'
   | 'splitTransitions'
+  | 'splitTargetSeconds'
+  | 'splitGpsRuns'
 > = {
   sessionId: null,
   runId: null,
@@ -1288,6 +1296,8 @@ const initialData: Pick<
   intervalScalingNotes: '',
   splitClockEnabled: false,
   splitTransitions: false,
+  splitTargetSeconds: null,
+  splitGpsRuns: false,
 };
 
 /**
@@ -2269,6 +2279,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           splitClockEnabled:
             workoutFormat === 'for_time' && isHybridRaceShape(partKinds),
           splitTransitions: defaultsToTransitions(partKinds),
+          splitTargetSeconds: null,
+          splitGpsRuns: false,
         });
         sendWorkoutEvent(get(), 'workout.started', startedMs);
       },
@@ -2351,6 +2363,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
           workoutFormat: 'standard',
           splitClockEnabled: false,
           splitTransitions: false,
+          splitTargetSeconds: null,
+          splitGpsRuns: false,
           timeCapSeconds: null,
           intervalPhases: [],
           intervalPhaseIndex: 0,
@@ -2818,6 +2832,18 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
 
       setSplitTransitions: (enabled) => {
         set({ splitTransitions: enabled });
+      },
+
+      setSplitGpsRuns: (enabled) => {
+        set({ splitGpsRuns: enabled });
+      },
+
+      setSplitTarget: (seconds) => {
+        set((state) => ({
+          splitTargetSeconds: seconds,
+          sessionRevision: state.sessionRevision + 1,
+          hasUnsavedChanges: true,
+        }));
       },
 
       undoSplit: () => {
@@ -4698,6 +4724,8 @@ export const useActiveWorkoutStore = create<ActiveWorkoutState>()(
         intervalScalingNotes: state.intervalScalingNotes,
         splitClockEnabled: state.splitClockEnabled,
         splitTransitions: state.splitTransitions,
+        splitTargetSeconds: state.splitTargetSeconds,
+        splitGpsRuns: state.splitGpsRuns,
       }),
       migrate: (persistedState, version) => {
         // v4 changed `completedSetIds` values from `true` to epoch-ms tap

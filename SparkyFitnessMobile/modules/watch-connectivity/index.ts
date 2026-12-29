@@ -651,6 +651,11 @@ export interface WatchWorkoutStartPayload {
    */
   workoutFormat?: string | null;
   timeCapSeconds?: number | null;
+  /**
+   * The workout is timed part by part: each set is one part, the watch shows
+   * the current part's time and takes no rest between parts.
+   */
+  splitClock?: boolean;
   /** When the phone started the live session, ISO 8601. */
   startedAt?: string | null;
   /**

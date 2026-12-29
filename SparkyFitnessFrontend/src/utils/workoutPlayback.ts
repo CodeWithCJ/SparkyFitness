@@ -197,6 +197,8 @@ export interface WorkoutPlaybackDraft {
   split_transitions?: boolean;
   /** When the race clock started; null until Start is pressed. */
   split_started_at?: string | null;
+  /** The finish time aimed for, in seconds. */
+  split_target_seconds?: number | null;
   active_exercise_index: number;
   active_set_index: number;
   rest_timer: WorkoutPlaybackRestTimer;
@@ -1700,6 +1702,9 @@ export function buildPresetSessionCreateRequestFromDraft(
         status: draft.interval_status ?? 'rx',
         scaling_notes: draft.interval_scaling_notes ?? null,
         ...(splitKind ? { kind: splitKind } : {}),
+        ...(splitKind && draft.split_target_seconds
+          ? { target_seconds: draft.split_target_seconds }
+          : {}),
       },
     });
   }

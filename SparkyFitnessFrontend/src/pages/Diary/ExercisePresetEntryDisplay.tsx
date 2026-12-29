@@ -361,13 +361,14 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
   const exerciseCount = presetEntry.exercises?.length ?? 0;
 
   // Only a workout timed with the split clock carries the kind.
-  const splitSummary = presetEntry.activity_details?.some(
+  const splitScore = presetEntry.activity_details?.find(
     (d) =>
       d.detail_type === 'wod_score' &&
       typeof d.detail_data === 'object' &&
       d.detail_data !== null &&
       'kind' in d.detail_data
-  )
+  )?.detail_data as { target_seconds?: number } | undefined;
+  const splitSummary = splitScore
     ? summarizeSavedSplits(presetEntry.exercises ?? [])
     : null;
 
@@ -704,7 +705,11 @@ const ExercisePresetEntryDisplay: React.FC<ExercisePresetEntryDisplayProps> = ({
         <CardContent className="px-4 pb-4 pt-0 space-y-2 border-t border-gray-100 dark:border-gray-800">
           {splitSummary && (
             <div className="pt-3">
-              <SplitResult summary={splitSummary} />
+              <SplitResult
+                summary={splitSummary}
+                sessionId={presetEntry.id}
+                targetSeconds={splitScore?.target_seconds}
+              />
             </div>
           )}
           <div className="pt-3 space-y-2">

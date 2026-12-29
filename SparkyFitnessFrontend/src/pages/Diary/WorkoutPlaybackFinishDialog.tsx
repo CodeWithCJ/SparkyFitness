@@ -25,6 +25,7 @@ export interface WorkoutFinishSummary {
   volume: number;
   /** Parts of a split-clock workout. */
   splitSummary?: SessionSplitSummary | null;
+  splitTargetSeconds?: number | null;
   /** The saved session, for end-of-workout feedback (#1560). */
   sessionId?: string;
   exercises?: { id: string; name: string }[];
@@ -102,7 +103,11 @@ export default function WorkoutPlaybackFinishDialog({
           ))}
         </div>
         {summary?.splitSummary && (
-          <SplitResult summary={summary.splitSummary} />
+          <SplitResult
+            summary={summary.splitSummary}
+            sessionId={summary.sessionId}
+            targetSeconds={summary.splitTargetSeconds}
+          />
         )}
         {summary?.sessionId && (
           <WorkoutFeedbackPanel

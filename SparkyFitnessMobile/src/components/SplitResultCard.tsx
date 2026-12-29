@@ -1,16 +1,39 @@
 import { Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { formatRaceTime, type SessionSplitSummary } from '@workspace/shared';
+import {
+  compareSplits,
+  formatRaceTime,
+  type SessionSplitSummary,
+} from '@workspace/shared';
+import { useHybridRaceLastAttempt } from '../hooks/useHybridRace';
 
 /** Where the time went: each kind's share, a bar per part and the run fade. */
 export default function SplitResultCard({
   summary,
+  sessionId,
+  targetSeconds,
 }: {
   summary: SessionSplitSummary;
+  /** The saved workout, compared with the attempt before it. */
+  sessionId?: string;
+  targetSeconds?: number | null;
 }) {
   const { t } = useTranslation();
   const { splits, totalSeconds, runFadePercent, slowestStation } = summary;
+  // An unfinished workout has no full set of parts to compare.
+  const { data } = useHybridRaceLastAttempt(
+    splits.map((s) => s.name),
+    sessionId,
+    summary.finished && sessionId !== undefined
+  );
+  const last = data?.attempt ?? null;
+  const deltas = last ? compareSplits(splits, last.splits) : [];
   if (splits.length === 0 || totalSeconds <= 0) return null;
+
+  const signed = (seconds: number) =>
+    `${seconds > 0 ? '+' : seconds < 0 ? '−' : ''}${formatRaceTime(
+      Math.abs(seconds)
+    )}`;
 
   const longest = Math.max(1, ...splits.map((s) => s.seconds));
   const groups = [
@@ -50,6 +73,25 @@ export default function SplitResultCard({
         </Text>
       )}
 
+      {targetSeconds != null && summary.finished && (
+        <Text className="text-sm text-text-primary mb-1">
+          {t('splitClock.targetResult', {
+            defaultValue: 'Target {{target}}: {{delta}}',
+            target: formatRaceTime(targetSeconds),
+            delta: signed(totalSeconds - targetSeconds),
+          })}
+        </Text>
+      )}
+      {last != null && (
+        <Text className="text-sm text-text-primary mb-1">
+          {t('splitClock.lastResult', {
+            defaultValue: 'Last time ({{date}}): {{delta}}',
+            date: last.entryDate,
+            delta: signed(totalSeconds - last.totalSeconds),
+          })}
+        </Text>
+      )}
+
       <View className="flex-row justify-between mb-2">
         {groups.map((group) => (
           <View key={group.key}>
@@ -64,7 +106,7 @@ export default function SplitResultCard({
         ))}
       </View>
 
-      {splits.map((split) => (
+      {splits.map((split, i) => (
         <View key={split.index} className="mb-1.5">
           <View className="flex-row justify-between">
             <Text
@@ -73,6 +115,15 @@ export default function SplitResultCard({
             >
               {split.name}
             </Text>
+            {deltas[i] != null && (
+              <Text
+                className={`text-xs font-mono mr-2 ${
+                  deltas[i]! > 0 ? 'text-amber-500' : 'text-emerald-500'
+                }`}
+              >
+                {signed(deltas[i]!)}
+              </Text>
+            )}
             <Text className="text-sm font-semibold text-text-primary font-mono">
               {formatRaceTime(split.seconds)}
             </Text>

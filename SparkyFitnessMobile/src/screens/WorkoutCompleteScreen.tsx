@@ -97,6 +97,7 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
     intervalStatus,
     intervalScalingNotes,
     splitSummary,
+    splitTargetSeconds,
     focusStyle = false,
   } = route.params;
 
@@ -361,7 +362,13 @@ function WorkoutCompleteScreen({ navigation, route }: Props) {
             />
           )}
 
-          {splitSummary && <SplitResultCard summary={splitSummary} />}
+          {splitSummary && (
+            <SplitResultCard
+              summary={splitSummary}
+              sessionId={session.id}
+              targetSeconds={splitTargetSeconds}
+            />
+          )}
 
           {!focusStyle && (
             <WorkoutCompleteStatTiles

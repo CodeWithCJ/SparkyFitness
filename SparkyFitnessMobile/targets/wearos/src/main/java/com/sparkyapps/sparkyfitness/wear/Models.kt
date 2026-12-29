@@ -538,6 +538,8 @@ data class ActiveWorkoutPlan(
   val setOrder: List<String>,
   val workoutFormat: String? = null,
   val timeCapSeconds: Int? = null,
+  /** Timed part by part: each set is one part, with no rest between. */
+  val splitClock: Boolean = false,
   val startedAtMs: Long? = null,
   val armedAtMs: Long? = null,
   val capEndsAtMs: Long? = null,

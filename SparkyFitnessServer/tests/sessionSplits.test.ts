@@ -6,6 +6,7 @@ import {
   shiftSplit,
   splitPartKind,
   summarizeSessionSplits,
+  summarizeSavedSplits,
   type SplitPartInput,
   type SplitPartKind,
 } from '@workspace/shared';
@@ -155,5 +156,32 @@ describe('hybrid race shape', () => {
     expect(splitPartKind('Run', 'Cardio')).toBe('run');
     expect(splitPartKind('Sled Push', 'Strength')).toBe('station');
     expect(splitPartKind('Rowing Machine', 'Cardio')).toBe('station');
+  });
+});
+
+describe('summarizeSavedSplits heart rate', () => {
+  const set = (start: number, end: number) => ({
+    started_at: new Date(start * 1000).toISOString(),
+    completed_at: new Date(end * 1000).toISOString(),
+  });
+
+  it('names a part only when its exercise is that one part', () => {
+    const summary = summarizeSavedSplits([
+      {
+        exercise_snapshot: { name: 'Run' },
+        sets: [set(0, 300)],
+        avg_heart_rate: 151.6,
+      },
+      {
+        exercise_snapshot: { name: 'Row' },
+        sets: [set(300, 500), set(500, 700)],
+        avg_heart_rate: 160,
+      },
+    ]);
+    expect(summary?.splits.map((s) => s.heartRate)).toEqual([
+      152,
+      undefined,
+      undefined,
+    ]);
   });
 });

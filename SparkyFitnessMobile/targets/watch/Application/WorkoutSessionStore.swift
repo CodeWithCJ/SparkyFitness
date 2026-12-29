@@ -21,7 +21,12 @@ final class WorkoutSessionStore: ObservableObject {
     @Published private(set) var plan: ActiveWorkoutPlan?
     /// Every set of every exercise, in the order they are meant to be done.
     @Published private(set) var steps: [WorkoutStep] = []
-    @Published private(set) var currentStepIndex: Int = 0
+    @Published private(set) var currentStepIndex: Int = 0 {
+        didSet { if currentStepIndex != oldValue { partStartedAt = currentStepIndex == 0 ? nil : Date() } }
+    }
+    /// When the set on screen became current; nil for the first one, whose
+    /// part starts with the workout. Only the split clock reads it.
+    @Published private(set) var partStartedAt: Date?
     @Published private(set) var completedSetIds: Set<String> = [] {
         didSet { loggedOrder = LoggedSetOrder.synced(loggedOrder, completed: completedSetIds, planOrder: steps.map(\.plannedSet.setId)) }
     }
@@ -710,7 +715,8 @@ final class WorkoutSessionStore: ObservableObject {
             pausedAt: pausedAt,
             excludedPauseSeconds: excludedPauseSeconds,
             intervalRevision: revision,
-            fromPreset: plan.fromPreset
+            fromPreset: plan.fromPreset,
+            splitClock: plan.splitClock
         )
         persistSnapshot(reportedEnergyKcal: nil)
     }
@@ -747,7 +753,8 @@ final class WorkoutSessionStore: ObservableObject {
             pausedAt: current.pausedAt,
             excludedPauseSeconds: current.excludedPauseSeconds,
             intervalRevision: current.intervalRevision,
-            fromPreset: current.fromPreset
+            fromPreset: current.fromPreset,
+            splitClock: newPlan.splitClock
         )
         let movements = steps.map { ($0.plannedSet.setId, $0.exerciseName) }
         steps = Self.steps(for: newPlan)

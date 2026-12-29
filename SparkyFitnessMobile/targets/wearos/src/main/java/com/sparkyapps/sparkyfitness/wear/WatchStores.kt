@@ -5316,6 +5316,9 @@ class WorkoutSessionStore(private val context: Context) {
 
   private val _elapsedSeconds = MutableStateFlow(0)
   val elapsedSeconds: StateFlow<Int> = _elapsedSeconds.asStateFlow()
+  /** The elapsed seconds at which the step on screen became current. */
+  private val _partStartSeconds = MutableStateFlow(0)
+  val partStartSeconds: StateFlow<Int> = _partStartSeconds.asStateFlow()
 
   private val _workoutStartedAtMs = MutableStateFlow<Long?>(null)
   val workoutStartedAtMs: StateFlow<Long?> = _workoutStartedAtMs.asStateFlow()
@@ -5616,6 +5619,11 @@ class WorkoutSessionStore(private val context: Context) {
   }
 
   private fun setStepIndex(index: Int, nowMs: Long = SystemClock.elapsedRealtime()) {
+    if (index == 0) {
+      _partStartSeconds.value = 0
+    } else if (index != _stepIndex.value) {
+      _partStartSeconds.value = _elapsedSeconds.value
+    }
     _stepIndex.value = index
     observeTelemetryStep(nowMs)
   }

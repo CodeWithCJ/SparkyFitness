@@ -1,5 +1,6 @@
 import {
   defaultsToTransitions,
+  formatRaceTime,
   isHybridRaceShape,
   shiftSplit,
   splitPartKind,
@@ -15,6 +16,12 @@ import {
   type WorkoutPlaybackSetDraft,
   type WorkoutSetPointer,
 } from '@/utils/workoutPlayback';
+
+/** A difference of race times with its sign: `+0:12`, `−1:05`, `0:00`. */
+export function signedRaceTime(seconds: number): string {
+  const sign = seconds > 0 ? '+' : seconds < 0 ? '−' : '';
+  return `${sign}${formatRaceTime(Math.abs(seconds))}`;
+}
 
 export function isSplitClockOn(draft: WorkoutPlaybackDraft): boolean {
   return draft.workout_format === 'for_time' && draft.split_clock === true;

@@ -785,7 +785,8 @@ enum ContextPayloadMapper {
             startedAt: startedAt,
             armedAt: isoDate(from: payload["armedAt"]),
             capEndsAt: isoDate(from: payload["capEndsAt"]),
-            fromPreset: payload["fromPreset"] as? Bool
+            fromPreset: payload["fromPreset"] as? Bool,
+            splitClock: payload["splitClock"] as? Bool
         )
     }
 

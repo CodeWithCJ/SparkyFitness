@@ -15,6 +15,8 @@ export interface SplitPartInput {
   startedAtMs: number | null;
   /** Epoch ms; null while the part is not done. */
   endedAtMs: number | null;
+  /** Average bpm over the part, when a watch measured it. */
+  heartRate?: number | null;
 }
 
 export interface SessionSplit {
@@ -25,6 +27,8 @@ export interface SessionSplit {
   seconds: number;
   /** Whole seconds between the previous part's end and this part's start. */
   transitionSeconds: number;
+  /** Average bpm over the part; absent when nothing measured it. */
+  heartRate?: number;
 }
 
 export interface SessionSplitSummary {
@@ -85,6 +89,7 @@ export function summarizeSessionSplits(
       kind: part.kind,
       seconds: end - start,
       transitionSeconds: start - previousEnd,
+      ...(part.heartRate ? { heartRate: Math.round(part.heartRate) } : {}),
     });
     previousEnd = end;
   }
@@ -227,6 +232,7 @@ export function defaultsToTransitions(
 
 /** The parts of a saved session the splits are read from. */
 export interface SavedSplitExercise {
+  avg_heart_rate?: number | null;
   exercise_snapshot?: {
     name?: string | null;
     category?: string | null;
@@ -257,10 +263,95 @@ export function summarizeSavedSplits(
       ),
       startedAtMs: toMs(set.started_at),
       endedAtMs: toMs(set.completed_at),
+      // Heart rate is stored per exercise, so it names a part only when the
+      // exercise is that one part.
+      heartRate:
+        exercise.sets?.length === 1 ? exercise.avg_heart_rate : undefined,
     }))
   );
   const origin = parts[0]?.startedAtMs;
   if (origin == null) return null;
   const summary = summarizeSessionSplits(parts, origin);
   return summary.splits.length > 0 ? summary : null;
+}
+
+/** Share of a race spent running, used when there is no earlier attempt. */
+const RUNNING_SHARE = 0.52;
+
+/**
+ * The time each part should end at to finish in `goalSeconds`, counted from
+ * the start. Spread like the earlier attempt `previousSeconds` (each part with
+ * the transition before it) when it has one figure per part; otherwise the
+ * runs share a little over half the time equally and the stations the rest.
+ * The last figure is always the goal. Empty without a goal or parts.
+ */
+export function targetPartEnds(
+  goalSeconds: number,
+  kinds: readonly SplitPartKind[],
+  previousSeconds?: readonly number[] | null
+): number[] {
+  if (!(goalSeconds > 0) || kinds.length === 0) return [];
+  const usable =
+    previousSeconds != null &&
+    previousSeconds.length === kinds.length &&
+    previousSeconds.some((s) => s > 0);
+  const runs = kinds.filter((k) => k === 'run').length;
+  const stations = kinds.length - runs;
+  const weights = usable
+    ? previousSeconds
+    : kinds.map((kind) => {
+        if (runs === 0 || stations === 0) return 1;
+        return kind === 'run'
+          ? RUNNING_SHARE / runs
+          : (1 - RUNNING_SHARE) / stations;
+      });
+  const total = weights.reduce((a, b) => a + b, 0);
+  let sum = 0;
+  return weights.map((w) => {
+    sum += w;
+    return Math.round((goalSeconds * sum) / total);
+  });
+}
+
+/**
+ * How far behind (positive) or ahead (negative) of the target the clock is, in
+ * whole seconds. Judged at the last finished part, and grows once the part
+ * under way has run past its own target end. Null without a target or before
+ * there is anything to judge.
+ */
+export function targetDeltaSeconds(
+  partEnds: readonly number[],
+  doneParts: number,
+  secondsAtLastPart: number,
+  elapsedSeconds: number
+): number | null {
+  if (partEnds.length === 0) return null;
+  const finished =
+    doneParts > 0 ? secondsAtLastPart - partEnds[doneParts - 1]! : null;
+  const current = partEnds[doneParts];
+  if (current !== undefined && elapsedSeconds > current) {
+    return Math.max(finished ?? 0, elapsedSeconds - current);
+  }
+  return finished;
+}
+
+/** Each part's time with the transition before it, the unit targets use. */
+export function partDurations(
+  splits: readonly { seconds: number; transitionSeconds: number }[]
+): number[] {
+  return splits.map((s) => s.seconds + s.transitionSeconds);
+}
+
+/**
+ * Seconds each finished part took more (positive) or less than the same part
+ * of an earlier attempt; null where that attempt has no such part.
+ */
+export function compareSplits(
+  current: readonly { seconds: number }[],
+  previous: readonly { seconds: number }[]
+): (number | null)[] {
+  return current.map((split, i) => {
+    const before = previous[i];
+    return before ? split.seconds - before.seconds : null;
+  });
 }

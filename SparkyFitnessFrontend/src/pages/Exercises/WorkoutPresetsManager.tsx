@@ -27,6 +27,7 @@ import {
   Watch,
   Share2,
   Upload,
+  Timer,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -41,6 +42,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useExportWorkoutProgramMutation } from '@/hooks/Exercises/useWorkoutPrograms';
 import { useActiveUser } from '@/contexts/ActiveUserContext';
 import ImportWorkoutProgramDialog from './ImportWorkoutProgramDialog';
+import HybridRaceDialog from './HybridRaceDialog';
 import type { WorkoutPreset } from '@/types/workout';
 import WorkoutPresetForm from './WorkoutPresetForm';
 import {
@@ -140,6 +142,7 @@ const WorkoutPresetsManager = () => {
   } = useBulkSelection(selectedIdsFromTable);
 
   const [showBulkDeleteDialog, setShowBulkDeleteDialog] = useState(false);
+  const [isRaceDialogOpen, setIsRaceDialogOpen] = useState(false);
 
   const editablePresetIds = presets
     .filter((p) => p.user_id === user?.id)
@@ -556,6 +559,20 @@ const WorkoutPresetsManager = () => {
               <Button
                 variant="outline"
                 size={isMobile ? 'icon' : 'default'}
+                onClick={() => setIsRaceDialogOpen(true)}
+                className="shrink-0"
+                title={t('splitClock.hybridRace', 'Hybrid race')}
+              >
+                <Timer className={isMobile ? 'w-5 h-5' : 'h-4 w-4 mr-2'} />
+                {!isMobile && (
+                  <span>{t('splitClock.hybridRace', 'Hybrid race')}</span>
+                )}
+              </Button>
+            )}
+            {!isActingOnBehalf && (
+              <Button
+                variant="outline"
+                size={isMobile ? 'icon' : 'default'}
                 onClick={() => setIsImportDialogOpen(true)}
                 className="shrink-0"
                 title={t('workoutPrograms.import.fromFile', 'Import from file')}
@@ -625,6 +642,9 @@ const WorkoutPresetsManager = () => {
             />
           )}
         </CardContent>
+        {isRaceDialogOpen && (
+          <HybridRaceDialog open onClose={() => setIsRaceDialogOpen(false)} />
+        )}
         <ImportWorkoutProgramDialog
           open={isImportDialogOpen}
           onClose={() => setIsImportDialogOpen(false)}

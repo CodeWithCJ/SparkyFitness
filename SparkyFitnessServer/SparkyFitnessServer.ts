@@ -128,6 +128,7 @@ import fitnessTestRoutesV2 from './routes/v2/fitnessTestRoutes.js';
 import runGoalRoutesV2 from './routes/v2/runGoalRoutes.js';
 import workoutSplitRoutesV2 from './routes/v2/workoutSplitRoutes.js';
 import runnerRoutineRoutesV2 from './routes/v2/runnerRoutineRoutes.js';
+import hybridRaceRoutesV2 from './routes/v2/hybridRaceRoutes.js';
 import workoutProgramRoutesV2 from './routes/v2/workoutProgramRoutes.js';
 import shoppingListRoutesV2 from './routes/v2/shoppingListRoutes.js';
 import coachRoutesV2 from './routes/v2/coachRoutes.js';
@@ -984,6 +985,7 @@ export function createApp(): express.Express {
   app.use('/api/v2/run-goals', runGoalRoutesV2);
   app.use('/api/v2/workout-splits', workoutSplitRoutesV2);
   app.use('/api/v2/runner-routines', runnerRoutineRoutesV2);
+  app.use('/api/v2/hybrid-race', hybridRaceRoutesV2);
   app.use('/api/v2/workout-programs', workoutProgramRoutesV2);
   app.use('/api/v2/shopping-list', shoppingListRoutesV2);
   app.use('/api/v2/coaches', coachRoutesV2);

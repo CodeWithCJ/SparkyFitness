@@ -790,6 +790,7 @@ private fun NewWorkoutSetScreen(
 ) {
   val plan by workoutStore.plan.collectAsState()
   val elapsedSec by workoutStore.elapsedSeconds.collectAsState()
+  val partStartSec by workoutStore.partStartSeconds.collectAsState()
   val capRemaining by workoutStore.capRemainingSeconds.collectAsState()
   val hr by workoutStore.currentHeartRate.collectAsState()
   val calories by workoutStore.activeCalories.collectAsState()
@@ -844,7 +845,10 @@ private fun NewWorkoutSetScreen(
 
     val formatTag = plan?.workoutFormat?.takeIf { !it.equals("standard", ignoreCase = true) }?.uppercase(Locale.US)
     if (formatTag != null && !isGetReady && !isHoldRunning) {
-      val caption = if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
+      val caption = if (plan?.splitClock == true) {
+        // Part time, then the race clock.
+        "${formatCompactElapsed(maxOf(0, elapsedSec - partStartSec))} · ${formatCompactElapsed(elapsedSec)}"
+      } else if (capRemaining != null) "$formatTag ${formatCompactElapsed(capRemaining!!)}" else formatTag
       Text(
         text = caption,
         fontSize = 10.sp,

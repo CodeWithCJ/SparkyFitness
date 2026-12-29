@@ -35,6 +35,7 @@ export type ActiveWorkoutSnapshot = Pick<
   | 'steps'
   | 'intervalPhases'
   | 'splitClockEnabled'
+  | 'splitTargetSeconds'
 > & { session: PresetSessionResponse };
 
 /**
@@ -87,6 +88,9 @@ export function buildActiveWorkoutUpdateBody(
                   ? Math.floor((now - state.startedAt) / 1000)
                   : undefined,
               ...(splitKind ? { kind: splitKind } : {}),
+              ...(splitKind && state.splitTargetSeconds
+                ? { target_seconds: state.splitTargetSeconds }
+                : {}),
               status: state.intervalStatus,
               scaling_notes: state.intervalScalingNotes || undefined,
             },

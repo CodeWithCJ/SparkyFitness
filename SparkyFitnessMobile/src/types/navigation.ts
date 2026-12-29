@@ -156,6 +156,7 @@ export type RootStackParamList = {
   WorkoutSplits: undefined;
   WorkoutFinder: undefined;
   RunnerRoutines: undefined;
+  HybridRace: undefined;
   WorkoutSplitImport: { splitId: string; trainer?: TrainerOptions };
   /** A shared workout file, already checked against the shared schema. */
   WorkoutProgramImport: { program: WorkoutProgramFile };
@@ -570,6 +571,7 @@ export type RootStackParamList = {
     intervalStatus?: 'rx' | 'scaled';
     intervalScalingNotes?: string;
     splitSummary?: SessionSplitSummary;
+    splitTargetSeconds?: number;
     /** Finished from the focus view: the summary is drawn as the Phone-Summary board. */
     focusStyle?: boolean;
   };
