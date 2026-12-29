@@ -4510,6 +4510,19 @@
       "confirmDeleteDesc": "This removes the imported Ciqual edition from this instance. Foods already logged in diaries are kept as snapshots.",
       "release": "Edition {{version}}.",
       "credit": "Food data: <site>Table de composition nutritionnelle des aliments Ciqual</site>, ANSES. Licensed under <licence>Etalab Open Licence 2.0</licence>. Adapted for SparkyFitness: fibre is added to available carbohydrate."
+    },
+    "opennutrition": {
+      "dialogTitle": "OpenNutrition Bulk Import",
+      "dialogDescription": "Import or update the OpenNutrition food catalog on this instance so it can be searched like any other food provider.",
+      "noCatalog": "No OpenNutrition dataset has been imported on this instance yet. Start Import downloads the official dataset archive, or upload the ZIP/TSV file below.",
+      "downloadFileLink": "Download Official OpenNutrition ZIP (60 MB)",
+      "archiveFileLabel": "OpenNutrition ZIP or TSV file",
+      "uploadHelp": "Select the official OpenNutrition dataset ZIP archive or opennutrition_foods.tsv file.",
+      "clearCatalog": "Delete Catalog",
+      "confirmDeleteTitle": "Delete the OpenNutrition catalog?",
+      "confirmDeleteDesc": "This removes the imported OpenNutrition dataset from this instance. Foods already logged in diaries are kept as snapshots.",
+      "release": "Dataset {{version}}.",
+      "credit": "Food data: <site>OpenNutrition</site>. Licensed under <odbl>Open Database License (ODbL v1.0)</odbl> and <dbcl>Database Contents License (DbCL v1.0)</dbcl>."
     }
   },
   "admin": {
@@ -11622,6 +11635,11 @@
       "import": "Ciqual Import",
       "catalogDeleted": "Ciqual Catalog Deleted",
       "catalogRemoved": "The Ciqual catalog was removed from this instance."
+    },
+    "useOpenNutrition": {
+      "import": "OpenNutrition Import",
+      "catalogDeleted": "OpenNutrition Catalog Deleted",
+      "catalogRemoved": "The OpenNutrition catalog was removed from this instance."
     }
   },
   "allergenBadges": {

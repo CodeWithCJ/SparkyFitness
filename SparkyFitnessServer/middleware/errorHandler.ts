@@ -36,6 +36,8 @@ const uniqueViolationMessages: Record<string, string> = {
     'The Australian Food and Nutrient Database (AUSNUT) provider already exists. Use its card to turn it on or off.',
   uq_external_data_providers_global_ciqual:
     'The French Food Composition Table (Ciqual) provider already exists. Use its card to turn it on or off.',
+  uq_external_data_providers_global_opennutrition:
+    'The OpenNutrition provider already exists. Use its card to turn it on or off.',
 };
 
 interface ErrorFields {
