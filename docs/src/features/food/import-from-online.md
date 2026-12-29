@@ -26,7 +26,7 @@ The food is copied into your library at that point, with the provider's nutrient
 
 ## The providers
 
-Each one is a switch in **Settings → Developer & Integrations → Food & Exercise Data Providers**. A provider that needs a key does not answer without one, and its results do not appear.
+Each one is a switch in **Settings → Developer & Integrations → Food & Exercise Data Providers**. A provider that needs a key does not answer without one, and its results do not appear. Matvaretabellen is shared by everyone: an admin imports it and switches it on, as [its page](/features/settings/matvaretabellen) describes.
 
 | Kind | Providers |
 | --- | --- |
