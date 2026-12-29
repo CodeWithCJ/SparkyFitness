@@ -13,6 +13,8 @@ import { pickLabReportPdf } from '../../src/services/labReportPicker';
 const mockScan = jest.fn();
 const mockSave = jest.fn();
 let mockDayWeight: number | null = null;
+let mockCategories: object[] = [];
+let mockCustom: object[] = [];
 
 jest.mock('../../src/services/labReportPicker', () => ({
   pickLabReportPdf: jest.fn(),
@@ -40,8 +42,8 @@ jest.mock('../../src/hooks/useMeasurements', () => ({
   }),
 }));
 jest.mock('../../src/hooks/useCustomMeasurements', () => ({
-  useCustomCategories: () => ({ data: [], isLoading: false }),
-  useCustomMeasurementsByDate: () => ({ data: [], isLoading: false }),
+  useCustomCategories: () => ({ data: mockCategories, isLoading: false }),
+  useCustomMeasurementsByDate: () => ({ data: mockCustom, isLoading: false }),
 }));
 jest.mock('../../src/hooks/usePreferences', () => ({
   usePreferences: () => ({ preferences: { default_weight_unit: 'kg' } }),
@@ -114,6 +116,8 @@ describe('BodyCompositionScanScreen', () => {
     jest.clearAllMocks();
     mockNativeHeader = false;
     mockDayWeight = null;
+    mockCategories = [];
+    mockCustom = [];
     jest.mocked(pickLabReportPdf).mockResolvedValue({
       status: 'ok',
       document: 'abc',
@@ -174,6 +178,25 @@ describe('BodyCompositionScanScreen', () => {
     fireEvent.press(screen.getByText('Save 1 measurement'));
     await waitFor(() => expect(getActiveServerConfigId).toHaveBeenCalled());
     expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('shows the value being replaced beside a warning', async () => {
+    mockCategories = [
+      { id: 'smm', name: 'skeletal_muscle_mass', measurement_type: 'kg' },
+    ];
+    mockCustom = [{ category_id: 'smm', value: '30', source: 'manual' }];
+    mockScan.mockResolvedValue({
+      scan: {
+        test_date: '2025-05-02',
+        alternative_date: null,
+        mass_unit: 'kg',
+        values: { weight: 80, skeletal_muscle_mass: 90 },
+      },
+      page_image: null,
+    });
+    const screen = await open();
+    expect(screen.getByText(/not less than the weight/)).toBeTruthy();
+    expect(screen.getByText(/You already logged 30 kg/)).toBeTruthy();
   });
 
   it('leaves a value the day already has switched off', async () => {

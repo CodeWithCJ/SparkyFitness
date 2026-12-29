@@ -10,6 +10,7 @@ import {
 import { authenticate } from '../../middleware/authMiddleware.js';
 import onBehalfOfMiddleware from '../../middleware/onBehalfOfMiddleware.js';
 import checkPermissionMiddleware from '../../middleware/checkPermissionMiddleware.js';
+import { clearUserTdeeCache } from '../../services/AdaptiveTdeeService.js';
 import { scanBodyCompositionSheet } from '../../services/bodyCompositionScanService.js';
 import { importBodyComposition } from '../../services/bodyCompositionImportService.js';
 import type { DocumentScanErrorCategory } from '../../services/documentScanService.js';
@@ -189,13 +190,14 @@ router.post('/import', async (req, res, next) => {
         .status(400)
         .json({ error: 'The test date cannot be after today' });
     }
-    res.json(
-      await importBodyComposition(
-        req.userId,
-        req.originalUserId || req.userId,
-        body.data
-      )
+    const result = await importBodyComposition(
+      req.userId,
+      req.originalUserId || req.userId,
+      body.data
     );
+    // Weight and BMR feed the adaptive TDEE, as in an ordinary check-in save.
+    clearUserTdeeCache(req.userId);
+    res.json(result);
   } catch (error) {
     next(error);
   }
