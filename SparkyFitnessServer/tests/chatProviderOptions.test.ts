@@ -388,7 +388,9 @@ describe('OpenRouter app name', () => {
 
   it('sends the same app headers as the other AI features', async () => {
     const headers = await captureHeaders('openrouter');
-    expect(headers.get('HTTP-Referer')).toBe('https://sparky-fitness.com');
+    expect(headers.get('HTTP-Referer')).toBe(
+      'https://github.com/CodeWithCJ/SparkyFitness'
+    );
     expect(headers.get('X-Title')).toBe('Sparky Fitness');
     expect(headers.get('Authorization')).toBe('Bearer test-key');
   });

@@ -6,7 +6,7 @@ const OPENCODE_GO_USER_AGENT = `${pkg.name}/${pkg.version} (https://github.com/C
 // OpenRouter names the app of a request after these. Every request there sends them,
 // so that all usage shows up under one app.
 const OPENROUTER_APP_HEADERS = {
-  'HTTP-Referer': 'https://sparky-fitness.com',
+  'HTTP-Referer': 'https://github.com/CodeWithCJ/SparkyFitness',
   'X-Title': 'Sparky Fitness',
 };
 
