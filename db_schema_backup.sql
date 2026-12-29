@@ -404,6 +404,14 @@ BEGIN
     p_admin_user_id, 'French Food Composition Table (Ciqual)', 'ciqual', FALSE, TRUE, now(), now()
   ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
     WHERE external_data_providers.provider_type = 'ciqual';
+
+  -- OpenNutrition
+  INSERT INTO public.external_data_providers (
+    user_id, provider_name, provider_type, is_active, is_public, created_at, updated_at
+  ) VALUES (
+    p_admin_user_id, 'OpenNutrition', 'opennutrition', FALSE, TRUE, now(), now()
+  ) ON CONFLICT (user_id, provider_name) DO UPDATE SET is_public = TRUE
+    WHERE external_data_providers.provider_type = 'opennutrition';
 END;
 $$;
 
@@ -13045,6 +13053,13 @@ CREATE UNIQUE INDEX uq_external_data_providers_global_frida ON public.external_d
 --
 
 CREATE UNIQUE INDEX uq_external_data_providers_global_matvaretabellen ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'matvaretabellen'::text));
+
+
+--
+-- Name: uq_external_data_providers_global_opennutrition; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_external_data_providers_global_opennutrition ON public.external_data_providers USING btree (provider_type) WHERE ((is_public = true) AND (provider_type = 'opennutrition'::text));
 
 
 --
