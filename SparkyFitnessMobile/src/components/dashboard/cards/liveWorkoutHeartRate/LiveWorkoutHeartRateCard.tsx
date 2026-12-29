@@ -110,7 +110,7 @@ export default function LiveWorkoutHeartRateCard({
   const gps = !strength && recording?.status !== 'finished' ? recording : null;
   const active = strength || gps != null;
   const paused = strength ? intervalPause != null : gps?.status === 'paused';
-  const strengthBpm = useLiveHeartRate(exercise ? String(exercise.id) : null);
+  const strengthBpm = useLiveHeartRate();
   const gpsBpm = useRecordingHeartRate(gps?.id ?? null);
   const live = strength ? strengthBpm : gpsBpm;
   const floors = useWatchHeartRateZoneFloors(settings.zone && live != null);
