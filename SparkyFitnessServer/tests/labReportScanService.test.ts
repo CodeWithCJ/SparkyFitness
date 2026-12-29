@@ -200,9 +200,32 @@ describe('normalizeLabReport', () => {
     expect(report?.results.map((r) => r.fasting)).toEqual([true, false, null]);
   });
 
+  it.each([
+    ['2026-12-20', '2026-12-20'],
+    ['2026-12-20T08:15:00', '2026-12-20'],
+    ['2026/12/20', '2026-12-20'],
+    ['12/20/2026', '2026-12-20'],
+    ['12/20/2026 08:15 AM', '2026-12-20'],
+    ['20/12/2026', '2026-12-20'],
+    ['20.12.2026', '2026-12-20'],
+    ['05/05/2026', '2026-05-05'],
+    // April or May: never guessed.
+    ['04/05/2026', null],
+    ['2026-02-30', null],
+    ['13/32/2026', null],
+    ['12/20/26', null],
+    ['unknown', null],
+  ])('reads the collection date %s as %s', (printed, expected) => {
+    const report = normalizeLabReport({
+      collected_on: printed,
+      results: [{ name: 'HDL', value: 55 }],
+    });
+    expect(report?.collected_on).toBe(expected);
+  });
+
   it('discards a reversed range and an invalid date', () => {
     const report = normalizeLabReport({
-      collected_on: '20/09/2026',
+      collected_on: '31/31/2026',
       results: [
         { name: 'HDL', value: 55, unit: 'mg/dL', ref_low: 60, ref_high: 40 },
       ],

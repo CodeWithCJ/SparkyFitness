@@ -73,6 +73,8 @@ interface ScannedReport {
   labName: string | null;
   results: LabReportScanResult[];
   date: string;
+  /** The report's date was not read (or is in the future), so `date` is today. */
+  dateNotRead: boolean;
   /**
    * Made once per scanned report and sent with every try to save it, so a
    * retry after a lost answer gets the saved report back, not a second copy.
@@ -239,12 +241,14 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
         mimeType: picked.mimeType,
       });
       setExcluded(new Set());
+      const date = todayOrEarlier(response.report.collected_on);
       setValueEdits({});
       setEdits({});
       setReport({
         labName: response.report.lab_name,
         results: response.report.results,
-        date: todayOrEarlier(response.report.collected_on),
+        date,
+        dateNotRead: date !== response.report.collected_on,
         requestId: newUuid(),
         fasting: response.report.fasting ?? null,
         locked: false,
@@ -469,6 +473,14 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
                   {formatDateLabel(report.date, t, dateLocale)}
                 </Text>
               </TouchableOpacity>
+              {report.dateNotRead && (
+                <Text className="text-text-secondary text-xs">
+                  {t('labs.import.dateNotRead', {
+                    defaultValue:
+                      'The test date could not be read, so this is today. Check it against your report.',
+                  })}
+                </Text>
+              )}
             </View>
 
             {report.locked && (
@@ -657,7 +669,9 @@ const LabReportImportScreen: React.FC<Props> = ({ navigation, route }) => {
             calendarRef.current?.dismiss();
             return;
           }
-          setReport((prev) => (prev ? { ...prev, date: d } : prev));
+          setReport((prev) =>
+            prev ? { ...prev, date: d, dateNotRead: false } : prev
+          );
           calendarRef.current?.dismiss();
         }}
       />

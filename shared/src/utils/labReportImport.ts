@@ -1,6 +1,6 @@
 import {
   LAB_MARKER_PRESETS,
-  labNameSuggestsFasting,
+  labNameFasting,
   labPresetRange,
   type LabMarkerPreset,
   type LabSex,
@@ -71,8 +71,8 @@ export interface LabImportRow {
   blocked: LabImportBlock | null;
   warning: LabImportWarning | null;
   /**
-   * True when the report marks this result as fasting (the AI read it, or the
-   * printed name says so); null when it does not say.
+   * Whether the report marks this result as fasting or not (the AI read it, or
+   * the printed name says so); null when it does not say.
    */
   fasting: boolean | null;
 }
@@ -177,8 +177,8 @@ const planRow = (
     reportRange,
     fasting:
       result.fasting ??
-      (labNameSuggestsFasting(result.name) ||
-      (preset !== undefined && FASTING_PRESET_KEYS.has(preset.key))
+      labNameFasting(result.name) ??
+      (preset !== undefined && FASTING_PRESET_KEYS.has(preset.key)
         ? true
         : null),
     blocked:

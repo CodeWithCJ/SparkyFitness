@@ -561,6 +561,16 @@ describe('fasting, built-in names and glucose (#4045)', () => {
     expect(rows.map((r) => r.fasting)).toEqual([true, true, true, false, null]);
   });
 
+  it('saves a result printed as non-fasting as not fasting', () => {
+    const [row] = planLabImport(
+      [scanned({ name: 'Glucose, Non-Fasting', marker_key: null })],
+      [],
+      {},
+      null
+    );
+    expect(row.fasting).toBe(false);
+  });
+
   it('sends each row’s fasting only when the report-wide choice is left open', () => {
     const rows = planLabImport(
       [

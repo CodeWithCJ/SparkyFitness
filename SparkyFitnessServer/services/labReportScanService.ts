@@ -4,6 +4,7 @@ import {
 } from './documentScanService.js';
 import {
   findLabMarkerPreset,
+  isDayString,
   labReportExtractionSchema,
   type LabReportExtraction,
   type LabReportScanResult,
@@ -93,11 +94,36 @@ function asFasting(value: unknown): boolean | null {
   return null;
 }
 
+const calendarDay = (year: number, month: number, day: number) => {
+  const text = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return isDayString(text) ? text : null;
+};
+
+/**
+ * The collection date as `YYYY-MM-DD`. Models often copy the date as printed
+ * instead of converting it, so a numeric date with the year last is read when
+ * only one order is possible ("12/20/2026" and "20/12/2026", but not
+ * "04/05/2026", which could be April or May). Null when unsure: the person is
+ * then asked for the date.
+ */
 function asDate(value: unknown): string | null {
   const text = asText(value);
-  if (!text || !/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
-  const parsed = new Date(`${text}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime()) ? null : text;
+  if (!text) return null;
+  const iso = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T ]\d{1,2}:.*)?$/.exec(
+    text
+  );
+  if (iso) return calendarDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const printed = /^(\d{1,2})([-/.])(\d{1,2})\2(\d{4})(?:,? \d{1,2}:.*)?$/.exec(
+    text
+  );
+  if (!printed) return null;
+  const [first, second, year] = [printed[1], printed[3], printed[4]].map(
+    Number
+  ) as [number, number, number];
+  const monthFirst = calendarDay(year, first, second);
+  const dayFirst = calendarDay(year, second, first);
+  if (monthFirst && dayFirst && monthFirst !== dayFirst) return null;
+  return monthFirst ?? dayFirst;
 }
 
 /**

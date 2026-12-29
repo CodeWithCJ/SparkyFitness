@@ -1,5 +1,6 @@
 import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import type { LabMarkerAliasResponse } from '@workspace/shared';
 import Toast from 'react-native-toast-message';
 import LabReportImportScreen from '../../src/screens/LabReportImportScreen';
 import {
@@ -42,9 +43,10 @@ jest.mock('../../src/components/FormScreenChrome', () => {
   };
 });
 let mockMarkers: unknown[] = [];
+let mockAliases: Partial<LabMarkerAliasResponse>[] = [];
 jest.mock('../../src/hooks/useLabResults', () => ({
   useLabMarkers: () => ({ markers: mockMarkers }),
-  useLabMarkerAliases: () => ({ data: [] }),
+  useLabMarkerAliases: () => ({ data: mockAliases }),
   useLabMarkerNames: () => ({ data: [] }),
 }));
 jest.mock('../../src/hooks/useProfile', () => ({
@@ -93,6 +95,7 @@ describe('LabReportImportScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockMarkers = [];
+    mockAliases = [];
     jest.mocked(useScanLabReport).mockReturnValue({
       mutateAsync: jest.fn().mockResolvedValue(scanned),
       isPending: false,
@@ -606,5 +609,45 @@ describe('LabReportImportScreen', () => {
 
     await waitFor(() => expect(importAsync).toHaveBeenCalledTimes(1));
     expect(importAsync.mock.calls[0][0].fasting).toBe(true);
+  });
+
+  const scanGives = (report: object) =>
+    jest.mocked(useScanLabReport).mockReturnValue({
+      mutateAsync: jest.fn().mockResolvedValue({ report }),
+      isPending: false,
+      isError: false,
+      reset: jest.fn(),
+    } as never);
+
+  it('uses merged names that had not loaded when the file was picked', async () => {
+    mockAliases = [
+      {
+        alias_name: 'F CHOLESTEROL, TOTAL',
+        alias_marker_key: null,
+        marker_key: 'total_cholesterol',
+        custom_marker_id: null,
+      },
+    ];
+    scanGives({
+      ...scanned.report,
+      results: [
+        {
+          ...scanned.report.results[0],
+          name: 'F CHOLESTEROL, TOTAL',
+          marker_key: null,
+        },
+      ],
+    });
+    const { getByLabelText } = await openReview();
+    expect(getByLabelText('Result for Total Cholesterol')).toBeTruthy();
+  });
+
+  it('says when the test date was not read', async () => {
+    expect(
+      (await openReview()).queryByText(/The test date could not be read/)
+    ).toBeNull();
+    scanGives({ ...scanned.report, collected_on: null });
+    const { getByText } = await openReview();
+    expect(getByText(/The test date could not be read/)).toBeTruthy();
   });
 });
