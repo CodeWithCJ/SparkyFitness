@@ -25,8 +25,10 @@ const FoodSourceCredit = ({
         'block w-fit text-xs text-primary underline underline-offset-2',
         className
       )}
-      // The food card around it is clickable; don't also select the food.
+      // The food card around it is clickable; don't also select or open the
+      // food.
       onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
     >
       {credit.text}
     </a>
