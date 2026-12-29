@@ -2103,7 +2103,8 @@ const FoodEntryAddScreen: React.FC<FoodEntryAddScreenProps> = ({
       if (parseDecimalInput(String(quantity)) === quantity) {
         const decimal = formatConvertedQuantity(quantity);
         const rounded = parseDecimalInput(decimal);
-        if (Number.isFinite(rounded) && rounded > 0) {
+        // Drop fractional precision only when the whole amount stays the same.
+        if (rounded > 0 && Math.trunc(rounded) === Math.trunc(quantity)) {
           const localized = formatLocalizedNumber(rounded, {
             useGrouping: false,
             maximumSignificantDigits: 21,
