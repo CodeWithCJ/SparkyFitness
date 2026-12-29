@@ -114,6 +114,9 @@ export const importWorkoutSplitResponseSchema = z.object({
   presetIds: z.record(z.string(), z.number().int()),
   /** How many of the split's exercises were added to the library. */
   addedExerciseCount: z.number().int().min(0),
+  /** Plans and presets made in all; a runner's phases can span several. */
+  createdPlanCount: z.number().int().min(1).optional(),
+  createdPresetCount: z.number().int().min(1).optional(),
 });
 
 export type ImportWorkoutSplitResponse = z.infer<

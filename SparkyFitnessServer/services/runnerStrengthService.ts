@@ -45,13 +45,17 @@ export async function loadRunnerSchedule(
   const programInput = program && toProgramInput(program, []);
   // Every workout still to come, not the calendar's display limit, so the
   // last long run is found however long the program is.
+  // A program that starts later than the look-ahead from today still counts.
+  const startDay = programInput?.schedule.startDay;
+  const windowStart =
+    startDay && compareDays(startDay, today) > 0 ? startDay : today;
   const slots =
     programInput && program.run_days.length > 0
       ? programSlots(
           programInput,
           today,
           today,
-          addDays(today, LOOK_AHEAD_DAYS),
+          addDays(windowStart, LOOK_AHEAD_DAYS),
           programInput.total
         )
       : [];

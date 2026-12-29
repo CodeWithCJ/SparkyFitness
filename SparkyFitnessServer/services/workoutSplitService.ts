@@ -3,8 +3,10 @@ import {
   applyTrainerOptions,
   daysBetween,
   getWorkoutSplit,
+  countRunnerSessions,
   runnerPhaseDays,
   runnerPhaseSessions,
+  runnerPlanRanges,
   WORKOUT_PROGRAM_FILE_FORMAT,
   WORKOUT_PROGRAM_FILE_VERSION,
   WORKOUT_SPLIT_EXERCISE_SOURCE,
@@ -12,7 +14,6 @@ import {
   type ImportWorkoutSplitRequest,
   type ImportWorkoutSplitResponse,
   type RunnerImportOptions,
-  type RunnerPhase,
   type RunnerPhaseKind,
   type WorkoutProgramFile,
   type WorkoutProgramPreset,
@@ -151,33 +152,6 @@ const ENGLISH_PHASES: NonNullable<RunnerImportOptions['phases']> = {
   },
 };
 
-/** Days a plan may span: the longest range a plan with an end date can have. */
-const MAX_PLAN_SPAN_DAYS = 366;
-
-/**
- * The phases as plan date ranges. A phase longer than a plan can span, such as
- * a build phase before a race years away, is cut into plans that follow each
- * other, numbered from the second.
- */
-function runnerPlanRanges(
-  phases: readonly RunnerPhase[]
-): (RunnerPhase & { part: number })[] {
-  return phases.flatMap((phase) => {
-    const parts: (RunnerPhase & { part: number })[] = [];
-    let start = phase.start;
-    while (
-      phase.end !== null &&
-      daysBetween(start, phase.end) + 1 > MAX_PLAN_SPAN_DAYS
-    ) {
-      const end = addDays(start, MAX_PLAN_SPAN_DAYS - 1);
-      parts.push({ ...phase, start, end, part: parts.length + 1 });
-      start = addDays(end, 1);
-    }
-    parts.push({ ...phase, start, part: parts.length + 1 });
-    return parts;
-  });
-}
-
 /** The plan name a phase gets, kept within what a plan file allows. */
 function phasePlanName(planName: string, phaseName: string, part = 1): string {
   const suffix = `: ${phaseName}${part > 1 ? ` ${part}` : ''}`;
@@ -231,21 +205,28 @@ async function importRunnerStrength(
   const made: { planId: number | null; presetIds: number[] }[] = [];
   const presetIds: Record<string, number> = {};
   let addedExerciseCount = 0;
+  let createdPresetCount = 0;
+  // Sessions already planned in earlier parts of a phase, so the rotation of
+  // the split carries on instead of starting again at the first session.
+  const plannedInPhase = new Map<RunnerPhaseKind, number>();
   try {
     for (const { kind, start, end, part } of runnerPlanRanges(
       schedule.phases
     )) {
       const phase: RunnerPhaseKind = kind;
+      const days = runnerPhaseDays(phase, trainingDays, schedule.week);
+      const sessions = runnerPhaseSessions(
+        split,
+        phase,
+        schedule.phases,
+        request.runner?.newToLifting ?? true,
+        runnerPhaseDays('build', trainingDays, schedule.week)
+      );
+      const turn = (plannedInPhase.get(phase) ?? 0) % sessions.length;
       const program = splitAsProgram(
         {
           ...split,
-          sessions: runnerPhaseSessions(
-            split,
-            phase,
-            schedule.phases,
-            request.runner?.newToLifting ?? true,
-            runnerPhaseDays('build', trainingDays, schedule.week)
-          ),
+          sessions: [...sessions.slice(turn), ...sessions.slice(0, turn)],
         },
         {
           ...request,
@@ -265,7 +246,7 @@ async function importRunnerStrength(
         {
           activate: request.activate,
           allowCustomExercises: false,
-          trainingDays: runnerPhaseDays(phase, trainingDays, schedule.week),
+          trainingDays: days,
           startDate: start,
           endDate: end,
         }
@@ -275,6 +256,11 @@ async function importRunnerStrength(
         presetIds: Object.values(result.presetIds),
       });
       addedExerciseCount += result.addedExerciseCount;
+      createdPresetCount += Object.keys(result.presetIds).length;
+      if (end !== null) {
+        const planned = countRunnerSessions(start, end, days);
+        plannedInPhase.set(phase, (plannedInPhase.get(phase) ?? 0) + planned);
+      }
       for (const [session, id] of Object.entries(result.presetIds)) {
         // The first plan of a phase that was cut into several.
         presetIds[`${phase}:${session}`] ??= id;
@@ -288,6 +274,8 @@ async function importRunnerStrength(
     planId: made[0]?.planId as number,
     presetIds,
     addedExerciseCount,
+    createdPlanCount: made.length,
+    createdPresetCount,
   };
 }
 
