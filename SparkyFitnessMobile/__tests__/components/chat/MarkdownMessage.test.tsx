@@ -145,6 +145,26 @@ it('leaves video tags in code as they are', () => {
 
 it('checks a long delimiter-like line quickly', () => {
   const start = Date.now();
-  render(<MarkdownMessage text={'|---' + ' '.repeat(16000) + 'x'} />);
+  render(<MarkdownMessage text={'| a |\n|---' + ' '.repeat(16000) + 'x'} />);
   expect(Date.now() - start).toBeLessThan(500);
+});
+
+it.each([
+  '> ```html\n> <video src="https://example.com/a"></video>\n> ```',
+  '- ```html\n  <video src="https://example.com/a"></video>\n  ```',
+])('leaves a video tag in a fence inside a container: %s', (text) => {
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toBe(text);
+});
+
+it('still escapes a video tag that continues a list item', () => {
+  const text = '- item\n\n    <video src="https://example.com/a">';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.children).toMatch(/\\<video/);
+});
+
+it('draws a table inside a list item', () => {
+  const text = '- Today:\n\n    | a |\n    |---|\n    | b |';
+  const { getByTestId } = render(<MarkdownMessage text={text} />);
+  expect(getByTestId('enriched-markdown').props.flavor).toBe('github');
 });
