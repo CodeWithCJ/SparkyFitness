@@ -14,6 +14,10 @@ import {
 import { useClockTick } from '../hooks/useClockTick';
 import { useHybridRaceLastAttempt } from '../hooks/useHybridRace';
 import { useRunLegGps } from '../hooks/useRunLegGps';
+import {
+  historyForExercise,
+  resolveLiveAssumedSetValues,
+} from '../utils/workoutSession';
 import { useActiveWorkoutStore } from '../stores/activeWorkoutStore';
 import { fireSelectionHaptic } from '../services/haptics';
 import { buildSplitParts, splitOriginMs } from '../utils/splitClock';
@@ -43,6 +47,13 @@ export default function SplitClock() {
   const setTarget = useActiveWorkoutStore((s) => s.setSplitTarget);
   const gpsRuns = useActiveWorkoutStore((s) => s.splitGpsRuns);
   const setGpsRuns = useActiveWorkoutStore((s) => s.setSplitGpsRuns);
+  const previousSessionSets = useActiveWorkoutStore(
+    (s) => s.previousSessionSets
+  );
+  const earlierSessionSets = useActiveWorkoutStore((s) => s.earlierSessionSets);
+  const plannedSetValues = useActiveWorkoutStore((s) => s.plannedSetValues);
+  const exerciseConfigs = useActiveWorkoutStore((s) => s.exerciseConfigs);
+  const weightUnit = useActiveWorkoutStore((s) => s.weightUnit);
   const [targetText, setTargetText] = useState(() =>
     target ? formatRaceTime(target) : ''
   );
@@ -57,9 +68,21 @@ export default function SplitClock() {
   const stepIndex = steps.findIndex((s) => completedSetIds[s.setId] == null);
   const step = steps[stepIndex];
   const exercise = session?.exercises.find((e) => e.id === step?.exerciseId);
-  const legMeters =
-    (exercise?.sets.find((s) => String(s.id) === step?.setId)?.distance ?? 0) *
-    1000;
+  // The planned distance is not on the set until it is completed, so read what
+  // completing it would log.
+  const setIndex =
+    exercise?.sets.findIndex((s) => String(s.id) === step?.setId) ?? -1;
+  const legKm =
+    exercise?.sets[setIndex]?.distance ??
+    (exercise && setIndex >= 0
+      ? resolveLiveAssumedSetValues(
+          exercise,
+          historyForExercise(previousSessionSets, exercise.exercise_id),
+          { plannedSetValues, exerciseConfigs, earlierSessionSets, weightUnit }
+        )[setIndex]?.distance
+      : null) ??
+    0;
+  const legMeters = legKm * 1000;
   const isRunLeg =
     step != null &&
     legMeters > 0 &&
