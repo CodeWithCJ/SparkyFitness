@@ -16100,6 +16100,8 @@
     },
     "delete": "Delete injury",
     "deleteConfirm": "This removes the injury and all its ratings.",
+    "deleteRating": "Delete rating",
+    "deleteRatingConfirm": "This removes the rating from {{date}}.",
     "title": "Injuries",
     "moreActions": "More actions",
     "loadFailed": "Could not load your injuries.",

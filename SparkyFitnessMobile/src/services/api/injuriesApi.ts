@@ -55,6 +55,17 @@ export const deleteInjury = (id: string): Promise<void> =>
     method: 'DELETE',
   });
 
+export const deleteInjuryCheckin = (
+  injuryId: string,
+  checkinId: string
+): Promise<void> =>
+  apiFetch<void>({
+    endpoint: `/api/v2/injuries/${injuryId}/checkins/${checkinId}`,
+    serviceName: SERVICE,
+    operation: 'delete injury rating',
+    method: 'DELETE',
+  });
+
 export const addInjuryCheckin = (
   injuryId: string,
   body: CreateInjuryCheckinBody

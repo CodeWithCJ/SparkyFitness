@@ -8,6 +8,7 @@ import {
   addInjuryCheckin,
   createInjury,
   listInjuries,
+  InjuryNotStartedError,
   InjuryRecoveredError,
 } from '../models/injuryRepository.js';
 
@@ -16,11 +17,13 @@ vi.mock('../models/injuryRepository.js', () => {
   class InjuryDatesError extends Error {}
   class InjuryRecoveredError extends Error {}
   class InjuryEntryNotFoundError extends Error {}
+  class InjuryNotStartedError extends Error {}
   return {
     InjurySideError,
     InjuryDatesError,
     InjuryRecoveredError,
     InjuryEntryNotFoundError,
+    InjuryNotStartedError,
     addInjuryCheckin: vi.fn(),
     createInjury: vi.fn(),
     deleteInjury: vi.fn(),
@@ -110,6 +113,15 @@ describe('injury routes', () => {
       .send(rating);
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('INJURY_RECOVERED');
+  });
+
+  it('answers 409 for a day before the injury started', async () => {
+    vi.mocked(addInjuryCheckin).mockRejectedValue(new InjuryNotStartedError());
+    const res = await request(app)
+      .post(`/api/v2/injuries/${id}/checkins`)
+      .send(rating);
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('INJURY_NOT_STARTED');
   });
 
   it('answers 404 for a malformed id', async () => {

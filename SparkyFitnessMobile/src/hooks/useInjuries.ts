@@ -8,6 +8,7 @@ import {
   addInjuryCheckin,
   createInjury,
   deleteInjury,
+  deleteInjuryCheckin,
   fetchInjuries,
   fetchInjury,
   updateInjury,
@@ -53,6 +54,12 @@ export const useSaveInjury = () =>
 
 export const useDeleteInjury = () =>
   useInjuryMutation((id: string) => deleteInjury(id));
+
+export const useDeleteInjuryCheckin = () =>
+  useInjuryMutation(
+    ({ injuryId, checkinId }: { injuryId: string; checkinId: string }) =>
+      deleteInjuryCheckin(injuryId, checkinId)
+  );
 
 export const useAddInjuryCheckin = () =>
   useInjuryMutation(

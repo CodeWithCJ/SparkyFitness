@@ -5,6 +5,7 @@ import { isInjuryOpen } from '@workspace/shared';
 import InjuryPainCheckin from './InjuryPainCheckin';
 import { useInjuries } from '../hooks/useInjuries';
 import { useMobileFeatures } from '../hooks/useMobileFeatures';
+import { ApiError } from '../services/api/errors';
 
 /**
  * The question after a run or a lift, one per open injury. Nothing is shown
@@ -15,8 +16,11 @@ const InjuryCheckinSection: React.FC<{ date: string }> = ({ date }) => {
   const { t } = useTranslation();
   const { isEnabled } = useMobileFeatures();
   const enabled = isEnabled('injuries');
-  const { data, isError, refetch } = useInjuries({ enabled });
-  if (enabled && isError && !data) {
+  const { data, isError, error, refetch } = useInjuries({ enabled });
+  // A server from before Injuries answers 404: it has no such feature, which
+  // is not a failed read.
+  const notOnServer = error instanceof ApiError && error.statusCode === 404;
+  if (enabled && isError && !data && !notOnServer) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -31,7 +35,12 @@ const InjuryCheckinSection: React.FC<{ date: string }> = ({ date }) => {
       </Pressable>
     );
   }
-  const open = enabled ? (data ?? []).filter(isInjuryOpen) : [];
+  // Only from the day the injury started: an earlier day has nothing to rate.
+  const open = enabled
+    ? (data ?? []).filter(
+        (injury) => isInjuryOpen(injury) && injury.started_on <= date
+      )
+    : [];
   if (open.length === 0) return null;
   return (
     <View className="bg-surface rounded-xl p-4 mb-4 gap-5">

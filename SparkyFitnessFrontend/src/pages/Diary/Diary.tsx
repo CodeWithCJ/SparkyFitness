@@ -529,9 +529,16 @@ const Diary = () => {
   // Injuries are owner-only and asked about only while one is open.
   const injuriesEnabled = !isActingOnBehalf && isShown('injuries');
   const { data: injuryData } = useInjuries(injuriesEnabled);
+  // Only from the day the injury started: an earlier day has nothing to rate.
   const openInjuries = useMemo(
-    () => (injuriesEnabled ? (injuryData ?? []).filter(isInjuryOpen) : []),
-    [injuriesEnabled, injuryData]
+    () =>
+      injuriesEnabled
+        ? (injuryData ?? []).filter(
+            (injury) =>
+              isInjuryOpen(injury) && injury.started_on <= selectedDate
+          )
+        : [],
+    [injuriesEnabled, injuryData, selectedDate]
   );
 
   // Build the ordered widget registry: energy, nutrition, water, one card per

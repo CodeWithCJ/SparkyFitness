@@ -1,5 +1,12 @@
 import React from 'react';
-import { ActivityIndicator, Alert, ScrollView, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
@@ -10,6 +17,7 @@ import InjurySafetyNote from '../components/InjurySafetyNote';
 import { useToday } from '../hooks/useDeviceClock';
 import {
   useDeleteInjury,
+  useDeleteInjuryCheckin,
   useInjury,
   useSaveInjury,
 } from '../hooks/useInjuries';
@@ -72,6 +80,7 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
   const { preferences } = usePreferences();
   const save = useSaveInjury();
   const remove = useDeleteInjury();
+  const removeRating = useDeleteInjuryCheckin();
   const miles = preferences?.default_distance_unit === 'miles';
 
   const failed = () =>
@@ -99,6 +108,30 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
               onSuccess: () => navigation.goBack(),
               onError: failed,
             }),
+        },
+      ]
+    );
+
+  const confirmDeleteRating = (checkin: { id: string; entry_date: string }) =>
+    Alert.alert(
+      t('injuries.deleteRating', { defaultValue: 'Delete rating' }),
+      t('injuries.deleteRatingConfirm', {
+        defaultValue: 'This removes the rating from {{date}}.',
+        date: formatDateWithYear(checkin.entry_date),
+      }),
+      [
+        {
+          text: t('common.cancel', { defaultValue: 'Cancel' }),
+          style: 'cancel',
+        },
+        {
+          text: t('common.delete', { defaultValue: 'Delete' }),
+          style: 'destructive',
+          onPress: () =>
+            removeRating.mutate(
+              { injuryId: route.params.id, checkinId: checkin.id },
+              { onError: failed }
+            ),
         },
       ]
     );
@@ -223,10 +256,22 @@ const InjuryDetailScreen: React.FC<Props> = ({ navigation, route }) => {
           ) : (
             ratings.map((c) => (
               <View key={c.id} className="gap-0.5">
-                <Text className="text-xs text-text-muted">
-                  {formatDateWithYear(c.entry_date)} ·{' '}
-                  {momentLabel(t, c.moment)}
-                </Text>
+                <View className="flex-row items-center justify-between">
+                  <Text className="text-xs text-text-muted">
+                    {formatDateWithYear(c.entry_date)} ·{' '}
+                    {momentLabel(t, c.moment)}
+                  </Text>
+                  <Pressable
+                    onPress={() => confirmDeleteRating(c)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('injuries.deleteRating', {
+                      defaultValue: 'Delete rating',
+                    })}
+                  >
+                    <Text className="text-xs text-text-muted">×</Text>
+                  </Pressable>
+                </View>
                 <Bar
                   label={t('injuries.pain', { defaultValue: 'Pain' })}
                   value={t('injuries.outOfTen', {
