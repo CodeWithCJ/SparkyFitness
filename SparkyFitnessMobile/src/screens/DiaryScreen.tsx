@@ -166,31 +166,6 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
   const syncTodayRollover = useDiaryDateStore((s) => s.syncTodayRollover);
   const scrollViewRef = useRef<ScrollViewInstance>(null);
   const sectionRequest = useDiaryDateStore((state) => state.sectionRequest);
-  const sectionPositions = useRef<
-    Partial<Record<DiarySection, { date: string; y: number }>>
-  >({});
-  const scrollToSection = useCallback(() => {
-    if (!navigation.isFocused() || sectionRequest?.date !== selectedDate)
-      return;
-    const position = sectionPositions.current[sectionRequest.section];
-    if (position?.date !== selectedDate || !scrollViewRef.current) return;
-    scrollViewRef.current.scrollTo({ y: position.y, animated: true });
-    useDiaryDateStore.getState().clearSectionRequest();
-  }, [navigation, sectionRequest, selectedDate]);
-  useFocusEffect(scrollToSection);
-  const sectionAnchor = (section: DiarySection) => (
-    <View
-      key={`${section}-${selectedDate}`}
-      collapsable={false}
-      onLayout={({ nativeEvent }) => {
-        sectionPositions.current[section] = {
-          date: selectedDate,
-          y: nativeEvent.layout.y,
-        };
-        scrollToSection();
-      }}
-    />
-  );
   const calendarRef = useRef<CalendarSheetRef>(null);
   const servingSheetRef = useRef<ServingAdjustSheetRef>(null);
 
@@ -710,6 +685,68 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     );
   };
 
+  const hasOfflineMeals =
+    summary != null ||
+    offlineDay.savedFood != null ||
+    (offlineDay.waitingFood?.length ?? 0) > 0;
+  const hasOfflineExercise =
+    hasOfflineMeals ||
+    offlineDay.saved != null ||
+    offlineDay.waiting.length > 0;
+  const sectionLayoutReady = isOffline
+    ? !offlineDay.isLoading && !isLoading
+    : !isLoading && !isConnectionLoading && !isSleepLoading;
+  const sectionLayoutKey = `${selectedDate}-${isOffline ? 'offline' : 'online'}-${sectionLayoutReady}`;
+  const sectionPositions = useRef<
+    Partial<Record<DiarySection, { key: string; y: number }>>
+  >({});
+  const scrollToSection = useCallback(() => {
+    if (
+      !navigation.isFocused() ||
+      !sectionLayoutReady ||
+      sectionRequest?.date !== selectedDate ||
+      useDiaryDateStore.getState().sectionRequest !== sectionRequest
+    )
+      return;
+    if (
+      isOffline &&
+      (sectionRequest.section === 'sleep' ||
+        (sectionRequest.section === 'meals' && !hasOfflineMeals) ||
+        (sectionRequest.section === 'exercise' && !hasOfflineExercise))
+    ) {
+      useDiaryDateStore.getState().clearSectionRequest();
+      return;
+    }
+    const position = sectionPositions.current[sectionRequest.section];
+    if (position?.key !== sectionLayoutKey || !scrollViewRef.current) return;
+    scrollViewRef.current.scrollTo({ y: position.y, animated: true });
+    useDiaryDateStore.getState().clearSectionRequest();
+  }, [
+    navigation,
+    sectionLayoutReady,
+    sectionRequest,
+    selectedDate,
+    isOffline,
+    hasOfflineMeals,
+    hasOfflineExercise,
+    sectionLayoutKey,
+  ]);
+  useFocusEffect(scrollToSection);
+  // Mount fresh anchors once the data above them has finished loading.
+  const sectionAnchor = (section: DiarySection) => (
+    <View
+      key={`${section}-${sectionLayoutKey}`}
+      collapsable={false}
+      onLayout={({ nativeEvent }) => {
+        sectionPositions.current[section] = {
+          key: sectionLayoutKey,
+          y: nativeEvent.layout.y,
+        };
+        scrollToSection();
+      }}
+    />
+  );
+
   const renderOfflineDay = () => {
     const sessions = mergeWaitingWorkouts(
       offlineDay.saved ?? [],
@@ -718,8 +755,6 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
     );
     const waitingFood = offlineDay.waitingFood ?? [];
     // The day's summary from the phone already has the waiting entries in it.
-    const hasFoodDay =
-      summary != null || offlineDay.savedFood != null || waitingFood.length > 0;
     const offlineFood = summary
       ? summary.foodEntries
       : mergeWaitingFood(
@@ -731,6 +766,7 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
         );
     return (
       <ScrollView
+        ref={scrollViewRef}
         className="flex-1 bg-background"
         style={{ flex: 1 }}
         contentContainerStyle={{
@@ -771,8 +807,10 @@ const DiaryScreen: React.FC<DiaryScreenProps> = ({ navigation }) => {
             customNutrients={customNutrients}
           />
         ) : null}
-        {hasFoodDay ? renderFoodSection(offlineFood, true) : null}
-        {offlineDay.saved == null && sessions.length === 0 && !hasFoodDay ? (
+        {hasOfflineMeals && sectionAnchor('meals')}
+        {hasOfflineMeals ? renderFoodSection(offlineFood, true) : null}
+        {hasOfflineExercise && sectionAnchor('exercise')}
+        {!hasOfflineExercise ? (
           <StatusView
             inline
             icon="cloud-offline"
