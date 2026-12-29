@@ -64,9 +64,22 @@ describe('labelScanToFood', () => {
         caffeine_mg: undefined,
         water_ml: undefined,
         alcohol_g: undefined,
+        abv_percent: undefined,
         is_default: true,
       },
     ]);
+  });
+
+  it('carries the alcohol and strength of a drink', () => {
+    const variant = labelScanToFood(
+      nutritionLabelScanResultSchema.parse({
+        serving_size: 330,
+        serving_unit: 'ml',
+        alcohol_g: 13.019,
+        abv_percent: 5,
+      })
+    ).variants?.[0];
+    expect(variant).toMatchObject({ alcohol_g: 13.019, abv_percent: 5 });
   });
 
   it('leaves the name empty and fills the main macros with 0 when unread', () => {

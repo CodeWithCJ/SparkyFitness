@@ -234,6 +234,8 @@ export * from './nutrients/micronutrientCatalog.ts';
 export * from './nutrients/drinkPresetCatalog.ts';
 export * from './nutrients/macroPickerFields.ts';
 export * from './nutrients/alcoholUnits.ts';
+export * from './nutrients/labelAlcohol.ts';
+export * from './nutrients/labelDrinkAmounts.ts';
 export * from './nutrients/alcoholKinetics.ts';
 export * from './nutrients/caffeineKinetics.ts';
 export * from './utils/curveSampling.ts';
